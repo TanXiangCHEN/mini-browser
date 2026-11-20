@@ -35,6 +35,22 @@ jobs:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: npm ci --no-audit --no-fund
 
+      - name: 环境诊断
+        # 出问题时能直接看到版本与关键文件是否存在，省去反复猜测
+        run: |
+          node -v
+          npm -v
+          echo "--- package.json engines ---"
+          node -e "console.log(JSON.stringify(require('./package.json').engines))"
+          echo "--- 关键目录 ---"
+          for p in node_modules node_modules/.bin release node_modules/electron/dist; do
+            [ -e "$p" ] && echo "OK   $p" || echo "MISS $p"
+          done
+          echo "--- .bin 中有无本次要用的命令 ---"
+          for c in eslint prettier tsc vitest; do
+            [ -x "node_modules/.bin/$c" ] && echo "OK   .bin/$c" || echo "MISS .bin/$c"
+          done
+
       - name: ESLint
         run: npm run lint
 
