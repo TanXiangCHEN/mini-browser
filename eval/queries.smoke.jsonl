@@ -1,0 +1,545 @@
+{"query":"GitHub Actions 快速入门","expectedUrl":"https://docs.github.com/en/actions","variant":"title","ambiguous":false}
+{"query":"github actions 快速入门","expectedUrl":"https://docs.github.com/en/actions","variant":"lower","ambiguous":false}
+{"query":"GiThUb AcTiOnS 快速入门","expectedUrl":"https://docs.github.com/en/actions","variant":"mixedCase","ambiguous":false}
+{"query":"GitHub Actio","expectedUrl":"https://docs.github.com/en/actions","variant":"prefix60","ambiguous":false}
+{"query":"ons 快速入门","expectedUrl":"https://docs.github.com/en/actions","variant":"tail40","ambiguous":false}
+{"query":"GitHub   Actions   快速入门","expectedUrl":"https://docs.github.com/en/actions","variant":"paddedSpaces","ambiguous":false}
+{"query":"ＧｉｔＨｕｂ Ａｃｔｉｏｎｓ 快速入门","expectedUrl":"https://docs.github.com/en/actions","variant":"fullwidth","ambiguous":false}
+{"query":"GitHub Actions ksrm","expectedUrl":"https://docs.github.com/en/actions","variant":"pinyinInitials","ambiguous":false}
+{"query":"docs.github.com","expectedUrl":"https://docs.github.com/en/actions","variant":"host","ambiguous":false}
+{"query":"docs.github.com/en/actions","expectedUrl":"https://docs.github.com/en/actions","variant":"hostPath","ambiguous":false}
+{"query":"https://docs.github.com/en/actions","expectedUrl":"https://docs.github.com/en/actions","variant":"fullUrl","ambiguous":false}
+{"query":"actions","expectedUrl":"https://docs.github.com/en/actions","variant":"titleToken","ambiguous":false}
+{"query":"integration","expectedUrl":"https://docs.github.com/en/actions","variant":"bodyToken","ambiguous":false}
+{"query":"TypeScript · JavaScript that scales","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"title","ambiguous":false}
+{"query":"typescript · javascript that scales","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"lower","ambiguous":false}
+{"query":"TyPeScRiPt · JaVaScRiPt ThAt ScAlEs","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"mixedCase","ambiguous":false}
+{"query":"TypeScript · JavaScri","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"prefix60","ambiguous":false}
+{"query":"pt that scales","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"tail40","ambiguous":false}
+{"query":"TypeScript   ·   JavaScript   that   scales","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"paddedSpaces","ambiguous":false}
+{"query":"ＴｙｐｅＳｃｒｉｐｔ · ＪａｖａＳｃｒｉｐｔ ｔｈａｔ ｓｃａｌｅｓ","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"fullwidth","ambiguous":false}
+{"query":"github.com","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"host","ambiguous":false}
+{"query":"github.com/microsoft/TypeScript","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"hostPath","ambiguous":false}
+{"query":"https://github.com/microsoft/TypeScript","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"fullUrl","ambiguous":false}
+{"query":"TypeScript JavaScript that scales","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"titleNoPunct","ambiguous":false}
+{"query":"scales","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"titleToken","ambiguous":false}
+{"query":"compiler","expectedUrl":"https://github.com/microsoft/TypeScript","variant":"bodyToken","ambiguous":false}
+{"query":"Fetch API - MDN Web Docs（中文）","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","variant":"title","ambiguous":false}
+{"query":"fetch api - mdn web docs（中文）","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","variant":"lower","ambiguous":false}
+{"query":"FeTcH aPi - MdN wEb DoCs（中文）","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","variant":"mixedCase","ambiguous":false}
+{"query":"Fetch API - MDN W","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","variant":"prefix60","ambiguous":false}
+{"query":"Web Docs（中文）","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","variant":"tail40","ambiguous":false}
+{"query":"Fetch   API   -   MDN   Web   Docs（中文）","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｆｅｔｃｈ ＡＰＩ － ＭＤＮ Ｗｅｂ Ｄｏｃｓ（中文）","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","variant":"fullwidth","ambiguous":false}
+{"query":"Fetch API - MDN Web Docs（zw）","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","variant":"pinyinInitials","ambiguous":false}
+{"query":"developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","variant":"hostPath","ambiguous":false}
+{"query":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","variant":"fullUrl","ambiguous":false}
+{"query":"Fetch API MDN Web Docs 中文","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/API/Fetch_API","variant":"titleNoPunct","ambiguous":false}
+{"query":"Fetch API - MDN Web Docs","expectedUrl":"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API","variant":"title","ambiguous":false}
+{"query":"fetch api - mdn web docs","expectedUrl":"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API","variant":"lower","ambiguous":false}
+{"query":"FeTcH aPi - MdN wEb DoCs","expectedUrl":"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API","variant":"mixedCase","ambiguous":false}
+{"query":"Fetch API - MDN","expectedUrl":"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API","variant":"prefix60","ambiguous":false}
+{"query":"N Web Docs","expectedUrl":"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API","variant":"tail40","ambiguous":false}
+{"query":"Fetch   API   -   MDN   Web   Docs","expectedUrl":"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｆｅｔｃｈ ＡＰＩ － ＭＤＮ Ｗｅｂ Ｄｏｃｓ","expectedUrl":"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API","variant":"fullwidth","ambiguous":false}
+{"query":"developer.mozilla.org/en-US/docs/Web/API/Fetch_API","expectedUrl":"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API","variant":"hostPath","ambiguous":false}
+{"query":"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API","expectedUrl":"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API","variant":"fullUrl","ambiguous":false}
+{"query":"Fetch API MDN Web Docs","expectedUrl":"https://developer.mozilla.org/en-US/docs/Web/API/Fetch_API","variant":"titleNoPunct","ambiguous":false}
+{"query":"CSS Grid Layout 网格布局 - MDN","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"title","ambiguous":false}
+{"query":"css grid layout 网格布局 - mdn","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"lower","ambiguous":false}
+{"query":"CsS gRiD lAyOuT 网格布局 - mDn","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"mixedCase","ambiguous":false}
+{"query":"CSS Grid Layout","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"prefix60","ambiguous":false}
+{"query":"网格布局 - MDN","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"tail40","ambiguous":false}
+{"query":"CSS   Grid   Layout   网格布局   -   MDN","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"paddedSpaces","ambiguous":false}
+{"query":"ＣＳＳ Ｇｒｉｄ Ｌａｙｏｕｔ 网格布局 － ＭＤＮ","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"fullwidth","ambiguous":false}
+{"query":"CSS Grid Layout wgbj - MDN","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"pinyinInitials","ambiguous":false}
+{"query":"developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"hostPath","ambiguous":false}
+{"query":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"fullUrl","ambiguous":false}
+{"query":"CSS Grid Layout 网格布局 MDN","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"titleNoPunct","ambiguous":false}
+{"query":"grid","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"titleToken","ambiguous":false}
+{"query":"auto-fit","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Grid_Layout","variant":"bodyToken","ambiguous":false}
+{"query":"Flexbox 弹性布局 - MDN","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"title","ambiguous":false}
+{"query":"flexbox 弹性布局 - mdn","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"lower","ambiguous":false}
+{"query":"FlExBoX 弹性布局 - mDn","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"mixedCase","ambiguous":false}
+{"query":"Flexbox 弹性布","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"prefix60","ambiguous":false}
+{"query":"布局 - MDN","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"tail40","ambiguous":false}
+{"query":"Flexbox   弹性布局   -   MDN","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｆｌｅｘｂｏｘ 弹性布局 － ＭＤＮ","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"fullwidth","ambiguous":false}
+{"query":"Flexbox txbj - MDN","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"pinyinInitials","ambiguous":false}
+{"query":"developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"hostPath","ambiguous":false}
+{"query":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"fullUrl","ambiguous":false}
+{"query":"Flexbox 弹性布局 MDN","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"titleNoPunct","ambiguous":false}
+{"query":"flexbox","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"titleToken","ambiguous":false}
+{"query":"justify-content","expectedUrl":"https://developer.mozilla.org/zh-CN/docs/Web/CSS/CSS_Flexible_Box_Layout","variant":"bodyToken","ambiguous":false}
+{"query":"Node.js fs/promises 文件系统","expectedUrl":"https://nodejs.org/api/fs.html","variant":"title","ambiguous":false}
+{"query":"node.js fs/promises 文件系统","expectedUrl":"https://nodejs.org/api/fs.html","variant":"lower","ambiguous":false}
+{"query":"NoDe.Js Fs/PrOmIsEs 文件系统","expectedUrl":"https://nodejs.org/api/fs.html","variant":"mixedCase","ambiguous":false}
+{"query":"Node.js fs/prom","expectedUrl":"https://nodejs.org/api/fs.html","variant":"prefix60","ambiguous":false}
+{"query":"mises 文件系统","expectedUrl":"https://nodejs.org/api/fs.html","variant":"tail40","ambiguous":false}
+{"query":"Node.js   fs/promises   文件系统","expectedUrl":"https://nodejs.org/api/fs.html","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｎｏｄｅ．ｊｓ ｆｓ／ｐｒｏｍｉｓｅｓ 文件系统","expectedUrl":"https://nodejs.org/api/fs.html","variant":"fullwidth","ambiguous":false}
+{"query":"Node.js fs/promises wjxt","expectedUrl":"https://nodejs.org/api/fs.html","variant":"pinyinInitials","ambiguous":false}
+{"query":"nodejs.org","expectedUrl":"https://nodejs.org/api/fs.html","variant":"host","ambiguous":false}
+{"query":"nodejs.org/api/fs.html","expectedUrl":"https://nodejs.org/api/fs.html","variant":"hostPath","ambiguous":false}
+{"query":"https://nodejs.org/api/fs.html","expectedUrl":"https://nodejs.org/api/fs.html","variant":"fullUrl","ambiguous":false}
+{"query":"Node js fs promises 文件系统","expectedUrl":"https://nodejs.org/api/fs.html","variant":"titleNoPunct","ambiguous":false}
+{"query":"promises","expectedUrl":"https://nodejs.org/api/fs.html","variant":"titleToken","ambiguous":false}
+{"query":"filesystem","expectedUrl":"https://nodejs.org/api/fs.html","variant":"bodyToken","ambiguous":false}
+{"query":"React Hooks 官方文档","expectedUrl":"https://react.dev/reference/react","variant":"title","ambiguous":false}
+{"query":"react hooks 官方文档","expectedUrl":"https://react.dev/reference/react","variant":"lower","ambiguous":false}
+{"query":"ReAcT hOoKs 官方文档","expectedUrl":"https://react.dev/reference/react","variant":"mixedCase","ambiguous":false}
+{"query":"React Hook","expectedUrl":"https://react.dev/reference/react","variant":"prefix60","ambiguous":false}
+{"query":"ks 官方文档","expectedUrl":"https://react.dev/reference/react","variant":"tail40","ambiguous":false}
+{"query":"React   Hooks   官方文档","expectedUrl":"https://react.dev/reference/react","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｒｅａｃｔ Ｈｏｏｋｓ 官方文档","expectedUrl":"https://react.dev/reference/react","variant":"fullwidth","ambiguous":false}
+{"query":"React Hooks gfwd","expectedUrl":"https://react.dev/reference/react","variant":"pinyinInitials","ambiguous":false}
+{"query":"react.dev","expectedUrl":"https://react.dev/reference/react","variant":"host","ambiguous":false}
+{"query":"react.dev/reference/react","expectedUrl":"https://react.dev/reference/react","variant":"hostPath","ambiguous":false}
+{"query":"https://react.dev/reference/react","expectedUrl":"https://react.dev/reference/react","variant":"fullUrl","ambiguous":false}
+{"query":"hooks","expectedUrl":"https://react.dev/reference/react","variant":"titleToken","ambiguous":false}
+{"query":"useeffect","expectedUrl":"https://react.dev/reference/react","variant":"bodyToken","ambiguous":false}
+{"query":"Vue 3 组合式 API","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"title","ambiguous":false}
+{"query":"vue 3 组合式 api","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"lower","ambiguous":false}
+{"query":"VuE 3 组合式 aPi","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"mixedCase","ambiguous":false}
+{"query":"Vue 3 组合","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"prefix60","ambiguous":false}
+{"query":"合式 API","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"tail40","ambiguous":false}
+{"query":"Vue   3   组合式   API","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｖｕｅ ３ 组合式 ＡＰＩ","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"fullwidth","ambiguous":false}
+{"query":"Vue 3 zhs API","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"pinyinInitials","ambiguous":false}
+{"query":"cn.vuejs.org","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"host","ambiguous":false}
+{"query":"cn.vuejs.org/guide/extras/composition-api-faq.html","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"hostPath","ambiguous":false}
+{"query":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"fullUrl","ambiguous":false}
+{"query":"vue","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"titleToken","ambiguous":false}
+{"query":"composition","expectedUrl":"https://cn.vuejs.org/guide/extras/composition-api-faq.html","variant":"bodyToken","ambiguous":false}
+{"query":"Vite 构建工具指南","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"title","ambiguous":false}
+{"query":"vite 构建工具指南","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"lower","ambiguous":false}
+{"query":"ViTe 构建工具指南","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"mixedCase","ambiguous":false}
+{"query":"Vite 构建","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"prefix60","ambiguous":false}
+{"query":"建工具指南","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"tail40","ambiguous":false}
+{"query":"Vite   构建工具指南","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｖｉｔｅ 构建工具指南","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"fullwidth","ambiguous":false}
+{"query":"Vite gjgjzn","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"pinyinInitials","ambiguous":false}
+{"query":"cn.vitejs.dev","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"host","ambiguous":false}
+{"query":"cn.vitejs.dev/guide/","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"hostPath","ambiguous":false}
+{"query":"https://cn.vitejs.dev/guide/","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"fullUrl","ambiguous":false}
+{"query":"建工","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"titleToken","ambiguous":false}
+{"query":"esbuild","expectedUrl":"https://cn.vitejs.dev/guide/","variant":"bodyToken","ambiguous":false}
+{"query":"TypeScript 手册 · 泛型","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"title","ambiguous":false}
+{"query":"typescript 手册 · 泛型","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"lower","ambiguous":false}
+{"query":"TyPeScRiPt 手册 · 泛型","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"mixedCase","ambiguous":false}
+{"query":"TypeScript","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"prefix60","ambiguous":false}
+{"query":"手册 · 泛型","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"tail40","ambiguous":false}
+{"query":"TypeScript   手册   ·   泛型","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"paddedSpaces","ambiguous":false}
+{"query":"ＴｙｐｅＳｃｒｉｐｔ 手册 · 泛型","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"fullwidth","ambiguous":false}
+{"query":"TypeScript sc · fx","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.typescriptlang.org","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"host","ambiguous":false}
+{"query":"www.typescriptlang.org/docs/handbook/2/generics.html","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"hostPath","ambiguous":false}
+{"query":"https://www.typescriptlang.org/docs/handbook/2/generics.html","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"fullUrl","ambiguous":false}
+{"query":"TypeScript 手册 泛型","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"titleNoPunct","ambiguous":false}
+{"query":"泛型","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"titleToken","ambiguous":false}
+{"query":"constraints","expectedUrl":"https://www.typescriptlang.org/docs/handbook/2/generics.html","variant":"bodyToken","ambiguous":false}
+{"query":"Rust 程序设计语言","expectedUrl":"https://doc.rust-lang.org/book/","variant":"title","ambiguous":false}
+{"query":"rust 程序设计语言","expectedUrl":"https://doc.rust-lang.org/book/","variant":"lower","ambiguous":false}
+{"query":"RuSt 程序设计语言","expectedUrl":"https://doc.rust-lang.org/book/","variant":"mixedCase","ambiguous":false}
+{"query":"Rust 程序","expectedUrl":"https://doc.rust-lang.org/book/","variant":"prefix60","ambiguous":false}
+{"query":"序设计语言","expectedUrl":"https://doc.rust-lang.org/book/","variant":"tail40","ambiguous":false}
+{"query":"Rust   程序设计语言","expectedUrl":"https://doc.rust-lang.org/book/","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｒｕｓｔ 程序设计语言","expectedUrl":"https://doc.rust-lang.org/book/","variant":"fullwidth","ambiguous":false}
+{"query":"Rust cxsjyy","expectedUrl":"https://doc.rust-lang.org/book/","variant":"pinyinInitials","ambiguous":false}
+{"query":"doc.rust-lang.org","expectedUrl":"https://doc.rust-lang.org/book/","variant":"host","ambiguous":false}
+{"query":"doc.rust-lang.org/book/","expectedUrl":"https://doc.rust-lang.org/book/","variant":"hostPath","ambiguous":false}
+{"query":"https://doc.rust-lang.org/book/","expectedUrl":"https://doc.rust-lang.org/book/","variant":"fullUrl","ambiguous":false}
+{"query":"rust","expectedUrl":"https://doc.rust-lang.org/book/","variant":"titleToken","ambiguous":false}
+{"query":"ownership","expectedUrl":"https://doc.rust-lang.org/book/","variant":"bodyToken","ambiguous":false}
+{"query":"SQLite FTS5 全文检索","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"title","ambiguous":false}
+{"query":"sqlite fts5 全文检索","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"lower","ambiguous":false}
+{"query":"SqLiTe FtS5 全文检索","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"mixedCase","ambiguous":false}
+{"query":"SQLite FTS","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"prefix60","ambiguous":false}
+{"query":"S5 全文检索","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"tail40","ambiguous":false}
+{"query":"SQLite   FTS5   全文检索","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"paddedSpaces","ambiguous":false}
+{"query":"ＳＱＬｉｔｅ ＦＴＳ５ 全文检索","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"fullwidth","ambiguous":false}
+{"query":"SQLite FTS5 qwjs","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.sqlite.org","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"host","ambiguous":false}
+{"query":"www.sqlite.org/fts5.html","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"hostPath","ambiguous":false}
+{"query":"https://www.sqlite.org/fts5.html","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"fullUrl","ambiguous":false}
+{"query":"sqlite","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"titleToken","ambiguous":false}
+{"query":"tokenizer","expectedUrl":"https://www.sqlite.org/fts5.html","variant":"bodyToken","ambiguous":false}
+{"query":"PostgreSQL 15 文档","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"title","ambiguous":false}
+{"query":"postgresql 15 文档","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"lower","ambiguous":false}
+{"query":"PoStGrEsQl 15 文档","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"mixedCase","ambiguous":false}
+{"query":"PostgreSQL","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"prefix60","ambiguous":false}
+{"query":"L 15 文档","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"tail40","ambiguous":false}
+{"query":"PostgreSQL   15   文档","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"paddedSpaces","ambiguous":false}
+{"query":"ＰｏｓｔｇｒｅＳＱＬ １５ 文档","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"fullwidth","ambiguous":false}
+{"query":"PostgreSQL 15 wd","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.postgresql.org","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"host","ambiguous":false}
+{"query":"www.postgresql.org/docs/15/index.html","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"hostPath","ambiguous":false}
+{"query":"https://www.postgresql.org/docs/15/index.html","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"fullUrl","ambiguous":false}
+{"query":"postgresql","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"titleToken","ambiguous":false}
+{"query":"transaction","expectedUrl":"https://www.postgresql.org/docs/15/index.html","variant":"bodyToken","ambiguous":false}
+{"query":"Kubernetes 概念 · Pod 与 Service","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"title","ambiguous":false}
+{"query":"kubernetes 概念 · pod 与 service","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"lower","ambiguous":false}
+{"query":"KuBeRnEtEs 概念 · PoD 与 sErViCe","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"mixedCase","ambiguous":false}
+{"query":"Kubernetes 概念 · Po","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"prefix60","ambiguous":false}
+{"query":"od 与 Service","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"tail40","ambiguous":false}
+{"query":"Kubernetes   概念   ·   Pod   与   Service","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｋｕｂｅｒｎｅｔｅｓ 概念 · Ｐｏｄ 与 Ｓｅｒｖｉｃｅ","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"fullwidth","ambiguous":false}
+{"query":"Kubernetes gn · Pod y Service","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"pinyinInitials","ambiguous":false}
+{"query":"kubernetes.io","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"host","ambiguous":false}
+{"query":"kubernetes.io/zh-cn/docs/concepts/","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"hostPath","ambiguous":false}
+{"query":"https://kubernetes.io/zh-cn/docs/concepts/","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"fullUrl","ambiguous":false}
+{"query":"Kubernetes 概念 Pod 与 Service","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"titleNoPunct","ambiguous":false}
+{"query":"kubernetes","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"titleToken","ambiguous":false}
+{"query":"orchestration","expectedUrl":"https://kubernetes.io/zh-cn/docs/concepts/","variant":"bodyToken","ambiguous":false}
+{"query":"Docker 入门 · 容器与镜像","expectedUrl":"https://docs.docker.com/get-started/","variant":"title","ambiguous":false}
+{"query":"docker 入门 · 容器与镜像","expectedUrl":"https://docs.docker.com/get-started/","variant":"lower","ambiguous":false}
+{"query":"DoCkEr 入门 · 容器与镜像","expectedUrl":"https://docs.docker.com/get-started/","variant":"mixedCase","ambiguous":false}
+{"query":"Docker 入门 ·","expectedUrl":"https://docs.docker.com/get-started/","variant":"prefix60","ambiguous":false}
+{"query":"· 容器与镜像","expectedUrl":"https://docs.docker.com/get-started/","variant":"tail40","ambiguous":false}
+{"query":"Docker   入门   ·   容器与镜像","expectedUrl":"https://docs.docker.com/get-started/","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｄｏｃｋｅｒ 入门 · 容器与镜像","expectedUrl":"https://docs.docker.com/get-started/","variant":"fullwidth","ambiguous":false}
+{"query":"Docker rm · rqyjx","expectedUrl":"https://docs.docker.com/get-started/","variant":"pinyinInitials","ambiguous":false}
+{"query":"docs.docker.com","expectedUrl":"https://docs.docker.com/get-started/","variant":"host","ambiguous":false}
+{"query":"docs.docker.com/get-started/","expectedUrl":"https://docs.docker.com/get-started/","variant":"hostPath","ambiguous":false}
+{"query":"https://docs.docker.com/get-started/","expectedUrl":"https://docs.docker.com/get-started/","variant":"fullUrl","ambiguous":false}
+{"query":"Docker 入门 容器与镜像","expectedUrl":"https://docs.docker.com/get-started/","variant":"titleNoPunct","ambiguous":false}
+{"query":"docker","expectedUrl":"https://docs.docker.com/get-started/","variant":"titleToken","ambiguous":false}
+{"query":"dockerfile","expectedUrl":"https://docs.docker.com/get-started/","variant":"bodyToken","ambiguous":false}
+{"query":"Nginx 反向代理配置","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"title","ambiguous":false}
+{"query":"nginx 反向代理配置","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"lower","ambiguous":false}
+{"query":"NgInX 反向代理配置","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"mixedCase","ambiguous":false}
+{"query":"Nginx 反向","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"prefix60","ambiguous":false}
+{"query":"向代理配置","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"tail40","ambiguous":false}
+{"query":"Nginx   反向代理配置","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｎｇｉｎｘ 反向代理配置","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"fullwidth","ambiguous":false}
+{"query":"Nginx fxdlpz","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"pinyinInitials","ambiguous":false}
+{"query":"nginx.org","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"host","ambiguous":false}
+{"query":"nginx.org/en/docs/http/ngx_http_proxy_module.html","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"hostPath","ambiguous":false}
+{"query":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"fullUrl","ambiguous":false}
+{"query":"nginx","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"titleToken","ambiguous":false}
+{"query":"upstream","expectedUrl":"https://nginx.org/en/docs/http/ngx_http_proxy_module.html","variant":"bodyToken","ambiguous":false}
+{"query":"Deno 手册","expectedUrl":"https://deno.land/manual","variant":"title","ambiguous":false}
+{"query":"deno 手册","expectedUrl":"https://deno.land/manual","variant":"lower","ambiguous":false}
+{"query":"DeNo 手册","expectedUrl":"https://deno.land/manual","variant":"mixedCase","ambiguous":false}
+{"query":"Deno","expectedUrl":"https://deno.land/manual","variant":"prefix60","ambiguous":false}
+{"query":"o 手册","expectedUrl":"https://deno.land/manual","variant":"tail40","ambiguous":false}
+{"query":"Deno   手册","expectedUrl":"https://deno.land/manual","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｄｅｎｏ 手册","expectedUrl":"https://deno.land/manual","variant":"fullwidth","ambiguous":false}
+{"query":"Deno sc","expectedUrl":"https://deno.land/manual","variant":"pinyinInitials","ambiguous":false}
+{"query":"deno.land","expectedUrl":"https://deno.land/manual","variant":"host","ambiguous":false}
+{"query":"deno.land/manual","expectedUrl":"https://deno.land/manual","variant":"hostPath","ambiguous":false}
+{"query":"https://deno.land/manual","expectedUrl":"https://deno.land/manual","variant":"fullUrl","ambiguous":false}
+{"query":"deno","expectedUrl":"https://deno.land/manual","variant":"titleToken","ambiguous":false}
+{"query":"permissions","expectedUrl":"https://deno.land/manual","variant":"bodyToken","ambiguous":false}
+{"query":"如何评价 TypeScript 7.0 原生编译器？ - 知乎","expectedUrl":"https://www.zhihu.com/question/66889900","variant":"title","ambiguous":false}
+{"query":"如何评价 typescript 7.0 原生编译器？ - 知乎","expectedUrl":"https://www.zhihu.com/question/66889900","variant":"lower","ambiguous":false}
+{"query":"如何评价 TyPeScRiPt 7.0 原生编译器？ - 知乎","expectedUrl":"https://www.zhihu.com/question/66889900","variant":"mixedCase","ambiguous":false}
+{"query":"如何评价 TypeScript 7.0","expectedUrl":"https://www.zhihu.com/question/66889900","variant":"prefix60","ambiguous":false}
+{"query":"0 原生编译器？ - 知乎","expectedUrl":"https://www.zhihu.com/question/66889900","variant":"tail40","ambiguous":false}
+{"query":"如何评价   TypeScript   7.0   原生编译器？   -   知乎","expectedUrl":"https://www.zhihu.com/question/66889900","variant":"paddedSpaces","ambiguous":false}
+{"query":"如何评价 ＴｙｐｅＳｃｒｉｐｔ ７．０ 原生编译器？ － 知乎","expectedUrl":"https://www.zhihu.com/question/66889900","variant":"fullwidth","ambiguous":false}
+{"query":"rhpj TypeScript 7.0 ysbyq？ - zh","expectedUrl":"https://www.zhihu.com/question/66889900","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.zhihu.com/question/66889900","expectedUrl":"https://www.zhihu.com/question/66889900","variant":"hostPath","ambiguous":false}
+{"query":"https://www.zhihu.com/question/66889900","expectedUrl":"https://www.zhihu.com/question/66889900","variant":"fullUrl","ambiguous":false}
+{"query":"如何评价 TypeScript 7 0 原生编译器 知乎","expectedUrl":"https://www.zhihu.com/question/66889900","variant":"titleNoPunct","ambiguous":false}
+{"query":"如何评价 TypeScript 7.0 原生编译器？（分享链接）","expectedUrl":"https://www.zhihu.com/question/66889900?utm_source=share","variant":"title","ambiguous":false}
+{"query":"如何评价 typescript 7.0 原生编译器？（分享链接）","expectedUrl":"https://www.zhihu.com/question/66889900?utm_source=share","variant":"lower","ambiguous":false}
+{"query":"如何评价 TyPeScRiPt 7.0 原生编译器？（分享链接）","expectedUrl":"https://www.zhihu.com/question/66889900?utm_source=share","variant":"mixedCase","ambiguous":false}
+{"query":"原生编译器？（分享链接）","expectedUrl":"https://www.zhihu.com/question/66889900?utm_source=share","variant":"tail40","ambiguous":false}
+{"query":"如何评价   TypeScript   7.0   原生编译器？（分享链接）","expectedUrl":"https://www.zhihu.com/question/66889900?utm_source=share","variant":"paddedSpaces","ambiguous":false}
+{"query":"如何评价 ＴｙｐｅＳｃｒｉｐｔ ７．０ 原生编译器？（分享链接）","expectedUrl":"https://www.zhihu.com/question/66889900?utm_source=share","variant":"fullwidth","ambiguous":false}
+{"query":"rhpj TypeScript 7.0 ysbyq？（fxlj）","expectedUrl":"https://www.zhihu.com/question/66889900?utm_source=share","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.zhihu.com/question/66889900?utm_source=share","expectedUrl":"https://www.zhihu.com/question/66889900?utm_source=share","variant":"hostPath","ambiguous":false}
+{"query":"https://www.zhihu.com/question/66889900?utm_source=share","expectedUrl":"https://www.zhihu.com/question/66889900?utm_source=share","variant":"fullUrl","ambiguous":false}
+{"query":"如何评价 TypeScript 7 0 原生编译器 分享链接","expectedUrl":"https://www.zhihu.com/question/66889900?utm_source=share","variant":"titleNoPunct","ambiguous":false}
+{"query":"享链","expectedUrl":"https://www.zhihu.com/question/66889900?utm_source=share","variant":"titleToken","ambiguous":false}
+{"query":"如何评价 TypeScript 7.0 原生编译器？（移动版）","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"title","ambiguous":false}
+{"query":"如何评价 typescript 7.0 原生编译器？（移动版）","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"lower","ambiguous":false}
+{"query":"如何评价 TyPeScRiPt 7.0 原生编译器？（移动版）","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"mixedCase","ambiguous":false}
+{"query":"0 原生编译器？（移动版）","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"tail40","ambiguous":false}
+{"query":"如何评价   TypeScript   7.0   原生编译器？（移动版）","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"paddedSpaces","ambiguous":false}
+{"query":"如何评价 ＴｙｐｅＳｃｒｉｐｔ ７．０ 原生编译器？（移动版）","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"fullwidth","ambiguous":false}
+{"query":"rhpj TypeScript 7.0 ysbyq？（ydb）","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"pinyinInitials","ambiguous":false}
+{"query":"m.zhihu.com","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"host","ambiguous":false}
+{"query":"m.zhihu.com/question/66889900","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"hostPath","ambiguous":false}
+{"query":"https://m.zhihu.com/question/66889900","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"fullUrl","ambiguous":false}
+{"query":"如何评价 TypeScript 7 0 原生编译器 移动版","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"titleNoPunct","ambiguous":false}
+{"query":"移动","expectedUrl":"https://m.zhihu.com/question/66889900","variant":"titleToken","ambiguous":false}
+{"query":"如何评价 TypeScript 7.0 原生编译器？（高赞回答）","expectedUrl":"https://www.zhihu.com/question/66889900/answer/99887766","variant":"title","ambiguous":false}
+{"query":"如何评价 typescript 7.0 原生编译器？（高赞回答）","expectedUrl":"https://www.zhihu.com/question/66889900/answer/99887766","variant":"lower","ambiguous":false}
+{"query":"如何评价 TyPeScRiPt 7.0 原生编译器？（高赞回答）","expectedUrl":"https://www.zhihu.com/question/66889900/answer/99887766","variant":"mixedCase","ambiguous":false}
+{"query":"原生编译器？（高赞回答）","expectedUrl":"https://www.zhihu.com/question/66889900/answer/99887766","variant":"tail40","ambiguous":false}
+{"query":"如何评价   TypeScript   7.0   原生编译器？（高赞回答）","expectedUrl":"https://www.zhihu.com/question/66889900/answer/99887766","variant":"paddedSpaces","ambiguous":false}
+{"query":"如何评价 ＴｙｐｅＳｃｒｉｐｔ ７．０ 原生编译器？（高赞回答）","expectedUrl":"https://www.zhihu.com/question/66889900/answer/99887766","variant":"fullwidth","ambiguous":false}
+{"query":"rhpj TypeScript 7.0 ysbyq？（gzhd）","expectedUrl":"https://www.zhihu.com/question/66889900/answer/99887766","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.zhihu.com/question/66889900/answer/99887766","expectedUrl":"https://www.zhihu.com/question/66889900/answer/99887766","variant":"hostPath","ambiguous":false}
+{"query":"https://www.zhihu.com/question/66889900/answer/99887766","expectedUrl":"https://www.zhihu.com/question/66889900/answer/99887766","variant":"fullUrl","ambiguous":false}
+{"query":"如何评价 TypeScript 7 0 原生编译器 高赞回答","expectedUrl":"https://www.zhihu.com/question/66889900/answer/99887766","variant":"titleNoPunct","ambiguous":false}
+{"query":"高赞","expectedUrl":"https://www.zhihu.com/question/66889900/answer/99887766","variant":"titleToken","ambiguous":false}
+{"query":"知乎专栏 · 前端工程化实践","expectedUrl":"https://zhuanlan.zhihu.com/p/55667788","variant":"title","ambiguous":false}
+{"query":"知乎专栏 · 前端","expectedUrl":"https://zhuanlan.zhihu.com/p/55667788","variant":"prefix60","ambiguous":false}
+{"query":"端工程化实践","expectedUrl":"https://zhuanlan.zhihu.com/p/55667788","variant":"tail40","ambiguous":false}
+{"query":"知乎专栏   ·   前端工程化实践","expectedUrl":"https://zhuanlan.zhihu.com/p/55667788","variant":"paddedSpaces","ambiguous":false}
+{"query":"zhzl · qdgchsj","expectedUrl":"https://zhuanlan.zhihu.com/p/55667788","variant":"pinyinInitials","ambiguous":false}
+{"query":"zhuanlan.zhihu.com","expectedUrl":"https://zhuanlan.zhihu.com/p/55667788","variant":"host","ambiguous":false}
+{"query":"zhuanlan.zhihu.com/p/55667788","expectedUrl":"https://zhuanlan.zhihu.com/p/55667788","variant":"hostPath","ambiguous":false}
+{"query":"https://zhuanlan.zhihu.com/p/55667788","expectedUrl":"https://zhuanlan.zhihu.com/p/55667788","variant":"fullUrl","ambiguous":false}
+{"query":"知乎专栏 前端工程化实践","expectedUrl":"https://zhuanlan.zhihu.com/p/55667788","variant":"titleNoPunct","ambiguous":false}
+{"query":"乎专","expectedUrl":"https://zhuanlan.zhihu.com/p/55667788","variant":"titleToken","ambiguous":false}
+{"query":"掘金 · Vite 5 性能优化实战","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"title","ambiguous":false}
+{"query":"掘金 · vite 5 性能优化实战","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"lower","ambiguous":false}
+{"query":"掘金 · ViTe 5 性能优化实战","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"mixedCase","ambiguous":false}
+{"query":"掘金 · Vite 5","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"prefix60","ambiguous":false}
+{"query":"5 性能优化实战","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"tail40","ambiguous":false}
+{"query":"掘金   ·   Vite   5   性能优化实战","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"paddedSpaces","ambiguous":false}
+{"query":"掘金 · Ｖｉｔｅ ５ 性能优化实战","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"fullwidth","ambiguous":false}
+{"query":"jj · Vite 5 xnyhsz","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"pinyinInitials","ambiguous":false}
+{"query":"juejin.cn","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"host","ambiguous":false}
+{"query":"juejin.cn/post/7123456789012345678","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"hostPath","ambiguous":false}
+{"query":"https://juejin.cn/post/7123456789012345678","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"fullUrl","ambiguous":false}
+{"query":"掘金 Vite 5 性能优化实战","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"titleNoPunct","ambiguous":false}
+{"query":"掘金","expectedUrl":"https://juejin.cn/post/7123456789012345678","variant":"titleToken","ambiguous":false}
+{"query":"CSDN · Node.js worker_threads 实战","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"title","ambiguous":false}
+{"query":"csdn · node.js worker_threads 实战","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"lower","ambiguous":false}
+{"query":"CsDn · NoDe.Js WoRkEr_ThReAdS 实战","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"mixedCase","ambiguous":false}
+{"query":"CSDN · Node.js worke","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"prefix60","ambiguous":false}
+{"query":"er_threads 实战","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"tail40","ambiguous":false}
+{"query":"CSDN   ·   Node.js   worker_threads   实战","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"paddedSpaces","ambiguous":false}
+{"query":"ＣＳＤＮ · Ｎｏｄｅ．ｊｓ ｗｏｒｋｅｒ＿ｔｈｒｅａｄｓ 实战","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"fullwidth","ambiguous":false}
+{"query":"CSDN · Node.js worker_threads sz","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"pinyinInitials","ambiguous":false}
+{"query":"blog.csdn.net","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"host","ambiguous":false}
+{"query":"blog.csdn.net/weixin_12345678/article/details/130000000","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"hostPath","ambiguous":false}
+{"query":"https://blog.csdn.net/weixin_12345678/article/details/130000000","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"fullUrl","ambiguous":false}
+{"query":"CSDN Node js worker threads 实战","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"titleNoPunct","ambiguous":false}
+{"query":"worker_threads","expectedUrl":"https://blog.csdn.net/weixin_12345678/article/details/130000000","variant":"titleToken","ambiguous":false}
+{"query":"【硬核】浏览器地址栏是怎么工作的？","expectedUrl":"https://www.bilibili.com/video/BV1xx411c7mD","variant":"title","ambiguous":false}
+{"query":"【硬核】浏览器地址栏是","expectedUrl":"https://www.bilibili.com/video/BV1xx411c7mD","variant":"prefix60","ambiguous":false}
+{"query":"是怎么工作的？","expectedUrl":"https://www.bilibili.com/video/BV1xx411c7mD","variant":"tail40","ambiguous":false}
+{"query":"【yh】llqdzlszmgzd？","expectedUrl":"https://www.bilibili.com/video/BV1xx411c7mD","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.bilibili.com","expectedUrl":"https://www.bilibili.com/video/BV1xx411c7mD","variant":"host","ambiguous":false}
+{"query":"www.bilibili.com/video/BV1xx411c7mD","expectedUrl":"https://www.bilibili.com/video/BV1xx411c7mD","variant":"hostPath","ambiguous":false}
+{"query":"https://www.bilibili.com/video/BV1xx411c7mD","expectedUrl":"https://www.bilibili.com/video/BV1xx411c7mD","variant":"fullUrl","ambiguous":false}
+{"query":"硬核 浏览器地址栏是怎么工作的","expectedUrl":"https://www.bilibili.com/video/BV1xx411c7mD","variant":"titleNoPunct","ambiguous":false}
+{"query":"硬核","expectedUrl":"https://www.bilibili.com/video/BV1xx411c7mD","variant":"titleToken","ambiguous":false}
+{"query":"bilibili","expectedUrl":"https://www.bilibili.com/video/BV1xx411c7mD","variant":"bodyToken","ambiguous":false}
+{"query":"少数派 · 我的 Omnibox 使用技巧","expectedUrl":"https://sspai.com/post/789012","variant":"title","ambiguous":false}
+{"query":"少数派 · 我的 omnibox 使用技巧","expectedUrl":"https://sspai.com/post/789012","variant":"lower","ambiguous":false}
+{"query":"少数派 · 我的 OmNiBoX 使用技巧","expectedUrl":"https://sspai.com/post/789012","variant":"mixedCase","ambiguous":false}
+{"query":"少数派 · 我的 Omni","expectedUrl":"https://sspai.com/post/789012","variant":"prefix60","ambiguous":false}
+{"query":"ibox 使用技巧","expectedUrl":"https://sspai.com/post/789012","variant":"tail40","ambiguous":false}
+{"query":"少数派   ·   我的   Omnibox   使用技巧","expectedUrl":"https://sspai.com/post/789012","variant":"paddedSpaces","ambiguous":false}
+{"query":"少数派 · 我的 Ｏｍｎｉｂｏｘ 使用技巧","expectedUrl":"https://sspai.com/post/789012","variant":"fullwidth","ambiguous":false}
+{"query":"ssp · wd Omnibox syjq","expectedUrl":"https://sspai.com/post/789012","variant":"pinyinInitials","ambiguous":false}
+{"query":"sspai.com","expectedUrl":"https://sspai.com/post/789012","variant":"host","ambiguous":false}
+{"query":"sspai.com/post/789012","expectedUrl":"https://sspai.com/post/789012","variant":"hostPath","ambiguous":false}
+{"query":"https://sspai.com/post/789012","expectedUrl":"https://sspai.com/post/789012","variant":"fullUrl","ambiguous":false}
+{"query":"少数派 我的 Omnibox 使用技巧","expectedUrl":"https://sspai.com/post/789012","variant":"titleNoPunct","ambiguous":false}
+{"query":"少数","expectedUrl":"https://sspai.com/post/789012","variant":"titleToken","ambiguous":false}
+{"query":"V2EX · 大家平时怎么写地址栏搜索？","expectedUrl":"https://www.v2ex.com/t/900123","variant":"title","ambiguous":false}
+{"query":"v2ex · 大家平时怎么写地址栏搜索？","expectedUrl":"https://www.v2ex.com/t/900123","variant":"lower","ambiguous":false}
+{"query":"V2eX · 大家平时怎么写地址栏搜索？","expectedUrl":"https://www.v2ex.com/t/900123","variant":"mixedCase","ambiguous":false}
+{"query":"V2EX · 大家平时怎","expectedUrl":"https://www.v2ex.com/t/900123","variant":"prefix60","ambiguous":false}
+{"query":"么写地址栏搜索？","expectedUrl":"https://www.v2ex.com/t/900123","variant":"tail40","ambiguous":false}
+{"query":"V2EX   ·   大家平时怎么写地址栏搜索？","expectedUrl":"https://www.v2ex.com/t/900123","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｖ２ＥＸ · 大家平时怎么写地址栏搜索？","expectedUrl":"https://www.v2ex.com/t/900123","variant":"fullwidth","ambiguous":false}
+{"query":"V2EX · djpszmxdzlss？","expectedUrl":"https://www.v2ex.com/t/900123","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.v2ex.com","expectedUrl":"https://www.v2ex.com/t/900123","variant":"host","ambiguous":false}
+{"query":"www.v2ex.com/t/900123","expectedUrl":"https://www.v2ex.com/t/900123","variant":"hostPath","ambiguous":false}
+{"query":"https://www.v2ex.com/t/900123","expectedUrl":"https://www.v2ex.com/t/900123","variant":"fullUrl","ambiguous":false}
+{"query":"V2EX 大家平时怎么写地址栏搜索","expectedUrl":"https://www.v2ex.com/t/900123","variant":"titleNoPunct","ambiguous":false}
+{"query":"v2ex","expectedUrl":"https://www.v2ex.com/t/900123","variant":"titleToken","ambiguous":false}
+{"query":"阮一峰 · 科技爱好者周刊","expectedUrl":"https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","variant":"title","ambiguous":false}
+{"query":"阮一峰 · 科技","expectedUrl":"https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","variant":"prefix60","ambiguous":false}
+{"query":"技爱好者周刊","expectedUrl":"https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","variant":"tail40","ambiguous":false}
+{"query":"阮一峰   ·   科技爱好者周刊","expectedUrl":"https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","variant":"paddedSpaces","ambiguous":false}
+{"query":"阮y峰 · kjahzzk","expectedUrl":"https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.ruanyifeng.com","expectedUrl":"https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","variant":"host","ambiguous":false}
+{"query":"www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","expectedUrl":"https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","variant":"hostPath","ambiguous":false}
+{"query":"https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","expectedUrl":"https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","variant":"fullUrl","ambiguous":false}
+{"query":"阮一峰 科技爱好者周刊","expectedUrl":"https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","variant":"titleNoPunct","ambiguous":false}
+{"query":"阮一","expectedUrl":"https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html","variant":"titleToken","ambiguous":false}
+{"query":"How does the browser omnibox work? - Stack Overflow","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"title","ambiguous":false}
+{"query":"how does the browser omnibox work? - stack overflow","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"lower","ambiguous":false}
+{"query":"HoW dOeS tHe BrOwSeR oMnIbOx WoRk? - StAcK oVeRfLoW","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"mixedCase","ambiguous":false}
+{"query":"How does the browser omnibox wo","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"prefix60","ambiguous":false}
+{"query":"ork? - Stack Overflow","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"tail40","ambiguous":false}
+{"query":"How   does   the   browser   omnibox   work?   -   Stack   Overflow","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｈｏｗ ｄｏｅｓ ｔｈｅ ｂｒｏｗｓｅｒ ｏｍｎｉｂｏｘ ｗｏｒｋ？ － Ｓｔａｃｋ Ｏｖｅｒｆｌｏｗ","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"fullwidth","ambiguous":false}
+{"query":"stackoverflow.com","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"host","ambiguous":false}
+{"query":"stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"hostPath","ambiguous":false}
+{"query":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"fullUrl","ambiguous":false}
+{"query":"How does the browser omnibox work Stack Overflow","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"titleNoPunct","ambiguous":false}
+{"query":"overflow","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"titleToken","ambiguous":false}
+{"query":"stackoverflow","expectedUrl":"https://stackoverflow.com/questions/12345678/how-does-the-browser-omnibox-work","variant":"bodyToken","ambiguous":false}
+{"query":"typescript - npm","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"title","ambiguous":false}
+{"query":"TyPeScRiPt - NpM","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"mixedCase","ambiguous":false}
+{"query":"typescript","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"prefix60","ambiguous":false}
+{"query":"t - npm","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"tail40","ambiguous":false}
+{"query":"typescript   -   npm","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"paddedSpaces","ambiguous":false}
+{"query":"ｔｙｐｅｓｃｒｉｐｔ － ｎｐｍ","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"fullwidth","ambiguous":false}
+{"query":"www.npmjs.com","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"host","ambiguous":false}
+{"query":"www.npmjs.com/package/typescript","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"hostPath","ambiguous":false}
+{"query":"https://www.npmjs.com/package/typescript","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"fullUrl","ambiguous":false}
+{"query":"typescript npm","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"titleNoPunct","ambiguous":false}
+{"query":"npm","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"titleToken","ambiguous":false}
+{"query":"dependency","expectedUrl":"https://www.npmjs.com/package/typescript","variant":"bodyToken","ambiguous":false}
+{"query":"Building a browser from scratch - YouTube","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"title","ambiguous":false}
+{"query":"building a browser from scratch - youtube","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"lower","ambiguous":false}
+{"query":"BuIlDiNg A bRoWsEr FrOm ScRaTcH - yOuTuBe","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"mixedCase","ambiguous":false}
+{"query":"Building a browser from s","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"prefix60","ambiguous":false}
+{"query":"scratch - YouTube","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"tail40","ambiguous":false}
+{"query":"Building   a   browser   from   scratch   -   YouTube","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｂｕｉｌｄｉｎｇ ａ ｂｒｏｗｓｅｒ ｆｒｏｍ ｓｃｒａｔｃｈ － ＹｏｕＴｕｂｅ","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"fullwidth","ambiguous":false}
+{"query":"www.youtube.com","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"host","ambiguous":false}
+{"query":"www.youtube.com/watch?v=dQw4w9WgXcQ","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"hostPath","ambiguous":false}
+{"query":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"fullUrl","ambiguous":false}
+{"query":"Building a browser from scratch YouTube","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"titleNoPunct","ambiguous":false}
+{"query":"building","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"titleToken","ambiguous":false}
+{"query":"chromium","expectedUrl":"https://www.youtube.com/watch?v=dQw4w9WgXcQ","variant":"bodyToken","ambiguous":false}
+{"query":"TypeScript (@typescript) / X","expectedUrl":"https://x.com/typescript","variant":"title","ambiguous":false}
+{"query":"typescript (@typescript) / x","expectedUrl":"https://x.com/typescript","variant":"lower","ambiguous":false}
+{"query":"TyPeScRiPt (@TyPeScRiPt) / X","expectedUrl":"https://x.com/typescript","variant":"mixedCase","ambiguous":false}
+{"query":"TypeScript (@type","expectedUrl":"https://x.com/typescript","variant":"prefix60","ambiguous":false}
+{"query":"escript) / X","expectedUrl":"https://x.com/typescript","variant":"tail40","ambiguous":false}
+{"query":"TypeScript   (@typescript)   /   X","expectedUrl":"https://x.com/typescript","variant":"paddedSpaces","ambiguous":false}
+{"query":"ＴｙｐｅＳｃｒｉｐｔ （＠ｔｙｐｅｓｃｒｉｐｔ） ／ Ｘ","expectedUrl":"https://x.com/typescript","variant":"fullwidth","ambiguous":false}
+{"query":"x.com","expectedUrl":"https://x.com/typescript","variant":"host","ambiguous":false}
+{"query":"x.com/typescript","expectedUrl":"https://x.com/typescript","variant":"hostPath","ambiguous":false}
+{"query":"https://x.com/typescript","expectedUrl":"https://x.com/typescript","variant":"fullUrl","ambiguous":false}
+{"query":"TypeScript typescript X","expectedUrl":"https://x.com/typescript","variant":"titleNoPunct","ambiguous":false}
+{"query":"announcements","expectedUrl":"https://x.com/typescript","variant":"bodyToken","ambiguous":false}
+{"query":"Hacker News","expectedUrl":"https://news.ycombinator.com/","variant":"title","ambiguous":false}
+{"query":"hacker news","expectedUrl":"https://news.ycombinator.com/","variant":"lower","ambiguous":false}
+{"query":"HaCkEr NeWs","expectedUrl":"https://news.ycombinator.com/","variant":"mixedCase","ambiguous":false}
+{"query":"Hacker","expectedUrl":"https://news.ycombinator.com/","variant":"prefix60","ambiguous":false}
+{"query":"News","expectedUrl":"https://news.ycombinator.com/","variant":"tail40","ambiguous":false}
+{"query":"Hacker   News","expectedUrl":"https://news.ycombinator.com/","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｈａｃｋｅｒ Ｎｅｗｓ","expectedUrl":"https://news.ycombinator.com/","variant":"fullwidth","ambiguous":false}
+{"query":"news.ycombinator.com","expectedUrl":"https://news.ycombinator.com/","variant":"host","ambiguous":false}
+{"query":"news.ycombinator.com/","expectedUrl":"https://news.ycombinator.com/","variant":"hostPath","ambiguous":false}
+{"query":"https://news.ycombinator.com/","expectedUrl":"https://news.ycombinator.com/","variant":"fullUrl","ambiguous":false}
+{"query":"hacker","expectedUrl":"https://news.ycombinator.com/","variant":"titleToken","ambiguous":false}
+{"query":"ycombinator","expectedUrl":"https://news.ycombinator.com/","variant":"bodyToken","ambiguous":false}
+{"query":"百度一下，你就知道","expectedUrl":"https://www.baidu.com/","variant":"title","ambiguous":false}
+{"query":"百度一下，你","expectedUrl":"https://www.baidu.com/","variant":"prefix60","ambiguous":false}
+{"query":"你就知道","expectedUrl":"https://www.baidu.com/","variant":"tail40","ambiguous":false}
+{"query":"bdyx，njzd","expectedUrl":"https://www.baidu.com/","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.baidu.com","expectedUrl":"https://www.baidu.com/","variant":"host","ambiguous":false}
+{"query":"www.baidu.com/","expectedUrl":"https://www.baidu.com/","variant":"hostPath","ambiguous":false}
+{"query":"https://www.baidu.com/","expectedUrl":"https://www.baidu.com/","variant":"fullUrl","ambiguous":false}
+{"query":"百度一下 你就知道","expectedUrl":"https://www.baidu.com/","variant":"titleNoPunct","ambiguous":false}
+{"query":"百度","expectedUrl":"https://www.baidu.com/","variant":"titleToken","ambiguous":false}
+{"query":"京东 - 多快好省","expectedUrl":"https://www.jd.com/","variant":"title","ambiguous":false}
+{"query":"京东 - 多","expectedUrl":"https://www.jd.com/","variant":"prefix60","ambiguous":false}
+{"query":"多快好省","expectedUrl":"https://www.jd.com/","variant":"tail40","ambiguous":false}
+{"query":"京东   -   多快好省","expectedUrl":"https://www.jd.com/","variant":"paddedSpaces","ambiguous":false}
+{"query":"京东 － 多快好省","expectedUrl":"https://www.jd.com/","variant":"fullwidth","ambiguous":false}
+{"query":"jd - dkhs","expectedUrl":"https://www.jd.com/","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.jd.com","expectedUrl":"https://www.jd.com/","variant":"host","ambiguous":false}
+{"query":"www.jd.com/","expectedUrl":"https://www.jd.com/","variant":"hostPath","ambiguous":false}
+{"query":"https://www.jd.com/","expectedUrl":"https://www.jd.com/","variant":"fullUrl","ambiguous":false}
+{"query":"京东 多快好省","expectedUrl":"https://www.jd.com/","variant":"titleNoPunct","ambiguous":false}
+{"query":"京东","expectedUrl":"https://www.jd.com/","variant":"titleToken","ambiguous":false}
+{"query":"淘宝网 - 淘！我喜欢","expectedUrl":"https://www.taobao.com/","variant":"title","ambiguous":false}
+{"query":"淘宝网 - 淘","expectedUrl":"https://www.taobao.com/","variant":"prefix60","ambiguous":false}
+{"query":"淘！我喜欢","expectedUrl":"https://www.taobao.com/","variant":"tail40","ambiguous":false}
+{"query":"淘宝网   -   淘！我喜欢","expectedUrl":"https://www.taobao.com/","variant":"paddedSpaces","ambiguous":false}
+{"query":"淘宝网 － 淘！我喜欢","expectedUrl":"https://www.taobao.com/","variant":"fullwidth","ambiguous":false}
+{"query":"tbw - t！wxh","expectedUrl":"https://www.taobao.com/","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.taobao.com","expectedUrl":"https://www.taobao.com/","variant":"host","ambiguous":false}
+{"query":"www.taobao.com/","expectedUrl":"https://www.taobao.com/","variant":"hostPath","ambiguous":false}
+{"query":"https://www.taobao.com/","expectedUrl":"https://www.taobao.com/","variant":"fullUrl","ambiguous":false}
+{"query":"淘宝网 淘 我喜欢","expectedUrl":"https://www.taobao.com/","variant":"titleNoPunct","ambiguous":false}
+{"query":"淘宝","expectedUrl":"https://www.taobao.com/","variant":"titleToken","ambiguous":false}
+{"query":"网易云音乐","expectedUrl":"https://music.163.com/","variant":"title","ambiguous":false}
+{"query":"网易云","expectedUrl":"https://music.163.com/","variant":"prefix60","ambiguous":false}
+{"query":"易云音乐","expectedUrl":"https://music.163.com/","variant":"tail40","ambiguous":false}
+{"query":"wyyyy","expectedUrl":"https://music.163.com/","variant":"pinyinInitials","ambiguous":false}
+{"query":"music.163.com","expectedUrl":"https://music.163.com/","variant":"host","ambiguous":false}
+{"query":"music.163.com/","expectedUrl":"https://music.163.com/","variant":"hostPath","ambiguous":false}
+{"query":"https://music.163.com/","expectedUrl":"https://music.163.com/","variant":"fullUrl","ambiguous":false}
+{"query":"网易","expectedUrl":"https://music.163.com/","variant":"titleToken","ambiguous":false}
+{"query":"豆瓣电影","expectedUrl":"https://movie.douban.com/","variant":"title","ambiguous":false}
+{"query":"豆瓣电","expectedUrl":"https://movie.douban.com/","variant":"prefix60","ambiguous":false}
+{"query":"dbdy","expectedUrl":"https://movie.douban.com/","variant":"pinyinInitials","ambiguous":false}
+{"query":"movie.douban.com","expectedUrl":"https://movie.douban.com/","variant":"host","ambiguous":false}
+{"query":"movie.douban.com/","expectedUrl":"https://movie.douban.com/","variant":"hostPath","ambiguous":false}
+{"query":"https://movie.douban.com/","expectedUrl":"https://movie.douban.com/","variant":"fullUrl","ambiguous":false}
+{"query":"豆瓣","expectedUrl":"https://movie.douban.com/","variant":"titleToken","ambiguous":false}
+{"query":"微博热搜榜","expectedUrl":"https://s.weibo.com/top/summary","variant":"title","ambiguous":false}
+{"query":"微博热","expectedUrl":"https://s.weibo.com/top/summary","variant":"prefix60","ambiguous":false}
+{"query":"博热搜榜","expectedUrl":"https://s.weibo.com/top/summary","variant":"tail40","ambiguous":false}
+{"query":"wbrsb","expectedUrl":"https://s.weibo.com/top/summary","variant":"pinyinInitials","ambiguous":false}
+{"query":"s.weibo.com","expectedUrl":"https://s.weibo.com/top/summary","variant":"host","ambiguous":false}
+{"query":"s.weibo.com/top/summary","expectedUrl":"https://s.weibo.com/top/summary","variant":"hostPath","ambiguous":false}
+{"query":"https://s.weibo.com/top/summary","expectedUrl":"https://s.weibo.com/top/summary","variant":"fullUrl","ambiguous":false}
+{"query":"微博","expectedUrl":"https://s.weibo.com/top/summary","variant":"titleToken","ambiguous":false}
+{"query":"小红书 - 你的生活指南","expectedUrl":"https://www.xiaohongshu.com/explore","variant":"title","ambiguous":false}
+{"query":"小红书 - 你的","expectedUrl":"https://www.xiaohongshu.com/explore","variant":"prefix60","ambiguous":false}
+{"query":"的生活指南","expectedUrl":"https://www.xiaohongshu.com/explore","variant":"tail40","ambiguous":false}
+{"query":"小红书   -   你的生活指南","expectedUrl":"https://www.xiaohongshu.com/explore","variant":"paddedSpaces","ambiguous":false}
+{"query":"小红书 － 你的生活指南","expectedUrl":"https://www.xiaohongshu.com/explore","variant":"fullwidth","ambiguous":false}
+{"query":"xhs - ndshzn","expectedUrl":"https://www.xiaohongshu.com/explore","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.xiaohongshu.com","expectedUrl":"https://www.xiaohongshu.com/explore","variant":"host","ambiguous":false}
+{"query":"www.xiaohongshu.com/explore","expectedUrl":"https://www.xiaohongshu.com/explore","variant":"hostPath","ambiguous":false}
+{"query":"https://www.xiaohongshu.com/explore","expectedUrl":"https://www.xiaohongshu.com/explore","variant":"fullUrl","ambiguous":false}
+{"query":"小红书 你的生活指南","expectedUrl":"https://www.xiaohongshu.com/explore","variant":"titleNoPunct","ambiguous":false}
+{"query":"小红","expectedUrl":"https://www.xiaohongshu.com/explore","variant":"titleToken","ambiguous":false}
+{"query":"Google","expectedUrl":"https://www.google.com/","variant":"title","ambiguous":false}
+{"query":"google","expectedUrl":"https://www.google.com/","variant":"lower","ambiguous":false}
+{"query":"GoOgLe","expectedUrl":"https://www.google.com/","variant":"mixedCase","ambiguous":false}
+{"query":"Goog","expectedUrl":"https://www.google.com/","variant":"prefix60","ambiguous":false}
+{"query":"ogle","expectedUrl":"https://www.google.com/","variant":"tail40","ambiguous":false}
+{"query":"Ｇｏｏｇｌｅ","expectedUrl":"https://www.google.com/","variant":"fullwidth","ambiguous":false}
+{"query":"www.google.com","expectedUrl":"https://www.google.com/","variant":"host","ambiguous":false}
+{"query":"www.google.com/","expectedUrl":"https://www.google.com/","variant":"hostPath","ambiguous":false}
+{"query":"https://www.google.com/","expectedUrl":"https://www.google.com/","variant":"fullUrl","ambiguous":false}
+{"query":"Bing 搜索","expectedUrl":"https://www.bing.com/","variant":"title","ambiguous":false}
+{"query":"bing 搜索","expectedUrl":"https://www.bing.com/","variant":"lower","ambiguous":false}
+{"query":"BiNg 搜索","expectedUrl":"https://www.bing.com/","variant":"mixedCase","ambiguous":false}
+{"query":"Bing","expectedUrl":"https://www.bing.com/","variant":"prefix60","ambiguous":false}
+{"query":"g 搜索","expectedUrl":"https://www.bing.com/","variant":"tail40","ambiguous":false}
+{"query":"Bing   搜索","expectedUrl":"https://www.bing.com/","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｂｉｎｇ 搜索","expectedUrl":"https://www.bing.com/","variant":"fullwidth","ambiguous":false}
+{"query":"Bing ss","expectedUrl":"https://www.bing.com/","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.bing.com","expectedUrl":"https://www.bing.com/","variant":"host","ambiguous":false}
+{"query":"www.bing.com/","expectedUrl":"https://www.bing.com/","variant":"hostPath","ambiguous":false}
+{"query":"https://www.bing.com/","expectedUrl":"https://www.bing.com/","variant":"fullUrl","ambiguous":false}
+{"query":"bing","expectedUrl":"https://www.bing.com/","variant":"titleToken","ambiguous":false}
+{"query":"microsoft","expectedUrl":"https://www.bing.com/","variant":"bodyToken","ambiguous":false}
+{"query":"Figma: The Collaborative Interface Design Tool","expectedUrl":"https://www.figma.com/","variant":"title","ambiguous":false}
+{"query":"figma: the collaborative interface design tool","expectedUrl":"https://www.figma.com/","variant":"lower","ambiguous":false}
+{"query":"FiGmA: tHe CoLlAbOrAtIvE iNtErFaCe DeSiGn ToOl","expectedUrl":"https://www.figma.com/","variant":"mixedCase","ambiguous":false}
+{"query":"Figma: The Collaborative Int","expectedUrl":"https://www.figma.com/","variant":"prefix60","ambiguous":false}
+{"query":"terface Design Tool","expectedUrl":"https://www.figma.com/","variant":"tail40","ambiguous":false}
+{"query":"Figma:   The   Collaborative   Interface   Design   Tool","expectedUrl":"https://www.figma.com/","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｆｉｇｍａ： Ｔｈｅ Ｃｏｌｌａｂｏｒａｔｉｖｅ Ｉｎｔｅｒｆａｃｅ Ｄｅｓｉｇｎ Ｔｏｏｌ","expectedUrl":"https://www.figma.com/","variant":"fullwidth","ambiguous":false}
+{"query":"www.figma.com","expectedUrl":"https://www.figma.com/","variant":"host","ambiguous":false}
+{"query":"www.figma.com/","expectedUrl":"https://www.figma.com/","variant":"hostPath","ambiguous":false}
+{"query":"https://www.figma.com/","expectedUrl":"https://www.figma.com/","variant":"fullUrl","ambiguous":false}
+{"query":"Figma The Collaborative Interface Design Tool","expectedUrl":"https://www.figma.com/","variant":"titleNoPunct","ambiguous":false}
+{"query":"collaborative","expectedUrl":"https://www.figma.com/","variant":"titleToken","ambiguous":false}
+{"query":"prototyping","expectedUrl":"https://www.figma.com/","variant":"bodyToken","ambiguous":false}
+{"query":"Notion – Your connected workspace","expectedUrl":"https://www.notion.so/","variant":"title","ambiguous":false}
+{"query":"notion – your connected workspace","expectedUrl":"https://www.notion.so/","variant":"lower","ambiguous":false}
+{"query":"NoTiOn – YoUr CoNnEcTeD wOrKsPaCe","expectedUrl":"https://www.notion.so/","variant":"mixedCase","ambiguous":false}
+{"query":"Notion – Your connec","expectedUrl":"https://www.notion.so/","variant":"prefix60","ambiguous":false}
+{"query":"cted workspace","expectedUrl":"https://www.notion.so/","variant":"tail40","ambiguous":false}
+{"query":"Notion   –   Your   connected   workspace","expectedUrl":"https://www.notion.so/","variant":"paddedSpaces","ambiguous":false}
+{"query":"Ｎｏｔｉｏｎ – Ｙｏｕｒ ｃｏｎｎｅｃｔｅｄ ｗｏｒｋｓｐａｃｅ","expectedUrl":"https://www.notion.so/","variant":"fullwidth","ambiguous":false}
+{"query":"www.notion.so","expectedUrl":"https://www.notion.so/","variant":"host","ambiguous":false}
+{"query":"www.notion.so/","expectedUrl":"https://www.notion.so/","variant":"hostPath","ambiguous":false}
+{"query":"https://www.notion.so/","expectedUrl":"https://www.notion.so/","variant":"fullUrl","ambiguous":false}
+{"query":"Notion Your connected workspace","expectedUrl":"https://www.notion.so/","variant":"titleNoPunct","ambiguous":false}
+{"query":"connected","expectedUrl":"https://www.notion.so/","variant":"titleToken","ambiguous":false}
+{"query":"collaboration","expectedUrl":"https://www.notion.so/","variant":"bodyToken","ambiguous":false}
+{"query":"语雀 · 专业的云端知识库","expectedUrl":"https://www.yuque.com/","variant":"title","ambiguous":false}
+{"query":"语雀 · 专业的","expectedUrl":"https://www.yuque.com/","variant":"prefix60","ambiguous":false}
+{"query":"的云端知识库","expectedUrl":"https://www.yuque.com/","variant":"tail40","ambiguous":false}
+{"query":"语雀   ·   专业的云端知识库","expectedUrl":"https://www.yuque.com/","variant":"paddedSpaces","ambiguous":false}
+{"query":"y雀 · zydydzsk","expectedUrl":"https://www.yuque.com/","variant":"pinyinInitials","ambiguous":false}
+{"query":"www.yuque.com","expectedUrl":"https://www.yuque.com/","variant":"host","ambiguous":false}
+{"query":"www.yuque.com/","expectedUrl":"https://www.yuque.com/","variant":"hostPath","ambiguous":false}
+{"query":"https://www.yuque.com/","expectedUrl":"https://www.yuque.com/","variant":"fullUrl","ambiguous":false}
+{"query":"语雀 专业的云端知识库","expectedUrl":"https://www.yuque.com/","variant":"titleNoPunct","ambiguous":false}
+{"query":"语雀","expectedUrl":"https://www.yuque.com/","variant":"titleToken","ambiguous":false}

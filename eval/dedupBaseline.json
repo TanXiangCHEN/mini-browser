@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-11-09T12:52:30.493Z",
+  "corpusVersion": "corpus-v3-difficulty-2026-11-09",
+  "corpus": {
+    "pages": 540,
+    "annotationSha256": "ab29a5e02f6c9f25aa56a16bb018e651db589d51f9df8ef6ec62bb9e07a0f47e"
+  },
+  "truthPairs": 72,
+  "result": {
+    "tp": 72,
+    "fp": 0,
+    "fn": 0,
+    "recall": 1,
+    "precision": 1
+  },
+  "minRecall": 0.95,
+  "note": "同 sameContent 组内两两为真重复；URL 结构镜像（站点前缀 / 跟踪参数）归并后 72 对全部可达"
+}

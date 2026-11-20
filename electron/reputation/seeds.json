@@ -1,0 +1,48 @@
+{
+  "version": "2026.11.14",
+  "note": "内置本地信誉名单种子。只使用 IANA 保留域名（.example/.test/.invalid），不含任何真实恶意网址；运行时以 sha256 哈希形式装载，应用包内不落明文。真实覆盖需由用户导入自维护名单，或后续接入可信威胁情报源。",
+  "categories": ["phishing", "malware", "scam", "suspicious"],
+  "entries": [
+    { "host": "phishing-example.com", "cat": "phishing" },
+    { "host": "secure-login-example.net", "cat": "phishing" },
+    { "host": "account-verify-example.org", "cat": "phishing" },
+    { "host": "paypal-verify-example.com", "cat": "phishing" },
+    { "host": "banking-secure-example.net", "cat": "phishing" },
+    { "host": "wechat-login-example.com", "cat": "phishing" },
+    { "host": "qq-unlock-example.net", "cat": "phishing" },
+    { "host": "alipay-refund-example.com", "cat": "phishing" },
+    { "host": "taobao-order-example.org", "cat": "phishing" },
+    { "host": "icbc-secure-example.com", "cat": "phishing" },
+    { "host": "signin-google-example.net", "cat": "phishing" },
+    { "host": "apple-id-example.org", "cat": "phishing" },
+    { "host": "microsoft-support-example.com", "cat": "phishing" },
+    { "host": "netflix-payment-example.net", "cat": "phishing" },
+    { "host": "dropbox-share-example.com", "cat": "phishing" },
+
+    { "host": "malware-sample.test", "cat": "malware" },
+    { "host": "trojan-download-example.com", "cat": "malware" },
+    { "host": "ransomware-sim-example.net", "cat": "malware" },
+    { "host": "keylogger-sim-example.org", "cat": "malware" },
+    { "host": "coinminer-sim-example.com", "cat": "malware" },
+    { "host": "credential-stealer-example.test", "cat": "malware" },
+    { "host": "fake-installer-example.net", "cat": "malware" },
+    { "host": "cracked-software-example.org", "cat": "malware" },
+    { "host": "macro-doc-example.com", "cat": "malware" },
+    { "host": "payload-host-example.test", "cat": "malware" },
+
+    { "host": "scam-prize-example.com", "cat": "scam" },
+    { "host": "crypto-drain-example.net", "cat": "scam" },
+    { "host": "investment-doubling-example.org", "cat": "scam" },
+    { "host": "fake-lottery-example.com", "cat": "scam" },
+    { "host": "romance-scam-example.net", "cat": "scam" },
+    { "host": "job-scam-example.org", "cat": "scam" },
+    { "host": "invoice-fraud-example.com", "cat": "scam" },
+    { "host": "fake-support-helpdesk-example.net", "cat": "scam" },
+
+    { "host": "malicious-ad-redirect-example.com", "cat": "suspicious" },
+    { "host": "drive-by-download-example.net", "cat": "suspicious" },
+    { "host": "exploit-kit-example.org", "cat": "suspicious" },
+    { "host": "phishing-kit-host-example.test", "cat": "suspicious" },
+    { "host": "credential-harvest-example.com", "cat": "suspicious" }
+  ]
+}

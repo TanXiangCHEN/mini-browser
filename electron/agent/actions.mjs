@@ -1,0 +1,268 @@
+/**
+ * AI 驾驶模式 · 动作执行层
+ *
+ * 只负责「把一个机器动作落到实处」：导航走 UI 的标签/历史逻辑，页面操作走
+ * webContents.executeJavaScript + 注入的页面助手，按键走 Chromium 原生输入事件。
+ * 记账（人话 / 时间线 / 状态）全部由 bridge 负责，这里通过 ctx.refine / ctx.hud
+ * 把「实际点到了什么」回传给播报层，让围观的人看到的是准确的人话。
+ */
+import { PAGE_HELPERS_SOURCE, pageCall } from "./page.mjs";
+import { ACTION_NAMES, clip, hostLabel } from "./language.mjs";
+
+const KEY_MAP = {
+  enter: { keyCode: "Return", text: "\r" },
+  return: { keyCode: "Return", text: "\r" },
+  tab: { keyCode: "Tab", text: "\t" },
+  escape: { keyCode: "Escape" }, esc: { keyCode: "Escape" },
+  backspace: { keyCode: "Backspace" },
+  delete: { keyCode: "Delete" },
+  space: { keyCode: "Space", text: " " },
+  arrowup: { keyCode: "Up" }, arrowdown: { keyCode: "Down" },
+  arrowleft: { keyCode: "Left" }, arrowright: { keyCode: "Right" },
+  home: { keyCode: "Home" }, end: { keyCode: "End" },
+};
+
+function sleep(ms) { return new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0))); }
+
+/** 网址 / 搜索词 → 可导航 URL；协议白名单仍由主进程 canNavigate 最终把关 */
+export function normalizeAgentUrl(input) {
+  const s = String(input ?? "").trim();
+  if (!s) throw new Error("没给网址");
+  if (/^(https?:\/\/|view-source:https?:\/\/|about:blank)/i.test(s)) return s;
+  if (!/\s/.test(s) && /^[\w-]+(\.[\w-]+)+/.test(s)) return "https://" + s;
+  return "https://www.bing.com/search?q=" + encodeURIComponent(s);
+}
+
+export function targetOf(p = {}) {
+  if (p.ref !== undefined && p.ref !== null) return Number(p.ref);
+  if (p.text !== undefined && p.text !== null) return { text: String(p.text) };
+  if (p.selector !== undefined && p.selector !== null) return { selector: String(p.selector) };
+  if (typeof p.target === "number" || typeof p.target === "string") return p.target;
+  throw new Error("没说明要点哪里：请给 ref（snapshot 的编号）、text 或 selector");
+}
+
+export function createAgentActions(deps = {}) {
+  const stepDelay = Number.isFinite(Number(deps.stepDelay)) ? Number(deps.stepDelay) : 300;
+
+  async function inject(wc) {
+    const has = await wc.executeJavaScript("!!(window.__mbAgent && window.__mbAgent.v === 1)").catch(() => false);
+    if (!has) await wc.executeJavaScript(PAGE_HELPERS_SOURCE);
+  }
+
+  async function call(wc, method, ...args) {
+    await inject(wc);
+    return await wc.executeJavaScript(pageCall(method, ...args), true);
+  }
+
+  function activeWc() {
+    const wc = deps.activeWc?.();
+    return wc && !wc.isDestroyed() ? wc : null;
+  }
+
+  function needWc() {
+    const wc = activeWc();
+    if (!wc) throw new Error("当前没有打开网页，请先 goto 打开一个页面");
+    return wc;
+  }
+
+  async function waitForWc(tabId, ms = 5000) {
+    const deadline = Date.now() + ms;
+    while (Date.now() < deadline) {
+      const wc = deps.wcFor?.(tabId) || activeWc();
+      if (wc && !wc.isDestroyed()) return wc;
+      await sleep(60);
+    }
+    return activeWc();
+  }
+
+  function waitLoad(wc, ms = 8000) {
+    if (!wc || !wc.isLoading()) return Promise.resolve();
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        clearTimeout(t);
+        wc.removeListener("did-stop-loading", finish);
+        wc.removeListener("did-fail-load", finish);
+        resolve();
+      };
+      const t = setTimeout(finish, ms);
+      wc.on("did-stop-loading", finish);
+      wc.on("did-fail-load", finish);
+    });
+  }
+
+  async function beforeVisibleAction(ctx, target) {
+    ctx?.hud?.({ highlight: target });
+    if (stepDelay > 0) await sleep(Math.min(stepDelay, 1200));
+  }
+
+  async function run(name, p = {}, ctx = {}) {
+    const action = String(name || "").toLowerCase();
+    switch (action) {
+      case "goto":
+      case "open":
+      case "newtab": {
+        const url = normalizeAgentUrl(p.url);
+        if (!deps.canNavigate?.(url)) throw new Error("这个地址不安全或协议不受支持：" + clip(url, 100));
+        const tabId = await deps.openInUI?.(url, !!p.newTab || action === "newtab");
+        const wc = await waitForWc(tabId);
+        if (!wc) throw new Error("页面没能打开，请稍后重试");
+        await waitLoad(wc);
+        const title = wc.getTitle?.() || "";
+        ctx.refine?.({
+          title: "打开网页「" + hostLabel(url) + "」" + (title ? " · " + clip(title, 26) : ""),
+          detail: clip(url, 160),
+        });
+        ctx.hud?.({}); // 新页面重新注入 HUD，保持播报连贯
+        return { ok: true, url, tabId, title };
+      }
+
+      case "snapshot": {
+        const wc = needWc();
+        const r = await call(wc, "snapshot", Number(p.limit) || 60);
+        ctx.refine?.({ detail: "看到 " + r.count + " 个能点的地方，已编号" });
+        return r;
+      }
+
+      case "read": {
+        const wc = needWc();
+        return await call(wc, "read", Number(p.limit) || 6000);
+      }
+
+      case "click": {
+        const wc = needWc();
+        const target = targetOf(p);
+        await beforeVisibleAction(ctx, target);
+        const r = await call(wc, "click", target);
+        ctx.refine?.({
+          title: "点击「" + clip(r.name, 30) + "」",
+          detail: r.tag + " · " + (typeof target === "number" ? "第 " + target + " 项" : "按名字找到"),
+        });
+        await sleep(120);
+        return r;
+      }
+
+      case "type":
+      case "fill": {
+        const wc = needWc();
+        const target = targetOf(p);
+        const value = String(p.value ?? p.text ?? "");
+        await beforeVisibleAction(ctx, target);
+        const r = await call(wc, "type", target, value);
+        const shown = r.sensitive ? "••••••" : "「" + clip(value, 22) + "」";
+        ctx.refine?.({
+          title: "在「" + clip(r.name, 22) + "」里输入 " + shown,
+          detail: r.sensitive ? "密码内容已自动隐藏，不会显示给旁观者" : "输入了 " + value.length + " 个字",
+        });
+        await sleep(100);
+        return r;
+      }
+
+      case "press": {
+        const wc = needWc();
+        const raw = String(p.key || "Enter");
+        const low = raw.toLowerCase();
+        let k = KEY_MAP[low];
+        if (!k && /^[a-z0-9]$/i.test(raw)) k = { keyCode: raw.toUpperCase(), text: raw };
+        if (!k) k = { keyCode: raw, text: raw.length === 1 ? raw : "" };
+        const mods = Array.isArray(p.modifiers) ? p.modifiers : [];
+        const base = { modifiers: mods.map(String) };
+        wc.sendInputEvent({ type: "keyDown", keyCode: k.keyCode, ...base });
+        if (k.text) wc.sendInputEvent({ type: "char", keyCode: k.keyCode, text: k.text, ...base });
+        wc.sendInputEvent({ type: "keyUp", keyCode: k.keyCode, ...base });
+        return { ok: true, key: raw };
+      }
+
+      case "scroll": {
+        const wc = needWc();
+        await beforeVisibleAction(ctx, null);
+        return await call(wc, "scroll", p.direction || "down", Number(p.amount) || 600);
+      }
+
+      case "highlight": {
+        const wc = needWc();
+        const target = targetOf(p);
+        await beforeVisibleAction(ctx, target);
+        const r = await call(wc, "highlight", target);
+        if (!r.ok) throw new Error("页面上没找到这个元素");
+        ctx.refine?.({ title: "指向「" + clip(r.name, 30) + "」", detail: r.tag });
+        await sleep(500);
+        return r;
+      }
+
+      case "wait": {
+        const wc = activeWc();
+        if (p.selector && wc) {
+          const limit = Date.now() + Math.min(Number(p.ms) || 10000, 10000);
+          while (Date.now() < limit) {
+            const r = await call(wc, "find", String(p.selector));
+            if (r?.ok) return { ok: true, found: true, selector: p.selector };
+            await sleep(200);
+          }
+          return { ok: false, found: false, selector: p.selector };
+        }
+        await sleep(Math.min(Number(p.ms) || 800, 10000));
+        return { ok: true, waited: Math.min(Number(p.ms) || 800, 10000) };
+      }
+
+      case "screenshot": {
+        const wc = needWc();
+        const r = await deps.screenshot?.(wc);
+        if (!r?.dataURL) throw new Error("截图失败");
+        return r;
+      }
+
+      case "back": {
+        const wc = needWc();
+        if (wc.navigationHistory?.canGoBack()) wc.navigationHistory.goBack();
+        return { ok: true };
+      }
+      case "forward": {
+        const wc = needWc();
+        if (wc.navigationHistory?.canGoForward()) wc.navigationHistory.goForward();
+        return { ok: true };
+      }
+      case "reload": { needWc().reload(); return { ok: true }; }
+      case "stop": { needWc().stop(); return { ok: true }; }
+
+      case "activate": {
+        const id = String(p.tabId || "");
+        if (!id) throw new Error("需要 tabId（见 GET /state 的 tabs）");
+        await deps.activateInUI?.(id);
+        return { ok: true, tabId: id };
+      }
+      case "closetab": {
+        const id = String(p.tabId || deps.activeTabId?.() || "");
+        await deps.closeInUI?.(id);
+        return { ok: true, tabId: id };
+      }
+
+      case "say":
+        return { ok: true, text: clip(p.text, 300) };
+
+      case "plan": {
+        const list = ctx.setPlan?.(p.steps) || [];
+        return { ok: true, steps: list.map((s) => s.text) };
+      }
+
+      case "eval": {
+        const wc = needWc();
+        const code = String(p.code || "");
+        if (!code) throw new Error("eval 需要 code");
+        const out = await wc.executeJavaScript(code, true);
+        let safe;
+        try { safe = out === undefined ? null : JSON.parse(JSON.stringify(out)); }
+        catch { safe = String(out); }
+        const text = typeof safe === "string" ? safe : JSON.stringify(safe);
+        return { ok: true, value: text.length > 20000 ? text.slice(0, 20000) + "…（已截断）" : text };
+      }
+
+      default:
+        throw new Error("不认识的动作「" + clip(action, 24) + "」；可用：" + ACTION_NAMES.join(", "));
+    }
+  }
+
+  return { run, normalizeAgentUrl, targetOf };
+}

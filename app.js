@@ -1,0 +1,6435 @@
+"use strict";
+
+/* ==================== 1. 常量与配置 ==================== */
+/**
+ * 本地存储键：标签页、书签、历史、设置与快捷入口全部保存在这里。
+ *
+ * 多窗口隔离：两个窗口若共用同一个键，后保存的会覆盖前一个，
+ * 表现为「在 A 窗口开的新标签，到 B 窗口点了别的就消失」。
+ * 这里按「窗口序号」加后缀：主窗口沿用原键（向后兼容既有用户数据），
+ * 后续窗口用 `#w2`、`#w3`……
+ *
+ * 窗口序号由主进程注入（window.__MB_WINDOW_ID__），Web 模式恒为 0 即主键。
+ */
+const MB_WINDOW_ID = (() => {
+  try {
+    // 主窗口 windowId=1 → 用主键（0 表示"主键"）；其余窗口 2、3… → 带后缀
+    const v = Number(window.omnibox && window.omnibox.windowId);
+    if (!Number.isFinite(v) || v <= 1) return 0;
+    return v;
+  } catch (_) { return 0; }
+})();
+const STORAGE_KEY = MB_WINDOW_ID > 0 ? 'mini-browser.v1#w' + MB_WINDOW_ID : 'mini-browser.v1';
+
+// 默认搜索引擎（设置面板中可切换，也支持自定义引擎）
+// alias：地址栏前缀快捷切换，如「g 猫咪」「bd 天气」「ddg news」
+// 带 %s 的 query 会替换 %s 为编码后的关键词；否则在末尾追加。
+const SEARCH_ENGINES = {
+  bing:       { name: '必应',      query: 'https://www.bing.com/search?q=',     alias: 'b',   icon: 'B' },
+  baidu:      { name: '百度',      query: 'https://www.baidu.com/s?wd=',        alias: 'bd',  icon: '百' },
+  google:     { name: '谷歌',      query: 'https://www.google.com/search?q=',   alias: 'g',   icon: 'G' },
+  sogou:      { name: '搜狗',      query: 'https://www.sogou.com/web?query=',   alias: 'sg',  icon: '搜' },
+  duckduckgo: { name: 'DuckDuckGo', query: 'https://duckduckgo.com/?q=',         alias: 'ddg', icon: 'D' },
+  yahoo:      { name: '雅虎',      query: 'https://search.yahoo.com/search?p=',  alias: 'y',   icon: 'Y' },
+  brave:      { name: 'Brave',     query: 'https://search.brave.com/search?q=',  alias: 'br',  icon: '⚡' },
+  yandex:     { name: 'Yandex',    query: 'https://yandex.com/search/?text=',    alias: 'yx',  icon: 'Я' },
+  ecosia:     { name: 'Ecosia',    query: 'https://www.ecosia.org/search?q=',    alias: 'ec',  icon: '🌿' },
+};
+
+/** 合并内置 + 自定义引擎；自定义引擎按 key 覆盖内置 */
+function allEngines() {
+  const out = Object.assign({}, SEARCH_ENGINES);
+  (state.settings.customEngines || []).forEach(e => {
+    if (e && e.key && e.query) {
+      out[e.key] = {
+        name: e.name || e.key,
+        query: e.query,
+        alias: e.alias || '',
+        icon: e.icon || (e.name || e.key).slice(0, 1) || '🔍',
+        custom: true,
+      };
+    }
+  });
+  return out;
+}
+
+/** alias（小写）-> 引擎 key 映射（内置 + 自定义） */
+function aliasMap() {
+  const m = {};
+  const engines = allEngines();
+  for (const key of Object.keys(engines)) {
+    const a = String(engines[key].alias || '').toLowerCase();
+    if (a) m[a] = key;
+  }
+  return m;
+}
+
+/** 构造某引擎的搜索地址：query 含 %s 则替换，否则末尾追加 */
+function engineUrl(engine, query) {
+  const q = encodeURIComponent(query);
+  if (engine.query.includes('%s')) return engine.query.replace('%s', q);
+  return engine.query + q;
+}
+
+/** 地址栏前缀快捷切换：识别「alias 关键词」或「!alias 关键词」，返回 { key, query } 或 null */
+function parseEnginePrefix(input) {
+  const s = String(input || '').trim();
+  const m = s.match(/^(!?)([a-zA-Z][\w-]*)\s+(.+)$/);
+  if (!m) return null;
+  const token = m[2].toLowerCase();
+  const query = m[3];
+  // 仅当 token 是已知 alias 时才拦截，避免误伤正常搜索（如「gmail 登录」）
+  if (aliasMap()[token]) return { key: aliasMap()[token], query };
+  return null;
+}
+
+/** 根据地址栏输入推断要用的引擎（含前缀切换）：返回引擎对象或 null */
+function engineForInput(input) {
+  const p = parseEnginePrefix(input);
+  if (!p) return null;
+  return allEngines()[p.key] || null;
+}
+
+// 起始页默认快捷入口（用户可增删，保存在 localStorage）
+const DEFAULT_SHORTCUTS = [
+  { title: '哔哩哔哩', url: 'https://www.bilibili.com' },
+  { title: '知乎',     url: 'https://www.zhihu.com' },
+  { title: '微博',     url: 'https://weibo.com' },
+  { title: 'GitHub',   url: 'https://github.com' },
+  { title: '豆瓣',     url: 'https://www.douban.com' },
+  { title: '维基百科', url: 'https://zh.wikipedia.org' }
+];
+
+// iframe 超过该时长仍未触发 load → 判定为加载失败/禁止内嵌（毫秒）
+const LOAD_TIMEOUT = 8000;
+// 代理加载的服务端抓取超时 30s + 余量：慢链路（CN→GitHub 整页 ~20s）需要更长等待
+const PROXY_LOAD_TIMEOUT_MS = 40000;
+// load 触发过快（小于该值）通常意味着加载的是浏览器错误页 → 判定为可能被拦截（毫秒）
+const SUSPECT_FAST_LOAD = 650;
+
+// 浏览历史最多保留的条数
+// 浏览历史上限：300 条在天天使用下大约只覆盖一周，提到 5000（UI 已按天分组，量不再是问题）
+const HISTORY_LIMIT = 5000;
+
+/* ==================== 2. 状态与持久化 ==================== */
+const state = {
+  tabs: [],            // 标签页：{id, url, kind, title, hist, histIdx, ...运行时字段}
+  activeId: null,      // 当前激活标签页 id
+  settings: {
+    engine: 'bing',    // 默认搜索引擎
+    openInNew: false,  // 是否在新标签页打开链接（影响起始页/书签）
+    theme: 'dark',     // 主题：dark / light
+    customEngines: [], // 自定义搜索引擎：[{key,name,query,alias,icon}]
+    grabberEnabled: false // 资源拷贝开关（UI 缓存；真实值以主进程 userData/grabber.json 为准）
+  },
+  bookmarks: [],       // 书签：[{url,title,time}]
+  history: [],         // 浏览历史：[{url,title,time}]，最新的在前
+  shortcuts: DEFAULT_SHORTCUTS.map(s => ({ ...s })), // 起始页快捷入口
+  downloads: [],       // 下载历史（已完成/失败）：[{id,filename,path,url,total,state,time}]
+  grabberItems: []     // 资源拷贝记录：[{id,filename,url,kind,host,state,path,size,downloadId,time}]
+};
+
+const GRABBER_LIMIT = 60;
+const GRABBER_STATE_LABEL = {
+  starting: '准备中', progressing: '下载中', paused: '已暂停', interrupted: '已中断',
+  completed: '已保存', failed: '失败', cancelled: '已取消'
+};
+/** 主进程配置缓存（保存目录等）；面板打开时会再拉一次最新值 */
+let grabberConfigCache = { enabled: false, picker: true, dir: '' };
+
+// 下载实时状态（内存，不持久化）：id -> {id,filename,path,url,received,total,speed,state,startTime}
+const liveDownloads = new Map();
+
+// 运行时 iframe 容器：tabId -> iframe（iframe 不持久化，恢复标签时重新加载）
+const frames = new Map();
+// 内核弹窗 targetId -> 已为其创建过 UI 标签（防止多会话重复收到 newtab 时重复开标签）
+const claimedKernelTargets = new Set();
+
+/* ==================== 4.5 Electron 真浏览器模式（渲染载体适配层） ====================
+ * 存在 window.omnibox（preload 注入）时，渲染载体从 iframe 换成 WebContentsView：
+ * 网页由主进程的真 Chromium 渲染，登录/SPA/支付/WebSocket 全部原生可用。
+ * Web 模式（浏览器直接打开 index.html）行为完全不变，两条路径互不干扰。
+ */
+const IS_ELECTRON = !!(window.omnibox && window.omnibox.isElectron);
+/**
+ * Web 完整模式（默认）：/app 不再用 iframe 承载第三方页面，
+ * 而是由服务端真实 Chromium 渲染（原始 origin 保留），这里只做投屏与输入转发。
+ * - /app            完整模式（真浏览器内核）
+ * - /app?kernel=1   同完整模式（保留给验证脚本/书签）
+ * - /app?legacy=1   回退到旧的 iframe + /proxy 只读路径
+ * Electron 路径完全不受影响（window.omnibox 存在时优先）。
+ */
+const IS_KERNEL = !IS_ELECTRON && location.protocol.startsWith('http')
+  && new URLSearchParams(location.search).get('legacy') !== '1';
+
+if (IS_KERNEL) {
+  // 遥控器脚本是异步加载的：先放一个调用桩，加载完成后由脚本消费队列
+  const kernelQueue = [];
+  if (!window.remoteKernel) {
+    window.remoteKernel = {
+      ready: false, _q: kernelQueue,
+      navigate: (...a) => kernelQueue.push(['navigate', ...a]),
+      activate: (...a) => kernelQueue.push(['activate', ...a]),
+      show: (...a) => kernelQueue.push(['show', ...a]),
+      close: (...a) => kernelQueue.push(['close', ...a]),
+      back: (...a) => kernelQueue.push(['back', ...a]),
+      forward: (...a) => kernelQueue.push(['forward', ...a]),
+      reload: (...a) => kernelQueue.push(['reload', ...a]),
+      resize: (...a) => kernelQueue.push(['resize', ...a]),
+      on: (...a) => kernelQueue.push(['on', ...a])
+    };
+  }
+  const ks = document.createElement('script');
+  ks.src = '/kernel.js';
+  ks.async = true;
+  document.head.appendChild(ks);
+
+  const bindKernel = setInterval(() => {
+    if (!window.remoteKernel || !window.remoteKernel.on || window.remoteKernel._q) return;
+    clearInterval(bindKernel);
+    const k = window.remoteKernel;
+    k.on('ready', () => toast('浏览器内核已就绪'));
+    k.on('disconnected', () => toast('内核连接断开，正在重连…'));
+    k.on('title', ({ tabId, title }) => {
+      const tab = state.tabs.find(t => t.id === tabId);
+      if (!tab || !title) return;
+      tab.title = title;
+      tab.loading = false;
+      renderTabs(); saveState();
+    });
+    k.on('url', ({ tabId, url }) => {
+      const tab = state.tabs.find(t => t.id === tabId);
+      if (!tab || !url || url === 'about:blank') return;
+      tab.url = url; tab.kind = 'page'; tab.loading = true;
+      if (tab.id === state.activeId) syncChrome();
+      renderTabs(); saveState();
+    });
+    k.on('fail', ({ desc }) => {
+      const tab = activeTab();
+      if (tab) tab.loading = false;
+      toast('页面加载失败：' + (desc || '未知原因'));
+      renderTabs();
+    });
+    // window.open / target=_blank：认领同一个 Chromium target，保留 opener 关系（OAuth 关键）
+    k.on('newtab', ({ url, targetId }) => {
+      if (!url || !/^https?:\/\//i.test(url)) return;
+      // 同一弹窗可能被多个内核会话重复广播 newtab：用 targetId 去重，只开一个 UI 标签
+      if (targetId && claimedKernelTargets.has(targetId)) return;
+      const tab = createTab({ url, kind: 'page', activate: true });
+      if (targetId) { tab.kernelTargetId = targetId; claimedKernelTargets.add(targetId); }
+      recordHistory(url, hostOf(url));
+    });
+    // 页面自己关掉弹窗（如 GitHub OAuth 弹窗 window.close）：内核回传 tabClosed，
+    // 这里关掉对应的 UI 标签，避免它成孤儿、站点又反复重开弹窗。
+    k.on('tabClosed', ({ targetId }) => {
+      if (!targetId) return;
+      const tab = state.tabs.find(t => t.kernelTargetId === targetId);
+      if (!tab) return;
+      claimedKernelTargets.delete(targetId);
+      // 真实 target 已由内核销毁，标记后再 closeTab 即可跳过回环调用内核 close
+      tab.__kernelClosing = true;
+      closeTab(tab.id);
+    });
+  }, 40);
+}
+
+/** 内容区矩形（CSS 像素，相对窗口左上角）：原生视图按它定位。
+ *  用 getElementById 而非 $：本段代码位于 $ 声明之前（TDZ），函数体惰性求值才安全。 */
+function stageBoundsNow() {
+  const stage = document.getElementById('stage');
+  if (!stage) return { x: 0, y: 0, width: 0, height: 0 };
+  const r = stage.getBoundingClientRect();
+  return { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) };
+}
+
+/**
+ * 内容区让位判断：**唯一**决定「原生视图怎么给 UI 让位」的地方。
+ *
+ * WebContentsView 是原生层，永远盖在 UI 之上，CSS z-index 对它无效，所以：
+ *  - 抽屉 / 弹窗 / 失败卡 / 崩溃卡：整块覆盖内容区 → 隐藏原生视图；
+ *  - 查找条：只占内容区顶部一条 → 视图整体下移并缩掉这条高度，页面在剩余区域内重排。
+ * 新增任何浮层都必须登记在这里，否则会被网页盖住。
+ *
+ * 单位：全部用 CSS 像素（= Electron 的 DIP，也是 setBounds 的入参口径）。
+ * 本机 devicePixelRatio=2.5 时 1 DIP = 2.5 物理像素，但 setBounds 不接收物理像素，
+ * 因此**不能**乘 DPR，否则会把视图缩成一条或缩过头。
+ */
+function contentLayoutNow() {
+  const base = stageBoundsNow();
+  if (!IS_ELECTRON) return { bounds: base, hidden: false };
+  const el = (id) => document.getElementById(id);
+  const drawerOpen = !!(el('drawer') && !el('drawer').hidden);
+  const modalOpen = !!(el('modalRoot') && !el('modalRoot').hidden);
+  const fallbackOpen = !!(el('fallback') && !el('fallback').hidden);
+  if (drawerOpen || modalOpen || fallbackOpen) return { bounds: base, hidden: true };
+
+  const findBar = el('findBar');
+  const stage = el('stage');
+  if (!findBar || !stage || findBar.hidden) return { bounds: base, hidden: false };
+  // 查找条底边到内容区顶边的距离（含它自身的 top 偏移），即需要让出的那一条
+  const inset = Math.max(0, Math.ceil(
+    findBar.getBoundingClientRect().bottom - stage.getBoundingClientRect().top));
+  if (!inset) return { bounds: base, hidden: false };
+  return {
+    bounds: {
+      x: base.x,
+      y: base.y + inset,
+      width: base.width,
+      height: Math.max(0, base.height - inset),
+    },
+    hidden: false,
+  };
+}
+
+/** 立即把内容区布局同步给主进程（UI 状态变化时调用，保证同一帧生效）。
+ *  只在矩形或让位状态真正变化时才发 IPC，避免无谓的 setBounds。 */
+let _lastSentLayout = null;
+function applyContentViewLayout() {
+  if (!IS_ELECTRON) return;
+  const { bounds, hidden } = contentLayoutNow();
+  const last = _lastSentLayout;
+  if (last && last.hidden === hidden &&
+      last.x === bounds.x && last.y === bounds.y &&
+      last.width === bounds.width && last.height === bounds.height) return;
+  _lastSentLayout = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, hidden };
+  window.omnibox.setLayout(bounds, hidden);
+}
+
+/** 合并高频布局变化（窗口缩放 / 退出全屏 / 地址栏高度变化）后再上报。
+ *  节流：用 rAF 合并同一帧内的多次触发，最终仍走 applyContentViewLayout。 */
+let _layoutRaf = 0;
+function syncStageBounds() {
+  if (!IS_ELECTRON) return;
+  if (_layoutRaf) return;
+  _layoutRaf = requestAnimationFrame(() => {
+    _layoutRaf = 0;
+    applyContentViewLayout();
+  });
+}
+
+if (IS_ELECTRON) {
+  const mountObservers = () => {
+    // 只观察 stage 内容区的尺寸变化即可覆盖窗口缩放（不再额外监听 window.resize，
+    // 否则二者叠加会在拖窗时产生 IPC 风暴）。
+    const stage = document.getElementById('stage');
+    if (window.ResizeObserver && stage) new ResizeObserver(syncStageBounds).observe(stage);
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', mountObservers, { once: true });
+  } else {
+    mountObservers();
+  }
+  // 主进程 → UI 事件
+  window.omnibox.onTitle(({ tabId, title }) => {
+    const tab = state.tabs.find(t => t.id === tabId);
+    if (!tab) return;
+    tab.title = title || tab.title;
+    renderTabs();
+    saveState();
+  });
+  window.omnibox.onUrl(({ tabId, url }) => {
+    const tab = state.tabs.find(t => t.id === tabId);
+    if (!tab || !url) return;
+    tab.url = url;
+    tab.kind = 'page';
+    const cur = tab.hist[tab.histIdx];
+    if (cur !== url) {
+      tab.hist = tab.hist.slice(0, tab.histIdx + 1);
+      tab.hist.push(url);
+      tab.histIdx = tab.hist.length - 1;
+    }
+    if (tabId === state.activeId) syncChrome();
+    saveState();
+  });
+  // 音频状态：哪个标签在出声 / 是否静音
+  if (window.omnibox.onAudio) {
+    window.omnibox.onAudio(({ tabId, audible, muted }) => {
+      const tab = getTab(tabId);
+      if (!tab) return;
+      tab.audible = !!audible;
+      tab.muted = !!muted;
+      renderTabs();
+    });
+  }
+  // 后台标签被休眠：UI 侧只标记，等用户点回来时按 needsLoad 重建视图
+  if (window.omnibox.onHibernated) {
+    window.omnibox.onHibernated(({ tabId }) => {
+      const tab = getTab(tabId);
+      if (!tab) return;
+      tab.audible = false;
+      tab.muted = false;
+      tab.needsLoad = true;   // 激活时 syncStage 会重新走 loadTabUrl
+      tab.hibernated = true;
+      renderTabs();
+    });
+  }
+  window.omnibox.onLoading(({ tabId, loading }) => {
+    const tab = state.tabs.find(t => t.id === tabId);
+    if (!tab) return;
+    tab.loading = !!loading;
+    if (loading) {
+      tab.suspect = false;
+      tab.failReason = '';
+      tab.netExplain = null;
+      tab.netCode = null;
+      tab.netDesc = '';
+      tab.netUrl = '';
+      // 重新导航 → 收起失败卡，并按统一判断把原生视图放回来
+      if (tabId === state.activeId) hideFallback();
+    }
+    renderTabs();
+  });
+  window.omnibox.onFail(({ tabId, desc, url, code, explain }) => {
+    const tab = state.tabs.find(t => t.id === tabId);
+    if (!tab) return;
+    tab.loading = false;
+    tab.failReason = desc || 'load-failed';
+    // 归因（explainNetError）先记在标签上，由 showFallback 统一渲染；
+    // 之前在这里直接写 DOM，紧接着 showFallback 又用 iframe 措辞覆盖，
+    // 导致 DNS 解析失败被解释成「站点禁止被嵌入」。
+    tab.netExplain = explain || null;
+    tab.netCode = code;
+    tab.netDesc = desc || '';
+    tab.netUrl = url || tab.url || '';
+    if (tabId === state.activeId) showFallback(tab, 'fail');
+  });
+  // 渲染进程崩溃：与「被站点拒绝嵌入」分开处理，并自动重载一次
+  if (window.omnibox.onCrash) {
+    window.omnibox.onCrash(({ tabId, reason, url, retryable }) => {
+      const tab = state.tabs.find(t => t.id === tabId);
+      if (!tab) return;
+      tab.loading = false;
+      tab.failReason = 'crash';
+      // 只对偶发原因（crash / oom / abnormal-exit）自动重试，且每个标签最多一次，
+      // 避免「崩→重载→再崩」的死循环把 CPU 打满。
+      const canRetry = retryable && !tab.crashRetried;
+      if (canRetry) {
+        tab.crashRetried = true;
+        toast('页面进程异常退出，正在自动重新加载一次…');
+        setTimeout(() => { try { reloadTab(tab); } catch (_) {} }, 350);
+        return;
+      }
+      tab.crashRetried = false; // 下次导航成功后重置（见 loadTabUrl）
+      if (tabId === state.activeId) {
+        showFallback(tab, 'crash');
+        const r = document.getElementById('fbReason');
+        if (r && reason && reason !== 'crashed') {
+          r.textContent += '（原因代码：' + reason + '）';
+        }
+      }
+    });
+  }
+  // 页面内 target=_blank / window.open → 新标签页
+  window.omnibox.onOpenTab((url) => {
+    if (/^view-source:/i.test(url)) {
+      // 查看源码：用内部新标签打开（绕过 http(s) 判定）
+      createTab({ url, kind: 'page', activate: true });
+      return;
+    }
+    createTab({ url, kind: 'page', activate: true });
+    recordHistory(url, hostOf(url));
+  });
+
+  // 下载进度/完成/失败反馈（Electron 默认不下载，主进程接管后在这里反馈）
+  window.omnibox.onDownload((d) => {
+    if (!d || !d.id) return;
+    if (d.phase === 'start') {
+      liveDownloads.set(d.id, {
+        id: d.id, filename: d.filename, path: d.path, url: d.url,
+        received: 0, total: 0, speed: 0, state: 'progressing', startTime: Date.now(),
+        lastProgressAt: Date.now(), note: '', totalEstimated: false,
+        synthetic: !!d.synthetic,
+      });
+      if (!d.synthetic) toast('开始下载：' + d.filename);
+    } else if (d.phase === 'progress') {
+      const rec = liveDownloads.get(d.id);
+      if (rec) {
+        // 只在字段真的下发时更新：整片拷贝的字节级事件不发 speed，
+        // 旧写法会把已累计的 received / total 又覆盖回 0。
+        if (typeof d.received === 'number') rec.received = d.received;
+        if (typeof d.total === 'number') rec.total = d.total;
+        if (typeof d.speed === 'number') rec.speed = d.speed;
+        if (typeof d.percent === 'number') rec.percent = d.percent;
+        if (typeof d.totalEstimated === 'boolean') rec.totalEstimated = d.totalEstimated;
+        if (typeof d.note === 'string') rec.note = d.note;
+        rec.lastProgressAt = Date.now();
+        rec.state = 'progressing';
+      }
+    } else if (d.phase === 'paused') {
+      const rec = liveDownloads.get(d.id);
+      if (rec) rec.state = d.interrupted ? 'interrupted' : 'paused';
+    } else if (d.phase === 'done') {
+      const rec = liveDownloads.get(d.id);
+      if (rec) { rec.state = 'completed'; rec.path = d.path || rec.path; rec.received = rec.total; }
+      commitDownload(d.id, d.filename, d.path, d.url, rec ? rec.total : 0, 'completed');
+      // 完成后以「历史」记录为唯一展示：liveDownloads 里那条没有 note，
+      // 留着会同时渲染两行，且进行中那行只会显示兜底猜测文案。
+      liveDownloads.delete(d.id);
+      // synthetic（整片拷贝镜像）不重复弹提示：拷贝面板已有「已保存」toast
+      if (!d.synthetic) toast('已下载：' + d.filename);
+    } else if (d.phase === 'failed') {
+      const rec = liveDownloads.get(d.id);
+      const cancelled = d.state === 'cancelled';
+      if (rec) {
+        rec.state = cancelled ? 'cancelled' : 'failed';
+        rec.path = d.path || rec.path;
+        if (d.note) rec.note = d.note;
+        if (d.diagnosis) rec.diagnosis = d.diagnosis;
+      }
+      commitDownload(d.id, d.filename, d.path, d.url, rec ? rec.total : 0,
+        cancelled ? 'cancelled' : 'failed', d.note || (rec && rec.note) || '',
+        d.diagnosis || null);
+      liveDownloads.delete(d.id);
+      // 同上：synthetic 失败由拷贝面板提示「拷贝失败」，此处不再重复
+      if (!d.synthetic) toast(cancelled ? ('已取消：' + d.filename) : ('下载失败：' + d.filename));
+    }
+    // 资源拷贝记录的进度同样跟随下载事件（打开 / 文件夹 / 取消都复用下载管理器）
+    const gi = state.grabberItems.find(x => x.downloadId === d.id);
+    if (gi) {
+      if (d.phase === 'progress') { gi.state = 'progressing'; gi.size = d.received || 0; }
+      else if (d.phase === 'done') { gi.state = 'completed'; gi.path = d.path || gi.path; }
+      else if (d.phase === 'failed') gi.state = d.state === 'cancelled' ? 'cancelled' : 'failed';
+      else if (d.phase === 'paused') gi.state = d.interrupted ? 'interrupted' : 'paused';
+    }
+    updateDownloadBadge();
+    updateGrabberBadge();
+    if (gi) {
+      saveState();
+      scheduleGrabberRender();
+    }
+    scheduleDownloadsRender();
+  });
+
+  // 资源拷贝：主进程发来的记录 / 开关状态 / 右键菜单提示
+  window.omnibox.onGrabberItem((d) => {
+    if (!d || !d.id) return;
+    const idx = state.grabberItems.findIndex(x => String(x.id) === String(d.id));
+    const cur = idx >= 0 ? state.grabberItems[idx] : { id: d.id, time: Date.now(), downloadId: null };
+    const st = d.state ?? cur.state ?? 'starting';
+    const next = {
+      ...cur,
+      filename: d.filename ?? cur.filename ?? 'media',
+      url: d.url ?? cur.url ?? '',
+      kind: d.kind ?? cur.kind ?? 'image',
+      pageUrl: d.pageUrl ?? cur.pageUrl ?? '',
+      host: d.host ?? cur.host ?? '',
+      state: st,
+      path: d.path ?? cur.path ?? '',
+      size: d.size ?? cur.size ?? 0,
+      downloadId: d.downloadId ?? cur.downloadId ?? null,
+      note: d.note || '',
+      // 进度：整片拷贝（B 站清单 / 分片组）由主进程按字节或分片数上报，用来画进度条
+      percent: st === 'completed' ? 100 : (typeof d.percent === 'number' ? d.percent : (cur.percent || 0)),
+      received: typeof d.received === 'number' ? d.received : (cur.received || 0),
+      total: typeof d.total === 'number' ? d.total : (cur.total || 0)
+    };
+    if (idx >= 0) state.grabberItems[idx] = next;
+    else state.grabberItems.unshift(next);
+    state.grabberItems = state.grabberItems.slice(0, GRABBER_LIMIT);
+    saveState();
+    updateGrabberBadge();
+    scheduleGrabberRender();
+    if (d.phase === 'start') toast('开始拷贝：' + next.filename);
+    else if (d.phase === 'finish') {
+      toast(next.state === 'completed' ? ('已保存：' + next.filename) : ('拷贝失败：' + (d.note || next.filename)));
+    } else if (d.phase === 'retry') toast('原地址不可用，正在尝试下一个候选…');
+  });
+  window.omnibox.onGrabberState((s) => {
+    if (!s) return;
+    state.settings.grabberEnabled = !!s.enabled;
+    grabberConfigCache.enabled = !!s.enabled;
+    if (typeof s.picker === 'boolean') grabberConfigCache.picker = s.picker;
+    saveState();
+    if (isDrawerOpen() && panelKind === 'grabber') renderGrabberPanel($('panelBody'));
+  });
+  window.omnibox.onGrabberToast((s) => { if (s && s.message) toast(s.message); });
+
+  // 隐私防护：拦截统计推送 + 危险下载提示（状态拉取放在 init()，避开 TDZ）
+  window.omnibox.onPrivacyUpdate((s) => {
+    if (!s) return;
+    privacyState = s;
+    updatePrivacyBadge();
+    syncPrivacyPanelNumbers();
+  });
+  window.omnibox.onPrivacyAlert((a) => { if (a && a.text) toast(a.text); });
+  // 站点权限：网页请求摄像头 / 麦克风 / 通知 / 定位 / 剪贴板 / MIDI / 屏幕共享时弹提示
+  if (window.omnibox.onPermissionRequest) {
+    window.omnibox.onPermissionRequest((req) => enqueuePermissionPrompt(req));
+  }
+  // 主进程超时/发送失败会让请求作废：同步收起对应提示，避免留下点不动的死弹窗
+  if (window.omnibox.onPermissionCancel) {
+    window.omnibox.onPermissionCancel((msg) => cancelPermissionPrompt(msg && msg.id));
+  }
+  // 页面内检测到密码框 → 地址栏钥匙角标（只提示，不读取任何输入）
+  if (window.omnibox.onVaultHint) {
+    window.omnibox.onVaultHint((h) => {
+      const b = $('vaultHintBadge');
+      if (b) b.hidden = !(h && h.present);
+    });
+  }
+  // 启动即以主进程配置为准（配置在 userData，重装 / 回滚都不丢）
+  window.omnibox.grabberGetConfig().then(cfg => {
+    if (!cfg) return;
+    state.settings.grabberEnabled = !!cfg.enabled;
+    grabberConfigCache = {
+      enabled: !!cfg.enabled,
+      picker: typeof cfg.picker === 'boolean' ? cfg.picker : true,
+      dir: cfg.dir || ''
+    };
+    saveState();
+    if (isDrawerOpen() && panelKind === 'grabber') renderGrabberPanel($('panelBody'));
+  }).catch(() => {});
+
+  // 页面内快捷键（视图有焦点时由主进程转发到这里）
+  window.omnibox.onShortcut((action) => {
+    if (action === 'new-tab') { createTab({ activate: true }); return; }
+    if (action === 'close-tab') { if (state.activeId) closeTab(state.activeId); return; }
+    if (action === 'focus-address') { focusAddress(); return; }
+    if (action === 'find') { openFindBar(); return; }
+    if (action === 'print') { openPrintModal(); return; }
+    // 阶段 1：页面内焦点时由主进程转发的同一批快捷键
+    if (action === 'reopen-tab') { reopenClosedTab(); return; }
+    if (action === 'incognito-tab') { createIncognitoTab(); return; }
+    if (action === 'new-window') { openNewWindow(); return; }
+    if (action === 'bookmark') { toggleBookmark(); return; }
+    if (action === 'history') { openDrawer('history'); return; }
+    if (action === 'downloads') { openDrawer('downloads'); return; }
+    if (action === 'clear-data') { openDrawer('privacy'); return; }
+    if (action === 'fullscreen') { toggleFullScreen(); return; }
+    if (action === 'switch-tab-next') { switchTabBy(1); return; }
+    if (action === 'switch-tab-prev') { switchTabBy(-1); return; }
+    if (typeof action === 'string' && action.startsWith('switch-tab:')) {
+      const idx = Number(action.slice('switch-tab:'.length));
+      const tab = state.tabs[idx];
+      if (tab) activateTab(tab.id);
+    }
+  });
+}
+
+
+let saveTimer = null;
+let tabSeq = 0;
+let dragTabId = null;
+let panelKind = null;
+let toastTimer = null;
+
+/** 防抖写入 localStorage（250ms） */
+function saveState() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(persistNow, 250);
+}
+
+/** 立即序列化写入（定时器 / 页面关闭时使用） */
+function persistNow() {
+  const data = {
+    tabs: state.tabs.map(t => ({
+      id: t.id, url: t.url, kind: t.kind, title: t.title,
+      hist: t.hist, histIdx: t.histIdx
+    })),
+    activeId: state.activeId,
+    settings: state.settings,
+    bookmarks: state.bookmarks,
+    history: state.history,
+    shortcuts: state.shortcuts,
+    downloads: state.downloads,
+    grabberItems: state.grabberItems
+  };
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch (e) {
+    // 存储空间不足或被禁用时静默降级，不影响使用
+  }
+}
+
+/** 从 localStorage 恢复状态，返回是否恢复成功 */
+function loadState() {
+  let data = null;
+  try {
+    data = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
+  } catch (e) { data = null; }
+  if (!data || typeof data !== 'object') return false;
+
+  // 设置项逐项校验，避免损坏的数据导致异常
+  const s = data.settings || {};
+  if (SEARCH_ENGINES[s.engine]) state.settings.engine = s.engine;
+  if (typeof s.openInNew === 'boolean') state.settings.openInNew = s.openInNew;
+  if (s.theme === 'light' || s.theme === 'dark') state.settings.theme = s.theme;
+  if (typeof s.grabberEnabled === 'boolean') state.settings.grabberEnabled = s.grabberEnabled;
+  if (Array.isArray(s.customEngines)) {
+    state.settings.customEngines = s.customEngines.filter(e => e && typeof e.key === 'string' && typeof e.query === 'string');
+  }
+
+  // 标签页
+  if (Array.isArray(data.tabs)) {
+    data.tabs.forEach(t => {
+      if (!t || !t.id) return;
+      const kind = t.kind === 'page' ? 'page' : 'start';
+      const url = typeof t.url === 'string' ? t.url : '';
+      state.tabs.push({
+        id: String(t.id),
+        url,
+        kind,
+        title: typeof t.title === 'string' && t.title ? t.title : (url ? hostOf(url) : '新标签页'),
+        hist: Array.isArray(t.hist) ? t.hist.filter(x => typeof x === 'string') : (url ? [url] : []),
+        histIdx: Number.isInteger(t.histIdx) ? t.histIdx : (url ? 0 : -1),
+        loading: false,
+        suspect: false,
+        failReason: '',
+        fallbackHidden: false,
+        navStartedAt: 0,
+        timer: null,
+        needsLoad: kind === 'page' && !!url
+      });
+    });
+  }
+  if (typeof data.activeId === 'string') state.activeId = data.activeId;
+
+  // 书签 / 历史 / 快捷入口
+  state.bookmarks = Array.isArray(data.bookmarks)
+    ? data.bookmarks.filter(b => b && typeof b.url === 'string').map(b => ({
+        url: b.url,
+        title: typeof b.title === 'string' && b.title ? b.title : hostOf(b.url),
+        time: Number(b.time) || Date.now()
+      }))
+    : [];
+
+  state.history = Array.isArray(data.history)
+    ? data.history.filter(h => h && typeof h.url === 'string').map(h => ({
+        url: h.url,
+        title: typeof h.title === 'string' && h.title ? h.title : hostOf(h.url),
+        time: Number(h.time) || Date.now()
+      })).slice(0, HISTORY_LIMIT)
+    : [];
+
+  state.shortcuts = Array.isArray(data.shortcuts)
+    ? data.shortcuts.filter(x => x && typeof x.url === 'string' && typeof x.title === 'string')
+    : DEFAULT_SHORTCUTS.map(x => ({ ...x }));
+
+  state.downloads = Array.isArray(data.downloads)
+    ? data.downloads.filter(d => d && typeof d.id !== 'undefined' && typeof d.filename === 'string').map(d => ({
+        id: d.id, filename: d.filename, path: d.path || '', url: d.url || '',
+        total: Number(d.total) || 0, state: d.state || 'completed',
+        note: String(d.note || '').slice(0, 400), time: Number(d.time) || Date.now()
+      })).slice(0, 100)
+    : [];
+
+  state.grabberItems = Array.isArray(data.grabberItems)
+    ? data.grabberItems.filter(d => d && typeof d.id !== 'undefined' && typeof d.filename === 'string').map(d => {
+        const next = {
+          id: d.id, filename: d.filename, url: d.url || '', kind: d.kind === 'video' ? 'video' : 'image',
+          host: d.host || '', pageUrl: d.pageUrl || '', state: d.state || 'completed',
+          path: d.path || '', size: Number(d.size) || 0, downloadId: d.downloadId ?? null,
+          note: d.note || '', time: Number(d.time) || Date.now()
+        };
+        // 整片拷贝没有 downloadId，任务随应用退出就没了，主进程不可能再补发 finish。
+        // 不兜底的话记录会永远停在 progressing「下载音频轨 N 个分片…」。
+        if (!next.downloadId && (next.state === 'progressing' || next.state === 'starting')) {
+          next.state = 'failed';
+          next.note = `${next.note ? next.note + ' · ' : ''}上次运行中断，请重新播放视频后再拖动一次`;
+        }
+        return next;
+      }).slice(0, GRABBER_LIMIT)
+    : [];
+
+  return state.tabs.length > 0;
+}
+
+/* ==================== 3. 工具函数 ==================== */
+const $ = id => document.getElementById(id);
+
+/* 站点图标色：低饱和暖墨色系，与引擎 12 阶色板同源。
+   仅输出色相/饱和度，明度交给 CSS 变量 --avatar-l 随主题翻转。 */
+const AVATAR_HUES = [
+  [32, 20],   // 墨褐
+  [208, 24],  // 靛青
+  [18, 32],   // 赭朱
+  [96, 15],   // 苔绿
+  [300, 16],  // 淡紫
+  [190, 22],  // 冷青
+  [38, 28],   // 琥珀
+  [150, 13]   // 青绿
+];
+
+/** 取域名（去掉 www.），用于标题占位与头像颜色 */
+function hostOf(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol === 'file:') return '本地文件';
+    return u.hostname.replace(/^www\./, '') || url;
+  } catch (e) {
+    return String(url || '');
+  }
+}
+
+/** 站点根地址，用于尝试加载 favicon */
+function faviconUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
+    return u.origin + '/favicon.ico';
+  } catch (e) { return ''; }
+}
+
+/** 由字符串稳定地映射到一个头像颜色 */
+function colorFor(text) {
+  let h = 0;
+  const s = String(text || '');
+  for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) >>> 0;
+  const c = AVATAR_HUES[h % AVATAR_HUES.length];
+  return 'hsl(' + c[0] + ' ' + c[1] + '% var(--avatar-l))';
+}
+
+/** 取首字母占位（中文取第一个字，英文取大写首字母） */
+function letterFor(text) {
+  const s = String(text || '').trim();
+  if (!s) return '·';
+  const ch = s[0];
+  if (/[a-z]/i.test(ch)) return ch.toUpperCase();
+  if (/[\u4e00-\u9fa5]/.test(ch)) return ch;
+  if (/\d/.test(ch)) return ch;
+  return '·';
+}
+
+/** 生成标签/列表用的图标：先尝试站点 favicon，失败则显示首字母色块 */
+function buildFavicon(title, url, cls) {
+  const node = document.createElement('span');
+  node.className = cls;
+  node.style.background = colorFor(hostOf(url) || title || '');
+  node.textContent = letterFor(title || hostOf(url));
+  const src = faviconUrl(url);
+  if (src) {
+    const img = new Image();
+    img.alt = '';
+    img.referrerPolicy = 'no-referrer';
+    img.onload = () => {
+      node.style.background = 'transparent';
+      node.textContent = '';
+      node.appendChild(img);
+    };
+    img.onerror = () => { img.remove(); };
+    img.src = src;
+  }
+  return node;
+}
+
+function escapeHtml(str) {
+  return String(str).replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+  }[c]));
+}
+
+/** 格式化历史时间 */
+function formatTime(ts) {
+  const d = new Date(ts);
+  const now = new Date();
+  const pad = n => String(n).padStart(2, '0');
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  if (d.toDateString() === now.toDateString()) return hm;
+  if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}-${pad(d.getDate())} ${hm}`;
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** 用当前默认搜索引擎构造搜索地址 */
+function searchUrl(query) {
+  const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
+  return engineUrl(engine, query);
+}
+
+/**
+ * 把地址栏输入解析成可访问地址：
+ * 前缀快捷切换（如「g 猫咪」）→ 对应引擎；完整 URL 直接用；像域名的补 https://；其余按关键词搜索。
+ */
+function normalizeInput(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return null;
+  const p = parseEnginePrefix(s);
+  if (p) return engineUrl(allEngines()[p.key] || SEARCH_ENGINES.bing, p.query);
+  if (/^(https?:\/\/|file:|about:|data:|view-source:)/i.test(s)) return s;
+  if (/^\/\//.test(s)) return 'https:' + s;
+  if (/\s/.test(s)) return searchUrl(s); // 含空格 → 搜索
+  if (/^localhost(:\d+)?(\/.*)?$/i.test(s) || /^(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/.*)?$/.test(s)) {
+    return 'http://' + s;
+  }
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/.*)?$/i.test(s)) return 'https://' + s;
+  return searchUrl(s);
+}
+
+/** 底部轻提示 */
+function toast(message) {
+  const node = $('toast');
+  node.textContent = message;
+  node.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => node.classList.remove('show'), 1800);
+}
+
+/* ==================== 4. 标签页 ==================== */
+function newTabId() {
+  return 'tab-' + (++tabSeq) + '-' + Math.random().toString(36).slice(2, 6);
+}
+function getTab(id) {
+  return state.tabs.find(t => t.id === id) || null;
+}
+function activeTab() {
+  return getTab(state.activeId);
+}
+
+/** 新建标签页；kind='start' 为起始页，kind='page' 会加载 url */
+function createTab(opts = {}) {
+  const url = typeof opts.url === 'string' ? opts.url : '';
+  const kind = opts.kind === 'page' ? 'page' : 'start';
+  const hist = Array.isArray(opts.hist) ? opts.hist.slice() : (kind === 'page' && url ? [url] : []);
+  const tab = {
+    id: opts.id || newTabId(),
+    // 无痕标签：主进程用纯内存分区，UI 侧据此显示标记且不写入历史
+    incognito: !!opts.incognito,
+    url,
+    kind,
+    title: opts.title || (kind === 'page' && url ? hostOf(url) : '新标签页'),
+    hist,
+    histIdx: Number.isInteger(opts.histIdx) ? opts.histIdx : (hist.length ? hist.length - 1 : -1),
+    loading: false,
+    suspect: false,
+    failReason: '',
+    fallbackHidden: false,
+    navStartedAt: 0,
+    timer: null,
+    needsLoad: kind === 'page' && !!url
+  };
+  state.tabs.push(tab);
+  if (opts.activate !== false) state.activeId = tab.id;
+  renderTabs();
+  if (tab.id === state.activeId) {
+    syncStage();
+    syncChrome();
+  }
+  saveState();
+  return tab;
+}
+
+/** 新建窗口（Ctrl+N）：每个窗口有独立的标签表与独立持久化键 */
+async function openNewWindow() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.newWindow) {
+    toast('多窗口仅在桌面版可用');
+    return;
+  }
+  const r = await window.omnibox.newWindow().catch(() => null);
+  if (!r || !r.ok) toast('新建窗口失败' + (r && r.error ? '：' + r.error : ''));
+}
+
+/** 新建无痕标签：主进程用纯内存分区，cookie/存储不落盘，历史不记录 */
+function createIncognitoTab(url) {
+  const target = typeof url === 'string' && url ? url : 'https://www.bing.com/';
+  const tab = createTab({ url: target, kind: 'page', activate: true, incognito: true });
+  toast('已打开无痕标签：不保留 cookie、存储与历史记录');
+  return tab;
+}
+
+function activateTab(id) {
+  if (state.activeId === id) return;
+  state.activeId = id;
+  renderTabs();
+  syncStage();
+  syncChrome();
+  saveState();
+}
+
+function closeTab(id) {
+  const idx = state.tabs.findIndex(t => t.id === id);
+  if (idx < 0) return;
+  const tab = state.tabs[idx];
+  if (tab.timer) clearTimeout(tab.timer);
+  if (tab.kernelTargetId) claimedKernelTargets.delete(tab.kernelTargetId);
+  // 记入「最近关闭」栈：Ctrl+Shift+T 按后进先出顺序恢复（与 Chrome 一致）
+  pushClosedTab(tab);
+  // 由内核 tabClosed 触发的关闭：真实 target 已被内核销毁，不要再发 close，避免回环
+  if (!tab.__kernelClosing) {
+    if (IS_ELECTRON) window.omnibox.close(id);
+    if (IS_KERNEL) window.remoteKernel.close(id);
+  }
+  const frame = frames.get(id);
+  if (frame) { frame.remove(); frames.delete(id); }
+  state.tabs.splice(idx, 1);
+
+  if (state.activeId === id) {
+    const next = state.tabs[idx] || state.tabs[idx - 1] || null;
+    state.activeId = next ? next.id : null;
+  }
+  if (!state.tabs.length) {
+    createTab({ activate: true }); // 始终保持至少一个标签页
+    return;
+  }
+  renderTabs();
+  if (state.activeId) { syncStage(); syncChrome(); }
+  saveState();
+}
+
+/** 标签节点缓存：tabId -> { root, fav, title, close, url, kind, text, active, loading }
+ *  用于增量更新，避免每次 title/loading 事件都全量重建标签栏导致反复 reflow。 */
+const tabEls = new Map();
+
+/** 增量重建标签栏 DOM：复用已有节点，只更新变化的属性，并按 state.tabs 顺序重排 */
+function renderTabs() {
+  const strip = $('tabStrip');
+  const ids = new Set(state.tabs.map(t => t.id));
+
+  // 1) 移除已不存在的标签节点
+  for (const [id, el] of tabEls) {
+    if (!ids.has(id)) { el.root.remove(); tabEls.delete(id); }
+  }
+
+  // 2) 按 state.tabs 顺序创建/更新/重排（增量，复用已有节点）
+  let prev = null;
+  for (const tab of state.tabs) {
+    let entry = tabEls.get(tab.id);
+    if (!entry) { entry = createTabEl(tab); tabEls.set(tab.id, entry); }
+    else { updateTabEl(entry, tab); }
+    const target = prev ? prev.root.nextElementSibling : strip.firstChild;
+    if (entry.root !== target) strip.insertBefore(entry.root, target);
+    prev = entry;
+  }
+
+  // 3) 激活项滚动可见 + 导航按钮
+  const activeEl = tabEls.get(state.activeId)?.root;
+  if (activeEl && activeEl.scrollIntoView) {
+    activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  updateNavButtons();
+}
+
+/** 创建单个标签节点（事件只绑定一次） */
+function createTabEl(tab) {
+  const item = document.createElement('button');
+  item.type = 'button';
+  item.className = 'tab';
+  item.draggable = true;
+  item.setAttribute('role', 'tab');
+  // roving tabindex：整组标签只占一个 Tab 位（当前选中项），
+  // 组内切换用左右方向键 —— 这是 WAI-ARIA tabs 模式的标准做法。
+  // 不加的话，用户要按 N 次 Tab 才能越过 N 个标签，键盘体验会非常差。
+  item.tabIndex = -1;
+  item.dataset.id = tab.id;
+
+  const fav = buildFavicon(tab.title, tab.kind === 'page' ? tab.url : '', 'tab-fav');
+  item.appendChild(fav);
+
+  const title = document.createElement('span');
+  title.className = 'tab-title';
+  item.appendChild(title);
+
+  const dot = document.createElement('i');
+  dot.className = 'tab-dot';
+  item.appendChild(dot);
+
+  // 音频指示（默认隐藏；tab.audible 时才显示）——点击就地静音/恢复
+  const audio = document.createElement('button');
+  audio.type = 'button';
+  audio.className = 'tab-audio';
+  audio.textContent = '🔊';
+  audio.title = '静音此标签页';
+  audio.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleTabMute(tab.id);
+  });
+  item.appendChild(audio);
+
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'tab-close';
+  close.textContent = '×';
+  close.title = '关闭标签页 (Ctrl+W)';
+  close.addEventListener('click', e => { e.stopPropagation(); closeTab(tab.id); });
+  item.appendChild(close);
+
+  item.addEventListener('click', () => activateTab(tab.id));
+  item.addEventListener('auxclick', e => {
+    if (e.button === 1) { e.preventDefault(); closeTab(tab.id); }
+  });
+  // 标签右键菜单：固定 / 复制 / 静音 / 关闭其他 / 关闭右侧
+  item.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    openTabMenu(tab.id, e.clientX, e.clientY);
+  });
+
+  const entry = {
+    root: item, fav, title, close, audio, url: '', kind: '', text: '',
+    active: false, loading: false, audible: false, muted: false, incognito: null,
+  };
+  updateTabEl(entry, tab);
+  return entry;
+}
+
+/* ==================== 标签页治理（音频 / 重开 / 右键菜单） ==================== */
+/** 最近关闭的栈（后进先出），最多 20 条；只存恢复所需的最小信息 */
+const closedTabs = [];
+const CLOSED_TABS_LIMIT = 20;
+
+function pushClosedTab(tab) {
+  if (!tab) return;
+  // 起始页没有恢复价值，不占栈位
+  if (tab.kind !== 'page' || !tab.url) return;
+  closedTabs.push({ url: tab.url, title: tab.title || '', time: Date.now() });
+  if (closedTabs.length > CLOSED_TABS_LIMIT) closedTabs.shift();
+}
+
+/** Ctrl+Shift+T：恢复最近关闭的标签（可连续按） */
+function reopenClosedTab() {
+  const last = closedTabs.pop();
+  if (!last) { toast('没有可恢复的标签了'); return null; }
+  const tab = createTab({ url: last.url, kind: 'page', activate: true });
+  toast('已恢复：' + (last.title || hostOf(last.url)));
+  return tab;
+}
+
+/** 静音切换：Electron 走主进程，Web 模式不支持（iframe 无法控制音频） */
+async function toggleTabMute(id) {
+  const tab = getTab(id);
+  if (!tab) return;
+  if (!IS_ELECTRON) { toast('静音仅在桌面版可用'); return; }
+  const next = !tab.muted;
+  try {
+    const r = await window.omnibox.mute(id, next);
+    if (r && r.ok) {
+      tab.muted = !!r.muted;
+      // 静音后声音停掉，audible 可能变 false；保留图标以便再次恢复
+      if (r.muted) tab.audible = true;
+      renderTabs();
+    }
+  } catch (_) { /* IPC 断开时静默 */ }
+}
+
+/** 标签右键菜单：用轻量自绘面板，避免依赖系统菜单（原生菜单会盖住 UI 层） */
+let tabMenuEl = null;
+function closeTabMenu() {
+  if (tabMenuEl && tabMenuEl.parentNode) tabMenuEl.parentNode.removeChild(tabMenuEl);
+  tabMenuEl = null;
+}
+function openTabMenu(id, x, y) {
+  const tab = getTab(id);
+  if (!tab) return;
+  closeTabMenu();
+  const menu = document.createElement('div');
+  menu.className = 'tab-menu';
+  const items = [
+    { label: '重新加载', run: () => reloadTab(tab) },
+    { label: '复制标签页', run: () => { if (tab.url) createTab({ url: tab.url, kind: 'page', activate: true }); } },
+    { label: tab.muted ? '恢复声音' : '静音此标签页', run: () => toggleTabMute(id), hidden: !IS_ELECTRON || tab.kind !== 'page' },
+    { sep: true },
+    { label: '关闭其他标签页', run: () => closeOtherTabs(id), disabled: state.tabs.length < 2 },
+    { label: '关闭右侧标签页', run: () => closeTabsToRight(id), disabled: state.tabs.findIndex(t => t.id === id) >= state.tabs.length - 1 },
+    { label: '关闭标签页', run: () => closeTab(id) },
+  ];
+  items.forEach((it) => {
+    if (it.hidden) return;
+    if (it.sep) { const s = document.createElement('div'); s.className = 'tab-menu-sep'; menu.appendChild(s); return; }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tab-menu-item';
+    b.textContent = it.label;
+    if (it.disabled) b.disabled = true;
+    b.addEventListener('click', () => { closeTabMenu(); it.run(); });
+    menu.appendChild(b);
+  });
+  document.body.appendChild(menu);
+  // 贴边回正，避免菜单跑出窗口
+  const r = menu.getBoundingClientRect();
+  const left = Math.min(x, window.innerWidth - r.width - 8);
+  const top = Math.min(y, window.innerHeight - r.height - 8);
+  menu.style.left = Math.max(4, left) + 'px';
+  menu.style.top = Math.max(4, top) + 'px';
+  tabMenuEl = menu;
+}
+
+function closeOtherTabs(keepId) {
+  state.tabs.filter(t => t.id !== keepId).forEach(t => closeTab(t.id));
+  activateTab(keepId);
+}
+/**
+ * 导入书签（Chrome / Edge 导出的 NETSCAPE 书签 HTML）。
+ *
+ * 为什么必须支持：用户换浏览器时，第一件事就是把旧书签搬过来。
+ * 不支持导入的话，书签抽屉越攒越多也只是"新浏览器里的一张白纸"。
+ *
+ * 解析只认 <A HREF="...">标题</A>，忽略目录层级（扁平化）——
+ * 本项目的书签模型就是扁平数组，强行造目录会让后续所有逻辑复杂化，
+ * 而实际使用中"搜索"比"翻目录"更快。
+ */
+function parseBookmarkHtml(html) {
+  const out = [];
+  const re = /<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let m;
+  while ((m = re.exec(String(html || ""))) !== null) {
+    const url = String(m[1] || "").trim();
+    if (!/^https?:\/\//i.test(url)) continue;   // 只收 http(s)：javascript:/file: 不该进书签
+    // 标题里可能有实体与 <DT> 残留，统一清理
+    let title = String(m[2] || "")
+      .replace(/<[^>]*>/g, "")
+      .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
+      .replace(/&amp;/g, "&")
+      .trim();
+    if (!title) title = hostOf(url);
+    out.push({ url, title, time: Date.now() });
+  }
+  return out;
+}
+
+/** 把解析结果并入书签（按 URL 去重，保留已有条目的收藏时间） */
+function mergeBookmarks(list) {
+  const have = new Set(state.bookmarks.map(b => b.url));
+  let added = 0;
+  for (const b of list) {
+    if (have.has(b.url)) continue;
+    state.bookmarks.push(b);
+    have.add(b.url);
+    added += 1;
+  }
+  return added;
+}
+
+/** 选文件 → 读取 → 解析 → 合并（用隐藏 input，不依赖主进程对话框） */
+function importBookmarksFromFile(kind) {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.html,.htm,text/html';
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  input.addEventListener('change', () => {
+    const file = input.files && input.files[0];
+    input.remove();
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const list = parseBookmarkHtml(reader.result);
+      if (!list.length) { toast('这个文件里没有可导入的书签（需要浏览器导出的 HTML）'); return; }
+      const added = mergeBookmarks(list);
+      saveState();
+      if (isDrawerOpen() && panelKind === kind) renderPanel(kind);
+      renderStartPage();
+      toast(added ? `已导入 ${added} 条书签${added < list.length ? `（跳过 ${list.length - added} 条重复）` : ''}` : '这些书签已经都在列表里了');
+    };
+    reader.onerror = () => toast('文件读取失败');
+    reader.readAsText(file, 'utf-8');
+  });
+  input.click();
+}
+
+/** Ctrl+Tab 相邻切换，首尾循环 */
+function switchTabBy(delta) {
+  if (state.tabs.length < 2) return;
+  const idx = state.tabs.findIndex(t => t.id === state.activeId);
+  if (idx < 0) return;
+  const next = (idx + delta + state.tabs.length) % state.tabs.length;
+  activateTab(state.tabs[next].id);
+}
+
+/** F11 全屏：桌面版走窗口 API（隐藏窗口边框），Web 模式请求浏览器全屏 */
+function toggleFullScreen() {
+  if (IS_ELECTRON && window.omnibox && window.omnibox.toggleFullScreen) {
+    window.omnibox.toggleFullScreen().then((r) => {
+      if (r && typeof r.fullscreen === 'boolean') toast(r.fullscreen ? '已进入全屏（F11 退出）' : '已退出全屏');
+    }).catch(() => {});
+    return;
+  }
+  try {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else document.documentElement.requestFullscreen();
+  } catch (_) { /* 浏览器拒绝时忽略 */ }
+}
+function closeTabsToRight(id) {
+  const idx = state.tabs.findIndex(t => t.id === id);
+  if (idx < 0) return;
+  state.tabs.slice(idx + 1).map(t => t.id).forEach(tid => closeTab(tid));
+  activateTab(id);
+}
+
+/** 只更新发生变化的属性（类名切换 / 标题文本 / favicon），未变化则不触碰 DOM */
+function updateTabEl(entry, tab) {  const isPage = tab.kind === 'page';
+  const url = isPage ? tab.url : '';
+  const text = isPage ? tab.title : '新标签页';
+  const isActive = tab.id === state.activeId;
+  const isLoading = !!tab.loading;
+
+  // 无痕标记（同步 class，仅在变化时触碰 DOM）
+  const isIncog = !!tab.incognito;
+  if (entry.incognito !== isIncog) { entry.root.classList.toggle('incognito', isIncog); entry.incognito = isIncog; }
+  if (entry.active !== isActive) {
+    entry.root.classList.toggle('active', isActive);
+    entry.active = isActive;
+    // 同步给屏幕阅读器：选中项写成 aria-selected=true，并让它成为唯一可 Tab 进入的标签
+    entry.root.setAttribute('aria-selected', isActive ? 'true' : 'false');
+    entry.root.tabIndex = isActive ? 0 : -1;
+  }
+  if (entry.loading !== isLoading) { entry.root.classList.toggle('loading', isLoading); entry.loading = isLoading; }
+  // 音频：出声才显示喇叭；静音时换图标并降低不透明度
+  const audible = !!tab.audible;
+  const muted = !!tab.muted;
+  if (entry.audible !== audible) { entry.root.classList.toggle('audible', audible); entry.audible = audible; }
+  if (entry.muted !== muted) {
+    entry.root.classList.toggle('muted', muted);
+    entry.audio.textContent = muted ? '🔇' : '🔊';
+    entry.audio.title = muted ? '恢复此标签页的声音' : '静音此标签页';
+    entry.muted = muted;
+  }
+  entry.root.title = isPage ? tab.url : '新标签页';
+
+  if (entry.text !== text) { entry.title.textContent = text; entry.text = text; }
+
+  // favicon 仅在 url / kind 变化时重建，避免标题高频变化时重复请求网络图标
+  if (entry.url !== url || entry.kind !== tab.kind) {
+    const newFav = buildFavicon(tab.title, url, 'tab-fav');
+    entry.fav.replaceWith(newFav);
+    entry.fav = newFav;
+    entry.url = url;
+    entry.kind = tab.kind;
+  }
+}
+
+/** 同步内容区：只显示当前标签的 iframe / 起始页 / 失败提示 */
+function syncStage() {
+  const tab = activeTab();
+  const isStart = !tab || tab.kind === 'start';
+
+  // 离开起始页立即停转粒子循环：不必等下一帧 frame() 命中 hidden 判断，
+  // 否则切标签后仍会多跑一帧，且测试里 running() 会短暂为 true（时序 flake）。
+  if (!isStart && window.__liquid && window.__liquid.stop) window.__liquid.stop();
+
+  if (IS_KERNEL) {
+    $('startPage').hidden = !isStart;
+    $('fallback').hidden = true;
+    frames.forEach(f => { f.style.display = 'none'; });
+    if (isStart) {
+      window.remoteKernel.show(false);
+      if (tab) renderStartPage();
+      return;
+    }
+    window.remoteKernel.show(true);
+    window.remoteKernel.activate(tab.id);
+    if (tab.needsLoad && tab.url) {
+      tab.needsLoad = false;
+      loadTabUrl(tab, tab.url, { push: false });
+    }
+    return;
+  }
+
+  if (IS_ELECTRON) {
+    // 原生视图层：切换活动视图并同步矩形；起始页时全部隐藏
+    $('startPage').hidden = !isStart;
+    $('fallback').hidden = true;
+    // 切换前先按统一判断复位让位状态（切标签后卡片不保留，视图要回来）
+    applyContentViewLayout();
+    const layout = contentLayoutNow();
+    if (isStart) {
+      window.omnibox.activate(null, layout.bounds);
+      if (tab) renderStartPage();
+      if (window.resumeLiquid) window.resumeLiquid();
+      return;
+    }
+    if (tab.needsLoad && tab.url) {
+      tab.needsLoad = false;
+      loadTabUrl(tab, tab.url, { push: false });
+      return;
+    }
+    window.omnibox.activate(tab.id, layout.bounds);
+    return;
+  }
+
+  frames.forEach((frame, id) => {
+    frame.style.display = (id === state.activeId && !isStart) ? 'block' : 'none';
+  });
+  $('startPage').hidden = !isStart;
+
+  if (isStart) {
+    hideFallback();
+    if (tab) renderStartPage();
+    if (window.resumeLiquid) window.resumeLiquid();
+    return;
+  }
+
+  // 恢复会话后首次激活的网页标签，此时才真正创建 iframe 并加载
+  if (tab.needsLoad && !tab.loading) {
+    tab.needsLoad = false;
+    loadTabUrl(tab, tab.url, { push: false });
+  }
+
+  if (tab.suspect && !tab.fallbackHidden) showFallback(tab, tab.failReason);
+  else hideFallback();
+}
+
+/** 同步地址栏、按钮可用状态、收藏星标 */
+function syncChrome() {
+  // 无痕状态透到 body，供地址栏描边等全局样式使用
+  const cur = activeTab();
+  document.body.classList.toggle('incognito-active', !!(cur && cur.incognito));
+  const tab = activeTab();
+  const addr = $('addrInput');
+  if (document.activeElement !== addr) {
+    addr.value = (tab && tab.kind === 'page') ? tab.url : '';
+  }
+  const isPage = !!(tab && tab.kind === 'page');
+  $('addrScheme').textContent = isPage ? (tab.url.startsWith('https') ? '🔒' : '🌐') : '🏠';
+
+  const marked = isPage && isBookmarked(tab.url);
+  const star = $('btnStar');
+  star.disabled = !isPage;
+  star.classList.toggle('on', marked);
+  star.textContent = marked ? '★' : '☆';
+  star.title = marked ? '取消收藏' : '收藏当前页面';
+
+  $('btnReload').disabled = !isPage;
+
+  // 「在新窗口打开当前页」：无页面时禁用；登录墙站点高亮提示（一键切出）
+  const popout = $('btnPopout');
+  popout.disabled = !isPage;
+  const onLoginWall = isPage && OMNI_ANTIBOT_HOSTS.has(hostOfUrl(tab.url));
+  popout.classList.toggle('accent', onLoginWall);
+  popout.title = onLoginWall
+    ? '在新窗口打开当前页（该站点为登录墙站点，推荐在此打开）'
+    : '在新窗口打开当前页';
+
+  updateNavButtons();
+}
+
+/** 前进/后退按钮可用状态 */
+function updateNavButtons() {
+  const tab = activeTab();
+  const isPage = !!(tab && tab.kind === 'page');
+  $('btnBack').disabled = !isPage || tab.histIdx <= 0;
+  $('btnForward').disabled = !isPage || tab.histIdx >= tab.hist.length - 1;
+  if (IS_ELECTRON && isPage) {
+    const tabId = tab.id;
+    window.omnibox.state(tabId).then(s => {
+      if (!s || state.activeId !== tabId) return;
+      $('btnBack').disabled = !s.canGoBack;
+      $('btnForward').disabled = !s.canGoForward;
+    }).catch(() => {});
+  }
+}
+
+/* ==================== 5.6 代理渲染（实验）：被拦站点的内部打开 ==================== */
+// 目标站点通过 X-Frame-Options/CSP 禁止 iframe 内嵌时，iframe 改走引擎的文档代理
+// /proxy?url=…（服务端抓取不受该头约束）。只读浏览：登录、SPA 交互受限。
+const PROXY_HOST_KEY = 'mini-browser.proxyHosts.v1';
+// 内置「登录墙站点」：这类站点对无登录态请求一律跳登录/风控（实测知乎对所有
+// 无 Cookie 请求 302 → signin，换 UA 无效），服务端抓取只会拿到登录墙或 404 页。
+// 它们不走代理、直接 iframe 渲染（站点不发 XFO 时能看到正常登录页），优先级高于
+// 用户点过的「内部打开」记忆。
+const OMNI_ANTIBOT_HOSTS = new Set([
+  'zhihu.com', 'www.zhihu.com', 'm.zhihu.com', 'zhuanlan.zhihu.com',
+]);
+let proxyHosts = new Set();
+try {
+  proxyHosts = new Set(JSON.parse(localStorage.getItem(PROXY_HOST_KEY) || '[]'));
+} catch (e) { proxyHosts = new Set(); }
+
+function saveProxyHosts() {
+  try { localStorage.setItem(PROXY_HOST_KEY, JSON.stringify([...proxyHosts])); } catch (e) {}
+}
+
+function hostOfUrl(u) {
+  try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; }
+}
+
+/** 标签页是否应走代理：登录墙站点强制直连，其余看用户的「内部打开」记忆 */
+function shouldProxyUrl(url) {
+  const h = hostOfUrl(url);
+  if (OMNI_ANTIBOT_HOSTS.has(h)) return false;
+  return proxyHosts.has(h);
+}
+
+/** iframe 实际加载的 src：代理标签包一层 /proxy，地址栏/历史/回写仍用真实 URL */
+function frameSrcFor(url) {
+  return shouldProxyUrl(url) ? (OMNI_BASE + '/proxy?url=' + encodeURIComponent(url)) : url;
+}
+
+function rememberProxyHost(url) {
+  const h = hostOfUrl(url);
+  if (!h || proxyHosts.has(h)) return;
+  proxyHosts.add(h);
+  saveProxyHosts();
+}
+
+function forgetProxyHost(url) {
+  const h = hostOfUrl(url);
+  if (!h) return;
+  proxyHosts.delete(h);
+  saveProxyHosts();
+}
+
+/** 被拦后点「内部打开」：记忆该站 + 重建 iframe 走代理 */
+function openViaProxy(tab) {
+  rememberProxyHost(tab.url);
+  // 登录墙站点（知乎等）不走代理：直接 iframe 渲染出它们的登录页，比 404 风控页有用
+  if (!shouldProxyUrl(tab.url)) {
+    toast('该站点需要登录（登录墙），已用直连方式打开；完整体验请用「在新窗口打开」');
+  }
+  const frame = frames.get(tab.id);
+  if (frame) { frame.remove(); frames.delete(tab.id); }
+  if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+  tab.loading = false;
+  tab.suspect = false;
+  tab.failReason = '';
+  tab.fallbackHidden = false;
+  hideFallback();
+  loadTabUrl(tab, tab.url, { push: false });
+  renderTabs();
+  syncStage();
+  syncChrome();
+}
+
+/** 代理页 postMessage：loaded（标题上报）/ navigate（站内链接点击）/ proxyError */
+function handleProxyMessage(e) {
+  const d = e && e.data;
+  if (!d || d.__omniboxProxy !== true) return;
+  // 消息可能来自其他 frame，找到对应标签页
+  let tab = null;
+  for (const t of state.tabs) {
+    const f = frames.get(t.id);
+    if (f && f.contentWindow === e.source) { tab = t; break; }
+    if (t.kind === 'page' && !f && shouldProxyUrl(t.url)) { tab = t; break; }
+  }
+  if (!tab) return;
+
+  if (d.type === 'loaded') {
+    tab.proxyError = '';
+    if (d.title && d.title.trim() && d.title !== 'omnibox-proxy error') {
+      tab.title = d.title.trim();
+      const entry = state.history.find(h => h.url === tab.url);
+      if (entry) entry.title = tab.title;
+    }
+    // 代理页真实内容到达 → 无条件清除超时/被拦误报（慢链路下内容可能晚于 8s 判定才到）
+    if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+    tab.loading = false;
+    tab.suspect = false;
+    tab.failReason = '';
+    renderTabs();
+    if (tab.id === state.activeId) { hideFallback(); syncChrome(); }
+    saveState();
+    return;
+  }
+  if (d.type === 'proxyError') {
+    tab.proxyError = typeof d.message === 'string' ? d.message : '';
+    tab.loading = false;
+    if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+    tab.suspect = true;
+    tab.failReason = 'proxy';
+    renderTabs();
+    if (tab.id === state.activeId) showFallback(tab, 'proxy');
+    return;
+  }
+  if (d.type === 'navigate' && typeof d.url === 'string' && /^https?:\/\//i.test(d.url)) {
+    navigateTo(tab, d.url);
+  }
+}
+
+/* ==================== 5. 导航与页面加载 ==================== */
+/** 为标签页创建（或复用）iframe */
+function ensureFrame(tab) {
+  if (frames.has(tab.id)) return frames.get(tab.id);
+  const frame = document.createElement('iframe');
+  frame.className = 'page-frame';
+  frame.setAttribute('referrerpolicy', 'no-referrer');
+  frame.addEventListener('load', () => onFrameLoad(tab));
+  frames.set(tab.id, frame);
+  $('frames').appendChild(frame);
+  return frame;
+}
+
+/** 开始一次加载计时（超时判定用） */
+function beginLoad(tab) {
+  tab.loading = true;
+  tab.navStartedAt = performance.now();
+  tab.suspect = false;
+  tab.failReason = '';
+  tab.proxyError = '';
+  tab.fallbackHidden = false;
+  if (tab.timer) clearTimeout(tab.timer);
+  const loadLimit = shouldProxyUrl(tab.url) ? PROXY_LOAD_TIMEOUT_MS : LOAD_TIMEOUT;
+  tab.timer = setTimeout(() => {
+    if (!tab.loading) return;
+    tab.loading = false;
+    tab.suspect = true;
+    tab.failReason = 'timeout';
+    renderTabs();
+    if (tab.id === state.activeId) showFallback(tab, 'timeout');
+  }, loadLimit);
+}
+
+/**
+ * 核心加载：设置地址、维护前进/后退栈、写入 iframe。
+ * push=false 用于后退/前进/恢复会话，不产生新的历史栈条目。
+ */
+function loadTabUrl(tab, url, opts = {}) {
+  if (!tab || !url) return;
+  tab.kind = 'page';
+  tab.url = url;
+  tab.title = hostOf(url);
+  tab.needsLoad = false;
+  tab.crashRetried = false; // 新的导航开始，重置崩溃自动重试额度
+  beginLoad(tab);
+
+  if (opts.push !== false) {
+    const current = tab.hist[tab.histIdx];
+    if (current !== url) {
+      tab.hist = tab.hist.slice(0, tab.histIdx + 1);
+      tab.hist.push(url);
+      tab.histIdx = tab.hist.length - 1;
+    }
+  }
+
+  if (IS_KERNEL) {
+    // 完整模式：交给服务端真实 Chromium，页面保留原始 origin
+    if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+    tab.loading = true;
+    tab.suspect = false;
+    tab.failReason = '';
+    window.remoteKernel.navigate(tab.id, url);
+    window.remoteKernel.activate(tab.id);
+    window.remoteKernel.show(true);
+    renderTabs();
+    return;
+  }
+
+  if (IS_ELECTRON) {
+    // 真浏览器路径：清掉 iframe 层的加载计时（由主进程 did-start/stop-loading 驱动）
+    if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+    tab.loading = true;
+    // 新导航：收起失败卡并恢复原生视图（若查找条还开着，保持让出那一条）
+    hideFallback();
+    window.omnibox.ensure(tab.id, url, { incognito: !!tab.incognito });
+    window.omnibox.activate(tab.id, contentLayoutNow().bounds);
+    window.omnibox.navigate(tab.id, url, { incognito: !!tab.incognito });
+    renderTabs();
+    return;
+  }
+
+  const frame = ensureFrame(tab);
+  frame.style.display = 'block';
+  // 代理页与浏览器同源：不 sandbox 的话，被代理站点的 JS 可以改写 parent.location
+  // 或操纵父页面（同源特权），把整个迷你浏览器替换掉——「无法返回主页」的根源。
+  // sandbox 只留 allow-scripts：页面只能安静渲染，postMessage 上报照常工作。
+  if (shouldProxyUrl(url)) frame.setAttribute('sandbox', 'allow-scripts');
+  else frame.removeAttribute('sandbox');
+  frame.src = frameSrcFor(url);
+}
+
+/** iframe load 事件：用“耗时”启发式判断是否加载了浏览器错误页 */
+function onFrameLoad(tab) {
+  if (!tab.loading) return;
+  const frame = frames.get(tab.id);
+
+  // 忽略 iframe 初始 about:blank 的 load
+  try {
+    const doc = frame && frame.contentDocument;
+    if (doc && doc.URL === 'about:blank') return;
+  } catch (e) {
+    // 跨域访问抛出异常是正常现象，继续按已加载处理
+  }
+
+  tab.loading = false;
+  if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+  const elapsed = performance.now() - tab.navStartedAt;
+
+  // 同源页面可以直接读取内容，能读到就说明页面真实加载成功；
+  // 跨域被拦截或加载错误页时读不到，才用地耗时启发式提示用户。
+  let readable = false;
+  try {
+    const doc = frame && frame.contentDocument;
+    if (doc) {
+      readable = true;
+      const t = doc.title;
+      if (t && t.trim()) {
+        tab.title = t.trim();
+        // 同源页面加载后可拿到真实标题，顺手更新历史条目
+        const entry = state.history.find(h => h.url === tab.url);
+        if (entry) entry.title = tab.title;
+      }
+    }
+  } catch (e) { /* 跨域不可读，属正常现象 */ }
+
+  // 代理页经 sandbox 隔离后对外不可读，其真实性由服务端与 postMessage 通道保证，
+  // 不参与「加载过快」误报判定（缓存命中 15ms 的代理页会被误判成被拦页）
+  if (shouldProxyUrl(tab.url)) readable = true;
+
+  tab.suspect = elapsed < SUSPECT_FAST_LOAD && !readable;
+  tab.failReason = tab.suspect ? 'fast' : '';
+  tab.needsLoad = false;
+
+  renderTabs();
+  if (tab.id === state.activeId) {
+    if (tab.suspect && !tab.fallbackHidden) showFallback(tab, 'fast');
+    else hideFallback();
+    syncChrome();
+  }
+  saveState();
+}
+
+function showFallback(tab, reason) {
+  // 登录墙站点代理无意义（拿到的是登录墙/风控页），不提供「内部打开」
+  const antibot = !!(tab.url && OMNI_ANTIBOT_HOSTS.has(hostOfUrl(tab.url)));
+  const crashed = reason === 'crash';
+  // 桌面壳的网络失败自带归因（explainNetError：DNS 解析失败 / 连接超时…），
+  // 走独立文案分支；iframe / X-Frame-Options 那套只留给 Web 模式。
+  const netFail = IS_ELECTRON && !crashed;
+  // 崩溃页与「被站点拒绝嵌入」是两件事：图标、标题、按钮都要跟着换，
+  // 否则用户会看到一张与自己处境无关的解释卡。
+  $('fbProxy').hidden = antibot || crashed || netFail;
+  $('fbOpen').textContent = crashed ? '在新标签页重新打开' : '在新窗口打开';
+  $('fbDismiss').hidden = crashed;
+  $('fbIcon').textContent = crashed ? '💥' : netFail ? '⚠️' : '🛡️';
+  $('fbTitle').textContent = crashed
+    ? '页面已崩溃'
+    : netFail
+      ? ((tab.netExplain && tab.netExplain.title) || '页面加载失败')
+      : '这个页面可能不允许被嵌入';
+  $('fbUrl').textContent = (netFail ? tab.netUrl : tab.url) || '';
+  $('fbReason').textContent = crashed
+    ? '这个标签的页面进程异常退出了（通常是页面本身占内存过多或触发了渲染进程崩溃）。已经自动重新加载过一次；若仍然崩溃，可以点「重新加载」再试，或换个方式打开该页面。'
+    : netFail
+      ? (tab.netExplain
+          ? tab.netExplain.detail + '（错误码 ' + tab.netCode + '）'
+          : '页面加载失败：' + (tab.netDesc || '未知错误'))
+      : reason === 'timeout'
+        ? '等待较长时间仍未加载完成，可能是网络不可达，或该站点禁止被 iframe 嵌入。可以稍后重试，或在新窗口打开。'
+        : reason === 'proxy'
+          ? '代理加载失败（' + (tab.proxyError || '原因未知') + '）。目标站点可能当前不可达或被反爬拦截；若它需要代理工具才能访问，开启代理后重新加载即可，也可以改用新窗口打开。'
+          : antibot
+            ? '该站点需要登录（登录墙）：无登录态的请求会被跳转到登录页或风控拦截，迷你浏览器内无法完整显示。建议「在新窗口打开」使用完整功能。'
+            : '目标站点可能通过 X-Frame-Options 或 CSP 禁止被 iframe 嵌入。这是浏览器的安全限制，纯前端无法绕过；可尝试「内部打开（实验）」经由本机引擎代理渲染。';
+  $('fallback').hidden = false;
+  // 这张卡整块覆盖内容区，缩一条没有意义：直接让原生视图让位
+  applyContentViewLayout();
+}
+
+function hideFallback() {
+  $('fallback').hidden = true;
+  applyContentViewLayout();
+}
+
+/** 记录到全局浏览历史（按 URL 去重，最新的在最前） */
+/**
+ * 记录到全局浏览历史（按 URL 去重，最新的在最前）。
+ *
+ * incognito=true 时**完全不写**：无痕的承诺是"不留下记录"，
+ * 只清 sessionStorage 但历史里留着 URL 是假无痕。
+ * 调用方要把当前标签的 incognito 标记透传进来。
+ */
+function recordHistory(url, title, incognito) {
+  if (incognito) return;
+  state.history = state.history.filter(h => h.url !== url);
+  state.history.unshift({ url, title: title || hostOf(url), time: Date.now() });
+  if (state.history.length > HISTORY_LIMIT) state.history.length = HISTORY_LIMIT;
+  saveState();
+}
+
+/** 在指定标签页打开地址（会进入前进/后退栈） */
+function navigateTo(tab, url) {
+  if (!tab || !url) return;
+  const same = tab.kind === 'page' && tab.url === url;
+  if (same) {
+    reloadTab(tab);
+    recordHistory(url, tab.title, tab.incognito);
+    return;
+  }
+  loadTabUrl(tab, url, { push: true });
+  recordHistory(url, tab.title, tab.incognito);
+  if (tab.id !== state.activeId) state.activeId = tab.id;
+  renderTabs();
+  syncStage();
+  syncChrome();
+  saveState();
+}
+
+function navigateActiveUrl(url, title) {
+  if (!url) return;
+  const tab = activeTab();
+  if (!tab) {
+    const created = createTab({ url, kind: 'page', activate: true });
+    recordHistory(url, hostOf(url), created && created.incognito);
+  } else {
+    navigateTo(tab, url);
+  }
+  omniReportVisit(url, title); // 导航回写引擎（fire-and-forget，不阻塞打开）
+  hideOmni();
+  $('addrInput').blur();
+}
+
+/** 处理地址栏输入：完整网址直接访问，关键词走默认搜索引擎 */
+function submitAddress() {
+  const url = normalizeInput($('addrInput').value);
+  if (url) navigateActiveUrl(url);
+}
+
+function histStep(dir) {
+  const tab = activeTab();
+  if (!tab || tab.kind !== 'page') return;
+  if (IS_KERNEL) {
+    if (dir < 0) window.remoteKernel.back(tab.id); else window.remoteKernel.forward(tab.id);
+    return;
+  }
+  if (IS_ELECTRON) {
+    // 真浏览器语义：用 Chromium 自己的会话历史（含 302/站内跳转），
+    // 而不是 UI 侧记录的那份简化栈
+    if (dir < 0) window.omnibox.back(tab.id); else window.omnibox.forward(tab.id);
+    return;
+  }
+  const next = tab.histIdx + dir;
+  if (next < 0 || next >= tab.hist.length) return;
+  tab.histIdx = next;
+  loadTabUrl(tab, tab.hist[next], { push: false });
+  renderTabs();
+  syncStage();
+  syncChrome();
+  saveState();
+}
+
+function goBack() { histStep(-1); }
+function goForward() { histStep(1); }
+
+/** 刷新：重建 iframe，确保绕过缓存状态并重新触发加载判定 */
+function reloadTab(tab = activeTab()) {
+  if (!tab || tab.kind !== 'page' || !tab.url) return;
+  if (IS_KERNEL) {
+    window.remoteKernel.reload(tab.id);
+    tab.loading = true;
+    renderTabs();
+    return;
+  }
+  if (IS_ELECTRON) {
+    window.omnibox.reload(tab.id);
+    renderTabs();
+    syncChrome();
+    return;
+  }
+  const frame = frames.get(tab.id);
+  if (frame) { frame.remove(); frames.delete(tab.id); }
+  if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+  loadTabUrl(tab, tab.url, { push: false });
+  renderTabs();
+  syncStage();
+  syncChrome();
+  saveState();
+}
+
+/** 主页：把当前标签页变为起始页 */
+function goHome() {
+  const tab = activeTab();
+  if (!tab) { createTab({ activate: true }); return; }
+  if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+  const frame = frames.get(tab.id);
+  if (frame) { frame.remove(); frames.delete(tab.id); }
+
+  tab.kind = 'start';
+  tab.url = '';
+  tab.title = '新标签页';
+  tab.hist = [];
+  tab.histIdx = -1;
+  tab.loading = false;
+  tab.suspect = false;
+  tab.failReason = '';
+  tab.fallbackHidden = false;
+  tab.needsLoad = false;
+
+  renderTabs();
+  syncStage();
+  syncChrome();
+  saveState();
+}
+
+/**
+ * 从起始页/书签/历史等入口打开链接。
+ * 是否新标签页由设置项控制；forceNew 可强制新建。
+ */
+function openUrl(url, opts = {}) {
+  if (!url) return;
+  const tab = activeTab();
+  const useNew = opts.newTab === true || state.settings.openInNew || !tab;
+  // 无痕窗口里新开的链接必须仍是无痕的，否则点一个链接就"退出"了隐私模式
+  const keepIncognito = !!(tab && tab.incognito) || !!opts.incognito;
+  if (useNew) {
+    const created = createTab({ url, kind: 'page', activate: true, incognito: keepIncognito });
+    recordHistory(url, hostOf(url), created && created.incognito);
+    syncChrome();
+  } else {
+    navigateTo(tab, url);
+  }
+  if (isDrawerOpen()) closeDrawer();
+}
+
+function isBookmarked(url) {
+  return state.bookmarks.some(b => b.url === url);
+}
+
+/** 收藏 / 取消收藏当前页面 */
+function toggleBookmark() {
+  const tab = activeTab();
+  if (!tab || tab.kind !== 'page' || !tab.url) return;
+  const idx = state.bookmarks.findIndex(b => b.url === tab.url);
+  if (idx >= 0) {
+    state.bookmarks.splice(idx, 1);
+    toast('已取消收藏');
+  } else {
+    state.bookmarks.unshift({ url: tab.url, title: tab.title || hostOf(tab.url), time: Date.now() });
+    toast('已添加到书签');
+  }
+  saveState();
+  syncChrome();
+  if (isDrawerOpen() && panelKind === 'bookmarks') renderPanel('bookmarks');
+}
+
+/* ==================== 5.5 地址栏智能（omnibox 引擎） ==================== */
+// 本地引擎服务（demo/server.ts，默认 :4321）。由引擎的 /app 页面打开时与引擎同源，
+// 直接用相对路径；以 file:// 双击直开时退回 4321 端口直连。
+// 引擎不可达时整条链路降级：联想回退本地子串匹配，回车回退 normalizeInput 判定。
+const OMNI_BASE = location.protocol.startsWith('http') ? '' : 'http://localhost:4321';
+const OMNI_SYNC_KEY = 'mini-browser.omniSynced.v1';
+const OMNI_DEBOUNCE_MS = 100;
+const OMNI_TIMEOUT_MS = 1500;
+const OMNI_SOURCE_LABEL = { hot: '热门', trie: '直达', fts: '全文', vec: '语义' };
+let omniSeq = 0;        // 请求序号：只认最后一笔，防止慢的旧响应覆盖新响应
+let omniTimer = null;
+let omniAbort = null;
+let omniOnline = null;  // null=未知；true/false 为引擎可达性（驱动降级）
+let omniRows = [];      // 当前下拉的扁平行：{url, title, kind}
+let omniSelected = 0;
+
+/** 引擎的 engineHint（!g / !bd 等）映射到本浏览器的搜索引擎表 */
+function omniEngineFor(parse) {
+  const hint = parse && parse.engineHint ? String(parse.engineHint).toLowerCase() : '';
+  const keyMap = { g: 'google', google: 'google', b: 'bing', bing: 'bing', bd: 'baidu', baidu: 'baidu' };
+  return SEARCH_ENGINES[keyMap[hint] || ''] || SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
+}
+
+/** 输入本身像地址时给出直达 URL；搜索地址不算直达（沿用 normalizeInput 的判定） */
+function omniDirectUrl(input) {
+  const u = normalizeInput(input);
+  if (!u) return null;
+  for (const k in SEARCH_ENGINES) {
+    if (u.startsWith(SEARCH_ENGINES[k].query)) return null;
+  }
+  return u;
+}
+
+/** 用引擎返回的 matchRanges 做切片高亮；这里不做任何字符串匹配 */
+function omniHighlight(text, ranges, field) {
+  const s = String(text == null ? '' : text);
+  const list = (ranges || [])
+    .filter(r => r && r.field === field && Number.isFinite(r.start) && Number.isFinite(r.end))
+    .map(r => ({ start: Math.max(0, Math.min(s.length, r.start)), end: Math.max(0, Math.min(s.length, r.end)) }))
+    .filter(r => r.end > r.start)
+    .sort((a, b) => a.start - b.start);
+  let out = '';
+  let cursor = 0;
+  for (const r of list) {
+    if (r.start < cursor) {
+      if (r.end > cursor) r.start = cursor;
+      else continue;
+    }
+    out += escapeHtml(s.slice(cursor, r.start));
+    out += '<mark>' + escapeHtml(s.slice(r.start, r.end)) + '</mark>';
+    cursor = r.end;
+  }
+  return out + escapeHtml(s.slice(cursor));
+}
+
+/* ---- P0-1 元数据过滤 chips（维度内单选，维度间可叠加） ---- */
+  const omniFilters = { timeWindow: null, minVisits: null };
+  function omniFiltersBody() {
+    const f = {};
+    if (omniFilters.timeWindow) f.timeWindow = omniFilters.timeWindow;
+    if (omniFilters.minVisits) f.minVisits = omniFilters.minVisits;
+    return Object.keys(f).length > 0 ? f : undefined;
+  }
+  function omniFilterBarHtml() {
+    const chip = (label, attrs, on) =>
+      '<button type="button" class="sg-chip' + (on ? ' on' : '') + '" ' + attrs + '>' + label + '</button>';
+    return '<div class="sg-filters">' +
+      chip('7 天内', 'data-ftime="week"', omniFilters.timeWindow === 'week') +
+      chip('30 天内', 'data-ftime="month"', omniFilters.timeWindow === 'month') +
+      chip('≥3 次', 'data-fvisits="3"', omniFilters.minVisits === 3) +
+      chip('≥10 次', 'data-fvisits="10"', omniFilters.minVisits === 10) +
+      '</div>';
+  }
+  function omniFilterToggle(chip) {
+    const t = chip.getAttribute('data-ftime');
+    const v = chip.getAttribute('data-fvisits');
+    if (t) omniFilters.timeWindow = omniFilters.timeWindow === t ? null : t;
+    else if (v) {
+      const n = Number(v);
+      omniFilters.minVisits = omniFilters.minVisits === n ? null : n;
+    }
+    const q = $('addrInput').value.trim();
+    if (!q) return;
+    if (omniOnline === false) showSuggestFor(q); else omniQuery(q); // 切换后立即刷新候选
+  }
+  function omniFilterWire(box) {
+    const fbar = box.querySelector('.sg-filters');
+    if (!fbar) return;
+    fbar.addEventListener('click', e => {
+      const chip = e.target.closest('.sg-chip');
+      if (chip) { e.preventDefault(); omniFilterToggle(chip); }
+    });
+  }
+
+function handleAddrInput(raw) {
+  const q = String(raw || '').trim();
+  if (!q) { hideOmni(); return; }
+  showSuggestFor(q);              // 即时本地命中（也是引擎不可达时的最终形态）
+  if (omniOnline === false) return;
+  clearTimeout(omniTimer);
+  omniTimer = setTimeout(() => { omniQuery(q); }, OMNI_DEBOUNCE_MS);
+}
+
+async function omniQuery(q) {
+  const seq = ++omniSeq;
+  if (omniAbort) { try { omniAbort.abort(); } catch (_) {} }
+  const ctrl = new AbortController();
+  omniAbort = ctrl;
+  const killer = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, OMNI_TIMEOUT_MS);
+  try {
+    const res = await fetch(OMNI_BASE + '/api/query', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ input: q, filters: omniFiltersBody() }),
+      signal: ctrl.signal
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (seq !== omniSeq) return;
+    omniOnline = true;
+    omniRender(q, data);
+  } catch (err) {
+    if (seq !== omniSeq) return;
+    omniOnline = false;
+    const cur = $('addrInput').value.trim();
+    if (cur === q) showSuggestFor(q); // 引擎失败 → 保留本地行；无命中则隐藏，回车走原判定
+  } finally {
+    clearTimeout(killer);
+  }
+}
+
+function omniRender(input, data) {
+  if (document.activeElement !== $('addrInput')) return;
+  const box = $('suggest');
+  const candidates = Array.isArray(data && data.candidates) ? data.candidates : [];
+  const rows = [];
+  const parts = [];
+
+  // 直达行：敲域名/完整网址回车就走（置顶，保持「地址优先」的 Chrome 式行为）
+  const direct = omniDirectUrl(input);
+  if (direct) {
+    rows.push({ url: direct, title: '', kind: 'direct' });
+    parts.push(
+      '<button type="button" class="sg-item" data-omni="' + (rows.length - 1) + '">' +
+      favChipHtml(input, direct, 'sg-fav') +
+      '<span class="sg-main">' +
+      '<span class="sg-t">打开 <b>' + escapeHtml(input) + '</b></span>' +
+      '<span class="sg-u">' + escapeHtml(direct) + '</span>' +
+      '</span><span class="sg-kind">直达</span></button>'
+    );
+  }
+
+  // 引擎候选：按 orchestrator 去重排序后的顺序渲染，高亮区间全部来自后端
+  for (const c of candidates.slice(0, 8)) {
+    const label = OMNI_SOURCE_LABEL[c.source] || c.source || '';
+    const aliasNote = Number.isFinite(c.moreAliases) && c.moreAliases > 0 ? ' · +' + c.moreAliases + ' 别名' : '';
+    rows.push({ url: c.url, title: c.title || c.url, kind: 'engine' });
+    parts.push(
+      '<button type="button" class="sg-item" data-omni="' + (rows.length - 1) + '">' +
+      favChipHtml(c.title || c.url, c.url, 'sg-fav') +
+      '<span class="sg-main">' +
+      '<span class="sg-t">' + omniHighlight(c.title || c.url, c.matchRanges, 'title') + '</span>' +
+      '<span class="sg-u">' + omniHighlight(c.url, c.matchRanges, 'url') + '</span>' +
+      '</span><span class="sg-kind">' + escapeHtml(label + aliasNote) + '</span></button>'
+    );
+  }
+
+  // 兜底行：搜索引擎保证「任何输入都有去向」；地址栏前缀优先，其次引擎的 engineHint，最后默认引擎
+  const engine = engineForInput(input) || omniEngineFor(data && data.parse);
+  rows.push({ url: engineUrl(engine, input), title: '', kind: 'search' });
+  parts.push(
+    '<button type="button" class="sg-item" data-omni="' + (rows.length - 1) + '">' +
+    '<span class="sg-fav" style="background:var(--accent)">🔍</span>' +
+    '<span class="sg-main">' +
+    '<span class="sg-t">用 ' + escapeHtml(engine.name) + ' 搜索 “' + escapeHtml(input) + '”</span>' +
+    '<span class="sg-u">' + escapeHtml(input) + '</span>' +
+    '</span><span class="sg-kind">搜索</span></button>'
+  );
+
+  omniRows = rows;
+  omniSelected = 0;
+  box.innerHTML = parts.join('') + omniFilterBarHtml();
+  box.querySelectorAll('[data-omni]').forEach(btn => {
+    btn.addEventListener('mousedown', e => e.preventDefault()); // 防止输入框先失焦
+    btn.addEventListener('click', () => omniExecute(Number(btn.getAttribute('data-omni'))));
+  });
+  omniFilterWire(box);
+  omniMarkSelected();
+  box.hidden = false;
+}
+
+function omniMarkSelected() {
+  const box = $('suggest');
+  box.querySelectorAll('[data-omni]').forEach(btn => {
+    btn.classList.toggle('sel', Number(btn.getAttribute('data-omni')) === omniSelected);
+  });
+  const sel = box.querySelector('[data-omni="' + omniSelected + '"]');
+  if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
+}
+
+function omniMove(delta) {
+  if (!omniRows.length) return;
+  const n = omniRows.length;
+  omniSelected = (omniSelected + delta + n) % n;
+  omniMarkSelected();
+}
+
+function omniExecute(idx) {
+  const row = omniRows[typeof idx === 'number' && idx >= 0 ? idx : omniSelected];
+  if (!row) return;
+  $('addrInput').value = row.url;
+  // 引擎候选把页面标题带给反馈闭环；直达/搜索行没有更有信息量的标题
+  navigateActiveUrl(row.url, row.kind === 'engine' ? row.title : '');
+}
+
+function hideOmni() {
+  omniRows = [];
+  omniSelected = 0;
+  clearTimeout(omniTimer);
+  hideSuggest();
+}
+
+/** 导航回写（fire-and-forget）：喂给引擎的行为日志 + 增量索引，越用越准的数据来源 */
+function omniReportVisit(url, title) {
+  if (omniOnline === false) return;
+  const u = String(url || '');
+  if (!/^https?:\/\//i.test(u)) return;
+  try {
+    fetch(OMNI_BASE + '/api/visit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: u, title: String(title || '') })
+    }).then(r => { if (r.ok) omniOnline = true; }).catch(() => { omniOnline = false; });
+  } catch (_) {}
+}
+
+/** 首启灌库：把书签/快捷入口批量回写一次，让引擎从一开始就认识用户的常用站 */
+function omniSyncOnce() {
+  if (localStorage.getItem(OMNI_SYNC_KEY)) return;
+  const map = new Map();
+  state.bookmarks.forEach(b => { if (b && b.url) map.set(b.url, b.title || ''); });
+  state.shortcuts.forEach(s => { if (s && s.url && !map.has(s.url)) map.set(s.url, s.title || ''); });
+  const post = ([url, title]) => fetch(OMNI_BASE + '/api/visit', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ url, title })
+  });
+  const done = () => { try { localStorage.setItem(OMNI_SYNC_KEY, '1'); } catch (_) {} };
+  if (!map.size) { done(); return; }
+  Promise.all([...map.entries()].map(post))
+    .then(rs => { if (rs.every(r => r.ok)) done(); })
+    .catch(() => {}); // 引擎不在就下次启动再同步，不置标志
+}
+
+/** 地址栏下拉建议（历史 + 书签 + 快捷入口） */
+function hideSuggest() {
+  const box = $('suggest');
+  box.hidden = true;
+  box.innerHTML = '';
+}
+
+// ---- 打包版本地联想增强：MiniQuery 由 electron/omni/engine.js 注入（纯 TS 编译，无外部依赖）----
+const _omniPinyinCache = new Map(); // url -> {full, initials}（基于标题，懒计算）
+function omniPinyinOf(text) {
+  if (!window.MiniQuery || typeof window.MiniQuery.pinyinFields !== 'function') return null;
+  try { return window.MiniQuery.pinyinFields(String(text || '')); } catch (_) { return null; }
+}
+function omniItemPinyin(it) {
+  if (_omniPinyinCache.has(it.url)) return _omniPinyinCache.get(it.url);
+  const pf = omniPinyinOf(it.title || it.url);
+  _omniPinyinCache.set(it.url, pf);
+  return pf;
+}
+/** 转义后高亮命中的子串（地址栏下拉的安全渲染，避免 XSS） */
+function omniMark(text, q) {
+  const s = String(text == null ? '' : text);
+  if (!q) return escapeHtml(s);
+  const idx = s.toLowerCase().indexOf(q);
+  if (idx < 0) return escapeHtml(s);
+  return escapeHtml(s.slice(0, idx)) + '<mark>' + escapeHtml(s.slice(idx, idx + q.length)) + '</mark>' + escapeHtml(s.slice(idx + q.length));
+}
+/** 评分：子串命中 +3；拼音全拼命中 +2；拼音首字母命中 +1。返回 0 表示无关 */
+function omniScoreItem(it, q, qf, qinit) {
+  const u = it.url.toLowerCase();
+  const t = String(it.title || '').toLowerCase();
+  let score = 0;
+  if (u.includes(q)) score += 3;
+  if (t.includes(q)) score += 3;
+  if (qf || qinit) {
+    const pf = omniItemPinyin(it);
+    if (pf) {
+      const f = (pf.full || '').replace(/\s+/g, '');
+      const i = (pf.initials || '').replace(/\s+/g, '');
+      if (f && (f.includes(qf) || qf.includes(f))) score += 2;        // 拼音全拼：baidu↔百度
+      if (i && qinit && (i.includes(qinit) || qinit.includes(i))) score += 1; // 首字母：zh↔知乎
+    }
+  }
+  return score;
+}
+
+function showSuggestFor(query) {
+  const q = String(query || '').trim().toLowerCase();
+  const box = $('suggest');
+  if (!q) { hideSuggest(); return; }
+
+  const pool = [];
+  state.history.forEach(h => pool.push({ kind: '历史', url: h.url, title: h.title }));
+  state.bookmarks.forEach(b => pool.push({ kind: '书签', url: b.url, title: b.title }));
+  state.shortcuts.forEach(s => pool.push({ kind: '快捷', url: s.url, title: s.title }));
+
+  // 本地引擎可用时，用拼音变体扩展匹配（中文/拼音都能命中历史与书签）
+  const qpy = omniPinyinOf(q);
+  const qf = qpy ? (qpy.full || '').replace(/\s+/g, '') : '';
+  const qinit = qpy ? (qpy.initials || '').replace(/\s+/g, '') : '';
+
+  const seen = new Set();
+  const items = [];
+  for (const it of pool) {
+    if (seen.has(it.url)) continue;
+    const score = omniScoreItem(it, q, qf, qinit);
+    if (score <= 0) continue;
+    seen.add(it.url);
+    items.push({ it, score });
+  }
+  if (!items.length) { hideSuggest(); return; }
+  items.sort((a, b) => b.score - a.score);
+  const top = items.slice(0, 8).map(x => x.it);
+
+  box.innerHTML = '';
+  top.forEach(it => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sg-item';
+    btn.appendChild(buildFavicon(it.title, it.url, 'sg-fav'));
+    const main = document.createElement('span');
+    main.className = 'sg-main';
+    const t = document.createElement('span');
+    t.className = 'sg-t';
+    t.innerHTML = omniMark(it.title, q);
+    const u = document.createElement('span');
+    u.className = 'sg-u';
+    u.innerHTML = omniMark(it.url, q);
+    main.append(t, u);
+    btn.appendChild(main);
+    const k = document.createElement('span');
+    k.className = 'sg-kind';
+    k.textContent = it.kind;
+    btn.appendChild(k);
+    btn.addEventListener('mousedown', e => e.preventDefault()); // 防止输入框先失焦
+    btn.addEventListener('click', () => {
+      $('addrInput').value = it.url;
+      navigateActiveUrl(it.url, it.title);
+    });
+    box.appendChild(btn);
+  });
+  box.insertAdjacentHTML('beforeend', omniFilterBarHtml());
+  omniFilterWire(box);
+  box.hidden = false;
+}
+
+function focusAddress() {
+  const input = $('addrInput');
+  input.focus();
+  input.select();
+}
+
+/* ==================== 6. 起始页 ==================== */
+/** 起始页用的小图标（首字母色块，避免额外网络请求） */
+function favChipHtml(title, url, cls) {
+  const base = hostOf(url) || title || '';
+  return `<span class="${cls}" style="background:${colorFor(base)}">${escapeHtml(letterFor(title || base))}</span>`;
+}
+
+/** 渲染新标签页：搜索框 + 快捷入口 + 最近访问 */
+/** 渲染新标签页：液态雕塑首屏 + 搜索 / 快捷入口 / 最近访问 */
+function renderStartPage() {
+  const page = $('startPage');
+  const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
+  const isDark = document.documentElement.dataset.theme !== 'light';
+
+  // 骨架缓存：切回起始页时若内容没变，就不整页重建 DOM、也不重跑粒子场。
+  // 之前每次 syncStage 都 innerHTML + initLiquid()，是前台掉帧的主要来源之一。
+  const startPageSig = JSON.stringify([
+    state.settings.engine, isDark,
+    state.shortcuts.map(s => s.url + '|' + s.title),
+    state.history.slice(0, 6).map(h => h.url + '|' + h.title),
+  ]);
+  if (page.dataset.built === '1' && page.dataset.sig === startPageSig) {
+    if (window.resumeLiquid) window.resumeLiquid();
+    return;
+  }
+  page.dataset.built = '1';
+  page.dataset.sig = startPageSig;
+
+  const shortcutsHtml = state.shortcuts.map(s => `
+    <button class="lb__site" type="button" data-url="${escapeHtml(s.url)}" title="${escapeHtml(s.url)}">
+      ${favChipHtml(s.title, s.url, 'sc-icon')}
+      <span class="sc-name">${escapeHtml(s.title)}</span>
+      <span class="sc-del" role="button" data-del="${escapeHtml(s.url)}" title="删除快捷方式">×</span>
+    </button>`).join('') + `
+    <button class="lb__site lb__site--add" type="button" id="addShortcutBtn">＋ 添加快捷方式</button>`;
+
+  const recentHtml = state.history.length
+    ? `<div class="lb__recent">${state.history.slice(0, 6).map(h => `
+        <button class="lb__rec" type="button" data-url="${escapeHtml(h.url)}" title="${escapeHtml(h.url)}">
+          ${favChipHtml(h.title, h.url, 'rr-fav')}
+          <span class="rr-main">
+            <span class="rr-t">${escapeHtml(h.title)}</span>
+            <span class="rr-u">${escapeHtml(h.url)}</span>
+          </span>
+          <span class="rr-time">${formatTime(h.time)}</span>
+        </button>`).join('')}</div>`
+    : `<p class="lb__empty">还没有浏览记录。在上方输入网址或搜索关键词，访问过的页面会出现在这里。</p>`;
+
+  page.innerHTML = `
+    <!-- ==================== 液态雕塑首屏 ==================== -->
+    <section class="lb">
+      <div class="lb__paper" aria-hidden="true"></div>
+          <div class="lb__ghost" aria-hidden="true">MINI</div>
+      <div class="lb__stage" aria-hidden="true"><canvas id="lbCanvas"></canvas></div>
+
+      <header class="lb__top">
+        <button class="lb__logo" type="button" id="lbLogo" title="回到顶部">Mini<sup>®</sup></button>
+        <nav class="lb__nav" aria-label="起始页导航">
+          <button type="button" data-lb="search">搜索</button>
+          <button type="button" data-lb="sites">常用</button>
+          <button type="button" data-lb="history">历史</button>
+          <button type="button" data-lb="bookmarks">书签</button>
+        </nav>
+        <div class="lb__acts">
+          <button class="lp-switch" type="button" id="lbTheme" title="${isDark ? '切换到浅色主题' : '切换到深色主题'}" aria-label="${isDark ? '切换到浅色主题' : '切换到深色主题'}" aria-pressed="${isDark}">
+            <span class="lp-switch__knob"><span class="lp-switch__glyph"></span></span>
+            <span class="lp-switch__arrow"></span>
+          </button>
+          <button class="lb__pill" type="button" id="lbDownloads">下载</button>
+        </div>
+      </header>
+
+      <div class="lb__foot">
+        <div class="lb__lead">
+          <div class="lb__eyebrow">Mini Browser · Local First</div>
+          <h1 class="lb__title">Everything you<br><em>need, answered.</em></h1>
+        </div>
+        <div class="lb__aside">
+          <p class="lb__para">
+            你在这里输入的一切，都由这台设备上的引擎处理：直达、搜索、本地、命令、站内——分流、召回、排序。标签、书签与历史，全部只留在本机。
+          </p>
+          <div class="lb__row">
+            <button class="lb__solid" type="button" id="lbStart">开始浏览 <span class="arw">→</span></button>
+            <button class="lb__link" type="button" id="lbJumpSites">常用站点 <span class="arw">→</span></button>
+          </div>
+          <p class="lb__sign">by mini browser · local engine</p>
+        </div>
+      </div>
+
+      <div class="lb__hint" id="lbHint">移动指针 · 拨动墨迹</div>
+    </section>
+
+    <!-- ==================== 功能区 ==================== -->
+    <section class="lb__panel">
+      <div class="lb__panel-in">
+        <div class="lb__sec">
+          <div class="lb__sec-head">
+            <h2>搜索</h2>
+            <span class="cnt">${escapeHtml(engine.name)}</span>
+          </div>
+          <form class="lb__search" id="startForm" autocomplete="off">
+            <span class="mag" aria-hidden="true">
+              <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+                <circle cx="8.6" cy="8.6" r="5.6"/><path d="M12.8 12.8 L17 17"/>
+              </svg>
+            </span>
+            <input id="startInput" type="text" placeholder="搜索，或输入网址" spellcheck="false" aria-label="搜索或输入网址">
+            <button type="submit">搜索</button>
+          </form>
+        </div>
+
+        <div class="lb__sec" id="lbSites">
+          <div class="lb__sec-head">
+            <h2>常用站点</h2>
+            <div class="acts">
+              <span class="cnt">${state.shortcuts.length}</span>
+              <button type="button" id="addShortcutTop">＋ 添加</button>
+            </div>
+          </div>
+          <div class="lb__sites">${shortcutsHtml}</div>
+        </div>
+
+        <div class="lb__sec" id="lbRecent">
+          <div class="lb__sec-head">
+            <h2>最近访问</h2>
+            <button type="button" id="viewHistoryBtn">查看全部</button>
+          </div>
+          ${recentHtml}
+        </div>
+      </div>
+    </section>`;
+
+  // 初始化粒子雕塑（每次重渲染都要重新绑定）
+  if (window.initLiquid) window.initLiquid();
+
+  /* ---------- 搜索 ---------- */
+  const input = page.querySelector('#startInput');
+  page.querySelector('#startForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const url = normalizeInput(input.value);
+    if (url) navigateActiveUrl(url);
+  });
+
+  /* ---------- 顶栏动作 ---------- */
+  const scrollTo = sel => {
+    const el = page.querySelector(sel);
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const focusSearch = () => {
+    scrollTo('.lb__search');
+    if (input) input.focus({ preventScroll: true });
+  };
+
+  page.querySelector('#lbLogo').addEventListener('click', () => page.scrollTo({ top: 0, behavior: 'smooth' }));
+  page.querySelector('#lbStart').addEventListener('click', focusSearch);
+  page.querySelector('#lbJumpSites').addEventListener('click', () => scrollTo('#lbSites'));
+  page.querySelector('#lbTheme').addEventListener('click', () => {
+    setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+  });
+  page.querySelector('#lbDownloads').addEventListener('click', () => openDrawer('downloads'));
+
+  page.querySelectorAll('.lb__nav button[data-lb]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const kind = btn.dataset.lb;
+      if (kind === 'search') focusSearch();
+      else if (kind === 'sites') scrollTo('#lbSites');
+      else if (kind === 'history') openDrawer('history');
+      else if (kind === 'bookmarks') openDrawer('bookmarks');
+    });
+  });
+
+  /* ---------- 添加快捷方式 ---------- */
+  page.querySelector('#addShortcutTop').addEventListener('click', openShortcutModal);
+  const addBtn = page.querySelector('#addShortcutBtn');
+  if (addBtn) addBtn.addEventListener('click', openShortcutModal);
+
+  /* ---------- 快捷入口点击 / 删除 ---------- */
+  page.querySelectorAll('.lb__site[data-url]').forEach(btn => {
+    btn.addEventListener('click', e => {
+      if (e.target.closest('.sc-del')) return;
+      openUrl(btn.dataset.url);
+    });
+  });
+  page.querySelectorAll('.sc-del').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      removeShortcut(btn.dataset.del);
+    });
+  });
+
+  /* ---------- 最近访问 ---------- */
+  page.querySelectorAll('.lb__rec[data-url]').forEach(btn => {
+    btn.addEventListener('click', () => openUrl(btn.dataset.url));
+  });
+
+  page.querySelector('#viewHistoryBtn').addEventListener('click', () => openDrawer('history'));
+}
+
+function removeShortcut(url) {
+  state.shortcuts = state.shortcuts.filter(s => s.url !== url);
+  saveState();
+  renderStartPage();
+  toast('已删除快捷方式');
+}
+
+/** 添加快捷方式弹窗 */
+function openShortcutModal() {
+  openModal({
+    title: '添加快捷方式',
+    okText: '添加',
+    bodyHTML: `
+      <div class="field"><label>名称</label>
+        <input name="title" maxlength="20" placeholder="例如：我的博客" autocomplete="off">
+      </div>
+      <div class="field"><label>网址</label>
+        <input name="url" placeholder="例如：example.com" autocomplete="off">
+      </div>`,
+    onSubmit(v) {
+      const title = (v.title || '').trim();
+      const raw = (v.url || '').trim();
+      if (!title) { toast('请填写名称'); return false; }
+      if (!raw) { toast('请填写网址'); return false; }
+      const url = normalizeInput(raw);
+      if (state.shortcuts.some(s => s.url === url)) {
+        toast('该快捷方式已存在');
+        return false;
+      }
+      state.shortcuts.push({ title, url });
+      saveState();
+      renderStartPage();
+      toast('已添加快捷方式');
+      return true;
+    }
+  });
+}
+
+/* ==================== 7. 侧边面板 / 设置 / 弹窗 ==================== */
+function isDrawerOpen() {
+  return !$('drawer').hidden;
+}
+
+/**
+ * 页面内查找（Ctrl+F）：Electron 走 findInPage，Web 模式走浏览器原生。
+ * 查找条只覆盖内容区顶部一条，按统一的让位判断（contentLayoutNow）把原生视图
+ * 下移并缩掉这条高度，页面在剩余区域内重排，查找条才看得见、点得着。
+ */
+let findState = { text: '', matches: 0, active: 0 };
+
+function openFindBar() {
+  const bar = $('findBar');
+  bar.hidden = false;
+  applyContentViewLayout();
+  const input = $('findInput');
+  input.focus();
+  input.select();
+}
+
+function closeFindBar() {
+  $('findBar').hidden = true;
+  $('findInput').value = '';
+  findState = { text: '', matches: 0, active: 0 };
+  $('findCount').textContent = '0/0';
+  if (IS_ELECTRON) {
+    const tab = activeTab();
+    if (tab) window.omnibox.find(tab.id, '').catch(() => {});
+  } else {
+    // Web 模式：清除原生页内查找的高亮
+    try { window.find('', false, false, false, false, true, false); } catch (_) {}
+  }
+  applyContentViewLayout();
+}
+
+async function runFind(text, forward = true, findNext = false) {
+  const q = String(text || '');
+  findState.text = q;
+  // Web 模式：内容承载在 iframe 内，走浏览器原生页内查找（窗口级，覆盖子 frame）
+  if (!IS_ELECTRON) {
+    if (!q) { $('findCount').textContent = '0/0'; return; }
+    try {
+      const found = window.find(q, false, !forward, true, false, true, false);
+      $('findCount').textContent = found ? '✓' : '✗';
+    } catch (_) { $('findCount').textContent = '✗'; }
+    return;
+  }
+  const tab = activeTab();
+  if (!tab || tab.kind !== 'page') return;
+  if (!q) {
+    $('findCount').textContent = '0/0';
+    window.omnibox.find(tab.id, '').catch(() => {});
+    return;
+  }
+  try {
+    const r = await window.omnibox.find(tab.id, q, { forward, findNext });
+    findState.matches = r.matches || 0;
+    findState.active = r.activeMatch || 0;
+    $('findCount').textContent = (r.matches ? r.activeMatch : 0) + '/' + (r.matches || 0);
+  } catch (e) {
+    $('findCount').textContent = '0/0';
+  }
+}
+
+function openDrawer(kind) {
+  panelKind = kind;
+  $('drawer').hidden = false;
+  $('backdrop').hidden = false;
+  renderPanel(kind);
+  applyContentViewLayout();
+}
+
+function closeDrawer() {
+  $('drawer').hidden = true;
+  $('backdrop').hidden = true;
+  panelKind = null;
+  applyContentViewLayout();
+}
+
+function setTheme(theme) {
+  state.settings.theme = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = state.settings.theme;
+  // 单层 chrome：系统 caption buttons 的底色/符号色跟随主题
+  if (IS_ELECTRON && window.omnibox.setChromeTheme) window.omnibox.setChromeTheme(state.settings.theme);
+  /* 开关的视觉状态完全由 data-theme 驱动，这里只同步无障碍语义 */
+  const label = state.settings.theme === 'dark' ? '切换到浅色主题' : '切换到深色主题';
+  for (const el of [$('btnTheme'), $('lbTheme')]) {
+    if (!el) continue;
+    el.title = label;
+    el.setAttribute('aria-label', label);
+    el.setAttribute('aria-pressed', String(state.settings.theme === 'dark'));
+  }
+  saveState();
+}
+
+/** 渲染抽屉：历史 / 书签 / 设置 */
+function renderPanel(kind) {
+  panelKind = kind;
+  const body = $('panelBody');
+
+  if (kind === 'agent') {
+    renderAgentPanel(body);
+    return;
+  }
+
+  if (kind === 'roundtable') {
+    renderRoundtablePanel(body);
+    return;
+  }
+
+  if (kind === 'settings') {
+    renderSettingsPanel(body);
+    return;
+  }
+
+  if (kind === 'downloads') {
+    renderDownloadsPanel(body);
+    return;
+  }
+
+  if (kind === 'grabber') {
+    renderGrabberPanel(body);
+    return;
+  }
+
+  if (kind === 'privacy') {
+    renderPrivacyPanel(body);
+    return;
+  }
+
+  const isHistory = kind === 'history';
+  const items = isHistory ? state.history : state.bookmarks;
+  const title = isHistory ? '浏览历史' : '书签';
+
+  const rowHtml = (item) => {
+    const search = (item.title + ' ' + item.url).toLowerCase();
+    return `<div class="data-row" data-url="${escapeHtml(item.url)}" data-search="${escapeHtml(search)}">
+      ${favChipHtml(item.title, item.url, 'dr-fav')}
+      <span class="dr-main" data-open>
+        <span class="dr-t">${escapeHtml(item.title)}</span>
+        <span class="dr-u">${escapeHtml(item.url)}</span>
+      </span>
+      <span class="dr-time">${formatTime(item.time)}</span>
+      <button class="row-x" type="button" data-remove title="移除">×</button>
+    </div>`;
+  };
+
+  /**
+   * 历史按天分组：300 → 5000 条后，一条平铺的长列表没法用。
+   * 「今天 / 昨天 / 更早」三组足够覆盖日常回看需求，也不必引入日期选择器。
+   */
+  let rowsHtml = '';
+  if (isHistory) {
+    const dayStart = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
+    const today = dayStart(Date.now());
+    const yesterday = today - 86400000;
+    const groups = [
+      { label: '今天', test: (ts) => ts >= today },
+      { label: '昨天', test: (ts) => ts >= yesterday && ts < today },
+      { label: '更早', test: (ts) => ts < yesterday },
+    ];
+    groups.forEach((g) => {
+      const rows = items.filter((it) => g.test(Number(it.time) || 0));
+      if (!rows.length) return;
+      rowsHtml += `<div class="hist-group"><span>${g.label}</span><i>${rows.length} 条</i></div>`;
+      rowsHtml += rows.map(rowHtml).join('');
+    });
+  } else {
+    rowsHtml = items.map(rowHtml).join('');
+  }
+  const isEmpty = items.length === 0;
+
+  body.innerHTML = `
+    <div class="panel-head">
+      <h2>${title}</h2>
+      <span class="sub">${items.length} 条</span>
+      <button class="icon-btn" id="panelClose" type="button" title="关闭" aria-label="关闭">×</button>
+    </div>
+    <div class="panel-search">
+      <span>🔍</span>
+      <input id="panelFilter" type="text" placeholder="${isHistory ? '搜索历史记录' : '搜索书签'}" autocomplete="off">
+    </div>
+    <div class="panel-tools">
+      <span>${isHistory ? '记录仅保存在本机浏览器' : '点击任意一项即可打开'}</span>
+      ${isHistory ? '' : '<button class="link-btn" id="importBookmarks" type="button">导入书签</button>'}
+      <button class="link-btn" id="clearPanel" type="button">${isHistory ? '清空历史' : '清空书签'}</button>
+    </div>
+    <div class="row-list" id="panelList">${rowsHtml}</div>
+    <div class="empty-state" id="panelEmpty" ${isEmpty ? '' : 'hidden'}>
+      <span class="em">${isHistory ? '🕘' : '⭐'}</span>
+      <b>${isHistory ? '还没有浏览记录' : '还没有收藏任何页面'}</b>
+      <span>${isHistory ? '打开几个网页后再回来看看。' : '浏览页面时点击地址栏右侧的星标即可收藏，或用「导入书签」批量导入。'}</span>
+    </div>`;
+
+  $('panelClose').addEventListener('click', closeDrawer);
+
+  $('panelFilter').addEventListener('input', filterPanelList);
+
+  // 书签导入（Chrome / Edge 导出的 NETSCAPE 书签 HTML）
+  const importBtn = $('importBookmarks');
+  if (importBtn) importBtn.addEventListener('click', () => importBookmarksFromFile(kind));
+
+  $('clearPanel').addEventListener('click', () => {
+    if (!items.length) { toast('列表已经是空的'); return; }
+    const tip = isHistory ? '确定清空全部浏览历史？' : '确定清空全部书签？';
+    if (!confirm(tip)) return;
+    if (isHistory) {
+      state.history = [];
+      toast('已清空浏览历史');
+    } else {
+      state.bookmarks = [];
+      toast('已清空书签');
+    }
+    saveState();
+    renderPanel(kind);
+    renderStartPage();
+    syncChrome();
+  });
+
+  // 点击行打开页面
+  body.querySelectorAll('.dr-main').forEach(el => {
+    el.addEventListener('click', () => {
+      const row = el.closest('.data-row');
+      if (row) openUrl(row.dataset.url);
+    });
+  });
+
+  // 单条删除
+  body.querySelectorAll('.row-x').forEach(btn => {
+    btn.addEventListener('click', e => {
+      e.stopPropagation();
+      const row = btn.closest('.data-row');
+      if (!row) return;
+      if (isHistory) {
+        state.history = state.history.filter(h => h.url !== row.dataset.url);
+        saveState();
+        renderPanel('history');
+        renderStartPage();
+      } else {
+        state.bookmarks = state.bookmarks.filter(b => b.url !== row.dataset.url);
+        saveState();
+        renderPanel('bookmarks');
+        syncChrome();
+      }
+    });
+  });
+}
+
+/** 下载完成/失败后写入历史并持久化（按 id 去重，最多保留 100 条） */
+function commitDownload(id, filename, path, url, total, dlState, note = '', diagnosis = null) {
+  let reason = String(note || '').slice(0, 400);
+  const bad = dlState === 'failed' || dlState === 'cancelled' || dlState === 'interrupted';
+  // 整片拷贝的失败原因由 grabber-item 事件单独下发；如果这条下载历史自己没带 note
+  // （will-download 的 cancelled / interrupted 分支、旧版本记录等），按文件名回溯拷贝记录，
+  // 否则用户看到的就只有「失败 · 0 B 已下载」而完全不知道原因。
+  if (!reason && bad) {
+    const match = (state.grabberItems || []).find(g =>
+      g && g.filename === filename && g.note &&
+      (g.state === 'failed' || g.state === 'cancelled'));
+    if (match) reason = String(match.note).slice(0, 400);
+  }
+  if (!reason && dlState === 'failed') {
+    // 这是「没有拿到具体原因」的兜底，不能伪装成诊断结论：旧版本记录本来就
+    // 没有 note，写死「多为防盗链」会让用户误以为服务器真的返回了 403。
+    reason = '未收到任何数据（0 B）：这条记录没有保存具体失败原因（多为旧版本记录）。' +
+      '请重新播放视频、等画面开始缓冲几秒后再点虚线框重试；新版本失败会直接显示具体原因';
+  }
+  state.downloads = state.downloads.filter(d => d.id !== id);
+  state.downloads.unshift({ id, filename, path, url, total, state: dlState,
+    note: reason, diagnosis: diagnosis || null, time: Date.now() });
+  if (state.downloads.length > DL_HISTORY_MAX) state.downloads.length = DL_HISTORY_MAX;
+  saveState();
+}
+
+/** 工具栏角标：显示进行中（下载中/已暂停/已中断）的下载数量 */
+function updateDownloadBadge() {
+  const badge = $('downloadBadge');
+  if (!badge) return;
+  const active = [...liveDownloads.values()].filter(r => r.state === 'progressing' || r.state === 'paused' || r.state === 'interrupted').length;
+  badge.textContent = active > 0 ? String(active) : '';
+  badge.hidden = active === 0;
+}
+
+function fmtBytes(n) {
+  n = Number(n) || 0;
+  if (n < 1024) return n + ' B';
+  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
+  if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+  return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+}
+
+const DL_STATE_LABEL = {
+  progressing: '下载中', paused: '已暂停', interrupted: '已中断',
+  completed: '已完成', failed: '失败', cancelled: '已取消',
+};
+
+/** 高频进度事件合并到下一帧：避免一次 IPC 一次 innerHTML 全量重建面板 */
+let downloadsRenderRaf = 0, grabberRenderRaf = 0;
+function scheduleDownloadsRender() {
+  if (downloadsRenderRaf) return;
+  downloadsRenderRaf = requestAnimationFrame(() => {
+    downloadsRenderRaf = 0;
+    if (isDrawerOpen() && panelKind === 'downloads') renderDownloadsPanel($('panelBody'));
+  });
+}
+function scheduleGrabberRender() {
+  if (grabberRenderRaf) return;
+  grabberRenderRaf = requestAnimationFrame(() => {
+    grabberRenderRaf = 0;
+    if (isDrawerOpen() && panelKind === 'grabber') renderGrabberPanel($('panelBody'));
+  });
+}
+
+/** 面板打开且有进行中任务时定时重绘，让「等待响应 Ns」自己走，不依赖新事件 */
+let downloadsRefreshTimer = 0;
+function scheduleDownloadsRefresh() {
+  clearTimeout(downloadsRefreshTimer);
+  const active = [...liveDownloads.values()].some(r => r.state === 'progressing');
+  if (!active || !isDrawerOpen() || panelKind !== 'downloads') return;
+  downloadsRefreshTimer = setTimeout(() => {
+    if (isDrawerOpen() && panelKind === 'downloads') renderDownloadsPanel($('panelBody'));
+  }, 2000);
+}
+
+/** 下载历史保留上限。100 条对「找上周下过的那个文件」明显不够，提到 1000；
+ *  记录本身只有几十字节，1000 条约几十 KB，对 localStorage 无压力。 */
+const DL_HISTORY_MAX = 1000;
+
+/** 下载面板的筛选状态（跨重渲染保留；不落盘，属临时视图状态） */
+const dlFilter = { q: '', state: 'all' };
+const DL_FILTER_STATES = [
+  { id: 'all', label: '全部' },
+  { id: 'completed', label: '已完成' },
+  { id: 'failed', label: '失败' },
+  { id: 'active', label: '未完成' },
+];
+
+/** 按关键字 + 状态过滤一条下载记录 */
+function matchDlFilter(d, isLive) {
+  const st = d.state || '';
+  if (dlFilter.state === 'completed' && st !== 'completed') return false;
+  if (dlFilter.state === 'failed' && st !== 'failed') return false;
+  if (dlFilter.state === 'active') {
+    const activeish = isLive || st === 'progressing' || st === 'paused' ||
+      st === 'interrupted' || st === 'cancelled';
+    if (!activeish) return false;
+  }
+  const q = dlFilter.q.trim().toLowerCase();
+  if (!q) return true;
+  // 文件名为主，附带给 URL 与备注里的原因，方便用「403」「bilibili」这类词捞
+  const hay = `${d.filename || ''} ${d.url || ''} ${d.note || ''}`.toLowerCase();
+  return hay.includes(q);
+}
+
+/** 渲染下载管理器面板（进行中 + 历史） */
+function renderDownloadsPanel(body) {
+  const live = [...liveDownloads.values()].sort((a, b) => b.startTime - a.startTime);
+  const hist = state.downloads;
+  const rowHtml = (d, isLive) => {
+    // 整片拷贝的总长是按已下分片平均大小估算的，用它反推百分比会来回跳；
+    // 这类任务以分片进度（percent）为准，字节数只用来显示「已下载 / 约总大小」。
+    const pct = (d.totalEstimated || d.synthetic) && typeof d.percent === 'number'
+      ? Math.max(0, Math.min(100, Math.round(d.percent)))
+      : (d.total > 0
+        ? Math.round((d.received || 0) / d.total * 100)
+        : Math.max(0, Math.min(100, Number(d.percent) || 0)));
+    const st = d.state;
+    const showBar = st === 'progressing' || st === 'paused' || st === 'interrupted';
+    const hasTotal = Number(d.total) > 0;
+    const sizeText = hasTotal
+      ? `${fmtBytes(d.received || 0)} / ${d.totalEstimated ? '约 ' : ''}${fmtBytes(d.total)}`
+      : (st === 'failed' || st === 'cancelled' || st === 'interrupted') && !Number(d.received)
+        ? '未产生文件'
+        : `${fmtBytes(d.received || 0)} 已下载`;
+    const stalled = isLive && st === 'progressing' && d.lastProgressAt &&
+      Date.now() - d.lastProgressAt > 15000;
+    const stallText = stalled
+      ? ` · 等待响应 ${Math.round((Date.now() - d.lastProgressAt) / 1000)}s` : '';
+    const noteText = (() => {
+      const own = String(d.note || '');
+      if (own) return `<div class="dl-note">${escapeHtml(own)}</div>`;
+      // 旧版本留下的失败记录没有原因；渲染层再兜一层，避免又变成
+      // 光秃秃的「失败 · 0 B 已下载」而用户无从下手。
+      if (st === 'cancelled' || st === 'interrupted') {
+        return `<div class="dl-note">任务已中止，未产生文件（0 B）。可重新播放视频后再试。</div>`;
+      }
+      if (st === 'failed') {
+        // 旧记录没有 note：明确说「原因未保存」，不要再拿「多为防盗链」冒充诊断结论。
+        return `<div class="dl-note">未收到任何数据（0 B）：这是旧版本留下的失败记录，未保存具体原因，不能据此判断是防盗链还是签名过期。请重新播放视频、等画面开始缓冲几秒后再点虚线框重试；新版本失败会显示具体原因。</div>`;
+      }
+      return '';
+    })();
+    // 主进程下发的结构化诊断（错误类型 / 阶段 / HTTP 状态），只在真有数据时显示。
+    // 具体原因与下一步已经在 note 里，这里只补一行可扫读的标签。
+    const diagText = (() => {
+      const dg = d.diagnosis;
+      if (!dg || typeof dg !== 'object') return '';
+      const bits = [];
+      if (dg.kind) bits.push('类型：' + dg.kind);
+      if (dg.stage) bits.push('阶段：' + dg.stage);
+      if (dg.status) bits.push('HTTP ' + dg.status);
+      // 签名过期 / 防盗链 / 限流：给出与「点击时重放最新地址」一致的下一步，
+      // 别让用户对着 403 反复重播重试却不知道该何时点。
+      if ([401, 403, 404, 410, 429].includes(Number(dg.status))) {
+        bits.push('下一步：重新播放几秒后立刻点虚线框，点击时会自动重放最新地址');
+        bits.push('若反复过期，可把视频完整播放一遍：播放时工具会缓存分片字节，之后不必依赖签名地址也能续传');
+      }
+      return bits.length
+        ? `<div class="dl-note dl-diag">诊断 · ${escapeHtml(bits.join(' · '))}</div>` : '';
+    })();
+    const actions = [];
+    // 整片拷贝没有 DownloadItem，暂停 / 重试不适用；但「取消」现在可用（AbortController）
+    if (isLive && d.synthetic && st === 'progressing') {
+      actions.push(`<button class="dl-act" data-act="cancel" data-id="${d.id}">取消</button>`);
+    }
+    if (isLive && !d.synthetic) {
+      if (st === 'progressing') actions.push(`<button class="dl-act" data-act="pause" data-id="${d.id}">暂停</button>`);
+      if (st === 'paused' || st === 'interrupted') actions.push(`<button class="dl-act" data-act="resume" data-id="${d.id}">继续</button>`);
+      if (st === 'progressing' || st === 'paused' || st === 'interrupted') actions.push(`<button class="dl-act" data-act="cancel" data-id="${d.id}">取消</button>`);
+    } else if (!d.synthetic && (st === 'failed' || st === 'cancelled' || st === 'interrupted')) {
+      actions.push(`<button class="dl-act" data-act="retry" data-id="${d.id}">重试</button>`);
+    }
+    if ((st === 'completed' || st === 'failed' || st === 'cancelled') && d.path) {
+      actions.push(`<button class="dl-act" data-act="open" data-path="${escapeHtml(d.path)}">打开</button>`);
+      actions.push(`<button class="dl-act" data-act="reveal" data-path="${escapeHtml(d.path)}">文件夹</button>`);
+    }
+    // 未下载完全的拷贝：提供「删除」——中止进行中任务 + 清理磁盘不完整文件 + 移除记录
+    if (st !== 'completed') {
+      actions.push(`<button class="dl-act danger" data-act="remove" data-id="${d.id}" data-path="${escapeHtml(d.path || '')}">删除</button>`);
+    }
+    // 已完成的「历史」记录：仅清除记录（文件是成功下载，不删）
+    if (!isLive && st === 'completed') {
+      actions.push(`<button class="dl-act danger" data-act="clear" data-id="${d.id}">清除</button>`);
+    }
+    return `
+      <div class="dl-row ${st}">
+        <div class="dl-top">
+          <span class="dl-name" title="${escapeHtml(d.filename)}">${escapeHtml(d.filename)}</span>
+          <span class="dl-state">${DL_STATE_LABEL[st] || st}</span>
+        </div>
+        ${showBar ? `<div class="dl-bar"><i style="width:${pct}%"></i></div>` : ''}
+        <div class="dl-meta">${sizeText}${d.speed ? ' · ' + fmtBytes(d.speed) + '/s' : ''}${stallText}${d.percent != null && Number(d.total) === 0 ? ' · ' + pct + '%' : ''}</div>
+        ${noteText}
+        ${diagText}
+        <div class="dl-actions">${actions.join('')}</div>
+      </div>`;
+  };
+
+  const totalAll = live.length + hist.length;
+  if (!totalAll) {
+    body.innerHTML = `
+      <div class="panel-head"><h2>下载</h2><button class="icon-btn" id="panelClose" type="button">×</button></div>
+      <div class="empty-state"><span class="em">📥</span><b>还没有下载</b><span>点击网页里的下载链接即可在这里查看进度与管理。</span></div>`;
+    $('panelClose').addEventListener('click', closeDrawer);
+    return;
+  }
+
+  // 筛选只作用于渲染，不改动 state.downloads —— 避免「筛着筛着记录被吞」的错觉
+  const shownLive = live.filter(d => matchDlFilter(d, true));
+  const shownHist = hist.filter(d => matchDlFilter(d, false));
+  const filtering = !!dlFilter.q.trim() || dlFilter.state !== 'all';
+  const shownCount = shownLive.length + shownHist.length;
+
+  const chips = DL_FILTER_STATES.map(f =>
+    `<button class="dl-chip${dlFilter.state === f.id ? ' on' : ''}" data-filter="${f.id}" type="button">${f.label}</button>`
+  ).join('');
+
+  let html = `<div class="panel-head"><h2>下载</h2><button class="dl-bulk" id="clearIncomplete" type="button" title="删除所有未下载完全的拷贝（取消/失败/中断的残留文件）">清除未完成</button><button class="icon-btn" id="panelClose" type="button">×</button></div>`;
+  html += `<div class="dl-toolbar">
+      <input class="dl-search" id="dlSearch" type="search" placeholder="搜索文件名、地址或失败原因" value="${escapeHtml(dlFilter.q)}" spellcheck="false" autocomplete="off">
+      <div class="dl-chips">${chips}</div>
+    </div>`;
+  if (shownLive.length) html += `<h3 class="dl-h">进行中</h3>` + shownLive.map(d => rowHtml(d, true)).join('');
+  if (shownHist.length) html += `<h3 class="dl-h">历史</h3>` + shownHist.map(d => rowHtml(d, false)).join('');
+  if (!shownCount) {
+    // 空态要区分「没有记录」与「筛掉了」，并给一键清除筛选，别让用户以为记录丢了
+    html += `<div class="empty-state"><span class="em">🔍</span><b>没有匹配的下载</b>
+      <span>当前共 ${totalAll} 条记录，${filtering ? '已被筛选条件隐藏' : '均不匹配'}。</span>
+      <button class="dl-bulk" id="dlReset" type="button">清除筛选</button></div>`;
+  }
+  body.innerHTML = html;
+  $('panelClose').addEventListener('click', closeDrawer);
+  const bulk = $('clearIncomplete');
+  if (bulk) bulk.addEventListener('click', () => dlAction('remove-all'));
+
+  // 搜索：输入时只重渲染面板，不触发全量 syncStage
+  const search = $('dlSearch');
+  if (search) {
+    search.addEventListener('input', () => {
+      dlFilter.q = search.value;
+      const pos = search.selectionStart;
+      renderDownloadsPanel(body);
+      const again = $('dlSearch');
+      if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (_) {} }
+    });
+  }
+  body.querySelectorAll('[data-filter]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      dlFilter.state = btn.dataset.filter;
+      renderDownloadsPanel(body);
+    });
+  });
+  const reset = $('dlReset');
+  if (reset) reset.addEventListener('click', () => {
+    dlFilter.q = ''; dlFilter.state = 'all';
+    renderDownloadsPanel(body);
+  });
+
+  body.querySelectorAll('[data-act]').forEach(btn => {
+    btn.addEventListener('click', () => dlAction(btn.dataset.act, btn.dataset.id, btn.dataset.path));
+  });
+  scheduleDownloadsRefresh();
+}
+
+/** 资源拷贝角标：显示进行中的拷贝条数 */
+function updateGrabberBadge() {
+  const badge = $('grabberBadge');
+  if (!badge) return;
+  const busy = state.grabberItems.filter(d =>
+    d.state === 'starting' || d.state === 'progressing' || d.state === 'paused' || d.state === 'interrupted'
+  ).length;
+  badge.hidden = busy === 0;
+  badge.textContent = busy > 9 ? '9+' : String(busy);
+}
+
+/** 本地路径 → file:// URL（Windows 盘符路径；# 要转义，否则会被当成锚点） */
+function fileUrlOf(p) {
+  if (!p) return '';
+  const s = String(p).replace(/\\/g, '/');
+  return encodeURI(/^\//.test(s) ? 'file://' + s : 'file:///' + s).replace(/#/g, '%23');
+}
+
+/** 资源拷贝工具面板：开关 / 保存目录 / 用法 / 拷贝记录 */
+function renderGrabberPanel(body) {
+  const on = !!state.settings.grabberEnabled;
+  const picker = grabberConfigCache.picker !== false;
+  const dir = grabberConfigCache.dir || '（读取中…）';
+  const items = state.grabberItems;
+
+  const rows = items.map(d => {
+    const st = d.state || 'starting';
+    const ok = st === 'completed';
+    const bad = st === 'failed' || st === 'cancelled';
+    const cls = ok ? 'ok' : (bad ? 'bad' : '');
+    const pct = Math.max(0, Math.min(100, Number(d.percent) || 0));
+    const busy = st === 'starting' || st === 'progressing';
+    const bar = busy && pct > 0 ? `<div class="gb-bar"><i style="width:${pct}%"></i></div>` : '';
+    const thumb = ok && d.kind === 'image' && d.path
+      // 不用内联 onerror：CSP 会拦掉它（也会静默留下破图图标）。
+      // 改为标记属性 + 面板级事件委托处理（见 renderGrabberPanel 末尾的 error 捕获）。
+      ? `<img src="${escapeHtml(fileUrlOf(d.path))}" alt="" data-gb-thumb>`
+      : '';
+    const acts = [];
+    if (ok && d.path) {
+      acts.push(`<button class="dl-act" data-gb-act="open" data-path="${escapeHtml(d.path)}">打开</button>`);
+      acts.push(`<button class="dl-act" data-gb-act="reveal" data-path="${escapeHtml(d.path)}">文件夹</button>`);
+    }
+    acts.push(`<button class="dl-act danger" data-gb-act="clear" data-id="${escapeHtml(d.id)}">清除</button>`);
+    return `<div class="gb-row">
+      <div class="gb-thumb">${thumb}<span>${d.kind === 'video' ? '🎬' : '🖼️'}</span></div>
+      <div class="gb-main">
+        <div class="gb-name" title="${escapeHtml(d.url)}">${escapeHtml(d.filename)}</div>
+        <div class="gb-meta" title="${escapeHtml(d.note || '')}"><span class="gb-tag">${d.kind === 'video' ? '视频' : '图片'}</span>
+          <span class="gb-state ${cls}">${GRABBER_STATE_LABEL[st] || st}</span>
+          · ${escapeHtml(d.host || '本地')} · ${fmtBytes(d.size || 0)}${pct ? ' · ' + pct + '%' : ''}${d.note ? ' · ' + escapeHtml(d.note) : ''}</div>
+        ${bar}
+      </div>
+      <div class="gb-actions">${acts.join('')}</div>
+    </div>`;
+  }).join('');
+
+  body.innerHTML = `
+    <div class="panel-head"><h2>资源拷贝</h2><button class="icon-btn" id="panelClose" type="button" title="关闭">×</button></div>
+    <div class="set-group">
+      <h3>拷贝模式</h3>
+      <div class="set-row">
+        <div class="lbl">启用拖放投放区<small>开启后，每个网页右下角出现「资源拷贝」投放区；把图片或视频拖进去即保存原文件。</small></div>
+        <label class="switch"><input type="checkbox" id="grabberToggle" ${on ? 'checked' : ''}><span></span></label>
+      </div>
+      <div class="set-row">
+        <div class="lbl">拾取模式（自定义播放器）<small>B 站 / 抖音等播放器会禁掉原生拖动。开启后直接在画面上按住左键拖动、松手即开始拷贝，无需拖到投放区；进度条与控制栏不接管。关闭时按住 Alt 拖动仍可拾取。</small></div>
+        <label class="switch"><input type="checkbox" id="grabberPickerToggle" ${picker ? 'checked' : ''}><span></span></label>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">保存目录<small class="gb-dir" id="grabberDirText">${escapeHtml(dir)}</small></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn" id="grabberDirBtn" type="button">更改目录</button>
+          <button class="btn ghost" id="grabberDirOpen" type="button">打开文件夹</button>
+          <button class="btn ghost" id="grabberDirReset" type="button">恢复默认</button>
+        </div>
+      </div>
+    </div>
+    <div class="gb-note">
+      <b>怎么用</b>
+      <ol>
+        <li>打开上面的开关（点工具栏 🧲 会自动开启）→ 关闭本面板，网页右下角出现投放区。</li>
+        <li>按住网页里的图片 / 视频，拖进投放区松手，即保存原文件。</li>
+        <li>自定义播放器：在视频画面上按住左键拖动一小段，松手即开始拷贝；会列出整片拷贝 / 直链 / 复制地址供选择。</li>
+        <li>也可以右键图片或视频 → 「拷贝原图 / 原视频（保存原文件）」。</li>
+      </ol>
+      <b>原图 / 原视频怎么来</b>：优先取 srcset 最大尺寸、懒加载原图属性、包裹链接的大图与视频直链；
+      首选地址失效会自动换下一个候选。下载带页面 Cookie 与 Referer，进度在「下载」面板里也能看到。<br>
+      <b>分片流媒体（HLS / DASH）</b>：m3u8 / mpd 清单与页面实际请求到的 m4s / ts 分片会按序下载并合并成整文件；
+      检测到 ffmpeg 会转封装、并尝试把音视频两轨合成 mp4，未加密分片也可纯字节拼接。分片过多或已加密（AES-128 / DRM）会明确拒绝，
+      可复制真实地址交给 yt-dlp / ffmpeg。整片拷贝进度显示在本面板记录里。
+    </div>
+    <h3 class="dl-h">拷贝记录（${items.length}）</h3>
+    ${rows || '<div class="empty-state"><span class="em">🧲</span><b>还没有拷贝记录</b><span>开启开关后，把网页里的图片或视频拖到投放区即可。</span></div>'}
+  `;
+
+  $('panelClose').addEventListener('click', closeDrawer);
+  $('grabberToggle').addEventListener('change', async (e) => {
+    const enabled = !!e.target.checked;
+    state.settings.grabberEnabled = enabled;
+    grabberConfigCache.enabled = enabled;
+    saveState();
+    try { await window.omnibox.grabberSetEnabled(enabled); } catch { toast('开关保存失败'); return; }
+    toast(enabled ? '已开启资源拷贝：把网页里的图片 / 视频拖到右下角投放区' : '已关闭资源拷贝');
+  });
+  $('grabberPickerToggle').addEventListener('change', async (e) => {
+    const enabled = !!e.target.checked;
+    grabberConfigCache.picker = enabled;
+    try { await window.omnibox.grabberSetPicker(enabled); } catch { toast('拾取模式保存失败'); return; }
+    toast(enabled ? '已开启拾取模式：直接拖动视频画面松手即拷贝' : '已关闭拾取模式：按住 Alt 拖动仍可拾取');
+  });
+  $('grabberDirBtn').addEventListener('click', async () => {
+    const r = await window.omnibox.grabberChooseDir().catch(() => null);
+    if (!r || !r.ok) return;
+    grabberConfigCache.dir = r.dir;
+    $('grabberDirText').textContent = r.dir;
+    toast('保存目录已更新：' + r.dir);
+  });
+  $('grabberDirReset').addEventListener('click', async () => {
+    const r = await window.omnibox.grabberResetDir().catch(() => null);
+    if (!r) return;
+    grabberConfigCache.dir = r.dir;
+    $('grabberDirText').textContent = r.dir;
+    toast('已恢复默认目录');
+  });
+  $('grabberDirOpen').addEventListener('click', () => {
+    window.omnibox.grabberOpenDir().catch(() => toast('打开目录失败'));
+  });
+  body.querySelectorAll('[data-gb-act]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const act = btn.dataset.gbAct;
+      if (act === 'open' || act === 'reveal') {
+        window.omnibox.downloadControl(act, null, { path: btn.dataset.path });
+      } else if (act === 'clear') {
+        state.grabberItems = state.grabberItems.filter(d => String(d.id) !== String(btn.dataset.id));
+        saveState();
+        updateGrabberBadge();
+        renderGrabberPanel($('panelBody'));
+      }
+    });
+  });
+
+  // 缩略图加载失败就地移除（替代原来的内联 onerror，CSP 下内联处理器会被拦）
+  // 用捕获阶段监听 error（img 的 error 不冒泡）
+  body.querySelectorAll('img[data-gb-thumb]').forEach(img => {
+    img.addEventListener('error', () => img.remove(), { once: true });
+  });
+
+  // 面板打开时刷新主进程配置；只改文本/开关，不整面板重绘，避免打断交互
+  if (IS_ELECTRON) {
+    window.omnibox.grabberGetConfig().then(cfg => {
+      if (!cfg) return;
+      grabberConfigCache = {
+      enabled: !!cfg.enabled,
+      picker: typeof cfg.picker === 'boolean' ? cfg.picker : true,
+      dir: cfg.dir || ''
+    };
+      const d = $('grabberDirText');
+      if (d) d.textContent = cfg.dir || '';
+      const t = $('grabberToggle');
+      if (t && t.checked !== !!cfg.enabled) {
+        t.checked = !!cfg.enabled;
+        state.settings.grabberEnabled = !!cfg.enabled;
+        saveState();
+      }
+      const p = $('grabberPickerToggle');
+      if (p && p.checked !== grabberConfigCache.picker) p.checked = grabberConfigCache.picker;
+    }).catch(() => {});
+  }
+}
+
+/** 下载管理器的操作分发 */
+function dlAction(act, id, path) {
+  if (act === 'open') { window.omnibox.downloadControl('open', null, { path }); return; }
+  if (act === 'reveal') { window.omnibox.downloadControl('reveal', null, { path }); return; }
+  if (act === 'clear') {
+    state.downloads = state.downloads.filter(d => String(d.id) !== String(id));
+    saveState();
+    renderDownloadsPanel($('panelBody'));
+    return;
+  }
+  if (act === 'remove') {
+    // 删除未下载完全的拷贝：主进程中止任务 + 清理磁盘不完整文件 + 移除记录
+    window.omnibox.downloadControl('remove', id, { path });
+    const sid = String(id);
+    const dlId = sid.startsWith('grab-') ? sid : Number(sid);
+    liveDownloads.delete(dlId);
+    state.downloads = state.downloads.filter(d => String(d.id) !== String(id));
+    saveState();
+    renderDownloadsPanel($('panelBody'));
+    toast('已删除未完成的拷贝');
+    return;
+  }
+  if (act === 'remove-all') {
+    // 批量清除所有未下载完全的拷贝（进行中/暂停/中断/失败/已取消）
+    let count = 0;
+    const liveIds = [...liveDownloads.values()].filter(r => r.state !== 'completed').map(r => r.id);
+    for (const lid of liveIds) {
+      const r = liveDownloads.get(lid);
+      window.omnibox.downloadControl('remove', lid, { path: r?.path });
+      count += 1;
+    }
+    state.downloads.forEach(d => {
+      if (d.state !== 'completed') { window.omnibox.downloadControl('remove', d.id, { path: d.path }); count += 1; }
+    });
+    for (const lid of liveIds) liveDownloads.delete(lid);
+    state.downloads = state.downloads.filter(d => d.state === 'completed');
+    saveState();
+    renderDownloadsPanel($('panelBody'));
+    if (count) toast(`已清除 ${count} 个未完成的拷贝`);
+    return;
+  }
+  if (id != null) {
+    // synthetic 任务的 id 是 'grab-N' 字符串，不能 Number() 成 NaN
+    const sid = String(id);
+    const dlId = sid.startsWith('grab-') ? sid : Number(sid);
+    window.omnibox.downloadControl(act, dlId);
+    if (act === 'cancel') {
+      const r = liveDownloads.get(dlId);
+      if (r) r.state = 'cancelled';
+      updateDownloadBadge();
+      renderDownloadsPanel($('panelBody'));
+    }
+  }
+}
+
+/** 面板内实时过滤（不重建 DOM，避免输入焦点丢失） */
+function filterPanelList() {
+  const input = $('panelFilter');
+  const list = $('panelList');
+  const empty = $('panelEmpty');
+  if (!input || !list) return;
+  const q = input.value.trim().toLowerCase();
+  let visible = 0;
+  list.querySelectorAll('.data-row').forEach(row => {
+    const hit = !q || row.dataset.search.includes(q);
+    row.hidden = !hit;
+    if (hit) visible++;
+  });
+  if (empty) {
+    empty.hidden = visible > 0;
+    if (visible === 0 && q) {
+      empty.querySelector('b').textContent = '没有匹配的记录';
+      empty.querySelector('span:last-child').textContent = '换个关键词试试。';
+    }
+  }
+}
+
+/** 设置面板 */
+/* ==================== 隐私防护面板 ==================== */
+let privacyState = null;
+
+/** 启动 / 打开面板时以主进程配置为准（配置落在 userData，重装与回滚都不丢） */
+async function refreshPrivacyState() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.privacyGet) return;
+  try {
+    privacyState = await window.omnibox.privacyGet();
+    updatePrivacyBadge();
+    if (isDrawerOpen() && panelKind === 'privacy') renderPrivacyPanel($('panelBody'));
+  } catch { /* 主进程尚未就绪时忽略，后续状态推送会补上 */ }
+}
+
+/** 只显示拦截次数最多的前 4 类，避免刷屏 */
+function privacyStatLine(s) {
+  const items = Object.keys(s.stats || {})
+    .filter(k => (s.stats[k] || 0) > 0)
+    .sort((a, b) => s.stats[b] - s.stats[a])
+    .slice(0, 4)
+    .map(k => `${s.statLabels[k] || k} ${s.stats[k]}`);
+  return items.length ? items.join(' · ') : '暂无拦截记录';
+}
+
+function updatePrivacyBadge() {
+  const badge = $('privacyBadge');
+  const btn = $('btnPrivacy');
+  const s = privacyState;
+  if (!badge || !btn) return;
+  if (!s) { badge.hidden = true; btn.classList.remove('accent'); return; }
+  const n = Number(s.total) || 0;
+  badge.textContent = n > 99 ? '99+' : String(n);
+  badge.hidden = n === 0;
+  btn.classList.toggle('accent', !!s.enabled);
+  btn.title = `隐私防护 · ${s.enabled ? s.levelLabel + '档' : '已关闭'} · 已拦截 ${n} 次`;
+  btn.setAttribute('aria-label', btn.title);
+}
+
+/** 统计推送很频繁：只改数字，不整块重绘面板，避免打断用户正在操作的开关 */
+function syncPrivacyPanelNumbers() {
+  if (!isDrawerOpen() || panelKind !== 'privacy' || !privacyState) return;
+  const s = privacyState;
+  const t = $('privacyTotal');
+  if (t) t.textContent = String(s.total || 0);
+  const line = $('privacyStatsLine');
+  if (line) line.textContent = privacyStatLine(s);
+  const lv = $('privacyLevel');
+  if (lv) lv.textContent = s.enabled ? `${s.levelLabel}档` : '已关闭';
+}
+
+function privacyOptionHint(k) {
+  const hints = {
+    blockTrackers: '内置追踪域名与统计端点清单',
+    stripThirdPartyCookies: '跨站请求不带 Cookie，第三方响应也不许写',
+    trimReferer: '不再把「你正在看哪个页面」告诉别的网站',
+    stripTrackingParams: 'utm_* / fbclid / gclid / spm 等',
+    sendDnt: 'DNT: 1 与 Sec-GPC: 1',
+    antiFingerprint: 'Canvas / WebGL / 音频 / 字体 / 屏幕 / 硬件 / 时区',
+    blockWebrtcLocalIp: '禁用非代理 UDP，避免暴露 192.168.x.x',
+    denySensitivePermissions: '位置、摄像头、麦克风、通知、剪贴板读取、屏幕共享一律拒绝',
+    blockDangerousDownloads: 'exe / msi / bat / ps1 / jar / dmg / 宏文档等',
+    blockCrossSitePasswordForms: '含密码框的表单提交到其它域名时直接阻止',
+    blockThirdPartySubresources: '最严格，CDN 图片与脚本也会被拦，站点可能显示不全',
+    blockCrossSitePosts: '阻断页面把数据 POST 到第三方域名',
+    clearOnQuit: '下次启动时清空，登录态不跨会话保留',
+  };
+  return hints[k] || '';
+}
+
+function renderPrivacyPanel(body) {
+  const s = privacyState;
+  if (!s) {
+    body.innerHTML = `
+      <div class="panel-head"><h2>隐私防护</h2><button class="icon-btn" id="panelClose" type="button">×</button></div>
+      <div class="empty-state"><span class="em">🛡</span><b>${IS_ELECTRON ? '正在读取防护状态…' : '桌面版专属能力'}</b><span>${IS_ELECTRON ? '若长时间停留在此，请重启应用。' : '请用 Mini Browser 应用打开以使用信息防护。'}</span></div>`;
+    $('panelClose').addEventListener('click', closeDrawer);
+    return;
+  }
+  const levelBtns = s.levels.map(l =>
+    `<button type="button" data-privacy-level="${l.key}" class="${s.level === l.key ? 'on' : ''}">${l.label}</button>`
+  ).join('');
+  const optRows = s.optionKeys.map(k => `
+    <div class="set-row">
+      <div class="lbl">${s.optionLabels[k] || k}<small>${privacyOptionHint(k)}</small></div>
+      <label class="switch">
+        <input type="checkbox" data-privacy-option="${k}" ${s.options[k] ? 'checked' : ''}>
+        <span></span>
+      </label>
+    </div>`).join('');
+
+  body.innerHTML = `
+    <div class="panel-head">
+      <h2>隐私防护</h2>
+      <span class="sub" id="privacyLevel">${s.enabled ? s.levelLabel + '档' : '已关闭'}</span>
+      <button class="icon-btn" id="panelClose" type="button" title="关闭" aria-label="关闭">×</button>
+    </div>
+
+    <div class="set-group">
+      <div class="set-row">
+        <div class="lbl">信息防护总开关<small>关闭后所有防护暂停，回到普通浏览器行为</small></div>
+        <label class="switch"><input type="checkbox" id="privacyEnabled" ${s.enabled ? 'checked' : ''}><span></span></label>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">防护等级<small>标准＝保兼容｜强化＝默认，兼顾隐私与可用性｜隔离＝阻断全部第三方资源与跨站外发，部分站点会打不开</small></div>
+        <div class="seg" id="privacyLevels">${levelBtns}</div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>本次累计拦截</h3>
+      <div class="set-row">
+        <div class="lbl"><b id="privacyTotal" style="font-size:17px">${s.total || 0}</b> 次<small id="privacyStatsLine">${privacyStatLine(s)}</small></div>
+        <button class="btn ghost" id="privacyResetStats" type="button">统计清零</button>
+      </div>
+      <div class="set-row">
+        <div class="lbl">注入状态<small>${!s.options.antiFingerprint
+          ? '当前档位未启用反指纹脚本，网络层防护仍然生效'
+          : (s.injected ? `主世界脚本已覆盖 ${s.injectedViews} 个标签` : '主世界脚本注入未生效，网络层防护不受影响')}</small></div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>防护项</h3>
+      ${optRows}
+    </div>
+
+    <div class="set-group">
+      <h3>站点数据</h3>
+      <div class="set-row">
+        <div class="lbl">清空 Cookie / 本地存储<small>会退出所有网站登录，需要重新登录</small></div>
+        <button class="btn" id="privacyClearData" type="button">立即清空</button>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>能力边界（请务必了解）</h3>
+      <div class="set-row col">
+        <div class="lbl">已经防住的<small>追踪器与统计像素、第三方 Cookie、跨站 Referer、网址归因参数、浏览器指纹（Canvas / WebGL / 音频 / 字体 / 硬件 / 时区）、剪贴板读取与摄像头麦克风等权限、WebRTC 内网 IP、密码跨站提交、后台外发通道、危险文件下载。</small></div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">浏览器做不到的<small>你在网页里亲手输入并提交给该网站的内容，页面脚本本身就有权读取；伪装成正规站点的钓鱼页也无法靠配置全部识别。请只在确认域名正确的页面输入账号密码，重要账号开启两步验证。</small></div>
+      </div>
+    </div>`;
+
+  $('panelClose').addEventListener('click', closeDrawer);
+  $('privacyEnabled').addEventListener('change', async (e) => {
+    privacyState = await window.omnibox.privacySetEnabled(e.target.checked);
+    updatePrivacyBadge();
+    renderPrivacyPanel(body);
+    toast(privacyState.enabled ? '信息防护已开启' : '信息防护已暂停');
+  });
+  body.querySelectorAll('[data-privacy-level]').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      privacyState = await window.omnibox.privacySetLevel(btn.dataset.privacyLevel);
+      updatePrivacyBadge();
+      renderPrivacyPanel(body);
+      toast('已切换到' + (privacyState.levelLabel || '') + '档，刷新页面后对已打开的站点完全生效');
+    });
+  });
+  body.querySelectorAll('[data-privacy-option]').forEach(input => {
+    input.addEventListener('change', async () => {
+      privacyState = await window.omnibox.privacySetOption(input.dataset.privacyOption, input.checked);
+      updatePrivacyBadge();
+      renderPrivacyPanel(body);
+    });
+  });
+  $('privacyResetStats').addEventListener('click', async () => {
+    privacyState = await window.omnibox.privacyResetStats();
+    updatePrivacyBadge();
+    renderPrivacyPanel(body);
+    toast('拦截统计已清零');
+  });
+  $('privacyClearData').addEventListener('click', async () => {
+    if (!confirm('确定清空全部站点数据？所有网站登录态都会丢失。')) return;
+    const r = await window.omnibox.privacyClearData();
+    toast(r && r.ok ? '站点数据已清空' : '清空失败');
+  });
+}
+
+/* ==================== 设置栏：分类 / 搜索 / 折叠 ====================
+ * 分组原本平铺成一个很长的列表。这里按语义归为 4 类 + 「全部」，
+ * 并提供跨分类搜索与分组折叠。所有分组 DOM 始终保留（只移动 / 隐藏），
+ * 因此现有 $('xxx') 接线、selfTest 断言、Web 模式降级守卫都不受影响。
+ */
+const SETTINGS_CATS = [
+  {
+    key: 'general', label: '常规',
+    desc: '主题、默认搜索、快捷键与本地数据 —— 日常最常用的基础设置。',
+    groups: ['外观', '浏览', '快捷键', '数据'],
+  },
+  {
+    key: 'security', label: '隐私安全',
+    desc: '广告过滤、本地信誉判定与加密保险库。判定与凭据都只留在本机，不上传。',
+    groups: ['去广告', '安全', '站点权限', '密码保险库'],
+  },
+  {
+    key: 'tools', label: '效率工具',
+    desc: '网络诊断、截图、打印 PDF 与翻译。整页翻译默认完全离线。',
+    groups: ['工具', '打印 / PDF', '翻译'],
+  },
+  {
+    key: 'network', label: '网络与更新',
+    desc: '代理分流配置与自动更新通道。',
+    groups: ['网络', '更新'],
+  },
+];
+const SETTINGS_ALL = { key: 'all', label: '全部', desc: '一页查看全部设置项，配合上方搜索框定位更快。', groups: [] };
+const SETTINGS_TABS = SETTINGS_CATS.concat([SETTINGS_ALL]);
+const settingsUi = { cat: 'general', query: '', collapsed: Object.create(null) };
+
+function settingsGroupTitle(group) {
+  const h3 = group.querySelector('h3');
+  if (!h3) return '';
+  const first = h3.childNodes[0];
+  return String((first && first.textContent) || h3.textContent || '').trim();
+}
+
+/** 把面板里平铺的分组移入分类容器；必须在绑定控件事件之前调用。 */
+function setupSettingsNav(body) {
+  const host = $('settingsGroups');
+  const catsEl = $('settingsCats');
+  const searchEl = $('settingsSearch');
+  if (!host || !catsEl || !searchEl) return;
+
+  const sections = {};
+  SETTINGS_CATS.forEach((c) => {
+    const sec = document.createElement('section');
+    sec.className = 'set-cat';
+    sec.dataset.cat = c.key;
+    host.appendChild(sec);
+    sections[c.key] = sec;
+  });
+  const other = document.createElement('section');
+  other.className = 'set-cat';
+  other.dataset.cat = 'other';
+  host.appendChild(other);
+  sections.other = other;
+
+  Array.prototype.slice.call(body.children)
+    .filter((el) => el.classList && el.classList.contains('set-group'))
+    .forEach((group) => {
+      const title = settingsGroupTitle(group);
+      const cat = SETTINGS_CATS.find((c) => c.groups.includes(title));
+      group.dataset.group = title;
+      const h3 = group.querySelector('h3');
+      if (h3) {
+        const fold = document.createElement('span');
+        fold.className = 'set-fold';
+        fold.textContent = '▾';
+        fold.setAttribute('aria-hidden', 'true');
+        h3.appendChild(fold);
+        h3.title = '点击折叠 / 展开';
+        h3.addEventListener('click', (e) => {
+          if (e.target.closest('button, input, a, label, select')) return;
+          settingsUi.collapsed[title] = !settingsUi.collapsed[title];
+          applySettingsNav();
+        });
+      }
+      sections[cat ? cat.key : 'other'].appendChild(group);
+    });
+
+  catsEl.innerHTML = SETTINGS_TABS.map((c) =>
+    `<button type="button" class="set-cat-btn" data-cat="${c.key}">${escapeHtml(c.label)}` +
+    (c.key === 'network' ? '<span class="set-dot" data-dot="network" hidden></span>' : '') +
+    '</button>').join('');
+  catsEl.querySelectorAll('[data-cat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      settingsUi.cat = btn.dataset.cat;
+      settingsUi.query = '';
+      searchEl.value = '';
+      applySettingsNav();
+    });
+  });
+
+  searchEl.value = settingsUi.query;
+  searchEl.addEventListener('input', () => {
+    settingsUi.query = searchEl.value.trim();
+    applySettingsNav();
+  });
+  searchEl.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    searchEl.value = '';
+    settingsUi.query = '';
+    applySettingsNav();
+    searchEl.blur();
+  });
+
+  applySettingsNav();
+}
+
+/** 统一应用「当前分类 + 搜索词 + 折叠状态」，是唯一的视图刷新入口。 */
+function applySettingsNav() {
+  const host = $('settingsGroups');
+  if (!host) return;
+  const q = settingsUi.query.toLowerCase();
+  const searching = q.length > 0;
+  const cur = SETTINGS_TABS.find((c) => c.key === settingsUi.cat) || SETTINGS_TABS[0];
+
+  const catsEl = $('settingsCats');
+  if (catsEl) catsEl.querySelectorAll('[data-cat]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.cat === cur.key);
+  });
+  const descEl = $('settingsDesc');
+  if (descEl) descEl.textContent = searching
+    ? `正在搜索「${settingsUi.query}」· 跨全部分类查找，按分组聚合结果。`
+    : cur.desc;
+
+  let shownGroups = 0;
+  let shownItems = 0;
+  host.querySelectorAll('.set-cat').forEach((sec) => {
+    let sectionHasHit = false;
+    sec.querySelectorAll('.set-group').forEach((group) => {
+      const title = group.dataset.group || settingsGroupTitle(group);
+      const items = Array.prototype.slice.call(group.children).filter((el) => el.tagName !== 'H3');
+      const titleHit = title.toLowerCase().includes(q);
+      let groupHit = false;
+      items.forEach((item) => {
+        const match = !searching || titleHit || String(item.textContent || '').toLowerCase().includes(q);
+        item.classList.toggle('search-hidden', !match);
+        if (match) { groupHit = true; shownItems += 1; }
+      });
+      if (!items.length && titleHit) groupHit = true;
+      group.classList.toggle('search-hidden', searching && !groupHit);
+      // 搜索时强制展开，避免命中项被折叠状态藏起来
+      group.classList.toggle('collapsed', !searching && !!settingsUi.collapsed[title]);
+      if (searching && groupHit) { sectionHasHit = true; shownGroups += 1; }
+    });
+    const otherOK = sec.dataset.cat === 'other' && (cur.key === 'all' || searching);
+    sec.hidden = searching ? !sectionHasHit
+      : !(cur.key === 'all' || sec.dataset.cat === cur.key || otherOK);
+    if (!sec.hidden && !searching) shownGroups += sec.querySelectorAll('.set-group').length;
+  });
+
+  const countEl = $('settingsCount');
+  if (countEl) countEl.textContent = searching
+    ? `${shownGroups} 组 · ${shownItems} 项`
+    : `${host.querySelectorAll('.set-group').length} 个分组`;
+  const emptyEl = $('settingsEmpty');
+  if (emptyEl) emptyEl.hidden = !(searching && shownGroups === 0);
+}
+
+/** 更新可用时，在「网络与更新」分类按钮上点一个小红点（与面板内角标同步）。 */
+function syncUpdateDot(show) {
+  const dot = document.querySelector('[data-dot="network"]');
+  if (dot) dot.hidden = !show;
+}
+
+function renderSettingsPanel(body) {
+  const engineOptions = Object.keys(allEngines()).map(key => {
+    const e = allEngines()[key];
+    return `<option value="${key}" ${state.settings.engine === key ? 'selected' : ''}>${e.name}${e.custom ? '（自定义）' : ''}</option>`;
+  }).join('');
+
+  body.innerHTML = `
+    <div class="panel-head">
+      <h2>设置</h2>
+      <span class="sub" id="settingsBuild"></span>
+      <button class="icon-btn" id="panelClose" type="button" title="关闭" aria-label="关闭">×</button>
+    </div>
+
+    <div class="set-toolbar">
+      <div class="set-search">
+        <input id="settingsSearch" type="search" placeholder="搜索设置项，如 代理 / 密码 / PDF" autocomplete="off" spellcheck="false" aria-label="搜索设置项">
+        <span class="set-count" id="settingsCount"></span>
+      </div>
+      <div class="set-cats" id="settingsCats"></div>
+    </div>
+    <div class="set-cat-desc" id="settingsDesc"></div>
+    <div id="settingsGroups"></div>
+    <div class="set-empty" id="settingsEmpty" hidden>没有匹配的设置项，试试别的关键词或清空搜索。</div>
+
+    <div class="set-group">
+      <h3>外观</h3>
+      <div class="set-row">
+        <div class="lbl">主题<small>深色适合夜间浏览，浅色适合白天</small></div>
+        <div class="seg">
+          <button type="button" data-theme-set="light" class="${state.settings.theme === 'light' ? 'on' : ''}">浅色</button>
+          <button type="button" data-theme-set="dark" class="${state.settings.theme === 'dark' ? 'on' : ''}">深色</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>浏览</h3>
+      <div class="set-row">
+        <div class="lbl">默认搜索引擎<small>地址栏输入关键词时使用</small></div>
+        <select id="engineSelect">${engineOptions}</select>
+      </div>
+      <div class="set-row">
+        <div class="lbl">在新标签页打开链接<small>作用于起始页快捷入口、书签与历史列表；网页内部链接由站点自身决定。</small></div>
+        <label class="switch">
+          <input type="checkbox" id="openNewToggle" ${state.settings.openInNew ? 'checked' : ''}>
+          <span></span>
+        </label>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">自定义搜索引擎<small>搜索地址用 %s 表示关键词（如 https://zh.wikipedia.org/wiki/%s）；前缀别名用于地址栏快捷切换（如 wk 维基）。</small></div>
+        <div id="customEngineList" class="ce-list"></div>
+        <form id="customEngineForm" class="ce-form" autocomplete="off">
+          <input id="ceName" type="text" placeholder="名称，如 维基" maxlength="20">
+          <input id="ceQuery" type="text" placeholder="搜索地址，含 %s" spellcheck="false">
+          <input id="ceAlias" type="text" placeholder="别名(可选)，如 wk" maxlength="10">
+          <button type="submit" class="btn">添加</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>去广告</h3>
+      <div class="set-row">
+        <div class="lbl">网页广告过滤<small id="adblockState">读取中…</small></div>
+        <label class="switch">
+          <input type="checkbox" id="adblockToggle" checked>
+          <span></span>
+        </label>
+      </div>
+      <div class="set-row">
+        <div class="lbl">当前站点<small id="adblockSiteHint">打开任意网站即自动生效，可单独关闭。</small></div>
+        <button class="btn" id="adblockSiteBtn" type="button">关闭本站点</button>
+      </div>
+      <div class="set-row">
+        <div class="lbl">规则与统计<small id="adblockStats">读取中…</small></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn" id="adblockHitsBtn" type="button">拦截记录</button>
+          <button class="btn ghost" id="adblockRollbackBtn" type="button">回退规则</button>
+        </div>
+      </div>
+      <div class="set-row col rules-row" data-row="custom-rules">
+        <div class="lbl">自定义规则<small>每行一条，支持 ||domain^ / ##.选择器 / @@ 例外。保存后重新加载页面生效。</small></div>
+        <textarea id="adblockCustom" rows="4" placeholder="||ads.example.com^&#10;##.my-ad" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px;font-family:monospace;resize:vertical;box-sizing:border-box"></textarea>
+        <div class="set-actions">
+          <button class="btn" id="adblockCustomSave" type="button">保存规则</button>
+          <button class="btn ghost" id="adblockResetBtn" type="button">恢复内置</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">订阅规则源<small>可选，填 http(s) 地址后手动更新；默认不自动联网。支付 / 网银类站点始终不过滤。</small></div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <input id="adblockSource" type="text" placeholder="https://.../easylist.txt" style="width:170px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+          <button class="btn" id="adblockUpdateBtn" type="button">更新</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>网络</h3>
+      <div class="set-row">
+        <div class="lbl">代理服务器<small>留空跟随系统代理。例：http://127.0.0.1:7890 或 socks5://127.0.0.1:1080。保存后立即生效，重新加载页面即可。</small></div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <input id="proxyInput" type="text" placeholder="http://127.0.0.1:7890" style="width:170px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+          <button class="btn" id="proxySave" type="button">保存</button>
+          <button class="btn ghost" id="proxyClear" type="button">清除</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">当前生效<small id="proxyState">读取中…</small></div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">智能分流<small>只让清单内的站点走代理，其余直连。关闭后所有站点都走代理（不需要逐个添加域名）。</small></div>
+        <label class="switch">
+          <input type="checkbox" id="proxySplit" checked>
+          <span></span>
+        </label>
+      </div>
+      <div class="set-row col proxy-hosts-row" data-row="proxy-hosts">
+        <div class="lbl">走代理的域名<small>在内置清单之外追加：每行或逗号分隔一个域名，子域自动生效（例：example.com）。保存后立即重建分流规则；清空即回到内置清单。仅添加你已具备合法访问条件的站点。</small></div>
+        <div class="set-actions">
+          <textarea id="proxyHosts" rows="3" placeholder="example.com" style="width:100%;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px;resize:vertical;box-sizing:border-box"></textarea>
+          <button class="btn" id="proxyHostsSave" type="button">保存域名</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">合规提示<small>本浏览器只提供网络配置界面，不内置、不提供任何代理服务或网络通道。请仅在你已具备合法合规的访问条件（例如境外网络环境、企业合规跨境专线）时使用，并遵守所在地区法律法规。</small></div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>快捷键</h3>
+      <div class="set-row">
+        <div class="kbd-list">
+          <div><span class="kbd">Ctrl</span>+<span class="kbd">T</span> 新建标签</div>
+          <div><span class="kbd">Ctrl</span>+<span class="kbd">W</span> 关闭标签</div>
+          <div><span class="kbd">Ctrl</span>+<span class="kbd">L</span> 聚焦地址栏</div>
+          <div><span class="kbd">Ctrl</span>+<span class="kbd">R</span> 刷新页面</div>
+          <div><span class="kbd">Alt</span>+<span class="kbd">←</span> 后退</div>
+          <div><span class="kbd">Alt</span>+<span class="kbd">→</span> 前进</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>数据</h3>
+      <div class="set-row">
+        <div class="lbl">本地存储<small>标签页、书签、历史、设置与快捷入口全部保存在本机 localStorage，不会上传到服务器。</small></div>
+      </div>
+      <button class="full-btn danger" id="resetShortcuts" type="button">恢复默认快捷入口</button>
+    </div>
+
+    <div class="set-group">
+      <h3>工具</h3>
+      <div class="set-row">
+        <div class="lbl">网络诊断<small>对当前网页做代理分流判定与常见网络错误归因。</small></div>
+        <button class="btn" id="toolDiagnose" type="button">诊断当前页</button>
+      </div>
+      <div class="set-row">
+        <div class="lbl">截图当前页<small>把当前网页渲染成图片并在弹窗查看 / 下载。</small></div>
+        <button class="btn" id="toolScreenshot" type="button">截图</button>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>安全</h3>
+      <div class="set-row">
+        <div class="lbl">本地信誉防护<small id="reputationState">读取中…</small></div>
+        <div class="seg">
+          <button type="button" data-rep-level="off" id="repLevelOff">关闭</button>
+          <button type="button" data-rep-level="standard" id="repLevelStandard">标准</button>
+          <button type="button" data-rep-level="strict" id="repLevelStrict">严格</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">拦截记录<small id="reputationStats">读取中…</small></div>
+        <button class="btn" id="reputationCheckBtn" type="button">检测当前网址</button>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">误报放行<small>确认安全的域名加入后永久放行（含其子域）。</small></div>
+        <div id="reputationAllowList" class="ce-list"></div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">自维护信誉名单<small>每行一个域名，可附类别（phishing / malware / scam / suspicious）。导入后立即生效，名单只存在本机。</small></div>
+        <textarea id="reputationCustom" rows="3" placeholder="bad-site.example phishing" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px;font-family:monospace;resize:vertical;box-sizing:border-box"></textarea>
+        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+          <button class="btn" id="reputationImportBtn" type="button">导入名单</button>
+          <button class="btn ghost" id="reputationResetBtn" type="button">恢复默认</button>
+        </div>
+        <div id="reputationCustomList" class="ce-list" style="margin-top:8px"></div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">工作方式<small>完全本地判定：内置哈希名单 + 启发式（品牌仿冒 / 同形异义 / 高风险后缀），不向任何服务器查询网址，也不上传浏览记录。</small></div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>更新 <span id="updateBadge" hidden style="margin-left:8px;padding:1px 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;vertical-align:middle">有更新</span></h3>
+      <div class="set-row">
+        <div class="lbl">当前版本<small id="updateCurrent">读取中…</small></div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">更新源<small>latest.json 地址。默认本机通道（同机构建自动可见）；可改为 http(s) 静态托管地址实现远程更新。</small></div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <input id="updateSource" type="text" placeholder="file://…/latest.json 或 https://…/latest.json" style="width:230px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+          <button class="btn" id="updateSourceSave" type="button">保存</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">状态<small id="updateStatus">未检查</small></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn" id="updateCheck" type="button">检查更新</button>
+          <button class="btn primary" id="updateApply" type="button" hidden>立即更新</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>密码保险库</h3>
+      <div class="set-row">
+        <div class="lbl">状态<small id="vaultState">读取中…</small></div>
+        <button class="btn" id="vaultToggle" type="button">解锁</button>
+      </div>
+      <div class="set-row">
+        <div class="lbl">自动锁定<small>解锁后闲置超过该时长即丢弃内存密钥。</small></div>
+        <select id="vaultAutoLock" style="padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+          <option value="60000">1 分钟</option>
+          <option value="300000">5 分钟</option>
+          <option value="600000">10 分钟</option>
+          <option value="1800000">30 分钟</option>
+          <option value="0">不自动锁定</option>
+        </select>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">已保存的登录<small>主密码经 scrypt 派生密钥，条目用 AES-256-GCM 加密，密码永不明文落盘；列表不展示密码。</small></div>
+        <div id="vaultList" class="ce-list"></div>
+        <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+          <button class="btn" id="vaultAdd" type="button">新增登录</button>
+          <button class="btn ghost" id="vaultDestroy" type="button">删除保险库</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">填充规则<small>点工具栏 🔑 选账号填充。凭据按注册域名绑定；仿冒站、被本地信誉判为风险的站点一律拒绝填充。不会自动抓取你在网页里输入的密码。</small></div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>站点权限</h3>
+      <div class="set-row col">
+        <div class="lbl">已记住的站点<small>网页请求摄像头、麦克风、通知、定位、剪贴板、MIDI 或屏幕共享时，允许 / 拒绝的选择会按站点记在这里。撤销后该站点下次访问会重新询问；关闭「记住我的选择」时不会写入这里。</small></div>
+        <div id="sitePermList" class="ce-list"><div class="ce-empty">读取中…</div></div>
+        <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
+          <button class="btn" id="sitePermRefresh" type="button">刷新</button>
+          <button class="btn ghost danger" id="sitePermClear" type="button">全部清除</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>打印 / PDF</h3>
+      <div class="set-row">
+        <div class="lbl">打印当前页<small>工具栏 🖨 或 Ctrl+P。用 Chromium 自身排版引擎生成，可保存 PDF 或交给系统打印机。</small></div>
+        <button class="btn" id="printOpen" type="button">打印当前页</button>
+      </div>
+      <div class="set-row">
+        <div class="lbl">默认选项<small>每次打开打印面板时可再改，这里只设默认值。</small></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <select id="printPageSize" style="padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+            <option value="A4">A4</option><option value="Letter">Letter</option>
+            <option value="A3">A3</option><option value="A5">A5</option><option value="Legal">Legal</option>
+          </select>
+          <select id="printOrientation" style="padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+            <option value="portrait">纵向</option><option value="landscape">横向</option>
+          </select>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">背景图形<small id="printBackgroundRow">默认打印背景色与图片。</small></div>
+        <div class="seg">
+          <button type="button" data-print-bg="on" id="printBgOn">打印</button>
+          <button type="button" data-print-bg="off" id="printBgOff">不打印</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>翻译</h3>
+      <div class="set-row">
+        <div class="lbl">划词翻译<small>选中网页文字即弹释义，完全本地词典、零网络请求、不上报选中内容。</small></div>
+        <div class="seg">
+          <button type="button" data-translate-selection="on" id="transSelOn">开</button>
+          <button type="button" data-translate-selection="off" id="transSelOff">关</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">整页翻译<small id="translateState">读取中…</small></div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">翻译来源<small>默认「完全离线」，页面文本一个字都不外发。内置端点只听 127.0.0.1 且 POST 需 token；离线档是词典级替换，长句质量有限，配置上游后才由你自己的服务提供完整译文。</small></div>
+        <div class="seg">
+          <button type="button" data-translate-mode="off" id="transModeOff">完全离线</button>
+          <button type="button" data-translate-mode="builtin" id="transModeBuiltin">内置端点</button>
+          <button type="button" data-translate-mode="custom" id="transModeCustom">自定义端点</button>
+        </div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">内置端点地址<small id="translateBuiltinState">读取中… · 每次启动更换 token，仅本机可访问。</small></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <input id="translateBuiltinUrl" type="text" readonly placeholder="内置端点未就绪" style="flex:1;min-width:220px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12px">
+          <button class="btn ghost" id="translateBuiltinCopy" type="button">复制地址</button>
+        </div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">上游服务（仅内置端点生效）<small id="translateUpstreamState">关闭 = 完全离线词典。开启后整页翻译的文本会发往你填写的地址；http:// 只允许本机回环，外网段必须 https。</small></div>
+        <div class="seg">
+          <button type="button" data-upstream="off" id="transUpstreamOff">离线词典</button>
+          <button type="button" data-upstream="on" id="transUpstreamOn">转发上游</button>
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+          <select id="transUpstreamProtocol" style="padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+            <option value="libre">LibreTranslate 风格</option>
+            <option value="openai">OpenAI 兼容 chat/completions</option>
+          </select>
+          <input id="transUpstreamUrl" type="url" placeholder="https://your-server/v1/chat/completions" style="flex:1;min-width:230px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+          <input id="transUpstreamKey" type="password" placeholder="API Key（可选；留空 = 不改动已保存的密钥）" style="flex:1;min-width:180px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+          <input id="transUpstreamModel" type="text" placeholder="模型名（OpenAI 兼容时必填）" style="flex:1;min-width:170px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+        </div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">
+          <button class="btn" id="transUpstreamSave" type="button">保存上游配置</button>
+          <button class="btn ghost" id="transUpstreamClearKey" type="button">清除密钥</button>
+        </div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">自定义端点<small>来源选「自定义端点」时生效。留空 = 完全离线。支持 LibreTranslate 风格 POST {q, source, target}；http:// 只允许本机回环，外网段必须 https。</small></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <input id="translateEndpoint" type="url" placeholder="留空；或 http://127.0.0.1:5000/translate" style="flex:1;min-width:220px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+          <button class="btn" id="translateEndpointSave" type="button">保存</button>
+        </div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">连通性测试<small id="translateTestState">只发送固定短句「Open settings」，不会读取或外发当前页面内容。</small></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn ghost" id="translateTestBtn" type="button">测试当前来源</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">当前页<small id="translatePageState">未翻译</small></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn" id="translatePageBtn" type="button">翻译当前页</button>
+          <button class="btn ghost" id="translateRestoreBtn" type="button">还原原文</button>
+        </div>
+      </div>
+    </div>`;
+
+  // 先重组分组（只移动 DOM，不删除任何控件），再绑定下方所有控件事件
+  setupSettingsNav(body);
+
+  $('panelClose').addEventListener('click', closeDrawer);
+
+  body.querySelectorAll('[data-theme-set]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      setTheme(btn.dataset.themeSet);
+      body.querySelectorAll('[data-theme-set]').forEach(b => {
+        b.classList.toggle('on', b.dataset.themeSet === state.settings.theme);
+      });
+    });
+  });
+
+  $('engineSelect').addEventListener('change', e => {
+    if (!allEngines()[e.target.value]) return;
+    state.settings.engine = e.target.value;
+    saveState();
+    toast('默认搜索引擎已更新');
+    if (!$('startPage').hidden) renderStartPage();
+  });
+
+  // 自定义搜索引擎：渲染列表 + 增删
+  const ceList = $('customEngineList');
+  const renderCeList = () => {
+    const list = state.settings.customEngines || [];
+    if (!list.length) { ceList.innerHTML = '<span class="ce-empty">还没有自定义引擎</span>'; return; }
+    ceList.innerHTML = list.map(e => `
+      <div class="ce-item" data-key="${escapeHtml(e.key)}">
+        <span class="ce-name">${escapeHtml(e.name || e.key)}${e.alias ? ' · ' + escapeHtml(e.alias) : ''}</span>
+        <span class="ce-q" title="${escapeHtml(e.query)}">${escapeHtml(e.query)}</span>
+        <button class="ce-del" type="button" data-del="${escapeHtml(e.key)}" title="删除">×</button>
+      </div>`).join('');
+    ceList.querySelectorAll('[data-del]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const key = btn.dataset.del;
+        state.settings.customEngines = (state.settings.customEngines || []).filter(x => x.key !== key);
+        if (state.settings.engine === key) state.settings.engine = 'bing';
+        saveState();
+        renderSettingsPanel(body); // 重渲染以同步下拉与列表
+        toast('已删除自定义引擎');
+      });
+    });
+  };
+  renderCeList();
+
+  $('customEngineForm').addEventListener('submit', e => {
+    e.preventDefault();
+    const name = $('ceName').value.trim();
+    const query = $('ceQuery').value.trim();
+    const alias = $('ceAlias').value.trim().toLowerCase();
+    if (!name || !query) { toast('请填写名称和搜索地址'); return; }
+    if (!/^https?:\/\//i.test(query) || !query.includes('%s')) { toast('搜索地址需以 http(s):// 开头且包含 %s'); return; }
+    if (alias && !/^[a-z0-9-]+$/i.test(alias)) { toast('别名只能含字母数字与连字符'); return; }
+    const key = 'c_' + (alias || name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || ('c_' + Date.now());
+    if (allEngines()[key] && !(state.settings.customEngines || []).some(x => x.key === key)) {
+      toast('该别名/名称已存在，请换一个'); return;
+    }
+    if (alias && aliasMap()[alias] && !(state.settings.customEngines || []).some(x => x.alias === alias)) {
+      // 仅当别名与已有冲突时提示（内置或自定义）
+      toast('别名 ' + alias + ' 已被占用'); return;
+    }
+    state.settings.customEngines = state.settings.customEngines || [];
+    state.settings.customEngines.push({ key, name, query, alias });
+    saveState();
+    $('ceName').value = ''; $('ceQuery').value = ''; $('ceAlias').value = '';
+    renderSettingsPanel(body);
+    toast('已添加自定义引擎：' + name);
+  });
+
+  // 代理设置（仅 Electron 模式可用）
+  const proxyInput = $('proxyInput');
+  const proxyState = $('proxyState');
+  const proxyHosts = $('proxyHosts');
+  const proxySplit = $('proxySplit');
+  const parseHostsText = (text) => String(text || '').split(/[\s,;，；]+/).map(s => s.trim()).filter(Boolean);
+  const proxyLabel = (p) => (p.effective
+    ? (p.proxyUrl ? '手动：' + p.effective : '环境变量：' + p.effective)
+    : '系统代理') + (p.effective && p.hostCount ? ' · 分流 ' + p.hostCount + ' 域' : '');
+
+  if (IS_ELECTRON && proxyInput) {
+    window.omnibox.getProxy().then(p => {
+      proxyInput.value = p.proxyUrl || p.envProxy || '';
+      if (proxyHosts) proxyHosts.value = (p.extraHosts || []).join('\n');
+      if (proxySplit && typeof p.split === 'boolean') proxySplit.checked = p.split;
+      proxyState.textContent = proxyLabel(p);
+    }).catch(() => { proxyState.textContent = '读取失败'; });
+
+    /** withHosts=true 时把域名清单一起提交并重建 PAC；否则只改代理地址，保留已存域名 */
+    const saveProxy = async (withHosts) => {
+      const v = proxyInput.value.trim();
+      const opts = { split: proxySplit ? proxySplit.checked : true };
+      if (withHosts && proxyHosts) opts.extraHosts = parseHostsText(proxyHosts.value);
+      if (withHosts && !v && (opts.extraHosts || []).length) {
+        toast('请先填写代理服务器地址，否则分流规则不会生效');
+        return null;
+      }
+      const r = await window.omnibox.setProxy(v, opts).catch(() => null);
+      proxyState.textContent = r && r.ok
+        ? (v ? '已生效：' + v : '已切回系统代理') + (r.hostCount && v ? ' · 分流 ' + r.hostCount + ' 域' : '')
+        : '设置失败' + (r && r.error ? '：' + r.error : '');
+      toast(r && r.ok
+        ? (withHosts ? '代理与分流域名已更新（重新加载页面生效）' : '代理已更新（重新加载页面生效）')
+        : '代理设置失败');
+      return r;
+    };
+
+    $('proxySave').addEventListener('click', () => saveProxy(true));
+    if ($('proxyHostsSave')) $('proxyHostsSave').addEventListener('click', () => saveProxy(true));
+    $('proxyClear').addEventListener('click', async () => {
+      proxyInput.value = '';
+      const r = await window.omnibox.setProxy('', { split: proxySplit ? proxySplit.checked : true }).catch(() => null);
+      proxyState.textContent = r && r.ok ? '已切回系统代理' : '清除失败';
+      toast('已切回系统代理');
+    });
+  } else if (proxyInput) {
+    proxyInput.disabled = true;
+    $('proxySave').disabled = true;
+    $('proxyClear').disabled = true;
+    if (proxyHosts) proxyHosts.disabled = true;
+    if ($('proxyHostsSave')) $('proxyHostsSave').disabled = true;
+    if (proxySplit) proxySplit.disabled = true;
+    proxyState.textContent = '仅 Electron 模式可用';
+  }
+
+  // ---- 去广告设置（仅 Electron 模式：会话级请求拦截 + 内容视图注入） ----
+  const abToggle = $('adblockToggle');
+  const abHost = () => {
+    const tab = (state.tabs || []).find(t => t.id === state.activeId);
+    try {
+      return tab && /^https?:\/\//i.test(tab.url || '') ? new URL(tab.url).hostname : '';
+    } catch { return ''; }
+  };
+  if (IS_ELECTRON && abToggle && window.omnibox.adblockGet) {
+    const abRefresh = async () => {
+      const s = await window.omnibox.adblockGet().catch(() => null);
+      if (!s) { $('adblockState').textContent = '读取失败'; return; }
+      abToggle.checked = s.enabled;
+      $('adblockState').textContent = s.enabled ? '已开启 · 打开任意网站自动生效' : '已全局关闭';
+      const st = s.stats;
+      $('adblockStats').textContent = `URL 规则 ${st.url} 条 · DOM 规则 ${st.cssGlobal + st.cssByHost} 条 · 累计拦截 ${s.totalBlocked} 次 · v${s.version}`;
+      $('adblockCustom').value = s.customRules || '';
+      $('adblockSource').value = s.sourceUrl || '';
+      const host = abHost();
+      if (!host) {
+        $('adblockSiteHint').textContent = '打开一个网页后可单独关闭该站点过滤';
+        $('adblockSiteBtn').disabled = true;
+      } else {
+        const safe = s.safeHosts.some(p => host === p || host.endsWith('.' + p));
+        const off = safe || s.sitesDisabled.includes(host);
+        $('adblockSiteBtn').disabled = safe;
+        $('adblockSiteBtn').dataset.off = off ? '1' : '0';
+        $('adblockSiteBtn').textContent = off ? '开启本站点' : '关闭本站点';
+        $('adblockSiteHint').textContent = safe
+          ? host + ' · 支付/网银站点默认不过滤'
+          : host + (off ? ' · 当前不过滤' : ' · 当前已过滤');
+      }
+    };
+    abRefresh();
+
+    abToggle.addEventListener('change', async () => {
+      await window.omnibox.adblockSetEnabled(abToggle.checked).catch(() => null);
+      toast(abToggle.checked ? '去广告已开启（重新加载页面生效）' : '去广告已全局关闭');
+      abRefresh();
+    });
+    $('adblockSiteBtn').addEventListener('click', async () => {
+      const host = abHost();
+      if (!host) { toast('先打开一个网页'); return; }
+      const off = $('adblockSiteBtn').dataset.off === '1';
+      await window.omnibox.adblockSetSite(host, off).catch(() => null);
+      toast(off ? `已开启 ${host} 的过滤（重新加载生效）` : `已关闭 ${host} 的过滤（重新加载生效）`);
+      abRefresh();
+    });
+    $('adblockHitsBtn').addEventListener('click', async () => {
+      const hits = await window.omnibox.adblockHits(10).catch(() => []);
+      console.log('[adblock] 最近拦截：', hits);
+      toast(hits.length ? `最近 ${hits.length} 条拦截，详情见控制台` : '暂无拦截记录');
+    });
+    $('adblockRollbackBtn').addEventListener('click', async () => {
+      const r = await window.omnibox.adblockRollback().catch(() => null);
+      toast(r && r.ok ? '已回退到上一版规则' : '回退失败：' + (r && r.error ? r.error : '无上一版'));
+      abRefresh();
+    });
+    $('adblockCustomSave').addEventListener('click', async () => {
+      const r = await window.omnibox.adblockSetCustom($('adblockCustom').value).catch(() => null);
+      toast(r && r.ok ? '自定义规则已保存（重新加载页面生效）' : '保存失败：' + (r && r.error ? r.error : ''));
+      abRefresh();
+    });
+    $('adblockResetBtn').addEventListener('click', async () => {
+      const r = await window.omnibox.adblockReset().catch(() => null);
+      toast(r && r.ok ? '已恢复内置规则' : '恢复失败');
+      abRefresh();
+    });
+    $('adblockUpdateBtn').addEventListener('click', async () => {
+      const src = $('adblockSource').value.trim();
+      await window.omnibox.adblockSetSource(src).catch(() => null);
+      const r = await window.omnibox.adblockUpdate().catch(() => null);
+      toast(r && r.ok ? `规则已更新到 v${r.version}` : '更新失败：' + (r && r.error ? r.error : '未配置规则源'));
+      abRefresh();
+    });
+  } else if (abToggle) {
+    abToggle.disabled = true;
+    ['adblockSiteBtn', 'adblockHitsBtn', 'adblockRollbackBtn', 'adblockCustomSave', 'adblockResetBtn', 'adblockUpdateBtn', 'adblockCustom', 'adblockSource']
+      .forEach(id => { const el = $(id); if (el) el.disabled = true; });
+    $('adblockState').textContent = '仅 Electron 模式可用';
+    $('adblockStats').textContent = 'Web 模式无会话级请求拦截能力';
+  }
+
+  $('openNewToggle').addEventListener('change', e => {
+    state.settings.openInNew = e.target.checked;
+    saveState();
+    toast(e.target.checked ? '链接将在新标签页打开' : '链接将在当前标签页打开');
+  });
+
+  $('resetShortcuts').addEventListener('click', () => {
+    if (!confirm('恢复为默认快捷入口？当前自定义的快捷方式会被覆盖。')) return;
+    state.shortcuts = DEFAULT_SHORTCUTS.map(s => ({ ...s }));
+    saveState();
+    toast('已恢复默认快捷入口');
+    if (!$('startPage').hidden) renderStartPage();
+  });
+
+  // ---- 工具：网络诊断 + 截图当前页（后端 net:diagnose / tab:screenshot 已在主进程就绪，仅缺 UI 入口） ----
+  const toolDiagnose = $('toolDiagnose');
+  const toolScreenshot = $('toolScreenshot');
+  if (!IS_ELECTRON) {
+    if (toolDiagnose) toolDiagnose.disabled = true;
+    if (toolScreenshot) toolScreenshot.disabled = true;
+  } else {
+    if (toolDiagnose) toolDiagnose.addEventListener('click', async () => {
+      const tab = activeTab();
+      const url = tab && tab.url;
+      if (!url || !/^https?:\/\//i.test(url)) { toast('当前没有可诊断的网页'); return; }
+      const r = await window.omnibox.diagnose(url).catch(() => null);
+      if (!r) { toast('诊断失败'); return; }
+      const lines = [
+        `域名：${r.host || '(未知)'}`,
+        `代理模式：${r.proxyMode === 'manual' ? '手动' : '系统'}${r.proxyRules ? '（' + r.proxyRules + '）' : ''}`,
+        r.viaProxy === null ? '走代理判定：由系统代理决定' : (r.viaProxy ? '结论：该域名会走代理' : '结论：该域名直连'),
+        `分流清单：${r.hostCount || 0} 个域名`,
+        '',
+        r.hint || '',
+      ];
+      openModal({
+        title: '网络诊断 · ' + (r.host || ''),
+        okText: '关闭',
+        bodyHTML: '<pre style="white-space:pre-wrap;font:12.5px/1.6 monospace;margin:0;color:var(--text)">' + escapeHtml(lines.join('\n')) + '</pre>',
+      });
+    });
+    if (toolScreenshot) toolScreenshot.addEventListener('click', async () => {
+      const tab = activeTab();
+      if (!tab || tab.kind !== 'page') { toast('当前没有可截图的网页'); return; }
+      const dataUrl = await window.omnibox.screenshot(tab.id).catch(() => null);
+      if (!dataUrl) { toast('截图失败'); return; }
+      openModal({
+        title: '截图当前页',
+        okText: '关闭',
+        bodyHTML:
+          '<img src="' + dataUrl + '" style="max-width:100%;border-radius:8px;display:block">' +
+          '<div style="margin-top:8px"><a class="btn" download="minibrowser-screenshot.png" href="' + dataUrl + '">下载 PNG</a></div>',
+      });
+    });
+  }
+
+  // ---- 本地信誉防护（P0-4）：等级切换 / 拦截统计 / 误报放行 / 自维护名单 ----
+  const repState = $('reputationState');
+  const repStats = $('reputationStats');
+  const repAllowList = $('reputationAllowList');
+  const repCustomList = $('reputationCustomList');
+  const repCustomInput = $('reputationCustom');
+  const repLevelBtns = Array.prototype.slice.call(body.querySelectorAll('[data-rep-level]'));
+  const repCheckBtn = $('reputationCheckBtn');
+  const repImportBtn = $('reputationImportBtn');
+  const repResetBtn = $('reputationResetBtn');
+
+  if (!IS_ELECTRON || !window.omnibox.reputationGet) {
+    if (repState) repState.textContent = '仅 Electron 模式可用';
+    if (repStats) repStats.textContent = 'Web 模式无会话级拦截能力';
+    repLevelBtns.forEach(b => { b.disabled = true; });
+    [repCheckBtn, repImportBtn, repResetBtn].forEach(b => { if (b) b.disabled = true; });
+  } else {
+    const repRefresh = async () => {
+      const s = await window.omnibox.reputationGet().catch(() => null);
+      if (!s) { if (repState) repState.textContent = '读取失败'; return; }
+      repLevelBtns.forEach(b => b.classList.toggle('on', b.dataset.repLevel === s.level));
+      const lv = (s.levels || []).find(l => l.key === s.level);
+      if (repState) {
+        repState.textContent = (lv ? lv.label : s.level) + '档 · 内置名单 ' + (s.listCount || 0) +
+          ' 条 · 自维护 ' + (s.customCount || 0) + ' 条';
+      }
+      if (repStats) {
+        const st = s.stats || {};
+        repStats.textContent = '累计拦截 ' + (s.total || 0) + ' 次 · 钓鱼 ' + (st.phishing || 0) +
+          ' · 恶意软件 ' + (st.malware || 0) + ' · 诈骗 ' + (st.scam || 0) +
+          ' · 疑似仿冒 ' + (st.suspicious || 0);
+      }
+      if (repAllowList) {
+        const allow = s.allow || [];
+        repAllowList.innerHTML = allow.length
+          ? allow.map(h => '<div class="ce-item" data-host="' + escapeHtml(h) + '"><span class="ce-name">' +
+              escapeHtml(h) + '</span><button class="ce-del" type="button" data-del="' +
+              escapeHtml(h) + '" title="移除">×</button></div>').join('')
+          : '<span class="ce-empty">暂无放行域名</span>';
+        repAllowList.querySelectorAll('[data-del]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            await window.omnibox.reputationRemoveAllow(btn.dataset.del).catch(() => null);
+            toast('已移除放行：' + btn.dataset.del);
+            repRefresh();
+          });
+        });
+      }
+      if (repCustomList) {
+        const custom = s.custom || [];
+        repCustomList.innerHTML = custom.length
+          ? custom.map(c => '<div class="ce-item" data-host="' + escapeHtml(c.host) + '"><span class="ce-name">' +
+              escapeHtml(c.host) + '</span><span class="ce-q">' + escapeHtml(c.cat) +
+              '</span><button class="ce-del" type="button" data-del="' + escapeHtml(c.host) +
+              '" title="移除">×</button></div>').join('')
+          : '<span class="ce-empty">还没有自维护条目</span>';
+        repCustomList.querySelectorAll('[data-del]').forEach(btn => {
+          btn.addEventListener('click', async () => {
+            await window.omnibox.reputationRemoveCustom(btn.dataset.del).catch(() => null);
+            toast('已移除条目：' + btn.dataset.del);
+            repRefresh();
+          });
+        });
+      }
+    };
+    repRefresh();
+
+    repLevelBtns.forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const r = await window.omnibox.reputationSetLevel(btn.dataset.repLevel).catch(() => null);
+        if (!r) { toast('切换失败'); return; }
+        const lv = (r.levels || []).find(l => l.key === r.level);
+        toast('本地信誉防护已切换到「' + (lv ? lv.label : r.level) + '」档');
+        repRefresh();
+      });
+    });
+
+    if (repCheckBtn) repCheckBtn.addEventListener('click', async () => {
+      const tab = activeTab();
+      const url = tab && tab.url;
+      if (!url || !/^https?:\/\//i.test(url)) { toast('当前没有可检测的网页'); return; }
+      const r = await window.omnibox.reputationCheck(url).catch(() => null);
+      if (!r) { toast('检测失败'); return; }
+      const catLabel = (r.categoryLabels && r.categoryLabels[r.category]) || r.category;
+      const lines = [
+        '网址：' + url,
+        '主机：' + (r.host || '(未知)'),
+        r.blocked ? '结论：判定为风险（' + catLabel + '）'
+                  : (r.allowed ? '结论：命中放行名单，已放行' : '结论：未发现风险'),
+        r.reason ? '依据：' + r.reason : '',
+        '',
+        '本地离线判定，不会发起任何网络查询。',
+      ];
+      openModal({
+        title: '本地信誉检测',
+        okText: '关闭',
+        bodyHTML: '<pre style="white-space:pre-wrap;font:12.5px/1.6 monospace;margin:0;color:var(--text)">' +
+          escapeHtml(lines.join('\n')) + '</pre>',
+      });
+    });
+
+    if (repImportBtn) repImportBtn.addEventListener('click', async () => {
+      const text = repCustomInput ? repCustomInput.value : '';
+      if (!text.trim()) { toast('请先填写要导入的域名'); return; }
+      const r = await window.omnibox.reputationImport(text).catch(() => null);
+      if (!r) { toast('导入失败'); return; }
+      if (repCustomInput) repCustomInput.value = '';
+      toast('已导入 ' + r.added + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条无效行' : ''));
+      repRefresh();
+    });
+
+    if (repResetBtn) repResetBtn.addEventListener('click', async () => {
+      if (!confirm('恢复默认？放行名单与自维护条目将被清空，防护等级回到「标准」。')) return;
+      const r = await window.omnibox.reputationReset().catch(() => null);
+      toast(r ? '已恢复默认' : '恢复失败');
+      repRefresh();
+    });
+  }
+
+  // ---- 自动更新闭环（P0-3）：检查更新 / 立即更新 / 面板角标 ----
+  const updateBadge = $('updateBadge');
+  const updateCurrent = $('updateCurrent');
+  const updateStatus = $('updateStatus');
+  const updateSource = $('updateSource');
+  const updateCheckBtn = $('updateCheck');
+  const updateApplyBtn = $('updateApply');
+
+  const fmtBuild = (m) => 'build #' + (m && m.buildSeq || 0) + ' · v' + (m && m.version || '?') + ' · ' + String((m && m.builtAt) || '').slice(0, 10);
+  const refreshUpdateUI = (info) => {
+    if (!info) return;
+    updateCurrent.textContent = fmtBuild(info.current || { buildSeq: 0 });
+    if (info.error) {
+      updateStatus.textContent = '检查失败：' + info.error;
+      updateApplyBtn.hidden = true;
+      updateBadge.hidden = true;
+      syncUpdateDot(false);
+      return;
+    }
+    if (info.updateAvailable && info.latest) {
+      updateBadge.hidden = false;
+      syncUpdateDot(true);
+      const sizeMB = info.latest.size ? ' · ' + (info.latest.size / 1048576).toFixed(1) + ' MB' : '';
+      updateStatus.textContent = '有更新：build #' + info.latest.buildSeq + ' · v' + info.latest.version + sizeMB;
+      updateApplyBtn.hidden = false;
+    } else {
+      updateBadge.hidden = true;
+      syncUpdateDot(false);
+      updateStatus.textContent = '已是最新（' + fmtBuild(info.current) + '）';
+      updateApplyBtn.hidden = true;
+    }
+  };
+
+  if (!IS_ELECTRON) {
+    if (updateCheckBtn) updateCheckBtn.disabled = true;
+    if (updateApplyBtn) updateApplyBtn.disabled = true;
+    if (updateSource) updateSource.disabled = true;
+    const ss = $('updateSourceSave'); if (ss) ss.disabled = true;
+    updateStatus.textContent = '仅 Electron 模式可用';
+  } else {
+    // 打开面板即填充当前 build + 更新源，并自动检查一次（闭环：打开设置就能看到角标）
+    window.omnibox.appMeta().then((m) => {
+      if (!m) return;
+      updateCurrent.textContent = fmtBuild(m);
+      const b = $('settingsBuild');
+      if (b) b.textContent = 'build #' + (m.buildSeq || 0);
+    }).catch(() => {});
+    window.omnibox.getUpdateSource().then((u) => { if (updateSource) updateSource.value = u; }).catch(() => {});
+    window.omnibox.checkUpdate().then(refreshUpdateUI).catch(() => {});
+
+    if (updateCheckBtn) updateCheckBtn.addEventListener('click', async () => {
+      updateStatus.textContent = '检查中…';
+      const info = await window.omnibox.checkUpdate().catch((e) => ({ error: (e && e.message) || '检查失败' }));
+      refreshUpdateUI(info);
+    });
+    if (updateApplyBtn) updateApplyBtn.addEventListener('click', async () => {
+      if (!confirm('立即升级到最新构建？应用将关闭并静默重装，规则与设置会保留。')) return;
+      updateStatus.textContent = '正在后台升级，应用即将重启…';
+      const r = await window.omnibox.applyUpdate().catch((e) => ({ error: (e && e.message) || '升级失败' }));
+      if (r && r.error) { updateStatus.textContent = '升级失败：' + r.error; updateApplyBtn.hidden = false; }
+    });
+    const updateSourceSave = $('updateSourceSave');
+    if (updateSourceSave) updateSourceSave.addEventListener('click', async () => {
+      const u = (updateSource && updateSource.value || '').trim();
+      const saved = await window.omnibox.setUpdateSource(u).catch(() => null);
+      toast(saved ? '更新源已保存' : '更新源保存失败');
+      if (saved) { updateSource.value = saved; window.omnibox.checkUpdate().then(refreshUpdateUI).catch(() => {}); }
+    });
+  }
+
+  // ---- P1 日常可用项：密码保险库 / 打印 PDF / 页面翻译 ----
+  wireP1Settings(body);
+  // ---- 站点权限：查看 / 撤销已记住的站点选择 ----
+  wireSitePermissions(body);
+}
+
+/* ==================== 6.4 站点权限提示 ==================== */
+/**
+ * 主进程的权限询问在这里落地。
+ *
+ * 提示复用 #modalRoot：contentLayoutNow() 已经把「弹窗打开」视为需要隐藏原生视图的
+ * 状态，否则 WebContentsView 会盖住提示。一次只显示一个，其余的排队。
+ */
+const permissionQueue = [];
+let permissionPromptActive = null;
+
+function enqueuePermissionPrompt(req) {
+  if (!req || req.id == null) return;
+  permissionQueue.push(req);
+  pumpPermissionPrompt();
+}
+
+function pumpPermissionPrompt() {
+  if (permissionPromptActive || !permissionQueue.length) return;
+  const req = permissionQueue.shift();
+  permissionPromptActive = { id: req.id };
+  renderPermissionPrompt(req);
+}
+
+function renderPermissionPrompt(req) {
+  const root = $('modalRoot');
+  root.hidden = false;
+  root.innerHTML = '';
+  applyContentViewLayout();
+
+  const card = document.createElement('div');
+  card.className = 'modal perm-modal';
+  card.innerHTML = `
+    <div class="modal-head">站点权限请求</div>
+    <div class="modal-body">
+      <div class="perm-site" id="permSite"></div>
+      <div class="perm-what" id="permWhat"></div>
+      <p class="perm-detail" id="permDetail"></p>
+      <label class="perm-remember">
+        <input type="checkbox" id="permRemember" checked>
+        <span>记住我的选择（可在「设置 → 站点权限」里撤销）</span>
+      </label>
+    </div>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" id="permDeny">拒绝</button>
+      <button class="btn primary" type="button" id="permAllow">允许</button>
+    </div>`;
+  root.appendChild(card);
+  $('permSite').textContent = req.host || '当前站点';
+  $('permWhat').textContent = '请求使用 ' + (req.label || req.permission || '权限');
+  $('permDetail').textContent = req.detail || '';
+
+  root.onclick = (e) => { if (e.target === root) respondPermissionPrompt('deny'); };
+  $('permAllow').addEventListener('click', () => respondPermissionPrompt('allow'));
+  $('permDeny').addEventListener('click', () => respondPermissionPrompt('deny'));
+  setTimeout(() => { const btn = $('permAllow'); if (btn) btn.focus(); }, 30);
+}
+
+/** 回传选择并显示下一条；Esc / 点遮罩也走这里（按拒绝处理） */
+function respondPermissionPrompt(decision) {
+  const active = permissionPromptActive;
+  if (!active) return;
+  const rememberEl = $('permRemember');
+  const remember = rememberEl ? rememberEl.checked : false;
+  permissionPromptActive = null;
+
+  const root = $('modalRoot');
+  root.onclick = null;
+  root.hidden = true;
+  root.innerHTML = '';
+  applyContentViewLayout();
+
+  if (window.omnibox && window.omnibox.permissionRespond) {
+    window.omnibox.permissionRespond(active.id, decision, remember).catch(() => {});
+  }
+  setTimeout(pumpPermissionPrompt, 0);
+}
+
+/** 请求已作废（超时等）：只收起匹配的那条，队列里的照常继续 */
+function cancelPermissionPrompt(id) {
+  const at = permissionQueue.findIndex((r) => r.id === id);
+  if (at >= 0) { permissionQueue.splice(at, 1); return; }
+  if (!permissionPromptActive || permissionPromptActive.id !== id) return;
+  permissionPromptActive = null;
+  const root = $('modalRoot');
+  root.onclick = null;
+  root.hidden = true;
+  root.innerHTML = '';
+  applyContentViewLayout();
+  setTimeout(pumpPermissionPrompt, 0);
+}
+
+/** 通用弹窗（用于添加快捷方式） */
+function openModal(opts) {
+  const root = $('modalRoot');
+  root.hidden = false;
+  root.innerHTML = '';
+  applyContentViewLayout();
+
+  const card = document.createElement('div');
+  card.className = 'modal';
+  card.innerHTML = `
+    <div class="modal-head"></div>
+    <form class="modal-body"></form>
+    <div class="modal-foot">
+      <button class="btn ghost" type="button" data-cancel>取消</button>
+      <button class="btn primary" type="button" data-ok></button>
+    </div>`;
+
+  card.querySelector('.modal-head').textContent = opts.title || '';
+  const form = card.querySelector('form');
+  form.innerHTML = opts.bodyHTML || '';
+  card.querySelector('[data-ok]').textContent = opts.okText || '确定';
+  root.appendChild(card);
+
+  const close = () => {
+    root.hidden = true;
+    root.innerHTML = '';
+    applyContentViewLayout();
+  };
+
+  const submit = () => {
+    const values = {};
+    form.querySelectorAll('input,select,textarea').forEach(i => {
+      if (i.name) values[i.name] = i.value;
+    });
+    if (opts.onSubmit && opts.onSubmit(values) === false) return;
+    close();
+  };
+
+  card.querySelector('[data-cancel]').addEventListener('click', close);
+  card.querySelector('[data-ok]').addEventListener('click', submit);
+  form.addEventListener('submit', e => { e.preventDefault(); submit(); });
+  root.addEventListener('click', e => { if (e.target === root) close(); });
+
+  setTimeout(() => {
+    const first = form.querySelector('input,select,textarea');
+    if (first) first.focus();
+  }, 30);
+}
+
+function closeModal() {
+  // 权限提示被 Esc / 外部逻辑关掉时按拒绝回传，避免主进程干等到超时
+  if (permissionPromptActive) { respondPermissionPrompt('deny'); return; }
+  const root = $('modalRoot');
+  root.hidden = true;
+  root.innerHTML = '';
+  applyContentViewLayout();
+}
+
+/* ==================== 7·P1 日常可用项：保险库 / 打印 / 翻译 ==================== */
+const P1_PRINT_KEY = 'mini-browser.p1.print.v1';
+
+function getPrintPrefs() {
+  const base = { pageSize: 'A4', landscape: false, background: true };
+  try { return Object.assign(base, JSON.parse(localStorage.getItem(P1_PRINT_KEY) || '{}')); }
+  catch { return base; }
+}
+function setPrintPrefs(patch) {
+  try { localStorage.setItem(P1_PRINT_KEY, JSON.stringify(Object.assign(getPrintPrefs(), patch))); } catch {}
+}
+function p1Toast(r, okText) {
+  if (!r) { toast('操作失败'); return; }
+  toast(r.ok ? (okText || '已完成') : ('未成功：' + (r.error || '未知原因')));
+}
+const p1InputStyle = 'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:13px;box-sizing:border-box';
+
+/** 工具栏 🔑：建立 / 解锁 / 列出当前站点可填充的账号。 */
+async function openVaultModal() {
+  if (!IS_ELECTRON) { toast('密码保险库仅桌面版可用'); return; }
+  const st = await window.omnibox.vaultGet().catch(() => null);
+  if (!st) { toast('保险库不可用'); return; }
+
+  if (!st.exists) {
+    openModal({
+      title: '建立密码保险库',
+      okText: '建立',
+      bodyHTML: '<p style="margin:0 0 12px;font-size:12.5px;line-height:1.6;opacity:.8">主密码只用于在本机派生加密密钥，不上传、不保存、也无法找回。请务必记住——忘记后只能删除保险库重建。</p>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">主密码（至少 8 位）<input type="password" name="m1" autocomplete="new-password" style="' + p1InputStyle + '"></label>' +
+        '<label style="display:block;font-size:12px">再输入一次<input type="password" name="m2" autocomplete="new-password" style="' + p1InputStyle + '"></label>',
+      onSubmit: (v) => {
+        if (!v.m1 || v.m1.length < 8) { toast('主密码至少 8 位'); return false; }
+        if (v.m1 !== v.m2) { toast('两次输入不一致'); return false; }
+        window.omnibox.vaultSetup(v.m1).then((r) => {
+          toast(r && r.ok ? '保险库已建立，可以录入登录了' : '建立失败：' + ((r && r.error) || '未知'));
+          if (r && r.ok) openDrawer('settings');
+        }).catch(() => toast('建立失败'));
+      },
+    });
+    return;
+  }
+
+  if (st.locked) {
+    openModal({
+      title: '解锁密码保险库',
+      okText: '解锁',
+      bodyHTML: '<p style="margin:0 0 12px;font-size:12.5px;opacity:.8">已保存 ' + (st.count || 0) + ' 条登录。解锁后密钥只驻留内存。</p>' +
+        '<label style="display:block;font-size:12px">主密码<input type="password" name="master" autocomplete="current-password" style="' + p1InputStyle + '"></label>',
+      onSubmit: (v) => {
+        if (!v.master) { toast('请输入主密码'); return false; }
+        window.omnibox.vaultUnlock(v.master).then((r) => {
+          if (!r || !r.ok) { toast('解锁失败：' + ((r && r.error) || '主密码不正确')); return; }
+          toast('已解锁');
+          setTimeout(openVaultModal, 120);
+        }).catch(() => toast('解锁失败'));
+      },
+    });
+    return;
+  }
+
+  const cur = await window.omnibox.vaultCurrent().catch(() => ({ site: '' }));
+  const list = await window.omnibox.vaultMatches().catch(() => []);
+  openModal({
+    title: '密码保险库 · ' + (cur.site || '当前页面'),
+    okText: '关闭',
+    bodyHTML: '<p style="margin:0 0 10px;font-size:12.5px;opacity:.8">已解锁 · 共 ' + (st.count || 0) + ' 条。点击账号即可填充到当前页；站点不一致会被拒绝。</p>' +
+      '<div id="p1VaultFillList"></div>',
+  });
+  const box = document.getElementById('p1VaultFillList');
+  if (box) {
+    if (!list || !list.length) {
+      box.innerHTML = '<div style="font-size:12.5px;opacity:.7;padding:10px 0">当前站点没有保存的登录。可在「设置 → 密码保险库」里新增。</div>';
+    } else {
+      list.forEach((e) => {
+        const b = document.createElement('button');
+        b.type = 'button'; b.className = 'btn';
+        b.style.cssText = 'display:block;width:100%;text-align:left;margin-bottom:6px';
+        b.textContent = (e.username || '(无用户名)') + ' · ' + e.site;
+        b.addEventListener('click', async () => {
+          const r = await window.omnibox.vaultFill(e.id).catch(() => null);
+          p1Toast(r, r && r.ok ? '已填充：' + ((r && r.filled || []).join('+') || '密码') : '');
+          if (r && r.ok) closeModal();
+        });
+        box.appendChild(b);
+      });
+    }
+    const manage = document.createElement('button');
+    manage.type = 'button'; manage.className = 'btn ghost';
+    manage.textContent = '管理全部登录 / 锁定';
+    manage.addEventListener('click', () => { closeModal(); openDrawer('settings'); });
+    box.appendChild(manage);
+  }
+}
+
+/** 工具栏 🖨 / Ctrl+P：另存为 PDF 或调系统打印。 */
+async function openPrintModal() {
+  if (!IS_ELECTRON) { toast('打印功能仅桌面版可用'); return; }
+  const p = getPrintPrefs();
+  openModal({
+    title: '打印 / 另存为 PDF',
+    okText: '保存为 PDF',
+    bodyHTML: '<p style="margin:0 0 12px;font-size:12.5px;opacity:.8">用 Chromium 自身排版生成，保留网页布局；不经过任何外部服务。</p>' +
+      '<label style="display:block;margin-bottom:8px;font-size:12px">纸张<select name="pageSize" style="' + p1InputStyle + '">' +
+      ['A4', 'Letter', 'A3', 'A5', 'Legal'].map(s => '<option value="' + s + '"' + (p.pageSize === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></label>' +
+      '<label style="display:block;margin-bottom:8px;font-size:12px">方向<select name="orientation" style="' + p1InputStyle + '">' +
+      '<option value="portrait"' + (p.landscape ? '' : ' selected') + '>纵向</option><option value="landscape"' + (p.landscape ? ' selected' : '') + '>横向</option></select></label>' +
+      '<label style="display:block;font-size:12px">背景图形<select name="background" style="' + p1InputStyle + '">' +
+      '<option value="on"' + (p.background ? ' selected' : '') + '>打印背景色与图片</option><option value="off"' + (p.background ? '' : ' selected') + '>不打印（省墨）</option></select></label>',
+    onSubmit: (v) => {
+      const opts = {
+        pageSize: v.pageSize, landscape: v.orientation === 'landscape',
+        background: v.background !== 'off', margin: 0.4,
+      };
+      setPrintPrefs(opts);
+      window.omnibox.printPdf(opts).then((r) => {
+        if (!r) { toast('打印失败'); return; }
+        if (r.canceled) return;
+        toast(r.ok ? '已保存 PDF：' + String(r.path || '').split(/[\\/]/).pop() + ' · ' + ((r.size || 0) / 1024).toFixed(0) + ' KB' : '保存失败：' + r.error);
+      }).catch(() => toast('打印失败'));
+    },
+  });
+  const foot = document.querySelector('#modalRoot .modal-foot');
+  if (foot) {
+    const sys = document.createElement('button');
+    sys.type = 'button'; sys.className = 'btn'; sys.textContent = '系统打印…';
+    sys.addEventListener('click', () => {
+      const cur = getPrintPrefs();
+      window.omnibox.printDialog({ background: cur.background }).catch(() => {});
+      closeModal();
+    });
+    foot.insertBefore(sys, foot.firstChild);
+  }
+}
+
+/** 工具栏「译」：整页翻译 / 还原；未配置端点时只说明离线划词。 */
+async function openTranslateModal() {
+  if (!IS_ELECTRON) { toast('页面翻译仅桌面版可用'); return; }
+  const cfg = await window.omnibox.translateGet().catch(() => null);
+  if (!cfg) { toast('翻译配置读取失败'); return; }
+  if (!cfg.pageTranslateEnabled) {
+    openModal({
+      title: '页面翻译',
+      okText: '知道了',
+      bodyHTML: '<p style="margin:0 0 10px;font-size:13px;line-height:1.7">当前是<b>完全离线</b>模式：选中网页文字即可看到本地词典释义，不联网、不上报任何内容。</p>' +
+        '<p style="margin:0;font-size:12.5px;line-height:1.7;opacity:.8">整页机器翻译需要你自己的翻译服务。到「设置 → 翻译」填入端点后才会启用；留空则永远不会把页面文本发出去。</p>',
+    });
+    const box = document.querySelector('#modalRoot .modal-body');
+    if (box) {
+      const go = document.createElement('button');
+      go.type = 'button'; go.className = 'btn'; go.textContent = '打开翻译设置';
+      go.addEventListener('click', () => { closeModal(); openDrawer('settings'); });
+      box.appendChild(go);
+    }
+    return;
+  }
+  openModal({
+    title: '翻译当前页',
+    okText: '翻译当前页',
+    bodyHTML: '<p style="margin:0 0 10px;font-size:12.5px;line-height:1.7">端点：<b>' + escapeHtml(cfg.endpoint) + '</b>（' + (cfg.external ? '外部 https 地址' : '本机回环地址') + '）</p>' +
+      '<p style="margin:0;font-size:12.5px;line-height:1.7;opacity:.8">会把本页可见文本发往上述地址。原文保存在页面内存里，点「还原原文」即可恢复；刷新页面也会自动丢失译文。</p>',
+    onSubmit: () => {
+      toast('正在翻译…');
+      window.omnibox.translatePage({}).then((r) => {
+        if (!r) { toast('翻译失败'); return; }
+        toast(r.ok ? '已翻译 ' + r.applied + ' 处' + (r.skipped ? '（跳过 ' + r.skipped + ' 处）' : '') : '翻译未完成：' + r.error);
+      }).catch(() => toast('翻译失败'));
+    },
+  });
+  const foot = document.querySelector('#modalRoot .modal-foot');
+  if (foot) {
+    const restore = document.createElement('button');
+    restore.type = 'button'; restore.className = 'btn'; restore.textContent = '还原原文';
+    restore.addEventListener('click', () => {
+      window.omnibox.translateRestore().then((r) => toast(r && r.ok ? '已还原原文' : (r && r.error) || '无可还原译文')).catch(() => {});
+      closeModal();
+    });
+    foot.insertBefore(restore, foot.firstChild);
+  }
+}
+
+/** 设置面板里三个 P1 分组的全部接线（每次重渲染重新绑定）。 */
+function wireP1Settings(body) {
+  const ids = ['vaultToggle', 'vaultAutoLock', 'vaultAdd', 'vaultDestroy', 'printOpen', 'printPageSize',
+    'printOrientation', 'printBgOn', 'printBgOff', 'transSelOn', 'transSelOff', 'translateEndpoint',
+    'translateEndpointSave', 'translatePageBtn', 'translateRestoreBtn',
+    'transModeOff', 'transModeBuiltin', 'transModeCustom', 'translateBuiltinCopy', 'translateBuiltinUrl',
+    'transUpstreamOff', 'transUpstreamOn', 'transUpstreamProtocol', 'transUpstreamUrl',
+    'transUpstreamKey', 'transUpstreamModel', 'transUpstreamSave', 'transUpstreamClearKey',
+    'translateTestBtn'];
+  if (!IS_ELECTRON || !window.omnibox.vaultGet) {
+    ids.forEach((id) => { const el = $(id); if (el) el.disabled = true; });
+    ['vaultState', 'translateState', 'translatePageState', 'translateBuiltinState',
+      'translateUpstreamState', 'translateTestState'].forEach((id) => {
+      const el = $(id); if (el) el.textContent = '仅桌面版可用';
+    });
+    return;
+  }
+
+  // --- 保险库 ---
+  const refreshVault = async () => {
+    const st = await window.omnibox.vaultGet().catch(() => null);
+    const stateEl = $('vaultState'); const listEl = $('vaultList'); const toggle = $('vaultToggle');
+    if (!st || !stateEl) return;
+    stateEl.textContent = !st.exists ? '尚未建立 · 点右侧「建立保险库」' :
+      st.locked ? '已锁定 · ' + (st.count || 0) + ' 条登录' : '已解锁 · ' + (st.count || 0) + ' 条登录 · ' + (st.sites || []).length + ' 个站点';
+    if (toggle) toggle.textContent = !st.exists ? '建立保险库' : st.locked ? '解锁' : '锁定';
+    const sel = $('vaultAutoLock'); if (sel) sel.value = String(st.autoLockMs);
+    if (!listEl) return;
+    if (st.locked) { listEl.innerHTML = '<span class="ce-empty">解锁后可查看与管理</span>'; return; }
+    const list = await window.omnibox.vaultList().catch(() => []);
+    listEl.innerHTML = (list || []).length ? list.map((e) =>
+      '<div class="ce-item" data-id="' + escapeHtml(e.id) + '"><span class="ce-name">' + escapeHtml(e.username || '(无用户名)') +
+      ' · ' + escapeHtml(e.site) + '</span><button class="ce-del" type="button" data-del="' + escapeHtml(e.id) +
+      '" title="删除">×</button></div>').join('') : '<span class="ce-empty">还没有保存的登录</span>';
+    listEl.querySelectorAll('[data-del]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!confirm('删除这条登录凭据？')) return;
+        await window.omnibox.vaultRemove(btn.dataset.del);
+        refreshVault();
+      });
+    });
+  };
+  const toggle = $('vaultToggle');
+  if (toggle) toggle.addEventListener('click', async () => {
+    const st = await window.omnibox.vaultGet();
+    if (!st.exists || st.locked) { openVaultModal(); return; }
+    await window.omnibox.vaultLock();
+    toast('已锁定，内存密钥已丢弃');
+    refreshVault();
+  });
+  const autoLock = $('vaultAutoLock');
+  if (autoLock) autoLock.addEventListener('change', async () => {
+    await window.omnibox.vaultSetAutoLock(Number(autoLock.value));
+    toast('自动锁定时间已保存');
+  });
+  const addBtn = $('vaultAdd');
+  if (addBtn) addBtn.addEventListener('click', async () => {
+    const st = await window.omnibox.vaultGet();
+    if (!st.exists || st.locked) { toast('请先建立并解锁保险库'); openVaultModal(); return; }
+    const cur = await window.omnibox.vaultCurrent().catch(() => ({ url: '' }));
+    openModal({
+      title: '新增登录',
+      okText: '保存',
+      bodyHTML: '<label style="display:block;margin-bottom:8px;font-size:12px">网址（决定填充到哪个站点）<input name="url" type="url" value="' + escapeHtml(cur.url || 'https://') + '" style="' + p1InputStyle + '"></label>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">用户名 / 邮箱<input name="username" style="' + p1InputStyle + '"></label>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">密码<input name="password" type="text" style="' + p1InputStyle + '"></label>' +
+        '<label style="display:block;font-size:12px">备注（可选）<input name="note" style="' + p1InputStyle + '"></label>',
+      onSubmit: (v) => {
+        if (!v.url || !v.password) { toast('网址与密码不能为空'); return false; }
+        window.omnibox.vaultAdd(v).then((r) => {
+          toast(r && r.ok ? '已加密保存' : '保存失败：' + ((r && r.error) || '未知'));
+          if (r && r.ok) refreshVault();
+        }).catch(() => toast('保存失败'));
+      },
+    });
+    const box = document.querySelector('#modalRoot .modal-body');
+    if (box) {
+      const gen = document.createElement('button');
+      gen.type = 'button'; gen.className = 'btn'; gen.textContent = '生成强密码并填入';
+      gen.addEventListener('click', async () => {
+        const r = await window.omnibox.vaultGenerate(20).catch(() => null);
+        const input = box.querySelector('[name="password"]');
+        if (r && r.password && input) { input.value = r.password; toast('已生成 20 位强密码'); }
+      });
+      box.appendChild(gen);
+    }
+  });
+  const destroyBtn = $('vaultDestroy');
+  if (destroyBtn) destroyBtn.addEventListener('click', async () => {
+    if (!confirm('删除整个密码保险库？所有已保存登录将不可恢复，此操作不可撤销。')) return;
+    await window.omnibox.vaultDestroy();
+    toast('保险库已删除'); refreshVault();
+  });
+  refreshVault();
+
+  // --- 打印默认值 ---
+  const syncPrint = (p) => {
+    const size = $('printPageSize'), orient = $('printOrientation');
+    if (size) size.value = p.pageSize;
+    if (orient) orient.value = p.landscape ? 'landscape' : 'portrait';
+    body.querySelectorAll('[data-print-bg]').forEach(b => b.classList.toggle('on', (b.dataset.printBg === 'on') === !!p.background));
+    const row = $('printBackgroundRow');
+    if (row) row.textContent = p.background ? '默认打印背景色与图片。' : '默认不打印背景色与图片（省墨）。';
+  };
+  syncPrint(getPrintPrefs());
+  const sizeSel = $('printPageSize'), orientSel = $('printOrientation');
+  if (sizeSel) sizeSel.addEventListener('change', () => { setPrintPrefs({ pageSize: sizeSel.value }); syncPrint(getPrintPrefs()); });
+  if (orientSel) orientSel.addEventListener('change', () => { setPrintPrefs({ landscape: orientSel.value === 'landscape' }); syncPrint(getPrintPrefs()); });
+  body.querySelectorAll('[data-print-bg]').forEach(b => b.addEventListener('click', () => {
+    setPrintPrefs({ background: b.dataset.printBg === 'on' }); syncPrint(getPrintPrefs());
+  }));
+  const printOpen = $('printOpen');
+  if (printOpen) printOpen.addEventListener('click', openPrintModal);
+
+  // --- 翻译 ---
+  const collectUpstreamForm = () => ({
+    protocol: (($('transUpstreamProtocol') && $('transUpstreamProtocol').value) || 'libre'),
+    url: (($('transUpstreamUrl') && $('transUpstreamUrl').value) || '').trim(),
+    model: (($('transUpstreamModel') && $('transUpstreamModel').value) || '').trim(),
+    apiKey: (($('transUpstreamKey') && $('transUpstreamKey').value) || '').trim(),
+  });
+  const syncTranslate = (cfg) => {
+    if (!cfg) return;
+    const input = $('translateEndpoint'); if (input) input.value = cfg.endpoint || '';
+    body.querySelectorAll('[data-translate-selection]').forEach(b =>
+      b.classList.toggle('on', (b.dataset.translateSelection === 'on') === !!cfg.selection));
+    const mode = cfg.mode || (cfg.builtin ? 'builtin' : (cfg.endpoint ? 'custom' : 'off'));
+    body.querySelectorAll('[data-translate-mode]').forEach(b =>
+      b.classList.toggle('on', b.dataset.translateMode === mode));
+    const builtin = $('translateBuiltinUrl');
+    if (builtin) builtin.value = cfg.builtinUrl || '（未就绪）';
+    const bs = $('translateBuiltinState');
+    if (bs) bs.textContent = cfg.builtinUrl
+      ? '仅本机可访问 · 每次启动更换 token · 复制后外部脚本可直接 POST（GET /help 看协议）'
+      : '内置端点未就绪（不影响自定义端点）';
+
+    const up = cfg.upstream || {};
+    body.querySelectorAll('[data-upstream]').forEach(b =>
+      b.classList.toggle('on', (b.dataset.upstream === 'on') === !!up.enabled));
+    const setV = (id, v) => { const el = $(id); if (el) el.value = v || ''; };
+    setV('transUpstreamProtocol', up.protocol || 'libre');
+    setV('transUpstreamUrl', up.url);
+    setV('transUpstreamModel', up.model);
+    const key = $('transUpstreamKey');
+    if (key) {
+      key.value = '';
+      key.placeholder = up.hasApiKey ? '已保存密钥（留空 = 不改动）' : 'API Key（可选；留空 = 不使用）';
+    }
+    const us = $('translateUpstreamState');
+    if (us) us.textContent = up.enabled && up.url
+      ? '已启用 · ' + (cfg.upstreamExternal ? '外部 https 上游（页面文本会发往你的服务）' : '本机回环上游（不出公网）') + ' · ' + (up.protocol === 'openai' ? 'OpenAI 兼容' : 'LibreTranslate 风格')
+      : '关闭 · 内置端点使用完全离线词典（零网络请求；长句仅做词汇级替换）';
+
+    const st = $('translateState');
+    if (st) st.textContent = !cfg.pageTranslateEnabled
+      ? '完全离线 · 仅划词翻译（内置词典，零网络请求）'
+      : mode === 'builtin'
+        ? '内置端点 · ' + (up.enabled && up.url ? '转发自建上游' : '完全离线词典') + ' · ' + (cfg.external ? '文本会发往你配置的服务' : '文本不出本机') + ' · 目标 ' + cfg.target
+        : '自定义端点 · ' + (cfg.external ? '外部 https（页面文本会外发）' : '本机回环（不外发到公网）') + ' · 目标 ' + cfg.target;
+    const btn = $('translatePageBtn'); if (btn) btn.disabled = !cfg.pageTranslateEnabled;
+    const restore = $('translateRestoreBtn'); if (restore) restore.disabled = !cfg.pageTranslateEnabled;
+    const testBtn = $('translateTestBtn'); if (testBtn) testBtn.disabled = !cfg.pageTranslateEnabled;
+  };
+  window.omnibox.translateGet().then(syncTranslate).catch(() => {});
+  body.querySelectorAll('[data-translate-selection]').forEach(b => b.addEventListener('click', async () => {
+    const r = await window.omnibox.translateSet({ selection: b.dataset.translateSelection === 'on' }).catch(() => null);
+    syncTranslate(r && r.config);
+    toast('划词翻译已' + (b.dataset.translateSelection === 'on' ? '开启' : '关闭'));
+  }));
+  body.querySelectorAll('[data-translate-mode]').forEach(b => b.addEventListener('click', async () => {
+    const m = b.dataset.translateMode;
+    const r = await window.omnibox.translateSet({ mode: m }).catch(() => null);
+    if (!r || !r.ok) { toast('切换失败：' + ((r && r.error) || '端点未就绪')); return; }
+    syncTranslate(r.config);
+    toast(m === 'off' ? '已恢复完全离线（整页翻译不外发）' : m === 'builtin' ? '已启用内置端点' : '已切换到自定义端点');
+  }));
+  const builtinCopy = $('translateBuiltinCopy');
+  if (builtinCopy) builtinCopy.addEventListener('click', async () => {
+    const v = ($('translateBuiltinUrl') && $('translateBuiltinUrl').value) || '';
+    if (v.indexOf('http') !== 0) { toast('内置端点未就绪'); return; }
+    try { await navigator.clipboard.writeText(v); toast('已复制内置端点地址（含 token）'); }
+    catch { toast('复制失败，请手动选中输入框复制'); }
+  });
+  body.querySelectorAll('[data-upstream]').forEach(b => b.addEventListener('click', async () => {
+    const on = b.dataset.upstream === 'on';
+    const patch = { enabled: on };
+    if (on) {
+      Object.assign(patch, collectUpstreamForm());
+      if (!patch.url) { toast('请先填写上游地址，再开启转发'); return; }
+    }
+    const r = await window.omnibox.translateSet({ upstream: patch }).catch(() => null);
+    if (!r || !r.ok) { toast('保存失败：' + ((r && r.error) || '上游地址不合法')); return; }
+    syncTranslate(r.config);
+    toast(on ? '已开启上游转发' : '已恢复离线词典');
+  }));
+  const upSave = $('transUpstreamSave');
+  if (upSave) upSave.addEventListener('click', async () => {
+    const r = await window.omnibox.translateSet({ upstream: collectUpstreamForm() }).catch(() => null);
+    if (!r || !r.ok) { toast('保存失败：' + ((r && r.error) || '上游地址不合法')); return; }
+    syncTranslate(r.config);
+    toast('上游配置已保存');
+  });
+  const upClear = $('transUpstreamClearKey');
+  if (upClear) upClear.addEventListener('click', async () => {
+    const r = await window.omnibox.translateSet({ upstream: { clearApiKey: true } }).catch(() => null);
+    syncTranslate(r && r.config);
+    toast('已清除保存的密钥');
+  });
+  const epSave = $('translateEndpointSave');
+  if (epSave) epSave.addEventListener('click', async () => {
+    const ep = ($('translateEndpoint') && $('translateEndpoint').value || '').trim();
+    const r = await window.omnibox.translateSet({ endpoint: ep, mode: ep ? 'custom' : 'off' }).catch(() => null);
+    if (!r || !r.ok) { toast('保存失败：' + ((r && r.error) || '端点不合法')); return; }
+    syncTranslate(r.config);
+    toast(ep ? '端点已保存，已切换到自定义来源' : '已恢复完全离线模式');
+  });
+  const testBtn = $('translateTestBtn');
+  if (testBtn) testBtn.addEventListener('click', async () => {
+    const ts = $('translateTestState'); if (ts) ts.textContent = '测试中…（只发送固定短句）';
+    const r = await window.omnibox.translateTest().catch(() => null);
+    if (ts) ts.textContent = r && r.ok
+      ? '已连通 · ' + (r.mode === 'builtin' ? '内置端点' : '自定义端点') + ' · ' + r.latencyMs + 'ms · 示例：' + r.sample + (r.external ? ' · 译文由外部服务产生' : ' · 未外发')
+      : '测试失败：' + ((r && r.error) || '端点不可达');
+  });
+  const transPage = $('translatePageBtn');
+  if (transPage) transPage.addEventListener('click', async () => {
+    const st = $('translatePageState'); if (st) st.textContent = '翻译中…';
+    const r = await window.omnibox.translatePage({}).catch(() => null);
+    if (st) st.textContent = r && r.ok ? '已翻译 ' + r.applied + ' 处' + (r.skipped ? '（跳过 ' + r.skipped + ' 处）' : '') : '未翻译：' + ((r && r.error) || '失败');
+  });
+  const transRestore = $('translateRestoreBtn');
+  if (transRestore) transRestore.addEventListener('click', async () => {
+    const r = await window.omnibox.translateRestore().catch(() => null);
+    const st = $('translatePageState');
+    if (st) st.textContent = r && r.ok ? '已还原原文' : (r && r.error) || '还原失败';
+  });
+}
+
+/* ==================== 8. 事件绑定 ==================== */
+function clearDropMarks() {
+  $('tabStrip').querySelectorAll('.tab').forEach(el => {
+    el.classList.remove('drop-left', 'drop-right');
+  });
+}
+
+/**
+ * 文档级「拖入文件」兜底（P0 安全底线）。
+ *
+ * 为什么必须有：preload 挂在 UI 的 webContents 上，跟随每一次导航生效。
+ * 若把一个本地 .html 拖到窗口任意位置，Chromium 默认会在**当前 webContents** 里
+ * 导航到 file://…，那个页面于是继承了 window.omnibox 的全部 IPC 能力
+ * （AI 令牌 / 更新源 / 保险库 / 打开任意文件）。主进程侧已有 will-navigate 兜底，
+ * 这里再在前端拦一层。
+ *
+ * 为什么不做成「拖文件开新标签」：`canNavigate()` 默认拒绝 file://（需
+ * OMNIBOX_ALLOW_FILE=1），硬开只会得到一张「不支持的协议」错误页。与其给一个
+ * 半可用功能，不如明确拦截并说明原因。
+ * 拖的是 URL / 文本（非 Files）时不拦截，保留原有拖链接等行为。
+ */
+function bindFileDropGuard() {
+  const hasFiles = (e) => {
+    const dt = e.dataTransfer;
+    if (!dt) return false;
+    try { return Array.from(dt.types || []).includes('Files'); } catch (_) { return false; }
+  };
+
+  // dragover 必须 preventDefault，否则浏览器不会派发 drop，且会执行默认「打开文件」行为
+  window.addEventListener('dragover', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    try { e.dataTransfer.dropEffect = 'none'; } catch (_) {}
+  }, false);
+
+  window.addEventListener('drop', (e) => {
+    if (!hasFiles(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const files = Array.from(e.dataTransfer.files || []);
+    if (!files.length) return;
+    const name = files[0] && files[0].name ? String(files[0].name) : '文件';
+    toast(files.length > 1
+      ? `已阻止把 ${files.length} 个本地文件拖入浏览器窗口`
+      : `已阻止把本地文件「${name}」拖入浏览器窗口`);
+  }, false);
+}
+
+/** 标签栏拖动排序（HTML5 拖拽，桌面端适用） */
+function bindTabDrag() {
+  const strip = $('tabStrip');
+
+  /**
+   * 标签条键盘导航（WAI-ARIA tabs 模式）：
+   *   ← / →      前后切换（首尾循环）
+   *   Home / End 跳到第一个 / 最后一个
+   * 只在事件来自标签本身时接管，不影响地址栏输入。
+   */
+  strip.addEventListener('keydown', (e) => {
+    const item = e.target.closest && e.target.closest('.tab');
+    if (!item) return;
+    const ids = state.tabs.map(t => t.id);
+    const idx = ids.indexOf(item.dataset.id);
+    if (idx < 0) return;
+    let next = -1;
+    if (e.key === 'ArrowLeft') next = (idx - 1 + ids.length) % ids.length;
+    else if (e.key === 'ArrowRight') next = (idx + 1) % ids.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = ids.length - 1;
+    else return;
+    e.preventDefault();
+    activateTab(ids[next]);
+    // 焦点跟随选中项，否则方向键按一次就"丢焦点"了
+    const el = tabEls.get(ids[next]);
+    if (el && el.root.focus) el.root.focus();
+  });
+  // 组内 Delete 关闭当前标签（与多数浏览器一致）
+  strip.addEventListener('keydown', (e) => {
+    const item = e.target.closest && e.target.closest('.tab');
+    if (!item) return;
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      closeTab(item.dataset.id);
+    }
+  });
+
+  strip.addEventListener('dragstart', e => {
+    const item = e.target.closest('.tab');
+    if (!item) return;
+    dragTabId = item.dataset.id;
+    item.classList.add('dragging');
+    if (e.dataTransfer) {
+      e.dataTransfer.effectAllowed = 'move';
+      try { e.dataTransfer.setData('text/plain', dragTabId); } catch (err) {}
+    }
+  });
+
+  strip.addEventListener('dragend', () => {
+    clearDropMarks();
+    strip.querySelectorAll('.tab.dragging').forEach(el => el.classList.remove('dragging'));
+    dragTabId = null;
+  });
+
+  strip.addEventListener('dragover', e => {
+    if (!dragTabId) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
+    clearDropMarks();
+    const item = e.target.closest('.tab');
+    if (!item || item.dataset.id === dragTabId) return;
+    const rect = item.getBoundingClientRect();
+    item.classList.add(e.clientX < rect.left + rect.width / 2 ? 'drop-left' : 'drop-right');
+  });
+
+  strip.addEventListener('drop', e => {
+    if (!dragTabId) return;
+    e.preventDefault();
+    const target = e.target.closest('.tab');
+    if (!target || target.dataset.id === dragTabId) {
+      clearDropMarks();
+      dragTabId = null;
+      return;
+    }
+    const from = state.tabs.findIndex(t => t.id === dragTabId);
+    let to = state.tabs.findIndex(t => t.id === target.dataset.id);
+    if (from < 0 || to < 0) { dragTabId = null; return; }
+
+    const rect = target.getBoundingClientRect();
+    const before = e.clientX < rect.left + rect.width / 2;
+    const moved = state.tabs.splice(from, 1)[0];
+    if (from < to) to -= 1;
+    if (!before) to += 1;
+    if (to < 0) to = 0;
+    if (to > state.tabs.length) to = state.tabs.length;
+    state.tabs.splice(to, 0, moved);
+
+    dragTabId = null;
+    clearDropMarks();
+    renderTabs();
+    syncStage();
+    syncChrome();
+    saveState();
+  });
+}
+
+function bindEvents() {
+  // 标签栏
+  $('btnNewTab').addEventListener('click', () => createTab({ activate: true }));
+  $('btnTheme').addEventListener('click', () => {
+    setTheme(state.settings.theme === 'dark' ? 'light' : 'dark');
+    if (isDrawerOpen() && panelKind === 'settings') renderPanel('settings');
+  });
+
+  // 导航按钮
+  $('btnBack').addEventListener('click', goBack);
+  $('btnForward').addEventListener('click', goForward);
+  $('btnReload').addEventListener('click', () => reloadTab());
+  $('btnHome').addEventListener('click', goHome);
+  $('btnStar').addEventListener('click', toggleBookmark);
+
+  // 在新窗口打开当前页（登录墙站点的一键切出）
+  $('btnPopout').addEventListener('click', () => {
+    const tab = activeTab();
+    if (!tab || tab.kind !== 'page' || !tab.url) { toast('当前没有可打开的网页'); return; }
+    if (IS_ELECTRON) {
+      // 真浏览器：复制到内部新标签，无需切出到系统浏览器
+      createTab({ url: tab.url, kind: 'page', activate: true });
+      recordHistory(tab.url, tab.title);
+      toast('已在新标签页打开');
+      return;
+    }
+    window.open(tab.url, '_blank', 'noopener,noreferrer');
+    toast('已在新窗口打开当前页');
+  });
+
+  // 右侧面板入口
+  $('btnBookmarks').addEventListener('click', () => openDrawer('bookmarks'));
+  $('btnGrabber').addEventListener('click', async () => {
+    if (!IS_ELECTRON) { toast('资源拷贝仅桌面版可用：请用 Mini Browser 应用打开'); return; }
+    // 点工具即进入拷贝模式，省掉「先开开关」这一步；面板里仍可随时关闭
+    if (!state.settings.grabberEnabled) {
+      try {
+        const r = await window.omnibox.grabberSetEnabled(true);
+        state.settings.grabberEnabled = !!(r && r.enabled);
+        grabberConfigCache.enabled = state.settings.grabberEnabled;
+        saveState();
+        toast('已开启资源拷贝：关闭此面板后，把图片 / 视频拖到网页右下角投放区');
+      } catch { toast('开启失败，请在面板里手动打开开关'); }
+    }
+    openDrawer('grabber');
+  });
+  $('btnDownloads').addEventListener('click', () => openDrawer('downloads'));
+  $('btnHistory').addEventListener('click', () => openDrawer('history'));
+  $('btnPrivacy').addEventListener('click', () => {
+    if (!IS_ELECTRON) { toast('信息防护仅桌面版可用：请用 Mini Browser 应用打开'); return; }
+    openDrawer('privacy');
+    refreshPrivacyState();
+  });
+  $('btnSettings').addEventListener('click', () => openDrawer('settings'));
+  $('btnVault').addEventListener('click', openVaultModal);
+  $('btnPrint').addEventListener('click', openPrintModal);
+  $('btnTranslate').addEventListener('click', openTranslateModal);
+  $('backdrop').addEventListener('click', closeDrawer);
+
+  // 地址栏
+  $('addrForm').addEventListener('submit', e => {
+    e.preventDefault();
+    submitAddress();
+  });
+
+  // 页面内查找条
+  $('findInput').addEventListener('input', e => runFind(e.target.value, true, false));
+  $('findInput').addEventListener('keydown', e => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runFind(e.target.value, !e.shiftKey, true);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeFindBar();
+    }
+  });
+  $('findNext').addEventListener('click', () => runFind($('findInput').value, true, true));
+  $('findPrev').addEventListener('click', () => runFind($('findInput').value, false, true));
+  $('findClose').addEventListener('click', closeFindBar);
+
+  const addr = $('addrInput');
+  addr.addEventListener('focus', () => addr.select());
+  addr.addEventListener('input', () => handleAddrInput(addr.value));
+  addr.addEventListener('blur', () => setTimeout(hideOmni, 120));
+  addr.addEventListener('keydown', e => {
+    if (e.isComposing || e.keyCode === 229) return; // 中文输入法组词中的按键交给输入法
+    if (e.key === 'Escape') { hideOmni(); addr.blur(); return; }
+    const suggestOpen = !$('suggest').hidden;
+    if (suggestOpen && e.key === 'ArrowDown') { e.preventDefault(); omniMove(1); return; }
+    if (suggestOpen && e.key === 'ArrowUp') { e.preventDefault(); omniMove(-1); return; }
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (suggestOpen && omniRows.length) { omniExecute(omniSelected); return; }
+      submitAddress(); // 无候选（引擎离线/无命中/联想已关闭）→ 原有直达/搜索判定
+    }
+  });
+  omniSyncOnce();
+
+  // 内嵌失败卡片
+  $('fbOpen').addEventListener('click', () => {
+    const tab = activeTab();
+    if (tab && tab.url) window.open(tab.url, '_blank', 'noopener,noreferrer');
+  });
+  $('fbProxy').addEventListener('click', () => {
+    const tab = activeTab();
+    if (tab && tab.url) openViaProxy(tab);
+  });
+  $('fbRetry').addEventListener('click', () => {
+    const tab = activeTab();
+    if (tab) reloadTab(tab);
+  });
+  $('fbDismiss').addEventListener('click', () => {
+    const tab = activeTab();
+    if (tab) tab.fallbackHidden = true;
+    hideFallback();
+  });
+
+  // 全局快捷键
+  document.addEventListener('keydown', e => {
+    const mod = e.ctrlKey || e.metaKey;
+    const key = (e.key || '').toLowerCase();
+
+    if (e.key === 'Escape') {
+      if (tabMenuEl) { closeTabMenu(); return; }
+      if (!$('modalRoot').hidden) { closeModal(); return; }
+      if (isDrawerOpen()) { closeDrawer(); return; }
+      hideOmni();
+      return;
+    }
+
+    if (mod && !e.altKey && !e.shiftKey) {
+      if (key === 't') { e.preventDefault(); createTab({ activate: true }); return; }
+      if (key === 'w') { e.preventDefault(); if (state.activeId) closeTab(state.activeId); return; }
+      if (key === 'l') { e.preventDefault(); focusAddress(); return; }
+      if (key === 'r') { e.preventDefault(); reloadTab(); return; }
+      if (key === 'f') { e.preventDefault(); openFindBar(); return; }
+      if (key === 'p') { e.preventDefault(); openPrintModal(); return; }
+      // --- 阶段 1 补全：日常最高频的几个 ---
+      if (key === 'd') { e.preventDefault(); toggleBookmark(); return; }        // 收藏当前页
+      if (key === 'h') { e.preventDefault(); openDrawer('history'); return; }    // 历史
+      if (key === 'j') { e.preventDefault(); openDrawer('downloads'); return; }  // 下载
+      // Ctrl+Tab / Ctrl+Shift+Tab：相邻切换（含首尾循环）
+      if (e.key === 'Tab') { e.preventDefault(); switchTabBy(e.shiftKey ? -1 : 1); return; }
+    }
+    // Ctrl+Shift+T：恢复最近关闭的标签
+    if (mod && e.shiftKey && !e.altKey && key === 't') { e.preventDefault(); reopenClosedTab(); return; }
+    // Ctrl+Shift+N：新建无痕标签
+    if (mod && e.shiftKey && !e.altKey && key === 'n') { e.preventDefault(); createIncognitoTab(); return; }
+    // Ctrl+N：新建窗口（独立标签表与独立的逐窗口存储键）
+    if (mod && !e.shiftKey && !e.altKey && key === 'n') { e.preventDefault(); openNewWindow(); return; }
+    // Ctrl+Shift+Delete：清空站点数据（隐私面板入口）
+    if (mod && e.shiftKey && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) {
+      e.preventDefault();
+      openDrawer('privacy');
+      return;
+    }
+    // F11：全屏（Electron 走窗口 API，Web 模式走浏览器原生）
+    if (e.key === 'F11') {
+      e.preventDefault();
+      toggleFullScreen();
+      return;
+    }
+
+    if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
+    if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); }
+  });
+
+  // 离开页面前同步保存一次
+  window.addEventListener('beforeunload', () => {
+    clearTimeout(saveTimer);
+    persistNow();
+  });
+
+  // 代理页 postMessage（loaded/navigate/proxyError）
+  window.addEventListener('message', handleProxyMessage);
+
+  bindTabDrag();
+  bindFileDropGuard(); // 拖入本地文件：拦住「导航到 file://」这条 preload 继承路径
+
+  // 点击别处 / 滚动时收起标签右键菜单（捕获阶段，避免被业务控件阻止冒泡）
+  document.addEventListener('mousedown', (e) => {
+    if (tabMenuEl && !tabMenuEl.contains(e.target)) closeTabMenu();
+  }, true);
+  window.addEventListener('blur', closeTabMenu);
+  window.addEventListener('resize', closeTabMenu);
+}
+
+/* ==================== 8.5 AI 驾驶模式（外部 AI 控制 + 全程人话播报） ====================
+ * 三个可见层：
+ *   ① 工具栏机器人按钮：唯一的人工开关（HTTP 那边不能远程开启，安全边界）；
+ *   ② 顶栏大字：把外部 AI 的每一步翻成「正在点击『登录』」这种人话；
+ *   ③ 抽屉时间线 + 网页内浮层：完整回看、任务清单、连接信息、元素高亮。
+ * 主进程会直接 executeJavaScript 调用下面的 agentOpenUrl / agentActivateTab /
+ * agentCloseTab，让导航继续走 UI 自己的历史、地址栏与持久化逻辑。
+ */
+let agentStateCache = { enabled: false, paused: false, steps: [], plan: [], stats: {} };
+
+
+/** 供主进程调用：在当前标签或新标签打开地址，返回标签 id */
+function agentOpenUrl(url, newTab) {
+  try {
+    const u = String(url || '');
+    if (newTab) openUrl(u, { newTab: true });
+    else navigateActiveUrl(u);
+    return String((activeTab() && activeTab().id) || '');
+  } catch (e) { return ''; }
+}
+/** 供主进程调用：切换 / 关闭标签 */
+function agentActivateTab(id) {
+  const t = getTab(String(id || ''));
+  if (t) activateTab(t.id);
+  return t ? t.id : '';
+}
+function agentCloseTab(id) {
+  const t = getTab(String(id || '')) || activeTab();
+  if (t) closeTab(t.id);
+  return true;
+}
+
+/** 把主进程推来的状态画到顶栏（也可能来自面板里的按钮操作） */
+function renderAgentBar(s) {
+  const bar = $('agentBar');
+  if (!bar) return;
+  const on = !!(s && s.enabled);
+  agentStateCache = s || agentStateCache;
+  bar.hidden = !on;
+  const btn = $('btnAgent'), badge = $('agentBadge');
+  if (btn) btn.classList.toggle('ag-on', on);
+  if (badge) badge.hidden = !on;
+  if (!on) { syncStageBounds(); return; }
+
+  const cur = s.current;
+  const running = !!(cur && cur.status === 'running');
+  const dot = $('agentDot');
+  if (dot) dot.className = 'ag-dot' + (s.paused ? ' paused' : running ? '' : ' idle');
+  const modeText = $('agentModeText');
+  if (modeText) modeText.textContent = s.paused ? '你已接管' : running ? 'AI 正在操作' : 'AI 驾驶中';
+  const title = $('agentTitle');
+  if (title) {
+    title.textContent = s.paused ? 'AI 已暂停，现在由你操作浏览器'
+      : cur ? (running ? '第 ' + cur.seq + ' 步 · ' + cur.title : '✓ ' + cur.title)
+        : '等待外部 AI 的指令…';
+  }
+  const sub = $('agentSub');
+  if (sub) {
+    sub.textContent = s.paused ? '点「交还 AI」让外部 AI 继续；模式仍开着'
+      : cur ? ((cur.detail || cur.summary || '这一步已记进时间线') + ' · 点「查看全部」可回看')
+        : '外部 AI 的每一步都会显示在这里；点「我来接管」可随时自己操作';
+  }
+  const stat = $('agentStat');
+  if (stat) stat.textContent = (s.stats?.total || 0) + ' 步 · ' + (s.stats?.ok || 0) + ' 项完成' + (s.stats?.failed ? ' · ' + s.stats.failed + ' 项失败' : '');
+  const pause = $('agentPause');
+  if (pause) {
+    pause.textContent = s.paused ? '交还 AI' : '我来接管';
+    pause.classList.toggle('primary', !s.paused);
+  }
+  syncStageBounds();
+  if (isDrawerOpen() && panelKind === 'agent') renderAgentPanel($('panelBody'));
+}
+
+function agentTime(ts) {
+  try { return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false }); } catch (e) { return ''; }
+}
+
+/** 抽屉：连接信息 + 任务清单 + 完整时间线 */
+function renderAgentPanel(body) {
+  const s = agentStateCache || {};
+  const on = !!s.enabled;
+  // 令牌不再下发到渲染层（preload 会跟随导航生效，见 electron/main.mjs 的 will-navigate 锁）。
+  // 面板只提示「已隐藏」，需要完整值时用「复制接入信息」一次性拿到并写入剪贴板。
+  const shownToken = on ? (s.hasToken ? '已隐藏（点「复制接入信息」获取）' : '（未开启）') : '（未开启）';
+  const base = String(s.baseUrl || 'http://127.0.0.1:17860');
+  const plan = Array.isArray(s.plan) ? s.plan : [];
+  const steps = (Array.isArray(s.steps) ? s.steps : []).slice().reverse();
+  const esc = (v) => escapeHtml(String(v == null ? '' : v));
+
+  const planHtml = plan.length
+    ? '<ul class="ag-plan">' + plan.map((p, i) =>
+        '<li class="' + (p.done ? 'done' : '') + '"><span class="ag-tick">✓</span><span class="ag-plan-text">' +
+        (i + 1) + '. ' + esc(p.text) + '</span></li>').join('') + '</ul>'
+    : '<div class="ag-empty">外部 AI 还没提交任务清单。<br>它可以发 {"action":"plan","steps":["打开网站","记下价格"]} 来列计划。</div>';
+
+  const stepsHtml = steps.length
+    ? '<div class="ag-timeline">' + steps.map(st =>
+        '<div class="ag-step ' + esc(st.status) + '">' +
+          '<div class="ag-step-idx">' + (st.status === 'done' ? '✓' : st.status === 'error' ? '!' : esc(st.seq)) + '</div>' +
+          '<div class="ag-step-body">' +
+            '<div class="ag-step-title">' + esc(st.icon || '🤖') + ' ' + esc(st.title) + '</div>' +
+            ((st.detail || st.summary || st.error) ? '<div class="ag-step-detail">' + esc(st.error || st.summary || st.detail) + '</div>' : '') +
+            '<div class="ag-step-meta"><span>' + esc(agentTime(st.at)) + '</span>' +
+              (st.ms ? '<span>耗时 ' + esc(st.ms) + ' ms</span>' : '<span>进行中</span>') +
+              '<span>' + esc(st.status === 'done' ? '已完成' : st.status === 'error' ? '没成功' : '正在做') + '</span>' +
+              '<span>指令 ' + esc(st.action) + '</span></div>' +
+          '</div></div>').join('') + '</div>'
+    : '<div class="ag-empty">还没有动作。<br>开启模式后，外部 AI 做的每一件事都会用中文记在这里。</div>';
+
+  body.innerHTML =
+    '<div class="panel-head"><h2>AI 在做什么</h2><button class="icon-btn" id="panelClose" type="button" title="关闭">×</button></div>' +
+    '<div class="ag-sec"><h3>当前状态 <span class="ag-count">' + (on ? (s.paused ? '已由你接管' : '运行中') : '未开启') + '</span></h3>' +
+      '<div class="ag-card">' +
+        (on
+          ? '本机控制服务：<strong>' + esc(base) + '</strong><br>令牌：<strong>' + esc(shownToken) + '</strong>' +
+            '<br>已完成 <strong>' + esc(s.stats?.ok || 0) + '</strong> 步 · 失败 <strong>' + esc(s.stats?.failed || 0) + '</strong> 步' +
+            ' · 共收到 <strong>' + esc(s.stats?.requests || 0) + '</strong> 个请求'
+          : '模式未开启。点工具栏的 🤖 按钮后，外部 AI 才能通过本机服务操控浏览器。') +
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">' +
+          '<button class="ag-btn primary" id="agentCopyConnect" type="button">复制接入信息</button>' +
+          '<button class="ag-btn" id="agentShowHelp" type="button">动作字典</button>' +
+          '<button class="ag-btn warn" id="agentClearLog" type="button">清空记录</button>' +
+        '</div>' +
+      '</div></div>' +
+    '<div class="ag-sec"><h3>怎么让外部 AI 接进来</h3>' +
+      '<div class="ag-card">把下面任意一条发给外部 AI（命令行 / 桌面智能体 / 脚本都行），' +
+        '它不需要懂浏览器内部实现，一条命令就能操作：<span class="ag-code">' +
+        esc('node electron/agent/cli.mjs state') + '\n' +
+        esc('node electron/agent/cli.mjs goto https://example.com') + '\n' +
+        esc('node electron/agent/cli.mjs snap      # 看页面上能点什么（带编号）') + '\n' +
+        esc('node electron/agent/cli.mjs click 3   # 点第 3 项') + '\n' +
+        esc('node electron/agent/cli.mjs read      # 读页面文字') + '\n' +
+        esc('node electron/agent/cli.mjs help      # 全部动作') +
+        '</span>其它语言直接发 HTTP：<span class="ag-code">' +
+        esc('curl -H "X-MB-Agent-Token: ' + (s.hasToken ? '<已隐藏>' : '你的令牌') + '" ' + base + '/help') + '\n' +
+        esc('curl -H "X-MB-Agent-Token: ' + (s.hasToken ? '<已隐藏>' : '你的令牌') + '" ' + base + '/snapshot') + '\n' +
+        esc('POST /act  {"action":"click","ref":3}') +
+        '</span><div id="agentHelpBox"></div></div></div>' +
+    (plan.length ? '<div class="ag-sec"><h3>任务清单 <span class="ag-count">' + plan.filter(p => p.done).length + ' / ' + plan.length + ' 已完成</span></h3>' + planHtml + '</div>' : '') +
+    '<div class="ag-sec"><h3>动作时间线 <span class="ag-count">最近 ' + steps.length + ' 步，最新在最上面</span></h3>' + stepsHtml + '</div>' +
+    '<div class="ag-safety">安全说明：服务只监听本机 127.0.0.1，开启必须由你点按钮；每次开启都会换一个新令牌，' +
+      '关闭或退出浏览器后立即停止监听。点顶栏「我来接管」可随时暂停 AI，所有动作都会留在这条时间线里。' +
+      '<br>连接信息文件：' + esc(s.infoPath || '（未开启）') + '</div>';
+
+  const closeBtn = body.querySelector('#panelClose');
+  if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
+  const copy = body.querySelector('#agentCopyConnect');
+  if (copy) copy.addEventListener('click', async () => {
+    try { await window.omnibox.agentCopyConnect(); toast('接入信息已复制，发给外部 AI 即可'); }
+    catch (e) { toast('复制失败：' + (e?.message || e)); }
+  });
+  const clearLog = body.querySelector('#agentClearLog');
+  if (clearLog) clearLog.addEventListener('click', async () => {
+    try { agentStateCache = await window.omnibox.agentClear(); renderAgentBar(agentStateCache); renderAgentPanel(body); toast('时间线已清空'); }
+    catch (e) { toast('清空失败'); }
+  });
+  const showHelp = body.querySelector('#agentShowHelp');
+  if (showHelp) showHelp.addEventListener('click', async () => {
+    const box = body.querySelector('#agentHelpBox');
+    if (!box) return;
+    if (box.dataset.open === '1') { box.innerHTML = ''; box.dataset.open = ''; return; }
+    box.innerHTML = '<div class="ag-empty">正在读取动作字典…</div>';
+    try {
+      const h = await window.omnibox.agentHelp();
+      const rows = (h.actions || []).map(a => esc(a.icon + ' ' + a.action.padEnd(12, ' ') + ' ' + a.label)).join('\n');
+      box.innerHTML = '<span class="ag-code">' + rows + '</span>' +
+        '<div style="font-size:11px;color:var(--muted)">完整参数与示例见 GET /help；外部 AI 一次请求就能自助接入。</div>';
+      box.dataset.open = '1';
+    } catch (e) { box.innerHTML = '<div class="ag-empty">读取失败：' + esc(e?.message || e) + '</div>'; }
+  });
+}
+
+async function toggleAgentMode() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.agentSetEnabled) {
+    toast('AI 驾驶模式只在桌面版可用');
+    return;
+  }
+  const on = !!(agentStateCache && agentStateCache.enabled);
+  try {
+    const s = await window.omnibox.agentSetEnabled(!on);
+    agentStateCache = s;
+    renderAgentBar(s);
+    if (!on) { toast('AI 驾驶模式已开启 · 本机控制服务已启动'); openDrawer('agent'); }
+    else toast('AI 驾驶模式已关闭 · 服务已停止');
+  } catch (e) { toast('切换失败：' + (e?.message || e)); }
+}
+
+function initAgentUI() {
+  const btn = $('btnAgent');
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.agentState) {
+    if (btn) btn.hidden = true;   // Web 模式没有主进程控制桥，直接隐藏入口
+    return;
+  }
+  btn.addEventListener('click', toggleAgentMode);
+  $('agentTimeline').addEventListener('click', () => openDrawer('agent'));
+  $('agentPause').addEventListener('click', async () => {
+    const paused = !(agentStateCache && agentStateCache.paused);
+    try {
+      const s = await window.omnibox.agentSetPaused(paused);
+      agentStateCache = s; renderAgentBar(s);
+      toast(paused ? '已暂停 AI，浏览器由你操作' : '已交还控制权，AI 可以继续');
+    } catch (e) { toast('操作失败：' + (e?.message || e)); }
+  });
+  $('agentOff').addEventListener('click', toggleAgentMode);
+  window.omnibox.onAgentState((s) => renderAgentBar(s));
+  window.omnibox.agentState().then((s) => renderAgentBar(s)).catch(() => {});
+}
+
+/* ==================== 8.6 多 AI 圆桌（本地模型 / CLI / 桌面 Agent 协作） ====================
+ * 工具栏 🗣 是入口，仍复用通用抽屉。主进程负责调度，渲染层只发 IPC：
+ * 不直接访问任何模型端点，也拿不到 API Key / 嘉宾令牌。
+ * 状态推送只在原位更新「状态 / 等待 / 记录」三块，不重建输入框，避免打字丢焦点。
+ */
+let roundtableStateCache = null;
+let rtLastBubbleCount = 0;
+let rtChatStickBottom = true;
+let rtLastTypingKey = '';
+let rtExpandedIds = new Set();       // 长文已展开的消息索引，状态推送重建 DOM 后仍保持
+let rtFailedText = '';               // 发送失败时保留的原文，供「重试」使用
+let rtActiveTab = 'chat';            // 双标签：chat（消息优先）/ settings（配置）
+let rtSafetyOpen = false;            // 安全说明折叠面板是否展开（重建 DOM 后保持）
+let rtCreatingGroup = false;         // 群聊栏的「新建项目群」输入框是否展开
+let rtMembersOpen = false;           // 微信式群成员面板是否展开
+let rtEditingMemberId = '';          // 正在编辑群名片的成员 id
+const RT_COLLAPSE_AT = 120;          // 超过此字数折叠，避免长汇报撑爆可视区
+
+/** 头像确定性分色：按名字 hash 取固定色相，同一名字永远同色，扫读时一眼分清是谁 */
+const RT_AVATAR_HUES = [210, 160, 30, 280, 350, 100];
+function rtAvatarHue(name) {
+  const s = String(name == null ? '' : name);
+  let h = 0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(h, 31) + s.charCodeAt(i)) | 0;
+  return RT_AVATAR_HUES[(h >>> 0) % RT_AVATAR_HUES.length];
+}
+
+const RT_ADAPTER_NAMES = {
+  mock: '模拟嘉宾', 'openai-http': 'OpenAI 兼容端点', 'ollama-http': 'Ollama 本地模型',
+  cli: '命令行智能体', manual: '人工中转', join: 'MCP / HTTP 桥接',
+};
+const RT_PRESETS = {
+  mock: { name: '模拟嘉宾', role: '零配置演示', adapter: 'mock' },
+  ollama: { name: '本地模型', role: '本地推理', adapter: 'ollama-http', endpoint: 'http://127.0.0.1:11434', model: 'qwen2.5:7b' },
+  openai: { name: '兼容模型', role: '本地推理', adapter: 'openai-http', endpoint: 'http://127.0.0.1:1234/v1', model: 'local-model' },
+  cli: { name: '命令行智能体', role: '命令行执行', adapter: 'cli', command: 'rea', args: ['-p', '{prompt}'] },
+  join: { name: '桌面 Agent', role: 'MCP / HTTP 接入', adapter: 'join' },
+  manual: { name: '人工中转', role: '复制粘贴接入', adapter: 'manual' },
+};
+const RT_PRESET_LABELS = {
+  mock: '模拟嘉宾', ollama: 'Ollama 模型', openai: 'OpenAI 兼容端点',
+  cli: '命令行智能体', join: 'MCP / HTTP 桥接', manual: '人工中转',
+};
+
+function rtEsc(v) { return escapeHtml(String(v == null ? '' : v)); }
+/** 兼容旧状态：没有 groups 字段时按单群兜底，避免升级过程中面板空白 */
+function rtGroups() {
+  const s = roundtableStateCache || {};
+  if (Array.isArray(s.groups) && s.groups.length) return s.groups;
+  return [{
+    id: s.activeGroupId || 'default', name: s.groupName || s.topic || '默认项目群',
+    active: true, memberCount: (s.participants || []).length, lastMessage: '', running: !!s.running,
+  }];
+}
+function rtGroupId() {
+  return (roundtableStateCache && roundtableStateCache.activeGroupId) || rtGroups()[0].id;
+}
+/** 所有写操作都带 group：不传则由主进程落到当前群 */
+function rtWithGroup(extra) { return { ...(extra || {}), group: rtGroupId() }; }
+function rtOn() { return !!(roundtableStateCache && roundtableStateCache.enabled); }
+function rtAdapterName(a) { return RT_ADAPTER_NAMES[a] || String(a || '未知'); }
+function rtTime(ts) { try { return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false }); } catch (e) { return ''; } }
+
+function rtGroupSignature(s) {
+  return rtGroups().map(g => g.id + ':' + g.name + ':' + (g.memberCount || 0) + ':' + (g.active ? '1' : '0')).join('|');
+}
+
+function setRoundtableState(s) {
+  if (!s) return;
+  const prev = roundtableStateCache ? rtGroupSignature(roundtableStateCache) : '';
+  roundtableStateCache = s;
+  // 群列表变化（新建 / 切换 / 改名 / 成员变动）时重建横排栏；普通消息推送不动 DOM
+  if (prev !== rtGroupSignature(s) && isDrawerOpen() && panelKind === 'roundtable') {
+    renderGroupRail($('panelBody'));
+  }
+  renderRoundtableBar(s);
+}
+
+function renderRoundtableBar(s) {
+  const on = !!(s && s.enabled);
+  const btn = $('btnRoundtable'), badge = $('roundtableBadge');
+  if (btn) btn.classList.toggle('rt-on', on);
+  if (badge) badge.hidden = !on;
+  if (isDrawerOpen() && panelKind === 'roundtable') updateRoundtableLive();
+}
+
+async function rtApply(patch) {
+  try {
+    const s = await window.omnibox.roundtableConfig(rtWithGroup(patch));
+    if (s) setRoundtableState(s);
+    return s;
+  } catch (e) { toast('配置失败：' + (e?.message || e)); return null; }
+}
+
+function rtGuestCard(p) {
+  const a = p.adapter || 'mock';
+  const http = a === 'openai-http' || a === 'ollama-http';
+  const opts = Object.keys(RT_ADAPTER_NAMES).map(k =>
+    '<option value="' + k + '"' + (k === a ? ' selected' : '') + '>' + rtEsc(RT_ADAPTER_NAMES[k]) + '</option>').join('');
+  let detail = '';
+  if (http) {
+    detail = '<label class="rt-label">端点<input class="rt-input" data-field="endpoint" value="' + rtEsc(p.endpoint) + '" placeholder="http://127.0.0.1:11434"></label>' +
+      '<label class="rt-label">模型<input class="rt-input" data-field="model" value="' + rtEsc(p.model) + '" placeholder="qwen2.5:7b"></label>' +
+      '<label class="rt-label">API Key（可选）<input class="rt-input" type="password" data-field="apiKey" value="" placeholder="' + (p.hasKey ? '已配置，留空不改' : '本地服务通常不需要') + '"></label>';
+  } else if (a === 'cli') {
+    detail = '<label class="rt-label">命令<input class="rt-input" data-field="command" value="' + rtEsc(p.command) + '" placeholder="rea / codex / opencode"></label>' +
+      '<label class="rt-label">参数（空格分隔，{prompt} 为问题占位）<input class="rt-input" data-field="args" value="' + rtEsc((p.args || []).join(' ')) + '" placeholder="-p {prompt}"></label>';
+  } else if (a === 'join') {
+    detail = '<div class="rt-hint">' + (p.hasToken ? '接入令牌已生成 · 点「复制接入信息」可发给桌面 Agent' : '尚未生成令牌') + '</div>';
+  } else if (a === 'manual') {
+    detail = '<div class="rt-hint">轮到这位嘉宾时，面板会给出提示词；复制给桌面 Agent，再把回复粘回来。</div>';
+  }
+  return '<div class="rt-guest" data-rt-guest="' + rtEsc(p.id) + '">' +
+    '<div class="rt-guest-head"><span class="rt-index">' + rtEsc(p.adapter || a) + '</span>' +
+      '<strong>' + rtEsc(p.name) + '</strong><span class="rt-kind">' + rtEsc(rtAdapterName(a)) + '</span>' +
+      '<button class="rt-remove" data-rt-remove="' + rtEsc(p.id) + '" type="button" title="移除嘉宾">×</button></div>' +
+    '<label class="rt-label">名字<input class="rt-input" data-field="name" value="' + rtEsc(p.name) + '"></label>' +
+    '<label class="rt-label">身份<input class="rt-input" data-field="role" value="' + rtEsc(p.role) + '" placeholder="例如：质疑者"></label>' +
+    '<label class="rt-label">发言风格（可选）<input class="rt-input" data-field="hint" value="' + rtEsc(p.hint) + '" placeholder="例如：先反问再下结论"></label>' +
+    '<label class="rt-label">接入方式<select class="rt-input" data-field="adapter">' + opts + '</select></label>' +
+    detail + '</div>';
+}
+
+/** 空状态：图形标记 + 标题 + 引导文案 + 可选行动按钮（三级空状态统一入口） */
+function rtEmptyState(title, desc, actionHtml) {
+  return '<div class="rt-empty"><span class="rt-empty-mark" aria-hidden="true"></span>' +
+    '<strong>' + rtEsc(title) + '</strong><span>' + rtEsc(desc) + '</span>' + (actionHtml || '') + '</div>';
+}
+
+/** 项目群横排切换栏：微信式群列表在窄抽屉里压成可横滑的群标签，＋ 新建工作项目群 */
+function rtGroupRailHtml() {
+  const chips = rtGroups().map(g =>
+    '<button class="rt-group-chip' + (g.active ? ' active' : '') + '" data-rt-group="' + rtEsc(g.id) + '"' +
+    ' type="button" aria-pressed="' + (g.active ? 'true' : 'false') + '" title="' + rtEsc(g.lastMessage || g.name) + '">' +
+      '<span class="rt-chip-name">' + rtEsc(g.name) + '</span>' +
+      '<span class="rt-chip-meta">' + (g.memberCount || 0) + '</span>' +
+    '</button>').join('');
+  const form = rtCreatingGroup
+    ? '<div class="rt-group-form">' +
+        '<input class="rt-input" id="rtNewGroupName" placeholder="新群名称，如：毕设论文协作" aria-label="新项目群名称">' +
+        '<button class="ag-btn primary" data-rt-group-create type="button">创建</button>' +
+        '<button class="ag-btn" data-rt-group-create-cancel type="button">取消</button>' +
+      '</div>'
+    : '';
+  return chips +
+    '<button class="rt-group-add" data-rt-group-new type="button" aria-label="新建项目群" title="新建项目群">＋</button>' +
+    form;
+}
+
+function renderGroupRail(body) {
+  const rail = body.querySelector('#rtGroupList');
+  if (rail) rail.innerHTML = rtGroupRailHtml();
+}
+
+/** 状态推送时只同步高亮与计数，不重建 DOM（否则会打断「新建群」输入框） */
+function syncGroupRail(body) {
+  const groups = rtGroups();
+  for (const btn of body.querySelectorAll('[data-rt-group]')) {
+    const g = groups.find(x => x.id === btn.dataset.rtGroup);
+    btn.classList.toggle('active', !!(g && g.active));
+    btn.setAttribute('aria-pressed', g && g.active ? 'true' : 'false');
+    const meta = btn.querySelector('.rt-chip-meta');
+    if (meta && g) meta.textContent = String(g.memberCount || 0);
+  }
+}
+
+/** 微信式群成员：头像 + 名称 + 职务 + 接入方式，点编辑改自己的群名片 */
+function rtMembersHtml(s) {
+  const members = s.participants || [];
+  const rows = members.length ? members.map(p => {
+    const hue = rtAvatarHue(p.name);
+    const av = '<div class="rt-avatar" aria-hidden="true" style="--rt-h:' + hue + '">' +
+      rtEsc(String(p.name || '?').trim().slice(0, 1).toUpperCase()) + '</div>';
+    if (rtEditingMemberId === p.id) {
+      return '<div class="rt-member-row editing" data-rt-member="' + rtEsc(p.id) + '">' +
+        '<div class="rt-member-fields">' +
+          '<label class="rt-label">名称<input class="rt-input" data-member-field="name" value="' + rtEsc(p.name) + '"></label>' +
+          '<label class="rt-label">职务<input class="rt-input" data-member-field="role" value="' + rtEsc(p.role) + '" placeholder="例如：代码审查"></label>' +
+          '<label class="rt-label">风格（可选）<input class="rt-input" data-member-field="hint" value="' + rtEsc(p.hint) + '" placeholder="例如：先给结论再列依据"></label>' +
+        '</div>' +
+        '<div class="rt-member-edit-actions">' +
+          '<button class="ag-btn primary" data-rt-member-save="' + rtEsc(p.id) + '" type="button">保存名片</button>' +
+          '<button class="ag-btn" data-rt-member-cancel type="button">取消</button>' +
+        '</div></div>';
+    }
+    return '<div class="rt-member-row" data-rt-member="' + rtEsc(p.id) + '">' + av +
+      '<div class="rt-member-info"><strong>' + rtEsc(p.name) + '</strong>' +
+        '<span>' + rtEsc(p.role || '未填职务') + '</span>' +
+        '<small>' + rtEsc(rtAdapterName(p.adapter)) + '</small></div>' +
+      '<button class="rt-member-edit" data-rt-member-edit="' + rtEsc(p.id) + '" type="button" aria-label="编辑 ' + rtEsc(p.name) + ' 的群名片">编辑</button>' +
+      '</div>';
+  }).join('') : rtEmptyState('群里还没有成员', '从下面选一位本地 Agent 入群，入群时填好名称和职务', '');
+  return '<div class="rt-members-head"><strong>群成员 · <span id="rtMemberCount">' + members.length + '</span></strong>' +
+    '<button class="rt-member-close" data-rt-member-close type="button" aria-label="收起群成员">×</button></div>' +
+    '<div class="rt-member-list">' + rows + '</div>' +
+    '<div class="rt-members-add"><span>添加成员</span><div class="rt-presets">' + Object.keys(RT_PRESETS).map(k =>
+      '<button class="ag-btn" data-rt-preset="' + k + '" type="button">＋ ' + rtEsc(RT_PRESET_LABELS[k] || RT_PRESETS[k].name || k) + '</button>').join('') +
+    '</div></div>';
+}
+
+function renderMembersPanel(body) {
+  const panel = body.querySelector('#rtMembers');
+  if (!panel) return;
+  panel.hidden = !rtMembersOpen;
+  if (rtMembersOpen) panel.innerHTML = rtMembersHtml(roundtableStateCache || {});
+  const chatSec = body.querySelector('.rt-chat-sec');
+  if (chatSec) chatSec.hidden = rtMembersOpen;
+}
+
+/** 切换「群消息 / 群设置」标签：只切显隐，不重建 DOM，避免输入框丢焦点 */
+function rtSwitchTab(body, tab) {
+  rtActiveTab = tab === 'settings' ? 'settings' : 'chat';
+  body.querySelectorAll('[data-rt-tab]').forEach(b => {
+    const on = b.dataset.rtTab === rtActiveTab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  body.querySelectorAll('[data-rt-pane]').forEach(p => { p.hidden = p.dataset.rtPane !== rtActiveTab; });
+}
+
+function renderRoundtablePanel(body) {
+  const s = roundtableStateCache || { participants: [], messages: [], topic: '', rounds: 2, host: {} };
+  const rounds = String(s.rounds || 2);
+  body.classList.add('rt-panel-body');
+  body.innerHTML =
+    '<div class="panel-head"><h2>AI 工作项目群 <span class="rt-group-sub" id="rtGroupSub"></span></h2><button class="icon-btn" id="panelClose" type="button" title="关闭">×</button></div>' +
+    '<div class="rt-tabs" role="tablist" aria-label="项目群视图">' +
+      '<button class="rt-tab' + (rtActiveTab === 'chat' ? ' active' : '') + '" data-rt-tab="chat" type="button" role="tab" aria-selected="' + (rtActiveTab === 'chat') + '">群消息</button>' +
+      '<button class="rt-tab' + (rtActiveTab === 'settings' ? ' active' : '') + '" data-rt-tab="settings" type="button" role="tab" aria-selected="' + (rtActiveTab === 'settings') + '">群设置</button>' +
+    '</div>' +
+    '<div class="rt-panes">' +
+      '<div class="rt-pane" data-rt-pane="chat"' + (rtActiveTab === 'chat' ? '' : ' hidden') + ' role="tabpanel">' +
+        '<div class="rt-groups" id="rtGroupList" aria-label="工作项目群列表"></div>' +
+        '<div class="rt-statusbar" id="rtStatusBar"></div>' +
+        '<div id="rtWait"></div>' +
+        '<div class="rt-members" id="rtMembers" hidden aria-label="群成员列表"></div>' +
+        '<div class="rt-chat-sec"><h3>群消息 <span class="ag-count" id="rtMsgCount"></span></h3>' +
+          '<div class="rt-chat" id="rtChat"><div class="rt-chat-msgs" id="rtTranscript" role="log" aria-live="polite" aria-relevant="additions" aria-label="群消息记录"></div></div>' +
+          '<div class="rt-send-error" id="rtSendError" role="alert" hidden></div>' +
+          '<div class="rt-composer"><textarea class="rt-compose-input" id="rtComposeInput" rows="1" placeholder="说点什么… (Ctrl+Enter 发送)" aria-label="群消息输入框"></textarea>' +
+            '<button class="ag-btn primary" id="rtComposeSend" type="button">发送</button></div>' +
+        '</div>' +
+      '</div>' +
+      '<div class="rt-pane" data-rt-pane="settings"' + (rtActiveTab === 'settings' ? '' : ' hidden') + ' role="tabpanel">' +
+        '<div class="ag-sec"><h3>协作状态 <span class="ag-count" id="rtStatusText"></span></h3><div class="ag-card" id="rtStatusCard"></div></div>' +
+        '<div class="ag-sec"><h3>群设置 <span class="ag-count">名称 / 主题 / 轮数</span></h3><div class="ag-card">' +
+          '<label class="rt-label">群名称<input class="rt-input" id="rtGroupName" value="' + rtEsc(s.groupName || (rtGroups().find(g => g.active) || {}).name || '默认项目群') + '"></label>' +
+          '<label class="rt-label">群主题<input class="rt-input" id="rtTopic" value="' + rtEsc(s.topic) + '" placeholder="例如：本地多 AI 如何协作"></label>' +
+          '<label class="rt-label">轮数<select class="rt-input" id="rtRounds">' +
+            [1, 2, 3, 4, 5].map(n => '<option value="' + n + '"' + (String(n) === rounds ? ' selected' : '') + '>' + n + ' 轮</option>').join('') +
+          '</select></label>' +
+          '<div class="rt-actions"><button class="ag-btn primary" id="rtStart" type="button">开始汇报</button>' +
+            '<button class="ag-btn" id="rtStop" type="button">停止</button>' +
+            '<button class="ag-btn warn" id="rtClear" type="button">清空记录</button>' +
+            '<button class="ag-btn warn" id="rtGroupDelete" type="button" title="删除当前项目群（不可恢复）">删除本群</button></div>' +
+        '</div></div>' +
+        '<div class="ag-sec"><h3>群成员 <span class="ag-count" id="rtGuestCount"></span></h3><div id="rtGuests"></div>' +
+          '<div class="rt-presets">' + Object.keys(RT_PRESETS).map(k =>
+            '<button class="ag-btn" data-rt-preset="' + k + '" type="button">＋ ' + rtEsc(RT_PRESET_LABELS[k] || RT_PRESETS[k].name || k) + '</button>').join('') +
+          '</div></div>' +
+        '<div class="rt-safety">' +
+          '<button class="rt-safety-toggle" id="rtSafetyToggle" type="button" aria-expanded="' + rtSafetyOpen + '" aria-controls="rtSafetyBody">' +
+            '<span class="rt-safety-ico" aria-hidden="true">ⓘ</span><span>安全说明</span>' +
+            '<span class="rt-safety-caret" aria-hidden="true">' + (rtSafetyOpen ? '▾' : '▸') + '</span>' +
+          '</button>' +
+          '<div class="rt-safety-body" id="rtSafetyBody"' + (rtSafetyOpen ? '' : ' hidden') + '>协作桥只监听 127.0.0.1，每次开启都换新令牌；' +
+            'API Key 与嘉宾令牌不会显示在页面状态里，只能通过「复制接入信息」一次性拿到。模型端点限制为本机地址；命令行智能体不使用 shell。' +
+            '点「关闭协作」或退出浏览器都会立即停服。</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+
+  const guests = body.querySelector('#rtGuests');
+  if (guests) guests.innerHTML = (s.participants || []).map(rtGuestCard).join('') ||
+    rtEmptyState('还没有成员', '添加一位 Agent，群就能开始协作', '<button class="ag-btn primary" data-rt-quick="mock" type="button">＋ 添加模拟嘉宾</button>');
+  renderGroupRail(body);
+  renderMembersPanel(body);
+  bindRoundtableActions(body);
+  updateRoundtableLive();
+}
+
+function updateRoundtableLive() {
+  const s = roundtableStateCache;
+  const body = $('panelBody');
+  if (!s || !body || panelKind !== 'roundtable') return;
+  const esc = rtEsc;
+  const members = (s.participants || []).length;
+  const msgCount = (s.messages || []).length;
+  const wid = s.running && s.host?.waitingFor;
+
+  // 紧凑状态条（消息标签顶部）：取代原 100px 大卡片，一行看清协作/轮次/等待
+  const bar = body.querySelector('#rtStatusBar');
+  if (bar) {
+    const dot = rtOn() ? (s.running ? 'on' : 'idle') : 'off';
+    let label;
+    if (!rtOn()) label = '协作未开启';
+    else if (!s.running) label = '协作已开启 · 待开始';
+    else label = '第 ' + (s.host?.currentRound || 1) + ' 轮 · ' + (s.host?.waitingName || '进行中');
+    bar.innerHTML = '<span class="rt-bar-dot ' + dot + '" aria-hidden="true"></span>' +
+      '<span class="rt-bar-label">' + esc(label) + '</span>' +
+      '<span class="rt-bar-count">' + members + ' 位成员</span>' +
+      '<button class="rt-bar-members" data-rt-members-toggle type="button" aria-expanded="' + rtMembersOpen + '">' +
+        (rtMembersOpen ? '收起成员' : '成员') + '</button>' +
+      '<button class="rt-bar-set" data-rt-goto="settings" type="button" aria-label="打开群设置">设置</button>';
+  }
+  syncGroupRail(body);
+
+  const statusText = body.querySelector('#rtStatusText');
+  if (statusText) statusText.textContent = s.running
+    ? ('第 ' + (s.host?.currentRound || 1) + ' 轮 · ' + (s.host?.waitingName || '进行中'))
+    : (rtOn() ? '已开启 · 待开始' : '未开启');
+
+  const card = body.querySelector('#rtStatusCard');
+  if (card) {
+    const hub = s.hub || {};
+    card.innerHTML = rtOn()
+      ? '本机协作桥：<strong>' + esc(hub.baseUrl || '启动中…') + '</strong><br>令牌：<strong>已隐藏（复制接入信息可取）</strong>' +
+        '<br>嘉宾 <strong>' + (s.participants || []).length + '</strong> 位 · 已发言 <strong>' + (s.stats?.turns || 0) + '</strong> 次' +
+        (s.stats?.errors ? ' · 失败 <strong>' + s.stats.errors + '</strong> 次' : '') +
+        '<div class="rt-actions"><button class="ag-btn" data-rt-act="toggle" type="button">关闭协作</button>' +
+        '<button class="ag-btn primary" data-rt-act="copy" type="button">复制接入信息</button></div>'
+      : '协作模式未开启。开启后会启动本机回环桥，本地模型 / CLI 智能体 / 支持 MCP 的桌面 Agent 才能加入项目群。' +
+        '<div class="rt-actions"><button class="ag-btn primary" data-rt-act="toggle" type="button">开启协作</button></div>';
+  }
+
+  const gc = body.querySelector('#rtGuestCount');
+  if (gc) gc.textContent = members + ' 位';
+  const mc = body.querySelector('#rtMsgCount');
+  if (mc) mc.textContent = msgCount + ' 条';
+  const rtMemberCount = body.querySelector('#rtMemberCount');
+  if (rtMemberCount) rtMemberCount.textContent = members;
+  const memberToggle = body.querySelector('[data-rt-members-toggle]');
+  if (memberToggle) {
+    memberToggle.setAttribute('aria-expanded', rtMembersOpen ? 'true' : 'false');
+    memberToggle.textContent = rtMembersOpen ? '收起成员' : '成员';
+  }
+  // 按钮状态：开始需至少 1 位成员且不在运行；停止仅运行时可用；清空仅有时可用
+  const start = body.querySelector('#rtStart');
+  if (start) {
+    start.disabled = !!s.running || members === 0;
+    start.title = members === 0 ? '先在下方添加至少一位成员' : (s.running ? '汇报进行中' : '开始本轮汇报');
+  }
+  const stop = body.querySelector('#rtStop');
+  if (stop) { stop.disabled = !s.running; stop.title = s.running ? '停止当前汇报' : '当前没有进行中的汇报'; }
+  const clear = body.querySelector('#rtClear');
+  if (clear) { clear.disabled = msgCount === 0; clear.title = msgCount === 0 ? '暂无记录可清空' : '清空全部记录'; }
+
+  const wait = body.querySelector('#rtWait');
+  if (wait) {
+    if (!wid) {
+      // 等待区并入状态条：空闲时不占独立区块，直接清空
+      wait.innerHTML = '';
+    } else {
+      const p = (s.participants || []).find(x => x.id === wid);
+      const name = p?.name || s.host?.waitingName || '嘉宾';
+      if (p?.adapter === 'manual') {
+        wait.innerHTML = '<div class="rt-wait-card">轮到 <strong>' + esc(name) + '</strong> 发言。把下面的话复制给这位桌面 Agent，再把回复粘回来。' +
+          '<div class="rt-hint">当前主题：' + esc(s.topic) + ' · 第 ' + (s.host?.currentRound || 1) + ' 轮 · 前面 ' + Math.max(0, (s.messages || []).length - 1) + ' 条记录</div>' +
+          '<textarea class="rt-reply" id="rtReply" placeholder="把对方的回复粘贴到这里…"></textarea>' +
+          '<div class="rt-actions"><button class="ag-btn primary" data-rt-act="answer" type="button">提交回复</button></div></div>';
+      } else {
+        wait.innerHTML = '<div class="rt-wait-card">正在等待 <strong>' + esc(name) + '</strong> 通过 MCP / HTTP 桥发言…' +
+          '<div class="rt-hint">接入方法见「复制接入信息」。Agent 调用 roundtable_say 或 POST /say 后会自动继续。</div>' +
+          '<div class="rt-actions"><button class="ag-btn" data-rt-act="copy" type="button">复制接入信息</button></div></div>';
+      }
+    }
+  }
+
+  const tr = body.querySelector('#rtTranscript');
+  if (tr) {
+    const msgs = (s.messages || []).slice();
+    // 打字指示器：正在等待某位成员时，在消息流底部显示其头像 + 脉冲点，消除"卡住了吗"的疑虑
+    const wid = s.running && s.host?.waitingFor;
+    let typingHtml = '', typingKey = '';
+    if (wid) {
+      const p = (s.participants || []).find(x => x.id === wid);
+      const tn = p?.name || s.host?.waitingName || '嘉宾';
+      typingKey = wid;
+      typingHtml = '<div class="rt-typing" role="status" aria-busy="true" aria-label="' + esc(tn) + ' 正在输入">' +
+        '<div class="rt-avatar" aria-hidden="true" style="--rt-h:' + rtAvatarHue(tn) + '">' + esc(String(tn).trim().slice(0, 1).toUpperCase()) + '</div>' +
+        '<div class="rt-typing-bubble" aria-hidden="true"><span></span><span></span><span></span></div>' +
+        '<span class="rt-typing-label">' + esc(tn) + ' 正在输入…</span></div>';
+    }
+    tr.innerHTML = (msgs.length ? msgs.map((m, i) => rtChatBubble(m, i)).join('')
+      : rtEmptyState('群里还没有消息', '点「开始汇报」后，成员的完成成果会像群聊一样出现在这里；也可以直接在下面发言。',
+        members === 0 ? '<button class="ag-btn" data-rt-goto="settings" type="button">去群设置添加成员</button>' : '')
+      ) + typingHtml;
+    // 新消息滚动到底部（微信式）：只在内容变化时滚，避免用户翻历史被打断
+    const chat = body.querySelector('#rtChat');
+    if (chat && (msgs.length !== rtLastBubbleCount || typingKey !== rtLastTypingKey || rtChatStickBottom)) {
+      chat.scrollTop = chat.scrollHeight;
+    }
+    rtLastBubbleCount = msgs.length;
+    rtLastTypingKey = typingKey;
+  }
+
+  const sub = body.querySelector('#rtGroupSub');
+  if (sub) sub.textContent = (s.groupName || '默认项目群') + ' · ' + members + ' 位成员';
+}
+
+/** 微信式气泡：AI/外部在左带头像，用户在右，主持人/系统/跳过居中灰条 */
+function rtChatBubble(m, idx) {
+  const esc = rtEsc;
+  const kind = m.kind || 'agent';
+  const avatar = (name) => esc(String(name || '?').trim().slice(0, 1).toUpperCase());
+  const time = esc(rtTime(m.at));
+
+  if (kind === 'host' || kind === 'system' || kind === 'error' || kind === 'skip') {
+    return '<div class="rt-bubble-sys ' + esc(kind) + '" role="status"><span>' + esc(m.text) + '</span></div>';
+  }
+
+  // 长文折叠：超过阈值默认收起 4 行，展开状态按消息索引记在 rtExpandedIds 里
+  const raw = String(kind === 'report' ? (m.content || m.text || '') : (m.text || ''));
+  const isLong = raw.length > RT_COLLAPSE_AT;
+  const expanded = rtExpandedIds.has(idx);
+  const textHtml = isLong && !expanded
+    ? '<div class="rt-long collapsed">' + esc(raw) + '</div>' +
+      '<button class="rt-expand" data-rt-expand="' + idx + '" type="button" aria-expanded="false">展开全文（' + raw.length + ' 字）</button>'
+    : isLong
+      ? '<div class="rt-long">' + esc(raw) + '</div>' +
+        '<button class="rt-expand" data-rt-expand="' + idx + '" type="button" aria-expanded="true">收起</button>'
+      : esc(raw);
+  const copyBtn = '<button class="rt-copy" data-rt-copy="' + idx + '" type="button" aria-label="复制这条消息" title="复制消息">复制</button>';
+
+  if (kind === 'user') {
+    return '<div class="rt-bubble-row right" role="group" aria-label="你，消息，' + time + '">' +
+      '<div class="rt-bubble-main"><div class="rt-bubble-meta"><span class="rt-bubble-name">' + esc(m.speakerName) + '</span>' +
+      '<span class="rt-bubble-time">' + time + '</span>' + copyBtn + '</div>' +
+      '<div class="rt-bubble me">' + textHtml + '</div></div>' +
+      '<div class="rt-avatar me" aria-hidden="true">我</div></div>';
+  }
+  // agent / report / 外部汇报：左侧带头像（按名字确定性分色；外部汇报虚线头像 + 标签）
+  const isReport = kind === 'report';
+  const isExternal = m.via === 'external';
+  const via = isExternal ? '<span class="rt-bubble-tag external">外部汇报</span>' : '';
+  const body = isReport
+    ? '<div class="rt-report-card"><div class="rt-report-proj">' + esc(m.project || '未命名项目') + '</div>' +
+      '<div class="rt-report-content">' + textHtml + '</div></div>'
+    : '<div class="rt-bubble">' + textHtml + '</div>';
+  const av = '<div class="rt-avatar' + (isExternal ? ' external' : '') + '" aria-hidden="true" style="--rt-h:' +
+    rtAvatarHue(m.speakerName) + '">' + avatar(m.speakerName) + '</div>';
+  return '<div class="rt-bubble-row left" role="group" aria-label="' + esc(m.speakerName) + '，' +
+    (isReport ? '工作汇报' : '消息') + '，' + time + '">' + av +
+    '<div class="rt-bubble-main"><div class="rt-bubble-meta"><span class="rt-bubble-name">' + esc(m.speakerName) + '</span>' + via +
+      '<span class="rt-bubble-time">' + time + '</span>' + copyBtn + '</div>' + body + '</div></div>';
+}
+
+/** 添加一个预设成员（群成员按钮与空状态快捷按钮共用） */
+async function addRtPreset(body, key) {
+  try {
+    const r = await window.omnibox.roundtableAdd(rtWithGroup(RT_PRESETS[key] || {}));
+    if (r && r.error) { toast('添加失败：' + r.error); return; }
+    setRoundtableState(await window.omnibox.roundtableState());
+    renderRoundtablePanel(body);
+    toast('成员已添加 · 记得在群成员里填好名称和职务');
+  } catch (e) { toast('添加失败：' + (e?.message || e)); }
+}
+
+function bindRoundtableActions(body) {
+  const close = body.querySelector('#panelClose');
+  if (close) close.onclick = closeDrawer;
+
+  // 双标签切换 + 状态条「设置」跳转 + 空状态行动按钮
+  body.querySelectorAll('[data-rt-tab]').forEach(t => {
+    t.onclick = () => rtSwitchTab(body, t.dataset.rtTab);
+  });
+  // 统一事件委托：面板重建后仍然有效；先摘旧监听，避免多次 bind 叠加
+  if (body._rtClickHandler) body.removeEventListener('click', body._rtClickHandler);
+  body._rtClickHandler = async (e) => {
+    const go = e.target.closest('[data-rt-goto]');
+    if (go) { rtSwitchTab(body, go.dataset.rtGoto); return; }
+
+    const newGroup = e.target.closest('[data-rt-group-new]');
+    if (newGroup) {
+      rtCreatingGroup = true;
+      renderGroupRail(body);
+      const input = body.querySelector('#rtNewGroupName');
+      if (input) input.focus();
+      return;
+    }
+    const cancelCreate = e.target.closest('[data-rt-group-create-cancel]');
+    if (cancelCreate) { rtCreatingGroup = false; renderGroupRail(body); return; }
+    const createGroup = e.target.closest('[data-rt-group-create]');
+    if (createGroup) {
+      const name = (body.querySelector('#rtNewGroupName')?.value || '').trim();
+      if (!name) { toast('请填写群名称'); return; }
+      try {
+        const r = await window.omnibox.roundtableGroupNew({ name, topic: name });
+        if (r && r.ok === false) { toast(r.error || '创建失败'); return; }
+        rtCreatingGroup = false; rtExpandedIds.clear(); rtFailedText = '';
+        rtMembersOpen = false; rtEditingMemberId = '';
+        setRoundtableState(await window.omnibox.roundtableState());
+        renderRoundtablePanel(body);
+        toast('项目群已创建，可以邀请本地 Agent 入群了');
+      } catch (err) { toast('创建失败：' + (err?.message || err)); }
+      return;
+    }
+    const groupBtn = e.target.closest('[data-rt-group]');
+    if (groupBtn) {
+      const id = groupBtn.dataset.rtGroup;
+      if (id === rtGroupId()) return;
+      try {
+        const r = await window.omnibox.roundtableGroupSwitch({ groupId: id });
+        if (r && r.ok === false) { toast(r.error || '切换失败'); return; }
+        rtExpandedIds.clear(); rtFailedText = '';
+        rtMembersOpen = false; rtEditingMemberId = '';
+        setRoundtableState(await window.omnibox.roundtableState());
+        renderRoundtablePanel(body);
+      } catch (err) { toast('切换失败：' + (err?.message || err)); }
+      return;
+    }
+
+    const membersToggle = e.target.closest('[data-rt-members-toggle]');
+    if (membersToggle) {
+      rtMembersOpen = !rtMembersOpen;
+      rtEditingMemberId = '';
+      renderMembersPanel(body);
+      updateRoundtableLive();
+      return;
+    }
+    if (e.target.closest('[data-rt-member-close]')) {
+      rtMembersOpen = false; rtEditingMemberId = '';
+      renderMembersPanel(body); updateRoundtableLive(); return;
+    }
+    const memberEdit = e.target.closest('[data-rt-member-edit]');
+    if (memberEdit) { rtEditingMemberId = memberEdit.dataset.rtMemberEdit; renderMembersPanel(body); return; }
+    if (e.target.closest('[data-rt-member-cancel]')) { rtEditingMemberId = ''; renderMembersPanel(body); return; }
+    const memberSave = e.target.closest('[data-rt-member-save]');
+    if (memberSave) {
+      const row = memberSave.closest('[data-rt-member]');
+      const patch = {};
+      row?.querySelectorAll('[data-member-field]').forEach(input => { patch[input.dataset.memberField] = input.value; });
+      const next = (roundtableStateCache?.participants || []).map(p =>
+        p.id === memberSave.dataset.rtMemberSave ? { ...p, ...patch } : p);
+      if (await rtApply({ participants: next })) {
+        rtEditingMemberId = '';
+        setRoundtableState(await window.omnibox.roundtableState());
+        renderRoundtablePanel(body);
+        toast('群名片已更新');
+      }
+      return;
+    }
+
+    const quick = e.target.closest('[data-rt-quick]');
+    if (quick) { void addRtPreset(body, quick.dataset.rtQuick); return; }
+    const preset = e.target.closest('[data-rt-preset]');
+    if (preset) { void addRtPreset(body, preset.dataset.rtPreset); return; }
+    const safety = e.target.closest('#rtSafetyToggle');
+    if (safety) {
+      rtSafetyOpen = !rtSafetyOpen;
+      const p = body.querySelector('#rtSafetyBody');
+      const caret = safety.querySelector('.rt-safety-caret');
+      safety.setAttribute('aria-expanded', String(rtSafetyOpen));
+      if (p) p.hidden = !rtSafetyOpen;
+      if (caret) caret.textContent = rtSafetyOpen ? '▾' : '▸';
+    }
+  };
+  body.addEventListener('click', body._rtClickHandler);
+
+  // 群聊输入框：Ctrl+Enter 或按钮发送，用户发言走 userSay（不占轮次）
+  const compose = body.querySelector('#rtComposeInput');
+  const sendBtn = body.querySelector('#rtComposeSend');
+  const failBar = body.querySelector('#rtSendError');
+  const hideFail = () => {
+    rtFailedText = '';
+    if (failBar) { failBar.hidden = true; failBar.innerHTML = ''; }
+  };
+  const showFail = (reason, text) => {
+    rtFailedText = text;
+    if (!failBar) { toast('发送失败：' + reason); return; }
+    failBar.hidden = false;
+    failBar.innerHTML = '<span class="rt-fail-text">发送失败：' + rtEsc(reason) + '</span>' +
+      '<button class="ag-btn" data-rt-retry type="button">重试</button>' +
+      '<button class="ag-btn" data-rt-discard type="button">丢弃</button>';
+  };
+  const sendCompose = async (retryText) => {
+    if (!compose) return;
+    const text = String(typeof retryText === 'string' ? retryText : compose.value).trim();
+    if (!text) return;
+    try {
+      const r = await window.omnibox.roundtableUserSay(rtWithGroup({ text }));
+      if (r && r.ok === false) { showFail(r.error || '发送失败', text); return; }
+      compose.value = '';
+      hideFail();
+      rtChatStickBottom = true;
+      setRoundtableState(await window.omnibox.roundtableState());
+      updateRoundtableLive();
+    } catch (e) { showFail(e?.message || String(e), text); }
+  };
+  if (sendBtn) sendBtn.onclick = () => { void sendCompose(); };
+  if (compose) {
+    compose.onkeydown = (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void sendCompose(); }
+    };
+    compose.oninput = () => { if (rtFailedText) hideFail(); };
+  }
+  if (failBar) failBar.onclick = (e) => {
+    if (e.target.closest('[data-rt-retry]')) void sendCompose(rtFailedText);
+    else if (e.target.closest('[data-rt-discard]')) { if (compose) compose.value = ''; hideFail(); }
+  };
+  const chat = body.querySelector('#rtChat');
+  if (chat) {
+    chat.onscroll = () => {
+      rtChatStickBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 40;
+    };
+    // 事件委托：展开长文 / 复制消息（状态推送重建 DOM 后仍有效）
+    chat.onclick = async (e) => {
+      const exp = e.target.closest('[data-rt-expand]');
+      if (exp) {
+        const k = Number(exp.dataset.rtExpand);
+        if (rtExpandedIds.has(k)) rtExpandedIds.delete(k); else rtExpandedIds.add(k);
+        updateRoundtableLive();
+        return;
+      }
+      const cp = e.target.closest('[data-rt-copy]');
+      if (!cp) return;
+      const m = (roundtableStateCache?.messages || [])[Number(cp.dataset.rtCopy)];
+      if (!m) return;
+      const text = m.kind === 'report'
+        ? ('项目：' + (m.project || '') + '\n内容：' + (m.content || m.text || ''))
+        : String(m.text || '');
+      try { await navigator.clipboard.writeText(text); toast('已复制消息'); }
+      catch { toast('复制失败，请手动选中文本'); }
+    };
+  }
+
+  const groupName = body.querySelector('#rtGroupName');
+  if (groupName) groupName.onchange = async () => {
+    if (!groupName.value.trim()) { toast('群名称不能为空'); return; }
+    try {
+      const r = await window.omnibox.roundtableGroupRename(rtWithGroup({ name: groupName.value }));
+      if (r && r.ok === false) toast(r.error || '改名失败');
+      else { setRoundtableState(await window.omnibox.roundtableState()); renderRoundtablePanel(body); toast('群名称已更新'); }
+    } catch (e) { toast('改名失败：' + (e?.message || e)); }
+  };
+  const groupDelete = body.querySelector('#rtGroupDelete');
+  if (groupDelete) {
+    groupDelete.disabled = rtGroups().length <= 1;
+    groupDelete.title = groupDelete.disabled ? '至少保留一个项目群' : '删除当前项目群（不可恢复）';
+    groupDelete.onclick = async () => {
+      const g = rtGroups().find(x => x.active) || rtGroups()[0];
+      if (!window.confirm('确定删除项目群「' + (g?.name || '当前群') + '」吗？群内消息与成员配置将一并移除，不可恢复。')) return;
+      try {
+        const r = await window.omnibox.roundtableGroupRemove(rtWithGroup({}));
+        if (r && r.ok === false) toast(r.error || '删除失败');
+        else {
+          rtExpandedIds.clear(); rtFailedText = ''; rtEditingMemberId = ''; rtMembersOpen = false;
+          setRoundtableState(await window.omnibox.roundtableState());
+          renderRoundtablePanel(body); toast('项目群已删除');
+        }
+      } catch (e) { toast('删除失败：' + (e?.message || e)); }
+    };
+  }
+  const topic = body.querySelector('#rtTopic');
+  if (topic) topic.onchange = () => { void rtApply({ topic: topic.value }); };
+  const rounds = body.querySelector('#rtRounds');
+
+  const start = body.querySelector('#rtStart');
+  if (start) start.onclick = async () => {
+    const t = body.querySelector('#rtTopic')?.value || '';
+    const r = Number(body.querySelector('#rtRounds')?.value) || 2;
+    await rtApply({ topic: t, rounds: r });
+    try {
+      const out = await window.omnibox.roundtableStart(rtWithGroup({ topic: t, rounds: r }));
+      if (out && out.ok === false) toast(out.error || '启动失败');
+      else toast('汇报已开始');
+    } catch (e) { toast('启动失败：' + (e?.message || e)); }
+  };
+  const stop = body.querySelector('#rtStop');
+  if (stop) stop.onclick = async () => {
+    try { await window.omnibox.roundtableStop(rtWithGroup({})); toast('已停止（正在进行的发言会被中断）'); }
+    catch (e) { toast('停止失败：' + (e?.message || e)); }
+  };
+  const clear = body.querySelector('#rtClear');
+  if (clear) clear.onclick = async () => {
+    try { setRoundtableState(await window.omnibox.roundtableClear(rtWithGroup({}))); rtExpandedIds.clear(); rtFailedText = ''; renderRoundtablePanel(body); toast('记录已清空'); }
+    catch (e) { toast('清空失败：' + (e?.message || e)); }
+  };
+
+  const statusCard = body.querySelector('#rtStatusCard');
+  if (statusCard) statusCard.onclick = async (e) => {
+    const el = e.target.closest('[data-rt-act]');
+    if (!el) return;
+    const act = el.dataset.rtAct;
+    if (act === 'toggle') {
+      try {
+        const s = await window.omnibox.roundtableSetEnabled(!rtOn());
+        setRoundtableState(s); renderRoundtablePanel(body);
+        toast(rtOn() ? '协作已开启 · 本机桥已启动' : '协作已关闭 · 本机桥已停止');
+      } catch (err) { toast('切换失败：' + (err?.message || err)); }
+    } else if (act === 'copy') {
+      try { await window.omnibox.roundtableCopyConnect(); toast('接入信息已复制，发给桌面 Agent 即可'); }
+      catch (err) { toast('复制失败：' + (err?.message || err)); }
+    }
+  };
+
+  const wait = body.querySelector('#rtWait');
+  if (wait) wait.onclick = async (e) => {
+    const el = e.target.closest('[data-rt-act="answer"]');
+    if (!el) return;
+    const text = wait.querySelector('#rtReply')?.value || '';
+    try {
+      const r = await window.omnibox.roundtableAnswer(roundtableStateCache?.host?.waitingFor, text, rtGroupId());
+      if (r && r.ok === false) toast(r.error || '提交失败');
+      else { toast('已提交，汇报继续'); updateRoundtableLive(); }
+    } catch (err) { toast('提交失败：' + (err?.message || err)); }
+  };
+
+  const guests = body.querySelector('#rtGuests');
+  if (guests) {
+    guests.onclick = async (e) => {
+      const btn = e.target.closest('[data-rt-remove]');
+      if (!btn) return;
+      try {
+        await window.omnibox.roundtableRemove(rtWithGroup({ id: btn.dataset.rtRemove }));
+        setRoundtableState(await window.omnibox.roundtableState());
+        renderRoundtablePanel(body);
+      } catch (err) { toast('移除失败：' + (err?.message || err)); }
+    };
+    guests.onchange = async (e) => {
+      const input = e.target.closest('[data-field]');
+      const card = input?.closest('[data-rt-guest]');
+      if (!input || !card) return;
+      const id = card.dataset.rtGuest;
+      const field = input.dataset.field;
+      if (field === 'apiKey' && !input.value) return;
+      const patch = field === 'args'
+        ? { args: input.value.trim().split(/\s+/).filter(Boolean) }
+        : { [field]: input.value };
+      const next = (roundtableStateCache?.participants || []).map(p => p.id === id ? { ...p, ...patch } : p);
+      if (await rtApply({ participants: next })) renderRoundtablePanel(body);
+    };
+  }
+
+  // 预设按钮已由上面的 body 事件委托统一处理（含动态渲染的群成员面板）
+}
+
+function initRoundtableUI() {
+  const btn = $('btnRoundtable');
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.roundtableState) {
+    if (btn) btn.hidden = true;   // Web 模式没有主进程调度内核，隐藏入口
+    return;
+  }
+  btn.addEventListener('click', () => openDrawer('roundtable'));
+  window.omnibox.onRoundtableState((s) => setRoundtableState(s));
+  window.omnibox.roundtableState().then(setRoundtableState).catch(() => {});
+}
+
+/* ==================== 9. 启动 ==================== */
+/**
+ * 默认书签：仅在「从未灌入过」时写入一次（版本戳保证幂等）。
+ * - 用 localStorage 版本戳，用户之后删掉不会在下次启动重新冒出来；
+ * - 按 URL 去重，已有同名书签不重复添加；
+ * - 这里预置「抖音海外版（TikTok）」网页，方便直达。
+ */
+const DEFAULT_BOOKMARKS = [
+  { url: 'https://www.tiktok.com', title: 'TikTok（抖音海外版）', time: Date.now() },
+];
+const BOOKMARK_SEED_KEY = 'mini-browser.bookmarkSeed.v1';
+
+function seedDefaultBookmarks() {
+  let stamped = null;
+  try { stamped = localStorage.getItem(BOOKMARK_SEED_KEY); } catch (_) {}
+  if (stamped === '1') return; // 已灌过，不再动用户书签
+  const have = new Set(state.bookmarks.map(b => b.url));
+  let added = 0;
+  // 倒序 unshift，保持 DEFAULT_BOOKMARKS 的书写顺序在书签列表顶部
+  for (let i = DEFAULT_BOOKMARKS.length - 1; i >= 0; i--) {
+    const b = DEFAULT_BOOKMARKS[i];
+    if (b && b.url && !have.has(b.url)) {
+      state.bookmarks.unshift({ url: b.url, title: b.title || hostOf(b.url), time: b.time || Date.now() });
+      have.add(b.url);
+      added++;
+    }
+  }
+  if (added) {
+    saveState();
+    if (isDrawerOpen() && panelKind === 'bookmarks') renderPanel('bookmarks');
+  }
+  try { localStorage.setItem(BOOKMARK_SEED_KEY, '1'); } catch (_) {}
+}
+
+/**
+ * 性能探针：只有 OMNIBOX_PERF=1 时才注册 rAF / PerformanceObserver。
+ * 普通启动连一个常驻回调都不加，保证空载基线可比。
+ * 每秒汇总一次 UI 帧间隔与长任务，交给主进程写 userData/perf/frames.jsonl。
+ */
+async function initPerfProbe() {
+  if (!window.omnibox?.perfEnabled) return;
+  let on = false;
+  try { on = await window.omnibox.perfEnabled(); } catch (_) { return; }
+  if (!on) return;
+
+  const pct = (arr, p) => {
+    const s = arr.slice().sort((a, b) => a - b);
+    return s.length ? s[Math.floor((s.length - 1) * p)] : 0;
+  };
+  let last = performance.now(), since = last;
+  let frames = [], longTasks = 0, longTaskMs = 0;
+  try {
+    new PerformanceObserver(list => {
+      for (const e of list.getEntries()) { longTasks += 1; longTaskMs += e.duration; }
+    }).observe({ type: 'longtask', buffered: false });
+  } catch (_) { /* 内核不支持 longtask 时只统计帧间隔 */ }
+
+  const tick = (t) => {
+    frames.push(t - last);
+    last = t;
+    if (t - since >= 1000) {
+      try {
+        window.omnibox.perfFrame({
+          count: frames.length,
+          p50: Math.round(pct(frames, 0.5) * 10) / 10,
+          p95: Math.round(pct(frames, 0.95) * 10) / 10,
+          max: Math.round(Math.max(...frames) * 10) / 10,
+          over50: frames.filter(d => d > 50).length,
+          longTasks, longTaskMs: Math.round(longTaskMs),
+        });
+      } catch (_) { /* IPC 断开就停止上报，不影响页面 */ }
+      frames = []; since = t; longTasks = 0; longTaskMs = 0;
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function init() {
+  loadState();
+  seedDefaultBookmarks();
+  updateDownloadBadge();
+  updateGrabberBadge();
+  refreshPrivacyState();
+  // Web 模式没有内容视图注入能力，按钮给出降级提示，这里隐藏角标避免误导
+  if (!IS_ELECTRON && $('grabberBadge')) $('grabberBadge').hidden = true;
+  if (!IS_ELECTRON && $('privacyBadge')) $('privacyBadge').hidden = true;
+
+  // 校验恢复的标签数据，避免脏数据导致异常
+  state.tabs.forEach(t => {
+    if (t.kind === 'page' && !t.url) t.kind = 'start';
+    if (t.kind === 'page' && t.hist.length === 0) { t.hist = [t.url]; t.histIdx = 0; }
+    if (t.hist.length && t.histIdx < 0) t.histIdx = t.hist.length - 1;
+    if (t.histIdx >= t.hist.length) t.histIdx = t.hist.length - 1;
+  });
+
+  setTheme(state.settings.theme);
+  bindEvents();
+  initAgentUI();
+  initRoundtableUI();
+  initPerfProbe();
+
+  if (!state.tabs.length) {
+    // 首次打开：一个起始页
+    createTab({ activate: true });
+  } else {
+    if (!state.tabs.some(t => t.id === state.activeId)) state.activeId = state.tabs[0].id;
+    renderTabs();
+    syncStage();
+    syncChrome();
+  }
+}
+
+/* ==================== 7.7 设置页：站点权限 ==================== */
+/** 渲染「设置 → 站点权限」列表；rows 来自主进程的 site-permissions.json */
+function renderSitePermissionRows(rows) {
+  const list = $('sitePermList');
+  if (!list) return;
+  list.innerHTML = '';
+  if (!rows || !rows.length) {
+    const empty = document.createElement('div');
+    empty.className = 'ce-empty';
+    empty.textContent = (window.omnibox && window.omnibox.permissionList)
+      ? '还没有记住任何站点权限'
+      : '仅桌面模式支持站点权限';
+    list.appendChild(empty);
+    return;
+  }
+  rows.forEach((row) => {
+    const item = document.createElement('div');
+    item.className = 'ce-item';
+    const name = document.createElement('span');
+    name.className = 'ce-name';
+    name.textContent = `${row.host} · ${row.label || row.permission}`;
+    const state = document.createElement('span');
+    state.className = 'perm-decision ' + (row.decision === 'allow' ? 'allow' : 'deny');
+    state.textContent = row.decision === 'allow' ? '允许' : '拒绝';
+    const del = document.createElement('button');
+    del.className = 'ce-del';
+    del.type = 'button';
+    del.title = '撤销';
+    del.textContent = '×';
+    del.addEventListener('click', async () => {
+      const res = await window.omnibox.permissionRevoke(row.host, row.permission).catch(() => null);
+      if (res && Array.isArray(res.rows)) renderSitePermissionRows(res.rows);
+      toast(res && res.ok ? `已撤销：${row.host} · ${row.label || row.permission}` : '撤销失败');
+    });
+    item.append(name, state, del);
+    list.appendChild(item);
+  });
+}
+
+async function refreshSitePermissionRows() {
+  if (!window.omnibox || !window.omnibox.permissionList) {
+    renderSitePermissionRows([]);
+    return;
+  }
+  const res = await window.omnibox.permissionList().catch(() => null);
+  renderSitePermissionRows((res && res.rows) || []);
+}
+
+function wireSitePermissions(body) {
+  if (!body) return;
+  const refresh = $('sitePermRefresh');
+  if (refresh) refresh.addEventListener('click', refreshSitePermissionRows);
+  const clear = $('sitePermClear');
+  if (clear) clear.addEventListener('click', async () => {
+    if (!window.omnibox || !window.omnibox.permissionClearAll) return;
+    const res = await window.omnibox.permissionClearAll().catch(() => null);
+    renderSitePermissionRows((res && res.rows) || []);
+    toast(res && res.ok ? '已清除全部站点权限' : '清除失败');
+  });
+  refreshSitePermissionRows();
+}
+
+init();

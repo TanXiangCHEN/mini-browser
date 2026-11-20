@@ -1,0 +1,144 @@
+#!/usr/bin/env node
+/**
+ * 把分散在各处的自检合成一条命令：npm run verify:all
+ *
+ * 设计取舍：不引入测试框架，直接按固定顺序 spawn `npm run <name>`，
+ * 成功只打一行，失败打印该脚本最后 40 行输出，避免刷屏又不丢诊断信息。
+ * 全绿不代表可以发版：`--gate` 之外的部署动作仍需用户明确确认。
+ *
+ *   npm run verify:all           全套（含 Electron 端到端自检）
+ *   npm run verify:all -- --fast 跳过耗时的 verify:kernel / app:check
+ *   node scripts/verify-all.mjs --only privacy:test
+ */
+import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { ROOT } from "./release-lib.mjs";
+
+const argv = process.argv.slice(2);
+const FAST = argv.includes("--fast");
+const onlyIdx = argv.indexOf("--only");
+const ONLY = onlyIdx >= 0 ? argv[onlyIdx + 1] : null;
+
+/** 顺序即依赖顺序：纯函数自检 → 配置/静态 → 真实 Electron */
+const STEPS = [
+  { name: "security:check", label: "安全底座门禁", slow: false },
+  { name: "typecheck", label: "TypeScript 类型", slow: false },
+  { name: "test", label: "单元 / 召回测试", slow: false },
+  { name: "verify:kernel", label: "Web 内核验证", slow: true },
+  { name: "adblock:test", label: "去广告引擎", slow: false },
+  { name: "adblock:check", label: "去广告接线", slow: false },
+  { name: "privacy:test", label: "隐私策略与接线", slow: false },
+  // 请求头 vs 页内的自相矛盾门禁（Cloudflare Turnstile 判定伪装客户端的主要手段）
+  { name: "clienthints:check", label: "UA-CH 头与页内一致性", slow: true },
+  { name: "omni:test", label: "地址栏本地引擎", slow: false },
+  { name: "update:check", label: "自动更新闭环产物", slow: false },
+  { name: "update:channel:check", label: "更新通道去绝对路径", slow: false },
+  { name: "reputation:check", label: "本地信誉防护", slow: false },
+  { name: "p1:check", label: "P1 日常可用项", slow: false },
+  { name: "settings:check", label: "设置栏分类与搜索", slow: false },
+  { name: "proxy:check", label: "代理与分流", slow: false },
+  { name: "grabber:test", label: "资源拷贝", slow: false },
+  { name: "download:check", label: "下载进度与取消", slow: false },
+  { name: "stream:check", label: "媒体字节防线", slow: false },
+  { name: "failed:check", label: "下载失败原因与候选过滤", slow: false },
+  { name: "diag:check", label: "失败诊断与地址新鲜度", slow: false },
+  { name: "crypto:check", label: "标准 AES-128 HLS 解密", slow: false },
+  { name: "fresh:check", label: "签名地址重放与实时会话", slow: false },
+  { name: "cache:check", label: "播放期字节缓存与断点续传", slow: false },
+  { name: "relay:check", label: "B站媒体中继与重定向白名单", slow: false },
+  { name: "relay:e2e", label: "页面内重定向中继端到端", slow: true },
+  { name: "long:check", label: "长视频磁盘分段", slow: false },
+  { name: "frame:test", label: "跨域 iframe 桥接", slow: false },
+  { name: "frame:e2e", label: "iframe 拷贝端到端", slow: false },
+  { name: "frame:drag", label: "跨 frame 真实拖动手势", slow: true },
+  { name: "agent:check", label: "AI 驾驶模式接线与桥", slow: false },
+  { name: "roundtable:check", label: "多 AI 圆桌调度内核与桥", slow: false },
+  { name: "roundtable:e2e", label: "多 AI 协作全链路端到端", slow: false },
+  { name: "agent:e2e", label: "AI 驾驶模式真实浏览器", slow: true },
+  { name: "perf:check", label: "性能埋点与 P0 优化", slow: false },
+  { name: "perf:e2e", label: "性能链路真实浏览器", slow: true },
+  { name: "translate:check", label: "自建翻译端点接线与安全", slow: false },
+  { name: "translate:e2e", label: "自建翻译端点真实浏览器", slow: true },
+  { name: "download:cleanup:check", label: "下载清理纯函数自检", slow: false },
+  { name: "download:cleanup:e2e", label: "删除未完成拷贝真实浏览器", slow: true },
+  { name: "build:check", label: "打包配置 dry-run", slow: false },
+  { name: "app:check", label: "Electron 端到端", slow: true },
+];
+
+const steps = STEPS.filter((s) => (!FAST || !s.slow) && (!ONLY || s.name === ONLY));
+if (!steps.length) {
+  console.error(`[verify] 没有匹配的自检项${ONLY ? `：${ONLY}` : ""}`);
+  process.exit(1);
+}
+
+console.log(`[verify] ${steps.length} 项自检${FAST ? "（fast：跳过耗时项）" : ""} · ${new Date().toLocaleString("zh-CN")}`);
+console.log("");
+
+const t0 = Date.now();
+const rows = [];
+for (const step of steps) {
+  const t = Date.now();
+  // ELECTRON_RUN_AS_NODE 会让 electron 二进制退化成普通 node 去解析 main（表现为
+  // "electron does not provide an export named 'app'"），必须剥离；NODE_OPTIONS 的
+  // WorkBuddy 语言 shim 对纯 node 自检无害，保留。
+  const childEnv = { ...process.env, FORCE_COLOR: "0" };
+  delete childEnv.ELECTRON_RUN_AS_NODE;
+  /**
+   * 直接 exec npm 的入口脚本，不用 `shell: true`。
+   *
+   * 原来的写法 `spawnSync("npm", [...], { shell: true })` 有两个问题：
+   *  1. DEP0190：shell 模式下参数是拼接而非转义，存在注入风险（Node 自带警告）；
+   *  2. **更严重**：Windows 上经 cmd.exe 中转时，管道/退出码在个别情况下会丢，
+   *     曾出现「stream:check 判 FAIL 但一行输出都没有」，单跑三次全过——
+   *     这种假失败会让人开始忽略门禁，损失比真 bug 更大。
+   * 改为直接调用 npm-cli.js（Node 进程到 Node 进程），退出码与输出都是确定的。
+   */
+  const npmCli = (() => {
+    const cand = process.platform === "win32"
+      ? join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js")
+      : "";
+    // npm 在 Windows 上通常与 node 同级；找不到就回落到 npm.cmd 的绝对路径
+    if (cand && existsSync(cand)) return cand;
+    for (const p of [
+      join(dirname(process.execPath), "npm-cli.js"),
+      join(dirname(process.execPath), "..", "lib", "node_modules", "npm", "bin", "npm-cli.js"),
+    ]) {
+      if (existsSync(p)) return p;
+    }
+    return "";
+  })();
+  const r = npmCli
+    ? spawnSync(process.execPath, [npmCli, "run", step.name], {
+      cwd: ROOT, encoding: "utf8", timeout: 300000, maxBuffer: 8 * 1024 * 1024, env: childEnv,
+    })
+    : spawnSync(process.platform === "win32" ? "npm.cmd" : "npm", ["run", step.name], {
+      // 兜底路径仍需 shell（npm.cmd 是批处理），但不再拼参数
+      cwd: ROOT, encoding: "utf8", timeout: 300000, maxBuffer: 8 * 1024 * 1024, env: childEnv,
+      shell: process.platform === "win32",
+    });
+  const ms = Date.now() - t;
+  const out = `${r.stdout ?? ""}${r.stderr ?? ""}`;
+  const ok = r.status === 0 && !r.error && !r.signal;
+  rows.push({ ...step, ok, ms });
+  console.log(`  [${ok ? "PASS" : "FAIL"}] ${step.label.padEnd(18, " ")} ${step.name.padEnd(18, " ")} ${(ms / 1000).toFixed(1)}s`);
+  if (!ok) {
+    const tail = out.trim().split(/\r?\n/).slice(-40).join("\n");
+    console.log(`  ── ${step.name} 最后 40 行 ──`);
+    // 关键：空输出也必须说清楚，否则「FAIL 但无任何信息」无法排查
+    console.log(tail ? tail.replace(/^/gm, "  | ") : "  | （该步骤没有任何输出：退出码 " + String(r.status) + "）");
+    if (r.error) console.log(`  | spawn error: ${r.error.message}`);
+    if (r.signal) console.log(`  | terminated by ${r.signal}`);
+    if (r.status !== 0 && r.status !== null) console.log(`  | exit code: ${r.status}`);
+  }
+}
+
+const failed = rows.filter((r) => !r.ok);
+console.log("");
+console.log(`[verify] ${rows.length - failed.length}/${rows.length} 通过 · 总耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+if (failed.length) {
+  console.log(`[verify] 失败项：${failed.map((f) => f.name).join(", ")}`);
+  process.exitCode = 1;
+} else {
+  console.log("[verify] ALL_GREEN · 源码与配置自检全通过（未打包、未安装）");
+}

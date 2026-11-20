@@ -1,0 +1,60 @@
+# Mini Browser 打包配置（自用 / 内部分发，不签名、不自动发布）
+#
+# 重要：不设置 productName。electron-builder 会把 productName 写进打包后的
+# package.json，进而改变 app.getName() 与 userData 路径；保持与源码模式同名，
+# 升级 / 回滚才不会丢规则、白名单与设置。
+
+appId: com.workbuddy.minibrowser
+copyright: Internal use only
+
+directories:
+  output: release
+
+# 主进程是纯 ESM JS（只依赖 electron 内置模块），UI 是单个静态 HTML。
+# 显式白名单，不把 vitest / tsx / better-sqlite3 等开发依赖打进安装包。
+files:
+  - package.json
+  - index.html
+  # 阶段 2 拆分产物：UI 的样式与逻辑。缺任一个打包版都会白屏，
+  # 由 scripts/check-security.mjs 硬断言三者同时存在。
+  - app.css
+  - app.js
+  - liquid-start.js
+  - electron/**/*
+  # 主进程只 import electron / node:* 与 electron/ 下相对模块（由
+  # scripts/check-security.mjs 硬断言）。electron-builder 默认仍会把 package.json
+  # 的 production dependencies 全量收进 resources/app/node_modules（约 256 MB），
+  # 这里用负模式同时作用于主文件匹配器与 node_modules 收集器。
+  - "!node_modules/**"
+  - "!electron/_draft/**"
+  - "!electron/*.md"
+  - "!electron/adblock/fixtures.html"
+  - "!electron/adblock/selftest.mjs"
+  - "!electron/adblock/content-preload.cjs"   # 死文件：去广告 CSS 早已并入 grabber/content-preload.cjs
+  - "!electron/grabber/selftest.mjs"
+  - "!electron/reputation/seeds.json"   # 构建期明文种子：仅用于生成 blocklist.json，运行时不进包
+
+# 不打 asar：content preload 与 UI preload 都是 .cjs，散文件可避开
+# asar 内 preload + sandbox 的兼容差异，也让文件级回滚成为可能。
+# files 已收窄，散文件数量很少，体积与启动开销可忽略。
+asar: false
+
+# 复用本机已解压的 Electron dist，离线可打包；Electron/NSIS 缓存也已在本地
+electronDist: node_modules/electron/dist
+npmRebuild: false       # 运行时不加载任何原生模块，不需要 electron-rebuild
+compression: normal
+publish: null
+
+artifactName: "MiniBrowser-${version}-Setup.${ext}"
+
+win:
+  target:
+    - nsis
+
+nsis:
+  oneClick: true
+  perMachine: false             # 装到当前用户目录，不需要管理员权限
+  shortcutName: Mini Browser
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false   # 关键：卸载 / 重装不清 userData，回滚不丢规则

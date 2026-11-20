@@ -1,0 +1,233 @@
+#!/usr/bin/env node
+/**
+ * 更新通道去绝对路径 · 纯函数 + 静态接线 + 稳定目录 fixture 自检（npm run update:channel:check）
+ *
+ * 验证目标：latest.json 不再写死源码 release/ 的绝对路径；安装包复制到
+ * userData/updates/installers；清单用相对 installerFile，运行时相对解析优先，
+ * 旧版绝对 installerPath 仅兜底；apply 前对真实待装文件重算 sha256 + size。
+ *
+ * 只用临时目录做磁盘 fixture，不写真实 APPDATA / 已装目录，不访问外网。
+ */
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  installerDirs, installerCandidates, hasSourceAbsoluteInstaller,
+  CHANNEL_DIR, INSTALLERS_DIR, CHANNEL_FILE,
+} from "../electron/update-channel.mjs";
+import { writeLatest } from "../scripts/release-lib.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const readSrc = (p) => readFileSync(join(ROOT, p), "utf8");
+const channelSrc = readSrc("electron/update-channel.mjs");
+const centerSrc = readSrc("electron/update-center.mjs");
+const libSrc = readSrc("scripts/release-lib.mjs");
+const buildSrc = readSrc("scripts/build.mjs");
+const publishSrc = readSrc("scripts/publish-update-channel.mjs");
+const checkSrc = readSrc("scripts/check-update.mjs");
+const mainSrc = readSrc("electron/main.mjs");
+
+let pass = 0;
+const failures = [];
+function check(name, fn) {
+  try {
+    if (fn() === false) throw new Error("断言返回 false");
+    pass += 1;
+    console.log(`  ok  ${name}`);
+  } catch (err) {
+    failures.push(name);
+    console.log(`  FAIL  ${name} · ${err?.message ?? err}`);
+  }
+}
+const has = (src, needle) => {
+  if (!src.includes(needle)) throw new Error(`缺少标记：${needle}`);
+  return true;
+};
+const eq = (a, b, what) => {
+  if (a !== b) throw new Error(`${what}：期望 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}`);
+  return true;
+};
+
+// ---- 纯函数：stable 目录约定 -------------------------------------------------
+check("稳定安装包目录 = 各更新通道下的 installers/（隔离 env，不读真机）", () => {
+  const env = {
+    APPDATA: "C:\\fake\\roaming",
+    LOCALAPPDATA: "C:\\fake\\local",
+  };
+  const dirs = installerDirs(env);
+  return eq(dirs.length, 2, "通道数") &&
+    eq(dirs[0], join("C:\\fake\\roaming", "omnibox-queryparser", CHANNEL_DIR, INSTALLERS_DIR), "主目录") &&
+    eq(dirs[1], join("C:\\fake\\local", "omnibox-queryparser", CHANNEL_DIR, INSTALLERS_DIR), "兼容目录");
+});
+
+check("相对 installerFile 优先解析到清单同目录的 installers/，不依赖源码路径", () => {
+  const env = { APPDATA: "C:\\fake\\roaming", LOCALAPPDATA: "C:\\fake\\local" };
+  const manifestPath = "D:\\other\\place\\" + CHANNEL_FILE;
+  const latest = {
+    installerFile: "MiniBrowser-0.0.1-X-nsis.exe",
+    file: "MiniBrowser-0.0.1-X-nsis.exe",
+    installerPath: "C:\\Users\\谭向晨\\Desktop\\hhhhhhhhh\\release\\MiniBrowser-old.exe",
+  };
+  const c = installerCandidates(latest, manifestPath, env);
+  return eq(c[0], join("D:\\other\\place", INSTALLERS_DIR, latest.installerFile), "首选候选") &&
+    eq(c.includes(latest.installerPath), true, "历史绝对路径仅兜底保留");
+});
+
+check("路径穿越的 installerFile 被拒绝（只认纯文件名）", () => {
+  const env = { APPDATA: "C:\\fake\\roaming", LOCALAPPDATA: "C:\\fake\\local" };
+  const c = installerCandidates({ installerFile: "..\\..\\evil.exe", file: "" }, "D:\\x\\" + CHANNEL_FILE, env);
+  return eq(c.length, 0, "无合法候选");
+});
+
+check("无清单路径（远程清单）时只在各稳定目录展开相对候选", () => {
+  const env = { APPDATA: "C:\\r", LOCALAPPDATA: "C:\\l" };
+  const c = installerCandidates({ installerFile: "app.exe", file: "app.exe" }, "", env);
+  return eq(c.length, 2, "两份稳定副本") &&
+    eq(c[0], join("C:\\r", "omnibox-queryparser", CHANNEL_DIR, INSTALLERS_DIR, "app.exe"), "主副本");
+});
+
+check("hasSourceAbsoluteInstaller 能识别历史绝对 installerPath", () => {
+  return eq(hasSourceAbsoluteInstaller({ installerPath: "C:\\src\\release\\x.exe" }), true, "旧清单") &&
+    eq(hasSourceAbsoluteInstaller({ installerFile: "x.exe", installerPath: "" }), false, "新清单");
+});
+
+// ---- 静态接线：发布侧不再写源码绝对路径 --------------------------------------
+check("release-lib.writeLatest 生成相对清单 + 复制稳定副本，且支持完全隔离注入", () => {
+  return has(libSrc, "installerFile: file") &&
+    has(libSrc, "installerPath: primaryDir ? join(primaryDir, file) : \"\"") &&
+    has(libSrc, "export function stageInstaller") &&
+    has(libSrc, "const releaseDir = opts.releaseDir || RELEASE") &&
+    has(libSrc, "const env = opts.env || process.env") &&
+    has(libSrc, "writeFileSync(join(releaseDir, \"latest.json\"), json, \"utf8\")") &&
+    has(libSrc, "publishDirs(env)") &&
+    has(libSrc, "copyFileSync(src, dst)");
+});
+
+check("build.mjs 不再把 release 绝对路径写进清单，且保留上一版", () => {
+  return has(buildSrc, "const published = writeLatest({") &&
+    has(buildSrc, "keepFiles: prevFile ? [prevFile] : []") &&
+    !buildSrc.includes("installerPath: join(RELEASE, finalName)");
+});
+
+check("publish-update-channel.mjs 兼容旧清单且只在缺失时补复制", () => {
+  return has(publishSrc, "stagedAlready") &&
+    has(publishSrc, "skipStage: stagedAlready") &&
+    has(publishSrc, "installerDirs()");
+});
+
+check("运行时 resolveInstaller 相对优先、历史绝对兜底", () => {
+  return has(centerSrc, "installerCandidates(latest, manifestPath)") &&
+    has(centerSrc, "const found = candidates.find((p) => existsSync(p))") &&
+    has(centerSrc, "manifestPath = fetched.manifestPath") &&
+    has(centerSrc, "resolveInstaller(latest, info.manifestPath)");
+});
+
+check("运行时独立重算 sha256 + size，双重校验待装文件", () => {
+  return has(centerSrc, "const digest = await sha256File(exePath)") &&
+    has(centerSrc, "actual = statSync(exePath).size") &&
+    has(centerSrc, "actual !== latest.size") &&
+    has(centerSrc, "已拒绝升级（安装包内容与清单不符）");
+});
+
+check("check-update.mjs 兼容旧清单并校验相对字段", () => {
+  return has(checkSrc, "installerFile") &&
+    has(checkSrc, "installerCandidates") &&
+    has(checkSrc, "hasSourceAbsoluteInstaller") &&
+    has(checkSrc, "WARN] 当前 latest.json 为旧格式");
+});
+
+check("main.mjs 仍统一走 update-channel 路径约定（发布/运行时不漂移）", () => {
+  return has(mainSrc, "sourceCandidates") &&
+    has(mainSrc, "from \"./update-channel.mjs\"");
+});
+
+check("update:channel:check 已接入 package.json 与 verify:all", () => {
+  const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  return eq(pkg.scripts["update:channel:check"], "node scripts/check-update-channel.mjs", "脚本") &&
+    has(readSrc("scripts/verify-all.mjs"), "update:channel:check");
+});
+
+// ---- 磁盘 fixture：清单读自别处，仍能相对定位稳定副本 -------------------------
+const tmp = mkdtempSync(join(tmpdir(), "mb-update-channel-"));
+try {
+  const fakeEnv = { APPDATA: join(tmp, "roaming"), LOCALAPPDATA: join(tmp, "local") };
+  const updatesDir = join(fakeEnv.APPDATA, "omnibox-queryparser", CHANNEL_DIR);
+  const installers = join(updatesDir, INSTALLERS_DIR);
+  mkdirSync(installers, { recursive: true });
+  const manifestPath = join(updatesDir, CHANNEL_FILE);
+  const exeName = "MiniBrowser-0.0.1-20261117000000-nsis.exe";
+  const payload = Buffer.from("FAKE-NSIS-PAYLOAD-FOR-CHANNEL-CHECK");
+  writeFileSync(join(installers, exeName), payload);
+  const digest = createHash("sha256").update(payload).digest("hex");
+  const latest = {
+    buildSeq: 99,
+    installerFile: exeName,
+    file: exeName,
+    installerPath: join(tmp, "source-tree-that-may-disappear", exeName),
+    sha256: digest,
+    size: payload.length,
+  };
+  writeFileSync(manifestPath, JSON.stringify(latest, null, 2));
+
+  check("fixture：清单在 updates/、副本在 installers/，相对解析命中真实文件", () => {
+    const c = installerCandidates(latest, manifestPath, fakeEnv);
+    const found = c.find((p) => existsSync(p));
+    return eq(found, join(installers, exeName), "命中目标") &&
+      eq(createHash("sha256").update(readFileSync(found)).digest("hex"), digest, "sha256");
+  });
+
+  check("fixture：源码树消失后仍可定位（不依赖 installerPath）", () => {
+    const stripped = { ...latest, installerPath: "" };
+    const c = installerCandidates(stripped, manifestPath, fakeEnv);
+    return eq(c.find((p) => existsSync(p)), join(installers, exeName), "仍命中稳定副本");
+  });
+
+  check("fixture：清单换到任意目录，相对 installers/ 依旧成立", () => {
+    const otherDir = join(tmp, "moved", "somewhere");
+    mkdirSync(join(otherDir, INSTALLERS_DIR), { recursive: true });
+    const otherManifest = join(otherDir, CHANNEL_FILE);
+    writeFileSync(join(otherDir, INSTALLERS_DIR, exeName), payload);
+    return eq(
+      installerCandidates(latest, otherManifest, fakeEnv)[0],
+      join(otherDir, INSTALLERS_DIR, exeName),
+      "跟随清单目录",
+    );
+  });
+
+  check("fixture：新清单不含源码绝对路径", () => {
+    return eq(hasSourceAbsoluteInstaller(latest), true, "历史字段仍在（仅兜底）") &&
+      eq(latest.installerFile, exeName, "主字段是相对文件名");
+  });
+
+  check("fixture：writeLatest 完全隔离注入，不写真实 release / APPDATA", () => {
+    // 用注入的 releaseDir + env，把真相源与通道全部指向临时目录
+    const isoRelease = join(tmp, "iso-release");
+    mkdirSync(isoRelease, { recursive: true });
+    writeFileSync(join(isoRelease, exeName), payload);
+    const realLatest = readFileSync(join(ROOT, "release", CHANNEL_FILE), "utf8");
+    const result = writeLatest(
+      { buildSeq: 100, version: "0.0.1", file: exeName, sha256: digest, size: payload.length },
+      { installerFile: exeName, releaseDir: isoRelease, env: fakeEnv },
+    );
+    // 真相源只在临时目录生成；真实 release/latest.json 必须一字未动
+    const isoJson = JSON.parse(readFileSync(join(isoRelease, CHANNEL_FILE), "utf8"));
+    const untouched = readFileSync(join(ROOT, "release", CHANNEL_FILE), "utf8") === realLatest;
+    const allStaged = installerDirs(fakeEnv).every((d) => existsSync(join(d, exeName)));
+    return eq(isoJson.installerFile, exeName, "相对字段") &&
+      eq(result.staged.length >= 1, true, "至少复制一份新副本") &&
+      eq(allStaged, true, "两个稳定目录均已有副本") &&
+      eq(untouched, true, "真实 release/latest.json 未被污染");
+  });
+} finally {
+  try { rmSync(tmp, { recursive: true, force: true }); } catch { /* 忽略 */ }
+}
+
+console.log("");
+if (failures.length) {
+  console.log(`[update:channel] 结论：FAIL（${failures.length} 项）`);
+  for (const f of failures) console.log(`  - ${f}`);
+  process.exit(1);
+}
+console.log(`[update:channel] 结论：PASS（${pass} 项）`);

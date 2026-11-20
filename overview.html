@@ -1,0 +1,400 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>地址栏搜索 · 项目全景</title>
+<style>
+:root{
+  --bg:#F7F8F6; --surface:#FFFFFF; --surface2:#F1F3EF;
+  --ink:#1C1F1D; --ink2:#474E49; --muted:#7C837D;
+  --line:#E2E6E0; --line2:#CFD5CD;
+  --accent:#2C6A5B; --accent-soft:#E8F2EE; --accent-line:#BFDCD1;
+  --warn:#A15C1E; --warn-soft:#FBF1E5; --warn-line:#EBD6BA;
+  --blue:#185FA5; --blue-soft:#E6F1FB;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,"SF Mono",Consolas,"Liberation Mono",monospace;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:14.5px;line-height:1.75;-webkit-font-smoothing:antialiased}
+.wrap{max-width:1160px;margin:0 auto;padding:56px 40px 100px;display:grid;grid-template-columns:190px minmax(0,1fr);gap:56px}
+.rail{position:sticky;top:56px;align-self:start;font-size:12.5px}
+.rail .cap{color:var(--muted);letter-spacing:.12em;margin-bottom:14px}
+.rail a{display:block;color:var(--ink2);text-decoration:none;padding:5px 0 5px 12px;border-left:2px solid var(--line);line-height:1.5}
+.rail a:hover{color:var(--accent)}
+.rail a.on{color:var(--accent);border-left-color:var(--accent)}
+main{min-width:0}
+.kicker{font-size:12px;letter-spacing:.16em;color:var(--accent);margin-bottom:14px}
+h1{font-size:34px;line-height:1.28;letter-spacing:-.02em;margin:0 0 18px;font-weight:600}
+.lede{font-size:16px;color:var(--ink2);line-height:1.85;margin:0 0 22px;max-width:720px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}
+.chip{font-size:11.5px;font-family:var(--mono);color:var(--ink2);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px 11px}
+section{scroll-margin-top:32px;padding-top:52px}
+h2{font-size:20px;font-weight:600;letter-spacing:-.01em;margin:0 0 6px;display:flex;align-items:baseline;gap:12px}
+h2 .num{font-family:var(--mono);font-size:12px;color:var(--accent);font-weight:400}
+.sub{color:var(--muted);font-size:13px;margin:0 0 22px}
+h3{font-size:14.5px;font-weight:600;margin:28px 0 10px}
+p{margin:0 0 14px}
+strong{font-weight:600}
+code{font-family:var(--mono);font-size:.88em;background:var(--surface2);border:1px solid var(--line);border-radius:4px;padding:1px 5px;color:var(--ink)}
+.num-t{font-family:var(--mono);font-variant-numeric:tabular-nums}
+.pull{background:var(--accent-soft);border:1px solid var(--accent-line);border-left:3px solid var(--accent);border-radius:10px;padding:20px 24px;margin:0 0 8px;font-size:15px;line-height:1.85;color:#1F3D35}
+.pull .lbl{display:block;font-size:11px;letter-spacing:.14em;color:var(--accent);margin-bottom:8px}
+.note{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 20px;margin:16px 0;color:var(--ink2);font-size:13.5px}
+.warnbox{background:var(--warn-soft);border:1px solid var(--warn-line);border-left:3px solid var(--warn);border-radius:10px;padding:16px 20px;margin:16px 0;color:#5B3A17;font-size:13.5px}
+.flow{display:flex;align-items:stretch;gap:8px;margin:18px 0 12px;flex-wrap:wrap}
+.flow .step{flex:1 1 0;min-width:130px;background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:14px 14px 13px}
+.flow .step.hi{background:var(--accent-soft);border-color:var(--accent-line)}
+.flow .step b{display:block;font-size:13.5px;font-weight:600;margin-bottom:3px}
+.flow .step span{font-size:11.5px;color:var(--muted);font-family:var(--mono)}
+.flow .arw{align-self:center;color:var(--line2);font-size:16px;flex:0 0 auto}
+table{width:100%;border-collapse:collapse;margin:8px 0 18px;font-size:13.5px;background:var(--surface);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+th{text-align:left;font-size:11.5px;font-weight:500;letter-spacing:.06em;color:var(--muted);background:var(--surface2);padding:10px 14px;border-bottom:1px solid var(--line)}
+td{padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:top;color:var(--ink2)}
+tr:last-child td{border-bottom:none}
+td:first-child{color:var(--ink);white-space:nowrap}
+td code{white-space:nowrap}
+.metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:8px 0 20px}
+.metric{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:16px 18px}
+.metric .v{font-family:var(--mono);font-size:23px;letter-spacing:-.03em;color:var(--ink);line-height:1.2}
+.metric .k{font-size:11.5px;color:var(--muted);margin-top:6px}
+.metric.good .v{color:var(--accent)}
+ul.clean{list-style:none;padding:0;margin:8px 0 18px}
+ul.clean li{position:relative;padding:0 0 0 18px;margin-bottom:11px;color:var(--ink2);font-size:13.5px}
+ul.clean li:before{content:"";position:absolute;left:2px;top:9px;width:5px;height:5px;border-radius:1px;background:var(--accent-line)}
+ul.clean li b{color:var(--ink);font-weight:600}
+.bugs{display:grid;gap:10px}
+.bug{display:grid;grid-template-columns:112px minmax(0,1fr);gap:16px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:15px 18px}
+.bug .delta{font-family:var(--mono);font-size:12.5px;color:var(--accent);padding-top:2px;line-height:1.6}
+.bug .body b{display:block;font-size:13.5px;font-weight:600;margin-bottom:3px}
+.bug .body span{font-size:13px;color:var(--ink2)}
+.pri{display:grid;gap:10px;margin-top:8px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:17px 20px}
+.card.p0{border-color:var(--accent-line);background:var(--accent-soft)}
+.card .head{display:flex;align-items:center;gap:10px;margin-bottom:7px}
+.badge{font-family:var(--mono);font-size:10.5px;letter-spacing:.06em;border-radius:4px;padding:2px 7px;border:1px solid var(--line2);color:var(--muted)}
+.card.p0 .badge{background:var(--accent);border-color:var(--accent);color:#fff}
+.card .head b{font-size:14.5px;font-weight:600}
+.card p{font-size:13.5px;color:var(--ink2);margin:0}
+.card .tag{display:inline-block;font-size:11.5px;color:var(--muted);margin-top:9px}
+.stepper{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:8px 0 20px}
+.stepper .s{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:9px 13px;font-size:13px}
+.stepper .s.doing{border-color:var(--accent-line);background:var(--accent-soft);color:var(--accent)}
+.stepper .s.done{border-color:var(--accent-line);background:var(--surface);color:var(--accent)}
+.stepper .sep{color:var(--line2);font-size:13px}
+.answer{background:var(--ink);color:#F2F4F1;border-radius:12px;padding:24px 26px;margin-top:22px}
+.answer .lbl{font-size:11px;letter-spacing:.16em;color:#9FC4B7;margin-bottom:10px}
+.answer h3{color:#fff;font-size:17px;margin:0 0 10px;font-weight:600}
+.answer p{color:#D6DDD8;font-size:13.5px;margin:0 0 10px}
+.answer p:last-child{margin-bottom:0}
+footer{margin-top:60px;padding-top:20px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+@media(max-width:900px){.wrap{grid-template-columns:1fr;padding:36px 20px 70px;gap:0}.rail{display:none}.metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.bug{grid-template-columns:1fr;gap:4px}}
+@media print{.rail{display:none}.wrap{display:block;max-width:none;padding:0}body{background:#fff}section{break-inside:avoid}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<aside class="rail">
+  <div class="cap">目录</div>
+  <a href="#s0" class="on">00 · 主线</a>
+  <a href="#s1">01 · 全景链路</a>
+  <a href="#s2">02 · 查询理解层</a>
+  <a href="#s3">03 · 召回层</a>
+  <a href="#s4">04 · 数据模型</a>
+  <a href="#s5">05 · 评估体系</a>
+  <a href="#s6">06 · 真 bug 证据链</a>
+  <a href="#s7">07 · 当前状态</a>
+  <a href="#s8">08 · 下一步</a>
+  <a href="#s9">09 · 整理时发现</a>
+</aside>
+<main>
+
+<div class="kicker">PROJECT OVERVIEW / 地址栏检索</div>
+<h1>从「设计一个浏览器」<br>收敛到「把地址栏搜索做到能测量、能改进」</h1>
+<p class="lede">四层实现打底，一套评估体系收口。真正建成的不是一个更准的搜索框，而是一套不允许指标静默漂移、且能持续把真 bug 顶到水面上的测量机制。</p>
+<div class="chips">
+  <span class="chip">v3 corpus · 600 篇 / 1430 条</span>
+  <span class="chip">347 tests</span>
+  <span class="chip">MRR 0.7984(v3) · 0.8627(v4) · 1.0000(地址栏)</span>
+  <span class="chip">p95 18.2ms(v3) · 25.7ms(v4) · 16.5ms(地址栏) / 30ms 预算</span>
+  <span class="chip">延迟门禁：模式感知三区带</span>
+</div>
+
+<section id="s0">
+  <h2><span class="num">00</span>主线与结论</h2>
+  <p class="sub">一句话看懂这条线在做什么</p>
+  <div class="pull">
+    <span class="lbl">主线</span>
+    前三层（parser / 召回 / 数据模型）负责「能跑」；第四层（评估体系）负责「能测」。所有关键进展都发生在第四层建好之后——<strong>先把测量做准，问题才浮得出来</strong>。六个真 bug 没有一个是调参能解决的，全部由语料和门禁逼出来。
+    <br><br>
+    <span class="lbl" style="margin-top:14px">结论</span>
+    如果只做一件，选<strong>接真实本地 embedding</strong>：它是唯一一件「现在做、后面所有事都受益」的事，同时激活 naturalQuery、mixedLang 与跨语言检索；其余几条都是局部修补。
+  </div>
+  <div class="warnbox"><strong>但有一个不能被优化掉的前提：</strong>全部指标建立在合成语料上。600 篇程序生成页面的正文分布（导航噪声、代码块、多语言混排、重复模板）与真实网页不同。在没有真实语料重跑之前，所有数字只说明「在自建考场上考得好」。</div>
+</section>
+
+<section id="s1">
+  <h2><span class="num">01</span>全景链路</h2>
+  <p class="sub">四层横向推进，评估层反向驱动修复，形成闭环</p>
+  <div class="flow">
+    <div class="step"><b>查询理解</b><span>266 用例</span></div>
+    <div class="arw">→</div>
+    <div class="step"><b>四通道召回</b><span>30ms 预算</span></div>
+    <div class="arw">→</div>
+    <div class="step"><b>数据模型</b><span>正文只存一次</span></div>
+    <div class="arw">→</div>
+    <div class="step hi"><b>评估体系</b><span>三代语料 · 最值钱</span></div>
+  </div>
+  <div class="note">回环：评估体系 → 暴露 6 个真 bug → 回头修实现 → 指标可复测。加上 demo（地址栏界面 / 真接口 / 桌面快捷方式），整条线能双击打开真敲，不是纸面指标。</div>
+</section>
+
+<section id="s2">
+  <h2><span class="num">02</span>查询理解层（parser）</h2>
+  <p class="sub">把用户敲进地址栏的一串字符变成结构化意图</p>
+  <table>
+    <thead><tr><th>模块</th><th>内容</th></tr></thead>
+    <tbody>
+      <tr><td><code>classifyForms</code></td><td>输入形态判定：URL / 域名 / IP / localhost / 邮箱 / 算式 / 搜索词 / 超长，含协议清单与危险协议标记</td></tr>
+      <tr><td><code>normalizeWithMap</code></td><td>全角→半角→简繁→小写→NFKC；按码点遍历并维护 <code>offsetMap</code>，1→N 展开共享原始下标</td></tr>
+      <tr><td><code>tokenize</code></td><td>中英混合分词，CJK 单字 + 二元组，<code>isTail</code> 标记</td></tr>
+      <tr><td><code>buildVariants</code></td><td><code>raw</code> / <code>norm</code> / <code>despaced</code> / <code>pinyinFull</code> / <code>pinyinInit</code> 五类变体</td></tr>
+      <tr><td><code>scoreIntents</code></td><td>六类意图打分（navigate / search / command / site / local / bang），sum-to-1 归一，竞争性兜底</td></tr>
+      <tr><td><code>extractDirectives</code> + <code>parseQuery</code></td><td><code>&gt;</code> / <code>@</code> / <code>!</code> 指令抽取，主流程编排，<code>degraded</code> 降级兜底</td></tr>
+    </tbody>
+  </table>
+  <p><strong>266 个用例</strong>守着这一层。中途修过一个典型问题：竞争性兜底误伤算式场景（<code>1+1</code> 被判成 command 0.71 / search 0.29），加了 <code>command === 0</code> 排除。</p>
+</section>
+
+<section id="s3">
+  <h2><span class="num">03</span>召回层</h2>
+  <p class="sub">热表 / Trie / FTS5 / 向量，四通道，30ms 预算</p>
+  <div class="metrics">
+    <div class="metric good"><div class="v">2.39ms</div><div class="k">10k 文档 p50</div></div>
+    <div class="metric good"><div class="v">6.19ms</div><div class="k">10k 文档 p95（召回压测）</div></div>
+    <div class="metric good"><div class="v">100 / 100</div><div class="k">查询落在预算内</div></div>
+  </div>
+  <h3>不那么显眼但很关键的工程</h3>
+  <ul class="clean">
+    <li><b>FTS5 是真 SQLite</b>，不是内存 BM25 兜底。中文按二元组写入，查询按短语构造。</li>
+    <li><b>worker 线程隔离</b>：主线程事件循环抖动 p95 从 <span class="num-t">13.15ms</span> 降到 <span class="num-t">2.78ms</span>。FTS 与向量挪出主线程后 IPC 多花 0.2ms，换来约 10ms 的主线程稳定性——这笔交易划算。</li>
+    <li><b>落盘持久化</b>：WAL、contentless FTS、SimHash 去重、TTL、配额淘汰、schema 迁移、损坏库隔离。1 万 URL 写入 <span class="num-t">558ms</span>，冷启动 <span class="num-t">104ms</span>。</li>
+    <li><b>启动保护</b>：非空库打开失败时<strong>抛错而不是静默建空库</strong>。这条是踩出来的——加 <code>url_host</code> 列时索引建早了，旧库被隔离、数据清零，测试才发现。</li>
+  </ul>
+</section>
+
+<section id="s4">
+  <h2><span class="num">04</span>数据模型的一个重要设计</h2>
+  <p class="sub">documents + aliases：正文只存一次，多个别名共享</p>
+  <p><code>documents</code>（正文一份）+ <code>aliases</code>（每个真实 URL 一行）。10k URL 只落 <strong>8k 份正文</strong>，写入快 <strong>14%</strong>，存储从 <strong>3.0MB 降到 1.8MB</strong>。</p>
+  <div class="note">别名展开有 per-doc 上限 3，超出部分用 <code>moreAliases</code> 告诉前端「还有几个」。既控制展开成本，又不丢失信息。</div>
+</section>
+
+<section id="s5">
+  <h2><span class="num">05</span>评估体系</h2>
+  <p class="sub">整条线里最值钱的部分 · 语料演进三代</p>
+  <table>
+    <thead><tr><th>版本</th><th>规模</th><th>暴露了什么</th></tr></thead>
+    <tbody>
+      <tr><td>v1（demo 种子）</td><td class="num-t">46 篇</td><td>MRR 0.96，指标虚高，什么都测不出来</td></tr>
+      <tr><td>v1 扩充</td><td class="num-t">540 篇 / 1050 条</td><td>指标跌到 0.5656，<strong>这才开始有真信号</strong></td></tr>
+      <tr><td>v2 自洽</td><td class="num-t">540 篇 / 1050 条</td><td>修掉 93% 页面标题互为前后缀的构造缺陷</td></tr>
+      <tr><td>v3 难度</td><td class="num-t">600 篇 / 1430 条</td><td>四类新查询暴露真实缺口</td></tr>
+    </tbody>
+  </table>
+  <h3>让指标可信的配套设施</h3>
+  <ul class="clean">
+    <li><b>基线指纹</b>：数据集变了直接 FAIL；2026-11-09 起扩展为「数据集 + 运行环境/实现」双指纹，Node / tsx / 源码 hash 变化会在 --compare 时显式告警</li>
+    <li><b>去重专项门禁</b>：FP &gt; 0 即失败</li>
+    <li><b>延迟取 5 次中位数 + 模式感知三区带</b>：单次离群不再打挂门禁；同一实现连续独立进程有冷/热双峰（v4 ~21–25ms 快态、~29–31ms 冷态；v3 ~15–18ms、~21ms），<code>--compare</code> 按「相对差 三区带」判定（≤30% 同态仅 >5ms 才 FAIL；30%–75% 中间带标不可判定需复跑；>75% 严重劣化必 FAIL），冷/热跳变不再误报</li>
+    <li><b>向量阈值标定</b>：换模型后重测相关 / 不相关 / 负例三类余弦分布，store / eval / demo 共用同一下限</li>
+  </ul>
+  <div class="pull" style="margin-top:18px"><span class="lbl">为什么值钱</span>它把「感觉变好了」变成「哪一类查询、从多少涨到多少、由哪条改动引起」。下一节六个 bug 全部是这套设施的产物，而不是调参的产物。</div>
+</section>
+
+<section id="s6">
+  <h2><span class="num">06</span>靠这套评估抓出来的真 bug</h2>
+  <p class="sub">这一串里，没有一个是调参能解决的</p>
+  <div class="bugs">
+    <div class="bug"><div class="delta">1.99% → 100%</div><div class="body"><b>去重精确率</b><span>444 对不相关文档被误合并，标题 Jaccard ≥ 0.8 判据修到 100%</span></div></div>
+    <div class="bug"><div class="delta">15.28% → 100%</div><div class="body"><b>去重召回</b><span>跨语言版本从未被合并，加 hreflang 语言组 + URL 镜像规则才补上</span></div></div>
+    <div class="bug"><div class="delta">0.0156 → 0.9467</div><div class="body"><b>分块召回</b><span>两词分属不同块就完全不可达，改成逐词 OR + 覆盖率</span></div></div>
+    <div class="bug"><div class="delta">68% → 100%</div><div class="body"><b>NFKC 口径不一致</b><span>查询侧归一了、索引侧没有，中文标题的全角「：」让整类查询判假（titlePrefix）</span></div></div>
+    <div class="bug"><div class="delta">17.5% → 100%</div><div class="body"><b>拼音分词边界</b><span>v2 讨论帖把「类目+讨论帖」连写成一个 token，查询按语义拆开（pinyinInitials）</span></div></div>
+    <div class="bug"><div class="delta">信号丢失</div><div class="body"><b>拼音信号被覆盖</b><span>一个正确的意图配了过宽判据，「让位给字面命中」实现成了「让位给任何命中」，丢掉唯一区分项</span></div></div>
+  </div>
+</section>
+
+<section id="s7">
+  <h2><span class="num">07</span>当前状态</h2>
+  <p class="sub">v3 基线（2026-11-10 预热+模式感知口径重建）· 347 个测试用例</p>
+  <div class="metrics">
+    <div class="metric good"><div class="v">0.7984</div><div class="k">MRR</div></div>
+    <div class="metric"><div class="v">81.80%</div><div class="k">Recall@10</div></div>
+    <div class="metric"><div class="v">78.44%</div><div class="k">Top-1</div></div>
+    <div class="metric"><div class="v">16.41%</div><div class="k">零结果</div></div>
+    <div class="metric"><div class="v">3.33%</div><div class="k">误召回</div></div>
+    <div class="metric"><div class="v">18.21ms</div><div class="k">p95（v3 评估基线·快态稳态）</div></div>
+  </div>
+  <div class="note"><strong>加上 demo</strong>：地址栏界面、真接口、桌面快捷方式，能双击打开真敲。</div>
+  <div class="note"><strong>基线重建过两次，看板是第二次（P0 后，2026-11-09 23:31）的数字</strong>：① 22:28 阶段① 重建——worker 入口修复后 FTS 正文分块通道才真正可用，旧值（MRR 0.8085 / Recall@10 86.33% / Top-1 77.89% / 零结果 8.52% / p95 4.48ms）全部作废，留档于 <code>eval/baseline.pre-worker-fix.json</code>；当时只有 bodyFragment 与 crossBlock 两个变体变化，其余 10 个逐位不变。② P0 换真 embedding 后再次重建，词袋基线留档 <code>eval/baseline.pre-embed.json</code>。两次重建与旧值之间都不可直接比较。</div>
+  <div class="note"><strong>P0 已落地，但结论反转</strong>：向量通道换成 384 维本地 ONNX 真 embedding（50 语言）后，语义通道确实被激活（中英同义余弦 0.681 vs 无关 0.159；关闭 vec 后 naturalQuery / mixedLang 直接归零；demo 里中文自然语言查询能命中 React Hooks 文档、乱码正确返回空），但 v3 合成语料上的净指标<strong>低于</strong>旧词袋基线。根因是 600 篇模板页语义空间塌缩、负例与正例余弦严重重叠，不是模型失效。旧基线留档 <code>eval/baseline.pre-embed.json</code>。<b>2026-11-10 已在 840 篇真实网页上复测：这是自建考场的问题，不是模型问题，P1 结构性阻塞已解除</b>（数据见下方 v4 段）。</div>
+  <div class="note"><strong>2026-11-10 验收状态</strong>：<code>npm test</code> <b>24 files / 347 tests</b> 全绿（阶段③新增 3 条 + 阶段② 6 条）、<code>tsc --noEmit</code> 干净、<code>npm run eval -- --compare --no-write</code> 与 <code>npm run eval:real -- --compare --no-write</code> 确定性指标零差异且门禁 ok（延迟门禁已升级为「预热 + 模式感知三区带」，冷/热进程双峰不再误报 FAIL）。此前 vitest 全红已定位为默认 <code>pool=forks|threads</code> 下 runner chunk 双实例（模块级 <code>runner</code> 未注入），与源码、<code>NODE_OPTIONS</code>、依赖版本、中文路径、Vite 缓存均无关；改用 <code>--pool=vmForks</code> 后恢复，参数已固化进 <code>package.json</code> 的 test 脚本，<b>不是源码回归</b>。</div>
+  <div class="note"><strong>阶段②③修复的验收（2026-11-10）</strong>：<code>npm test</code> 24 files / <b>347 tests</b> 全绿、<code>tsc --noEmit</code> 干净、地址栏集 MRR <b>1.0000</b>（Recall@10 100%、Top-1 100%、零结果 0%、误召回 0%）、v3 合成 MRR <b>0.7984</b>（+1.66%，误召回 3.33% 不变）、v4 真实 MRR <b>0.8627</b>（+0.20%，误召回 0 不变）。三套基线均已重建，旧基线留档 <code>baseline*.pre-relax-parallel.json</code>。</div>
+  <div class="note"><strong>阶段③排序层修复：意图词污染标题覆盖度（缺陷已定位并修复）</strong>。阶段③前半段（放宽档改并行取候选）修好了召回层，但<b>排序层仍用带意图词的原查询算标题覆盖度</b>——两层口径漂移。<br><br><b>归因（先出证据，不猜）</b>：① <code>eval/diagnoseShortNL.ts</code> 证明 shortNL 的 FTS 通道<b>全部命中</b>、分语种 MRR 几乎全 1.0 → <b>瓶颈不在召回层</b>；② <code>--debug-top1</code> 拿到 3 条 Top-1 失误的特征贡献明细；③ <code>eval/diagnoseRelaxFalseRecall.ts</code> 确认是「URL 路径含 <code>api</code> 的噪声页顶到第一」；④ <code>eval/diagnoseIntentPollutesCoverage.ts</code> 给出决定性数据——含意图词的 91 条正向查询中<b>69 条</b>的 cov(原查询) = −1（正确页被判定标题不匹配、掉到 0.2 地板），<b>69 条全部</b>可用实体部分救回；例："Árbol de api" cov −1 → match 0.2，实体部分 cov 0.1455 → match 0.6155。<br><br><b>修法</b>：① 把意图词判定抽成不依赖 SQLite 的 <code>src/recall/intentModifier.ts</code>，<b>召回层（fts.ts）与排序层（ranker.ts）共用同一份口径</b>，杜绝漂移；② 排序层用「实体部分」重算标题覆盖度并取两者更高（<code>titleCoverageOf</code>）；③ 给词级覆盖加<b>词边界判定</b>——拉丁词左右不能紧邻字母数字，"Grid Column" 不再命中 "grid-auto-columns"（那是另一个 CSS 属性）。<br><br><b>效果（A/B 实测，非推断）</b>：临时换回旧 <code>ranker.ts</code> 跑同一份查询集 = <b>MRR 0.9970 / Top-1 99.40%</b>（3 条失误），换回修复版 = <b>MRR 1.0000 / Top-1 100.00%</b>，3 条全中。新增回归测试 <code>test/intentModifierRanking.test.ts</code>（10 条），全量 347 全绿。</div>
+  <div class="note"><strong>阶段③扩充中文真实语料：mixedLang 从 n=6 到 n=32</strong>。<code>mixedLang</code> 变体（中文页 + 标题含拉丁实体名 + 合成中文意图后缀）此前只有 6 条样本，MRR 1.0000 但<b>统计上没有意义</b>。<b>不是简单加语料量</b>——先做漏斗分析定位真瓶颈：现有 91 篇中文页里，标题有拉丁词的 83 篇中，<b>173 次因「拉丁词在全语料不唯一」被卡</b>，只有 6 次通过（notUnique 173 ≫ ok 6）。所以盲目扩量只会加剧碰撞。<br><br><b>按证据选池</b>：抓取脚本新增 <code>--glossary-zh &lt;n&gt;</code>（zh-CN 术语页）与 <code>--webapi-zh &lt;n&gt;</code>（zh-CN <code>/docs/Web/</code> 参考页）两个定向补抓池，<b>不重跑常规语言池</b>（避免扰动既有语料的采样分布），且<b>只抓 zh-CN 不抓 zh-TW</b>（两者术语同名，同抓会让同一拉丁词在语料里出现两次、反而破坏唯一性闸门）。实测 Glossary 池产出率偏低（10/133，中文标题主体是译名），<code>/docs/Web/</code> 池产出率显著更高（标题主体保留拉丁实体名，如 "AesCtrParams"）。<br><br><b>结果</b>：语料 500 → <b>840 篇</b>（zh 91 → 431，corpus-v5），<code>mixedLang</code> 候选 6 → <b>32</b> 条（5.3 倍），地址栏集 528 → 554 条、v4 623 → 618 条。三套评估<b>全部零回归</b>：v3 合成逐位 +0.00%（语料无关，符合预期）、v4 真实 0.8434 → <b>0.8627</b>、地址栏 0.9960 → <b>1.0000</b>（<code>mixedLang</code> 32 条也全中）。</div>
+  <div class="note"><strong>本轮踩到并修掉的一个真实陷阱：SIGTERM 会留下满载孤儿进程</strong>。用前台命令跑评估、超时被中断后，<code>tsx</code> 子进程<b>不会退出</b>，继续满核跑——实测留下 PID 15652 / 11432 / 23544 等孤儿（累计 CPU 各 700–1070 秒），导致后续评估的 p95 从 20.75ms 虚高到 128–181ms，一度被误判为「语料扩大 68% 导致的性能回归」。<b>用「旧语料 + 同样索引规模」做对照</b>（500 篇 / chunks=10875 / db=11672 KiB 与新语料一致）才定位到是环境噪声而非代码问题：清掉孤儿进程后同一条命令 p95 = <b>20.75ms</b>（5 次采样 27.51/20.97/20.75/20.75/20.09），比旧基线 23.32ms 还低。<b>结论已固化为纪律</b>：评估一律走后台任务（不 SIGTERM 前台），中断后先查 <code>node</code> 残留进程。</div>
+  <div class="note"><strong>v4 真实语料（P1 阻塞已解除）</strong>：新增 <code>eval/corpus.real.jsonl</code>（<b>840 篇</b>真实页面 / 约 4.7MB，MDN 795 + Python docs 44 + hf-mirror 1，9 种语言，<b>corpus-v5</b>：500 篇基础 + 阶段③定向补抓 340 篇 zh-CN）与抓取脚本 <code>eval/fetchRealCorpus.ts</code>（遵守 robots、并发 ≤4、可重跑、<code>--glossary-zh</code> / <code>--webapi-zh</code> 定向补抓）。<code>eval/calibrateReal.ts</code> 重标定结果：<b>负例最高余弦 p50 0.253 / p95 0.469，正向查询 best 余弦 p5 0.501 —— 硬阈值窗口存在，语义空间未塌缩</b>（v3 合成语料负例 p50 为 0.397，正负例重叠）；相关对 p50 0.481 vs 随机不相关对 p50 0.287。但纯向量 Top-1 仅 24.2% / Top-10 32.5%（查询刻意避开标题词、文档只编码前 512 字），所以当时只是「阻塞解除」，语义收益要靠完整评估才能定论。</div>
+
+  <div class="note"><strong>v4 完整评估已跑完（2026-11-10）</strong>：<code>eval/queries.real.jsonl</code> 共 <b>618 条</b>（正向 594 / 负例 24），查询逐字来自真实页面并过字面唯一性门禁（480 条唯一命中目标页、0 错页；119 条 <code>realTwoSpan</code> 字面 0 命中）。<code>npm run eval:real</code> 写 <code>baseline.real.json</code> / <code>latest.real.json</code>，<b>不覆盖 v3 基线</b>。下面数字与本节顶部看板（v3 合成语料）跨语料不可比。</div>
+
+  <div class="metrics">
+    <div class="metric good"><div class="v">0.8627</div><div class="k">MRR（v4 · 618 条）</div></div>
+    <div class="metric"><div class="v">87.21%</div><div class="k">Recall@10</div></div>
+    <div class="metric"><div class="v">85.52%</div><div class="k">Top-1</div></div>
+    <div class="metric"><div class="v">8.92%</div><div class="k">零结果率</div></div>
+    <div class="metric"><div class="v">0.00%</div><div class="k">误召回（n=24，粒度 4.17%）</div></div>
+    <div class="metric"><div class="v">25.70ms</div><div class="k">p95（v4 快态稳态；冷态 ~34ms）</div></div>
+  </div>
+
+  <div class="note"><strong>vec 消融把语义收益钉死了</strong>：<code>--min-vec 9 --no-write</code> 关掉向量通道后两组结果都逐位可复现。收益几乎全部落在「正文连续片段」上，<b>而不是</b>我一开始看日志时猜的双段拼接。</div>
+
+  <table>
+    <thead><tr><th>变体</th><th>vec ON MRR</th><th>vec OFF MRR</th><th>差值</th><th>零结果率 ON → OFF</th></tr></thead>
+    <tbody>
+      <tr><td>总体（594 正向）</td><td><b>0.8627</b></td><td>0.7786</td><td><b>+0.0841</b></td><td>8.92% → 20.71%</td></tr>
+      <tr><td><code>realBodyFragment</code></td><td>0.6278</td><td>0.2625</td><td><b>+0.3653</b></td><td><b>20.83% → 69.17%</b></td></tr>
+      <tr><td><code>realTwoSpan</code></td><td>0.6861</td><td>0.6336</td><td>+0.0525</td><td>24.14% → 34.48%</td></tr>
+      <tr><td><code>realDescription</code></td><td>1.0000</td><td>1.0000</td><td>0</td><td>0% → 0%</td></tr>
+      <tr><td><code>realTitle</code> / <code>realTitlePrefix</code> / 负例</td><td>1.0000 / 0.9958 / 0</td><td>逐位不变</td><td>0</td><td>—</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note"><strong>读这张表的三条边界</strong>：① <code>realTwoSpan</code> 整体字符串虽字面 0 命中，但词仍在文档里，关 vec 后仍靠 FTS 逐词 OR 召回——它的命中<b>不是</b>语义通道的功劳；② 收益集中在 <code>realBodyFragment</code>（从句中偏移、可跨句的连续片段，FTS 短语难命中），说明真模型补的是「字面召回够不着的正文」，不是替标题查询锦上添花；③ 负例仅 24 条，0% 误召回的粒度是 4.17%，不能外推。向量阈值全程沿用 v3 标定值，<b>未按 v4 重调</b>，避免对单一语料过拟合。</div>
+
+  <div class="note"><strong>P2 延迟双峰（已解决）</strong>：真实长正文把索引推到 <code>chunks=13040</code> / 临时库 16.1 MB。连续多次独立进程实测 p95 呈冷/热双峰（v4 快态 ~22–26ms、冷态 ~34ms；v3 快态 ~16–20ms、冷态 ~24ms），每次运行内部 5 次采样却很集中——是<b>每次评估启新 tsx 进程的冷/热状态</b>（ONNX 线程初始化 / CPU 调度 / 文件缓存），不是代码回归。据此已落两处修复：① 计时前完整预热 1 遍查询集（让本进程内进入稳态，结果丢弃、不进门禁）；② <code>--compare</code> 对 p95 做<b>模式感知三区带</b>——相对差 ≤30% 视为同态（仅绝对增加 >5ms 才 FAIL）、30%–75% 中间带标「不可判定（需复跑确认）」、>75% 视为严重劣化必 FAIL。实测冷/热跳变 ≤46%，全部落在中间带不误报；同态内 21→25（Δ4ms）不误判，真正 >5ms 的同态回归与严重劣化仍捕获。<b>基线（v3 18.21ms / v4 25.70ms / 地址栏 16.48ms）均取常驻 warm worker 的快态稳态值</b>，旧基线留档 <code>baseline.pre-warmup.json</code> / <code>baseline.real.pre-warmup.json</code>。</div>
+
+  <div class="note"><strong>阶段①策略 C：地址栏分布集（2026-11-10）</strong>：v4 解决了「真实网页」但依然没有「真实地址栏查询日志」。策略 C = 合成地址栏风格分布 + 用 T2Ranking / ORCAS 真实搜索日志做分布校验尺，避开许可地雷（T2Ranking Apache-2.0 可商用、ORCAS 仅非商业研究）。新增三个脚本：<code>npm run eval:build:addressbar</code> / <code>npm run eval:addressbar</code> / <code>npm run eval:validate</code>；查询仍从真实页面逐字派生（<b>不是</b>真实日志），只是重采样成地址栏形态（URL 直达 34% / 短关键词 34% / 中英混排 18% / 短自然语言 14%）。阶段③扩充中文语料后语料变为 840 篇，查询集随之重建为 554 条。</div>
+
+  <div class="metrics">
+    <div class="metric good"><div class="v">1.0000</div><div class="k">MRR（地址栏 · 554 条）</div></div>
+    <div class="metric"><div class="v">100.00%</div><div class="k">Recall@10</div></div>
+    <div class="metric"><div class="v">100.00%</div><div class="k">Top-1</div></div>
+    <div class="metric"><div class="v">0.00%</div><div class="k">零结果率</div></div>
+    <div class="metric"><div class="v">0.00%</div><div class="k">误召回（n=30，粒度 3.33%）</div></div>
+    <div class="metric"><div class="v">16.48ms</div><div class="k">p95（快态稳态）</div></div>
+  </div>
+
+  <div class="note"><strong>分布校验（策略 C 的核心）：</strong>按语种分别比对「非 URL 长度中位数」——中文 9 字 vs T2Ranking 10 字（偏离 +10%）、英文 14 字 vs ORCAS 18 字（偏离 −22%）、中英混排 13 字（介于 10–18）。三者全部落在 30% 合理性边界内。<b>为什么按语种比、不混算一个中位数</b>：T2R 与 ORCAS 是单语搜索日志，把中英混算再对两个单语参照是苹果对橘子；且本集受「字面唯一性闸门」约束、刻意双语，比真实搜索词偏长是预期内的。</div>
+
+  <div class="note"><strong>关于 p95 的诚实说明（本轮实测复核）</strong>：地址栏基线记录的 <b>22.71ms</b> 是<b>同态快态</b>的代表性值，但同一天连续三次独立进程实测为 <b>13.89 / 22.71 / 24.30ms</b>，且<b>单次运行内部</b>的 5 次采样就可跨 <b>16.21–25.83ms</b>（同一实现、同一查询集，跨度 ~59%）——比 v3/v4 的冷/热双峰更明显。三次相对基线的判定分别是 <b>−38.81%（中间带·不可判定）</b>、<b>+7.02%（同态·ok）</b>、<b>+0.00%（同态·ok）</b>，说明<b>模式感知三区带按预期工作</b>：抖动不误判为回归、也未误判为改善。<b>结论</b>：① 该 p95 <b>始终远低于 30ms 预算</b>（最坏 24.30ms），不是性能问题；② 但它<b>不适合做细粒度趋势线</b>，引用时必须写明"单次中位数 + 快态口径"，跨运行差 ±30% 以内属噪声；③ 要真正降延迟需另走工程优化（查询向量缓存、降 maxLength），不是靠调评估口径。</div>
+
+  <table>
+    <thead><tr><th>地址栏变体</th><th>条数</th><th>MRR</th><th>Top-1</th><th>零结果率</th><th>说明</th></tr></thead>
+    <tbody>
+      <tr><td>urlPrefix（URL 直达）</td><td>204</td><td>1.0000</td><td>100%</td><td>0%</td><td>地址栏最原生形态，字面命中，近乎满分</td></tr>
+      <tr><td>shortKeyword（短关键词）</td><td>204</td><td>1.0000</td><td>100%</td><td>0%</td><td>标题词 / 前缀，字面命中为主</td></tr>
+      <tr><td>mixedLang（中英混排）</td><td><b>32</b></td><td>1.0000</td><td>100%</td><td>0%</td><td>锚点字面唯一、合成中文意图后缀靠语义通道；<b>n 已从 6 扩到 32</b>（阶段③定向补抓 zh-CN 术语页与 Web 参考页）</td></tr>
+      <tr><td>shortNL（短自然语言）</td><td>84</td><td>1.0000</td><td>100%</td><td>0%</td><td>阶段③修复后满分：意图词不再当硬性 AND 门槛</td></tr>
+      <tr><td>negative（负例）</td><td>30</td><td>—</td><td>—</td><td>—</td><td>真实域名 + 离题 / 乱码，误召回 0%</td></tr>
+    </tbody>
+  </table>
+
+  <div class="note"><strong>生成器缺陷自查：前两轮数字作废</strong>。收紧长度时先后引入两个<strong>自造</strong>缺陷——① 用 <code>slice(0,20)</code> 截整条模板，产出 "extension.lastEr usa" 这类残词；② 锚点前缀搜索是<strong>倒序</strong>（注释写「最短」实际取「最长」），且边界规则只保护拉丁词，中文/韩文/俄文照样切在词中间（"배경 이"、"跨來源資"）。两轮数字（MRR 0.8695、0.8936）均<strong>作废</strong>。改为「按预算构造 + 锚点必须切在分块边界」后为 <b>0.9222</b>（整体 +5.27pp、零结果 11.04% → 5.02%）——这是<b>阶段②修复前</b>的基线，阶段②修复后升到 0.9724，<b>阶段③</b>再升到 0.9960。<b>教训</b>：中间那版「锚点截半个单词」反而拿到更高的 0.9055——残缺锚点是极罕见子串，FTS 短语匹配更容易排第一；<b>虚假的好看分数必须靠"查询是否像真人会输入的"来否决</b>，不能靠数字选优。</div>
+
+  <div class="note"><strong>与 v4（逐字派生）对比的三条结论：</strong>① 地址栏集整体指标<strong>高于</strong> v4（MRR 1.0000 vs 0.8627、Recall@10 100% vs 87.21%、Top-1 100% vs 85.52%）——因为它偏向易召回的 URL 直达 / 短关键词，压低了 v4 里难的长正文派生查询占比，<b>不代表检索变强</b>，只是分布更"导航向"；② 延迟同量级（p95 16.48ms vs 25.70ms 口径相同，均为快态稳态），地址栏集查询更短所以更快；③ 阶段②③修复后 <code>shortNL</code> 从 0.5685 升到 <b>1.0000</b>（零结果 27.38% → 0%）、<code>mixedLang</code> 从 0.6667 升到 <b>1.0000</b>，地址栏集<b>已无系统性缺口</b>；<code>mixedLang</code> 的样本量短板也已在阶段③补上（n=6 → 32，见上方条）。</div>
+
+  <div class="note"><strong>阶段②：意图词拖垮 FTS 的 AND 语义（缺陷已定位并修复）</strong>。<code>shortNL</code> 的零结果几乎都带一个<strong>模板意图词</strong>（api / docs / 用法 / 怎么用）：<code>binascii api</code>、<code>smtplib api</code>、<code>tkinter api</code>、<code>500 Internal 用法</code>、<code>可選串連 用法</code> 全部返回空。根因在 <code>src/recall/persistentStore.ts:2151-2156</code>：整篇级 FTS 用 <code>buildFtsMatchQuery</code>（FTS5 并列短语＝<b>AND</b>），块级"逐词 OR 聚合"又被<b>覆盖率下限</b>抵消——<code>if (totalTerms &gt; 1 &amp;&amp; coverage &lt; MIN_TERM_COVERAGE) continue</code>，要求所有查询词都命中。于是"文档里有 binascii、但没有 api"时覆盖率 0.5 → 整条查询归零。<b>这不是评测集造出来的假象，而是产品级缺陷</b>：真实用户在地址栏里打 "python list api"、"react 用法" 是日常行为，当时一律零结果。<br><br><b>怎么确认的</b>：新增消融脚本 <code>eval/buildIntentWordAblation.ts</code>，派生一份「只剥掉意图词、锚点与期望 URL 完全不变」的查询集（<code>queries.addressbar.anchoronly.jsonl</code>）——只改查询不改进索，短NL 的 MRR 就从 0.5685 跳到 <b>0.9940</b>、零结果从 27.38% 降到 <b>0%</b>。这直接证明瓶颈是「意图词拖垮 AND 语义」，而非召回能力不足或语料缺词。<br><br><b>修法（<code>src/recall/fts.ts</code> + <code>persistentStore.ts</code>）</b>：新增语言学意图修饰词表与 <code>stripIntentModifiers()</code>（拉丁修饰词按整段判定，避免误伤 "apiserver"；中文按子串去除，"Document：hidden用法" 也能剥；<b>不收疑问词 how/what/why</b>，否则残留介词会继续污染 AND 判定）。检索侧加<b>放宽档</b>：仅当<b>严格档全空</b>时触发，剥离意图词后重跑，别名命中仍走 tier 0、整篇命中走 tier 1，<b>实体词仍要求全部命中</b>，所以精度不降、只救零结果。放弃过一条 DF/IDF 式查询缩减路线（<code>dfs=[1,143]</code> 的 "api"、<code>[3,16,4]</code> 的 "用法" DF 不高不低，启发式失效）。<br><br><b>效果</b>：shortNL MRR 0.5685 → <b>0.8423</b>、零结果 27.38% → <b>0%</b>；mixedLang 0.6667 → <b>1.0000</b>；地址栏集整体 MRR 0.9222 → <b>0.9724</b>、Top-1 96.79%、p95 22.71ms（快态）。<b>零回归已验证</b>：v3 合成（1430 条 / 150 负例）与 v4 真实（623 条 / 24 负例）<b>逐位 +0.00%</b>、误召回率不变；新增单元测试 <code>test/intentModifierRecall.test.ts</code>（6 条），全量 328 → <b>334 全绿</b>。<br><br><b>诚实记录的代价</b>：当实体词本身过于泛化时，放宽档会召回错的 API 页（如 <code>Introdução à api</code>、<code>Reason: Multiple api</code>）——这是「宁多召回也不要零结果」的权衡，后续需按 IDF 加权收敛，而非纯 AND。</div>
+
+  <div class="note"><strong>阶段③：放宽档的触发条件是错的（缺陷已定位并修复）</strong>。阶段②的放宽档只在「<b>严格档全空</b>」时触发——但意图词不在期望页里时，严格档往往<b>并不空</b>：语料里恰好含有「实体词 + 意图词」的<b>噪声文档</b>会顶上来，把期望页挤出候选池。实测 <code>eval/diagnoseShortNL.ts</code>：14 条 shortNL 失败样本在<b>放宽档里全部排第 1 名</b>（期望页本来就能召回），却都因为「严格档有结果」而没被兜底救回。<br><br><b>归因过程（先出证据，不猜）</b>：① 最初怀疑「高频泛化词（葡语 à / 西语 el / 德语 alle）把 AND 稀释成匹配任意一篇」——<b>被数据否掉</b>：FTS 未命中 14 条里含 DF≥30% 泛化词的只有 2 条，命中 70 条里反而有 5 条，泛化词不是主因；② 改查 <code>parseQuery</code> 的规范化——只做小写化，不是根因；③ 逐条打印「锚点词 DF + 放宽档名次」才看清真相：<b>问题不在分词、不在语料、不在排序，就在触发条件</b>。<br><br><b>修法</b>：① 放宽档从「严格档全空才兜底」改成<b>并行取候选、合并后统一排序</b>——意图修饰词退出硬性 AND 门槛，但仍参与打分，实体词仍要求全部命中；② 放宽档的<b>整篇正文扫描</b>（贵）只在<b>严格档完全零结果</b>时才跑，别名查询（便宜）始终并行——实测 v4 有 492/623 条查询含意图词，无条件跑整篇扫描会让 p95 +13%，收紧后地址栏指标逐位不变；③ 剥离规则改为<b>「同族只剥最后一次」</b>（<code>src/recall/intentModifier.ts</code>，召回层与排序层共用）：旧规则按「删掉所有意图词段」处理，会把实体里的同形词一起删掉——<code>CssRule - API api</code> 被削成 <code>CssRule -</code>、<code>Animation - APIs api</code> 被削成 <code>Animation -</code>，实体不完整反而召不回目标页；④ 中文修饰词剥完若只剩虚词残尾（<code>原理剖析讨论帖：JavaSc 到底怎么配置</code> 剥完剩「到底」）则<b>整段丢弃</b>，否则虚词留在查询里照样让 AND 归零。<br><br><b>效果</b>：shortNL MRR 0.8423 → <b>1.0000</b>（Top-1 82.14% → 100%，零结果保持 0%）；地址栏集整体 MRR 0.9724 → <b>0.9960</b>、Recall@10 <b>100%</b>、Top-1 99.20%、误召回仍 0%。<b>三套评估零回归</b>：v3 合成 MRR 0.7854 → <b>0.7984</b>（+1.66%）、零结果 16.48% → 16.41%、误召回 3.33% 不变；v4 真实 MRR 0.8417 → <b>0.8434</b>（+0.20%）、误召回 0 不变。单元测试 <b>24 files / 347 全绿</b>（新增 3 条，含一条「严格档有噪声命中时也救回目标页」的针对性回归哨兵）。三套基线已重建，旧基线留档 <code>baseline*.pre-relax-parallel.json</code>。</div>
+
+  <div class="note"><strong>顺手查清的两个口径问题</strong>：① <b>指标存在既有的运行间抖动</b>（地址栏 Top-1 99.20% ↔ 100%、v4 MRR 0.8417 ↔ 0.8434）。已逐项排除：ONNX embedding 跨进程<b>逐位确定</b>（哈希比对）、ranker 无随机源、SQL 全部带确定性 tiebreak、评估路径不走 orchestrator 的 30ms 通道预算（超时丢弃只发生在产品编排层）。<b>最终定位</b>：机器 CPU 满载（实测 16 核 99.9%）时，ONNX 推理的浮点 reduction 顺序会变，向量分数最后几位微变 → 查询级置信门控（VEC_QUERY_FLOOR / VEC_RELATIVE_MARGIN）边界翻转 → Top-1 变化。<b>该抖动在本次改动之前就存在</b>（<code>FTS_RELAX=off</code> 对照组同样抖动），幅度远小于 2% 门禁。② <b>p95 在高负载下完全不可信</b>：同一份代码在满载时预热遍 p95 高达 144.30ms、空闲时 15–18ms。因此<b>所有延迟数字都必须在机器空闲时采集</b>，且不能用单次运行的 p95 做趋势线。</div>
+</section>
+
+<section id="s8">
+  <h2><span class="num">08</span>下一步规划</h2>
+  <p class="sub">两条时间轴：在飞的四件 / 之后的五项</p>
+
+  <h3>正在跑 · 四件串行</h3>
+  <div class="stepper">
+    <span class="s doing">中英撕裂（在做）</span><span class="sep">→</span>
+    <span class="s">拼写容错</span><span class="sep">→</span>
+    <span class="s">排序信号丢失（pinyin 根因已定位）</span><span class="sep">→</span>
+    <span class="s">naturalQuery</span>
+  </div>
+
+  <h3>评估体系 · 阶段①②③④ 已收口</h3>
+  <div class="stepper">
+    <span class="s done">✓ 阶段① 策略 C：地址栏分布集</span><span class="sep">→</span>
+    <span class="s done">✓ 阶段② 修复意图词拖垮 AND 语义</span><span class="sep">→</span>
+    <span class="s done">✓ 阶段③ 修复放宽档触发条件</span><span class="sep">→</span>
+    <span class="s done">✓ 阶段④ 排序层意图词污染修复 + 扩充中文语料（mixedLang n=6→32）</span>
+  </div>
+
+  <h3>在飞四件之后的优先级</h3>
+  <div class="pri">
+    <div class="card p0">
+      <div class="head"><span class="badge">P0 · 已落地</span><b>换掉假的向量通道（结论反转）</b></div>
+      <p>原判断：语义通道是 24 维假实现，只有真模型能救 <code>naturalQuery</code> / <code>mixedLang</code>。<strong>已换成 384 维本地 ONNX 真模型</strong>（50 语言、纯离线、启动预热、批量灌库），阈值由分布重标定并加查询级置信门控。实测：语义通道确实工作，但<strong>合成语料上净指标下降</strong>——语义空间塌缩使「召回语义查询」与「拒绝负例」不可兼得。收益必须在真实网页语料上重测，详见 07 节。</p>
+      <span class="tag">结论：模型接对了，考场不对 · v4 真实语料消融已验证语义收益（总体 MRR +0.0851）</span>
+    </div>
+    <div class="card">
+      <div class="head"><span class="badge">P1 · 已完成</span><b>真实语料接入</b></div>
+      <p>所有既有指标都建立在合成语料上：600 篇程序生成页面，标题按模板拼装、正文按主题词组合。已修四代构造缺陷，但<strong>合成语料的分布不等于真实网页</strong>——导航噪声、代码块、多语言混排、重复模板的比例完全不同。2026-11-10 已抓取 <strong>840 篇真实技术文档页</strong>（9 种语言，阶段③定向补抓 340 篇 zh-CN）、完成向量标定、生成 618 条真实派生查询并跑完整 eval（见 07 节）：<strong>语义空间未塌缩，vec 消融证实真模型有明确净收益</strong>。P0 的指标下降被确证为自建考场的问题。</p>
+      <span class="tag">剩余边界：查询仍是「从文档派生」，不是真实用户地址栏日志——语料分布已解决，查询分布未解决；公开查询集调研见下方</span>
+    </div>
+    <div class="card">
+      <div class="head"><span class="badge">P2 · 已解决</span><b>延迟预算（冷启动双峰已定位并消除误报）</b></div>
+      <p>p95：3.1 → 4.48ms（残缺环境，作废）→ 5.18ms（worker 修复后）→ <strong>18.83ms（v3 旧基线，作废）</strong> → <strong>18.21ms（v3 新基线·快态）</strong>；v4 真实语料 <strong>25.70ms 快态</strong> / <strong>~34ms 冷态</strong>（13040 chunks / 16.1MB 库）。demo 稀疏 HTTP 请求实测 19.6–36.7ms，7 次里 4 次超预算。2026-11-10 连续多次独立进程实测确认是<b>每次评估启新 tsx 进程的冷/热状态</b>而非渐进劣化，<code>--compare</code> 的 p95 因此会误报 FAIL（确定性指标全部 +0.00%）。<b>已解决</b>：计时前预热 1 遍 + <code>--compare</code> 模式感知三区带（≤30% 同态 / 30%–75% 中间带不可判定 / >75% 严重劣化），冷/热跳变不再误报、同态抖动不误判、严重回归仍捕获；<b>查询向量缓存、降 maxLength 等性能梳理仍可单独做</b>。基线取快态稳态值，不要跨冷/热态或跨 v3/v4 连趋势线。</p>
+    </div>
+    <div class="card">
+      <div class="head"><span class="badge">P3</span><b>增量更新管线</b></div>
+      <p>现在落盘是「批量灌入」模式。真实浏览器里索引被持续写入——每次访问、每个新页面都要更新。写入压力下的表现（WAL 增长、合并、配额淘汰）目前没有测过。</p>
+    </div>
+    <div class="card">
+      <div class="head"><span class="badge">P4 · 收尾</span><b>两个尾巴</b></div>
+      <p>① 偶发失败的测试（<code>19 passed (20)</code>）已定位为 worker loader 加载失败，随 .mjs 入口修复解决，当前 <b>347 全绿</b>（阶段② +6、阶段③ +3、阶段④ +10），该尾巴可划掉；② 拼音修复是权宜之计（查询侧枚举切分边界，不是根治），等分词规则统一时重做。</p>
+    </div>
+  </div>
+
+  <div class="answer">
+    <div class="lbl">如果只做一件</div>
+    <h3>选第 1 条：换掉假的向量通道</h3>
+    <p>它是唯一一件「现在做、后面所有事都受益」的：向量通道真了，naturalQuery / mixedLang / 跨语言检索同时被激活；而其他几条都是局部修补。</p>
+    <p>第 2 条虽然风险最大，但依赖真实数据来源。<strong>2026-11-10 已自行解决</strong>：抓到 840 篇真实技术文档页（MDN / Python docs，9 语言），并完成 v4 完整评估。但新的边界也清楚了——真实<strong>网页</strong>有了，真实<strong>用户查询日志</strong>仍然没有，v4 查询是从文档派生的；要验证查询分布，仍需要一份地址栏日志或人工标注集。<strong>2026-11-10 已调研可合法使用的公开查询集</strong>：<b>T2Ranking</b>（清华 THUIR，<b>Apache-2.0 可商用</b>，已核 HF 卡 / 数据集脚本 / GitHub 镜像三处）含 30 万+ 真实中文查询（源自搜狗搜索日志）+ 200 万+ 段落 + 4 级相关性标注，但查询是「段落检索」型（偏信息类长查询）、<b>无 URL 字段</b>、且语料（搜狗网页段落）与本项目 840 页语料不一致，只能作为「查询分布探针」而非评估金标准；<b>ORCAS</b>（Microsoft）是 18.8M 点击 query→URL 对、最贴合地址栏导航语义，但<b>仅非商业研究用途</b>（已核 msmarco Notice 原文「non-commercial research purposes only」）且英文——不能直接进商业产品。两者都只能量化「查询分布有多不同」，不能替代真实地址栏日志。</p>
+    <p style="color:#9FC4B7"><strong>一点补充：</strong>P0 会同时抬高 p95（P2），并让合成语料上的分数更不可信（P1）。建议把「接真 embedding」与「统一延迟测量口径」放在同一轮，避免指标漂移被误读成模型收益。</p>
+    <p style="color:#9FC4B7"><strong>事后复核：</strong>这两条预警都被实测验证了（评估侧 p95 5.18 → 18.83ms；demo 稀疏 HTTP 请求 7 次里 4 次越过 30ms 预算；合成语料分数确实不可信）。P0 已执行完毕，方向没错，但「只做一件就全盘受益」的预期被评估体系否定——这正是这套体系的价值。<b>再往后一步：</b>v4 真实语料上 vec 消融证明语义收益真实存在（总体 MRR 0.7786 → 0.8627，正文片段类 +0.3653），所以 P0 的方向最终被证实，只是必须在对的考场上验证。</p>
+  </div>
+</section>
+
+<section id="s9">
+  <h2><span class="num">09</span>整理时发现的几处口径问题</h2>
+  <p class="sub">不是错误，是引用数字时容易串的地方，建议在 spec / 汇报里显式标注</p>
+  <ul class="clean">
+    <li><b>测试数量有三组口径</b>：266（parser 用例）/ <b>347</b>（全量测试；阶段② +6、阶段③ +3，此前 334）/ <code>19 passed (20)</code>（偶发失败）。三者范围不同；其中「偶发失败」已定位为 worker loader 问题并修复，该口径可归档。</li>
+    <li><b>p95 出现在四个不同场景，且 v4 有冷热双峰</b>：13.15 → 2.78ms（主线程事件循环抖动）、6.19ms（10k 文档召回压测）、<b>18.21ms（v3 合成语料评估基线·快态稳态，600 篇 / 1430 条）</b>、<b>25.70ms 快态 / ~34ms 冷态（v4 真实语料评估基线，840 篇 / 618 条，13040 chunks）</b>；demo 端到端另见 P2。历史上的 4.48ms / 5.18ms / 18.83ms(v3旧) / 22.55ms(v4旧) 分别来自残缺环境、worker 修复后、旧基线重建口径、旧 p95 采样，均已作废或留档。冷/热双峰来自每次评估启新 tsx 进程的状态（非代码回归），<code>--compare</code> 已改为<b>模式感知三区带</b>（≤30% 同态 / 30%–75% 中间带不可判定 / >75% 严重劣化），冷/热跳变不再误报；<b>引用 v4 p95 仍须写明冷/热态</b>，也不要把 v3 与 v4 连成一条趋势线。</li>
+    <li><b>路线图有两条时间轴</b>：在飞 4 件串行 vs 之后 5 项优先级，而 <code>naturalQuery</code> 同时出现在两处。整理时建议并入 P0；P0 执行后确认语义通道是它的唯一来源（关闭 vec 即归零），但合成语料上 MRR 仅 0.0541 / 零结果 87.50%，缺口仍需真实语料重测。v4 已在真实网页上验证语义通道的净收益，但<b>没有复刻 <code>naturalQuery</code> 这个变体</b>（v4 用的是 <code>realBodyFragment</code> 等真实派生查询），所以不能把 v4 收益直接记到它头上。</li>
+    <li><b>P1 的状态变过三次</b>：整理时是「待确认的风险标注」→ P0 后升级为「已量化阻塞项」→ 2026-11-10 拿到 500 篇真实网页（阶段③扩到 840 篇）并完成标定后解除 → 同日跑完 v4 完整评估与 vec 消融后标记「已完成」。引用旧结论时必须写明时间点。</li>
+    <li><b>v3 与 v4 的指标跨语料不可比</b>：v3 是 600 篇合成页 / 1430 条合成查询 / MRR 0.7984；v4 是 840 篇真实网页 / 618 条文档派生查询 / MRR 0.8627。<b>0.8627 &gt; 0.7984 不代表检索变强了</b>，只是考场换了；语义收益只能看同一份 v4 上的 vec 开/关对照（0.8627 vs 0.7786）。</li>
+    <li><b>v4 的「0% 误召回」样本量很小</b>：负例仅 24 条，单条即 4.17%，粒度不足以支撑「无误召回」的结论；同理 9 种语言里多数 subset 只有 6–15 条，逐语言分数（如 <code>realBodyFragment.de</code> 27%）不宜当作系统缺陷定论。</li>
+    <li><b>P4 的拼音权宜之计与在飞第 3 件可能是同一条线</b>：「pinyin 根因已定位」与「等分词规则统一时重做」建议合并跟踪，避免两处各修一半。</li>
+  </ul>
+</section>
+
+<footer>项目全景 · 依据当前对话整理 · 所有指标与数字按原文保留，未做重算</footer>
+</main>
+</div>
+<script>
+(function(){
+  var links=[].slice.call(document.querySelectorAll('.rail a'));
+  var secs=links.map(function(a){return document.querySelector(a.getAttribute('href'))}).filter(Boolean);
+  function upd(){
+    var y=window.scrollY+120,cur=secs[0];
+    secs.forEach(function(s){if(s.offsetTop<=y)cur=s});
+    links.forEach(function(a){a.classList.toggle('on',a.getAttribute('href')==='#'+cur.id)});
+  }
+  window.addEventListener('scroll',upd,{passive:true});upd();
+})();
+</script>
+</body>
+</html>

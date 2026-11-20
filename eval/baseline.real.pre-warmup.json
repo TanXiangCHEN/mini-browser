@@ -1,0 +1,776 @@
+{
+  "generatedAt": "2026-11-10T01:15:34.960Z",
+  "mode": "ranker (min-max 归一化 + 多特征融合)",
+  "synthetic": false,
+  "corpusVersion": "corpus-v4-real-2026-11-10",
+  "corpus": {
+    "pages": 500,
+    "canonicalPages": 500,
+    "mirrors": 0,
+    "archives": 0,
+    "groups": 0,
+    "ambiguousPages": 0,
+    "source": "真实网页抓取（corpus.real.jsonl；非合成）"
+  },
+  "dataset": {
+    "corpus": {
+      "pages": 500,
+      "sha256": "070121fc43d9ab73e54cd3ef3d1798785fa80a19a54c74d4015b9dd0b147ce8e"
+    },
+    "queries": {
+      "count": 623,
+      "sha256": "6fa4c3cc968160d760764160e1e04f5690a5d012a65e65ceb257b7da2883dd89"
+    }
+  },
+  "config": {
+    "useRanker": true,
+    "sourceNormalization": "perListMinMax",
+    "sourceScale": 1,
+    "matchWeight": null,
+    "matchQuality": "coverage",
+    "constantHot": false,
+    "minFtsScore": null,
+    "minVecScore": null,
+    "vecWeight": null
+  },
+  "configNote": "ranker=on；源归一化=perListMinMax（权重×1）；match 权重=默认 3.0；匹配质量=coverage；vec 源权重=默认 0.05；热表特征=visits 按 URL 哈希合成；lastVisit 来自抓取页 updatedAt；语料=真实网页抓取（corpus.real.jsonl），查询=从真实页面文本派生（非用户日志）",
+  "runtime": {
+    "node": "v22.22.2",
+    "tsx": "4.23.15",
+    "platform": "win32",
+    "arch": "x64",
+    "implementationSha256": "7efc10514176af908ba3faf44bf984a84dc6e9e5801a0952a2407bdba3d84a79"
+  },
+  "queryCount": 623,
+  "positiveCount": 599,
+  "negativeCount": 24,
+  "metrics": {
+    "mrr": 0.8417130402522722,
+    "recallAt10": 0.8597662771285476,
+    "top1": 0.8330550918196995,
+    "zeroResultRate": 0.09181969949916527,
+    "falseRecallRate": 0,
+    "p95LatencyMs": 22.55080000000453
+  },
+  "latencySamplesMs": [
+    23.517399999999725,
+    23.968300000000454,
+    22.33600000000297,
+    22.341700000004494,
+    22.55080000000453
+  ],
+  "metricsAcceptable": {
+    "mrr": 0.8417130402522722,
+    "recallAt10": 0.8597662771285476,
+    "top1": 0.8330550918196995,
+    "zeroResultRate": 0.09181969949916527,
+    "falseRecallRate": 0,
+    "p95LatencyMs": 23.517399999999725
+  },
+  "byVariantAcceptable": {
+    "realTitle": {
+      "mrr": 0.9958333333333333,
+      "recallAt10": 1,
+      "top1": 0.9916666666666667,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 15.706999999999425
+    },
+    "realTitlePrefix": {
+      "mrr": 0.9895833333333334,
+      "recallAt10": 1,
+      "top1": 0.9833333333333333,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 15.556700000000092
+    },
+    "realBodyFragment": {
+      "mrr": 0.5748148148148148,
+      "recallAt10": 0.6083333333333333,
+      "top1": 0.5583333333333333,
+      "zeroResultRate": 0.2,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 26.08809999999903
+    },
+    "realDescription": {
+      "mrr": 0.9902777777777778,
+      "recallAt10": 1,
+      "top1": 0.9833333333333333,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 25.275500000001557
+    },
+    "realTwoSpan": {
+      "mrr": 0.6565126050420168,
+      "recallAt10": 0.6890756302521008,
+      "top1": 0.6470588235294118,
+      "zeroResultRate": 0.2605042016806723,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 24.579099999999016
+    },
+    "negative": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "acceptableApplied": {},
+  "byVariant": {
+    "realTitle": {
+      "mrr": 0.9958333333333333,
+      "recallAt10": 1,
+      "top1": 0.9916666666666667,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 15.706999999999425
+    },
+    "realTitlePrefix": {
+      "mrr": 0.9895833333333334,
+      "recallAt10": 1,
+      "top1": 0.9833333333333333,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 15.556700000000092
+    },
+    "realBodyFragment": {
+      "mrr": 0.5748148148148148,
+      "recallAt10": 0.6083333333333333,
+      "top1": 0.5583333333333333,
+      "zeroResultRate": 0.2,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 26.08809999999903
+    },
+    "realDescription": {
+      "mrr": 0.9902777777777778,
+      "recallAt10": 1,
+      "top1": 0.9833333333333333,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 25.275500000001557
+    },
+    "realTwoSpan": {
+      "mrr": 0.6565126050420168,
+      "recallAt10": 0.6890756302521008,
+      "top1": 0.6470588235294118,
+      "zeroResultRate": 0.2605042016806723,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 24.579099999999016
+    },
+    "negative": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "bySubset": {
+    "realTitle.en": {
+      "n": 26,
+      "positives": 26,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 26,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.es": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 0.9545454545454546,
+      "top1": 0.9090909090909091,
+      "recallAt10": 1
+    },
+    "realTitle.ko": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.zh": {
+      "n": 21,
+      "positives": 21,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 21,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.de": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 12,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.ja": {
+      "n": 13,
+      "positives": 13,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 13,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.pt": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.ru": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 8,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.fr": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.en": {
+      "n": 26,
+      "positives": 26,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 26,
+      "mrr": 0.9807692307692307,
+      "top1": 0.9615384615384616,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.es": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 0.9318181818181818,
+      "top1": 0.9090909090909091,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.ko": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.zh": {
+      "n": 21,
+      "positives": 21,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 21,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.de": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 12,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.ja": {
+      "n": 13,
+      "positives": 13,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 13,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.pt": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.ru": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 8,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.fr": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realBodyFragment.en": {
+      "n": 24,
+      "positives": 24,
+      "literalUnreachable": 0,
+      "zeroResult": 8,
+      "hits": 16,
+      "mrr": 0.6666666666666666,
+      "top1": 0.6666666666666666,
+      "recallAt10": 0.6666666666666666
+    },
+    "realBodyFragment.pt": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 0.5625,
+      "top1": 0.5,
+      "recallAt10": 0.625
+    },
+    "realBodyFragment.ja": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 0,
+      "zeroResult": 6,
+      "hits": 4,
+      "mrr": 0.36363636363636365,
+      "top1": 0.36363636363636365,
+      "recallAt10": 0.36363636363636365
+    },
+    "realBodyFragment.zh": {
+      "n": 20,
+      "positives": 20,
+      "literalUnreachable": 0,
+      "zeroResult": 2,
+      "hits": 18,
+      "mrr": 0.9,
+      "top1": 0.9,
+      "recallAt10": 0.9
+    },
+    "realBodyFragment.de": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 0,
+      "zeroResult": 8,
+      "hits": 3,
+      "mrr": 0.2727272727272727,
+      "top1": 0.2727272727272727,
+      "recallAt10": 0.2727272727272727
+    },
+    "realBodyFragment.ru": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 0.35000000000000003,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.4166666666666667
+    },
+    "realBodyFragment.es": {
+      "n": 10,
+      "positives": 10,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 0.11111111111111112,
+      "top1": 0.1,
+      "recallAt10": 0.2
+    },
+    "realBodyFragment.ko": {
+      "n": 10,
+      "positives": 10,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 0.6,
+      "top1": 0.5,
+      "recallAt10": 0.7
+    },
+    "realBodyFragment.fr": {
+      "n": 14,
+      "positives": 14,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 13,
+      "mrr": 0.8690476190476192,
+      "top1": 0.8571428571428571,
+      "recallAt10": 0.9285714285714286
+    },
+    "realDescription.en": {
+      "n": 24,
+      "positives": 24,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 24,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.pt": {
+      "n": 10,
+      "positives": 10,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 10,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.ko": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 0.925925925925926,
+      "top1": 0.8888888888888888,
+      "recallAt10": 1
+    },
+    "realDescription.fr": {
+      "n": 13,
+      "positives": 13,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 13,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.zh": {
+      "n": 20,
+      "positives": 20,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 20,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.de": {
+      "n": 15,
+      "positives": 15,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 15,
+      "mrr": 0.9666666666666667,
+      "top1": 0.9333333333333333,
+      "recallAt10": 1
+    },
+    "realDescription.ru": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.es": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.ja": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTwoSpan.fr": {
+      "n": 15,
+      "positives": 15,
+      "literalUnreachable": 15,
+      "zeroResult": 5,
+      "hits": 9,
+      "mrr": 0.6,
+      "top1": 0.6,
+      "recallAt10": 0.6
+    },
+    "realTwoSpan.ko": {
+      "n": 10,
+      "positives": 10,
+      "literalUnreachable": 10,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 0.8099999999999999,
+      "top1": 0.8,
+      "recallAt10": 0.9
+    },
+    "realTwoSpan.es": {
+      "n": 13,
+      "positives": 13,
+      "literalUnreachable": 13,
+      "zeroResult": 5,
+      "hits": 6,
+      "mrr": 0.46153846153846156,
+      "top1": 0.46153846153846156,
+      "recallAt10": 0.46153846153846156
+    },
+    "realTwoSpan.de": {
+      "n": 15,
+      "positives": 15,
+      "literalUnreachable": 15,
+      "zeroResult": 10,
+      "hits": 4,
+      "mrr": 0.21333333333333335,
+      "top1": 0.2,
+      "recallAt10": 0.26666666666666666
+    },
+    "realTwoSpan.zh": {
+      "n": 14,
+      "positives": 14,
+      "literalUnreachable": 14,
+      "zeroResult": 1,
+      "hits": 13,
+      "mrr": 0.9285714285714286,
+      "top1": 0.9285714285714286,
+      "recallAt10": 0.9285714285714286
+    },
+    "realTwoSpan.ru": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 1,
+      "hits": 10,
+      "mrr": 0.8333333333333334,
+      "top1": 0.8333333333333334,
+      "recallAt10": 0.8333333333333334
+    },
+    "realTwoSpan.en": {
+      "n": 23,
+      "positives": 23,
+      "literalUnreachable": 23,
+      "zeroResult": 6,
+      "hits": 17,
+      "mrr": 0.7391304347826086,
+      "top1": 0.7391304347826086,
+      "recallAt10": 0.7391304347826086
+    },
+    "realTwoSpan.ja": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 6,
+      "zeroResult": 1,
+      "hits": 5,
+      "mrr": 0.8333333333333334,
+      "top1": 0.8333333333333334,
+      "recallAt10": 0.8333333333333334
+    },
+    "realTwoSpan.pt": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 11,
+      "zeroResult": 2,
+      "hits": 9,
+      "mrr": 0.6204545454545455,
+      "top1": 0.5454545454545454,
+      "recallAt10": 0.8181818181818182
+    }
+  },
+  "byAmbiguous": {
+    "false": {
+      "mrr": 0.8417130402522722,
+      "recallAt10": 0.8597662771285476,
+      "top1": 0.8330550918196995,
+      "zeroResultRate": 0.09181969949916527,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 23.517399999999725
+    },
+    "true": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "failures": [
+    {
+      "query": "urity Policy) is used to detect and mitigate certain types of website related attacks like Cross-site_scripting, clickjacking and data injections. Th",
+      "expectedUrl": "https://developer.mozilla.org/en-US/docs/Glossary/CSP",
+      "top": []
+    },
+    {
+      "query": "機能は一部またはすべての対応しているブラウザーにおいて、安全なコンテキスト (HTTPS) でのみ利用できます。 Experimental: これは実験的な機能です。 本番で使用する前にブラウザー互換性一覧表をチェックしてください。 HIDDevice の open() メソッドは、オペレーティ",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/API/HIDDevice/open",
+      "top": []
+    },
+    {
+      "query": "nahme \"unvollständiger Quantifizierer im regulären Ausdruck\" tritt auf, wenn ein regulärer Ausdruck ein { enthält, dieser jedoch keinen gültigen Quant",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/JavaScript/Reference/Errors/Regex_incomplete_quantifier",
+      "top": []
+    },
+    {
+      "query": "ent.size プロパティは、HTML の size 属性を反映した文字列です。これは 1 から 7 までのフォントサイズか、例えば -2 や +1 のような既定値 3 からの相対値を格納します。 文字列の形式は以下の HTML マイクロ構文のいずれかに従う必要があります。 マイクロ構文 説明",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/API/HTMLFontElement/size",
+      "top": []
+    },
+    {
+      "query": "13 guidelines organized under 4 principles (perceivable, operable, understandable, and robust) and each guideline has testable success criteria. WCA",
+      "expectedUrl": "https://developer.mozilla.org/en-US/docs/Glossary/WCAG",
+      "top": []
+    },
+    {
+      "query": "as translated from English by the community. Learn more and join the MDN Web Docs community. View in English Always switch to English Проверьте свои",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Learn_web_development/Core/CSS_layout/Test_your_skills/Position",
+      "top": [
+        "https://developer.mozilla.org/ko/docs/Web/CSS/Guides/Multicol_layout/Handling_overflow",
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/ko/docs/Glossary/Constant"
+      ]
+    },
+    {
+      "query": "ha sido traducida del inglés por la comunidad. Aprende más y únete a la comunidad de MDN Web Docs. View in English Always switch to English Conjunt",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Glossary/Character_set",
+      "top": [
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/zh-TW/docs/Glossary/Compile",
+        "https://developer.mozilla.org/ru/docs/Glossary/Minification"
+      ]
+    },
+    {
+      "query": "e styling attributes have no effect. They are superseded by CSS. この機能は、ウェブ標準やブラウザーから除去される可能性があります。 完全な互換性情報を見る もっと詳しく HTMLTableElement.border プロパティ",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/API/HTMLTableElement/border",
+      "top": []
+    },
+    {
+      "query": "jekt oder eine Temporal.Duration-Instanz, die eine Dauer darstellt, die zu diesem Datum hinzugefügt werden soll. Es wird mit demselben Algorithmus in",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/JavaScript/Reference/Global_Objects/Temporal/PlainDate/add",
+      "top": []
+    },
+    {
+      "query": "y be a candidate for removal from web standards or browsers. 查看完整兼容性 了解更多 备注： 此特性在 Web Worker 中可用。 Event 接口的 cancelBubble 属性已被弃用。请使用 Event.stopPro",
+      "expectedUrl": "https://developer.mozilla.org/zh-CN/docs/Web/API/Event/cancelBubble",
+      "top": []
+    },
+    {
+      "query": "as translated from English by the community. Learn more and join the MDN Web Docs community. View in English Always switch to English 인접 형제 결합자 Bas",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/CSS/Reference/Selectors/Next-sibling_combinator",
+      "top": [
+        "https://developer.mozilla.org/ko/docs/Web/CSS/Guides/Multicol_layout/Handling_overflow",
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/ko/docs/Web/CSS/Guides/Backgrounds_and_borders/Resizing_background_images"
+      ]
+    },
+    {
+      "query": "he element for a given targetElementId This method is available to all extension script contexts (content scripts, background pages and other extensi",
+      "expectedUrl": "https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/getTargetElement",
+      "top": []
+    },
+    {
+      "query": "as translated from English by the community. Learn more and join the MDN Web Docs community. View in English Always switch to English HTML attribute",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/HTML/Reference/Attributes/elementtiming",
+      "top": [
+        "https://developer.mozilla.org/ko/docs/Glossary/Hoisting",
+        "https://developer.mozilla.org/es/docs/Web/API/HTMLAnchorElement",
+        "https://developer.mozilla.org/ko/docs/Glossary/Boolean"
+      ]
+    },
+    {
+      "query": "ha sido traducida del inglés por la comunidad. Aprende más y únete a la comunidad de MDN Web Docs. View in English Always switch to English Accesib",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Learn_web_development/Core/Structuring_content/Table_accessibility",
+      "top": [
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/zh-TW/docs/Glossary/Compile",
+        "https://developer.mozilla.org/ko/docs/Learn_web_development/Extensions/Server-side/Express_Nodejs"
+      ]
+    },
+    {
+      "query": "ächst das NCP (Network Control Protocol) und anschließend die erste Version der Internetprotokoll- oder TCP/IP-Suite, was ARPANET zu einem prominenten",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Glossary/Arpanet",
+      "top": []
+    },
+    {
+      "query": "as translated from English by the community. Learn more and join the MDN Web Docs community. View in English Always switch to English DOMStringMap",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/API/DOMStringMap",
+      "top": [
+        "https://developer.mozilla.org/ko/docs/Web/CSS/Guides/Multicol_layout/Handling_overflow",
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/ko/docs/Web/CSS/Guides/Backgrounds_and_borders/Resizing_background_images"
+      ]
+    },
+    {
+      "query": "ung, oft abgekürzt als \"i18n\", ist die Praxis, ein System so zu entwerfen, dass es leicht für unterschiedliche Zielgruppen angepasst werden kann, die",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Glossary/Internationalization",
+      "top": []
+    },
+    {
+      "query": "ha sido traducida del inglés por la comunidad. Aprende más y únete a la comunidad de MDN Web Docs. View in English Always switch to English Cómo re",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/MDN/Writing_guidelines/Howto/Retiring_content",
+      "top": [
+        "https://developer.mozilla.org/es/docs/Web/HTTP/Guides/Evolution_of_HTTP",
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/zh-TW/docs/Glossary/Compile"
+      ]
+    },
+    {
+      "query": "ha sido traducida del inglés por la comunidad. Aprende más y únete a la comunidad de MDN Web Docs. View in English Always switch to English Firefox",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Mozilla/Firefox/Releases/50",
+      "top": [
+        "https://developer.mozilla.org/es/docs/Web/API/Window/cancelAnimationFrame",
+        "https://developer.mozilla.org/es/docs/Web/API/Notifications_API",
+        "https://developer.mozilla.org/es/docs/Web/CSS/Reference/Selectors/:read-write"
+      ]
+    },
+    {
+      "query": "ent 接口表示画中画相关的事件，包括 enterpictureinpicture、leavepictureinpicture 和 resize。 构造函数 PictureInPictureEvent() 使用给定的参数创建一个 PictureInPictureEvent 事件。 实例属性",
+      "expectedUrl": "https://developer.mozilla.org/zh-CN/docs/Web/API/PictureInPictureEvent",
+      "top": []
+    }
+  ],
+  "baselineNote": "本基线使用 eval/corpus.real.jsonl：真实抓取的网页（MDN / Python docs），保留导航、代码块、多语言混排与模板句等原生噪声；查询集 eval/queries.real.jsonl 从这些真实页面的标题与正文派生，每条经字面唯一性探测后才保留，expectedUrl 即来源页。重要边界：查询仍是「从文档派生」，不是真实用户地址栏日志——本基线解决的是语料分布问题，没有解决查询分布问题，结论不得外推到真实流量。与 v3 合成语料基线的数字跨语料不可比：语料规模、查询条数、变体构成、分块数量全都不同。向量通道仍为同一本地 ONNX 模型（384 维 / 50 语言），阈值沿用 v3 标定值（MIN_VEC_SCORE=0.45、VEC_QUERY_FLOOR=0.65、VEC_RELATIVE_MARGIN=0.12、VEC_MARGIN_THRESHOLD=0.12）——刻意不做按本语料重新调参，避免对单一语料过拟合；若要评估阈值迁移性，应另跑 eval:calibrate:real 对照。"
+}

@@ -1,0 +1,160 @@
+{
+  "version": "2026.11.14",
+  "updatedAt": "2026-11-20T08:00:37.041Z",
+  "count": 38,
+  "note": "主机名以 sha256 存储，不含明文域名；由 scripts/build-reputation.mjs 从 seeds.json 生成。",
+  "entries": [
+    {
+      "h": "06344378239f276859eda5d3c965c8779d5c1153b3344135a15ad4f5103c1e33",
+      "cat": "suspicious"
+    },
+    {
+      "h": "07e1590b23143db541a150e749acef0c6f11d45741edaae7e5b93d049f65d33f",
+      "cat": "scam"
+    },
+    {
+      "h": "0c0cdb1072f638d26e2ed742e1e27c5e95acac705993204be6681322b25c5677",
+      "cat": "malware"
+    },
+    {
+      "h": "0db967156b6612108477119a0cd4e99610a7474788237a294d8829470f95edd8",
+      "cat": "phishing"
+    },
+    {
+      "h": "150bf6069c5e2555b13286d450f3cca8814df2dd326b34b61e5d7b04f87c4f9e",
+      "cat": "malware"
+    },
+    {
+      "h": "1a4e0317bb152f892e3de0715ebc312b6d76027be94c96b18e79fed9b8ea29c1",
+      "cat": "malware"
+    },
+    {
+      "h": "1bd4b7c4e6590a8b21888651e40d8551cf404e86b72a0da907e8c7194435d5e9",
+      "cat": "scam"
+    },
+    {
+      "h": "2a67c9849507f84fff96f719764b6a74cd30dd506046c7b9d58e8567f45932da",
+      "cat": "phishing"
+    },
+    {
+      "h": "3390f4d97d5af1b35952abd0ff16df3cb1a5fe672a3ccd5d551c0c22b081b484",
+      "cat": "phishing"
+    },
+    {
+      "h": "3fe0b6a5f02b4c3852e540af01a890340a6b82b862b9190235dc905d510699c1",
+      "cat": "malware"
+    },
+    {
+      "h": "42238c610247cf963797c3aefca01fae16f7c453d0df0fa6663d83affb749790",
+      "cat": "suspicious"
+    },
+    {
+      "h": "4475ebdb79ce0c840632246df9e4fca0fa2a1b422a544a5ce73fb9d3efa11d2a",
+      "cat": "suspicious"
+    },
+    {
+      "h": "475ea37cb32b601a37fa81feaa90b6aa185f884425f473185b922c01c8e01e2d",
+      "cat": "scam"
+    },
+    {
+      "h": "4dfb4e0635d897c43f56d9b1c19f0025949089ca9b704614eebd3fe9b99cbda1",
+      "cat": "phishing"
+    },
+    {
+      "h": "4ebf4184d7c408e8d54c14e1f6bb8eafe00b7a5b2e4a02231d952015c9439adf",
+      "cat": "malware"
+    },
+    {
+      "h": "633351ac17892f297950402330ba0e5a614a0156fdbd68d61d0a89c72151b03d",
+      "cat": "phishing"
+    },
+    {
+      "h": "7413fa1e8fec7a2bb8721bd9e19a10faaa88e81feb79e8a806af2564ab356c9c",
+      "cat": "scam"
+    },
+    {
+      "h": "7bddaaba31ff67b80b30ba91cb95dff01665361c8f632dbc5fcb7424c70a925b",
+      "cat": "phishing"
+    },
+    {
+      "h": "7c1a9995cb6f71b21de325e63c15493fe058836f108f735f6116f847e909c5d1",
+      "cat": "suspicious"
+    },
+    {
+      "h": "7e9ae5f5a9c64ab3baf0319af65bdad0405376c927094224694f869607b3282e",
+      "cat": "phishing"
+    },
+    {
+      "h": "816d74660d0c94d06abe381bf5d96bbbc14f33cce01c640f604067008bc6c6b5",
+      "cat": "scam"
+    },
+    {
+      "h": "9427c0554e38bb1e2653e436ef1eea6fca60b36439a5f0acb4c7dbef36fac800",
+      "cat": "malware"
+    },
+    {
+      "h": "9567ce34f2775a5a35417e24750ca4776534917b0b8abf3075e4400310b1cbed",
+      "cat": "phishing"
+    },
+    {
+      "h": "a03930ed8f9ff8c66aa9a9aa428c23a17d6b72e2bf0a4cb73defe004decc2290",
+      "cat": "phishing"
+    },
+    {
+      "h": "a29fd8da63cc077b3181a1893cd8761e02055c9496cad2d7cf3c06e5be96a94b",
+      "cat": "scam"
+    },
+    {
+      "h": "aac3167a64664f14340936b64bbf58a634c72bf25622b4cdb05da49ded003713",
+      "cat": "phishing"
+    },
+    {
+      "h": "aaf6c75e47089f2d5e28a9287c22eb0cc78a29ab195e58918be3ee586ec1488d",
+      "cat": "phishing"
+    },
+    {
+      "h": "b00a0f7ad8e7245407fb972e8ae14f903f76ea3a7e5b99a79f8bbb1098e5ddfa",
+      "cat": "malware"
+    },
+    {
+      "h": "b5847ccea19a147b52882436bf8f0546eb565d081f46ef0138a80960978859e8",
+      "cat": "malware"
+    },
+    {
+      "h": "b9c3e66ffea29e511f8c3a8682b016079c244ed724484c326c5c7b03968fa3cb",
+      "cat": "scam"
+    },
+    {
+      "h": "ba7d43515da98d63f1537c29236e19b2c0a3bd4e04ef669baf9e98eeb68105a2",
+      "cat": "scam"
+    },
+    {
+      "h": "bb5994c3ddef9fed62734ad1c5bcffd624e39787c47c15d39658f4c8c39aab89",
+      "cat": "phishing"
+    },
+    {
+      "h": "cd0c2373a2702f843607b8c38b7fc566303f872635c06b3b0d2308aa37efedd3",
+      "cat": "malware"
+    },
+    {
+      "h": "db69be41f506f712e623cd69bd0dc3825c9b6cd56bee38a8ef72729c7a950f7d",
+      "cat": "phishing"
+    },
+    {
+      "h": "e2034ff23a97a9c672f319b2e62841fead5256e2aff6757172db74edb20fe522",
+      "cat": "suspicious"
+    },
+    {
+      "h": "e7ba3914fac1495cae55b42b4d8c3d5b8bf7e7f412d686e88b972cf6cb42a0d5",
+      "cat": "phishing"
+    },
+    {
+      "h": "ee4f6296fc0c2138d42c51ed3e7f0f9f6907cc4fd6e46a81ce31969660ca8866",
+      "cat": "malware"
+    },
+    {
+      "h": "f6a2cae0123b8858f3c67721de2e0727be13932e297e463edaaf5d2d9b14ebd8",
+      "cat": "phishing"
+    }
+  ]
+}

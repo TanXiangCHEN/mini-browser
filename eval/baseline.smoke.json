@@ -1,0 +1,225 @@
+{
+  "generatedAt": "2026-11-08T14:26:40.509Z",
+  "mode": "ranker (min-max 归一化 + 多特征融合)",
+  "synthetic": true,
+  "corpus": {
+    "pages": 46,
+    "groups": 0,
+    "ambiguousPages": 0,
+    "source": "demo 种子数据（合成）"
+  },
+  "queryCount": 545,
+  "positiveCount": 545,
+  "negativeCount": 0,
+  "metrics": {
+    "mrr": 0.9613149847094801,
+    "recallAt10": 0.9761467889908257,
+    "top1": 0.9486238532110092,
+    "zeroResultRate": 0.022018348623853212,
+    "falseRecallRate": 0,
+    "p95LatencyMs": 0.7964999999999236
+  },
+  "byVariant": {
+    "title": {
+      "mrr": 0.9891304347826086,
+      "recallAt10": 1,
+      "top1": 0.9782608695652174,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.8509999999999991
+    },
+    "lower": {
+      "mrr": 0.9852941176470589,
+      "recallAt10": 1,
+      "top1": 0.9705882352941176,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.7246999999999844
+    },
+    "mixedCase": {
+      "mrr": 0.9857142857142858,
+      "recallAt10": 1,
+      "top1": 0.9714285714285714,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.8800000000000523
+    },
+    "prefix60": {
+      "mrr": 0.937984496124031,
+      "recallAt10": 0.9767441860465116,
+      "top1": 0.9069767441860465,
+      "zeroResultRate": 0.023255813953488372,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.8308000000000106
+    },
+    "tail40": {
+      "mrr": 0.9777777777777777,
+      "recallAt10": 1,
+      "top1": 0.9555555555555556,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.8211000000000013
+    },
+    "paddedSpaces": {
+      "mrr": 0.9875,
+      "recallAt10": 1,
+      "top1": 0.975,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.6667999999999665
+    },
+    "fullwidth": {
+      "mrr": 0.9868421052631579,
+      "recallAt10": 1,
+      "top1": 0.9736842105263158,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.776299999999992
+    },
+    "pinyinInitials": {
+      "mrr": 0.599537037037037,
+      "recallAt10": 0.6666666666666666,
+      "top1": 0.5555555555555556,
+      "zeroResultRate": 0.3055555555555556,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.7820000000000391
+    },
+    "host": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.8009000000000128
+    },
+    "hostPath": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.8034999999999854
+    },
+    "fullUrl": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.643100000000004
+    },
+    "titleToken": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.7784000000000333
+    },
+    "bodyToken": {
+      "mrr": 0.98,
+      "recallAt10": 1,
+      "top1": 0.96,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.5808999999999855
+    },
+    "titleNoPunct": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.7057999999999538
+    }
+  },
+  "byAmbiguous": {
+    "false": {
+      "mrr": 0.9613149847094801,
+      "recallAt10": 0.9761467889908257,
+      "top1": 0.9486238532110092,
+      "zeroResultRate": 0.022018348623853212,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0.7964999999999236
+    },
+    "true": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "failures": [
+    {
+      "query": "rhpj TypeScript 7.0 ysbyq？（gzhd）",
+      "expectedUrl": "https://www.zhihu.com/question/66889900/answer/99887766",
+      "top": [
+        "https://www.zhihu.com/question/66889900",
+        "https://www.zhihu.com/question/66889900?utm_source=share",
+        "https://m.zhihu.com/question/66889900"
+      ]
+    },
+    {
+      "query": "zhzl · qdgchsj",
+      "expectedUrl": "https://zhuanlan.zhihu.com/p/55667788",
+      "top": []
+    },
+    {
+      "query": "【yh】llqdzlszmgzd？",
+      "expectedUrl": "https://www.bilibili.com/video/BV1xx411c7mD",
+      "top": []
+    },
+    {
+      "query": "阮y峰 · kjahzzk",
+      "expectedUrl": "https://www.ruanyifeng.com/blog/2024/06/weekly-issue-300.html",
+      "top": []
+    },
+    {
+      "query": "百度一下，你",
+      "expectedUrl": "https://www.baidu.com/",
+      "top": []
+    },
+    {
+      "query": "bdyx，njzd",
+      "expectedUrl": "https://www.baidu.com/",
+      "top": []
+    },
+    {
+      "query": "jd - dkhs",
+      "expectedUrl": "https://www.jd.com/",
+      "top": []
+    },
+    {
+      "query": "tbw - t！wxh",
+      "expectedUrl": "https://www.taobao.com/",
+      "top": []
+    },
+    {
+      "query": "wyyyy",
+      "expectedUrl": "https://music.163.com/",
+      "top": []
+    },
+    {
+      "query": "dbdy",
+      "expectedUrl": "https://movie.douban.com/",
+      "top": []
+    },
+    {
+      "query": "wbrsb",
+      "expectedUrl": "https://s.weibo.com/top/summary",
+      "top": []
+    },
+    {
+      "query": "xhs - ndshzn",
+      "expectedUrl": "https://www.xiaohongshu.com/explore",
+      "top": []
+    },
+    {
+      "query": "y雀 · zydydzsk",
+      "expectedUrl": "https://www.yuque.com/",
+      "top": []
+    }
+  ]
+}

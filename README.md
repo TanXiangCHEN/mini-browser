@@ -1,0 +1,137 @@
+# Mini Browser（omnibox-queryparser）
+
+本机优先的迷你浏览器：Electron 外壳 + 原生内容视图，地址栏具备本地检索与意图识别。
+
+> 版本：打包产物为 `0.1.<buildSeq>`（源码树 `package.json` 保留 `0.0.1`，打包时临时注入、结束还原）
+> 打包定位：**自用 / 内部分发**，不签名、不自动发布
+
+---
+
+## 1. 环境要求
+
+| 项 | 要求 | 说明 |
+|---|---|---|
+| Node.js | **>= 22** | `package.json` 已声明 `engines`。Node 20 下部分用例会 SIGSEGV |
+| 操作系统 | Windows | 打包配置面向 `nsis`；核心逻辑不依赖 Win32 API |
+| 磁盘 | 约 2 GB | `node_modules` + 本机 Electron dist |
+
+```bash
+npm install
+```
+
+`npm install` 会装上 Electron 二进制（约 250 MB）。国内网络慢时先配镜像。
+
+---
+
+## 2. 快速开始
+
+```bash
+npm run app          # 启动桌面版
+npm run app:web      # 浏览器里跑 UI（无原生视图，功能受限）
+```
+
+`npm run app` 走 `scripts/start-app.mjs`，直接拉起本机 Electron，不需要先打包。
+
+---
+
+## 3. 常用命令
+
+### 测试与门禁
+
+| 命令 | 作用 | 大致耗时 |
+|---|---|---|
+| `npm test` | 单元测试（vitest） | ~15 s |
+| `npm run typecheck` | `tsc --noEmit` | ~20 s |
+| `npm run verify:all:fast` | 快速门禁子集 | ~7 min |
+| `npm run verify:all` | 完整门禁（41 项） | ~10 min |
+| `npm run security:check` | UI 三件套完整性、IPC 依赖面 | ~5 s |
+
+**提交前至少跑** `npm test`。改动涉及 UI 或主进程时跑 `npm run verify:all:fast`。
+
+### 性能
+
+```bash
+npm run perf:check    # 埋点纯函数自检（不启动浏览器，秒级）
+npm run perf:e2e      # 真实 Electron 验证动画停/起、骨架复用、采样落盘
+```
+
+> `perf:e2e` 依赖本机 Electron 二进制。若脚本内置的临时目录清理被环境拦截，
+> 可直接拉起，效果等价：
+>
+> ```bash
+> OMNIBOX_PERF_E2E=1 OMNIBOX_PERF=1 OMNIBOX_PERF_DIR=<临时目录> \
+> OMNIBOX_HEADLESS=1 OMNIBOX_NO_ENGINE=1 \
+> ./node_modules/electron/dist/electron.exe electron/main.mjs
+> ```
+
+### 打包与回滚
+
+```bash
+npm run build:check  # dry-run：校验配置与命令，不真打包
+npm run build        # 出 NSIS 安装包到 release/
+npm run build:portable
+npm run rollback -- --to <version>   # 回滚预演
+```
+
+打包前会跑安全门禁；确认无问题可用 `--skip-security-check` 跳过（**不建议**）。
+
+---
+
+## 4. 目录结构
+
+```
+electron/
+  main.mjs              主进程（窗口、视图、IPC 注册）
+  preload.cjs           UI preload（暴露 window.omnibox）
+  agent/                AI 驾驶模式
+  grabber/              资源嗅探与下载
+  adblock/ reputation/ privacy/   拦截、信誉、隐私防护
+  perf/                 性能采样
+app.js                  渲染层逻辑
+app.css                 样式
+liquid-start.js         起始页粒子动画
+index.html              UI 骨架
+test/                   vitest 用例
+scripts/                门禁、构建、诊断脚本
+```
+
+UI 由 **`index.html` + `app.css` + `app.js` 三件套**组成，缺任一个打包版都会白屏，
+`security:check` 对此外加硬断言。
+
+---
+
+## 5. 架构要点（改代码前先看）
+
+1. **主进程是纯 ESM JS**，只依赖 `electron` 与 `node:*`，不加载原生模块。
+2. **内容视图用原生 `View`**，不是 `<webview>`；UI 通过 `setLayout` 同步矩形。
+3. **IPC 一律走 `registerUiHandler`**：默认只接受 UI 自己的 `index.html` 帧。
+   内容视图发起的接口用 `allowContent: true` 显式放行（当前仅抓取器 6 条）。
+   裸写 `ipcMain.handle` 会被 `test/ipcSenderGuard.test.ts` 判失败。
+4. **不打 asar**：preload 均为 `.cjs`，散文件可绕开 asar + sandbox 的兼容差异。
+5. **不设 `productName`**：否则 `app.getName()` 与 userData 路径会变，升级会丢配置。
+
+---
+
+## 6. 已知限制
+
+1. ~~版本号恒为 `0.0.1`~~ **已解决**：打包时注入 `0.1.<buildSeq>`
+   （`scripts/build.mjs` 的 `withPackageVersion`），装上去的包可由 `app.getVersion()`
+   直接区分。源码树的 `package.json` 始终保持 `0.0.1`，打包结束（含失败）自动还原，
+   因此 `git diff` 不会出现版本噪音。
+2. **安装包未签名**，首装会触发 SmartScreen。这是既定选择，取舍见
+   [`签名决策-待确认.md`](./签名决策-待确认.md)。
+3. **无 CI**。门禁靠本地手动跑，没有合并前硬门禁。
+4. **下载记录上限 100 条**，且面板无搜索。
+5. `electron/main.mjs` 约 6470 行，尚未拆分。
+
+---
+
+## 7. 故障排查
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 白屏 | UI 三件套缺失 | `npm run security:check` 定位 |
+| `Cannot read properties of undefined (reading 'isDestroyed')` | 标签已销毁仍读 webContents | 统一走 `wcOf(entry)` |
+| Node 20 下用例 SIGSEGV | 版本低于 `engines` | 升到 Node >= 22 |
+| `perf:e2e` 跑不起来 | 临时目录清理被环境拦截 | 用上面「直接拉起」的写法 |
+| 打包版丢配置 | 误加了 `productName` | 移除，保持与源码模式同名 |

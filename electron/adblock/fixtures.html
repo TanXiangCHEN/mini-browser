@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Mini Browser 去广告自检页</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 24px; color: #222; }
+  .box { padding: 10px 14px; margin: 8px 0; border: 1px solid #ccc; border-radius: 8px; }
+  #keep-me { border-color: #1d9e75; }
+</style>
+</head>
+<body>
+  <h1>去广告自检页</h1>
+
+  <!-- 禁误伤样本：必须保持可见 -->
+  <div class="box" id="keep-me">必须保留的正文 the quick brown fox</div>
+
+  <!-- L2 样本 1：静态同域广告 -->
+  <div class="box ad-banner" id="static-ad">静态广告位</div>
+
+  <!-- L2 样本 2：广告占位容器 -->
+  <div class="box adsbox" id="slot-ad">同域广告占位</div>
+
+  <!-- L2 样本 3：iframe 广告（同时由 L1 拦截 URL） -->
+  <iframe id="ad-frame" src="/ad/frame.html" width="300" height="60" title="广告位"></iframe>
+
+  <!-- L1 样本：外部广告脚本，命中规则时 __AD_LOADED__ 应保持 false -->
+  <script>window.__AD_LOADED__ = false;</script>
+  <script src="/ad/banner.js"></script>
+
+  <!-- L2 样本 4：动态插入广告，验证 MutationObserver 清理 -->
+  <script>
+    window.__ADBLOCK_FIXTURE__ = { dynamicInserted: false };
+    setTimeout(function () {
+      var d = document.createElement('div');
+      d.className = 'box ad-banner dynamic';
+      d.id = 'dynamic-ad';
+      d.textContent = '动态插入广告';
+      document.body.appendChild(d);
+      window.__ADBLOCK_FIXTURE__.dynamicInserted = true;
+    }, 200);
+  </script>
+</body>
+</html>

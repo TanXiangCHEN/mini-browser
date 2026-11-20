@@ -1,0 +1,452 @@
+{
+  "generatedAt": "2026-11-10T06:19:27.423Z",
+  "mode": "ranker (min-max 归一化 + 多特征融合)",
+  "synthetic": false,
+  "corpusVersion": "corpus-v4-real-2026-11-10",
+  "corpus": {
+    "pages": 500,
+    "canonicalPages": 500,
+    "mirrors": 0,
+    "archives": 0,
+    "groups": 0,
+    "ambiguousPages": 0,
+    "source": "真实网页抓取（corpus.real.jsonl；非合成）"
+  },
+  "dataset": {
+    "corpus": {
+      "pages": 500,
+      "sha256": "070121fc43d9ab73e54cd3ef3d1798785fa80a19a54c74d4015b9dd0b147ce8e"
+    },
+    "queries": {
+      "count": 528,
+      "sha256": "78f0dc9ed10489bf2202015ba6ce3a6312cd050fe594162e144107cdbef97ac2"
+    }
+  },
+  "config": {
+    "useRanker": true,
+    "sourceNormalization": "perListMinMax",
+    "sourceScale": 1,
+    "matchWeight": null,
+    "matchQuality": "coverage",
+    "constantHot": false,
+    "minFtsScore": null,
+    "minVecScore": null,
+    "vecWeight": null,
+    "warmupPasses": 1,
+    "latencySamples": 5
+  },
+  "configNote": "ranker=on；源归一化=perListMinMax（权重×1）；match 权重=默认 3.0；匹配质量=coverage；vec 源权重=默认 0.05；延迟口径=整遍预热 1 次（结果丢弃）+ 5 次采样取 p95 中位数；热表特征=visits 按 URL 哈希合成；lastVisit 来自抓取页 updatedAt；语料=真实网页抓取（corpus.real.jsonl），查询=从真实页面文本派生（非用户日志）",
+  "runtime": {
+    "node": "v22.22.2",
+    "tsx": "4.23.15",
+    "platform": "win32",
+    "arch": "x64",
+    "implementationSha256": "97b00ce8c9f037ad6adac4514eabbcba6bbdcb479bdf454264ee0a110a1597fe"
+  },
+  "queryCount": 528,
+  "positiveCount": 498,
+  "negativeCount": 30,
+  "metrics": {
+    "mrr": 0.9969879518072289,
+    "recallAt10": 1,
+    "top1": 0.9939759036144579,
+    "zeroResultRate": 0,
+    "falseRecallRate": 0,
+    "p95LatencyMs": 159.62330000000657
+  },
+  "latencySamplesMs": [
+    153.78549999999814,
+    162.43899999998393,
+    159.62330000000657,
+    142.9771999999939,
+    170.9323999999906
+  ],
+  "warmupSamplesMs": [
+    158.21689999999944
+  ],
+  "metricsAcceptable": {
+    "mrr": 0.9969879518072289,
+    "recallAt10": 1,
+    "top1": 0.9939759036144579,
+    "zeroResultRate": 0,
+    "falseRecallRate": 0,
+    "p95LatencyMs": 153.78549999999814
+  },
+  "byVariantAcceptable": {
+    "urlPrefix": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 157.5411000000022
+    },
+    "shortKeyword": {
+      "mrr": 0.9975490196078431,
+      "recallAt10": 1,
+      "top1": 0.9950980392156863,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 146.33520000000135
+    },
+    "mixedLang": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 91.78590000000258
+    },
+    "shortNL": {
+      "mrr": 0.9880952380952381,
+      "recallAt10": 1,
+      "top1": 0.9761904761904762,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 152.98700000000827
+    },
+    "negative": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "acceptableApplied": {},
+  "byVariant": {
+    "urlPrefix": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 157.5411000000022
+    },
+    "shortKeyword": {
+      "mrr": 0.9975490196078431,
+      "recallAt10": 1,
+      "top1": 0.9950980392156863,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 146.33520000000135
+    },
+    "mixedLang": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 91.78590000000258
+    },
+    "shortNL": {
+      "mrr": 0.9880952380952381,
+      "recallAt10": 1,
+      "top1": 0.9761904761904762,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 152.98700000000827
+    },
+    "negative": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "bySubset": {
+    "urlPrefix.en": {
+      "n": 37,
+      "positives": 37,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 37,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "urlPrefix.ja": {
+      "n": 17,
+      "positives": 17,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 17,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "urlPrefix.pt": {
+      "n": 21,
+      "positives": 21,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 21,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "urlPrefix.ru": {
+      "n": 18,
+      "positives": 18,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 18,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "urlPrefix.fr": {
+      "n": 22,
+      "positives": 22,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 22,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "urlPrefix.zh": {
+      "n": 36,
+      "positives": 36,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 36,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "urlPrefix.de": {
+      "n": 17,
+      "positives": 17,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 17,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "urlPrefix.ko": {
+      "n": 13,
+      "positives": 13,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 13,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "urlPrefix.es": {
+      "n": 23,
+      "positives": 23,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 23,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortKeyword.en": {
+      "n": 143,
+      "positives": 143,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 143,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortKeyword.ru": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortKeyword.ko": {
+      "n": 17,
+      "positives": 17,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 17,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortKeyword.zh": {
+      "n": 27,
+      "positives": 27,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 27,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortKeyword.es": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 0.875,
+      "top1": 0.75,
+      "recallAt10": 1
+    },
+    "shortKeyword.de": {
+      "n": 2,
+      "positives": 2,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortKeyword.ja": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortKeyword.pt": {
+      "n": 2,
+      "positives": 2,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "mixedLang.mixed": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 6,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortNL.en": {
+      "n": 15,
+      "positives": 15,
+      "literalUnreachable": 15,
+      "zeroResult": 0,
+      "hits": 15,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortNL.ja": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 8,
+      "zeroResult": 0,
+      "hits": 8,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortNL.ru": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 6,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortNL.ko": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 11,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 0.9545454545454546,
+      "top1": 0.9090909090909091,
+      "recallAt10": 1
+    },
+    "shortNL.es": {
+      "n": 10,
+      "positives": 10,
+      "literalUnreachable": 10,
+      "zeroResult": 0,
+      "hits": 10,
+      "mrr": 0.95,
+      "top1": 0.9,
+      "recallAt10": 1
+    },
+    "shortNL.zh": {
+      "n": 17,
+      "positives": 17,
+      "literalUnreachable": 17,
+      "zeroResult": 0,
+      "hits": 17,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortNL.de": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 7,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortNL.pt": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 6,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "shortNL.fr": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    }
+  },
+  "byAmbiguous": {
+    "false": {
+      "mrr": 0.9969879518072289,
+      "recallAt10": 1,
+      "top1": 0.9939759036144579,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 153.78549999999814
+    },
+    "true": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "failures": [],
+  "baselineNote": "本基线使用 eval/corpus.real.jsonl：真实抓取的网页（MDN / Python docs），保留导航、代码块、多语言混排与模板句等原生噪声；查询集 eval/queries.real.jsonl 从这些真实页面的标题与正文派生，每条经字面唯一性探测后才保留，expectedUrl 即来源页。重要边界：查询仍是「从文档派生」，不是真实用户地址栏日志——本基线解决的是语料分布问题，没有解决查询分布问题，结论不得外推到真实流量。与 v3 合成语料基线的数字跨语料不可比：语料规模、查询条数、变体构成、分块数量全都不同。向量通道仍为同一本地 ONNX 模型（384 维 / 50 语言），阈值沿用 v3 标定值（MIN_VEC_SCORE=0.45、VEC_QUERY_FLOOR=0.65、VEC_RELATIVE_MARGIN=0.12、VEC_MARGIN_THRESHOLD=0.12）——刻意不做按本语料重新调参，避免对单一语料过拟合；若要评估阈值迁移性，应另跑 eval:calibrate:real 对照。延迟口径（本版基线重建时统一）：计时前完整预热 1 遍查询集（--warmup-passes 1，结果丢弃），再跑 5 遍独立延迟采样取 p95 中位数；模型加载与首次推理始终在计时区间外。预热只稳定「本进程内」状态，不能消除跨进程冷/热双峰（同态内抖动 ≤~4ms，跨进程冷/热相对差 ~40%）；该双峰来自每次评估启新进程的冷/热状态、非代码回归；--compare 对 p95 做模式感知（相对差三区带：≤30% 同态 / 30%–75% 中间带标不可判定 / >75% 严重劣化），不误判 FAIL。config.warmupPasses / config.latencySamples 随基线落盘。"
+}

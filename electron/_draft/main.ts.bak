@@ -1,0 +1,323 @@
+/**
+ * Electron 主进程：真浏览器外壳。
+ *
+ * 与 Web 模式的唯一区别是「渲染载体」：iframe → WebContentsView（真 Chromium 视图）。
+ * UI（index.html 的标签栏 / 地址栏 / omnibox 下拉）完全复用，通过 preload 暴露的
+ * window.omnibox API 切换行为；src/recall 检索引擎在主进程内直接实例化，无需 HTTP。
+ *
+ * 关键约束：WebContentsView 是原生层，永远盖在 UI 之上，所以必须按内容区
+ * (#stage) 的实际矩形设置 bounds，并在窗口 resize / UI 尺寸变化时同步。
+ */
+import { app, BrowserWindow, WebContentsView, ipcMain, shell, Menu } from "electron";
+import { join, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const ROOT = join(HERE, "..");
+const APP_HTML = join(ROOT, "index.html");
+
+/** 每个标签页的真实视图 */
+interface TabView {
+  id: number;
+  view: WebContentsView;
+}
+const tabViews = new Map<string, TabView>();
+let win: BrowserWindow | null = null;
+let activeTabId: string | null = null;
+/** 内容区矩形（UI 上报的 #stage 位置），视图按它定位 */
+let stageBounds = { x: 0, y: 88, width: 1280, height: 720 };
+
+/** 64KB 上限：preload 只做转发，不做业务判断 */
+const IPC_QUERY = "omnibox:query";
+const IPC_VISIT = "omnibox:visit";
+
+function createWindow(): void {
+  win = new BrowserWindow({
+    width: 1440,
+    height: 900,
+    minWidth: 900,
+    minHeight: 600,
+    title: "Mini Browser",
+    backgroundColor: "#0b0e13",
+    // 用系统标题栏隐藏 + 自绘标签栏时会出现双击最大化等细节问题，
+    // 这里保留原生标题栏，UI 内部仍是完整的标签栏（两者不冲突）
+    webPreferences: {
+      preload: join(HERE, "preload.cjs"),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  win.loadFile(APP_HTML);
+
+  win.on("resize", () => layoutActiveView());
+  win.on("maximize", () => layoutActiveView());
+  win.on("unmaximize", () => layoutActiveView());
+  win.on("enter-full-screen", () => layoutActiveView());
+  win.on("leave-full-screen", () => layoutActiveView());
+  win.on("closed", () => {
+    win = null;
+  });
+
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    // UI 里的 target=_blank / window.open 一律转成新标签页（真浏览器行为）
+    if (isHttpUrl(url)) {
+      win?.webContents.send("omnibox:open-tab", url);
+      return { action: "deny" };
+    }
+    void shell.openExternal(url);
+    return { action: "deny" };
+  });
+}
+
+function isHttpUrl(u: string): boolean {
+  return /^https?:\/\//i.test(u);
+}
+
+/** 创建（或复用）某个标签的真实视图 */
+function ensureView(tabId: string, url: string): TabView {
+  const existing = tabViews.get(tabId);
+  if (existing) {
+    existing.view.setVisible(false);
+    return existing;
+  }
+  const view = new WebContentsView({
+    webPreferences: {
+      // 持久化分区：登录态 / cookie 跨会话保留，这是「真浏览器」的核心
+      partition: "persist:main",
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      // 常规站点能力全开
+      webSecurity: true,
+      spellcheck: true,
+    },
+  });
+  const id = view.webContents.id;
+  const entry: TabView = { id, view };
+  tabViews.set(tabId, entry);
+  win?.contentView.addChildView(view);
+  view.setVisible(false);
+  view.setBounds(stageBounds);
+
+  const wc = view.webContents;
+
+  wc.on("page-title-updated", (_e, title) => {
+    win?.webContents.send("omnibox:tab-title", { tabId, title });
+  });
+  wc.on("did-navigate", (_e, finalUrl) => {
+    win?.webContents.send("omnibox:tab-url", { tabId, url: finalUrl });
+    void recordVisit(finalUrl, wc.getTitle());
+  });
+  wc.on("did-navigate-in-page", (_e, finalUrl, isMainFrame) => {
+    if (isMainFrame) {
+      win?.webContents.send("omnibox:tab-url", { tabId, url: finalUrl });
+    }
+  });
+  wc.on("did-start-loading", () => {
+    win?.webContents.send("omnibox:tab-loading", { tabId, loading: true });
+  });
+  wc.on("did-stop-loading", () => {
+    win?.webContents.send("omnibox:tab-loading", { tabId, loading: false });
+  });
+  wc.on("did-fail-load", (_e, code, desc, validatedUrl, isMainFrame) => {
+    // -3 = ERR_ABORTED：用户主动中断（点链接/停止），不是真失败
+    if (!isMainFrame || code === -3) return;
+    win?.webContents.send("omnibox:tab-fail", { tabId, code, desc, url: validatedUrl });
+  });
+  wc.on("render-process-gone", () => {
+    win?.webContents.send("omnibox:tab-fail", {
+      tabId,
+      code: 0,
+      desc: "页面进程异常退出",
+      url: wc.getURL(),
+    });
+  });
+  // 新窗口请求 → 新标签页
+  wc.setWindowOpenHandler(({ url: target }) => {
+    if (isHttpUrl(target)) {
+      win?.webContents.send("omnibox:open-tab", target);
+    } else {
+      void shell.openExternal(target);
+    }
+    return { action: "deny" };
+  });
+
+  if (url && url !== "about:blank") void wc.loadURL(url).catch(() => {});
+  return entry;
+}
+
+/** 按内容区矩形摆放当前活动视图 */
+function layoutActiveView(): void {
+  if (!win) return;
+  for (const [tabId, entry] of tabViews) {
+    if (tabId === activeTabId) {
+      entry.view.setBounds(stageBounds);
+      entry.view.setVisible(true);
+    } else {
+      entry.view.setVisible(false);
+    }
+  }
+}
+
+function destroyView(tabId: string): void {
+  const entry = tabViews.get(tabId);
+  if (!entry) return;
+  tabViews.delete(tabId);
+  try {
+    win?.contentView.removeChildView(entry.view);
+    entry.view.webContents.close();
+  } catch {
+    // 窗口已销毁时忽略
+  }
+}
+
+// ---------------------------------------------------------------------------
+// 检索引擎（可选）：懒加载，避免拖慢窗口首帧
+// ---------------------------------------------------------------------------
+
+interface EngineHandle {
+  query: (input: string, filter?: unknown) => Promise<unknown>;
+  visit: (url: string, title: string) => Promise<void>;
+}
+let enginePromise: Promise<EngineHandle | null> | null = null;
+
+async function loadEngine(): Promise<EngineHandle | null> {
+  try {
+    const mod = await import("../src/recall/index.ts");
+    const dataDir = join(ROOT, ".data");
+    const index = new (mod as any).PersistentIndex({
+      dbPath: join(dataDir, "index.db"),
+    });
+    await index.ready();
+
+    return {
+      query: async (input: string, filter?: unknown) => {
+        const { parseQuery } = await import("../src/queryParser.ts");
+        const parsed = parseQuery({
+          raw: input,
+          now: Date.now(),
+          locale: "zh-CN",
+          config: { enableCalculator: true, intranetNames: new Set(), brandSet: new Set() },
+        });
+        const res = await index.recallQuery?.(parsed.normalized, filter);
+        return res ?? { candidates: [] };
+      },
+      visit: async (url: string, title: string) => {
+        await index.upsertDocuments([{ id: url, url, title, visits: 1 }]);
+      },
+    };
+  } catch (err) {
+    console.warn("[engine] 未启用：", (err as Error)?.message ?? err);
+    return null;
+  }
+}
+
+function getEngine(): Promise<EngineHandle | null> {
+  if (!enginePromise) enginePromise = loadEngine();
+  return enginePromise;
+}
+
+async function recordVisit(url: string, title: string): Promise<void> {
+  try {
+    const engine = await getEngine();
+    await engine?.visit(url, title);
+  } catch {
+    // 历史回写失败不影响浏览
+  }
+}
+
+// ---------------------------------------------------------------------------
+// IPC：UI ↔ 视图
+// ---------------------------------------------------------------------------
+
+ipcMain.handle("tab:ensure", (_e, { tabId, url }) => {
+  ensureView(String(tabId), String(url ?? ""));
+  return true;
+});
+
+ipcMain.on("tab:navigate", (_e, { tabId, url }) => {
+  const entry = ensureView(String(tabId), String(url));
+  const wc = entry.view.webContents;
+  wc.loadURL(String(url)).catch(() => {});
+});
+
+ipcMain.on("tab:activate", (_e, { tabId, bounds }) => {
+  if (bounds) stageBounds = normalizeBounds(bounds);
+  activeTabId = String(tabId);
+  layoutActiveView();
+});
+
+ipcMain.on("tab:close", (_e, { tabId }) => destroyView(String(tabId)));
+
+ipcMain.on("tab:reload", (_e, { tabId }) => {
+  tabViews.get(String(tabId))?.view.webContents.reload();
+});
+
+ipcMain.on("tab:stop", (_e, { tabId }) => {
+  tabViews.get(String(tabId))?.view.webContents.stop();
+});
+
+ipcMain.on("tab:back", (_e, { tabId }) => {
+  const wc = tabViews.get(String(tabId))?.view.webContents;
+  if (wc?.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
+});
+
+ipcMain.on("tab:forward", (_e, { tabId }) => {
+  const wc = tabViews.get(String(tabId))?.view.webContents;
+  if (wc?.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
+});
+
+ipcMain.on("stage:set-bounds", (_e, bounds) => {
+  stageBounds = normalizeBounds(bounds);
+  layoutActiveView();
+});
+
+ipcMain.handle("nav:state", (_e, { tabId }) => {
+  const wc = tabViews.get(String(tabId))?.view.webContents;
+  if (!wc) return { canGoBack: false, canGoForward: false, loading: false, url: "" };
+  return {
+    canGoBack: wc.navigationHistory.canGoBack(),
+    canGoForward: wc.navigationHistory.canGoForward(),
+    loading: wc.isLoading(),
+    url: wc.getURL(),
+  };
+});
+
+ipcMain.handle("tab:screenshot", async (_e, { tabId }) => {
+  const wc = tabViews.get(String(tabId))?.view.webContents;
+  if (!wc) return null;
+  const img = await wc.capturePage();
+  return img.toDataURL();
+});
+
+ipcMain.handle(IPC_QUERY, async (_e, { input, filters }) => {
+  const engine = await getEngine();
+  if (!engine) return { ok: false, error: "引擎未启用" };
+  return { ok: true, ...(await engine.query(String(input ?? ""), filters)) };
+});
+
+function normalizeBounds(b: { x?: number; y?: number; width?: number; height?: number }): typeof stageBounds {
+  const x = Math.max(0, Math.round(Number(b?.x) || 0));
+  const y = Math.max(0, Math.round(Number(b?.y) || 0));
+  const width = Math.max(0, Math.round(Number(b?.width) || 0));
+  const height = Math.max(0, Math.round(Number(b?.height) || 0));
+  return { x, y, width, height };
+}
+
+// ---------------------------------------------------------------------------
+// 生命周期
+// ---------------------------------------------------------------------------
+
+app.whenReady().then(() => {
+  Menu.setApplicationMenu(null); // 自绘 UI，不需要系统菜单
+  createWindow();
+  app.on("activate", () => {
+    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});

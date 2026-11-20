@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<!--
+  内容安全策略（阶段 2）。
+  背景：原先把 CSS/JS 内联在 index.html 里，CSP 只能退化成 'unsafe-inline'（等于没有）。
+  拆分出 app.css / app.js 后才能落严格策略：脚本只允许本地文件，禁止 eval 与内联脚本。
+
+  逐项说明（放宽的每一处都有原因）：
+    default-src 'self'       —— 默认只信任应用自身文件
+    script-src 'self'        —— 只允许 app.js / liquid-start.js / electron/omni/engine.js
+                                （不用 'unsafe-inline' / 'unsafe-eval'：这是本策略的主要价值）
+    style-src 'self' 'unsafe-inline'
+                             —— 面板里有 60+ 处动态 style 属性（如进度条 width:${pct}%），
+                                值在运行时才算得出来，无法改成静态 class。此处只放样式，
+                                不放脚本，风险面比 script-src 小得多。
+    img-src 'self' data: https: file:
+                             —— 标签 favicon 来自任意站点（https:），
+                                资源拷贝缩略图是本地文件（file:），图标是内联 svg（data:）
+    connect-src 'self' http://localhost:4321 http://127.0.0.1:4321
+                             —— 地址栏联想走本地检索引擎（打包版不启动引擎，失败会静默降级）
+    font-src 'self' data:
+    media-src 'self' data: blob:
+    object-src 'none'        —— 不加载任何插件
+    frame-src 'none'         —— UI 层不得内嵌第三方页面（内容视图是独立 WebContentsView，不受此限）
+    base-uri 'none'          —— 防止 <base> 改写相对路径
+    form-action 'none'       —— UI 层没有需要提交的表单
+-->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: file:; connect-src 'self' http://localhost:4321 http://127.0.0.1:4321; font-src 'self' data:; media-src 'self' data: blob:; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>迷你浏览器 · Mini Browser</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234da3ff'/%3E%3Ctext x='32' y='45' font-size='34' font-weight='900' text-anchor='middle' fill='%23fff' font-family='Arial'%3EM%3C/text%3E%3C/svg%3E">
+<script src="liquid-start.js"></script>
+<!-- 地址栏本地解析引擎（纯 TS 编译，由 scripts/build-omni.mjs 生成）：提供拼音变体与输入分类，供打包版联想使用 -->
+<script defer src="electron/omni/engine.js"></script>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <!-- 标签栏 -->
+  <header class="tabbar">
+    <div class="tab-strip" id="tabStrip" role="tablist" aria-label="标签页"></div>
+    <button class="icon-btn" id="btnNewTab" type="button" title="新建标签页 (Ctrl+T)" aria-label="新建标签页">＋</button>
+    <div class="tabbar-tools">
+      <button class="lp-switch lp-switch--sm" id="btnTheme" type="button" title="切换亮/暗主题" aria-label="切换主题" aria-pressed="true">
+        <span class="lp-switch__knob"><span class="lp-switch__glyph"></span></span>
+        <span class="lp-switch__arrow"></span>
+      </button>
+    </div>
+  </header>
+
+  <!-- 导航栏 -->
+  <div class="navbar">
+    <div class="nav-cluster">
+      <button class="icon-btn" id="btnBack" type="button" title="后退 (Alt+←)" aria-label="后退" disabled>←</button>
+      <button class="icon-btn" id="btnForward" type="button" title="前进 (Alt+→)" aria-label="前进" disabled>→</button>
+      <button class="icon-btn" id="btnReload" type="button" title="刷新 (Ctrl+R)" aria-label="刷新">⟳</button>
+      <button class="icon-btn" id="btnHome" type="button" title="主页（新标签页）" aria-label="主页">⌂</button>
+    </div>
+    <span class="nav-divider" aria-hidden="true"></span>
+
+    <form class="address" id="addrForm" autocomplete="off">
+      <span class="addr-scheme" id="addrScheme">🌐</span>
+      <input class="addr-input" id="addrInput" type="text" placeholder="搜索或输入网址" spellcheck="false" aria-label="地址栏">
+      <button class="addr-star" id="btnStar" type="button" title="收藏当前页面" aria-label="收藏">☆</button>
+      <div class="suggest" id="suggest" hidden></div>
+    </form>
+
+    <span class="nav-divider" aria-hidden="true"></span>
+    <div class="navbar-tools">
+      <button class="icon-btn" id="btnAgent" type="button" title="AI 驾驶模式：让外部 AI 简洁地操控浏览器，并把每一步用中文显示出来" aria-label="AI 驾驶模式">🤖<span class="badge ag-live" id="agentBadge" hidden>ON</span></button>
+      <button class="icon-btn" id="btnRoundtable" type="button" title="AI 工作项目群：按工作项目建群，让本地 Agent 入群协作与汇报" aria-label="AI 工作项目群">🗣<span class="badge rt-live" id="roundtableBadge" hidden>ON</span></button>
+      <button class="icon-btn" id="btnPopout" type="button" title="在新窗口打开当前页" aria-label="在新窗口打开当前页">↗</button>
+      <button class="icon-btn" id="btnBookmarks" type="button" title="书签" aria-label="书签">🔖</button>
+      <button class="icon-btn" id="btnGrabber" type="button" title="资源拷贝：拖动网页里的图片 / 视频保存原文件" aria-label="资源拷贝">🧲<span class="badge" id="grabberBadge" hidden></span></button>
+      <button class="icon-btn" id="btnDownloads" type="button" title="下载" aria-label="下载">📥<span class="badge" id="downloadBadge" hidden></span></button>
+      <button class="icon-btn" id="btnHistory" type="button" title="浏览历史" aria-label="浏览历史">🕘</button>
+      <button class="icon-btn" id="btnPrivacy" type="button" title="隐私防护" aria-label="隐私防护">🛡<span class="badge" id="privacyBadge" hidden></span></button>
+      <button class="icon-btn" id="btnVault" type="button" title="密码保险库：填充当前站点登录" aria-label="密码保险库">🔑<span class="badge" id="vaultHintBadge" hidden></span></button>
+      <button class="icon-btn" id="btnPrint" type="button" title="打印 / 另存为 PDF (Ctrl+P)" aria-label="打印">🖨</button>
+      <button class="icon-btn" id="btnTranslate" type="button" title="页面翻译" aria-label="页面翻译">译</button>
+      <button class="icon-btn" id="btnSettings" type="button" title="设置" aria-label="设置">⚙</button>
+    </div>
+  </div>
+
+  <!-- AI 驾驶模式：每一步都用中文大字播报，围观的人也能看懂 -->
+  <div class="agentbar" id="agentBar" hidden>
+    <span class="ag-badge"><span class="ag-dot idle" id="agentDot"></span><span id="agentModeText">AI 驾驶中</span></span>
+    <div class="ag-main">
+      <div class="ag-title" id="agentTitle">等待外部 AI 的指令…</div>
+      <div class="ag-sub" id="agentSub">外部 AI 的每一步都会显示在这里；点「我来接管」可随时自己操作</div>
+    </div>
+    <div class="ag-actions">
+      <span class="ag-stat" id="agentStat">0 步 · 0 项完成</span>
+      <button class="ag-btn" id="agentTimeline" type="button" title="打开完整时间线与接入信息">查看全部</button>
+      <button class="ag-btn primary" id="agentPause" type="button" title="暂停 AI，把控制权拿回来">我来接管</button>
+      <button class="ag-btn warn" id="agentOff" type="button" title="关闭模式并停止本机控制服务">退出模式</button>
+    </div>
+  </div>
+
+  <!-- 内容区 -->
+  <main class="stage" id="stage">
+    <div class="frames" id="frames"></div>
+    <div class="findbar" id="findBar" hidden>
+      <input class="find-input" id="findInput" type="text" placeholder="在页面中查找" spellcheck="false" aria-label="在页面中查找">
+      <span class="find-count" id="findCount">0/0</span>
+      <button class="find-btn" id="findPrev" type="button" title="上一个 (Shift+Enter)">↑</button>
+      <button class="find-btn" id="findNext" type="button" title="下一个 (Enter)">↓</button>
+      <button class="find-btn" id="findClose" type="button" title="关闭 (Esc)">×</button>
+    </div>
+    <section class="start" id="startPage" hidden></section>
+
+    <div class="fallback" id="fallback" hidden>
+      <div class="fb-card">
+        <div class="fb-icon" id="fbIcon">🛡️</div>
+        <h3 id="fbTitle">这个页面可能不允许被嵌入</h3>
+        <p id="fbReason">目标站点使用 X-Frame-Options 或 CSP 禁止 iframe 内嵌，浏览器出于安全考虑会拦截显示。</p>
+        <p class="fb-url" id="fbUrl"></p>
+        <div class="fb-actions">
+          <button class="btn primary" id="fbOpen" type="button">在新窗口打开</button>
+          <button class="btn" id="fbProxy" type="button" title="经由本机引擎服务抓取并渲染，只读浏览，登录/交互受限">内部打开（实验）</button>
+          <button class="btn" id="fbRetry" type="button">重新加载</button>
+          <button class="btn ghost" id="fbDismiss" type="button">仍然显示</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="backdrop" id="backdrop" hidden></div>
+
+<!-- 侧边抽屉：书签 / 历史 / 设置 -->
+<aside class="drawer" id="drawer" hidden>
+  <div class="panel-body" id="panelBody"></div>
+</aside>
+
+<div class="toast" id="toast"></div>
+<div class="modal-root" id="modalRoot" hidden></div>
+
+<!-- 不带 defer：保持原内联脚本的同步执行语义（原先它在 body 末尾同步跑，init() 依赖当时 DOM 已就绪） -->
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,127 @@
+import type { FilterCriteria } from "./filters";
+/** 落盘索引 worker 的消息协议：请求带自增 id，响应回传同一个 id */
+
+export interface StoreDocument {
+  id: string;
+  url: string;
+  title?: string;
+  body?: string;
+  lang?: string;
+  /** <html lang> 属性值（缺省由 lang 补齐） */
+  htmlLang?: string;
+  /**
+   * 页面自带的 <link rel="alternate" hreflang> 声明。
+   * 只用来建立同内容的跨语言关联（正文之外信号），绝不合并不同语言的正文。
+   */
+  hreflang?: Array<{ hreflang: string; href: string }>;
+  firstVisit?: number;
+  lastVisit?: number;
+  visits?: number;
+  expiresAt?: number | null;
+  /** 已有向量时直接用；缺失且主线程注入了 embed 时由主线程生成后传进来 */
+  embedding?: number[];
+}
+
+export interface StoreStats {
+  /** 内容行数（同一正文只存一份） */
+  documents: number;
+  /** 别名（真实访问过的 URL）行数 */
+  aliases: number;
+  chunks: number;
+  /** 正文载荷字节：length(body) + 向量 BLOB 字节 */
+  bytes: number;
+  /** 别名载荷字节：length(title) + length(url_canonical) */
+  aliasBytes: number;
+  /** SQLite 文件实际占用字节（page_count × page_size），用于观察索引体积变化 */
+  dbBytes: number;
+  userVersion: number;
+}
+
+export interface StoreCounts {
+  documents: number;
+  aliases: number;
+  chunks: number;
+  /** documents_fts + aliases_fts 的行数之和（读不到时为 -1） */
+  ftsRows: number;
+  docFtsRows: number;
+  aliasFtsRows: number;
+}
+
+export interface StoreDocumentView {
+  docId: string;
+  urlCanonical: string;
+  title: string;
+  body: string;
+  lang: string;
+  /** <html lang> 属性值 */
+  htmlLang: string;
+  /** 同内容的跨语言版本组键；空串表示没有语言兄弟页（内容组退化为 docId） */
+  langGroup: string;
+  visitsTotal: number;
+  aliasCount: number;
+  simhash: string | null;
+  expiresAt: number | null;
+}
+
+export interface StoreAliasView {
+  docId: string;
+  urlCanonical: string;
+  title: string;
+  visits: number;
+  firstVisit: number;
+  lastVisit: number;
+}
+
+/** 行为日志写入项；ts 缺省由存储层取当前时间 */
+export interface BehaviorRecord {
+  url: string;
+  queryHash: string;
+  /** 本次查询中该 URL 被展示的次数，默认 1 */
+  shown?: number;
+  /** 是否被点击（0/1 或布尔），默认 0 */
+  clicked?: number | boolean;
+  ts?: number;
+}
+
+/** 行为日志的 CTR 聚合结果；没有记录时 ctr 为 null */
+export interface BehaviorCtr {
+  url: string;
+  shown: number;
+  clicked: number;
+  ctr: number | null;
+}
+
+export type StoreRequestBody =
+  | { type: "ping" }
+  | { type: "upsert"; docs: StoreDocument[] }
+  | { type: "flush" }
+  | { type: "searchFts"; query: string; limit: number; locale?: string; filter?: FilterCriteria }
+  | { type: "searchHost"; host: string; limit: number }
+  | { type: "searchVec"; vector: number[]; limit: number; filter?: FilterCriteria }
+  | { type: "cleanup"; now?: number }
+  | { type: "deleteAlias"; value: string }
+  | { type: "stats" }
+  | { type: "behavior.record"; entry: BehaviorRecord }
+  | { type: "behavior.ctr"; urls: string[] }
+  | { type: "close" }
+  | { type: "debug.setUserVersion"; value: number }
+  | { type: "debug.integrityCheck" }
+  | { type: "debug.enforceQuota"; value: number }
+  | { type: "debug.getDocument"; value: string }
+  | { type: "debug.listAliases"; value: string }
+  | { type: "debug.counts" };
+
+export type StoreRequest = StoreRequestBody & { id: number };
+
+export type StoreResponse =
+  | { id: number; ok: true; result: unknown }
+  | {
+      id: number;
+      ok: false;
+      /** 完整错误消息（启动保护错误会携带隔离路径与恢复步骤） */
+      error: string;
+      /** 原错误名（如 IndexStartupError / SqliteError），主线程据此还原 */
+      errorName?: string;
+      /** SQLite 错误码（如 SQLITE_ERROR），便于分类 */
+      errorCode?: string;
+    };

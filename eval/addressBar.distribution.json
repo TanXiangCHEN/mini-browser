@@ -1,0 +1,133 @@
+{
+  "generatedAt": "2026-11-10T05:03:48.914Z",
+  "strategy": "C: 合成地址栏风格分布 + 真实集校验",
+  "deviationTolerance": 0.3,
+  "note": "T2Ranking/ORCAS 是搜索引擎查询日志（非地址栏日志），故 URL 占比与语言混合仅作情境对照；长度用非 URL 部分公平比对。",
+  "our": {
+    "overall": {
+      "n": 498,
+      "p50": 21,
+      "p90": 90,
+      "max": 147,
+      "urlRatio": 0.40963855421686746,
+      "shortRatio": 0.4919678714859438,
+      "lang": {
+        "zh": 80,
+        "en": 195,
+        "mixed": 6,
+        "other": 217
+      }
+    },
+    "nonUrl": {
+      "n": 294,
+      "p50": 13,
+      "p90": 25,
+      "max": 41,
+      "urlRatio": 0,
+      "shortRatio": 0.8333333333333334,
+      "lang": {
+        "zh": 0,
+        "en": 0,
+        "mixed": 0,
+        "other": 0
+      }
+    }
+  },
+  "real": {
+    "t2ranking": {
+      "n": 24832,
+      "p50": 10,
+      "p90": 15,
+      "max": 33,
+      "urlRatio": 0.00004027061855670103,
+      "shortRatio": 0.9849790592783505,
+      "lang": {
+        "zh": 22165,
+        "en": 6,
+        "mixed": 2661,
+        "other": 0
+      },
+      "source": "THUIR/T2Ranking (Apache-2.0), queries.dev.tsv, 中文搜索查询"
+    },
+    "orcas": {
+      "n": 299999,
+      "p50": 18,
+      "p90": 30,
+      "max": 420,
+      "urlRatio": 0.019353397844659483,
+      "shortRatio": 0.622532075106917,
+      "lang": {
+        "zh": 0,
+        "en": 290372,
+        "mixed": 0,
+        "other": 9627
+      },
+      "source": "MS MARCO ORCAS (非商业研究), orcas-doctrain-queries 采样, 英文点击查询"
+    }
+  },
+  "fairnessCheck": {
+    "method": "按语种分别比对（zh→T2Ranking 中文参照，en→ORCAS 英文参照），避免中英混算一个中位数再对两个单语参照的苹果对橘子问题。",
+    "perLanguage": {
+      "zh": {
+        "oursP50": 9,
+        "refT2R": 10,
+        "dev": 0.1,
+        "verdict": "OK（≤容差）"
+      },
+      "en": {
+        "oursP50": 14,
+        "refOrcas": 18,
+        "dev": 0.2222222222222222,
+        "verdict": "OK（≤容差）"
+      },
+      "mixed": {
+        "oursP50": 13,
+        "refT2R": 10,
+        "refOrcas": 18,
+        "devVsT2R": 0.3,
+        "devVsOrcas": 0.2777777777777778,
+        "note": "中英混排无直接单语参照，对两个参照各报偏差"
+      }
+    },
+    "overallNonUrlP50": {
+      "ours": 13,
+      "t2r": 10,
+      "orcas": 18,
+      "note": "仅作总览，不作为 pass/fail（混算中位数对单语参照不公平）"
+    }
+  },
+  "contextOnly": {
+    "urlBearing": {
+      "ours": 0.40963855421686746,
+      "t2ranking": 0.00004027061855670103,
+      "orcas": 0.019353397844659483,
+      "note": "地址栏天然高、搜索框天然≈0，情境对照不计入 pass/fail"
+    },
+    "languageMix": {
+      "ours": {
+        "zh": 80,
+        "en": 195,
+        "mixed": 6,
+        "other": 217
+      },
+      "t2ranking": {
+        "zh": 22165,
+        "en": 6,
+        "mixed": 2661,
+        "other": 0
+      },
+      "orcas": {
+        "zh": 0,
+        "en": 290372,
+        "mixed": 0,
+        "other": 9627
+      },
+      "note": "真实集单语，本集刻意双语，情境对照"
+    },
+    "shortQueryRatio": {
+      "ours": 0.4919678714859438,
+      "t2ranking": 0.9849790592783505,
+      "orcas": 0.622532075106917
+    }
+  }
+}

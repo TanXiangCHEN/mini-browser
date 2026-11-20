@@ -1,0 +1,110 @@
+{
+  "generatedAt": "2026-11-10T06:55:02.790Z",
+  "corpus": "C:\\Users\\谭向晨\\Desktop\\hhhhhhhhh\\eval\\corpus.real.jsonl",
+  "corpusPages": 840,
+  "queryCount": 618,
+  "positiveCount": 594,
+  "negativeCount": 24,
+  "negativeGranularity": 0.041666666666666664,
+  "duplicatesRemoved": 6,
+  "limitPerVariant": 120,
+  "byVariant": {
+    "realTitle": {
+      "count": 120,
+      "avgOverlap": 1,
+      "avgLen": 33.25833333333333
+    },
+    "realTitlePrefix": {
+      "count": 118,
+      "avgOverlap": 0.7923728813559322,
+      "avgLen": 13.508474576271187
+    },
+    "realBodyFragment": {
+      "count": 120,
+      "avgOverlap": 0.12703208584787523,
+      "avgLen": 146.725
+    },
+    "realDescription": {
+      "count": 120,
+      "avgOverlap": 0.1129941272130384,
+      "avgLen": 116.21666666666667
+    },
+    "realTwoSpan": {
+      "count": 116,
+      "avgOverlap": 0.05599683435937039,
+      "avgLen": 138.43103448275863
+    }
+  },
+  "droppedByUniquenessGate": {
+    "realTitle": 168,
+    "realTitlePrefix": 168,
+    "realBodyFragment": 10,
+    "realDescription": 74,
+    "realTwoSpan": 350
+  },
+  "droppedNegatives": 0,
+  "sampled": {
+    "realTitle": {
+      "candidates": 672,
+      "kept": 120
+    },
+    "realTitlePrefix": {
+      "candidates": 672,
+      "kept": 120
+    },
+    "realBodyFragment": {
+      "candidates": 830,
+      "kept": 120
+    },
+    "realDescription": {
+      "candidates": 766,
+      "kept": 120
+    },
+    "realTwoSpan": {
+      "candidates": 490,
+      "kept": 120
+    }
+  },
+  "titlePrefixLength": {
+    "p50": 11,
+    "max": 41
+  },
+  "queryLength": {
+    "p50": 108,
+    "p90": 149,
+    "max": 237
+  },
+  "languages": [
+    "en",
+    "ja",
+    "ru",
+    "fr",
+    "pt",
+    "zh",
+    "ko",
+    "de",
+    "es"
+  ],
+  "hosts": [
+    [
+      "developer.mozilla.org",
+      550
+    ],
+    [
+      "docs.python.org",
+      43
+    ],
+    [
+      "hf-mirror.com",
+      1
+    ]
+  ],
+  "notes": [
+    "查询文本逐字来自真实页面（标题/正文），无模板句式、无同义词表、无 AI 改写。",
+    "expectedUrl 即查询文本所在的真实页面；每条正向查询都通过字面唯一性门禁。",
+    "realTwoSpan 是唯一字面 0 命中的变体；其余变体逐字可达，字面通道天然占优。",
+    "查询仍是文档派生，不是真实用户地址栏日志：本集解决语料分布，未解决查询分布。",
+    "向量阈值沿用 v3 标定值，未按本语料重调；语义净收益须用 --min-vec 9 消融对照量化。",
+    "与 v3 合成语料的指标跨语料不可比；审计字段不进入 runEval 的数据集指纹。"
+  ]
+}

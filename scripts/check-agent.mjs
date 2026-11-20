@@ -1,0 +1,551 @@
+#!/usr/bin/env node
+/**
+ * AI 驾驶模式自检（npm run agent:check / agent:e2e）
+ *
+ * 分三层，缺一不可：
+ *   1) 接线：主进程 / preload / UI / 打包白名单 / package.json 真的连起来了；
+ *   2) 桥与页面脚本：真实 HTTP 服务（鉴权、路由、批量、失败中断、暂停、关闭）
+ *      + vm 里跑页面助手与 HUD（编号、点击、输入、密码脱敏、浮层显隐）；
+ *   3) 真实浏览器：--e2e-only 起 headless Electron + 本地 fixture 页，
+ *      从 HTTP 发动作一路打到真 Chromium，验人话时间线与页面内 HUD。
+ *
+ * 用法：
+ *   node scripts/check-agent.mjs               快速层（1 + 2）
+ *   node scripts/check-agent.mjs --e2e-only    只跑真实浏览器层
+ *   node scripts/check-agent.mjs --with-e2e    全跑
+ */
+import { readFileSync, existsSync, mkdtempSync, rmSync } from "node:fs";
+import { join, dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+import http from "node:http";
+import net from "node:net";
+import vm from "node:vm";
+import { spawn } from "node:child_process";
+import { readUiSource } from "./ui-source.mjs";
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const argv = process.argv.slice(2);
+const ONLY_E2E = argv.includes("--e2e-only");
+const WITH_E2E = argv.includes("--with-e2e") || ONLY_E2E;
+
+let pass = 0;
+const failures = [];
+function check(name, fn) {
+  try {
+    const r = fn();
+    if (r === false) throw new Error("断言返回 false");
+    pass += 1;
+    console.log(`  ok  ${name}`);
+  } catch (err) {
+    failures.push(name);
+    console.log(`  FAIL  ${name} · ${err?.message ?? err}`);
+  }
+}
+async function acheck(name, fn) {
+  try {
+    const r = await fn();
+    if (r === false) throw new Error("断言返回 false");
+    pass += 1;
+    console.log(`  ok  ${name}`);
+  } catch (err) {
+    failures.push(name);
+    console.log(`  FAIL  ${name} · ${err?.message ?? err}`);
+  }
+}
+function read(rel) { return readFileSync(join(ROOT, rel), "utf8"); }
+function has(s, needle) { if (!s.includes(needle)) throw new Error("缺少标记：" + needle); return true; }
+function relExists(p) { return existsSync(join(ROOT, p)); }
+
+const { describe, ACTION_SPECS, ACTION_NAMES, tokenEqual, isLoopbackHost, clip } = await import("../electron/agent/language.mjs");
+const { HUD_SOURCE, hudCall } = await import("../electron/agent/hud.mjs");
+const { PAGE_HELPERS_SOURCE, pageCall } = await import("../electron/agent/page.mjs");
+const { normalizeAgentUrl, targetOf } = await import("../electron/agent/actions.mjs");
+const { createAgentBridge, INFO_FILE } = await import("../electron/agent/bridge.mjs");
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const s = net.createServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const p = s.address().port;
+      s.close(() => resolve(p));
+    });
+  });
+}
+function portClosed(port) {
+  return new Promise((resolve) => {
+    const s = net.connect(port, "127.0.0.1");
+    const done = (v) => { try { s.destroy(); } catch { /* ignore */ } resolve(v); };
+    s.on("connect", () => done(false));
+    s.on("error", () => done(true));
+    setTimeout(() => done(true), 1200);
+  });
+}
+function rawRequest(port, { method = "GET", path = "/state", headers = {}, body = "" } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port, method, path, headers }, (res) => {
+      let text = "";
+      res.on("data", (c) => { text += c; });
+      res.on("end", () => {
+        let json = null;
+        try { json = JSON.parse(text); } catch { /* 非 JSON */ }
+        resolve({ status: res.statusCode, text, json, headers: res.headers });
+      });
+    });
+    req.on("error", reject);
+    if (body) req.write(body);
+    req.end();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 一、接线与纯函数
+// ---------------------------------------------------------------------------
+function staticChecks() {
+  console.log("[agent] 接线与纯函数自检");
+  check("五个模块与 CLI 都在", () => {
+    for (const p of [
+      "electron/agent/language.mjs", "electron/agent/hud.mjs", "electron/agent/page.mjs",
+      "electron/agent/bridge.mjs", "electron/agent/actions.mjs", "electron/agent/cli.mjs",
+      "scripts/check-agent.mjs",
+    ]) if (!relExists(p)) throw new Error("缺文件 " + p);
+    return true;
+  });
+  check("打包白名单覆盖 electron/agent/**", () => has(read("electron-builder.yml"), "- electron/**/*"));
+  check("package.json 三个脚本齐备", () => {
+    const p = JSON.parse(read("package.json"));
+    return !!(p.scripts["agent:ctl"] && p.scripts["agent:check"] && p.scripts["agent:e2e"]);
+  });
+  check("verify:all 已纳入两项", () => {
+    const s = read("scripts/verify-all.mjs");
+    return has(s, '"agent:check"') && has(s, '"agent:e2e"');
+  });
+  check("主进程接线：桥 / IPC / HUD 注入 / 退出停服", () => {
+    const s = read("electron/main.mjs");
+    has(s, 'from "./agent/bridge.mjs"');
+    has(s, 'from "./agent/actions.mjs"');
+    has(s, 'from "./agent/hud.mjs"');
+    has(s, 'ipcMain.handle("agent:state"');
+    has(s, 'ipcMain.handle("agent:set-enabled"');
+    has(s, 'ipcMain.handle("agent:set-paused"');
+    has(s, 'ipcMain.handle("agent:copy-connect"');
+    has(s, 'sendToUI("omnibox:agent-state"');
+    has(s, 'if (agent?.isEnabled()) void injectAgentHud(wc, agent.hudState());');
+    has(s, "agent.stop(); // 关闭本机控制端口并清空令牌");
+    has(s, 'OMNIBOX_AGENT_E2E === "1"');
+    return true;
+  });
+  check("主进程 UI 适配函数存在（导航走 UI 历史）", () => {
+    const s = readUiSource(ROOT); // 拆分后 = index.html + app.css + app.js
+    has(s, "function agentOpenUrl(url, newTab)");
+    has(s, "function agentActivateTab(id)");
+    has(s, "function agentCloseTab(id)");
+    has(s, "function renderAgentBar(s)");
+    has(s, "function renderAgentPanel(body)");
+    has(s, "function initAgentUI()");
+    has(s, 'id="btnAgent"');
+    has(s, 'id="agentBar"');
+    has(s, "initAgentUI();");
+    has(s, "if (kind === 'agent')");
+    return true;
+  });
+  check("preload 暴露 AI 驾驶模式 API 与事件", () => {
+    const s = read("electron/preload.cjs");
+    for (const k of ["agentState", "agentSetEnabled", "agentSetPaused", "agentClear", "agentHelp", "agentConnectText", "agentCopyConnect", "onAgentState"])
+      has(s, k + ":");
+    return has(s, 'on("omnibox:agent-state", h)');
+  });
+  check("脚本字符串可解析且自包含", () => {
+    new Function(HUD_SOURCE); // eslint-disable-line no-new-func
+    new Function(PAGE_HELPERS_SOURCE); // eslint-disable-line no-new-func
+    // 不能有未求值的模板插值残留；页面助手必须真的内联了选择器清单
+    return !HUD_SOURCE.includes("${") && !PAGE_HELPERS_SOURCE.includes("${") &&
+      HUD_SOURCE.includes("__mbAgentHud") && PAGE_HELPERS_SOURCE.includes("querySelectorAll(\"a[href]");
+  });
+  check("HUD 不挡操作、不写 innerHTML", () => {
+    has(HUD_SOURCE, 'pointerEvents: "none"');
+    return !HUD_SOURCE.includes("innerHTML") && !PAGE_HELPERS_SOURCE.includes("innerHTML");
+  });
+  check("HUD 调用代码带转义后的 JSON 载荷", () => {
+    const c = hudCall("show", { title: '点击「登录」' });
+    return c.includes("__mbAgentHud.show(") && c.includes("点击「登录」") && !c.includes("undefined");
+  });
+  check("页面调用代码是合法表达式", () => {
+    const c = pageCall("click", 3);
+    new Function("return " + c); // eslint-disable-line no-new-func
+    return c === 'window.__mbAgent.click(3)';
+  });
+  check("动作字典完整且无重名", () => {
+    return ACTION_SPECS.length >= 15 && new Set(ACTION_NAMES).size === ACTION_NAMES.length &&
+      ["goto", "snapshot", "click", "type", "press", "say", "plan", "eval"].every((a) => ACTION_NAMES.includes(a));
+  });
+  check("每个动作都有中文人话与图标", () => {
+    for (const a of ACTION_NAMES) {
+      const d = describe(a, { url: "https://example.com", ref: 3, value: "你好", text: "登录", key: "Enter", steps: ["一", "二"], code: "document.title" });
+      if (!d.title || !d.icon || /[{}]/.test(d.title)) throw new Error(a + " 的人话异常：" + d.title);
+    }
+    return true;
+  });
+  check("典型人话：点击 / 输入 / 打开网页", () => {
+    return /点击/.test(describe("click", { ref: 3 }).title) &&
+      /输入/.test(describe("type", { ref: 5, value: "关键词" }).title) &&
+      /打开网页/.test(describe("goto", { url: "https://example.com/a" }).title);
+  });
+  check("地址归一化：域名补 https、关键词转搜索、协议不乱加", () => {
+    return normalizeAgentUrl("example.com") === "https://example.com" &&
+      normalizeAgentUrl("https://a.cn/x") === "https://a.cn/x" &&
+      normalizeAgentUrl("天气 北京").startsWith("https://www.bing.com/search?q=");
+  });
+  check("目标解析：编号 / 文字 / 选择器", () => {
+    return targetOf({ ref: 3 }) === 3 && targetOf({ text: "登录" }).text === "登录" &&
+      targetOf({ selector: "#ok" }).selector === "#ok";
+  });
+  check("令牌常量时间比较 & 回环 Host 判定", () => {
+    return tokenEqual("abc123", "abc123") && !tokenEqual("abc123", "abc124") &&
+      !tokenEqual("", "abc") && isLoopbackHost("127.0.0.1:17860") &&
+      isLoopbackHost("localhost:1234") && !isLoopbackHost("evil.example.com");
+  });
+  check("文字截断不会炸在 null / 超长输入", () => clip(null, 5) === "" && clip("x".repeat(200), 10).endsWith("…"));
+}
+
+// ---------------------------------------------------------------------------
+// 二、真实 HTTP 控制桥
+// ---------------------------------------------------------------------------
+async function bridgeChecks() {
+  console.log("[agent] 真实 HTTP 控制桥自检");
+  const tmp = mkdtempSync(join(tmpdir(), "omnibox-agent-check-"));
+  const port = await freePort();
+  const calls = [];
+  const bridge = createAgentBridge({
+    userDataDir: () => tmp,
+    port,
+    listTabs: () => [{ id: "tab-1", url: "https://example.com", title: "示例", active: true }],
+    runAction: async (name, params) => {
+      calls.push({ name, params });
+      if (name === "boom") throw new Error("故意失败的一步");
+      if (name === "snapshot") return { items: [{ ref: 1, name: "登录" }], count: 1 };
+      return { ok: true, text: "完成" };
+    },
+  });
+  const H = (token) => ({ "X-MB-Agent-Token": token, "Content-Type": "application/json" });
+
+  await acheck("初始为关闭态：无端口、无令牌", () => {
+    const s = bridge.publicState();
+    return s.enabled === false && s.token === "" && s.baseUrl === "";
+  });
+  await acheck("开启后分配端口、令牌并写出连接信息", async () => {
+    const s = await bridge.setEnabled(true);
+    const info = JSON.parse(readFileSync(join(tmp, INFO_FILE), "utf8"));
+    return s.enabled && s.port === port && s.token.length >= 32 && info.enabled === true && info.token === s.token;
+  });
+  let token = bridge.publicState().token;
+  await acheck("无令牌 / 错令牌一律 401 且带自助提示", async () => {
+    const a = await rawRequest(port, { path: "/state" });
+    const b = await rawRequest(port, { path: "/state", headers: { "X-MB-Agent-Token": "wrong" } });
+    return a.status === 401 && b.status === 401 && !!a.json?.hint;
+  });
+  await acheck("非回环 Host 被拒（防 DNS rebinding）", async () => {
+    const r = await rawRequest(port, { path: "/state", headers: { Host: "evil.example.com", ...H(token) } });
+    return r.status === 403;
+  });
+  await acheck("GET /help 自带动作字典与快速上手", async () => {
+    const r = await rawRequest(port, { path: "/help", headers: H(token) });
+    return r.status === 200 && r.json.ok && r.json.actions.length >= 15 && r.json.quickstart.length >= 4;
+  });
+  await acheck("GET /state 带标签页与统计", async () => {
+    const r = await rawRequest(port, { path: "/state", headers: H(token) });
+    return r.status === 200 && r.json.tabs?.[0]?.id === "tab-1" && r.json.enabled === true;
+  });
+  await acheck("POST /act 单步：执行 + 中文时间线 + 状态流转", async () => {
+    const r = await rawRequest(port, { method: "POST", path: "/act", headers: H(token), body: JSON.stringify({ action: "click", ref: 3 }) });
+    const s = bridge.publicState();
+    return r.status === 200 && r.json.ok === true && r.json.steps.length === 1 &&
+      /点击/.test(s.steps.at(-1).title) && s.steps.at(-1).status === "done" && s.stats.ok === 1;
+  });
+  await acheck("POST /act 批量按序执行", async () => {
+    const r = await rawRequest(port, {
+      method: "POST", path: "/act", headers: H(token),
+      body: JSON.stringify({ steps: [{ action: "say", text: "我先看看" }, { action: "snapshot" }, { action: "press", key: "Enter" }] }),
+    });
+    return r.json.ok && r.json.steps.length === 3 && calls.at(-3).name === "say" && calls.at(-1).name === "press";
+  });
+  await acheck("一步失败立即停止，不留半截动作", async () => {
+    const before = bridge.publicState().stats.total;
+    const r = await rawRequest(port, {
+      method: "POST", path: "/act", headers: H(token),
+      body: JSON.stringify({ steps: [{ action: "boom" }, { action: "read" }] }),
+    });
+    const s = bridge.publicState();
+    return r.status === 400 && r.json.ok === false && r.json.steps.length === 1 &&
+      s.steps.at(-1).status === "error" && s.stats.failed === 1 && s.stats.total === before + 1;
+  });
+  await acheck("GET /snapshot 返回编号清单并记一步", async () => {
+    const r = await rawRequest(port, { path: "/snapshot", headers: H(token) });
+    return r.status === 200 && r.json.items?.length === 1 && r.json.ok === true;
+  });
+  await acheck("POST /plan 写入可勾选的中文任务清单", async () => {
+    const r = await rawRequest(port, { method: "POST", path: "/plan", headers: H(token), body: JSON.stringify({ steps: ["打开网站", "记下价格"] }) });
+    return r.json.ok && bridge.publicState().plan.length === 2 && bridge.publicState().plan[0].done === true;
+  });
+  await acheck("点「我来接管」后动作返回 423", async () => {
+    bridge.setPaused(true);
+    const r = await rawRequest(port, { method: "POST", path: "/act", headers: H(token), body: JSON.stringify({ action: "read" }) });
+    bridge.setPaused(false);
+    return r.status === 423 && r.json.paused === true;
+  });
+  await acheck("HTTP 不能远程开启模式（只允许关闭）", async () => {
+    const r = await rawRequest(port, { method: "POST", path: "/mode", headers: H(token), body: JSON.stringify({ enabled: true }) });
+    return r.status === 403 && bridge.isEnabled() === true;
+  });
+  await acheck("超大请求体被拒", async () => {
+    const r = await rawRequest(port, { method: "POST", path: "/act", headers: { ...H(token), "Content-Length": 300000 }, body: "x".repeat(300000) });
+    return r.status === 400 || r.status === 0 || r.text === "";
+  });
+  await acheck("关闭：令牌清空、info 归零、端口不再监听", async () => {
+    await bridge.setEnabled(false);
+    const info = JSON.parse(readFileSync(join(tmp, INFO_FILE), "utf8"));
+    return bridge.isEnabled() === false && bridge.publicState().token === "" &&
+      info.enabled === false && info.token === "" && (await portClosed(port)) === true;
+  });
+  await acheck("再次开启会换新令牌（不复用旧凭证）", async () => {
+    const s = await bridge.setEnabled(true);
+    const ok = s.enabled && s.token !== token && s.token.length >= 32;
+    token = s.token;
+    await bridge.setEnabled(false);
+    return ok;
+  });
+  bridge.stop();
+  try { rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
+}
+
+// ---------------------------------------------------------------------------
+// 三、页面脚本在 vm + DOM stub 里真跑
+// ---------------------------------------------------------------------------
+function makeDom() {
+  function el(tag, attrs = {}, text = "") {
+    return {
+      tagName: String(tag).toUpperCase(), attrs: { ...attrs }, style: {}, children: [],
+      textContent: text, innerText: text, value: "", isConnected: true, clicked: 0, focused: false,
+      getAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k) ? this.attrs[k] : null; },
+      setAttribute(k, v) { this.attrs[k] = String(v); },
+      removeAttribute(k) { delete this.attrs[k]; },
+      hasAttribute(k) { return Object.prototype.hasOwnProperty.call(this.attrs, k); },
+      getBoundingClientRect() { return { left: 10, top: 20, right: 90, bottom: 50, width: 80, height: 30 }; },
+      appendChild(c) { this.children.push(c); return c; },
+      remove() { this.removed = true; },
+      click() { this.clicked += 1; },
+      focus() { this.focused = true; },
+      scrollIntoView() { this.scrolled = true; },
+      dispatchEvent(e) { this.events = (this.events || 0) + 1; return true; },
+      querySelector() { return null; },
+    };
+  }
+  const button = el("button", {}, "演示按钮");
+  const input = el("input", { placeholder: "演示输入框", type: "text" });
+  const password = el("input", { placeholder: "密码", type: "password" });
+  const link = el("a", { href: "https://example.com" }, "帮助中心");
+  const elements = [button, input, password, link];
+  const body = el("body", {}, "这是一段演示页面正文，用来验证 AI 读取页面文字。");
+  const document = {
+    title: "演示页面", body,
+    createElement: (t) => el(t),
+    createTextNode: (t) => ({ textContent: String(t) }),
+    querySelectorAll(sel) {
+      if (String(sel).includes("data-mb-agent-ref")) return elements.filter((e) => e.hasAttribute("data-mb-agent-ref"));
+      return elements;
+    },
+    querySelector(sel) {
+      const m = /data-mb-agent-ref=\\?"(\d+)\\?"/.exec(String(sel));
+      if (m) return elements[Number(m[1]) - 1] || null;
+      if (sel === "#ok") return button;
+      return null;
+    },
+  };
+  const sandbox = {
+    document, location: { href: "http://127.0.0.1/fixture.html" },
+    console, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {},
+    Event: class { constructor(type, o) { this.type = type; Object.assign(this, o || {}); } },
+    MouseEvent: class { constructor(type, o) { this.type = type; Object.assign(this, o || {}); } },
+    getComputedStyle: () => ({ visibility: "visible", display: "block" }),
+    scrollBy: () => {}, scrollY: 0,
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  return { sandbox, document, elements, button, input, password, link };
+}
+
+function scriptChecks() {
+  console.log("[agent] 页面助手 / HUD 脚本自检（vm）");
+  check("snapshot 给可见元素编号并带中文标签", () => {
+    const { sandbox, elements } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    const r = sandbox.__mbAgent.snapshot(60);
+    return r.count === 4 && r.items[0].ref === 1 && r.items[0].tag === "按钮" &&
+      r.items[0].name === "演示按钮" && elements[0].getAttribute("data-mb-agent-ref") === "1";
+  });
+  check("click 按编号 / 文字 / 选择器都能命中", () => {
+    const { sandbox, button } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    const a = sandbox.__mbAgent.click(1);
+    const b = sandbox.__mbAgent.click("演示按钮");
+    const c = sandbox.__mbAgent.click({ selector: "#ok" });
+    return a.ok && b.ok && c.ok && button.clicked === 3 && button.focused === true;
+  });
+  check("找不到的目标给出可操作提示", () => {
+    const { sandbox } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    try { sandbox.__mbAgent.click("根本不存在的东西"); return false; }
+    catch (e) { return /snapshot/.test(e.message); }
+  });
+  check("type 写入值并派发 input/change", () => {
+    const { sandbox, input } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    const r = sandbox.__mbAgent.type(2, "你好 AI");
+    return r.ok && input.value === "你好 AI" && input.focused === true && input.events >= 2;
+  });
+  check("密码框内容自动脱敏，不显示给旁观者", () => {
+    const { sandbox } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    const r = sandbox.__mbAgent.type(3, "super-secret");
+    return r.sensitive === true && r.value === "••••••" && !r.value.includes("secret");
+  });
+  check("read / scroll / find / clearMarks 可用", () => {
+    const { sandbox, elements } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    const read = sandbox.__mbAgent.read(6000);
+    const sc = sandbox.__mbAgent.scroll("down", 400);
+    const fd = sandbox.__mbAgent.find("#ok");
+    sandbox.__mbAgent.clearMarks();
+    return read.text.includes("演示页面正文") && sc.ok === true && fd.ok === true &&
+      elements.every((e) => !e.hasAttribute("data-mb-agent-ref"));
+  });
+  check("HUD 注入后提供 show/hide/highlight/destroy", () => {
+    const { sandbox } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(HUD_SOURCE, sandbox);
+    const h = sandbox.__mbAgentHud;
+    return h && typeof h.show === "function" && typeof h.hide === "function" &&
+      typeof h.highlight === "function" && typeof h.destroy === "function";
+  });
+  check("HUD 用中文大字显示当前动作，关闭后隐藏", () => {
+    const { sandbox, document } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(HUD_SOURCE, sandbox);
+    sandbox.__mbAgentHud.show({ enabled: true, step: "第 3 步", title: "正在点击「登录」按钮", detail: "按钮", status: "running" });
+    const box = document.body.children[0];
+    const title = box.children[1];
+    const okOpen = box.style.opacity === "1" && title.textContent === "正在点击「登录」按钮";
+    sandbox.__mbAgentHud.hide();
+    return okOpen && box.style.opacity === "0";
+  });
+  check("HUD 重复注入不会叠加 DOM", () => {
+    const { sandbox, document } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(HUD_SOURCE, sandbox);
+    vm.runInContext(HUD_SOURCE, sandbox);
+    return document.body.children.length === 2;
+  });
+  check("HUD 不挡点击、高亮找不到目标也不抛错", () => {
+    const { sandbox, document } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(HUD_SOURCE, sandbox);
+    const box = document.body.children[0];
+    const cursor = document.body.children[1];
+    return box.style.pointerEvents === "none" && cursor.style.pointerEvents === "none" &&
+      sandbox.__mbAgentHud.highlight({ selector: "#missing" }) === false;
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 四、真实浏览器端到端（可选）
+// ---------------------------------------------------------------------------
+async function e2eChecks() {
+  console.log("[agent] 真实 Chromium 端到端自检");
+  const fixture = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>AI 驾驶模式 fixture</title></head>
+<body><h1>演示页面</h1><p>这是一段用于端到端自检的正文。</p>
+<button type="button" id="demoBtn">演示按钮</button>
+<input id="demoInput" type="text" placeholder="演示输入框" />
+<a href="https://example.com">帮助中心</a>
+</body></html>`;
+  const server = http.createServer((_req, res) => {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    res.end(fixture);
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const fixtureUrl = "http://127.0.0.1:" + server.address().port + "/fixture.html";
+  const tmp = mkdtempSync(join(tmpdir(), "omnibox-agent-e2e-"));
+  const port = await freePort();
+  const env = {
+    ...process.env,
+    OMNIBOX_HEADLESS: "1", OMNIBOX_NO_ENGINE: "1",
+    OMNIBOX_AGENT_E2E: "1", OMNIBOX_AGENT_E2E_URL: fixtureUrl,
+    OMNIBOX_AGENT_USERDATA: tmp, OMNIBOX_AGENT_PORT: String(port), OMNIBOX_AGENT_DELAY: "0",
+  };
+  delete env.ELECTRON_RUN_AS_NODE;
+  // OMNIBOX_AGENT_EXE 可指向已安装版本的 exe，用于验证「装上去的那份」也能开桥：
+  // 已装 exe 自带 main，不能再传源码 main.mjs，否则会重复加载成两个 app。
+  const installedExe = process.env.OMNIBOX_AGENT_EXE || "";
+  const appArgs = installedExe ? [] : [join(ROOT, "electron", "main.mjs")];
+  let electronBin = installedExe;
+  if (!electronBin) {
+    try { electronBin = (await import("electron")).default; } catch { electronBin = null; }
+  }
+  if (!electronBin || !existsSync(electronBin)) {
+    console.log("  FAIL  找不到 Electron 可执行文件");
+    failures.push("Electron 可执行文件");
+    server.close();
+    return;
+  }
+  // 必须异步 spawn：fixture HTTP 服务跑在本进程，spawnSync 会阻塞事件循环，
+  // 导致 Electron 里的页面永远等不到本地响应（表现为「加载超时无响应」）。
+  const child = spawn(electronBin, appArgs, {
+    cwd: installedExe ? dirname(installedExe) : ROOT,
+    env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
+  });
+  let out = "";
+  child.stdout.on("data", (b) => { out += b.toString(); });
+  child.stderr.on("data", (b) => { out += b.toString(); });
+  const killer = setTimeout(() => { try { child.kill(); } catch { /* ignore */ } }, 180000);
+  const status = await new Promise((resolve) => {
+    child.on("error", () => resolve(-1));
+    child.on("exit", (code) => resolve(code));
+  });
+  clearTimeout(killer);
+  server.close();
+  const lines = out.split(/\r?\n/).filter((l) => l.includes("[agent-e2e]"));
+  for (const l of lines) console.log("  | " + l.trim());
+  const ok = status === 0 && /\[agent-e2e\] 结论：PASS/.test(out);
+  if (ok) { pass += 1; console.log("  ok  真浏览器：鉴权 / 批量动作 / 中文时间线 / 页面 HUD / 暂停 / 停服"); }
+  else {
+    failures.push("真实浏览器端到端");
+    console.log("  FAIL  真实浏览器端到端 · exit=" + status);
+    const tail = out.trim().split(/\r?\n/).slice(-25).join("\n");
+    console.log(tail.replace(/^/gm, "  | "));
+  }
+  try { rmSync(tmp, { recursive: true, force: true }); } catch { /* ignore */ }
+}
+
+// ---------------------------------------------------------------------------
+if (!ONLY_E2E) {
+  staticChecks();
+  await bridgeChecks();
+  scriptChecks();
+}
+if (WITH_E2E) await e2eChecks();
+
+console.log("");
+console.log(`[agent] ${pass} 项通过 · ${failures.length} 项失败`);
+if (failures.length) {
+  console.log("[agent] 失败项：" + failures.join("、"));
+  process.exitCode = 1;
+} else {
+  console.log("[agent] ALL_GREEN");
+}

@@ -1,0 +1,637 @@
+{
+  "generatedAt": "2026-11-11T01:02:04.067Z",
+  "mode": "ranker (min-max 归一化 + 多特征融合)",
+  "synthetic": true,
+  "corpusVersion": "corpus-v3-difficulty-2026-11-09",
+  "corpus": {
+    "pages": 600,
+    "canonicalPages": 528,
+    "mirrors": 12,
+    "archives": 60,
+    "groups": 48,
+    "ambiguousPages": 108,
+    "source": "程序化模板生成（无真实抓取；详见报告）"
+  },
+  "corpusQuality": {
+    "version": "corpus-v3-difficulty-2026-11-09",
+    "rawPages": 600,
+    "canonicalPages": 528,
+    "mirrorPages": 12,
+    "archivePages": 60,
+    "acceptableApplied": 0,
+    "titleUniqueness": {
+      "median": 20,
+      "p90": 31,
+      "max": 38,
+      "exactDuplicatePages": 0
+    },
+    "prefixTwinGroups": 0,
+    "sameContent": {
+      "groups": 48,
+      "sameLangGroups": 12,
+      "consistentGroups": 12,
+      "consistentRatio": 1,
+      "crossLangGroups": 48,
+      "crossLangHreflangOk": 48
+    },
+    "queryCandidates": {
+      "positives": 1280,
+      "one": 1280,
+      "more": 0,
+      "zero": 0,
+      "wrongPage": 0
+    },
+    "extraChars": {
+      "bodyFragment": {
+        "n": 150,
+        "avgExtraChars": 14.6,
+        "maxExtraChars": 143
+      },
+      "crossBlock": {
+        "n": 120,
+        "avgExtraChars": 5.508333333333334,
+        "maxExtraChars": 22
+      },
+      "fullwidth": {
+        "n": 90,
+        "avgExtraChars": 2.1333333333333333,
+        "maxExtraChars": 13
+      },
+      "mixedCase": {
+        "n": 90,
+        "avgExtraChars": 0,
+        "maxExtraChars": 0
+      },
+      "mixedLang": {
+        "n": 60,
+        "avgExtraChars": 1.0166666666666666,
+        "maxExtraChars": 9
+      },
+      "naturalQuery": {
+        "n": 80,
+        "avgExtraChars": 17.2125,
+        "maxExtraChars": 143
+      },
+      "pinyinFull": {
+        "n": 70,
+        "avgExtraChars": 0,
+        "maxExtraChars": 0
+      },
+      "pinyinInitials": {
+        "n": 80,
+        "avgExtraChars": 0,
+        "maxExtraChars": 0
+      },
+      "stale": {
+        "n": 60,
+        "avgExtraChars": 0,
+        "maxExtraChars": 0
+      },
+      "titlePrefix": {
+        "n": 150,
+        "avgExtraChars": 1.8333333333333333,
+        "maxExtraChars": 13
+      },
+      "titleSubstr": {
+        "n": 150,
+        "avgExtraChars": 0,
+        "maxExtraChars": 0
+      },
+      "typoFuzzy": {
+        "n": 80,
+        "avgExtraChars": 1.9125,
+        "maxExtraChars": 12
+      },
+      "urlPrefix": {
+        "n": 100,
+        "avgExtraChars": 1.26,
+        "maxExtraChars": 8
+      }
+    }
+  },
+  "dataset": {
+    "corpus": {
+      "pages": 600,
+      "sha256": "c172ffe8e2febd1a48dba5b298107054d6871e368c99fc2413bc5ac31021cdac"
+    },
+    "queries": {
+      "count": 1430,
+      "sha256": "28cb42b9b77c8d02a752aced618de57389bb4c3c1ea546bd45e4f8620592a9a6"
+    }
+  },
+  "config": {
+    "useRanker": true,
+    "sourceNormalization": "perListMinMax",
+    "sourceScale": 1,
+    "matchWeight": null,
+    "matchQuality": "coverage",
+    "constantHot": false,
+    "minFtsScore": null,
+    "minVecScore": null,
+    "vecWeight": null,
+    "warmupPasses": 1,
+    "latencySamples": 5
+  },
+  "configNote": "ranker=on；源归一化=perListMinMax（权重×1）；match 权重=默认 3.0；匹配质量=coverage；vec 源权重=默认 0.05；延迟口径=整遍预热 1 次（结果丢弃）+ 5 次采样取 p95 中位数；热表特征=visits 合成；lastVisit 来自语料 updatedAt（归档页更旧）；语料与查询集均为合成数据",
+  "runtime": {
+    "node": "v24.15.0",
+    "tsx": "4.23.15",
+    "platform": "win32",
+    "arch": "x64",
+    "implementationSha256": "e737d86b839c6e7351b0ab8644ff6e5bc49883cbc951943e26389b3c50aee40c"
+  },
+  "queryCount": 1430,
+  "positiveCount": 1280,
+  "negativeCount": 150,
+  "metrics": {
+    "mrr": 0.7984058779761904,
+    "recallAt10": 0.81796875,
+    "top1": 0.784375,
+    "zeroResultRate": 0.1640625,
+    "falseRecallRate": 0.03333333333333333,
+    "p95LatencyMs": 23.177999999999884
+  },
+  "latencySamplesMs": [
+    22.75920000000042,
+    23.177999999999884,
+    23.735800000009476,
+    22.69759999999951,
+    23.759699999995064
+  ],
+  "warmupSamplesMs": [
+    22.95770000000084
+  ],
+  "metricsAcceptable": {
+    "mrr": 0.7984058779761904,
+    "recallAt10": 0.81796875,
+    "top1": 0.784375,
+    "zeroResultRate": 0.1640625,
+    "falseRecallRate": 0.03333333333333333,
+    "p95LatencyMs": 22.75920000000042
+  },
+  "byVariantAcceptable": {
+    "titlePrefix": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 24.247300000002724
+    },
+    "titleSubstr": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 18.574099999997998
+    },
+    "urlPrefix": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 23.683499999999185
+    },
+    "fullwidth": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 22.82719999999972
+    },
+    "mixedCase": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 21.100500000000466
+    },
+    "pinyinInitials": {
+      "mrr": 0.9892857142857142,
+      "recallAt10": 1,
+      "top1": 0.9875,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 23.027600000001257
+    },
+    "pinyinFull": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 22.607199999998556
+    },
+    "bodyFragment": {
+      "mrr": 0.81,
+      "recallAt10": 0.82,
+      "top1": 0.8,
+      "zeroResultRate": 0.16,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 22.736900000003516
+    },
+    "crossBlock": {
+      "mrr": 0.6916666666666667,
+      "recallAt10": 0.7083333333333334,
+      "top1": 0.675,
+      "zeroResultRate": 0.275,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 22.06029999999737
+    },
+    "typoFuzzy": {
+      "mrr": 0.12593749999999998,
+      "recallAt10": 0.2,
+      "top1": 0.0875,
+      "zeroResultRate": 0.7125,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 21.844599999996717
+    },
+    "naturalQuery": {
+      "mrr": 0.0540625,
+      "recallAt10": 0.1125,
+      "top1": 0.0125,
+      "zeroResultRate": 0.875,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 22.903200000000652
+    },
+    "mixedLang": {
+      "mrr": 0.4,
+      "recallAt10": 0.4,
+      "top1": 0.4,
+      "zeroResultRate": 0.43333333333333335,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 20.063999999998487
+    },
+    "stale": {
+      "mrr": 0.8319444444444445,
+      "recallAt10": 1,
+      "top1": 0.7,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 26.065699999999197
+    },
+    "negative": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "acceptableApplied": {},
+  "byVariant": {
+    "titlePrefix": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 24.247300000002724
+    },
+    "titleSubstr": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 18.574099999997998
+    },
+    "urlPrefix": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 23.683499999999185
+    },
+    "fullwidth": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 22.82719999999972
+    },
+    "mixedCase": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 21.100500000000466
+    },
+    "pinyinInitials": {
+      "mrr": 0.9892857142857142,
+      "recallAt10": 1,
+      "top1": 0.9875,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 23.027600000001257
+    },
+    "pinyinFull": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 22.607199999998556
+    },
+    "bodyFragment": {
+      "mrr": 0.81,
+      "recallAt10": 0.82,
+      "top1": 0.8,
+      "zeroResultRate": 0.16,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 22.736900000003516
+    },
+    "crossBlock": {
+      "mrr": 0.6916666666666667,
+      "recallAt10": 0.7083333333333334,
+      "top1": 0.675,
+      "zeroResultRate": 0.275,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 22.06029999999737
+    },
+    "typoFuzzy": {
+      "mrr": 0.12593749999999998,
+      "recallAt10": 0.2,
+      "top1": 0.0875,
+      "zeroResultRate": 0.7125,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 21.844599999996717
+    },
+    "naturalQuery": {
+      "mrr": 0.0540625,
+      "recallAt10": 0.1125,
+      "top1": 0.0125,
+      "zeroResultRate": 0.875,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 22.903200000000652
+    },
+    "mixedLang": {
+      "mrr": 0.4,
+      "recallAt10": 0.4,
+      "top1": 0.4,
+      "zeroResultRate": 0.43333333333333335,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 20.063999999998487
+    },
+    "stale": {
+      "mrr": 0.8319444444444445,
+      "recallAt10": 1,
+      "top1": 0.7,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 26.065699999999197
+    },
+    "negative": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "bySubset": {
+    "bodyFragment.latin": {
+      "n": 75,
+      "positives": 75,
+      "literalUnreachable": 0,
+      "zeroResult": 24,
+      "hits": 48,
+      "mrr": 0.64,
+      "top1": 0.64,
+      "recallAt10": 0.64
+    },
+    "bodyFragment.zh": {
+      "n": 75,
+      "positives": 75,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 75,
+      "mrr": 0.98,
+      "top1": 0.96,
+      "recallAt10": 1
+    },
+    "crossBlock.en": {
+      "n": 55,
+      "positives": 55,
+      "literalUnreachable": 55,
+      "zeroResult": 33,
+      "hits": 20,
+      "mrr": 0.35454545454545455,
+      "top1": 0.34545454545454546,
+      "recallAt10": 0.36363636363636365
+    },
+    "crossBlock.zh": {
+      "n": 65,
+      "positives": 65,
+      "literalUnreachable": 65,
+      "zeroResult": 0,
+      "hits": 65,
+      "mrr": 0.9769230769230769,
+      "top1": 0.9538461538461539,
+      "recallAt10": 1
+    },
+    "typoFuzzy.latin": {
+      "n": 37,
+      "positives": 37,
+      "literalUnreachable": 0,
+      "zeroResult": 29,
+      "hits": 7,
+      "mrr": 0.15405405405405406,
+      "top1": 0.13513513513513514,
+      "recallAt10": 0.1891891891891892
+    },
+    "typoFuzzy.zh": {
+      "n": 43,
+      "positives": 43,
+      "literalUnreachable": 0,
+      "zeroResult": 28,
+      "hits": 9,
+      "mrr": 0.10174418604651163,
+      "top1": 0.046511627906976744,
+      "recallAt10": 0.20930232558139536
+    },
+    "naturalQuery.en": {
+      "n": 40,
+      "positives": 40,
+      "literalUnreachable": 0,
+      "zeroResult": 32,
+      "hits": 7,
+      "mrr": 0.0925,
+      "top1": 0.025,
+      "recallAt10": 0.175
+    },
+    "naturalQuery.zh": {
+      "n": 40,
+      "positives": 40,
+      "literalUnreachable": 0,
+      "zeroResult": 38,
+      "hits": 2,
+      "mrr": 0.015625,
+      "top1": 0,
+      "recallAt10": 0.05
+    },
+    "mixedLang.zh": {
+      "n": 60,
+      "positives": 60,
+      "literalUnreachable": 0,
+      "zeroResult": 26,
+      "hits": 24,
+      "mrr": 0.4,
+      "top1": 0.4,
+      "recallAt10": 0.4
+    },
+    "stale.en": {
+      "n": 30,
+      "positives": 30,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 30,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "stale.zh": {
+      "n": 30,
+      "positives": 30,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 30,
+      "mrr": 0.663888888888889,
+      "top1": 0.4,
+      "recallAt10": 1
+    }
+  },
+  "byAmbiguous": {
+    "false": {
+      "mrr": 0.794074074074074,
+      "recallAt10": 0.8096618357487922,
+      "top1": 0.782608695652174,
+      "zeroResultRate": 0.16908212560386474,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 21.851999999998952
+    },
+    "true": {
+      "mrr": 0.8167055393586006,
+      "recallAt10": 0.8530612244897959,
+      "top1": 0.7918367346938775,
+      "zeroResultRate": 0.14285714285714285,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 24.231800000001385
+    }
+  },
+  "failures": [
+    {
+      "query": "scheduler regressed after the per",
+      "expectedUrl": "https://stackoverflow.com/questions/136/performance-k8s-scheduling",
+      "top": []
+    },
+    {
+      "query": "best practices keeps wa",
+      "expectedUrl": "https://docs.python.org/guides/best-practice/webassembly",
+      "top": []
+    },
+    {
+      "query": "security notes keeps schem",
+      "expectedUrl": "https://docs.python.org/guides/security/graphql-schema",
+      "top": []
+    },
+    {
+      "query": "faq keeps transaction in the first step and uses PostgreSQL Transaction Isolation as the worked example. ## 2. Practice The FAQ sor",
+      "expectedUrl": "https://go.dev/en-us/docs/pg-transactions/faq",
+      "top": []
+    },
+    {
+      "query": "security notes keeps wa",
+      "expectedUrl": "https://docs.python.org/guides/security/webassembly",
+      "top": []
+    },
+    {
+      "query": "generics regressed after the per",
+      "expectedUrl": "https://stackoverflow.com/questions/16/performance-typescript-generics",
+      "top": []
+    },
+    {
+      "query": "scheduler regressed after the bes",
+      "expectedUrl": "https://stackoverflow.com/questions/134/best-practice-k8s-scheduling",
+      "top": []
+    },
+    {
+      "query": "performance tuning keeps gen",
+      "expectedUrl": "https://overreacted.io/guides/performance/typescript-generics",
+      "top": []
+    },
+    {
+      "query": "transaction regressed after the per",
+      "expectedUrl": "https://stackoverflow.com/questions/76/performance-pg-transactions",
+      "top": []
+    },
+    {
+      "query": "debugging notes keeps even",
+      "expectedUrl": "https://go.dev/en-us/docs/js-event-loop/debugging",
+      "top": []
+    },
+    {
+      "query": "case study keeps schem",
+      "expectedUrl": "https://overreacted.io/guides/case-study/graphql-schema",
+      "top": []
+    },
+    {
+      "query": "faq keeps scheduler in the first step and uses Kubernetes Pod Scheduling as the worked example. ## 2. Practice The FAQ sor",
+      "expectedUrl": "https://go.dev/en-us/docs/k8s-scheduling/faq",
+      "top": []
+    },
+    {
+      "query": "quickstart keeps trac",
+      "expectedUrl": "https://developer.mozilla.org/en-us/docs/observability/quickstart",
+      "top": [
+        "https://stackoverflow.com/questions/36/quickstart-browser-cache",
+        "https://stackoverflow.com/questions/228/quickstart-observability",
+        "https://stackoverflow.com/questions/156/quickstart-web-vitals"
+      ]
+    },
+    {
+      "query": "best practices keeps even",
+      "expectedUrl": "https://docs.python.org/guides/best-practice/js-event-loop",
+      "top": []
+    },
+    {
+      "query": "performance tuning keeps asy",
+      "expectedUrl": "https://overreacted.io/guides/performance/py-asyncio",
+      "top": []
+    },
+    {
+      "query": "security notes keeps tran",
+      "expectedUrl": "https://docs.python.org/guides/security/pg-transactions",
+      "top": []
+    },
+    {
+      "query": "performance tuning keeps schem",
+      "expectedUrl": "https://overreacted.io/guides/performance/graphql-schema",
+      "top": []
+    },
+    {
+      "query": "case study keeps auth",
+      "expectedUrl": "https://overreacted.io/guides/case-study/oauth-flow",
+      "top": []
+    },
+    {
+      "query": "quickstart keeps sched",
+      "expectedUrl": "https://developer.mozilla.org/en-us/docs/k8s-scheduling/quickstart",
+      "top": []
+    },
+    {
+      "query": "architecture keeps lay",
+      "expectedUrl": "https://jvns.ca/guides/architecture/docker-layers",
+      "top": []
+    }
+  ]
+}

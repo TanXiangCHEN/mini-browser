@@ -1,0 +1,78 @@
+{
+  "generatedAt": "2026-11-10T07:30:38.908Z",
+  "strategy": "C: 合成地址栏风格分布 + 真实集校验",
+  "corpus": "C:\\Users\\谭向晨\\Desktop\\hhhhhhhhh\\eval\\corpus.real.jsonl",
+  "corpusPages": 840,
+  "queryCount": 554,
+  "positiveCount": 524,
+  "negativeCount": 30,
+  "duplicatesRemoved": 0,
+  "droppedNegatives": 4,
+  "intentCandidateCounts": {
+    "urlPrefix": 1653,
+    "shortKeyword": 381,
+    "mixedLang": 32,
+    "shortNL": 336
+  },
+  "byVariant": {
+    "urlPrefix": {
+      "count": 204,
+      "avgLen": 72.81862745098039
+    },
+    "shortKeyword": {
+      "count": 204,
+      "avgLen": 13.558823529411764
+    },
+    "mixedLang": {
+      "count": 32,
+      "avgLen": 12.25
+    },
+    "shortNL": {
+      "count": 84,
+      "avgLen": 13.869047619047619
+    }
+  },
+  "queryLength": {
+    "p50": 18,
+    "p90": 83,
+    "max": 147
+  },
+  "urlBearing": {
+    "count": 204,
+    "ratio": 0.3893129770992366,
+    "target": 0.34
+  },
+  "shortQueryRatio": {
+    "count": 277,
+    "ratio": 0.5286259541984732,
+    "threshold": 20
+  },
+  "languageMix": {
+    "actual": {
+      "en": 177,
+      "pt": 17,
+      "ja": 17,
+      "zh": 180,
+      "de": 15,
+      "ru": 20,
+      "es": 18,
+      "ko": 34,
+      "fr": 14,
+      "mixed": 32
+    },
+    "target": {
+      "zh": 0.45,
+      "en": 0.45,
+      "mixed": 0.1
+    }
+  },
+  "modelNote": "本分布模型全部为假设先验（基于公开地址栏/搜索行为研究的一般结论），非本项目实测；由 eval/validateDistribution.ts 用 T2Ranking(中文)/ORCAS(英文) 校验，偏差超 DEVIATION_TOLERANCE 即调模型重采样。校验只能覆盖长度/语言/URL 占比等可度量维度，覆盖不了真实用户的真实意图分布；本集是近似考场，非真实日志。",
+  "notes": [
+    "查询文本逐字来自真实页面（标题/URL），expectedUrl 即来源页，每条正向查询过字面唯一性门禁。",
+    "分布按 eval/addressBarModel.ts 的意图占比重采样：URL 直达 / 短关键词 / 中英混排 / 短自然语言。",
+    "相比 v4（p50≈106 字符、多来自正文长片段），本集长度中位数目标 ~30、URL 占比 ~34%，更贴近地址栏。",
+    "查询仍是文档派生，不是真实地址栏日志；本集是近似考场，分布经 T2Ranking/ORCAS 校验（见 validateDistribution）。",
+    "裸域名级导航（github.com 类）多页歧义，当前 eval 要求唯一命中 1 页，故不计入评分集——已知局限。",
+    "负例含真实域名（不在本 500 页语料内），应返回零结果，是地址栏风格的合法负例。"
+  ]
+}

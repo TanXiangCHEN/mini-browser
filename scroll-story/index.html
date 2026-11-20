@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MINI · 迷你浏览器 — 把互联网装进一个窗口</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 顶部导航 -->
+<header class="topbar" id="topbar">
+  <div class="topbar__inner">
+    <a class="brand" href="#hero" aria-label="MINI 首页">
+      <span class="brand__mark" aria-hidden="true">M</span>
+      <span class="brand__name" data-char-in="MINI">MINI</span>
+    </a>
+    <nav class="topnav" aria-label="主导航">
+      <a href="#craft">工艺</a>
+      <a href="#zoom">内核</a>
+      <a href="#depth">纵深</a>
+      <a href="#versions">版本</a>
+      <a href="#reviews">评价</a>
+    </nav>
+    <button class="spring-btn spring-btn--sm" type="button" data-scroll-to="#versions">立即获取 <span aria-hidden="true">↗</span></button>
+  </div>
+  <div class="scroll-progress" id="scrollProgress" aria-hidden="true"></div>
+</header>
+
+<main>
+
+  <!-- ============ 首屏：多层视差 + 交错入场 + 文字特效 ============ -->
+  <section class="hero" id="hero">
+    <div class="hero__bg" data-parallax="0.12" aria-hidden="true">
+      <div class="hero__glow hero__glow--a"></div>
+      <div class="hero__glow hero__glow--b"></div>
+      <div class="hero__grid"></div>
+    </div>
+
+    <div class="hero__content">
+      <div class="hero__copy">
+        <div class="badge-new reveal" data-reveal="0" data-stagger="0">
+          <span class="badge-new__dot"></span><span class="shimmer">全新 2.0 · 本地优先</span>
+        </div>
+        <h1 class="hero__title">
+          <span class="reveal" data-reveal="0" data-stagger="1">把整个互联网，</span>
+          <span class="reveal morph-text" data-reveal="0" data-stagger="2" data-morph>装进一个窗口</span>
+        </h1>
+        <p class="hero__sub reveal" data-reveal="0" data-stagger="3">
+          离线可用、零追踪、AI 驾驶。<br>一个真正属于你的浏览器。
+        </p>
+
+        <div class="hero__stats reveal" data-reveal="0" data-stagger="4">
+          <div class="stat"><b class="decode" data-decode="0">0</b><span>追踪脚本</span></div>
+          <div class="stat"><b class="decode" data-decode="0.1s">0.1s</b><span>冷启动</span></div>
+          <div class="stat"><b class="decode" data-decode="100%">100%</b><span>本地运行</span></div>
+          <div class="stat"><b class="decode" data-decode="40+">40+</b><span>隐私规则</span></div>
+        </div>
+
+        <div class="hero__actions reveal" data-reveal="0" data-stagger="5">
+          <button class="spring-btn spring-btn--lg" type="button" data-scroll-to="#versions">立即获取 <span aria-hidden="true">↗</span></button>
+          <button class="ghost-btn" type="button" data-scroll-to="#craft">看看它怎么工作 <span aria-hidden="true">↓</span></button>
+        </div>
+      </div>
+
+      <!-- 浏览器窗口模型：多层视差主体 -->
+      <div class="hero__stage" data-parallax="-0.08">
+        <div class="velo">
+        <div class="browser" id="heroBrowser">
+          <div class="browser__glow"></div>
+          <div class="browser__bar">
+            <span class="browser__dot" style="--c:#ff5f57"></span>
+            <span class="browser__dot" style="--c:#febc2e"></span>
+            <span class="browser__dot" style="--c:#28c840"></span>
+            <div class="browser__addr">https://your-browser.local</div>
+          </div>
+          <div class="browser__view">
+            <div class="browser__inner">
+              <div class="browser__kicker">LOCAL FIRST</div>
+              <div class="browser__headline">你的数据<br>从不离开这台设备</div>
+              <div class="browser__rows"><i></i><i></i><i></i></div>
+              <div class="browser__pill">● 已启用隐私防护</div>
+            </div>
+          </div>
+        </div>
+        <div class="float-chip float-chip--1" data-parallax="-0.18">🛡 40+ 规则</div>
+        <div class="float-chip float-chip--2" data-parallax="-0.26">⚡ 0.1s 启动</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="scroll-hint" aria-hidden="true"><span></span>向下滚动，拆开看看</div>
+  </section>
+
+  <!-- ============ 固定式滚动叙事：一侧固定，一侧分节 ============ -->
+  <section class="craft" id="craft">
+    <div class="craft__sticky">
+      <div class="craft__visual" id="craftVisual">
+        <div class="craft__halo"></div>
+        <div class="mini-browser" id="craftBrowser">
+          <div class="mini-browser__bar"><span></span><span></span><span></span><i></i></div>
+          <div class="mini-browser__body">
+            <div class="mb-layer mb-layer--ui" data-layer="ui">界面层</div>
+            <div class="mb-layer mb-layer--net" data-layer="net">网络层</div>
+            <div class="mb-layer mb-layer--engine" data-layer="engine">渲染引擎</div>
+            <div class="mb-layer mb-layer--vault" data-layer="vault">本地存储</div>
+          </div>
+        </div>
+      </div>
+      <div class="craft__counter"><b id="craftIndex">01</b> / 04</div>
+    </div>
+
+    <div class="craft__steps">
+      <article class="craft-step is-active" data-step="0" data-layer="vault">
+        <div class="craft-step__num">01</div>
+        <h2>本地优先</h2>
+        <p>书签、密码、历史全部留在这台设备。没有云端账号，没有隐性上传——你才是数据的唯一持有者。</p>
+        <span class="craft-step__tag">LOCAL-FIRST</span>
+      </article>
+      <article class="craft-step" data-step="1" data-layer="net">
+        <div class="craft-step__num">02</div>
+        <h2>隐私防护</h2>
+        <p>40+ 条规则实时拦截追踪器与指纹采集。每个请求都过一遍本地过滤器，快得让你忘记它存在。</p>
+        <span class="craft-step__tag">PRIVATE</span>
+      </article>
+      <article class="craft-step" data-step="2" data-layer="engine">
+        <div class="craft-step__num">03</div>
+        <h2>AI 驾驶</h2>
+        <p>说一句话，它替你点、替你填、替你找。每一步都用中文大字播报，随时可以「我来接管」。</p>
+        <span class="craft-step__tag">AI DRIVE</span>
+      </article>
+      <article class="craft-step" data-step="3" data-layer="ui">
+        <div class="craft-step__num">04</div>
+        <h2>极速内核</h2>
+        <p>独立进程隔离每个标签页，冷启动 0.1 秒。自研解析与本地检索引擎，把等待从体验里删掉。</p>
+        <span class="craft-step__tag">FAST</span>
+      </article>
+    </div>
+  </section>
+
+  <!-- ============ 滚动缩放：镜头推进到内核细节 ============ -->
+  <section class="zoom" id="zoom">
+    <div class="zoom__viewport">
+      <div class="zoom__target" id="zoomTarget">
+        <div class="zoom__frame">
+          <div class="zoom__scan"></div>
+          <div class="zoom__core">
+            <div class="zoom__core-ring"></div>
+            <div class="zoom__core-label" id="zoomLabel">MINI ENGINE</div>
+          </div>
+          <div class="zoom__grid"></div>
+        </div>
+      </div>
+    </div>
+    <div class="zoom__copy">
+      <div class="zoom__step">推近 · 0 → 100%</div>
+      <h2>一路推进，<br>直到看见内核。</h2>
+      <p>从窗口到像素，从像素到引擎。滚动就是你的镜头，越往里，越快。</p>
+    </div>
+  </section>
+
+  <!-- ============ 真·Z轴纵深穿越：镜头穿过多层半透明面板 ============ -->
+  <section class="depth" id="depth" data-karaoke-track>
+    <div class="depth__viewport">
+      <div class="depth__stack" id="depthStack">
+        <div class="depth__panel" style="--i:0"><span class="depth__idx">01</span><h3>界面层</h3><p>你所看见的每一个像素</p></div>
+        <div class="depth__panel" style="--i:1"><span class="depth__idx">02</span><h3>交互层</h3><p>每一次点击与回应</p></div>
+        <div class="depth__panel" style="--i:2"><span class="depth__idx">03</span><h3>网络层</h3><p>每一条被过滤的请求</p></div>
+        <div class="depth__panel" style="--i:3"><span class="depth__idx">04</span><h3>引擎层</h3><p>每一帧的解析与绘制</p></div>
+        <div class="depth__panel" style="--i:4"><span class="depth__idx">05</span><h3>MINI 内核</h3><p>最后，是它自己</p></div>
+      </div>
+      <div class="depth__copy">
+        <div class="sequence__kicker">DEPTH · Z-AXIS</div>
+        <h2 data-karaoke>穿过一层，再一层。</h2>
+        <p>滚动不是移动页面，是把镜头推进深处。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 图片序列：canvas 120 帧拆解 ============ -->
+  <section class="sequence" id="sequence" data-karaoke-track>
+    <div class="sequence__head">
+      <div class="sequence__kicker">EXPLODED VIEW · 120 FRAMES</div>
+      <h2 data-karaoke>一百二十帧，拆给你看。</h2>
+      <p>每一层都被单独拆开。滚动鼠标，逐帧展开。</p>
+    </div>
+    <div class="sequence__stage">
+      <canvas id="seqCanvas" width="1200" height="800" aria-label="浏览器分层拆解序列动画"></canvas>
+      <div class="sequence__hud">
+        <span>FRAME <b id="seqFrame">001</b>/120</span>
+        <div class="sequence__track"><i id="seqTrack"></i></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 版本：竖向滚动 → 横向移动 + scroll-snap ============ -->
+  <section class="versions" id="versions">
+    <div class="versions__inner">
+      <div class="versions__intro">
+        <div class="sequence__kicker">CHOOSE YOUR BUILD</div>
+        <h2>总有一个版本，<br>适合你的设备。</h2>
+        <p>持续更新，稳定优先。横向滑动查看全部版本 →</p>
+      </div>
+      <div class="versions__rail" id="versionsRail">
+        <article class="vcard" data-ver="2.0">
+          <div class="vcard__top"><span class="vcard__tag vcard__tag--new">LATEST</span><span class="vcard__ver">v2.0</span></div>
+          <h3>本地优先版</h3>
+          <p class="vcard__date">2026.11 · 稳定</p>
+          <ul><li>本地检索引擎</li><li>AI 驾驶模式</li><li>40+ 隐私规则</li><li>资源拷贝抓手</li></ul>
+          <button class="spring-btn spring-btn--block" type="button">下载 v2.0 <span aria-hidden="true">↗</span></button>
+        </article>
+        <article class="vcard" data-ver="1.8">
+          <div class="vcard__top"><span class="vcard__ver">v1.8</span></div>
+          <h3>极速版</h3>
+          <p class="vcard__date">2026.08 · 稳定</p>
+          <ul><li>毫秒级冷启动</li><li>标签页进程隔离</li><li>内置翻译</li><li>下载管理增强</li></ul>
+          <button class="spring-btn spring-btn--block" type="button">下载 v1.8 <span aria-hidden="true">↗</span></button>
+        </article>
+        <article class="vcard" data-ver="1.6">
+          <div class="vcard__top"><span class="vcard__ver">v1.6</span></div>
+          <h3>隐私版</h3>
+          <p class="vcard__date">2026.05 · 稳定</p>
+          <ul><li>指纹防护</li><li>密码保险库</li><li>请求拦截</li><li>无痕增强</li></ul>
+          <button class="spring-btn spring-btn--block" type="button">下载 v1.6 <span aria-hidden="true">↗</span></button>
+        </article>
+        <article class="vcard" data-ver="1.4">
+          <div class="vcard__top"><span class="vcard__ver">v1.4</span></div>
+          <h3>经典版</h3>
+          <p class="vcard__date">2026.02 · 归档</p>
+          <ul><li>基础浏览</li><li>书签同步</li><li>夜间模式</li><li>快捷键体系</li></ul>
+          <button class="spring-btn spring-btn--block" type="button">下载 v1.4 <span aria-hidden="true">↗</span></button>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 评价 + logo 无限跑马灯 ============ -->
+  <section class="reviews" id="reviews">
+    <div class="reviews__head">
+      <div class="sequence__kicker">WHAT PEOPLE SAY</div>
+      <h2>用过的人，都回不去了。</h2>
+    </div>
+
+    <div class="marquee" data-marquee>
+      <div class="marquee__track">
+        <div class="marquee__group">
+          <figure class="quote"><blockquote>"终于有一个浏览器，不把我当产品。"</blockquote><figcaption>开发者 · 小林</figcaption></figure>
+          <figure class="quote"><blockquote>"AI 驾驶太适合演示了，注释都在屏幕上。"</blockquote><figcaption>产品经理 · Aria</figcaption></figure>
+          <figure class="quote"><blockquote>"0.1 秒启动，我以为是假的。"</blockquote><figcaption>学生 · 阿哲</figcaption></figure>
+          <figure class="quote"><blockquote>"离线还能用本地检索，出差神器。"</blockquote><figcaption>设计师 · Mono</figcaption></figure>
+        </div>
+        <!-- JS 复制一份实现无缝 -->
+      </div>
+    </div>
+
+    <div class="logos" data-marquee data-marquee-reverse>
+      <div class="marquee__track">
+        <div class="marquee__group">
+          <span class="logo-item">VERCEL</span><span class="logo-item">GITHUB</span>
+          <span class="logo-item">FIGMA</span><span class="logo-item">NOTION</span>
+          <span class="logo-item">LINEAR</span><span class="logo-item">OPENTECH</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 页脚 -->
+  <footer class="footer">
+    <div class="footer__brand">MINI <span>·</span> 迷你浏览器</div>
+    <p>本地优先。隐私至上。由你掌控。</p>
+    <button class="spring-btn spring-btn--lg" type="button" data-scroll-to="#versions">立即获取 <span aria-hidden="true">↗</span></button>
+    <small>滚动叙事演示原型 · 纯原生实现 · 无第三方依赖</small>
+  </footer>
+
+</main>
+
+<script src="main.js"></script>
+</body>
+</html>

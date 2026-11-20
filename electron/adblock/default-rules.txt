@@ -1,0 +1,56 @@
+! ============================================================
+! Mini Browser 内置去广告规则（本地快照，随版本一起分发）
+! 语法子集见 rules.mjs；只产生「丢弃请求」「隐藏节点」两种动作
+! ============================================================
+
+! ---- 网络层：常见广告 / 追踪域名 ----
+||doubleclick.net^
+||googleadservices.com^
+||googlesyndication.com^
+||adservice.google.com^
+||ad.doubleclick.net^
+||pagead2.googlesyndication.com^
+||ads.pubmatic.com^
+||adnxs.com^
+||criteo.com^
+||taboola.com^
+||outbrain.com^
+||amazon-adsystem.com^
+||adsmogo.com^
+||cpro.baidu.com^
+||pos.baidu.com^
+||baidu.com^/cpro
+||ad.doubanio.com^
+||static.360buyimg.com^/ad
+||sax.sina.com.cn^
+||ad.union.uc.cn^
+||googletagmanager.com^/gtag/js
+
+! ---- DOM 层：保守选择器，优先命中明确广告容器 ----
+##.ad-banner
+##.ad-banner-container
+##.adsbox
+##.ad-slot
+##.ad-wrapper
+##.advertisement
+##.advert-container
+##.sponsor-box
+##.google-ad
+##dfp-ad
+##ins.adsbygoogle
+##div[id^="google_ads_"]
+##div[id^="ad-slot-"]
+##div[class^="ad-"][class*="container"]
+##iframe[src*="doubleclick.net"]
+##iframe[src*="googlesyndication.com"]
+##iframe[src*="/ad/"]
+
+! ---- 支付 / 登录 / 网银：URL 层例外，避免误伤 ----
+@@||alipay.com^
+@@||pay.weixin.qq.com^
+@@||pay.qq.com^
+@@||cmbchina.com^
+@@||icbc.com.cn^
+@@||ccb.com^
+@@||abchina.com^
+@@||boc.cn^
