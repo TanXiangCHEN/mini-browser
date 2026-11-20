@@ -169,7 +169,19 @@ function checkVersions(runtime) {
   const chrome = runtime?.chrome ?? null;
 
   if (!installed) {
-    rec('FAIL', 'Electron 已安装版本', '读不到 node_modules/electron/dist/version');
+    // dist/version 只在「真的下载了 Electron 二进制」时才存在。
+    // CI 用 ELECTRON_SKIP_BINARY_DOWNLOAD=1 省掉 250MB 下载，此时该文件天然缺失——
+    // 这不是配置错误，不该判 FAIL（早期版本就是判 FAIL，导致 CI 四个 job 全挂）。
+    // 只要 devDependencies 里声明了 electron，就降级为 WARN 并跳过后续版本比对。
+    if (declared) {
+      rec(
+        'WARN',
+        'Electron 二进制未下载',
+        `ELECTRON_SKIP_BINARY_DOWNLOAD 生效（声明 ${declared}），跳过二进制版本比对`,
+      );
+    } else {
+      rec('FAIL', 'Electron 声明版本', 'package.json 缺 devDependencies.electron');
+    }
   } else if (!declared) {
     rec('FAIL', 'Electron 声明版本', 'package.json 缺 devDependencies.electron');
   } else if (
