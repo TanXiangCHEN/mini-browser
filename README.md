@@ -244,7 +244,72 @@ t+170s ~ t+294s  连续 14 次全部成功（每次约 0.48s）
    属微软新加坡），查到"IP 归属境外"是正常的。
 3. **`ERR_CONNECTION_RESET` 不代表代码 bug**。它只是中间层丢弃连接的最终呈现。
 
-## 9. 故障排查
+## 9. CI 排查手册（血泪版）
+
+本项目的 CI 曾连续 3 轮全红，`build-check` 却是绿的。定位过程有大量弯路，
+记录下来避免重走。
+
+### 判定失败点的正确姿势
+
+**只看总耗时就能定位层级**：
+
+| 现象 | 含义 |
+|---|---|
+| 20–30 秒全红 | 卡在 `npm ci`，依赖没装成 |
+| 1–2 分钟后红 | 装好了，卡在具体检查 |
+| 某个 job 绿、其他红 | 先看 `runs-on` 是否不同平台 |
+
+**按 runner 平台分组对比**是最有效的第一步。本项目：
+
+```
+ubuntu-latest  → 三个 job 全红（22–27s）
+windows-latest → build-check 绿（1m32s）
+```
+
+一眼就能得出“Linux 环境装不起来”，而不是逐个 job 猜。
+
+### 两个真实踩过的坑
+
+**坑 1：`ELECTRON_SKIP_BINARY_DOWNLOAD=1` 会让 `security:check` 误判 FAIL**
+
+`check-security.mjs` 读 `node_modules/electron/dist/version` 判 FAIL，
+但跳过下载时该文件天然不存在。已修为：有声明版本就降级 WARN。
+
+**坑 2：`onnxruntime-node` 的 postinstall 拖垮 `npm ci`**
+
+它会从 GitHub Releases 拉几十 MB 原生二进制，失败就中止整个 `npm ci`。
+而 `fastembed` 只被 `demo/` 使用，CI 不需要。
+
+解法：ubuntu job 加 `--ignore-scripts`。安全性前提已核实——
+`esbuild` 的二进制来自 `@esbuild/<platform>` 平台包，不依赖 install 脚本。
+
+### 查 GitHub Actions 的正确方法
+
+页面是 SPA，**抓静态 HTML 读不到 job 结论**（容易被 React 的图标定义误导，
+`octicon-x` 在框架里本来就大量存在）。
+
+可靠路径是**直接下载日志原文**：
+
+```
+https://github.com/<owner>/<repo>/commit/<sha>/checks/<jobId>/logs
+```
+
+日志里没有 `##[error]` 且末尾正常 exit，就是通过。
+
+### 三个判定陷阱（都实际踩过）
+
+1. **`succeeded` 出现在页面里 ≠ job 成功**。那可能是某个 step 的状态。
+2. **多个 job 页面文件哈希不同 ≠ 内容不同**。SPA 外壳相同，差异只在少量数据。
+3. **`conclusion: SUCCESS` 要看它属于哪个 run**。列表页里第一个才是最新。
+
+### 当前状态（校验方法比结论重要）
+
+最新 Run 的结论应为 `WORKFLOW_RUN_CONCLUSION_SUCCESS`；
+四个 job 分别是：静态检查 / 单元测试 / 安全门禁 / 打包配置校验。
+
+**复核命令**：下载各 job 日志，确认无 `##[error]` 行。
+
+## 10. 故障排查
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
