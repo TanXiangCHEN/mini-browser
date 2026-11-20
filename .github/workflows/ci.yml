@@ -1,13 +1,13 @@
 name: CI
 
-# 触发条件：推送到主线和所有 PR。
-# 注意：本仓库若尚未配置远端，此文件不会自动运行 —— 需要推到 GitHub 并在
-# 仓库 Settings → Actions 中确认 workflow 已启用。
+# 触发条件：推送到 main 与所有 PR。
+# 默认分支已从 master 迁到 main（2026-11-20），因此这里只认 main；
+# 保留 master 会让「推到旧分支也触发」，掩盖分支已迁移的事实。
 on:
   push:
-    branches: [main, master]
+    branches: [main]
   pull_request:
-    branches: [main, master]
+    branches: [main]
   workflow_dispatch: # 允许手动触发，便于首次验证
 
 # 同一分支的新提交取消上一次未完成的运行，避免排队浪费
