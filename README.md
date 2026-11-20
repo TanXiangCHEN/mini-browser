@@ -45,6 +45,9 @@ npm run app:web      # 浏览器里跑 UI（无原生视图，功能受限）
 | `npm run verify:all:fast` | 快速门禁子集 | ~7 min |
 | `npm run verify:all` | 完整门禁（41 项） | ~10 min |
 | `npm run security:check` | UI 三件套完整性、IPC 依赖面 | ~5 s |
+| `npm run lint` | ESLint（0 error / 37 warning） | ~15 s |
+| `npm run format:check` | Prettier 格式校验 | ~5 s |
+| `npm run format` | Prettier 全量格式化 | ~10 s |
 
 **提交前至少跑** `npm test`。改动涉及 UI 或主进程时跑 `npm run verify:all:fast`。
 
@@ -120,13 +123,57 @@ UI 由 **`index.html` + `app.css` + `app.js` 三件套**组成，缺任一个打
    因此 `git diff` 不会出现版本噪音。
 2. **安装包未签名**，首装会触发 SmartScreen。这是既定选择，取舍见
    [`签名决策-待确认.md`](./签名决策-待确认.md)。
-3. **无 CI**。门禁靠本地手动跑，没有合并前硬门禁。
+3. ~~无 CI~~ **已接入**：`.github/workflows/ci.yml` 含 static / test / security / build-check
+   四个 job。**但需先推送到 GitHub 并启用 Actions 才会真正触发**；本地目录已 `git init`，
+   尚无 remote。未配远端前，CI 只是一份可执行的声明，仍需手动跑 `verify:all`。
 4. **下载记录上限 100 条**，且面板无搜索。
 5. `electron/main.mjs` 约 6470 行，尚未拆分。
 
 ---
 
-## 7. 故障排查
+## 7. CI 与 lint 的分工
+
+首次接入时刻意做了取舍，不理解这层分工容易误判：
+
+### 覆盖率分工（互补且不重叠）
+
+| 工具 | 覆盖范围 | 行数 | 能抓什么 |
+|---|---|---|---|
+| **ESLint** | `app.js`、`electron/**`、`scripts/**`、`demo/**` | ~55,000 | 未定义变量、重复键、语法错误 |
+| **tsc** | `src` / `test` / `demo` / `eval` 的 `.ts` | ~29,000 | 类型错误 |
+
+**为什么不统一用 ESLint 管 TS**：本项目 TypeScript 是 7.0.2，而 `typescript-eslint`
+的 peer 要求 `<6.1.0`。强装会引入不一致的解析器，宁可分工。
+
+### lint 为什么「只报错不阻断」
+
+现有代码引号风格本就是混的（`app.js` 单引号 6122 / 双引号 2682，`main.mjs` 反之）。
+一次性开严格规则会冒出数千条告警，结果只会让人无视 lint 输出。因此：
+
+- **error**：只留「真错误 + 高危模式」——`no-undef`、`no-dupe-keys`、`no-implicit-globals`、`no-unreachable`
+- **warn**：`no-unused-vars`、`eqeqeq`、`no-empty`（允许空 catch）
+- **off**：`no-useless-escape`、`no-control-regex`、`no-sparse-arrays`、`preserve-caught-error`
+  —— 这四条在既有代码里都是有意的写法，强行改收益低于风险
+
+当前基线：**0 error / 37 warning**。
+
+### 生成物不参与格式化
+
+`electron/omni/engine.js` 是 esbuild 的 IIFE 产物，已加入 `.prettierignore`。
+格式化它会破坏与源文件的对应关系（实测确认过：Prettier 会重排整个产物）。
+
+**改这个文件必须改它的源，然后重新 `npm run build:omni`**，不要直接编辑产物。
+
+### 格式化的验证方式
+
+全量格式化 208 个文件后，用 esbuild 把前后版本各自解析并 minify 输出，
+逐字节对比 **121 个 JS 文件，语义差异 0** —— 证明只改了外观。
+
+> 教训：曾有 3 条测试在格式化后失败，原因是测试用**正则匹配源码文本**。
+> 其中 `buildVersion.test.ts` 写死了双引号，Prettier 改成单引号就断了。
+> 这类测试应匹配结构而非字面量。
+
+## 8. 故障排查
 
 | 现象 | 原因 | 处理 |
 |---|---|---|
