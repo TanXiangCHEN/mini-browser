@@ -360,6 +360,13 @@ if (IS_ELECTRON) {
     const tab = state.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     tab.title = title || tab.title;
+    // 能拿到标题说明页面已成功加载：重置退避额度，
+    // 这样用户下次再遇到断线时仍有完整的重试机会。
+    tab.netRetryCount = 0;
+    if (tab.netRetryTimer) {
+      clearTimeout(tab.netRetryTimer);
+      tab.netRetryTimer = null;
+    }
     renderTabs();
     saveState();
   });
@@ -433,25 +440,52 @@ if (IS_ELECTRON) {
     tab.netCode = code;
     tab.netDesc = desc || '';
     tab.netUrl = url || tab.url || '';
-    // 间歇性网络错误自动重试一次。
-    // 依据（实测）：本机到 github 等境外站点会出现「TCP 能连、TLS 被静默丢弃」的
-    // 断续阻断，同一 URL 隔几秒重试常能成功（curl 8/8 与 Electron 2/4 都观察到）。
-    // 因此对这类「重试就有意义」的错误码自动重放一次，而不是直接甩错误页。
-    // 每个 tab 只重试一次，避免「失败→重试→再失败」的循环拖住主线程。
+    // 间歇性网络错误自动重试（退避策略）。
+    //
+    // 实测依据（5 分钟连续采样，30 次）：到 github 的阻断是「按时间窗口成段出现」的——
+    // t+8s ~ t+161s 连续 153 秒全部失败（每次精确卡满超时），
+    // 之后 t+170s 起连续 14 次全部成功（每次约 0.48s）。
+    // 也就是说：失败后隔 0.6 秒重试必然还在同一个坏窗口里，纯属浪费。
+    // 因此改为「等一段时间再试」，且间隔逐步拉长，尽量跨过窗口边界。
+    //
+    // 上限 3 次、总时长约 8 秒：足够跨过常见的短窗口，又不至于让用户干等。
+    // 仍失败则正常显示错误页，用户可手动重试。
     const RETRYABLE_NET = new Set([-7, -21, -100, -101, -102, -105, -106, -109, -118, -137, -501]);
-    const canRetryNet = RETRYABLE_NET.has(Number(code)) && !tab.netRetried;
+    const NET_RETRY_DELAYS = [2000, 3000, 4000];
+
+    // 去重：主进程会因为子资源（favicon / 预连接）各自失败而重复下发 did-fail-load，
+    // 若不去重，一次导航会连着触发多轮 toast 且计数被连推好几档。
+    // 用「同一标签 + 相同错误码 + 500ms 内」视为同一次失败。
+    const now = Date.now();
+    const dup = tab.netFailSig === String(code) && tab.netFailAt && now - tab.netFailAt < 500;
+    tab.netFailSig = String(code);
+    tab.netFailAt = now;
+    if (dup) return;
+
+    const attempt = tab.netRetryCount || 0;
+    const canRetryNet = RETRYABLE_NET.has(Number(code)) && attempt < NET_RETRY_DELAYS.length;
     if (canRetryNet) {
-      tab.netRetried = true;
-      toast('网络连接被中断，正在自动重试一次…');
-      setTimeout(() => {
+      tab.netRetryCount = attempt + 1;
+      const delay = NET_RETRY_DELAYS[attempt];
+      const total = NET_RETRY_DELAYS.length;
+      toast(
+        `网络连接被中断，${Math.round(delay / 1000)} 秒后自动重试（第 ${attempt + 1}/${total} 次）…`,
+      );
+      // 记录定时器，切走/关闭标签时能取消，避免回到已关闭的标签
+      tab.netRetryTimer = setTimeout(() => {
+        tab.netRetryTimer = null;
+        tab.netFailSig = ''; // 新一轮加载，重新允许触发
+        tab.netFailAt = 0;
+        if (!state.tabs.some((t) => t.id === tab.id)) return; // 标签已关闭
         try {
           reloadTab(tab);
         } catch (_) {
-          /* 标签已关闭等情况忽略 */
+          /* 忽略 */
         }
-      }, 600);
+      }, delay);
       return;
     }
+    tab.netRetryCount = 0;
     if (tabId === state.activeId) showFallback(tab, 'fail');
   }
   // 渲染进程崩溃：与「被站点拒绝嵌入」分开处理，并自动重载一次
@@ -1888,8 +1922,8 @@ function loadTabUrl(tab, url, opts = {}) {
   tab.needsLoad = false;
   tab.crashRetried = false; // 新的导航开始，重置崩溃自动重试额度
   // 新导航重置网络重试额度。自动重试走 reloadTab（不经此处），
-  // 因此不会被重置，保证「每个 tab 只自动重试一次」。
-  tab.netRetried = false;
+  // 因此不会被重置，保证退避次数不会因重试本身而无限续期。
+  tab.netRetryCount = 0;
   beginLoad(tab);
 
   if (opts.push !== false) {
