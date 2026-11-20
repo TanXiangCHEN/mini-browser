@@ -58,3 +58,12 @@ demo/.data/
 
 # 内部会话与任务记录（由 Agent 运行时写入）
 .box-agent/
+
+# ---- 聊天/会话随手截图与临时下载（绝不可入库）----
+# 聊天工具保存的剪贴板截图，文件名形如 image-<uuid>.png
+image-*.png
+# 微信等 IM 的临时下载产物，文件名里含 skey/crypt 会话凭据
+_cgi-bin_*
+*webwxgetmsgimg*
+*@crypt_*
+*MsgID=*
