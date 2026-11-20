@@ -33,7 +33,13 @@ jobs:
         # 能省下约 250MB 下载和数十秒。真正需要 Electron 的 e2e 不在此 job。
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-        run: npm ci --no-audit --no-fund
+        # --ignore-scripts 的作用：跳过 onnxruntime-node 的 postinstall。
+        # 它会从 GitHub Releases 拉几十 MB 原生二进制，而 fastembed 只被 demo/ 使用，
+        # 本 job 不需要。拉取失败会让整个 npm ci 中止 —— 这是 ubuntu job
+        # 在 22–27 秒内失败的直接原因。
+        # 注：esbuild 二进制来自 @esbuild/<platform> 平台包，不依赖 install 脚本，
+        # 因此 --ignore-scripts 不影响 vitest。
+        run: npm ci --no-audit --no-fund --ignore-scripts
 
       - name: 环境诊断
         # 出问题时能直接看到版本与关键文件是否存在，省去反复猜测
@@ -77,7 +83,7 @@ jobs:
       - name: 安装依赖
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-audit --no-fund --ignore-scripts
 
       - name: vitest
         run: npm test
@@ -97,7 +103,7 @@ jobs:
       - name: 安装依赖
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
-        run: npm ci --no-audit --no-fund
+        run: npm ci --no-audit --no-fund --ignore-scripts
 
       - name: security:check
         # 校验 UI 三件套完整、渲染进程沙箱、零 npm 运行依赖、UA 与内核一致。
