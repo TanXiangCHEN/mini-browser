@@ -415,7 +415,13 @@ if (IS_ELECTRON) {
     }
     renderTabs();
   });
+  window.__mbHandleTabFail = handleTabFail; // 自检探针入口
   window.omnibox.onFail(({ tabId, desc, url, code, explain }) => {
+    handleTabFail(tabId, code, desc, url, explain);
+  });
+
+  /* 标签加载失败统一入口：从 onFail 抽出，便于单测与复用。 */
+  function handleTabFail(tabId, code, desc, url, explain) {
     const tab = state.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     tab.loading = false;
@@ -427,8 +433,27 @@ if (IS_ELECTRON) {
     tab.netCode = code;
     tab.netDesc = desc || '';
     tab.netUrl = url || tab.url || '';
+    // 间歇性网络错误自动重试一次。
+    // 依据（实测）：本机到 github 等境外站点会出现「TCP 能连、TLS 被静默丢弃」的
+    // 断续阻断，同一 URL 隔几秒重试常能成功（curl 8/8 与 Electron 2/4 都观察到）。
+    // 因此对这类「重试就有意义」的错误码自动重放一次，而不是直接甩错误页。
+    // 每个 tab 只重试一次，避免「失败→重试→再失败」的循环拖住主线程。
+    const RETRYABLE_NET = new Set([-7, -21, -100, -101, -102, -105, -106, -109, -118, -137, -501]);
+    const canRetryNet = RETRYABLE_NET.has(Number(code)) && !tab.netRetried;
+    if (canRetryNet) {
+      tab.netRetried = true;
+      toast('网络连接被中断，正在自动重试一次…');
+      setTimeout(() => {
+        try {
+          reloadTab(tab);
+        } catch (_) {
+          /* 标签已关闭等情况忽略 */
+        }
+      }, 600);
+      return;
+    }
     if (tabId === state.activeId) showFallback(tab, 'fail');
-  });
+  }
   // 渲染进程崩溃：与「被站点拒绝嵌入」分开处理，并自动重载一次
   if (window.omnibox.onCrash) {
     window.omnibox.onCrash(({ tabId, reason, url, retryable }) => {
@@ -1862,6 +1887,9 @@ function loadTabUrl(tab, url, opts = {}) {
   tab.title = hostOf(url);
   tab.needsLoad = false;
   tab.crashRetried = false; // 新的导航开始，重置崩溃自动重试额度
+  // 新导航重置网络重试额度。自动重试走 reloadTab（不经此处），
+  // 因此不会被重置，保证「每个 tab 只自动重试一次」。
+  tab.netRetried = false;
   beginLoad(tab);
 
   if (opts.push !== false) {
