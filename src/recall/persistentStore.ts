@@ -1,21 +1,21 @@
-import { existsSync, mkdirSync, renameSync } from "node:fs";
-import { dirname } from "node:path";
-import Database from "better-sqlite3";
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
+import { dirname } from 'node:path';
+import Database from 'better-sqlite3';
 import {
   buildFtsMatchQuery,
   buildFtsTermQueryParts,
   ftsIndexText,
   stripIntentModifiers,
-} from "./fts";
-import { buildPinyinMatchQuery, pinyinFields, pinyinFullIndexText } from "../pinyin";
-import { canonicalUrl, type RecallCandidate } from "./types";
-import { MIN_VEC_SCORE } from "./vecConfig";
-import { cosineQ8, decodeVecQ8, encodeVecQ8 } from "./quantize";
-import { HnswIndex } from "./hnsw";
-import { MetadataFilterIndex, type DocMask, type FilterCriteria } from "./filters";
-import { chunkBody } from "./chunking";
-import { mirrorKeyOf } from "./mirrorUrl";
-import { simhash64, simhashBands, simhashDistance } from "./simhash";
+} from './fts';
+import { buildPinyinMatchQuery, pinyinFields, pinyinFullIndexText } from '../pinyin';
+import { canonicalUrl, type RecallCandidate } from './types';
+import { MIN_VEC_SCORE } from './vecConfig';
+import { cosineQ8, decodeVecQ8, encodeVecQ8 } from './quantize';
+import { HnswIndex } from './hnsw';
+import { MetadataFilterIndex, type DocMask, type FilterCriteria } from './filters';
+import { chunkBody } from './chunking';
+import { mirrorKeyOf } from './mirrorUrl';
+import { simhash64, simhashBands, simhashDistance } from './simhash';
 import type {
   BehaviorCtr,
   BehaviorRecord,
@@ -24,7 +24,7 @@ import type {
   StoreDocument,
   StoreDocumentView,
   StoreStats,
-} from "./storeProtocol";
+} from './storeProtocol';
 
 /**
  * 落盘索引的存储层。只在索引 worker 内实例化（单写者），
@@ -102,13 +102,13 @@ export const DEFAULT_HNSW_MIN_NODES = 4096;
  * 非空库启动失败时的兜底开关：只有显式设置该环境变量才允许
  * 「隔离原库 + 新建空库」的降级路径。默认关闭。
  */
-export const FORCE_RESET_ENV = "OMNI_INDEX_FORCE_RESET";
+export const FORCE_RESET_ENV = 'OMNI_INDEX_FORCE_RESET';
 
 /** 强制重置开关是否打开（兼容 1 / true / yes 三种写法） */
 function forceResetEnabled(): boolean {
-  const raw = process.env[FORCE_RESET_ENV] ?? "";
+  const raw = process.env[FORCE_RESET_ENV] ?? '';
   const value = raw.trim().toLowerCase();
-  return value === "1" || value === "true" || value === "yes";
+  return value === '1' || value === 'true' || value === 'yes';
 }
 
 /** 打开流程中标记「在哪一步抛错」，供启动保护生成可执行的错误信息 */
@@ -123,9 +123,9 @@ function asStartupError(err: unknown): StartupError {
 /** 触发原因：出错阶段 + 异常类型 + 代码 + 原始消息（SQLite 会直接给出出错列/语法） */
 function describeStartupFailure(err: unknown): { step: string; detail: string } {
   const e = asStartupError(err);
-  const code = typeof e.code === "string" && e.code !== "" ? ` (${e.code})` : "";
+  const code = typeof e.code === 'string' && e.code !== '' ? ` (${e.code})` : '';
   return {
-    step: e.startupStep ?? "未知阶段",
+    step: e.startupStep ?? '未知阶段',
     detail: `${e.name}${code}: ${e.message}`,
   };
 }
@@ -139,7 +139,7 @@ export class IndexStartupError extends Error {
 
   constructor(message: string, quarantinedPath: string) {
     super(message);
-    this.name = "IndexStartupError";
+    this.name = 'IndexStartupError';
     this.quarantinedPath = quarantinedPath;
   }
 }
@@ -216,7 +216,11 @@ function pinyinOfTitle(title: string): PinyinColumns {
 
 /** 标题规范化 token 集合：与正文同一套 CJK 二元组 / 小写单词切分 */
 function titleTokensOf(title: string): Set<string> {
-  return new Set(ftsIndexText(typeof title === "string" ? title : "").split(/\s+/).filter(Boolean));
+  return new Set(
+    ftsIndexText(typeof title === 'string' ? title : '')
+      .split(/\s+/)
+      .filter(Boolean),
+  );
 }
 
 /** 两条标题的 Jaccard 重合度；任一侧为空视为 0（不合并） */
@@ -229,23 +233,22 @@ function titleJaccard(a: Set<string>, b: Set<string>): number {
 
 /** 正文开头片段 → 拼音列；只取前 DOC_PINYIN_MAX_CHARS 个字符 */
 function pinyinOfBody(body: string): PinyinColumns {
-  const lead = typeof body === "string" ? body.slice(0, DOC_PINYIN_MAX_CHARS) : "";
+  const lead = typeof body === 'string' ? body.slice(0, DOC_PINYIN_MAX_CHARS) : '';
   return pinyinOfTitle(lead);
 }
 
 /** 分块 → 拼音列；沿用正文策略，只取块开头 CHUNK_PINYIN_MAX_CHARS 个字符 */
 function pinyinOfChunk(text: string): PinyinColumns {
-  const lead =
-    typeof text === "string" ? text.slice(0, CHUNK_PINYIN_MAX_CHARS) : "";
+  const lead = typeof text === 'string' ? text.slice(0, CHUNK_PINYIN_MAX_CHARS) : '';
   return pinyinOfTitle(lead);
 }
 
 /** html lang 归一：zh-CN / zh-Hans → zh；en-US / en → en */
 function langPrefixOf(value: string): string {
-  const s = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if (s === "") return "";
+  const s = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (s === '') return '';
   const cut = s.split(/[-_]/)[0];
-  return cut === "" ? s : cut;
+  return cut === '' ? s : cut;
 }
 
 /**
@@ -258,14 +261,14 @@ function langGroupKeyOf(
   urlCanonical: string,
   alternates: ReadonlyArray<{ hreflang: string; href: string }> | undefined,
 ): string {
-  if (typeof urlCanonical !== "string" || urlCanonical === "") return "";
+  if (typeof urlCanonical !== 'string' || urlCanonical === '') return '';
   const urls = new Set<string>([urlCanonical]);
   for (const alt of alternates ?? []) {
-    const href = typeof alt?.href === "string" ? alt.href.trim() : "";
-    if (href === "") continue;
+    const href = typeof alt?.href === 'string' ? alt.href.trim() : '';
+    if (href === '') continue;
     urls.add(canonicalUrl(href) || href);
   }
-  if (urls.size <= 1) return "";
+  if (urls.size <= 1) return '';
   return [...urls].sort()[0];
 }
 
@@ -273,28 +276,28 @@ function langGroupKeyOf(
 function sameLangOnly(a: string, b: string): boolean {
   const la = langPrefixOf(a);
   const lb = langPrefixOf(b);
-  if (la === "" || lb === "") return true;
+  if (la === '' || lb === '') return true;
   return la === lb;
 }
 
 /** URL → host（小写、去端口）；无法解析返回空串 */
 function hostOfUrl(raw: string): string {
-  if (typeof raw !== "string" || raw.trim() === "") return "";
+  if (typeof raw !== 'string' || raw.trim() === '') return '';
   try {
     return new URL(raw.trim()).hostname.toLowerCase();
   } catch {
-    return "";
+    return '';
   }
 }
 
 /** 裸域名/带 scheme 的输入 → host；不是域名形态返回空串 */
 function normalizeHostQuery(raw: string): string {
-  const s = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-  if (s === "" || /\s/.test(s)) return "";
+  const s = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
+  if (s === '' || /\s/.test(s)) return '';
   try {
-    return new URL(s.includes("://") ? s : `http://${s}`).hostname;
+    return new URL(s.includes('://') ? s : `http://${s}`).hostname;
   } catch {
-    return "";
+    return '';
   }
 }
 
@@ -302,7 +305,7 @@ function normalizeHostQuery(raw: string): string {
 function isEntryUrl(raw: string): boolean {
   try {
     const path = new URL(raw).pathname;
-    return path === "" || path === "/";
+    return path === '' || path === '/';
   } catch {
     return false;
   }
@@ -341,7 +344,7 @@ function chunkPayload(body: string, vec: Buffer | null): ChunkPayload[] {
   });
   if (chunks.length === 0) {
     if (!vec) return [];
-    return [{ ordinal: 0, text: "", start: 0, end: 0, vec }];
+    return [{ ordinal: 0, text: '', start: 0, end: 0, vec }];
   }
   return chunks.map((chunk, ordinal) => ({
     ordinal,
@@ -423,27 +426,23 @@ export class PersistentStore {
     opts: PersistentStoreOptions = {},
   ) {
     this.now = opts.now ?? (() => Date.now());
-    this.maxBytes =
-      typeof opts.maxBytes === "number" && opts.maxBytes > 0
-        ? opts.maxBytes
-        : 0;
+    this.maxBytes = typeof opts.maxBytes === 'number' && opts.maxBytes > 0 ? opts.maxBytes : 0;
     this.maxAliasesPerDoc =
-      typeof opts.maxAliasesPerDoc === "number" &&
+      typeof opts.maxAliasesPerDoc === 'number' &&
       Number.isFinite(opts.maxAliasesPerDoc) &&
       opts.maxAliasesPerDoc >= 1
         ? Math.floor(opts.maxAliasesPerDoc)
         : 3;
     this.minFtsScore =
-      typeof opts.minFtsScore === "number" && Number.isFinite(opts.minFtsScore)
+      typeof opts.minFtsScore === 'number' && Number.isFinite(opts.minFtsScore)
         ? opts.minFtsScore
         : DEFAULT_MIN_FTS_SCORE;
     this.minVecScore =
-      typeof opts.minVecScore === "number" && Number.isFinite(opts.minVecScore)
+      typeof opts.minVecScore === 'number' && Number.isFinite(opts.minVecScore)
         ? opts.minVecScore
         : DEFAULT_MIN_VEC_SCORE;
     this.hnswMinNodes =
-      typeof opts.hnswMinNodes === "number" &&
-      Number.isFinite(opts.hnswMinNodes)
+      typeof opts.hnswMinNodes === 'number' && Number.isFinite(opts.hnswMinNodes)
         ? Math.max(0, Math.floor(opts.hnswMinNodes))
         : DEFAULT_HNSW_MIN_NODES;
     this.db = this.openWithRecovery();
@@ -469,7 +468,7 @@ export class PersistentStore {
          first_seen = CASE WHEN first_seen = 0 OR ? < first_seen THEN ? ELSE first_seen END
        WHERE id = ?`,
     );
-    this.stmtDeleteDoc = this.db.prepare("DELETE FROM documents WHERE rowid = ?");
+    this.stmtDeleteDoc = this.db.prepare('DELETE FROM documents WHERE rowid = ?');
     this.stmtDocById = this.db.prepare(`${selectDoc} WHERE id = ?`);
 
     this.stmtInsertAlias = this.db.prepare(
@@ -495,9 +494,7 @@ export class PersistentStore {
       `SELECT rowid, doc_id, url_canonical, title, visits, first_visit, last_visit, pinyin_full, pinyin_initials
        FROM aliases WHERE doc_id = ? ORDER BY url_canonical ASC`,
     );
-    this.stmtAliasCount = this.db.prepare(
-      "SELECT COUNT(*) AS n FROM aliases WHERE doc_id = ?",
-    );
+    this.stmtAliasCount = this.db.prepare('SELECT COUNT(*) AS n FROM aliases WHERE doc_id = ?');
     this.stmtSearchHost = this.db.prepare(
       `SELECT a.doc_id, a.url_canonical, a.title
        FROM aliases a JOIN documents d ON d.id = a.doc_id
@@ -505,19 +502,17 @@ export class PersistentStore {
        ORDER BY a.url_canonical ASC
        LIMIT ?`,
     );
-    this.stmtDeleteAliasRow = this.db.prepare(
-      "DELETE FROM aliases WHERE rowid = ?",
-    );
+    this.stmtDeleteAliasRow = this.db.prepare('DELETE FROM aliases WHERE rowid = ?');
 
     this.stmtFtsDocInsert = this.db.prepare(
-      "INSERT INTO documents_fts (rowid, body, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?)",
+      'INSERT INTO documents_fts (rowid, body, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?)',
     );
     this.stmtFtsDocDelete = this.db.prepare(
       `INSERT INTO documents_fts (documents_fts, rowid, body, pinyin_full, pinyin_initials)
        VALUES ('delete', ?, ?, ?, ?)`,
     );
     this.stmtFtsAliasInsert = this.db.prepare(
-      "INSERT INTO aliases_fts (rowid, title, url_canonical, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?, ?)",
+      'INSERT INTO aliases_fts (rowid, title, url_canonical, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?, ?)',
     );
     this.stmtFtsAliasDelete = this.db.prepare(
       `INSERT INTO aliases_fts (aliases_fts, rowid, title, url_canonical, pinyin_full, pinyin_initials)
@@ -560,19 +555,15 @@ export class PersistentStore {
       `INSERT INTO chunks (doc_id, ordinal, start_offset, end_offset, vec)
        VALUES (?, ?, ?, ?, ?)`,
     );
-    this.stmtDeleteChunks = this.db.prepare(
-      "DELETE FROM chunks WHERE doc_id = ?",
-    );
+    this.stmtDeleteChunks = this.db.prepare('DELETE FROM chunks WHERE doc_id = ?');
     this.stmtChunksByDoc = this.db.prepare(
       `SELECT rowid, ordinal, start_offset, end_offset, vec
        FROM chunks WHERE doc_id = ? ORDER BY ordinal ASC`,
     );
     this.stmtSetChunkVec = this.db.prepare(
-      "UPDATE chunks SET vec = ? WHERE doc_id = ? AND ordinal = 0",
+      'UPDATE chunks SET vec = ? WHERE doc_id = ? AND ordinal = 0',
     );
-    this.stmtClearChunkVecs = this.db.prepare(
-      "UPDATE chunks SET vec = NULL WHERE doc_id = ?",
-    );
+    this.stmtClearChunkVecs = this.db.prepare('UPDATE chunks SET vec = NULL WHERE doc_id = ?');
     this.stmtFtsChunkInsert = this.db.prepare(
       `INSERT INTO chunks_fts (rowid, chunk_text, pinyin_full, pinyin_initials)
        VALUES (?, ?, ?, ?)`,
@@ -587,7 +578,7 @@ export class PersistentStore {
        LIMIT ?`,
     );
     this.stmtDbBytes = this.db.prepare(
-      "SELECT page_count * page_size AS bytes FROM pragma_page_count(), pragma_page_size()",
+      'SELECT page_count * page_size AS bytes FROM pragma_page_count(), pragma_page_size()',
     );
     this.stmtExpired = this.db.prepare(
       `${selectDoc} WHERE expires_at IS NOT NULL AND expires_at <= ?`,
@@ -615,7 +606,7 @@ export class PersistentStore {
        FROM documents`,
     );
     this.stmtAliasBytes = this.db.prepare(
-      "SELECT COALESCE(SUM(length(title) + length(url_canonical)), 0) AS bytes FROM aliases",
+      'SELECT COALESCE(SUM(length(title) + length(url_canonical)), 0) AS bytes FROM aliases',
     );
     this.stmtAliasView = this.db.prepare(
       `SELECT doc_id, url_canonical, title, visits, first_visit, last_visit
@@ -628,9 +619,7 @@ export class PersistentStore {
        FROM aliases a JOIN documents d ON d.id = a.doc_id
        WHERE a.url_canonical = ?`,
     );
-    this.stmtDocsByLangGroup = this.db.prepare(
-      `${selectDoc} WHERE lang_group = ? ORDER BY id ASC`,
-    );
+    this.stmtDocsByLangGroup = this.db.prepare(`${selectDoc} WHERE lang_group = ? ORDER BY id ASC`);
   }
 
   // -------------------------------------------------------------------------
@@ -661,8 +650,8 @@ export class PersistentStore {
         // 只有显式强制重置且确实隔离了有数据的库才提示；空库/纯损坏的常规恢复保持安静
         console.error(
           `!!! 警告：${FORCE_RESET_ENV} 已开启，已隔离含数据的索引库 ${quarantined}，` +
-            "正在新建空库。此开关仅供故障恢复，请勿在生产环境默认开启；" +
-            "原库仍可从上述隔离文件手动恢复。",
+            '正在新建空库。此开关仅供故障恢复，请勿在生产环境默认开启；' +
+            '原库仍可从上述隔离文件手动恢复。',
         );
       }
       const fresh = this.open();
@@ -682,16 +671,16 @@ export class PersistentStore {
     const { step, detail } = describeStartupFailure(err);
     const originalState = originalExists
       ? `是（${this.filePath}；改名失败，原文件未移动）`
-      : "否（已改名为上面的被隔离文件）";
+      : '否（已改名为上面的被隔离文件）';
     const message = [
-      "索引启动已中止：检测到数据库里已有数据，但打开/迁移失败。",
-      "为避免静默启用空库，本次不再自动降级启动。",
+      '索引启动已中止：检测到数据库里已有数据，但打开/迁移失败。',
+      '为避免静默启用空库，本次不再自动降级启动。',
       `被隔离文件：${quarantined}`,
       `触发原因：${step} 阶段抛出 ${detail}`,
       `原始库是否仍然存在：${originalState}`,
       `恢复操作：修复「${step}」阶段的迁移/打开逻辑后，把 ${quarantined} 改回 ${this.filePath} 再启动；` +
         `若确认这些索引数据可以丢弃，设置环境变量 ${FORCE_RESET_ENV}=1 后重启（会打印警告并重建空库）。`,
-    ].join("\n");
+    ].join('\n');
     return new IndexStartupError(message, quarantined);
   }
 
@@ -729,23 +718,23 @@ export class PersistentStore {
     mkdirSync(dirname(this.filePath), { recursive: true });
     const db = new Database(this.filePath);
     // 出错阶段标记：错误信息据此指出是哪一步 SQL/迁移写错
-    let step = "打开数据库文件";
+    let step = '打开数据库文件';
     try {
-      db.pragma("journal_mode = WAL");
-      step = "设置连接参数（WAL / synchronous / 外键）";
-      db.pragma("synchronous = NORMAL");
-      db.pragma("foreign_keys = ON");
-      db.pragma("busy_timeout = 5000");
+      db.pragma('journal_mode = WAL');
+      step = '设置连接参数（WAL / synchronous / 外键）';
+      db.pragma('synchronous = NORMAL');
+      db.pragma('foreign_keys = ON');
+      db.pragma('busy_timeout = 5000');
 
-      step = "quick_check 完整性检查";
-      const check = db.pragma("quick_check", { simple: true });
-      if (typeof check !== "string" || check.toLowerCase() !== "ok") {
+      step = 'quick_check 完整性检查';
+      const check = db.pragma('quick_check', { simple: true });
+      if (typeof check !== 'string' || check.toLowerCase() !== 'ok') {
         throw new Error(`quick_check failed: ${String(check)}`);
       }
 
       const version = this.version(db);
       if (version === 0) {
-        step = "初始化 schema（version=0）";
+        step = '初始化 schema（version=0）';
         this.ensureSchema(db);
         this.setVersion(db, SCHEMA_VERSION);
       } else if (version < SCHEMA_VERSION) {
@@ -753,17 +742,17 @@ export class PersistentStore {
         this.migrate(db);
       } else {
         // 版本不低于当前：只补齐可能缺失的表，不做降级
-        step = "补齐 schema（版本未变）";
+        step = '补齐 schema（版本未变）';
         this.ensureSchema(db);
       }
       // 语言关联列属于「新增而非重建」：任何路径都补齐，避免旧库缺列
-      step = "补齐语言列（html_lang / lang_group）";
+      step = '补齐语言列（html_lang / lang_group）';
       this.ensureLanguageColumns(db);
       // host 列用于按域名定向召回，同样只 ALTER + 回填，不重建任何内容
-      step = "补齐 host 列（url_host）";
+      step = '补齐 host 列（url_host）';
       this.ensureAliasHostColumn(db);
       // 镜像键列用于 URL 结构层面的镜像合并（移动端 / www / 跟踪参数）
-      step = "补齐镜像键列（mirror_key）";
+      step = '补齐镜像键列（mirror_key）';
       this.ensureAliasMirrorColumn(db);
       return db;
     } catch (err) {
@@ -780,7 +769,7 @@ export class PersistentStore {
   }
 
   private version(db: Database.Database): number {
-    const v = db.pragma("user_version", { simple: true });
+    const v = db.pragma('user_version', { simple: true });
     return Number(v) || 0;
   }
 
@@ -887,16 +876,14 @@ export class PersistentStore {
    * 只做 ALTER TABLE，不重建任何正文，保证旧库升级后正文仍各存各的。
    */
   private ensureLanguageColumns(db: Database.Database): void {
-    const cols = this.columnNames(db, "documents");
-    if (!cols.includes("html_lang")) {
+    const cols = this.columnNames(db, 'documents');
+    if (!cols.includes('html_lang')) {
       db.exec("ALTER TABLE documents ADD COLUMN html_lang TEXT NOT NULL DEFAULT ''");
     }
-    if (!cols.includes("lang_group")) {
+    if (!cols.includes('lang_group')) {
       db.exec("ALTER TABLE documents ADD COLUMN lang_group TEXT NOT NULL DEFAULT ''");
     }
-    db.exec(
-      "CREATE INDEX IF NOT EXISTS documents_lang_group_idx ON documents (lang_group)",
-    );
+    db.exec('CREATE INDEX IF NOT EXISTS documents_lang_group_idx ON documents (lang_group)');
   }
 
   /**
@@ -904,21 +891,21 @@ export class PersistentStore {
    * 旧库 / 迁移写入的行补空值，随后逐行回填；不会触碰正式内容。
    */
   private ensureAliasHostColumn(db: Database.Database): void {
-    const cols = this.columnNames(db, "aliases");
-    if (!cols.includes("url_host")) {
+    const cols = this.columnNames(db, 'aliases');
+    if (!cols.includes('url_host')) {
       db.exec("ALTER TABLE aliases ADD COLUMN url_host TEXT NOT NULL DEFAULT ''");
     }
     const missing = db
       .prepare("SELECT rowid, url_canonical FROM aliases WHERE url_host = ''")
       .all() as Array<{ rowid: number; url_canonical: string }>;
     if (missing.length > 0) {
-      const upd = db.prepare("UPDATE aliases SET url_host = ? WHERE rowid = ?");
+      const upd = db.prepare('UPDATE aliases SET url_host = ? WHERE rowid = ?');
       const tx = db.transaction(() => {
         for (const row of missing) upd.run(hostOfUrl(row.url_canonical), row.rowid);
       });
       tx();
     }
-    db.exec("CREATE INDEX IF NOT EXISTS aliases_host_idx ON aliases (url_host)");
+    db.exec('CREATE INDEX IF NOT EXISTS aliases_host_idx ON aliases (url_host)');
   }
 
   /**
@@ -926,25 +913,23 @@ export class PersistentStore {
    * 与 host 列一样只做 ALTER + 回填，不重建任何内容；旧库升级后历史别名也能参与镜像合并。
    */
   private ensureAliasMirrorColumn(db: Database.Database): void {
-    const cols = this.columnNames(db, "aliases");
-    if (!cols.includes("mirror_key")) {
+    const cols = this.columnNames(db, 'aliases');
+    if (!cols.includes('mirror_key')) {
       db.exec("ALTER TABLE aliases ADD COLUMN mirror_key TEXT NOT NULL DEFAULT ''");
     }
     const missing = db
       .prepare("SELECT rowid, url_canonical FROM aliases WHERE mirror_key = ''")
       .all() as Array<{ rowid: number; url_canonical: string }>;
     if (missing.length > 0) {
-      const upd = db.prepare("UPDATE aliases SET mirror_key = ? WHERE rowid = ?");
+      const upd = db.prepare('UPDATE aliases SET mirror_key = ? WHERE rowid = ?');
       const tx = db.transaction(() => {
         for (const row of missing) {
-          upd.run(mirrorKeyOf(row.url_canonical) ?? "", row.rowid);
+          upd.run(mirrorKeyOf(row.url_canonical) ?? '', row.rowid);
         }
       });
       tx();
     }
-    db.exec(
-      "CREATE INDEX IF NOT EXISTS aliases_mirror_idx ON aliases (mirror_key)",
-    );
+    db.exec('CREATE INDEX IF NOT EXISTS aliases_mirror_idx ON aliases (mirror_key)');
   }
 
   /**
@@ -952,8 +937,8 @@ export class PersistentStore {
    * 判定依据是实际列而非 user_version（user_version 可能被人工改小）。
    */
   private migrate(db: Database.Database): void {
-    const cols = this.columnNames(db, "documents");
-    const legacyLayout = cols.includes("url_canonical");
+    const cols = this.columnNames(db, 'documents');
+    const legacyLayout = cols.includes('url_canonical');
 
     if (!legacyLayout) {
       this.migrateToV6(db);
@@ -961,8 +946,8 @@ export class PersistentStore {
     }
 
     const tx = db.transaction(() => {
-      if (!cols.includes("expires_at")) {
-        db.exec("ALTER TABLE documents ADD COLUMN expires_at INTEGER");
+      if (!cols.includes('expires_at')) {
+        db.exec('ALTER TABLE documents ADD COLUMN expires_at INTEGER');
       }
 
       const oldDocs = db
@@ -975,9 +960,7 @@ export class PersistentStore {
 
       let oldChunks: Array<{ doc_id: string; ordinal: number; vec: Buffer }> = [];
       try {
-        oldChunks = db
-          .prepare("SELECT doc_id, ordinal, vec FROM chunks")
-          .all() as typeof oldChunks;
+        oldChunks = db.prepare('SELECT doc_id, ordinal, vec FROM chunks').all() as typeof oldChunks;
       } catch {
         oldChunks = [];
       }
@@ -1003,10 +986,10 @@ export class PersistentStore {
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       );
       const insFtsDoc = db.prepare(
-        "INSERT INTO documents_fts (rowid, body, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?)",
+        'INSERT INTO documents_fts (rowid, body, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?)',
       );
       const insFtsAlias = db.prepare(
-        "INSERT INTO aliases_fts (rowid, title, url_canonical, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?, ?)",
+        'INSERT INTO aliases_fts (rowid, title, url_canonical, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?, ?)',
       );
       const insChunk = db.prepare(
         `INSERT INTO chunks (doc_id, ordinal, start_offset, end_offset, vec)
@@ -1023,8 +1006,8 @@ export class PersistentStore {
       }
 
       for (const o of oldDocs) {
-        const body = o.body ?? "";
-        const title = o.title ?? "";
+        const body = o.body ?? '';
+        const title = o.title ?? '';
         const docPy = pinyinOfBody(body);
         const info = insDoc.run(
           o.id,
@@ -1033,7 +1016,7 @@ export class PersistentStore {
           o.first_visit ?? 0,
           o.last_visit ?? 0,
           o.visits ?? 0,
-          o.lang ?? "",
+          o.lang ?? '',
           o.expires_at ?? null,
           docPy.pinyin_full,
           docPy.pinyin_initials,
@@ -1046,7 +1029,7 @@ export class PersistentStore {
         );
         for (const row of chunkPayload(body, oldVec.get(o.id) ?? null)) {
           const chunkInfo = insChunk.run(o.id, row.ordinal, row.start, row.end, row.vec);
-          if (row.text !== "") {
+          if (row.text !== '') {
             const chunkPy = pinyinOfChunk(row.text);
             insFtsChunk.run(
               Number(chunkInfo.lastInsertRowid),
@@ -1090,10 +1073,9 @@ export class PersistentStore {
 
   /** 建表/建虚拟表语句（用来判断 FTS 是否已是 contentless 形态） */
   private tableSql(db: Database.Database, name: string): string {
-    const row = db
-      .prepare("SELECT sql FROM sqlite_master WHERE name = ?")
-      .get(name) as { sql: string } | undefined;
-    return row?.sql ?? "";
+    const row = db.prepare('SELECT sql FROM sqlite_master WHERE name = ?').get(name) as
+      { sql: string } | undefined;
+    return row?.sql ?? '';
   }
 
   /**
@@ -1102,30 +1084,30 @@ export class PersistentStore {
    * 也能按拼音检索，正文也能按 200–300 字的分块命中。
    */
   private migrateToV6(db: Database.Database): void {
-    const docCols = this.columnNames(db, "documents");
-    const aliasCols = this.columnNames(db, "aliases");
-    const docFtsCols = this.columnNames(db, "documents_fts");
-    const aliasFtsCols = this.columnNames(db, "aliases_fts");
-    const chunkCols = this.columnNames(db, "chunks");
-    const chunkFtsCols = this.columnNames(db, "chunks_fts");
+    const docCols = this.columnNames(db, 'documents');
+    const aliasCols = this.columnNames(db, 'aliases');
+    const docFtsCols = this.columnNames(db, 'documents_fts');
+    const aliasFtsCols = this.columnNames(db, 'aliases_fts');
+    const chunkCols = this.columnNames(db, 'chunks');
+    const chunkFtsCols = this.columnNames(db, 'chunks_fts');
 
     const needsPinyin =
-      !docCols.includes("pinyin_full") ||
-      !docCols.includes("pinyin_initials") ||
-      !aliasCols.includes("pinyin_full") ||
-      !aliasCols.includes("pinyin_initials") ||
-      !docFtsCols.includes("pinyin_full") ||
-      !aliasFtsCols.includes("pinyin_full");
+      !docCols.includes('pinyin_full') ||
+      !docCols.includes('pinyin_initials') ||
+      !aliasCols.includes('pinyin_full') ||
+      !aliasCols.includes('pinyin_initials') ||
+      !docFtsCols.includes('pinyin_full') ||
+      !aliasFtsCols.includes('pinyin_full');
 
     // v4 的 chunks 只有 vec；v5 带 chunk_text；v6 只保留 offset +
     // contentless chunks_fts。任一项不满足都要重建。
-    const chunkFtsSql = this.tableSql(db, "chunks_fts");
+    const chunkFtsSql = this.tableSql(db, 'chunks_fts');
     const needsChunkRebuild =
-      chunkCols.includes("chunk_text") ||
-      !chunkCols.includes("start_offset") ||
-      !chunkCols.includes("end_offset") ||
-      !chunkFtsCols.includes("chunk_text") ||
-      !chunkFtsSql.includes("contentless_delete");
+      chunkCols.includes('chunk_text') ||
+      !chunkCols.includes('start_offset') ||
+      !chunkCols.includes('end_offset') ||
+      !chunkFtsCols.includes('chunk_text') ||
+      !chunkFtsSql.includes('contentless_delete');
 
     if (!needsPinyin && !needsChunkRebuild) {
       this.ensureSchema(db);
@@ -1136,25 +1118,17 @@ export class PersistentStore {
     const tx = db.transaction(() => {
       // 1) 拼音列：旧 FTS 列数不足，external content 的 delete 无法沿用，直接重建
       if (needsPinyin) {
-        if (!docCols.includes("pinyin_full")) {
-          db.exec(
-            "ALTER TABLE documents ADD COLUMN pinyin_full TEXT NOT NULL DEFAULT ''",
-          );
+        if (!docCols.includes('pinyin_full')) {
+          db.exec("ALTER TABLE documents ADD COLUMN pinyin_full TEXT NOT NULL DEFAULT ''");
         }
-        if (!docCols.includes("pinyin_initials")) {
-          db.exec(
-            "ALTER TABLE documents ADD COLUMN pinyin_initials TEXT NOT NULL DEFAULT ''",
-          );
+        if (!docCols.includes('pinyin_initials')) {
+          db.exec("ALTER TABLE documents ADD COLUMN pinyin_initials TEXT NOT NULL DEFAULT ''");
         }
-        if (!aliasCols.includes("pinyin_full")) {
-          db.exec(
-            "ALTER TABLE aliases ADD COLUMN pinyin_full TEXT NOT NULL DEFAULT ''",
-          );
+        if (!aliasCols.includes('pinyin_full')) {
+          db.exec("ALTER TABLE aliases ADD COLUMN pinyin_full TEXT NOT NULL DEFAULT ''");
         }
-        if (!aliasCols.includes("pinyin_initials")) {
-          db.exec(
-            "ALTER TABLE aliases ADD COLUMN pinyin_initials TEXT NOT NULL DEFAULT ''",
-          );
+        if (!aliasCols.includes('pinyin_initials')) {
+          db.exec("ALTER TABLE aliases ADD COLUMN pinyin_initials TEXT NOT NULL DEFAULT ''");
         }
         db.exec(`
           DROP TABLE IF EXISTS documents_fts;
@@ -1166,9 +1140,7 @@ export class PersistentStore {
       const oldVectors = new Map<string, Buffer>();
       if (chunkCols.length > 0) {
         const oldRows = db
-          .prepare(
-            "SELECT doc_id, vec FROM chunks WHERE vec IS NOT NULL ORDER BY doc_id, ordinal",
-          )
+          .prepare('SELECT doc_id, vec FROM chunks WHERE vec IS NOT NULL ORDER BY doc_id, ordinal')
           .all() as Array<{ doc_id: string; vec: Buffer }>;
         for (const row of oldRows) {
           if (!oldVectors.has(row.doc_id)) oldVectors.set(row.doc_id, row.vec);
@@ -1183,7 +1155,7 @@ export class PersistentStore {
           DROP INDEX IF EXISTS chunks_doc_ordinal_idx;
         `);
         if (chunkCols.length > 0) {
-          db.exec("ALTER TABLE chunks RENAME TO chunks_old");
+          db.exec('ALTER TABLE chunks RENAME TO chunks_old');
         }
       }
       this.ensureSchema(db);
@@ -1191,16 +1163,17 @@ export class PersistentStore {
       // 4) 回填拼音列并重灌 FTS
       if (needsPinyin) {
         const updDocPy = db.prepare(
-          "UPDATE documents SET pinyin_full = ?, pinyin_initials = ? WHERE rowid = ?",
+          'UPDATE documents SET pinyin_full = ?, pinyin_initials = ? WHERE rowid = ?',
         );
         const insFtsDoc = db.prepare(
-          "INSERT INTO documents_fts (rowid, body, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?)",
+          'INSERT INTO documents_fts (rowid, body, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?)',
         );
-        const docs = db
-          .prepare("SELECT rowid, body FROM documents")
-          .all() as Array<{ rowid: number; body: string }>;
+        const docs = db.prepare('SELECT rowid, body FROM documents').all() as Array<{
+          rowid: number;
+          body: string;
+        }>;
         for (const row of docs) {
-          const body = row.body ?? "";
+          const body = row.body ?? '';
           const py = pinyinOfBody(body);
           updDocPy.run(py.pinyin_full, py.pinyin_initials, row.rowid);
           insFtsDoc.run(
@@ -1212,20 +1185,20 @@ export class PersistentStore {
         }
 
         const updAliasPy = db.prepare(
-          "UPDATE aliases SET pinyin_full = ?, pinyin_initials = ? WHERE rowid = ?",
+          'UPDATE aliases SET pinyin_full = ?, pinyin_initials = ? WHERE rowid = ?',
         );
         const insFtsAlias = db.prepare(
-          "INSERT INTO aliases_fts (rowid, title, url_canonical, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?, ?)",
+          'INSERT INTO aliases_fts (rowid, title, url_canonical, pinyin_full, pinyin_initials) VALUES (?, ?, ?, ?, ?)',
         );
         const aliases = db
-          .prepare("SELECT rowid, title, url_canonical FROM aliases")
+          .prepare('SELECT rowid, title, url_canonical FROM aliases')
           .all() as Array<{
           rowid: number;
           title: string;
           url_canonical: string;
         }>;
         for (const row of aliases) {
-          const title = row.title ?? "";
+          const title = row.title ?? '';
           const py = pinyinOfTitle(title);
           updAliasPy.run(py.pinyin_full, py.pinyin_initials, row.rowid);
           insFtsAlias.run(
@@ -1248,14 +1221,15 @@ export class PersistentStore {
           `INSERT INTO chunks_fts (rowid, chunk_text, pinyin_full, pinyin_initials)
            VALUES (?, ?, ?, ?)`,
         );
-        const docs = db
-          .prepare("SELECT id, body FROM documents")
-          .all() as Array<{ id: string; body: string }>;
+        const docs = db.prepare('SELECT id, body FROM documents').all() as Array<{
+          id: string;
+          body: string;
+        }>;
         for (const doc of docs) {
-          const body = doc.body ?? "";
+          const body = doc.body ?? '';
           for (const row of chunkPayload(body, oldVectors.get(doc.id) ?? null)) {
             const info = insChunk.run(doc.id, row.ordinal, row.start, row.end, row.vec);
-            if (row.text !== "") {
+            if (row.text !== '') {
               const chunkPy = pinyinOfChunk(row.text);
               insFtsChunk.run(
                 Number(info.lastInsertRowid),
@@ -1266,7 +1240,7 @@ export class PersistentStore {
             }
           }
         }
-        db.exec("DROP TABLE IF EXISTS chunks_old");
+        db.exec('DROP TABLE IF EXISTS chunks_old');
       }
 
       this.setVersion(db, SCHEMA_VERSION);
@@ -1276,12 +1250,12 @@ export class PersistentStore {
 
   /** 把损坏文件改名隔离成 .corrupt-<时间戳>，返回隔离文件的完整路径 */
   private quarantine(): string {
-    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-');
     const target = `${this.filePath}.corrupt-${stamp}`;
-    for (const suffix of ["", "-wal", "-shm"]) {
+    for (const suffix of ['', '-wal', '-shm']) {
       const src = `${this.filePath}${suffix}`;
       if (!existsSync(src)) continue;
-      const dst = suffix === "" ? target : `${target}${suffix}`;
+      const dst = suffix === '' ? target : `${target}${suffix}`;
       try {
         renameSync(src, dst);
       } catch {
@@ -1293,9 +1267,7 @@ export class PersistentStore {
 
   private loadVectors(): void {
     const rows = this.db
-      .prepare(
-        "SELECT doc_id, vec FROM chunks WHERE vec IS NOT NULL ORDER BY doc_id, ordinal",
-      )
+      .prepare('SELECT doc_id, vec FROM chunks WHERE vec IS NOT NULL ORDER BY doc_id, ordinal')
       .all() as Array<{ doc_id: string; vec: Buffer }>;
     this.vectors.clear();
     for (const row of rows) {
@@ -1314,7 +1286,7 @@ export class PersistentStore {
   private filterLoad(): void {
     if (!this.filterIndex) return;
     const docs = this.db
-      .prepare("SELECT id, last_seen, visits_total, lang FROM documents")
+      .prepare('SELECT id, last_seen, visits_total, lang FROM documents')
       .all() as Array<{
       id: string;
       last_seen: number;
@@ -1414,10 +1386,10 @@ export class PersistentStore {
 
   upsert(docs: readonly StoreDocument[]): void {
     for (const doc of docs) {
-      if (!doc || typeof doc.id !== "string" || typeof doc.url !== "string") {
+      if (!doc || typeof doc.id !== 'string' || typeof doc.url !== 'string') {
         continue;
       }
-      if (doc.id === "" || doc.url.trim() === "") continue;
+      if (doc.id === '' || doc.url.trim() === '') continue;
       this.pending.push(doc);
     }
     if (this.pending.length >= BATCH_SIZE) {
@@ -1454,25 +1426,20 @@ export class PersistentStore {
 
   private upsertOne(doc: StoreDocument, now: number): void {
     const urlCanonical = canonicalUrl(doc.url) || doc.url.trim();
-    if (urlCanonical === "") return;
+    if (urlCanonical === '') return;
 
-    const title = typeof doc.title === "string" ? doc.title : "";
-    const body = typeof doc.body === "string" ? doc.body : "";
-    const lang = typeof doc.lang === "string" ? doc.lang : "";
+    const title = typeof doc.title === 'string' ? doc.title : '';
+    const body = typeof doc.body === 'string' ? doc.body : '';
+    const lang = typeof doc.lang === 'string' ? doc.lang : '';
     const htmlLang =
-      typeof doc.htmlLang === "string" && doc.htmlLang.trim() !== ""
-        ? doc.htmlLang.trim()
-        : lang;
+      typeof doc.htmlLang === 'string' && doc.htmlLang.trim() !== '' ? doc.htmlLang.trim() : lang;
     // 正文之外的跨语言关联信号：hreflang 互指 → 同一内容组键
     const langGroup = langGroupKeyOf(urlCanonical, doc.hreflang);
     const visits = Math.max(0, Math.trunc(doc.visits ?? 0));
     const firstVisit = this.numOr(doc.firstVisit, now);
     const lastVisit = this.numOr(doc.lastVisit, now);
-    const expiresAt =
-      doc.expiresAt === undefined || doc.expiresAt === null
-        ? null
-        : doc.expiresAt;
-    const hasExpiry = typeof doc.expiresAt === "number";
+    const expiresAt = doc.expiresAt === undefined || doc.expiresAt === null ? null : doc.expiresAt;
+    const hasExpiry = typeof doc.expiresAt === 'number';
 
     // 1) 这个 URL 访问过：更新别名，必要时同步正文
     const alias = this.stmtAliasByUrl.get(urlCanonical) as AliasRef | undefined;
@@ -1494,22 +1461,19 @@ export class PersistentStore {
     }
 
     // 2) 没访问过：先看 URL 结构是否与已有页面构成镜像（不等正文相似度）
-    const mirrorKey = mirrorKeyOf(urlCanonical) ?? "";
-    const mirror =
-      mirrorKey === ""
-        ? null
-        : this.findMirror(mirrorKey, urlCanonical, lang, body);
+    const mirrorKey = mirrorKeyOf(urlCanonical) ?? '';
+    const mirror = mirrorKey === '' ? null : this.findMirror(mirrorKey, urlCanonical, lang, body);
     // 3) 再看正文是否与已有内容相似（还需标题高度重合）
-    const hash = body.trim() === "" ? null : simhash64(body);
+    const hash = body.trim() === '' ? null : simhash64(body);
     const similar = mirror ?? (hash ? this.findSimilar(hash, title, body, lang) : null);
     if (similar) {
       // 内容已存在：只追加一条别名，正文不再存第二份
       this.insertAlias(similar.id, urlCanonical, title, visits, firstVisit, lastVisit);
       this.touchDoc(similar.id, lastVisit, firstVisit);
       // 同内容页首次带来 hreflang 时补齐内容组键（不覆盖已有组键）
-      if (similar.lang_group === "" && langGroup !== "") {
+      if (similar.lang_group === '' && langGroup !== '') {
         this.db
-          .prepare("UPDATE documents SET lang_group = ? WHERE rowid = ?")
+          .prepare('UPDATE documents SET lang_group = ? WHERE rowid = ?')
           .run(langGroup, similar.rowid);
       }
       if (hasExpiry) {
@@ -1521,17 +1485,7 @@ export class PersistentStore {
 
     // 4) 全新内容：新建 doc + 首条别名
     const docId = this.freeDocId(doc.id);
-    this.insertDoc(
-      docId,
-      body,
-      hash,
-      lang,
-      langGroup,
-      htmlLang,
-      firstVisit,
-      lastVisit,
-      expiresAt,
-    );
+    this.insertDoc(docId, body, hash, lang, langGroup, htmlLang, firstVisit, lastVisit, expiresAt);
     this.insertAlias(docId, urlCanonical, title, visits, firstVisit, lastVisit);
     this.touchDoc(docId, lastVisit, firstVisit);
     this.writeChunks(docId, body, doc.embedding);
@@ -1591,7 +1545,7 @@ export class PersistentStore {
       docId,
       urlCanonical,
       hostOfUrl(urlCanonical),
-      mirrorKeyOf(urlCanonical) ?? "",
+      mirrorKeyOf(urlCanonical) ?? '',
       title,
       visits,
       firstVisit,
@@ -1628,9 +1582,7 @@ export class PersistentStore {
     const title = next.title;
     const visits = Math.max(alias.visits, next.visits);
     const firstVisit =
-      alias.first_visit > 0
-        ? Math.min(alias.first_visit, next.firstVisit)
-        : next.firstVisit;
+      alias.first_visit > 0 ? Math.min(alias.first_visit, next.firstVisit) : next.firstVisit;
     const lastVisit = Math.max(alias.last_visit, next.lastVisit);
 
     if (title !== alias.title) {
@@ -1674,7 +1626,7 @@ export class PersistentStore {
     const doc = this.stmtDocById.get(alias.doc_id) as DocRef | undefined;
     if (doc) {
       const body = next.body;
-      if (body.trim() !== "" && body !== doc.body) {
+      if (body.trim() !== '' && body !== doc.body) {
         const hash = simhash64(body);
         const py = pinyinOfBody(body);
         this.stmtFtsDocDelete.run(
@@ -1686,8 +1638,8 @@ export class PersistentStore {
         this.stmtUpdateDocBody.run(
           body,
           hash,
-          next.lang !== "" ? next.lang : doc.lang,
-          next.htmlLang !== "" ? next.htmlLang : doc.html_lang,
+          next.lang !== '' ? next.lang : doc.lang,
+          next.htmlLang !== '' ? next.htmlLang : doc.html_lang,
           lastVisit,
           py.pinyin_full,
           py.pinyin_initials,
@@ -1703,22 +1655,17 @@ export class PersistentStore {
         this.writeChunks(doc.id, body, next.embedding);
       } else {
         // 正文没变：语言元数据仍可能补齐（hreflang 只会新增/补空，不覆盖已有组键）
-        const nextLang = next.lang !== "" ? next.lang : doc.lang;
-        const nextHtmlLang =
-          next.htmlLang !== "" ? next.htmlLang : doc.html_lang;
+        const nextLang = next.lang !== '' ? next.lang : doc.lang;
+        const nextHtmlLang = next.htmlLang !== '' ? next.htmlLang : doc.html_lang;
         const nextGroup =
-          doc.lang_group === "" && next.langGroup !== ""
-            ? next.langGroup
-            : doc.lang_group;
+          doc.lang_group === '' && next.langGroup !== '' ? next.langGroup : doc.lang_group;
         if (
           nextLang !== doc.lang ||
           nextHtmlLang !== doc.html_lang ||
           nextGroup !== doc.lang_group
         ) {
           this.db
-            .prepare(
-              "UPDATE documents SET lang = ?, html_lang = ?, lang_group = ? WHERE rowid = ?",
-            )
+            .prepare('UPDATE documents SET lang = ?, html_lang = ?, lang_group = ? WHERE rowid = ?')
             .run(nextLang, nextHtmlLang, nextGroup, doc.rowid);
         }
       }
@@ -1736,9 +1683,7 @@ export class PersistentStore {
           ? doc.expires_at
           : Math.max(doc.expires_at, expiresAt);
     if (next === doc.expires_at) return;
-    this.db
-      .prepare("UPDATE documents SET expires_at = ? WHERE rowid = ?")
-      .run(next, doc.rowid);
+    this.db.prepare('UPDATE documents SET expires_at = ? WHERE rowid = ?').run(next, doc.rowid);
   }
 
   /** 访问计数以别名汇总为准，避免同一 URL 重复写入时重复累加 */
@@ -1771,28 +1716,15 @@ export class PersistentStore {
    * 重建某篇内容的正文分块与 chunks_fts。
    * embedding 缺省时沿用库里已有的向量（正文更新但没带向量时不能把旧向量丢掉）。
    */
-  private writeChunks(
-    docId: string,
-    body: string,
-    embedding?: number[] | undefined,
-  ): void {
+  private writeChunks(docId: string, body: string, embedding?: number[] | undefined): void {
     const rows = this.stmtChunksByDoc.all(docId) as ChunkRow[];
     const oldVec = rows.find((r) => r.vec !== null)?.vec ?? null;
     this.deleteChunkRows(docId);
 
-    const vec =
-      Array.isArray(embedding) && embedding.length > 0
-        ? encodeVecQ8(embedding)
-        : oldVec;
+    const vec = Array.isArray(embedding) && embedding.length > 0 ? encodeVecQ8(embedding) : oldVec;
     for (const row of chunkPayload(body, vec)) {
-      const info = this.stmtInsertChunk.run(
-        docId,
-        row.ordinal,
-        row.start,
-        row.end,
-        row.vec,
-      );
-      if (row.text !== "") {
+      const info = this.stmtInsertChunk.run(docId, row.ordinal, row.start, row.end, row.vec);
+      if (row.text !== '') {
         const chunkPy = pinyinOfChunk(row.text);
         this.stmtFtsChunkInsert.run(
           Number(info.lastInsertRowid),
@@ -1831,16 +1763,15 @@ export class PersistentStore {
     lang: string,
     body: string,
   ): DocRef | null {
-    const rows = this.stmtMirrorCandidates.all(
-      mirrorKey,
-      urlCanonical,
-    ) as Array<{ doc_id: string }>;
+    const rows = this.stmtMirrorCandidates.all(mirrorKey, urlCanonical) as Array<{
+      doc_id: string;
+    }>;
     for (const row of rows) {
       const doc = this.stmtDocById.get(row.doc_id) as DocRef | undefined;
       if (!doc) continue;
       if (!sameLangOnly(doc.lang, lang)) continue;
       // 已存在的那条没有正文时，不拿它当合并目标，避免把真实正文丢掉
-      if (doc.body.trim() === "" && body.trim() !== "") continue;
+      if (doc.body.trim() === '' && body.trim() !== '') continue;
       return doc;
     }
     return null;
@@ -1854,12 +1785,7 @@ export class PersistentStore {
    *   正文必须各存各的，否则后到的语言版本会丢掉自己的正文。
    * 4 段 16 bit 分桶保证距离 ≤3 的候选不会被漏掉（鸽巢原理）。
    */
-  private findSimilar(
-    hash: string,
-    title: string,
-    body: string,
-    lang: string,
-  ): DocRef | null {
+  private findSimilar(hash: string, title: string, body: string, lang: string): DocRef | null {
     const bands = simhashBands(hash);
     const titleTokens = titleTokensOf(title);
     let best: DocRef | null = null;
@@ -1875,7 +1801,7 @@ export class PersistentStore {
         if (simhashDistance(hash, row.simhash) > SIMHASH_MAX_DISTANCE) continue;
         if (row.body !== body) {
           if (
-            titleJaccard(titleTokens, titleTokensOf(row.doc_title ?? "")) <
+            titleJaccard(titleTokens, titleTokensOf(row.doc_title ?? '')) <
             SIMHASH_TITLE_MIN_JACCARD
           ) {
             continue;
@@ -1981,7 +1907,7 @@ export class PersistentStore {
     langAlternates?: Array<{ lang: string; url: string }>;
   } {
     const doc = this.stmtDocById.get(docId) as DocRef | undefined;
-    if (!doc || doc.lang_group === "") return { contentGroup: docId };
+    if (!doc || doc.lang_group === '') return { contentGroup: docId };
     const selfLang = langPrefixOf(doc.html_lang || doc.lang);
     const siblings = this.stmtDocsByLangGroup.all(doc.lang_group) as DocRef[];
     const alternates: Array<{ lang: string; url: string }> = [];
@@ -1989,7 +1915,7 @@ export class PersistentStore {
     for (const sib of siblings) {
       if (sib.id === doc.id) continue;
       const lang = langPrefixOf(sib.html_lang || sib.lang);
-      if (lang === "" || lang === selfLang || seenLang.has(lang)) continue;
+      if (lang === '' || lang === selfLang || seenLang.has(lang)) continue;
       const rep = this.aliasesForExpansion(sib.id)[0];
       if (!rep) continue;
       seenLang.add(lang);
@@ -2038,7 +1964,7 @@ export class PersistentStore {
     filter?: FilterCriteria,
   ): RecallCandidate[] {
     this.flush();
-    if (typeof query !== "string" || query.trim() === "") return [];
+    if (typeof query !== 'string' || query.trim() === '') return [];
     const k = Math.max(0, Math.min(limit, 8));
     if (k === 0) return [];
     // 元数据过滤（P0-1）：掩码在 doc 级生效；超量取候选保证过滤后仍能填满 k
@@ -2046,25 +1972,19 @@ export class PersistentStore {
     const fetchK = docMask ? Math.min(k * 6, 48) : k;
 
     const literalMatch = buildFtsMatchQuery(query);
-    const zhLocale =
-      typeof locale !== "string" || locale.toLowerCase().startsWith("zh");
+    const zhLocale = typeof locale !== 'string' || locale.toLowerCase().startsWith('zh');
     const pinyinMatch = zhLocale ? buildPinyinMatchQuery(query) : null;
-    if (literalMatch === "" && pinyinMatch === null) return [];
+    if (literalMatch === '' && pinyinMatch === null) return [];
 
     // 字面命中只落在字面列上；拼音列只在 pinyinMatch 里单独查询，
     // 否则 "zhw" 会被当成字面 token 命中首字母列，误标成 literal。
     const literalAliasMatch =
-      literalMatch === ""
-        ? ""
-        : `{title url_canonical} : (${literalMatch})`;
-    const literalDocMatch = literalMatch === "" ? "" : `{body} : (${literalMatch})`;
+      literalMatch === '' ? '' : `{title url_canonical} : (${literalMatch})`;
+    const literalDocMatch = literalMatch === '' ? '' : `{body} : (${literalMatch})`;
 
-    type Hit = { kind: "literal" | "pinyin" };
+    type Hit = { kind: 'literal' | 'pinyin' };
     /** tier 0 = 标题 / URL / 拼音别名命中；tier 1 = 纯正文命中（排在别名之后） */
-    const byUrl = new Map<
-      string,
-      { candidate: RecallCandidate; docId: string; tier: number }
-    >();
+    const byUrl = new Map<string, { candidate: RecallCandidate; docId: string; tier: number }>();
 
     const returnedOfDoc = (docId: string): number => {
       let n = 0;
@@ -2084,14 +2004,14 @@ export class PersistentStore {
 
     // 字面命中优先入表，拼音命中只补剩余名额，保证同 URL 永远是字面标记
     const aliasRows: Array<AliasRow & Hit> = [];
-    if (literalAliasMatch !== "") {
+    if (literalAliasMatch !== '') {
       for (const row of this.stmtSearchAliasFts.all(literalAliasMatch, fetchK) as AliasRow[]) {
-        aliasRows.push({ ...row, kind: "literal" });
+        aliasRows.push({ ...row, kind: 'literal' });
       }
     }
     if (pinyinMatch !== null) {
       for (const row of this.stmtSearchAliasPinyin.all(pinyinMatch, fetchK) as AliasRow[]) {
-        aliasRows.push({ ...row, kind: "pinyin" });
+        aliasRows.push({ ...row, kind: 'pinyin' });
       }
     }
 
@@ -2104,8 +2024,8 @@ export class PersistentStore {
       if (byUrl.size >= k && !byUrl.has(row.url_canonical)) continue;
       const prev = byUrl.get(row.url_canonical);
       if (prev) {
-        const prevPinyin = prev.candidate.matchKind === "pinyin";
-        if ((prevPinyin && row.kind === "literal") || prev.candidate.score < score) {
+        const prevPinyin = prev.candidate.matchKind === 'pinyin';
+        if ((prevPinyin && row.kind === 'literal') || prev.candidate.score < score) {
           prev.candidate.score = score;
           prev.candidate.title = row.title;
           prev.docId = row.doc_id;
@@ -2118,7 +2038,7 @@ export class PersistentStore {
         tier: 0,
         candidate: {
           id: row.url_canonical,
-          source: "fts",
+          source: 'fts',
           url: row.url_canonical,
           title: row.title,
           score,
@@ -2137,32 +2057,24 @@ export class PersistentStore {
       end_offset: number;
       rank: number;
     };
-    type BodyKind = "literal" | "pinyin" | "chunk";
+    type BodyKind = 'literal' | 'pinyin' | 'chunk';
     type BodyDoc = {
       score: number;
       kind: BodyKind;
-      matchRanges?: RecallCandidate["matchRanges"];
+      matchRanges?: RecallCandidate['matchRanges'];
     };
     const bodyDocs = new Map<string, BodyDoc>();
     /**
      * 整篇路（字面 AND / 拼音正文）的分数。别名命中与正文命中按文档合并时
      * 只参考这条路的分数（与改造前口径一致），避免块级的覆盖率加成改变别名排序。
      */
-    const docPathHits = new Map<string, { score: number; kind: "literal" | "pinyin" }>();
+    const docPathHits = new Map<string, { score: number; kind: 'literal' | 'pinyin' }>();
 
-    const upsertDocPath = (
-      docId: string,
-      score: number,
-      kind: "literal" | "pinyin",
-    ): void => {
+    const upsertDocPath = (docId: string, score: number, kind: 'literal' | 'pinyin'): void => {
       if (docMask && !docMask.hasDoc(docId)) return; // 元数据过滤
       const prevDoc = docPathHits.get(docId);
       // 同一 URL 同时有字面命中与拼音命中时，字面命中优先（沿用改造前规则）
-      if (
-        !prevDoc ||
-        score > prevDoc.score ||
-        (prevDoc.kind === "pinyin" && kind === "literal")
-      ) {
+      if (!prevDoc || score > prevDoc.score || (prevDoc.kind === 'pinyin' && kind === 'literal')) {
         docPathHits.set(docId, { score, kind });
       }
       const prev = bodyDocs.get(docId);
@@ -2178,7 +2090,7 @@ export class PersistentStore {
 
     // ---- 块级：逐词 OR 聚合 ----
     // 每个查询词各自匹配块，块分取该块命中的词分之和，不再要求所有词同块共现。
-    const termParts = literalMatch === "" ? [] : buildFtsTermQueryParts(query);
+    const termParts = literalMatch === '' ? [] : buildFtsTermQueryParts(query);
     const termQueries = termParts.map((part) => part.phrase);
     type ChunkAcc = {
       docId: string;
@@ -2219,10 +2131,7 @@ export class PersistentStore {
     };
     for (let ti = 0; ti < termQueries.length; ti += 1) {
       const match = `{chunk_text} : (${termQueries[ti]})`;
-      collectChunkRows(
-        this.stmtSearchChunksLiteral.all(match, chunkLimit) as ChunkHitRow[],
-        ti,
-      );
+      collectChunkRows(this.stmtSearchChunksLiteral.all(match, chunkLimit) as ChunkHitRow[], ti);
     }
 
     // ---- 截断兜底：精确命中为空的单个拉丁词条改用前缀 ----
@@ -2235,10 +2144,7 @@ export class PersistentStore {
       if (termHit[ti] || termParts[ti].prefix === null) continue;
       prefixTermIndexes.push(ti);
       const match = `{chunk_text} : (${termParts[ti].prefix})`;
-      collectChunkRows(
-        this.stmtSearchChunksLiteral.all(match, chunkLimit) as ChunkHitRow[],
-        ti,
-      );
+      collectChunkRows(this.stmtSearchChunksLiteral.all(match, chunkLimit) as ChunkHitRow[], ti);
     }
 
     // 块 → 文档：覆盖率 = 命中词数 / 查询词数；分散度看命中的不同块数
@@ -2282,26 +2188,26 @@ export class PersistentStore {
         doc.bestScore +
         CHUNK_COVERAGE_WEIGHT * coverage +
         CHUNK_SPREAD_WEIGHT * Math.log1p(doc.ordinals.size);
-      const ranges: RecallCandidate["matchRanges"] = [
-        { field: "body", start: doc.start, end: doc.end },
+      const ranges: RecallCandidate['matchRanges'] = [
+        { field: 'body', start: doc.start, end: doc.end },
       ];
       const prev = bodyDocs.get(docId);
       if (!prev) {
-        bodyDocs.set(docId, { score, kind: "chunk", matchRanges: ranges });
+        bodyDocs.set(docId, { score, kind: 'chunk', matchRanges: ranges });
         continue;
       }
       if (score > prev.score) {
         prev.score = score;
-        prev.kind = "chunk";
+        prev.kind = 'chunk';
       }
       // 块级路径给出的 matchRanges 与分数高低无关，始终保留以便还原片段
       if (prev.matchRanges === undefined) prev.matchRanges = ranges;
     }
 
     // ---- 整篇：AND 共现与拼音正文，始终与块级并行执行 ----
-    if (literalDocMatch !== "") {
+    if (literalDocMatch !== '') {
       for (const row of this.stmtSearchDocFts.all(literalDocMatch, fetchK) as DocRow[]) {
-        upsertDocPath(row.doc_id, -row.rank, "literal");
+        upsertDocPath(row.doc_id, -row.rank, 'literal');
       }
     }
     // 截断兜底的整篇版本：零命中词条换前缀，仍要求所有词共现。
@@ -2323,16 +2229,16 @@ export class PersistentStore {
       }
       if (allPrefixable && expanded.length > 0) {
         for (const row of this.stmtSearchDocFts.all(
-          `{body} : (${expanded.join(" ")})`,
+          `{body} : (${expanded.join(' ')})`,
           fetchK,
         ) as DocRow[]) {
-          upsertDocPath(row.doc_id, -row.rank, "literal");
+          upsertDocPath(row.doc_id, -row.rank, 'literal');
         }
       }
     }
     if (pinyinMatch !== null) {
       for (const row of this.stmtSearchDocPinyin.all(pinyinMatch, fetchK) as DocRow[]) {
-        upsertDocPath(row.doc_id, -row.rank, "pinyin");
+        upsertDocPath(row.doc_id, -row.rank, 'pinyin');
       }
     }
 
@@ -2348,10 +2254,7 @@ export class PersistentStore {
       // 没有别名命中：块级 + 整篇的合并结果全部参与排序
       for (const [docId, hit] of bodyRanked) {
         if (byUrl.size >= k) break;
-        const budget = Math.min(
-          this.maxAliasesPerDoc - returnedOfDoc(docId),
-          k - byUrl.size,
-        );
+        const budget = Math.min(this.maxAliasesPerDoc - returnedOfDoc(docId), k - byUrl.size);
         if (budget <= 0) continue;
 
         let added = 0;
@@ -2364,7 +2267,7 @@ export class PersistentStore {
             tier: 1,
             candidate: {
               id: url,
-              source: "fts",
+              source: 'fts',
               url,
               title: alias.title,
               score: hit.score,
@@ -2387,10 +2290,7 @@ export class PersistentStore {
 
       for (const [docId, docHit] of docBodyHits) {
         if (byUrl.size >= k) break;
-        const budget = Math.min(
-          this.maxAliasesPerDoc - returnedOfDoc(docId),
-          k - byUrl.size,
-        );
+        const budget = Math.min(this.maxAliasesPerDoc - returnedOfDoc(docId), k - byUrl.size);
         if (budget <= 0) continue;
 
         const ranges = bodyDocs.get(docId)?.matchRanges;
@@ -2401,11 +2301,8 @@ export class PersistentStore {
           const prev = byUrl.get(url);
           if (prev) {
             // 同一 URL 只出现一次：字面命中优先，否则分数更高时覆盖
-            const prevPinyin = prev.candidate.matchKind === "pinyin";
-            if (
-              (prevPinyin && docHit.kind === "literal") ||
-              prev.candidate.score < docHit.score
-            ) {
+            const prevPinyin = prev.candidate.matchKind === 'pinyin';
+            if ((prevPinyin && docHit.kind === 'literal') || prev.candidate.score < docHit.score) {
               prev.candidate.score = docHit.score;
               prev.candidate.matchKind = docHit.kind;
             }
@@ -2418,7 +2315,7 @@ export class PersistentStore {
             tier: 1,
             candidate: {
               id: url,
-              source: "fts",
+              source: 'fts',
               url,
               title: alias.title,
               score: docHit.score,
@@ -2449,10 +2346,10 @@ export class PersistentStore {
     // 实体词**仍要求全部命中**，因此不会凭空多召回。
     const stripped = termParts.length > 1 ? stripIntentModifiers(query) : null;
     // FTS_RELAX=off 是消融对照开关：关掉放宽档，用来量它的真实收益与开销
-    const relaxEnabled = process.env.FTS_RELAX !== "off";
+    const relaxEnabled = process.env.FTS_RELAX !== 'off';
     if (relaxEnabled && stripped !== null && stripped.phrases.length < termParts.length) {
-      const reducedMatch = stripped.phrases.join(" ");
-      if (process.env.FTS_RELAX_DEBUG === "1") {
+      const reducedMatch = stripped.phrases.join(' ');
+      if (process.env.FTS_RELAX_DEBUG === '1') {
         console.error(
           `[relax] q=${JSON.stringify(query)} → ${JSON.stringify(stripped.text)} ` +
             `phrases=${JSON.stringify(stripped.phrases)}`,
@@ -2485,11 +2382,11 @@ export class PersistentStore {
           tier: 0,
           candidate: {
             id: row.url_canonical,
-            source: "fts",
+            source: 'fts',
             url: row.url_canonical,
             title: row.title,
             score,
-            matchKind: "literal",
+            matchKind: 'literal',
           },
         });
       }
@@ -2504,10 +2401,7 @@ export class PersistentStore {
       // （p95 +55%）；收紧后地址栏集指标逐位不变（期望页都是标题命中）。
       const strictHitCount = byUrl.size;
       if (relaxAliasHit === 0 && strictHitCount === 0) {
-        for (const row of this.stmtSearchDocFts.all(
-          `{body} : (${reducedMatch})`,
-          k,
-        ) as DocRow[]) {
+        for (const row of this.stmtSearchDocFts.all(`{body} : (${reducedMatch})`, k) as DocRow[]) {
           if (relaxAdded >= k) break;
           const budget = Math.min(
             this.maxAliasesPerDoc - returnedOfDoc(row.doc_id),
@@ -2524,11 +2418,11 @@ export class PersistentStore {
               tier: 1,
               candidate: {
                 id: url,
-                source: "fts",
+                source: 'fts',
                 url,
                 title: alias.title,
                 score: -row.rank,
-                matchKind: "literal",
+                matchKind: 'literal',
               },
             });
             added += 1;
@@ -2546,11 +2440,7 @@ export class PersistentStore {
         if (b.candidate.score !== a.candidate.score) {
           return b.candidate.score - a.candidate.score;
         }
-        return a.candidate.url < b.candidate.url
-          ? -1
-          : a.candidate.url > b.candidate.url
-            ? 1
-            : 0;
+        return a.candidate.url < b.candidate.url ? -1 : a.candidate.url > b.candidate.url ? 1 : 0;
       })
       .slice(0, k);
     return this.withMoreAliases(ranked);
@@ -2563,7 +2453,7 @@ export class PersistentStore {
    */
   searchHost(host: string, limit: number): RecallCandidate[] {
     const h = normalizeHostQuery(host);
-    if (h === "") return [];
+    if (h === '') return [];
     const cap = Math.max(1, Math.min(Math.trunc(limit) || 200, 1000));
     this.flush();
     const rows = this.stmtSearchHost.all(h, cap) as Array<{
@@ -2575,7 +2465,7 @@ export class PersistentStore {
       docId: row.doc_id,
       candidate: {
         id: row.url_canonical,
-        source: "fts" as const,
+        source: 'fts' as const,
         url: row.url_canonical,
         title: row.title,
         score: hostPageScore(row.url_canonical),
@@ -2586,20 +2476,12 @@ export class PersistentStore {
       if (b.candidate.score !== a.candidate.score) {
         return b.candidate.score - a.candidate.score;
       }
-      return a.candidate.url < b.candidate.url
-        ? -1
-        : a.candidate.url > b.candidate.url
-          ? 1
-          : 0;
+      return a.candidate.url < b.candidate.url ? -1 : a.candidate.url > b.candidate.url ? 1 : 0;
     });
     return this.withMoreAliases(entries);
   }
 
-  searchVec(
-    vector: readonly number[],
-    limit: number,
-    filter?: FilterCriteria,
-  ): RecallCandidate[] {
+  searchVec(vector: readonly number[], limit: number, filter?: FilterCriteria): RecallCandidate[] {
     this.flush();
     const k = Math.max(0, Math.min(limit, 8));
     if (k === 0 || !Array.isArray(vector) || vector.length === 0) return [];
@@ -2609,17 +2491,13 @@ export class PersistentStore {
     // 余弦在混合域计算（per-vector scale 约掉），量化噪声只落在文档侧
     const hits: Array<{ id: string; score: number }> = [];
     const graph = this.hnsw;
-    if (
-      graph &&
-      graph.size >= this.hnswMinNodes &&
-      graph.vectorDim === vector.length
-    ) {
+    if (graph && graph.size >= this.hnswMinNodes && graph.vectorDim === vector.length) {
       // HNSW 近似搜索：超量取节点候选后按文档聚合（同文档多块取最大分），
       // 分数与暴力扫同口径（float 查询 × int8 文档的混合余弦）
       const over = Math.max(k * 8, docMask ? 128 : 64);
       const best = new Map<string, number>();
       for (const h of graph.search(vector, over)) {
-        const doc = h.id.slice(0, h.id.lastIndexOf("\u0000"));
+        const doc = h.id.slice(0, h.id.lastIndexOf('\u0000'));
         const prev = best.get(doc);
         if (prev === undefined || h.score > prev) best.set(doc, h.score);
       }
@@ -2662,7 +2540,7 @@ export class PersistentStore {
           docId: hit.id,
           candidate: {
             id: url,
-            source: "vec",
+            source: 'vec',
             url,
             title: alias.title,
             score: hit.score,
@@ -2679,26 +2557,16 @@ export class PersistentStore {
       if (a.candidate.url !== b.candidate.url) {
         return a.candidate.url < b.candidate.url ? -1 : 1;
       }
-      return a.candidate.id < b.candidate.id
-        ? -1
-        : a.candidate.id > b.candidate.id
-          ? 1
-          : 0;
+      return a.candidate.id < b.candidate.id ? -1 : a.candidate.id > b.candidate.id ? 1 : 0;
     });
     return this.withMoreAliases(entries.slice(0, k));
   }
 
   stats(): StoreStats {
     this.flush();
-    const doc = this.db
-      .prepare("SELECT COUNT(*) AS n FROM documents")
-      .get() as { n: number };
-    const alias = this.db
-      .prepare("SELECT COUNT(*) AS n FROM aliases")
-      .get() as { n: number };
-    const chunk = this.db
-      .prepare("SELECT COUNT(*) AS n FROM chunks")
-      .get() as { n: number };
+    const doc = this.db.prepare('SELECT COUNT(*) AS n FROM documents').get() as { n: number };
+    const alias = this.db.prepare('SELECT COUNT(*) AS n FROM aliases').get() as { n: number };
+    const chunk = this.db.prepare('SELECT COUNT(*) AS n FROM chunks').get() as { n: number };
     return {
       documents: doc.n,
       aliases: alias.n,
@@ -2718,7 +2586,7 @@ export class PersistentStore {
   recordBehavior(entry: BehaviorRecord): BehaviorCtr {
     this.flush();
     const url = canonicalUrl(entry.url) || entry.url.trim();
-    if (url === "") throw new Error("behavior.url 不能为空");
+    if (url === '') throw new Error('behavior.url 不能为空');
     const shown = Math.max(1, Math.trunc(entry.shown ?? 1));
     const clicked =
       entry.clicked === true
@@ -2726,15 +2594,11 @@ export class PersistentStore {
         : entry.clicked === false || entry.clicked === undefined
           ? 0
           : Math.max(0, Math.trunc(entry.clicked));
-    const ts =
-      typeof entry.ts === "number" && Number.isFinite(entry.ts)
-        ? entry.ts
-        : this.now();
-    const queryHash =
-      typeof entry.queryHash === "string" ? entry.queryHash : "";
+    const ts = typeof entry.ts === 'number' && Number.isFinite(entry.ts) ? entry.ts : this.now();
+    const queryHash = typeof entry.queryHash === 'string' ? entry.queryHash : '';
     this.db
       .prepare(
-        "INSERT INTO behavior (url_canonical, query_hash, shown, clicked, ts) VALUES (?, ?, ?, ?, ?)",
+        'INSERT INTO behavior (url_canonical, query_hash, shown, clicked, ts) VALUES (?, ?, ?, ?, ?)',
       )
       .run(url, queryHash, shown, clicked, ts);
     const [row] = this.ctrFor([url]);
@@ -2746,12 +2610,12 @@ export class PersistentStore {
     const keys = [
       ...new Set(
         urls
-          .map((u) => canonicalUrl(u) || (typeof u === "string" ? u.trim() : ""))
-          .filter((u) => u !== ""),
+          .map((u) => canonicalUrl(u) || (typeof u === 'string' ? u.trim() : ''))
+          .filter((u) => u !== ''),
       ),
     ];
     if (keys.length === 0) return [];
-    const placeholders = keys.map(() => "?").join(", ");
+    const placeholders = keys.map(() => '?').join(', ');
     const rows = this.db
       .prepare(
         `SELECT url_canonical AS url, SUM(shown) AS shown, SUM(clicked) AS clicked
@@ -2779,7 +2643,7 @@ export class PersistentStore {
 
   cleanup(nowMs?: number): void {
     this.flush();
-    const now = typeof nowMs === "number" ? nowMs : this.now();
+    const now = typeof nowMs === 'number' ? nowMs : this.now();
     const rows = this.stmtExpired.all(now) as DocRef[];
     if (rows.length === 0) return;
     const tx = this.db.transaction(() => {
@@ -2796,7 +2660,7 @@ export class PersistentStore {
 
   private enforceQuotaInternal(maxBytes?: number): void {
     const limit = maxBytes ?? this.maxBytes;
-    if (!(typeof limit === "number" && limit > 0)) return;
+    if (!(typeof limit === 'number' && limit > 0)) return;
     let bytes = this.payloadBytes();
     if (bytes <= limit) return;
 
@@ -2813,7 +2677,7 @@ export class PersistentStore {
           ftsIndexText(pinyinFullIndexText(victim.pinyin_full)),
           ftsIndexText(victim.pinyin_initials),
         );
-        this.stmtFtsDocInsert.run(victim.rowid, "", "", "");
+        this.stmtFtsDocInsert.run(victim.rowid, '', '', '');
         this.stmtEmptyBody.run(victim.rowid);
         this.vectors.delete(victim.id);
         this.hnswDropDoc(victim.id);
@@ -2850,7 +2714,7 @@ export class PersistentStore {
   }
 
   private numOr(value: number | undefined, fallback: number): number {
-    return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   }
 
   // -------------------------------------------------------------------------
@@ -2864,7 +2728,7 @@ export class PersistentStore {
       this.flushTimer = null;
     }
     try {
-      this.db.pragma("wal_checkpoint(TRUNCATE)");
+      this.db.pragma('wal_checkpoint(TRUNCATE)');
     } catch {
       // checkpoint 失败不影响关闭
     }
@@ -2877,15 +2741,9 @@ export class PersistentStore {
 
   debugIntegrityCheck(): boolean {
     try {
-      this.db.exec(
-        "INSERT INTO documents_fts(documents_fts) VALUES('integrity-check')",
-      );
-      this.db.exec(
-        "INSERT INTO aliases_fts(aliases_fts) VALUES('integrity-check')",
-      );
-      this.db.exec(
-        "INSERT INTO chunks_fts(chunks_fts) VALUES('integrity-check')",
-      );
+      this.db.exec("INSERT INTO documents_fts(documents_fts) VALUES('integrity-check')");
+      this.db.exec("INSERT INTO aliases_fts(aliases_fts) VALUES('integrity-check')");
+      this.db.exec("INSERT INTO chunks_fts(chunks_fts) VALUES('integrity-check')");
       return true;
     } catch {
       return false;
@@ -2893,24 +2751,17 @@ export class PersistentStore {
   }
 
   debugCounts(): StoreCounts {
-    const documents = this.db
-      .prepare("SELECT COUNT(*) AS n FROM documents")
-      .get() as { n: number };
-    const aliases = this.db
-      .prepare("SELECT COUNT(*) AS n FROM aliases")
-      .get() as { n: number };
-    const chunks = this.db
-      .prepare("SELECT COUNT(*) AS n FROM chunks")
-      .get() as { n: number };
+    const documents = this.db.prepare('SELECT COUNT(*) AS n FROM documents').get() as { n: number };
+    const aliases = this.db.prepare('SELECT COUNT(*) AS n FROM aliases').get() as { n: number };
+    const chunks = this.db.prepare('SELECT COUNT(*) AS n FROM chunks').get() as { n: number };
 
-    const docFtsRows = this.ftsRowCount("documents_fts_docsize");
-    const aliasFtsRows = this.ftsRowCount("aliases_fts_docsize");
+    const docFtsRows = this.ftsRowCount('documents_fts_docsize');
+    const aliasFtsRows = this.ftsRowCount('aliases_fts_docsize');
     return {
       documents: documents.n,
       aliases: aliases.n,
       chunks: chunks.n,
-      ftsRows:
-        docFtsRows >= 0 && aliasFtsRows >= 0 ? docFtsRows + aliasFtsRows : -1,
+      ftsRows: docFtsRows >= 0 && aliasFtsRows >= 0 ? docFtsRows + aliasFtsRows : -1,
       docFtsRows,
       aliasFtsRows,
     };
@@ -2918,9 +2769,7 @@ export class PersistentStore {
 
   private ftsRowCount(table: string): number {
     try {
-      const row = this.db
-        .prepare(`SELECT COUNT(*) AS n FROM ${table}`)
-        .get() as { n: number };
+      const row = this.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number };
       return row.n;
     } catch {
       return -1;

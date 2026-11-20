@@ -20,21 +20,23 @@
  *   npx tsx eval/validateDistribution.ts
  *   npx tsx eval/validateDistribution.ts --t2r <path> --orcas <path>
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { DEVIATION_TOLERANCE } from "./addressBarModel";
-import type { AddressBarQuery } from "./buildAddressBarQueries";
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { DEVIATION_TOLERANCE } from './addressBarModel';
+import type { AddressBarQuery } from './buildAddressBarQueries';
 
 const EVAL_DIR = dirname(fileURLToPath(import.meta.url));
-const OURS_PATH = join(EVAL_DIR, "queries.addressbar.jsonl");
-const OUT_PATH = join(EVAL_DIR, "addressBar.distribution.json");
+const OURS_PATH = join(EVAL_DIR, 'queries.addressbar.jsonl');
+const OUT_PATH = join(EVAL_DIR, 'addressBar.distribution.json');
 
 const argv = process.argv.slice(2);
 const t2rPath =
-  argv[argv.indexOf("--t2r") + 1] ?? join(EVAL_DIR, "..", ".tmp", "realqueries", "t2ranking.dev.tsv");
+  argv[argv.indexOf('--t2r') + 1] ??
+  join(EVAL_DIR, '..', '.tmp', 'realqueries', 't2ranking.dev.tsv');
 const orcasPath =
-  argv[argv.indexOf("--orcas") + 1] ?? join(EVAL_DIR, "..", ".tmp", "realqueries", "orcas.sample.tsv");
+  argv[argv.indexOf('--orcas') + 1] ??
+  join(EVAL_DIR, '..', '.tmp', 'realqueries', 'orcas.sample.tsv');
 
 interface RealRow {
   query: string;
@@ -42,14 +44,14 @@ interface RealRow {
 
 function loadTsvQueries(path: string): RealRow[] {
   if (!existsSync(path)) return [];
-  return readFileSync(path, "utf8")
+  return readFileSync(path, 'utf8')
     .split(/\r?\n/)
-    .filter((l) => l.trim() !== "")
+    .filter((l) => l.trim() !== '')
     .map((l) => {
-      const parts = l.split("\t");
+      const parts = l.split('\t');
       return { query: (parts[1] !== undefined ? parts[1] : parts[0]).trim() };
     })
-    .filter((r) => r.query !== "");
+    .filter((r) => r.query !== '');
 }
 
 function hasCJK(s: string): boolean {
@@ -115,10 +117,10 @@ function ourDist(rows: AddressBarQuery[]): Dist {
   const url = positives.filter((r) => r.urlBearing).length;
   const lang = { zh: 0, en: 0, mixed: 0, other: 0 };
   for (const r of positives) {
-    const l = r.subset?.split(".").pop() ?? "?";
-    if (l === "zh") lang.zh += 1;
-    else if (l === "en") lang.en += 1;
-    else if (l === "mixed") lang.mixed += 1;
+    const l = r.subset?.split('.').pop() ?? '?';
+    if (l === 'zh') lang.zh += 1;
+    else if (l === 'en') lang.en += 1;
+    else if (l === 'mixed') lang.mixed += 1;
     else lang.other += 1;
   }
   const shortRatio = lengths.filter((l) => l <= 20).length / Math.max(1, lengths.length);
@@ -147,18 +149,24 @@ function ourNonUrlDist(rows: AddressBarQuery[]): Dist {
 }
 
 /** 按语种拆分的非 URL 长度分布：zh/en/mixed 分别比对各自的真实参照（公平） */
-function ourNonUrlByLang(rows: AddressBarQuery[]): Record<"zh" | "en" | "mixed", Dist> {
+function ourNonUrlByLang(rows: AddressBarQuery[]): Record<'zh' | 'en' | 'mixed', Dist> {
   const positives = rows.filter((r) => r.expectedUrl !== null && !r.urlBearing);
-  const buckets: Record<"zh" | "en" | "mixed", AddressBarQuery[]> = { zh: [], en: [], mixed: [] };
+  const buckets: Record<'zh' | 'en' | 'mixed', AddressBarQuery[]> = { zh: [], en: [], mixed: [] };
   for (const r of positives) {
-    const l = r.subset?.split(".").pop() ?? "?";
-    if (l === "zh") buckets.zh.push(r);
-    else if (l === "en") buckets.en.push(r);
-    else if (l === "mixed") buckets.mixed.push(r);
+    const l = r.subset?.split('.').pop() ?? '?';
+    if (l === 'zh') buckets.zh.push(r);
+    else if (l === 'en') buckets.en.push(r);
+    else if (l === 'mixed') buckets.mixed.push(r);
   }
   const toDist = (arr: AddressBarQuery[]): Dist => {
     const lengths = arr.map((r) => r.query.length);
-    return { ...lengthDist(lengths), n: arr.length, urlRatio: 0, shortRatio: 0, lang: { zh: 0, en: 0, mixed: 0, other: 0 } };
+    return {
+      ...lengthDist(lengths),
+      n: arr.length,
+      urlRatio: 0,
+      shortRatio: 0,
+      lang: { zh: 0, en: 0, mixed: 0, other: 0 },
+    };
   };
   return { zh: toDist(buckets.zh), en: toDist(buckets.en), mixed: toDist(buckets.mixed) };
 }
@@ -169,14 +177,16 @@ function relDev(a: number, b: number): number {
 }
 
 function verdict(dev: number): string {
-  return dev <= DEVIATION_TOLERANCE ? "OK（≤容差）" : `偏离超容差（+${((dev - DEVIATION_TOLERANCE) * 100).toFixed(0)}pp）`;
+  return dev <= DEVIATION_TOLERANCE
+    ? 'OK（≤容差）'
+    : `偏离超容差（+${((dev - DEVIATION_TOLERANCE) * 100).toFixed(0)}pp）`;
 }
 
 function main(): void {
   const ourRows: AddressBarQuery[] = existsSync(OURS_PATH)
-    ? readFileSync(OURS_PATH, "utf8")
+    ? readFileSync(OURS_PATH, 'utf8')
         .split(/\r?\n/)
-        .filter((l) => l.trim() !== "")
+        .filter((l) => l.trim() !== '')
         .map((l) => JSON.parse(l) as AddressBarQuery)
     : [];
 
@@ -191,16 +201,23 @@ function main(): void {
 
   const report = {
     generatedAt: new Date().toISOString(),
-    strategy: "C: 合成地址栏风格分布 + 真实集校验",
+    strategy: 'C: 合成地址栏风格分布 + 真实集校验',
     deviationTolerance: DEVIATION_TOLERANCE,
-    note: "T2Ranking/ORCAS 是搜索引擎查询日志（非地址栏日志），故 URL 占比与语言混合仅作情境对照；长度用非 URL 部分公平比对。",
+    note: 'T2Ranking/ORCAS 是搜索引擎查询日志（非地址栏日志），故 URL 占比与语言混合仅作情境对照；长度用非 URL 部分公平比对。',
     our: { overall: our, nonUrl: ourNonUrl },
     real: {
-      t2ranking: { ...t2rDist, source: "THUIR/T2Ranking (Apache-2.0), queries.dev.tsv, 中文搜索查询" },
-      orcas: { ...orcasDist, source: "MS MARCO ORCAS (非商业研究), orcas-doctrain-queries 采样, 英文点击查询" },
+      t2ranking: {
+        ...t2rDist,
+        source: 'THUIR/T2Ranking (Apache-2.0), queries.dev.tsv, 中文搜索查询',
+      },
+      orcas: {
+        ...orcasDist,
+        source: 'MS MARCO ORCAS (非商业研究), orcas-doctrain-queries 采样, 英文点击查询',
+      },
     },
     fairnessCheck: {
-      method: "按语种分别比对（zh→T2Ranking 中文参照，en→ORCAS 英文参照），避免中英混算一个中位数再对两个单语参照的苹果对橘子问题。",
+      method:
+        '按语种分别比对（zh→T2Ranking 中文参照，en→ORCAS 英文参照），避免中英混算一个中位数再对两个单语参照的苹果对橘子问题。',
       perLanguage: {
         zh: {
           oursP50: byLang.zh.p50,
@@ -220,33 +237,59 @@ function main(): void {
           refOrcas: orcasDist.p50,
           devVsT2R: relDev(byLang.mixed.p50, t2rDist.p50),
           devVsOrcas: relDev(byLang.mixed.p50, orcasDist.p50),
-          note: "中英混排无直接单语参照，对两个参照各报偏差",
+          note: '中英混排无直接单语参照，对两个参照各报偏差',
         },
       },
       overallNonUrlP50: {
         ours: ourNonUrl.p50,
         t2r: t2rDist.p50,
         orcas: orcasDist.p50,
-        note: "仅作总览，不作为 pass/fail（混算中位数对单语参照不公平）",
+        note: '仅作总览，不作为 pass/fail（混算中位数对单语参照不公平）',
       },
     },
     contextOnly: {
-      urlBearing: { ours: our.urlRatio, t2ranking: t2rDist.urlRatio, orcas: orcasDist.urlRatio, note: "地址栏天然高、搜索框天然≈0，情境对照不计入 pass/fail" },
-      languageMix: { ours: our.lang, t2ranking: t2rDist.lang, orcas: orcasDist.lang, note: "真实集单语，本集刻意双语，情境对照" },
-      shortQueryRatio: { ours: our.shortRatio, t2ranking: t2rDist.shortRatio, orcas: orcasDist.shortRatio },
+      urlBearing: {
+        ours: our.urlRatio,
+        t2ranking: t2rDist.urlRatio,
+        orcas: orcasDist.urlRatio,
+        note: '地址栏天然高、搜索框天然≈0，情境对照不计入 pass/fail',
+      },
+      languageMix: {
+        ours: our.lang,
+        t2ranking: t2rDist.lang,
+        orcas: orcasDist.lang,
+        note: '真实集单语，本集刻意双语，情境对照',
+      },
+      shortQueryRatio: {
+        ours: our.shortRatio,
+        t2ranking: t2rDist.shortRatio,
+        orcas: orcasDist.shortRatio,
+      },
     },
   };
 
-  writeFileSync(OUT_PATH, `${JSON.stringify(report, null, 2)}\n`, "utf8");
+  writeFileSync(OUT_PATH, `${JSON.stringify(report, null, 2)}\n`, 'utf8');
 
   console.log(`\n== 分布校验（策略 C）==`);
-  console.log(`我们的集：整体 p50=${our.p50} / 非URL p50=${ourNonUrl.p50} / URL占比=${(our.urlRatio * 100).toFixed(1)}% / ≤20字符=${(our.shortRatio * 100).toFixed(1)}%`);
-  console.log(`T2Ranking(zh搜索)：p50=${t2rDist.p50} / URL占比≈0 / ≤20字符=${(t2rDist.shortRatio * 100).toFixed(1)}%  (n=${t2rDist.n})`);
-  console.log(`ORCAS(en搜索)：    p50=${orcasDist.p50} / URL占比≈${(orcasDist.urlRatio * 100).toFixed(1)}% / ≤20字符=${(orcasDist.shortRatio * 100).toFixed(1)}%  (n=${orcasDist.n})`);
+  console.log(
+    `我们的集：整体 p50=${our.p50} / 非URL p50=${ourNonUrl.p50} / URL占比=${(our.urlRatio * 100).toFixed(1)}% / ≤20字符=${(our.shortRatio * 100).toFixed(1)}%`,
+  );
+  console.log(
+    `T2Ranking(zh搜索)：p50=${t2rDist.p50} / URL占比≈0 / ≤20字符=${(t2rDist.shortRatio * 100).toFixed(1)}%  (n=${t2rDist.n})`,
+  );
+  console.log(
+    `ORCAS(en搜索)：    p50=${orcasDist.p50} / URL占比≈${(orcasDist.urlRatio * 100).toFixed(1)}% / ≤20字符=${(orcasDist.shortRatio * 100).toFixed(1)}%  (n=${orcasDist.n})`,
+  );
   console.log(`\n公平比对（按语种，非URL p50）：`);
-  console.log(`  zh：本集 ${byLang.zh.p50} vs T2R ${t2rDist.p50} → 偏离 ${(relDev(byLang.zh.p50, t2rDist.p50) * 100).toFixed(0)}%  ${verdict(relDev(byLang.zh.p50, t2rDist.p50))}  (n=${byLang.zh.n})`);
-  console.log(`  en：本集 ${byLang.en.p50} vs ORCAS ${orcasDist.p50} → 偏离 ${(relDev(byLang.en.p50, orcasDist.p50) * 100).toFixed(0)}%  ${verdict(relDev(byLang.en.p50, orcasDist.p50))}  (n=${byLang.en.n})`);
-  console.log(`  mixed：本集 ${byLang.mixed.p50} vs T2R ${t2rDist.p50}/ORCAS ${orcasDist.p50} → 偏离 ${(relDev(byLang.mixed.p50, t2rDist.p50) * 100).toFixed(0)}%/${(relDev(byLang.mixed.p50, orcasDist.p50) * 100).toFixed(0)}%  (n=${byLang.mixed.n})`);
+  console.log(
+    `  zh：本集 ${byLang.zh.p50} vs T2R ${t2rDist.p50} → 偏离 ${(relDev(byLang.zh.p50, t2rDist.p50) * 100).toFixed(0)}%  ${verdict(relDev(byLang.zh.p50, t2rDist.p50))}  (n=${byLang.zh.n})`,
+  );
+  console.log(
+    `  en：本集 ${byLang.en.p50} vs ORCAS ${orcasDist.p50} → 偏离 ${(relDev(byLang.en.p50, orcasDist.p50) * 100).toFixed(0)}%  ${verdict(relDev(byLang.en.p50, orcasDist.p50))}  (n=${byLang.en.n})`,
+  );
+  console.log(
+    `  mixed：本集 ${byLang.mixed.p50} vs T2R ${t2rDist.p50}/ORCAS ${orcasDist.p50} → 偏离 ${(relDev(byLang.mixed.p50, t2rDist.p50) * 100).toFixed(0)}%/${(relDev(byLang.mixed.p50, orcasDist.p50) * 100).toFixed(0)}%  (n=${byLang.mixed.n})`,
+  );
   console.log(`输出 ${OUT_PATH}`);
 }
 

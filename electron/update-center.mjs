@@ -14,7 +14,12 @@
  */
 import { app, ipcMain } from "electron";
 import {
-  existsSync, readFileSync, writeFileSync, mkdirSync, createReadStream, rmSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  createReadStream,
+  rmSync,
 } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -66,7 +71,9 @@ function getSourceUrl() {
       const j = JSON.parse(readFileSync(f, "utf8"));
       if (j && typeof j.source === "string" && j.source.trim()) return j.source.trim();
     }
-  } catch { /* 回退默认通道 */ }
+  } catch {
+    /* 回退默认通道 */
+  }
   return defaultSourceUrl();
 }
 
@@ -74,7 +81,11 @@ function setSourceUrl(url) {
   const dir = userDataDir();
   if (!dir) throw new Error("无法获取 userData 目录");
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "update.json"), JSON.stringify({ source: url || "" }, null, 2) + "\n", "utf8");
+  writeFileSync(
+    join(dir, "update.json"),
+    JSON.stringify({ source: url || "" }, null, 2) + "\n",
+    "utf8",
+  );
   return getSourceUrl();
 }
 
@@ -132,7 +143,7 @@ function resolveInstaller(latest, manifestPath = "") {
   if (found) return { kind: "local", value: found, source: "installerFile" };
   throw new Error(
     "latest.json 找不到可用的安装包（已按相对 installerFile 在更新目录 installers/ 下查找，" +
-    "也已尝试历史 installerPath）。请先让构建机执行 npm run build 重新发布。",
+      "也已尝试历史 installerPath）。请先让构建机执行 npm run build 重新发布。",
   );
 }
 
@@ -156,17 +167,17 @@ async function checkUpdate() {
     manifestPath,
     latest: latest
       ? {
-        buildSeq: Number(latest.buildSeq) || 0,
-        version: latest.version || "",
-        channel: latest.channel || "stable",
-        builtAt: latest.builtAt || "",
-        size: Number(latest.size) || 0,
-        target: latest.target || "",
-        installerFile: latest.installerFile || latest.file || "",
-        installerPath: latest.installerPath || "",
-        installerUrl: latest.installerUrl || "",
-        sha256: latest.sha256 || "",
-      }
+          buildSeq: Number(latest.buildSeq) || 0,
+          version: latest.version || "",
+          channel: latest.channel || "stable",
+          builtAt: latest.builtAt || "",
+          size: Number(latest.size) || 0,
+          target: latest.target || "",
+          installerFile: latest.installerFile || latest.file || "",
+          installerPath: latest.installerPath || "",
+          installerUrl: latest.installerUrl || "",
+          sha256: latest.sha256 || "",
+        }
       : null,
     updateAvailable: Boolean(updateAvailable),
     error,
@@ -196,14 +207,22 @@ async function applyUpdate() {
     const digest = await sha256File(exePath);
     if (digest !== latest.sha256) {
       if (inst.kind === "http") {
-        try { rmSync(exePath, { force: true }); } catch { /* 忽略 */ }
+        try {
+          rmSync(exePath, { force: true });
+        } catch {
+          /* 忽略 */
+        }
       }
       throw new Error("sha256 校验不通过，已拒绝升级（安装包内容与清单不符）");
     }
   }
   if (latest.size > 0) {
     let actual = 0;
-    try { actual = statSync(exePath).size; } catch { /* 交由后续 spawn 报错 */ }
+    try {
+      actual = statSync(exePath).size;
+    } catch {
+      /* 交由后续 spawn 报错 */
+    }
     if (actual && actual !== latest.size) {
       throw new Error(`安装包大小校验不通过，已拒绝升级（清单 ${latest.size} / 实际 ${actual}）`);
     }
@@ -213,7 +232,11 @@ async function applyUpdate() {
   const child = spawn(exePath, ["/S"], { detached: true, stdio: "ignore", windowsHide: true });
   child.unref();
   setTimeout(() => {
-    try { app.exit(0); } catch { process.exit(0); }
+    try {
+      app.exit(0);
+    } catch {
+      process.exit(0);
+    }
   }, 1000);
   return { ok: true, buildSeq: latest.buildSeq, exePath };
 }
@@ -234,12 +257,27 @@ export function registerUpdateIpc({ assertTrustedSender = null } = {}) {
     return fn(event, arg);
   };
 
-  ipcMain.handle("app:meta", guard(() => readAppMeta(), null));
-  ipcMain.handle("update:check", guard(() => checkUpdate()));
-  ipcMain.handle("update:apply", guard(() => applyUpdate()));
-  ipcMain.handle("update:source-get", guard(() => getSourceUrl(), ""));
-  ipcMain.handle("update:source-set", guard((_e, { url } = {}) => {
-    setSourceUrl(url || "");
-    return getSourceUrl();
-  }, ""));
+  ipcMain.handle(
+    "app:meta",
+    guard(() => readAppMeta(), null),
+  );
+  ipcMain.handle(
+    "update:check",
+    guard(() => checkUpdate()),
+  );
+  ipcMain.handle(
+    "update:apply",
+    guard(() => applyUpdate()),
+  );
+  ipcMain.handle(
+    "update:source-get",
+    guard(() => getSourceUrl(), ""),
+  );
+  ipcMain.handle(
+    "update:source-set",
+    guard((_e, { url } = {}) => {
+      setSourceUrl(url || "");
+      return getSourceUrl();
+    }, ""),
+  );
 }

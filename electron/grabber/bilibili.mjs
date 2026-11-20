@@ -18,9 +18,9 @@ import { createHash } from "node:crypto";
 
 // WBI 混排表（B 站固定 58 位置换）
 const MIXIN_POS = [
-  39, 37, 33, 29, 8, 44, 26, 46, 35, 50, 15, 48, 12, 40, 54, 45, 52, 47, 13, 36,
-  10, 22, 50, 28, 24, 34, 16, 42, 21, 3, 9, 46, 27, 18, 6, 38, 11, 51, 43, 2,
-  32, 49, 23, 5, 20, 41, 1, 14, 25, 30, 17, 4, 31, 19, 53, 7,
+  39, 37, 33, 29, 8, 44, 26, 46, 35, 50, 15, 48, 12, 40, 54, 45, 52, 47, 13, 36, 10, 22, 50, 28, 24,
+  34, 16, 42, 21, 3, 9, 46, 27, 18, 6, 38, 11, 51, 43, 2, 32, 49, 23, 5, 20, 41, 1, 14, 25, 30, 17,
+  4, 31, 19, 53, 7,
 ];
 
 /** 由 img_key + sub_key 生成 32 位 mixin key（取前 32 个字符） */
@@ -44,7 +44,9 @@ export function wbiSign(params, imgKey, subKey) {
     .sort();
   let q = "";
   for (const k of keys) q += `${k}=${encodeURIComponent(String(p[k]))}&`;
-  const w_rid = createHash("md5").update(q + mixin).digest("hex");
+  const w_rid = createHash("md5")
+    .update(q + mixin)
+    .digest("hex");
   q += `w_rid=${w_rid}`;
   return { params: { ...p, w_rid }, query: q };
 }
@@ -58,19 +60,33 @@ export function extractBiliRef(pageUrl) {
   const url = String(pageUrl || "");
   const out = { bvid: "", aid: "", cid: "", p: 1, epId: "", ssId: "", source: "" };
   const bv = /bilibili\.com\/video\/(BV[0-9A-Za-z]+)/i.exec(url);
-  if (bv) { out.bvid = bv[1]; out.source = "video"; }
+  if (bv) {
+    out.bvid = bv[1];
+    out.source = "video";
+  }
   const av = /bilibili\.com\/video\/av(\d+)/i.exec(url);
-  if (av) { out.aid = av[1]; out.source = "video"; }
+  if (av) {
+    out.aid = av[1];
+    out.source = "video";
+  }
   const p = /[?&]p=(\d+)/.exec(url);
   if (p) out.p = Number(p[1]) || 1;
   const ep = /bilibili\.com\/(?:bangumi\/play|cheese\/play)\/(?:ep(\d+)|ss(\d+))/i.exec(url);
   if (ep) {
-    if (ep[1]) { out.epId = ep[1]; out.source = "pgc"; }
-    else if (ep[2]) { out.ssId = ep[2]; out.source = "pgc"; }
+    if (ep[1]) {
+      out.epId = ep[1];
+      out.source = "pgc";
+    } else if (ep[2]) {
+      out.ssId = ep[2];
+      out.source = "pgc";
+    }
   }
   // 番剧分享链接也可能只带 ?ep_id=
   const epq = /[?&]ep_id=(\d+)/.exec(url);
-  if (epq && !out.epId) { out.epId = epq[1]; out.source = "pgc"; }
+  if (epq && !out.epId) {
+    out.epId = epq[1];
+    out.source = "pgc";
+  }
   return out;
 }
 
@@ -103,8 +119,14 @@ async function biliJson(http, url, headers = {}) {
 export async function fetchWbiKeys(http) {
   const data = await biliJson(http, "https://api.bilibili.com/x/web-interface/nav");
   const wbi = (data && data.data && data.data.wbi_img) || {};
-  const imgKey = String(wbi.img_url || "").split("/").pop().split(".")[0];
-  const subKey = String(wbi.sub_url || "").split("/").pop().split(".")[0];
+  const imgKey = String(wbi.img_url || "")
+    .split("/")
+    .pop()
+    .split(".")[0];
+  const subKey = String(wbi.sub_url || "")
+    .split("/")
+    .pop()
+    .split(".")[0];
   if (!imgKey || !subKey) throw new Error("无法获取 B 站 WBI 密钥（接口可能限流，请稍后重试）");
   return { imgKey, subKey };
 }
@@ -130,10 +152,14 @@ export async function biliGetView(http, ref) {
   if (ref.bvid) p.bvid = ref.bvid;
   else if (ref.aid) p.aid = ref.aid;
   else throw new Error("缺少 bvid / aid / ep_id，无法定位视频");
-  const url = "https://api.bilibili.com/x/web-interface/view?" +
-    Object.entries(p).map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join("&");
+  const url =
+    "https://api.bilibili.com/x/web-interface/view?" +
+    Object.entries(p)
+      .map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`)
+      .join("&");
   const data = await biliJson(http, url);
-  if (data.code !== 0) throw new Error(`B 站 view 接口返回 ${data.code}：${data.message || "未知错误"}`);
+  if (data.code !== 0)
+    throw new Error(`B 站 view 接口返回 ${data.code}：${data.message || "未知错误"}`);
   const d = data.data || {};
   let cid = Number(d.cid) || 0;
   const pages = Array.isArray(d.pages) ? d.pages : [];
@@ -196,17 +222,20 @@ export function pickPgcEpisode(episodes, epId) {
   const current = list.find((e) => String(e.epId) === String(epId)) || null;
   if (!current) return { current: null, mainAlt: null, sameTitle: [] };
   const sameTitle = list.filter(
-    (e) => String(e.title) === String(current.title) && String(e.epId) !== String(current.epId));
+    (e) => String(e.title) === String(current.title) && String(e.epId) !== String(current.epId),
+  );
   let mainAlt = null;
   for (const e of sameTitle) {
     if (!mainAlt || (e.duration || 0) > (mainAlt.duration || 0)) mainAlt = e;
   }
   // 当前条目短到像预告（< 2 分钟），而同名正片明显更长（≥ 5 分钟）→ 建议切正片
-  const suggest = mainAlt
-    && (current.duration || 0) < 120000
-    && (mainAlt.duration || 0) >= 300000
-    && (mainAlt.duration || 0) >= (current.duration || 0) * 4
-    ? mainAlt : null;
+  const suggest =
+    mainAlt &&
+    (current.duration || 0) < 120000 &&
+    (mainAlt.duration || 0) >= 300000 &&
+    (mainAlt.duration || 0) >= (current.duration || 0) * 4
+      ? mainAlt
+      : null;
   return { current, mainAlt: suggest, sameTitle };
 }
 
@@ -220,17 +249,27 @@ export function pickPgcEpisode(episodes, epId) {
 export async function biliGetPlayurl(http, wbi, ref, { qn = 0, fnval = 16, fourk = 1 } = {}) {
   if (ref.epId) {
     const signed = wbiSign({ ep_id: ref.epId, qn, fnval, fourk }, wbi.imgKey, wbi.subKey);
-    const data = await biliJson(http, "https://api.bilibili.com/pgc/player/web/playurl?" + signed.query);
+    const data = await biliJson(
+      http,
+      "https://api.bilibili.com/pgc/player/web/playurl?" + signed.query,
+    );
     if (data.code !== 0) throw biliPlayurlError(data, "pgc/player/web/playurl");
     return data;
   }
   const p = { qn, fnval, fourk };
-  if (ref.bvid) { p.bvid = ref.bvid; p.cid = ref.cid; }
-  else if (ref.aid) { p.aid = ref.aid; p.cid = ref.cid; }
-  else if (ref.ssId) p.season_id = ref.ssId;
+  if (ref.bvid) {
+    p.bvid = ref.bvid;
+    p.cid = ref.cid;
+  } else if (ref.aid) {
+    p.aid = ref.aid;
+    p.cid = ref.cid;
+  } else if (ref.ssId) p.season_id = ref.ssId;
   else throw new Error("缺少视频标识，无法请求 playurl");
   const signed = wbiSign(p, wbi.imgKey, wbi.subKey);
-  const data = await biliJson(http, "https://api.bilibili.com/x/player/wbi/playurl?" + signed.query);
+  const data = await biliJson(
+    http,
+    "https://api.bilibili.com/x/player/wbi/playurl?" + signed.query,
+  );
   if (data.code !== 0) throw biliPlayurlError(data, "x/player/wbi/playurl");
   return data;
 }
@@ -239,9 +278,14 @@ export async function biliGetPlayurl(http, wbi, ref, { qn = 0, fnval = 16, fourk
 function biliPlayurlError(data, endpoint) {
   const code = data && data.code;
   const msg = (data && data.message) || "未知错误";
-  const why = code === -404 ? "（该内容需要登录 / 大会员，或仅限客户端播放）"
-    : code === -412 ? "（请求被限流，请稍后重试）"
-    : code === -400 ? "（参数不被该端点接受；番剧需用 pgc 端点）" : "";
+  const why =
+    code === -404
+      ? "（该内容需要登录 / 大会员，或仅限客户端播放）"
+      : code === -412
+        ? "（请求被限流，请稍后重试）"
+        : code === -400
+          ? "（参数不被该端点接受；番剧需用 pgc 端点）"
+          : "";
   return new Error(`B 站 playurl(${endpoint}) 返回 ${code}：${msg}${why}`);
 }
 
@@ -259,15 +303,18 @@ function biliPlayurlError(data, endpoint) {
 export function parseDashFromPlayurl(json) {
   // PGC 端点返回体在 result，UGC 端点在 data
   const root = json || {};
-  const data = (root.result && typeof root.result === "object")
-    ? root.result
-    : (root.data || {});
+  const data = root.result && typeof root.result === "object" ? root.result : root.data || {};
   const acceptQ = Array.isArray(data.accept_quality) ? data.accept_quality.map(Number) : [];
   const acceptD = Array.isArray(data.accept_description) ? data.accept_description : [];
   // 音轨 id 不在 accept_quality 里，单独给好看的说明
   const AUDIO_DESC = {
-    30280: "高音质", 30232: "中音质", 30216: "低音质", 30250: "杜比音效",
-    30251: "杜比音效", 303172: "Hi-Res", 30215: "低音质",
+    30280: "高音质",
+    30232: "中音质",
+    30216: "低音质",
+    30250: "杜比音效",
+    30251: "杜比音效",
+    303172: "Hi-Res",
+    30215: "低音质",
   };
   const descOf = (id) => {
     const i = acceptQ.indexOf(Number(id));
@@ -278,20 +325,21 @@ export function parseDashFromPlayurl(json) {
 
   const dash = data.dash;
   if (dash) {
-    const mapTrack = (arr, kind) => (Array.isArray(arr) ? arr : [])
-      .filter((t) => t && (t.baseUrl || (Array.isArray(t.backupUrl) && t.backupUrl.length)))
-      .map((t) => ({
-        kind,
-        id: Number(t.id) || 0,
-        desc: descOf(t.id),
-        bandwidth: Number(t.bandwidth) || 0,
-        width: Number(t.width) || 0,
-        height: Number(t.height) || 0,
-        codecs: t.codecs || t.codecid || "",
-        baseUrl: String(t.baseUrl || ""),
-        backupUrl: Array.isArray(t.backupUrl) ? t.backupUrl.map(String) : [],
-        segmentBase: t.SegmentBase || t.segment_base || null,
-      }));
+    const mapTrack = (arr, kind) =>
+      (Array.isArray(arr) ? arr : [])
+        .filter((t) => t && (t.baseUrl || (Array.isArray(t.backupUrl) && t.backupUrl.length)))
+        .map((t) => ({
+          kind,
+          id: Number(t.id) || 0,
+          desc: descOf(t.id),
+          bandwidth: Number(t.bandwidth) || 0,
+          width: Number(t.width) || 0,
+          height: Number(t.height) || 0,
+          codecs: t.codecs || t.codecid || "",
+          baseUrl: String(t.baseUrl || ""),
+          backupUrl: Array.isArray(t.backupUrl) ? t.backupUrl.map(String) : [],
+          segmentBase: t.SegmentBase || t.segment_base || null,
+        }));
     const videoSorted = mapTrack(dash.video, "video").sort((a, b) => b.bandwidth - a.bandwidth);
     const audio = mapTrack(dash.audio, "audio").sort((a, b) => b.bandwidth - a.bandwidth);
     // 同一画质 id 可能有多条（不同编码 avc / hevc / av01），UI 只列一次，保留码率最高者。
@@ -331,8 +379,8 @@ export function parseDashFromPlayurl(json) {
       duration: totalSec,
       clipDuration: clipSec,
       streams,
-      preview: Number(data.is_preview) === 1
-        || (clipSec > 0 && totalSec > 0 && clipSec < totalSec * 0.6),
+      preview:
+        Number(data.is_preview) === 1 || (clipSec > 0 && totalSec > 0 && clipSec < totalSec * 0.6),
     };
   }
 
@@ -389,14 +437,22 @@ export async function buildPgcManifest(http, wbi, ref) {
   const parsed = parseDashFromPlayurl(json);
   parsed.title = (current && current.title) || season.title || "";
   parsed.seasonTitle = season.title;
-  parsed.episode = current ? {
-    epId: current.epId, title: current.title, badge: current.badge,
-    duration: (current.duration || 0) / 1000,
-  } : null;
-  parsed.mainAlt = mainAlt ? {
-    epId: mainAlt.epId, title: mainAlt.title, badge: mainAlt.badge,
-    duration: (mainAlt.duration || 0) / 1000,
-  } : null;
+  parsed.episode = current
+    ? {
+        epId: current.epId,
+        title: current.title,
+        badge: current.badge,
+        duration: (current.duration || 0) / 1000,
+      }
+    : null;
+  parsed.mainAlt = mainAlt
+    ? {
+        epId: mainAlt.epId,
+        title: mainAlt.title,
+        badge: mainAlt.badge,
+        duration: (mainAlt.duration || 0) / 1000,
+      }
+    : null;
   parsed.notice = pgcNotice(parsed, current);
   return parsed;
 }
@@ -405,11 +461,13 @@ export async function buildPgcManifest(http, wbi, ref) {
 function pgcNotice(parsed, episode) {
   const full = episode ? (episode.duration || 0) / 1000 : 0;
   // 实际能下载到的长度：dash 就是全片；durl 取 clipDuration（试看时远小于全片）
-  const clip = parsed.clipDuration > 0 ? parsed.clipDuration : (Number(parsed.duration) || 0);
+  const clip = parsed.clipDuration > 0 ? parsed.clipDuration : Number(parsed.duration) || 0;
   const badge = episode && episode.badge ? episode.badge : "";
   if (parsed.preview || (full > 0 && clip > 0 && clip < full * 0.6)) {
-    return `该集为${badge || "受限"}内容，未登录 B 站只返回 ${Math.round(clip)} 秒试看片段`
-      + `（完整 ${Math.round(full)} 秒）；在迷你浏览器里登录 B 站账号后重试可得完整版。`;
+    return (
+      `该集为${badge || "受限"}内容，未登录 B 站只返回 ${Math.round(clip)} 秒试看片段` +
+      `（完整 ${Math.round(full)} 秒）；在迷你浏览器里登录 B 站账号后重试可得完整版。`
+    );
   }
   if (badge === "预告") {
     return "当前是「预告」片段；季内同名正片更长，可改选正片。";

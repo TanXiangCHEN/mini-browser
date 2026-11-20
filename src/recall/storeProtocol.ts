@@ -1,4 +1,4 @@
-import type { FilterCriteria } from "./filters";
+import type { FilterCriteria } from './filters';
 /** 落盘索引 worker 的消息协议：请求带自增 id，响应回传同一个 id */
 
 export interface StoreDocument {
@@ -92,24 +92,24 @@ export interface BehaviorCtr {
 }
 
 export type StoreRequestBody =
-  | { type: "ping" }
-  | { type: "upsert"; docs: StoreDocument[] }
-  | { type: "flush" }
-  | { type: "searchFts"; query: string; limit: number; locale?: string; filter?: FilterCriteria }
-  | { type: "searchHost"; host: string; limit: number }
-  | { type: "searchVec"; vector: number[]; limit: number; filter?: FilterCriteria }
-  | { type: "cleanup"; now?: number }
-  | { type: "deleteAlias"; value: string }
-  | { type: "stats" }
-  | { type: "behavior.record"; entry: BehaviorRecord }
-  | { type: "behavior.ctr"; urls: string[] }
-  | { type: "close" }
-  | { type: "debug.setUserVersion"; value: number }
-  | { type: "debug.integrityCheck" }
-  | { type: "debug.enforceQuota"; value: number }
-  | { type: "debug.getDocument"; value: string }
-  | { type: "debug.listAliases"; value: string }
-  | { type: "debug.counts" };
+  | { type: 'ping' }
+  | { type: 'upsert'; docs: StoreDocument[] }
+  | { type: 'flush' }
+  | { type: 'searchFts'; query: string; limit: number; locale?: string; filter?: FilterCriteria }
+  | { type: 'searchHost'; host: string; limit: number }
+  | { type: 'searchVec'; vector: number[]; limit: number; filter?: FilterCriteria }
+  | { type: 'cleanup'; now?: number }
+  | { type: 'deleteAlias'; value: string }
+  | { type: 'stats' }
+  | { type: 'behavior.record'; entry: BehaviorRecord }
+  | { type: 'behavior.ctr'; urls: string[] }
+  | { type: 'close' }
+  | { type: 'debug.setUserVersion'; value: number }
+  | { type: 'debug.integrityCheck' }
+  | { type: 'debug.enforceQuota'; value: number }
+  | { type: 'debug.getDocument'; value: string }
+  | { type: 'debug.listAliases'; value: string }
+  | { type: 'debug.counts' };
 
 export type StoreRequest = StoreRequestBody & { id: number };
 

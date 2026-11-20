@@ -13,7 +13,21 @@
  * 关键约束：WebContentsView 是原生层，永远盖在 UI 之上，所以必须按内容区
  * (#stage) 的实际矩形设置 bounds，并在窗口 resize / UI 布局变化时同步。
  */
-import { app, BrowserWindow, WebContentsView, ipcMain, shell, Menu, MenuItem, session, screen, dialog, webContents, clipboard, desktopCapturer } from "electron";
+import {
+  app,
+  BrowserWindow,
+  WebContentsView,
+  ipcMain,
+  shell,
+  Menu,
+  MenuItem,
+  session,
+  screen,
+  dialog,
+  webContents,
+  clipboard,
+  desktopCapturer,
+} from "electron";
 import * as nodeFs from "node:fs";
 import { join, dirname, basename, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -21,43 +35,89 @@ import { spawn } from "node:child_process";
 import https from "node:https";
 import http from "node:http";
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, statSync, unlinkSync, readdirSync, rmdirSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  appendFileSync,
+  statSync,
+  unlinkSync,
+  readdirSync,
+  rmdirSync,
+} from "node:fs";
 import { createAdblockEngine } from "./adblock/engine.mjs";
 import { backupOnVersionChange } from "./adblock/backup.mjs";
 import {
-  parseHls, parseDash, pickVariant, isPlaylistUrl, isSegmentUrl, isMediaFile,
-  isMediaSegmentUrl, hasUsableMediaSegment, classifyMediaBuffer, isSafeMediaBuffer, mediaBodyLabel,
-  groupSegmentUrls, detectSegmentKind, orderSegments, concatListText,
-  ffmpegConcatArgs, ffmpegMuxArgs, safeStreamName,
+  parseHls,
+  parseDash,
+  pickVariant,
+  isPlaylistUrl,
+  isSegmentUrl,
+  isMediaFile,
+  isMediaSegmentUrl,
+  hasUsableMediaSegment,
+  classifyMediaBuffer,
+  isSafeMediaBuffer,
+  mediaBodyLabel,
+  groupSegmentUrls,
+  detectSegmentKind,
+  orderSegments,
+  concatListText,
+  ffmpegConcatArgs,
+  ffmpegMuxArgs,
+  safeStreamName,
 } from "./grabber/stream.mjs";
 import {
-  extractBiliRef, isBiliVideoPage, fetchWbiKeys, buildBiliManifest,
-  parseDashFromPlayurl, pickQuality,
+  extractBiliRef,
+  isBiliVideoPage,
+  fetchWbiKeys,
+  buildBiliManifest,
+  parseDashFromPlayurl,
+  pickQuality,
 } from "./grabber/bilibili.mjs";
 import {
-  isMainProcessRequest, shouldFallbackToNode, progressNote, nodeHttpsBuffer,
+  isMainProcessRequest,
+  shouldFallbackToNode,
+  progressNote,
+  nodeHttpsBuffer,
 } from "./grabber/netguard.mjs";
 import {
-  classifyStreamFailure, describeFreshness, httpStatusOf, STREAM_STALE_MS,
+  classifyStreamFailure,
+  describeFreshness,
+  httpStatusOf,
+  STREAM_STALE_MS,
 } from "./grabber/stream-diagnosis.mjs";
+import { aesSegmentPlan, assertAes128Key, decryptAes128Segment } from "./grabber/aes128.mjs";
 import {
-  aesSegmentPlan, assertAes128Key, decryptAes128Segment,
-} from "./grabber/aes128.mjs";
-import {
-  refreshSignedUrl, refreshUrlList, findFreshPlaylist, refreshLabel,
+  refreshSignedUrl,
+  refreshUrlList,
+  findFreshPlaylist,
+  refreshLabel,
 } from "./grabber/freshness.mjs";
 import {
-  createPlaybackCache, segmentCacheKey, cacheBodyAllowed, MAX_SEGMENT_CACHE_BYTES,
+  createPlaybackCache,
+  segmentCacheKey,
+  cacheBodyAllowed,
+  MAX_SEGMENT_CACHE_BYTES,
 } from "./grabber/playback-cache.mjs";
+import { createMediaRelay, shouldRelayRequest } from "./grabber/media-relay.mjs";
 import {
-  createMediaRelay, shouldRelayRequest,
-} from "./grabber/media-relay.mjs";
-import {
-  mergeHosts, normalizeHosts, hostMatches, buildPac, toPacUrl, toProxyRules, parseProxyUrl,
+  mergeHosts,
+  normalizeHosts,
+  hostMatches,
+  buildPac,
+  toPacUrl,
+  toProxyRules,
+  parseProxyUrl,
 } from "./proxy/pac.mjs";
 import { CAPTURE_PROTOCOL, parseCaptureUrl, makeCaptureUrl } from "./grabber/protocol.mjs";
 import { createPrivacyEngine } from "./privacy/engine.mjs";
-import { createSitePermissionStore, createPermissionGate, classifyPermission } from "./permissions.mjs";
+import {
+  createSitePermissionStore,
+  createPermissionGate,
+  classifyPermission,
+} from "./permissions.mjs";
 import { createReputationEngine } from "./reputation/engine.mjs";
 import { registerUpdateIpc } from "./update-center.mjs";
 import { sourceCandidates } from "./update-channel.mjs";
@@ -95,10 +155,8 @@ const CONTENT_PRELOAD = join(HERE, "grabber", "content-preload.cjs");
  * 否则会出现「UA 说 156、UA-CH 说 157」这种自相矛盾（比不改更可疑）。
  * security:check 对这条有硬断言。
  */
-const CHROME_MAJOR = parseInt(
-  String(process.versions.chrome || "").split(".")[0] || "156",
-  10,
-) || 156;
+const CHROME_MAJOR =
+  parseInt(String(process.versions.chrome || "").split(".")[0] || "156", 10) || 156;
 /**
  * 完整内核版本（如 156.0.8078.100）。
  *
@@ -169,7 +227,7 @@ let activeCtx = null;
 function makeContext(win) {
   return {
     win,
-    tabViews: new Map(),   // tabId -> { id, view, incognito, createdAt, lastActiveAt }
+    tabViews: new Map(), // tabId -> { id, view, incognito, createdAt, lastActiveAt }
     activeTabId: null,
     stageBounds: { x: 0, y: 88, width: 1280, height: 720 },
     overlayVisible: false,
@@ -272,8 +330,7 @@ const mediaSightings = [];
 let playbackCache = null;
 function getPlaybackCache() {
   if (playbackCache) return playbackCache;
-  const dir = process.env.OMNIBOX_CACHE_DIR
-    || join(app.getPath("userData"), "playback-cache");
+  const dir = process.env.OMNIBOX_CACHE_DIR || join(app.getPath("userData"), "playback-cache");
   playbackCache = createPlaybackCache(dir, {
     maxBytes: Number(process.env.OMNIBOX_CACHE_MAX_BYTES) || 0,
     ttlMs: Number(process.env.OMNIBOX_CACHE_TTL_MS) || 0,
@@ -299,7 +356,7 @@ const mirrorQueued = new Set();
 const mirrorFailures = new Map();
 const mirrorQueue = [];
 let mirrorActive = 0;
-let mirrorSuccesses = 0;   // 只统计 onCompleted 镜像成功，不含整片拷贝的回写
+let mirrorSuccesses = 0; // 只统计 onCompleted 镜像成功，不含整片拷贝的回写
 const mirrorEnabled = process.env.OMNIBOX_CACHE_MIRROR !== "0";
 
 /** 镜像单片；供 onCompleted 队列与 selfTest 直接调用，返回是否写入了缓存 */
@@ -315,19 +372,30 @@ function mirrorMediaSegment(url, wcId = -1) {
   mirrorQueued.add(key);
   return (async () => {
     try {
-      const { buffer } = await fetchSessionBuffer(u, { wcId }, {
-        timeoutMs: PLAYBACK_MIRROR_TIMEOUT_MS, stage: "边播边缓存",
-      });
+      const { buffer } = await fetchSessionBuffer(
+        u,
+        { wcId },
+        {
+          timeoutMs: PLAYBACK_MIRROR_TIMEOUT_MS,
+          stage: "边播边缓存",
+        },
+      );
       // 只缓存原始网络字节：加密流留给 forEachSegment 的 decrypt 处理。
       // 清单 / 错误页 / 图片不进缓存，避免把脏字节固化下来。
-      if (!buffer.length || buffer.length > MAX_SEGMENT_CACHE_BYTES ||
-          !cacheBodyAllowed(classifyMediaBuffer(buffer))) return false;
+      if (
+        !buffer.length ||
+        buffer.length > MAX_SEGMENT_CACHE_BYTES ||
+        !cacheBodyAllowed(classifyMediaBuffer(buffer))
+      )
+        return false;
       const ok = cache.put(key, buffer, { host: hostOf(u) });
       if (ok) mirrorSuccesses += 1;
       return ok;
     } catch (err) {
       mirrorFailures.set(key, (mirrorFailures.get(key) || 0) + 1);
-      console.warn(`[grabber] 播放期镜像跳过：${shortUrl(u)} · ${String(err?.message || err).slice(0, 80)}`);
+      console.warn(
+        `[grabber] 播放期镜像跳过：${shortUrl(u)} · ${String(err?.message || err).slice(0, 80)}`,
+      );
       return false;
     } finally {
       mirrorQueued.delete(key);
@@ -341,14 +409,17 @@ function pumpMirrorQueue() {
     mirrorActive += 1;
     void mirrorMediaSegment(item.url, item.wcId)
       .catch(() => false)
-      .finally(() => { mirrorActive -= 1; pumpMirrorQueue(); });
+      .finally(() => {
+        mirrorActive -= 1;
+        pumpMirrorQueue();
+      });
   }
 }
 
 function queuePlaybackMirror(details) {
-  if (isMainProcessRequest(details?.webContentsId)) return;   // 防止镜像请求自激
+  if (isMainProcessRequest(details?.webContentsId)) return; // 防止镜像请求自激
   const status = Number(details?.statusCode) || 0;
-  if (status < 200 || status >= 300) return;                  // 403 / 404 不镜像
+  if (status < 200 || status >= 300) return; // 403 / 404 不镜像
   const url = String(details?.url || "");
   const key = segmentCacheKey(url);
   if (!key || mirrorQueued.has(key) || (mirrorFailures.get(key) || 0) >= 2) return;
@@ -381,10 +452,10 @@ function isHttpUrl(u) {
 /** 顶层导航单一真相源：UI 与主进程共用同一套协议判定，避免规则漂移 */
 function canNavigate(u) {
   if (typeof u !== "string" || !u) return false;
-  if (isHttpUrl(u)) return true;                                  // 任意站点（含内网 / 本地 IP）
-  if (/^view-source:https?:\/\//i.test(u)) return true;          // 右键「查看页面源码」
-  if (/^about:blank$/i.test(u)) return true;                     // OAuth 空白弹窗
-  if (ALLOW_LOCAL_FILE && /^file:\/\//i.test(u)) return true;    // dev 开关
+  if (isHttpUrl(u)) return true; // 任意站点（含内网 / 本地 IP）
+  if (/^view-source:https?:\/\//i.test(u)) return true; // 右键「查看页面源码」
+  if (/^about:blank$/i.test(u)) return true; // OAuth 空白弹窗
+  if (ALLOW_LOCAL_FILE && /^file:\/\//i.test(u)) return true; // dev 开关
   return false; // javascript: / data: / 自定义协议一律拒绝
 }
 
@@ -407,8 +478,13 @@ function isUiOwnUrl(u) {
     const target = new URL(u);
     if (target.protocol !== "file:") return false;
     // 同一文件（含 hash / query）才算自己；路径比较统一小写以适配 Windows
-    const norm = (p) => decodeURIComponent(p || "").replace(/\\/g, "/").toLowerCase();
-    return norm(target.pathname) === norm(new URL("file://" + APP_HTML.replace(/\\/g, "/")).pathname);
+    const norm = (p) =>
+      decodeURIComponent(p || "")
+        .replace(/\\/g, "/")
+        .toLowerCase();
+    return (
+      norm(target.pathname) === norm(new URL("file://" + APP_HTML.replace(/\\/g, "/")).pathname)
+    );
   } catch {
     return false;
   }
@@ -430,7 +506,8 @@ function assertTrustedSender(event, { allowContent = false } = {}) {
     const frame = event?.senderFrame;
     if (!frame || frame.isDestroyed?.()) return { ok: false, error: "untrusted sender" };
     const senderWcId = event?.sender?.id;
-    if (senderWcId === undefined || senderWcId === null) return { ok: false, error: "untrusted sender" };
+    if (senderWcId === undefined || senderWcId === null)
+      return { ok: false, error: "untrusted sender" };
 
     const uiWcId = win && !win.isDestroyed() ? win.webContents.id : null;
     if (uiWcId !== null && senderWcId === uiWcId) {
@@ -440,7 +517,11 @@ function assertTrustedSender(event, { allowContent = false } = {}) {
     }
     if (allowContent) {
       const isOurs = [...tabViews.values()].some((e) => {
-        try { return e.view.webContents.id === senderWcId; } catch { return false; }
+        try {
+          return e.view.webContents.id === senderWcId;
+        } catch {
+          return false;
+        }
       });
       if (isOurs) return { ok: true };
     }
@@ -476,7 +557,11 @@ function normalizeBounds(b) {
  */
 function shouldKeepAlive() {
   if (KEEP_ALL_BACKGROUND || SELFTEST_MODE) return true;
-  try { return !!agent?.isEnabled?.(); } catch { return false; } // agent 尚未初始化时按不保活
+  try {
+    return !!agent?.isEnabled?.();
+  } catch {
+    return false;
+  } // agent 尚未初始化时按不保活
 }
 
 /**
@@ -506,7 +591,11 @@ function layoutActiveView() {
     }
     const wc = wcOf(entry);
     if (wc && !wc.isDestroyed?.() && typeof wc.setBackgroundThrottling === "function") {
-      try { wc.setBackgroundThrottling(!(active || keep)); } catch { /* 视图正在销毁 */ }
+      try {
+        wc.setBackgroundThrottling(!(active || keep));
+      } catch {
+        /* 视图正在销毁 */
+      }
     }
   }
 }
@@ -523,7 +612,10 @@ function layoutActiveView() {
  *  2. 正在加载中的（还没加载完就回收等于白加载）；
  *  3. 全局保活开关打开时（OMNIBOX_KEEP_BACKGROUND=1 或 AI 驾驶模式）整个休眠停用。
  */
-const HIBERNATE_AFTER_MS = Math.max(60_000, Number(process.env.OMNIBOX_HIBERNATE_MS) || 30 * 60_000);
+const HIBERNATE_AFTER_MS = Math.max(
+  60_000,
+  Number(process.env.OMNIBOX_HIBERNATE_MS) || 30 * 60_000,
+);
 let hibernateTimer = null;
 
 function hibernateIdleTabs() {
@@ -536,17 +628,37 @@ function hibernateIdleTabs() {
     if (!wc || wc.isDestroyed?.()) continue;
     // 豁免：出声中 / 加载中 / 有未完成的下载式活动
     let audible = false;
-    try { audible = wc.isCurrentlyAudible(); } catch { /* 忽略 */ }
+    try {
+      audible = wc.isCurrentlyAudible();
+    } catch {
+      /* 忽略 */
+    }
     if (audible) continue;
-    try { if (wc.isLoading()) continue; } catch { /* 忽略 */ }
+    try {
+      if (wc.isLoading()) continue;
+    } catch {
+      /* 忽略 */
+    }
     const last = entry.lastActiveAt || entry.createdAt || now;
     if (now - last < HIBERNATE_AFTER_MS) continue;
     // 记录 URL 后销毁；UI 侧 tab 对象保留，激活时会重新加载
-    entry.hibernatedUrl = (() => { try { return wc.getURL(); } catch { return ""; } })();
+    entry.hibernatedUrl = (() => {
+      try {
+        return wc.getURL();
+      } catch {
+        return "";
+      }
+    })();
     try {
       win.contentView.removeChildView(entry.view);
-    } catch { /* 已移除 */ }
-    try { wc.close(); } catch { /* 已销毁 */ }
+    } catch {
+      /* 已移除 */
+    }
+    try {
+      wc.close();
+    } catch {
+      /* 已销毁 */
+    }
     tabViews.delete(tabId);
     count += 1;
     sendToUI("omnibox:tab-hibernated", { tabId, url: entry.hibernatedUrl });
@@ -558,7 +670,11 @@ function startHibernateLoop() {
   if (hibernateTimer) clearInterval(hibernateTimer);
   // 每分钟检查一次；休眠阈值本身是分钟级，检查频率无需更高
   hibernateTimer = setInterval(() => {
-    try { hibernateIdleTabs(); } catch (err) { console.warn(`[hibernate] 检查异常：${err?.message ?? err}`); }
+    try {
+      hibernateIdleTabs();
+    } catch (err) {
+      console.warn(`[hibernate] 检查异常：${err?.message ?? err}`);
+    }
   }, 60_000);
   if (hibernateTimer.unref) hibernateTimer.unref();
 }
@@ -572,10 +688,18 @@ function sendToUI(channel, payload) {
 // ---------------------------------------------------------------------------
 
 const MIME_EXT = {
-  "image/jpeg": ".jpg", "image/png": ".png", "image/gif": ".gif",
-  "image/webp": ".webp", "image/avif": ".avif", "image/svg+xml": ".svg",
-  "image/bmp": ".bmp", "video/mp4": ".mp4", "video/webm": ".webm",
-  "video/quicktime": ".mov", "video/x-m4v": ".m4v", "application/octet-stream": ".bin",
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/gif": ".gif",
+  "image/webp": ".webp",
+  "image/avif": ".avif",
+  "image/svg+xml": ".svg",
+  "image/bmp": ".bmp",
+  "video/mp4": ".mp4",
+  "video/webm": ".webm",
+  "video/quicktime": ".mov",
+  "video/x-m4v": ".m4v",
+  "application/octet-stream": ".bin",
 };
 
 function defaultGrabberDir() {
@@ -613,18 +737,29 @@ function saveGrabberConfig(patch) {
 /** 保存目录：不存在时按需创建，返回绝对路径 */
 function grabberDir() {
   const target = getGrabberConfig().dir || defaultGrabberDir();
-  try { mkdirSync(target, { recursive: true }); } catch { /* 下载时会再报错 */ }
+  try {
+    mkdirSync(target, { recursive: true });
+  } catch {
+    /* 下载时会再报错 */
+  }
   return target;
 }
 
 function safeFilename(name) {
-  return basename(String(name || "download")).replace(/[\\/:*?"<>|]/g, "_").slice(0, 160) || "download";
+  return (
+    basename(String(name || "download"))
+      .replace(/[\\/:*?"<>|]/g, "_")
+      .slice(0, 160) || "download"
+  );
 }
 
 /** CDN 常返回无扩展名的文件名，用响应 MIME 补齐 */
 function withExtension(name, mime, kind) {
   if (/\.[a-z0-9]{2,5}$/i.test(name)) return name;
-  const main = String(mime || "").split(";")[0].trim().toLowerCase();
+  const main = String(mime || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
   return name + (MIME_EXT[main] || (kind === "video" ? ".mp4" : ".jpg"));
 }
 
@@ -633,7 +768,9 @@ function broadcastToViews(channel, payload) {
     try {
       const wc = view.webContents;
       if (!wc.isDestroyed()) wc.send(channel, payload);
-    } catch { /* 视图销毁中 */ }
+    } catch {
+      /* 视图销毁中 */
+    }
   }
 }
 
@@ -647,7 +784,11 @@ function eachContentFrame(wc, cb) {
     cb(frame);
     for (const child of frame.frames || []) walk(child, depth + 1);
   };
-  try { walk(wc.mainFrame, 0); } catch { /* 视图销毁 / frame 树重建 */ }
+  try {
+    walk(wc.mainFrame, 0);
+  } catch {
+    /* 视图销毁 / frame 树重建 */
+  }
 }
 
 /**
@@ -670,7 +811,9 @@ function injectFrameBridges(wc) {
     try {
       const p = frame.executeJavaScript(src);
       if (p && typeof p.catch === "function") p.catch(() => {});
-    } catch { /* frame 尚未就绪：dom-ready / did-frame-navigate / 动态插入时会再补 */ }
+    } catch {
+      /* frame 尚未就绪：dom-ready / did-frame-navigate / 动态插入时会再补 */
+    }
   });
 }
 
@@ -685,7 +828,11 @@ function maybeRecordMedia(details) {
   // 根本不是媒体的地址并失败。isMediaFile / isSegmentUrl 已把判定锚定到路径。
   if (!(isMediaFile(url) || isSegmentUrl(url))) return;
   let host = "";
-  try { host = new URL(url).host; } catch { /* 忽略 */ }
+  try {
+    host = new URL(url).host;
+  } catch {
+    /* 忽略 */
+  }
   mediaSightings.push({ url, host, ts: Date.now(), wcId: details.webContentsId ?? -1, type });
   if (mediaSightings.length > 240) mediaSightings.splice(0, 60);
 }
@@ -697,18 +844,39 @@ function maybeRecordMedia(details) {
  */
 function streamLabel(url, host) {
   let pathname = String(url || "");
-  try { pathname = new URL(url).pathname; } catch { /* 忽略 */ }
+  try {
+    pathname = new URL(url).pathname;
+  } catch {
+    /* 忽略 */
+  }
   const parts = pathname.split("/").filter(Boolean);
   let file = parts[parts.length - 1] || host || "视频";
-  try { file = decodeURIComponent(file); } catch { /* 保留原样 */ }
+  try {
+    file = decodeURIComponent(file);
+  } catch {
+    /* 保留原样 */
+  }
   const short = file.length > 30 ? file.slice(0, 29) + "…" : file;
   const ext = (/\.([a-z0-9]{2,5})(?:[?#]|$)/i.exec(pathname) || [, ""])[1].toLowerCase();
-  const format = ext === "m3u8" ? "HLS 清单" : ext === "mpd" ? "DASH 清单"
-    : ext === "ts" ? "TS 分片" : /^m4[sf]$/.test(ext) ? "fMP4 分片"
-    : ext ? ext.toUpperCase() + " 文件" : "视频地址";
+  const format =
+    ext === "m3u8"
+      ? "HLS 清单"
+      : ext === "mpd"
+        ? "DASH 清单"
+        : ext === "ts"
+          ? "TS 分片"
+          : /^m4[sf]$/.test(ext)
+            ? "fMP4 分片"
+            : ext
+              ? ext.toUpperCase() + " 文件"
+              : "视频地址";
   // B 站 DASH 的轨道 / 清晰度常是 5~6 位数字（30280.m4s、/30080/seg-1.m4s），
   // 用它当「轨道编号」比截断 URL 更容易区分视频轨与音频轨。
-  const nums = parts.slice(-3).join("/").match(/\d{4,6}/g) || [];
+  const nums =
+    parts
+      .slice(-3)
+      .join("/")
+      .match(/\d{4,6}/g) || [];
   const track = nums.length ? `#${nums[nums.length - 1]}` : "";
   return { short, format, track };
 }
@@ -718,7 +886,10 @@ function streamCandidatesFor(wcId) {
   const now = Date.now();
   const seen = new Set();
   const recent = [...mediaSightings].reverse().filter((s) => now - s.ts < 15 * 60 * 1000);
-  const ordered = [...recent.filter((s) => s.wcId === wcId), ...recent.filter((s) => s.wcId !== wcId)];
+  const ordered = [
+    ...recent.filter((s) => s.wcId === wcId),
+    ...recent.filter((s) => s.wcId !== wcId),
+  ];
   const observed = new Set(ordered.map((s) => s.url)).size;
   // 带签名的分片地址通常只活几分钟；候选窗口却放宽到 15 分钟，用户「先播放、
   // 过一会儿再点虚线框」拿到的很可能已是一串 403 / 404。把每个地址的年龄回给 UI，
@@ -757,36 +928,50 @@ function streamCandidatesFor(wcId) {
   // B 站 DASH 与抖音 MSE 都属于这一类（init + 一串 media 分片）。
   const rawGroups = groupSegmentUrls(ordered.filter((s) => isSegmentUrl(s.url)).map((s) => s.url))
     .filter((g) => g.urls.length >= 2)
-    .filter((g) => !g.urls.some((u) => isPlaylistUrl(u)));   // 清单组不伪装成分片组候选
+    .filter((g) => !g.urls.some((u) => isPlaylistUrl(u))); // 清单组不伪装成分片组候选
   // 图片序列 / 字幕 / 网页地址也可能带 seg-1 之类的序号而被聚成组，但它们不是视频分片。
   // 这种假组以前会顶着「★ 完整视频（推荐）」出现在候选里，点整片拷贝才在
   // onlyMediaSegments 里被剔空报错；这里提前过滤，并把剔除数量回给 UI 作为提示。
   const usableGroups = rawGroups.filter((g) => hasUsableMediaSegment(g.urls));
   const skippedGroups = rawGroups.length - usableGroups.length;
-  const groups = usableGroups.slice(0, 6)
-    .map((g, i) => {
-      const id = `sg-${wcId}-${i}`;
-      // observedTs = 这一组最早被观察到的时间。点击时只接受「比它更新」的观察来重放，
-      // 否则页面里一条更旧的带签名地址可能反过来覆盖掉刚拿到的新地址。
-      const observed = g.urls.map((u) => tsByUrl.get(u) || 0).filter(Boolean);
-      const observedTs = observed.length ? Math.min(...observed) : 0;
-      streamGroups.set(id, {
-        urls: g.urls, kind: g.kind, ts: now, key: g.key, wcId, observedTs,
-      });
-      const meta = streamLabel(g.urls.find((u) => !/init/i.test(u)) || g.urls[0], g.host);
-      const groupLatest = g.urls.reduce((m, u) => Math.max(m, tsByUrl.get(u) || 0), 0);
-      const age = describeFreshness(groupLatest, now);
-      // 缓存键忽略签名 query：即使观察早于签名有效期，本地字节仍是可用的。
-      // 把「已缓存多少片」回传给面板，用户不必靠重播赌运气。
-      const cachePlan = getPlaybackCache().plan(g.urls);
-      return {
-        id, key: g.key, kind: g.kind, host: g.host, count: g.urls.length, sample: g.urls[0],
-        label: meta.short, format: g.kind === "ts" ? "TS 分片" : "fMP4 分片",
-        track: meta.track, recommended: i === 0,
-        ageSec: age.seconds, stale: age.stale,
-        cached: cachePlan.cached.length, cacheTotal: cachePlan.total, cacheComplete: cachePlan.complete,
-      };
+  const groups = usableGroups.slice(0, 6).map((g, i) => {
+    const id = `sg-${wcId}-${i}`;
+    // observedTs = 这一组最早被观察到的时间。点击时只接受「比它更新」的观察来重放，
+    // 否则页面里一条更旧的带签名地址可能反过来覆盖掉刚拿到的新地址。
+    const observed = g.urls.map((u) => tsByUrl.get(u) || 0).filter(Boolean);
+    const observedTs = observed.length ? Math.min(...observed) : 0;
+    streamGroups.set(id, {
+      urls: g.urls,
+      kind: g.kind,
+      ts: now,
+      key: g.key,
+      wcId,
+      observedTs,
     });
+    const meta = streamLabel(g.urls.find((u) => !/init/i.test(u)) || g.urls[0], g.host);
+    const groupLatest = g.urls.reduce((m, u) => Math.max(m, tsByUrl.get(u) || 0), 0);
+    const age = describeFreshness(groupLatest, now);
+    // 缓存键忽略签名 query：即使观察早于签名有效期，本地字节仍是可用的。
+    // 把「已缓存多少片」回传给面板，用户不必靠重播赌运气。
+    const cachePlan = getPlaybackCache().plan(g.urls);
+    return {
+      id,
+      key: g.key,
+      kind: g.kind,
+      host: g.host,
+      count: g.urls.length,
+      sample: g.urls[0],
+      label: meta.short,
+      format: g.kind === "ts" ? "TS 分片" : "fMP4 分片",
+      track: meta.track,
+      recommended: i === 0,
+      ageSec: age.seconds,
+      stale: age.stale,
+      cached: cachePlan.cached.length,
+      cacheTotal: cachePlan.total,
+      cacheComplete: cachePlan.complete,
+    };
+  });
   if (streamGroups.size > 40) {
     for (const [k, v] of streamGroups) {
       if (now - v.ts > 15 * 60 * 1000) streamGroups.delete(k);
@@ -829,10 +1014,18 @@ function normalizeGrabItems(items) {
 
 function publicGrab(rec) {
   return {
-    id: rec.id, filename: rec.filename, url: rec.url, kind: rec.kind,
-    pageUrl: rec.pageUrl, pageTitle: rec.pageTitle, host: rec.host,
-    state: rec.state, path: rec.path || "", size: rec.size || 0,
-    time: rec.time, attempt: rec.attempt,
+    id: rec.id,
+    filename: rec.filename,
+    url: rec.url,
+    kind: rec.kind,
+    pageUrl: rec.pageUrl,
+    pageTitle: rec.pageTitle,
+    host: rec.host,
+    state: rec.state,
+    path: rec.path || "",
+    size: rec.size || 0,
+    time: rec.time,
+    attempt: rec.attempt,
   };
 }
 
@@ -846,7 +1039,11 @@ function mirrorGrabTask(phase, rec, extra = {}) {
   const id = `grab-${rec.id}`;
   if (phase === "start") {
     sendToUI("omnibox:download", {
-      phase: "start", id, filename: rec.filename, path: "", url: rec.pageUrl || "",
+      phase: "start",
+      id,
+      filename: rec.filename,
+      path: "",
+      url: rec.pageUrl || "",
       synthetic: true,
     });
     return;
@@ -866,20 +1063,35 @@ function consumePendingGrab(url, chain = []) {
  */
 function startGrab(wc, payload = {}) {
   const items = normalizeGrabItems(payload.items);
-  if (!items.length) return { ok: false, error: "没有可用的 http(s) 媒体地址（blob / data 地址不能直接下载）" };
+  if (!items.length)
+    return { ok: false, error: "没有可用的 http(s) 媒体地址（blob / data 地址不能直接下载）" };
   if (!wc || wc.isDestroyed()) return { ok: false, error: "页面视图已关闭" };
 
   const pageUrl = isHttpUrl(payload.pageUrl) ? String(payload.pageUrl) : "";
   const first = items.shift();
   let host = "";
-  try { host = new URL(first.url).host; } catch { /* 忽略 */ }
+  try {
+    host = new URL(first.url).host;
+  } catch {
+    /* 忽略 */
+  }
 
   const rec = {
     id: ++grabSeq,
-    url: first.url, filename: first.filename, kind: first.kind, label: first.label,
-    pageUrl, pageTitle: String(payload.pageTitle || "").slice(0, 120), host,
-    candidates: items, attempt: 1, wcId: wc.id, state: "starting",
-    path: "", size: 0, time: Date.now(),
+    url: first.url,
+    filename: first.filename,
+    kind: first.kind,
+    label: first.label,
+    pageUrl,
+    pageTitle: String(payload.pageTitle || "").slice(0, 120),
+    host,
+    candidates: items,
+    attempt: 1,
+    wcId: wc.id,
+    state: "starting",
+    path: "",
+    size: 0,
+    time: Date.now(),
   };
   pendingGrabs.push(rec);
   try {
@@ -897,7 +1109,9 @@ function startGrab(wc, payload = {}) {
     if (idx < 0) return;
     pendingGrabs.splice(idx, 1);
     sendToUI("omnibox:grabber-item", {
-      phase: "finish", id: rec.id, state: "failed",
+      phase: "finish",
+      id: rec.id,
+      state: "failed",
       note: "下载未开始：地址可能被站点拦截，或需要登录后才能访问",
     });
   }, 12000).unref?.();
@@ -925,7 +1139,9 @@ function retryGrab(rec) {
     return false;
   }
   sendToUI("omnibox:grabber-item", {
-    phase: "retry", ...publicGrab(rec), note: `第 ${rec.attempt} 个候选地址`,
+    phase: "retry",
+    ...publicGrab(rec),
+    note: `第 ${rec.attempt} 个候选地址`,
   });
   return true;
 }
@@ -938,25 +1154,44 @@ function grabFromContext(wc, params) {
   let items = [];
   if (/^blob:/i.test(src)) {
     const found = streamCandidatesFor(wc.id);
-    const direct = found.items.filter((c) => !c.playlist).slice(0, 3).map((c) => ({
-      url: c.url, kind: "video", label: "检测到的视频直链", filename: c.filename,
-    }));
+    const direct = found.items
+      .filter((c) => !c.playlist)
+      .slice(0, 3)
+      .map((c) => ({
+        url: c.url,
+        kind: "video",
+        label: "检测到的视频直链",
+        filename: c.filename,
+      }));
     if (direct.length) return startGrab(wc, { ...base, items: direct });
     // 自定义播放器：没有直链就整片拷贝清单 / 分片组，不再只回「请用外部工具」
     const playlist = found.items.find((c) => c.playlist);
-    if (playlist) return startStreamGrab(wc, { ...base, url: playlist.url, pageTitle: wc.getTitle() });
+    if (playlist)
+      return startStreamGrab(wc, { ...base, url: playlist.url, pageTitle: wc.getTitle() });
     const videoGroup = found.groups[0];
     if (videoGroup) {
       return startStreamGrab(wc, {
-        ...base, groupId: videoGroup.id, audioGroupId: found.groups[1]?.id,
+        ...base,
+        groupId: videoGroup.id,
+        audioGroupId: found.groups[1]?.id,
         pageTitle: wc.getTitle(),
       });
     }
     return { ok: false, error: "该视频是分片流媒体，未检测到可保存的原视频地址" };
   } else {
-    items.push({ url: src, kind, label: "右键菜单", filename: grabberPure.filenameFromUrl(src, kind) });
+    items.push({
+      url: src,
+      kind,
+      label: "右键菜单",
+      filename: grabberPure.filenameFromUrl(src, kind),
+    });
     if (isHttpUrl(params?.linkURL)) {
-      items.push({ url: params.linkURL, kind, label: "链接地址", filename: grabberPure.filenameFromUrl(params.linkURL, kind) });
+      items.push({
+        url: params.linkURL,
+        kind,
+        label: "链接地址",
+        filename: grabberPure.filenameFromUrl(params.linkURL, kind),
+      });
     }
   }
   return startGrab(wc, { ...base, items });
@@ -974,16 +1209,19 @@ const STREAM_GRAB_TIMEOUT_MS = 4 * 60 * 1000;
  * 但「首字节前就卡死」或「下到一半突然断流」不该傻等那么久——120 秒足够覆盖
  * 正常分片间隔，又能在 CDN 挂起时快速失败，避免界面一直停在「0 B 已下载」。
  */
-const STREAM_STALL_MS = Number(process.env.OMNIBOX_STREAM_STALL_MS) > 0
-  ? Math.max(1000, Math.floor(Number(process.env.OMNIBOX_STREAM_STALL_MS)))
-  : 120 * 1000;
+const STREAM_STALL_MS =
+  Number(process.env.OMNIBOX_STREAM_STALL_MS) > 0
+    ? Math.max(1000, Math.floor(Number(process.env.OMNIBOX_STREAM_STALL_MS)))
+    : 120 * 1000;
 /**
  * 内存拼接阈值：旧实现把全部分片 Buffer 存进数组再 concat，1000+ 分片会把主进程撑爆，
  * 所以以前直接拒绝「分片过多」。超过此值改走磁盘分段流式拼接（每片落盘即释放）。
  * 环境变量只用于端到端验证把阈值调小，让 3 片 fixture 也覆盖大分片路径。
  */
-const STREAM_INLINE_MAX_SEGMENTS = Number(process.env.OMNIBOX_STREAM_INLINE_MAX) > 0
-  ? Math.floor(Number(process.env.OMNIBOX_STREAM_INLINE_MAX)) : 800;
+const STREAM_INLINE_MAX_SEGMENTS =
+  Number(process.env.OMNIBOX_STREAM_INLINE_MAX) > 0
+    ? Math.floor(Number(process.env.OMNIBOX_STREAM_INLINE_MAX))
+    : 800;
 /** 硬上限约 3 小时视频（2s 分片），以及磁盘写入保护 */
 const STREAM_MAX_SEGMENTS = 6000;
 const STREAM_MAX_TOTAL_BYTES = 4 * 1024 ** 3;
@@ -1007,7 +1245,9 @@ function findFfmpeg() {
     try {
       const full = join(dir, exe);
       if (existsSync(full)) return (ffmpegPath = full);
-    } catch { /* 忽略非法 PATH 段 */ }
+    } catch {
+      /* 忽略非法 PATH 段 */
+    }
   }
   return (ffmpegPath = "");
 }
@@ -1016,16 +1256,41 @@ function runFfmpeg(bin, args, timeoutMs = 120000, signal) {
   return new Promise((resolve, reject) => {
     const p = spawn(bin, args, { windowsHide: true, stdio: ["ignore", "ignore", "pipe"] });
     let err = "";
-    p.stderr?.on("data", (d) => { err = (err + String(d)).slice(-4000); });
+    p.stderr?.on("data", (d) => {
+      err = (err + String(d)).slice(-4000);
+    });
     if (signal) {
-      if (signal.aborted) { try { p.kill(); } catch { /* 忽略 */ } }
-      else signal.addEventListener("abort", () => { try { p.kill(); } catch { /* 忽略 */ } }, { once: true });
+      if (signal.aborted) {
+        try {
+          p.kill();
+        } catch {
+          /* 忽略 */
+        }
+      } else
+        signal.addEventListener(
+          "abort",
+          () => {
+            try {
+              p.kill();
+            } catch {
+              /* 忽略 */
+            }
+          },
+          { once: true },
+        );
     }
     const timer = setTimeout(() => {
-      try { p.kill(); } catch { /* 忽略 */ }
+      try {
+        p.kill();
+      } catch {
+        /* 忽略 */
+      }
       reject(new Error("ffmpeg 超时"));
     }, timeoutMs);
-    p.on("error", (e) => { clearTimeout(timer); reject(e); });
+    p.on("error", (e) => {
+      clearTimeout(timer);
+      reject(e);
+    });
     p.on("close", (code) => {
       clearTimeout(timer);
       if (code === 0) resolve();
@@ -1051,7 +1316,10 @@ function combineSignals(...sigs) {
   const ctrl = new AbortController();
   for (const s of sigs) {
     if (!s) continue;
-    if (s.aborted) { ctrl.abort(); break; }
+    if (s.aborted) {
+      ctrl.abort();
+      break;
+    }
     s.addEventListener("abort", () => ctrl.abort(), { once: true });
   }
   return ctrl.signal;
@@ -1067,7 +1335,9 @@ function livePageUrl(ctx = {}) {
     const wc = Number.isFinite(Number(ctx.wcId)) ? webContents.fromId(Number(ctx.wcId)) : null;
     const url = wc && !wc.isDestroyed() ? wc.getURL() : "";
     if (isHttpUrl(url)) return url;
-  } catch { /* 视图已销毁 */ }
+  } catch {
+    /* 视图已销毁 */
+  }
   return isHttpUrl(ctx.pageUrl) ? String(ctx.pageUrl) : "";
 }
 
@@ -1078,13 +1348,19 @@ async function fetchSessionBuffer(url, ctx = {}, opts = {}) {
   const headers = { "User-Agent": ses.getUserAgent(), Accept: "*/*" };
   if (livePage) {
     headers.Referer = livePage;
-    try { headers.Origin = new URL(livePage).origin; } catch { /* 忽略 */ }
+    try {
+      headers.Origin = new URL(livePage).origin;
+    } catch {
+      /* 忽略 */
+    }
   }
   try {
     const cookies = await ses.cookies.get({ url });
     const jar = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
     if (jar) headers.Cookie = jar;
-  } catch { /* 忽略 */ }
+  } catch {
+    /* 忽略 */
+  }
   const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 60000;
   const onProgress = typeof opts.onProgress === "function" ? opts.onProgress : null;
   // onProgress 统一上报「增量字节」：session.fetch 只在完成后给一次总长，
@@ -1105,10 +1381,13 @@ async function fetchSessionBuffer(url, ctx = {}, opts = {}) {
   const fetchPromise = ses.fetch(url, { headers, redirect: "follow", signal: combined });
   fetchPromise.catch(() => {}); // 吸收竞速胜出后的迟到 abort 拒绝，避免未处理 rejection
   const hardGuard = new Promise((_, reject) =>
-    setTimeout(() => reject(new Error("下载超时")), timeoutMs + 500));
+    setTimeout(() => reject(new Error("下载超时")), timeoutMs + 500),
+  );
   try {
     if (opts.signal?.aborted) throw new Error("下载已取消");
-    const res = await Promise.race([fetchPromise, hardGuard]).finally(() => clearTimeout(localTimer));
+    const res = await Promise.race([fetchPromise, hardGuard]).finally(() =>
+      clearTimeout(localTimer),
+    );
     if (!res.ok) {
       // 带上结构化状态码：上层 classifyStreamFailure 才能区分「403 防盗链」
       // 与「404 签名过期」，而不是只丢一句干巴巴的 HTTP 403 给用户。
@@ -1130,9 +1409,13 @@ async function fetchSessionBuffer(url, ctx = {}, opts = {}) {
     // Node 通道用独立 TLS 指纹与连接池，往往能拿到 Chromium 拿不到的字节。
     if (!shouldFallbackToNode(err)) throw err;
     const nodeTimeout = Math.min(timeoutMs, 15000);
-    console.warn(`[grabber] Chromium 层拦截/超时，改走 Node https（≤${nodeTimeout}ms）：${err?.message ?? err} · ${shortUrl(url)}`);
+    console.warn(
+      `[grabber] Chromium 层拦截/超时，改走 Node https（≤${nodeTimeout}ms）：${err?.message ?? err} · ${shortUrl(url)}`,
+    );
     return nodeHttpsBuffer(url, headers, {
-      timeoutMs: nodeTimeout, signal: opts.signal, onProgress: (received) => report(received),
+      timeoutMs: nodeTimeout,
+      signal: opts.signal,
+      onProgress: (received) => report(received),
     }).catch((e) => {
       e.stage = String(opts.stage || "媒体请求");
       throw e;
@@ -1146,17 +1429,27 @@ function shortUrl(url) {
     const u = new URL(String(url));
     const tail = u.pathname.split("/").filter(Boolean).pop() || "";
     return `${u.host}/${tail.slice(0, 40)}`;
-  } catch { return String(url).slice(0, 64); }
+  } catch {
+    return String(url).slice(0, 64);
+  }
 }
 
 /** 取 URL 的 host，用于错误提示（不暴露签名查询串） */
 function hostOf(url) {
-  try { return new URL(String(url)).host; } catch { return String(url).slice(0, 48); }
+  try {
+    return new URL(String(url)).host;
+  } catch {
+    return String(url).slice(0, 48);
+  }
 }
 
 /** 两个 URL 是否同 host（用于协议投回后重定向仍能匹配到自动开面板） */
 function sameHost(a, b) {
-  try { return new URL(String(a)).host === new URL(String(b)).host; } catch { return false; }
+  try {
+    return new URL(String(a)).host === new URL(String(b)).host;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -1177,17 +1470,17 @@ async function forEachSegment(urls, ctx, onBuffer, onStep, opts = {}) {
   const cacheStats = opts.cacheStats || null;
   let next = 0;
   let done = 0;
-  let totalBytes = 0;   // 全局已成功累计字节：只在分片成功后提交，绝不回滚，避免并发 worker 互相覆盖
+  let totalBytes = 0; // 全局已成功累计字节：只在分片成功后提交，绝不回滚，避免并发 worker 互相覆盖
   const worker = async () => {
     while (next < urls.length) {
       if (signal?.aborted) throw new Error("下载已取消");
       const i = next++;
       const ckey = cache ? segmentCacheKey(urls[i]) : "";
       let lastErr = null;
-      let segBytes = 0;   // 当前分片自己的累计字节（重试时清 0，不污染全局）
+      let segBytes = 0; // 当前分片自己的累计字节（重试时清 0，不污染全局）
       for (let attempt = 0; attempt < attempts; attempt++) {
         if (signal?.aborted) throw new Error("下载已取消");
-        segBytes = 0;     // 重试要回滚本片已上报的字节，避免进度虚高
+        segBytes = 0; // 重试要回滚本片已上报的字节，避免进度虚高
         try {
           let buf;
           const hit = ckey ? cache.get(ckey) : null;
@@ -1199,22 +1492,40 @@ async function forEachSegment(urls, ctx, onBuffer, onStep, opts = {}) {
             onBytes?.(totalBytes + segBytes);
             if (cacheStats) cacheStats.hits += 1;
           } else {
-            buf = (await fetchSessionBuffer(urls[i], ctx, {
-              timeoutMs, signal, stage: "分片下载",
-              onProgress: (delta) => { segBytes += delta; onBytes?.(totalBytes + segBytes); },
-            })).buffer;
+            buf = (
+              await fetchSessionBuffer(urls[i], ctx, {
+                timeoutMs,
+                signal,
+                stage: "分片下载",
+                onProgress: (delta) => {
+                  segBytes += delta;
+                  onBytes?.(totalBytes + segBytes);
+                },
+              })
+            ).buffer;
             // 回写解密前的原始网络字节：AES 密文分片同样可复用；中途失败后
             // 重试只下缺失片，不必从头再来。缓存写失败不影响本次下载。
-            if (ckey && buf.length && buf.length <= MAX_SEGMENT_CACHE_BYTES &&
-                cacheBodyAllowed(classifyMediaBuffer(buf))) {
-              try { cache.put(ckey, buf, { host: hostOf(urls[i]) }); } catch { /* 忽略 */ }
+            if (
+              ckey &&
+              buf.length &&
+              buf.length <= MAX_SEGMENT_CACHE_BYTES &&
+              cacheBodyAllowed(classifyMediaBuffer(buf))
+            ) {
+              try {
+                cache.put(ckey, buf, { host: hostOf(urls[i]) });
+              } catch {
+                /* 忽略 */
+              }
             }
           }
           if (decrypt) {
-            try { buf = decrypt(buf, urls[i]); }
-            catch (e) {
+            try {
+              buf = decrypt(buf, urls[i]);
+            } catch (e) {
               // 密钥错 / 长度不对：重试同一个 URL 也只会拿到同样的密文，直接判失败。
-              const err = new Error(`第 ${i + 1}/${urls.length} 个分片解密失败：${String(e?.message || e)}`);
+              const err = new Error(
+                `第 ${i + 1}/${urls.length} 个分片解密失败：${String(e?.message || e)}`,
+              );
               err.nonRetryable = true;
               err.stage = "AES-128 解密";
               throw err;
@@ -1226,7 +1537,7 @@ async function forEachSegment(urls, ctx, onBuffer, onStep, opts = {}) {
           if (!isSafeMediaBuffer(buf)) {
             const err = new Error(
               `第 ${i + 1}/${urls.length} 个分片返回的是${mediaBodyLabel(bodyKind)}（${bodyKind}），` +
-              "不是视频分片；已停止，请重新播放视频后选择真实的视频分片候选",
+                "不是视频分片；已停止，请重新播放视频后选择真实的视频分片候选",
             );
             err.nonRetryable = true;
             throw err;
@@ -1238,8 +1549,9 @@ async function forEachSegment(urls, ctx, onBuffer, onStep, opts = {}) {
             err.nonRetryable = true;
             throw err;
           }
-          try { onBuffer?.(i, buf, totalBytes + segBytes); }
-          catch (e) {
+          try {
+            onBuffer?.(i, buf, totalBytes + segBytes);
+          } catch (e) {
             const err = new Error(`第 ${i + 1} 个分片写入磁盘失败：${e?.message ?? e}`);
             err.nonRetryable = true;
             throw err;
@@ -1249,7 +1561,7 @@ async function forEachSegment(urls, ctx, onBuffer, onStep, opts = {}) {
         } catch (err) {
           lastErr = err;
           if (signal?.aborted) throw err;
-          if (err?.nonRetryable) break;   // 同一 URL 重试也只会拿到同样的非媒体响应
+          if (err?.nonRetryable) break; // 同一 URL 重试也只会拿到同样的非媒体响应
           if (attempt + 1 < attempts) {
             await new Promise((r) => setTimeout(r, 200 * (attempt + 1) ** 2));
           }
@@ -1258,17 +1570,19 @@ async function forEachSegment(urls, ctx, onBuffer, onStep, opts = {}) {
       if (lastErr) {
         if (lastErr.nonRetryable) throw lastErr;
         // 失败地址只留 host/文件名：整条带 token 的签名 URL 既刷屏又会泄漏到日志。
-        console.warn(`[grabber] 分片 ${i + 1}/${urls.length} 下载失败：${lastErr.message} · ${shortUrl(urls[i])}`);
+        console.warn(
+          `[grabber] 分片 ${i + 1}/${urls.length} 下载失败：${lastErr.message} · ${shortUrl(urls[i])}`,
+        );
         const err = new Error(
           `第 ${i + 1}/${urls.length} 个分片下载失败：${lastErr.message} · 失败地址：${shortUrl(urls[i])}` +
-          ` · 重试 ${attempts} 次后放弃（签名地址可能已过期，请重新播放视频后再试）`,
+            ` · 重试 ${attempts} 次后放弃（签名地址可能已过期，请重新播放视频后再试）`,
         );
         err.status = Number(lastErr.status) || 0;
         err.contentType = String(lastErr.contentType || "");
         err.stage = "分片下载";
         throw err;
       }
-      totalBytes += segBytes;   // 提交本片字节（只增不减，并发 worker 互不干扰）
+      totalBytes += segBytes; // 提交本片字节（只增不减，并发 worker 互不干扰）
       done += 1;
       onStep?.(done, urls.length, totalBytes);
     }
@@ -1279,7 +1593,15 @@ async function forEachSegment(urls, ctx, onBuffer, onStep, opts = {}) {
 /** 小片数：分片留在内存里一次 concat（沿用原有落盘 / ffmpeg 链路） */
 async function downloadSegments(urls, ctx, onStep, opts = {}) {
   const out = new Array(urls.length);
-  await forEachSegment(urls, ctx, (i, buf) => { out[i] = buf; }, onStep, opts);
+  await forEachSegment(
+    urls,
+    ctx,
+    (i, buf) => {
+      out[i] = buf;
+    },
+    onStep,
+    opts,
+  );
   return out;
 }
 
@@ -1302,8 +1624,21 @@ function readHead(path, n = 4096) {
  * 输出直接写进保存目录的最终文件名（同盘，不需要跨卷复制），失败时清理残留。
  */
 async function assembleLargeStream({
-  urls, audioUrls, ctx, id, workDir, nameFor, progress, signal, sourceUrl, host, onBytes,
-  decrypt, aesLabel, cache, cacheStats,
+  urls,
+  audioUrls,
+  ctx,
+  id,
+  workDir,
+  nameFor,
+  progress,
+  signal,
+  sourceUrl,
+  host,
+  onBytes,
+  decrypt,
+  aesLabel,
+  cache,
+  cacheStats,
 }) {
   const dir = join(workDir, `.omnibox-stream-${id}`);
   mkdirSync(dir, { recursive: true });
@@ -1311,10 +1646,24 @@ async function assembleLargeStream({
   const ext = urls.some((u) => /\.ts(?:[?#]|$)/i.test(u)) ? "ts" : "mp4";
   const outPath = uniquePath(join(workDir, nameFor(ext)));
   const cleanupDir = () => {
-    try { for (const f of readdirSync(dir)) unlinkSync(join(dir, f)); } catch { /* 忽略 */ }
-    try { rmdirSync(dir); } catch { /* 忽略 */ }
+    try {
+      for (const f of readdirSync(dir)) unlinkSync(join(dir, f));
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      rmdirSync(dir);
+    } catch {
+      /* 忽略 */
+    }
   };
-  const dropOutput = () => { try { unlinkSync(outPath); } catch { /* 忽略 */ } };
+  const dropOutput = () => {
+    try {
+      unlinkSync(outPath);
+    } catch {
+      /* 忽略 */
+    }
+  };
   try {
     const n = urls.length;
     const an = audioUrls.length;
@@ -1324,14 +1673,20 @@ async function assembleLargeStream({
     const videoProgress = (done, bytes, force = false) => {
       if (done) videoDone = done;
       videoBytes = bytes;
-      const total = done > 0 ? Math.round(bytes / done * n) : 0;
-      progress(2 + 60 * (done / Math.max(1, n)),
+      const total = done > 0 ? Math.round((bytes / done) * n) : 0;
+      progress(
+        2 + 60 * (done / Math.max(1, n)),
         `长视频 · 视频轨 ${done}/${n} 片 · ${progressNote(bytes, total)}`,
-        bytes, total, total > 0, force);
+        bytes,
+        total,
+        total > 0,
+        force,
+      );
     };
-    progress(2, `长视频共 ${n} 个分片，改用磁盘分段拷贝（不会占用大量内存）`,
-      0, 0, false, true);
-    await forEachSegment(urls, ctx,
+    progress(2, `长视频共 ${n} 个分片，改用磁盘分段拷贝（不会占用大量内存）`, 0, 0, false, true);
+    await forEachSegment(
+      urls,
+      ctx,
       (i, buf) => {
         const p = join(dir, `v-${String(i).padStart(6, "0")}.seg`);
         writeFileSync(p, buf);
@@ -1339,23 +1694,48 @@ async function assembleLargeStream({
       },
       (done, _total, bytes) => videoProgress(done, bytes, true),
       {
-        signal, maxBytes: STREAM_MAX_TOTAL_BYTES, decrypt, cache, cacheStats,
-        onBytes: (b) => { if (typeof onBytes === "function") onBytes(b); videoProgress(videoDone, b); },
-      });
+        signal,
+        maxBytes: STREAM_MAX_TOTAL_BYTES,
+        decrypt,
+        cache,
+        cacheStats,
+        onBytes: (b) => {
+          if (typeof onBytes === "function") onBytes(b);
+          videoProgress(videoDone, b);
+        },
+      },
+    );
 
     const audioPaths = new Array(an);
     if (an) {
-      await forEachSegment(audioUrls, ctx,
+      await forEachSegment(
+        audioUrls,
+        ctx,
         (i, buf) => {
           const p = join(dir, `a-${String(i).padStart(6, "0")}.seg`);
           writeFileSync(p, buf);
           audioPaths[i] = p;
         },
-        (done, _total, bytes) => progress(62 + 30 * (done / an),
-          `长视频 · 音频轨 ${done}/${an} 片 · ${progressNote(videoBytes + bytes, 0)}`,
-          videoBytes + bytes, 0, false, true),
-        { signal, maxBytes: STREAM_MAX_TOTAL_BYTES, decrypt, cache, cacheStats,
-          onBytes: (b) => { if (typeof onBytes === "function") onBytes(b); } });
+        (done, _total, bytes) =>
+          progress(
+            62 + 30 * (done / an),
+            `长视频 · 音频轨 ${done}/${an} 片 · ${progressNote(videoBytes + bytes, 0)}`,
+            videoBytes + bytes,
+            0,
+            false,
+            true,
+          ),
+        {
+          signal,
+          maxBytes: STREAM_MAX_TOTAL_BYTES,
+          decrypt,
+          cache,
+          cacheStats,
+          onBytes: (b) => {
+            if (typeof onBytes === "function") onBytes(b);
+          },
+        },
+      );
     }
 
     if (!videoPaths[0] || !isSafeMediaBuffer(readFileSync(videoPaths[0]))) {
@@ -1415,7 +1795,11 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
   const onBytesOuter = typeof opts.onBytes === "function" ? opts.onBytes : null;
   const emit = (phase, extra) => {
     sendToUI("omnibox:grabber-item", { phase, id, ...extra });
-    try { onEvent?.(phase, extra); } catch { /* 忽略 */ }
+    try {
+      onEvent?.(phase, extra);
+    } catch {
+      /* 忽略 */
+    }
   };
   let lastEmitAt = 0;
   /**
@@ -1425,16 +1809,18 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
    */
   const progress = (percent, note, received, total, estimated, force = false) => {
     const now = Date.now();
-    if (!force && now - lastEmitAt < 400) return;   // 字节级回调节流
+    if (!force && now - lastEmitAt < 400) return; // 字节级回调节流
     lastEmitAt = now;
     emit("progress", {
       state: "progressing",
       percent: Math.max(0, Math.min(100, Math.round(percent))),
-      note, received, total, totalEstimated: !!estimated,
+      note,
+      received,
+      total,
+      totalEstimated: !!estimated,
     });
   };
-  const estimate = (bytes, done, count) =>
-    done > 0 ? Math.round(bytes / done * count) : 0;
+  const estimate = (bytes, done, count) => (done > 0 ? Math.round((bytes / done) * count) : 0);
   let segments = [];
   let sourceUrl = "";
   let host = "";
@@ -1446,7 +1832,9 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
   const cache = getPlaybackCache();
   const cacheStats = { hits: 0, total: 0 };
   const aesLabel = () =>
-    (aesPlan.size ? " · AES-128 已解密" : "") + refreshLabel(refreshedCount) + cacheLabel(cacheStats);
+    (aesPlan.size ? " · AES-128 已解密" : "") +
+    refreshLabel(refreshedCount) +
+    cacheLabel(cacheStats);
 
   // 清单 / 嗅探分组里常混有图片序列、字幕、子清单：它们不是可拼接的视频分片，
   // 一律在下载前剔除；剔完为空就明确报错，而不是把文本拼成「.mp4」。
@@ -1455,8 +1843,8 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
     if (!usable.length && list.length) {
       throw new Error(
         `该${what}只有图片 / 清单 / 字幕等非视频地址（共 ${list.length} 条），` +
-        "本工具只支持 TS / fMP4 视频分片；请重新播放视频、等画面开始缓冲几秒后再点虚线框，" +
-        "并选带 TS / fMP4 标注的分片组（DRM / 未知加密内容不解密）",
+          "本工具只支持 TS / fMP4 视频分片；请重新播放视频、等画面开始缓冲几秒后再点虚线框，" +
+          "并选带 TS / fMP4 标注的分片组（DRM / 未知加密内容不解密）",
       );
     }
     return usable;
@@ -1470,11 +1858,17 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
   const refreshGroup = (g) => {
     if (!g || !Array.isArray(g.urls)) return 0;
     const r = refreshUrlList(g.urls, mediaSightings, {
-      wcId: ctx.wcId, sinceTs: g.observedTs || g.ts || 0, now: Date.now(),
+      wcId: ctx.wcId,
+      sinceTs: g.observedTs || g.ts || 0,
+      now: Date.now(),
     });
     if (r.refreshed) {
       const seen = new Set();
-      g.urls = r.urls.filter((u) => { if (seen.has(u)) return false; seen.add(u); return true; });
+      g.urls = r.urls.filter((u) => {
+        if (seen.has(u)) return false;
+        seen.add(u);
+        return true;
+      });
       g.ts = Date.now();
       refreshedCount += r.refreshed;
     }
@@ -1487,12 +1881,17 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
   if (group) {
     // 无清单站点（B 站 DASH / MSE）：直接用页面实际请求过的分片序列
     sourceUrl = group.urls[0];
-    segments = onlyMediaSegments(group.urls.map((url) => ({ url, init: "" })), "分片组");
+    segments = onlyMediaSegments(
+      group.urls.map((url) => ({ url, init: "" })),
+      "分片组",
+    );
   } else {
     const observedTs = Number(payload.observedTs) || 0;
     // 清单自身也可能带时效签名：先用页面后来重新请求过的最新同路径地址重放一次。
     const listed = refreshSignedUrl(String(payload.url || ""), mediaSightings, {
-      wcId: ctx.wcId, sinceTs: observedTs, now: Date.now(),
+      wcId: ctx.wcId,
+      sinceTs: observedTs,
+      now: Date.now(),
     });
     if (listed.refreshed) refreshedCount++;
     sourceUrl = listed.url;
@@ -1502,12 +1901,16 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
     // 都不行就给出可操作提示，而不是把旧地址一路重试到超时。
     const fetchPlaylistText = async (u) => {
       try {
-        return (await fetchSessionBuffer(u, ctx, { signal, stage: "清单解析" })).buffer.toString("utf8");
+        return (await fetchSessionBuffer(u, ctx, { signal, stage: "清单解析" })).buffer.toString(
+          "utf8",
+        );
       } catch (e) {
         const status = Number(e?.status) || httpStatusOf(e);
         if (![401, 403, 404, 410].includes(status)) throw e;
         const alt = findFreshPlaylist(u, mediaSightings, {
-          wcId: ctx.wcId, sinceTs: observedTs, now: Date.now(),
+          wcId: ctx.wcId,
+          sinceTs: observedTs,
+          now: Date.now(),
         });
         if (!alt) {
           const hint = new Error(
@@ -1519,14 +1922,17 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
         }
         refreshedCount++;
         sourceUrl = alt;
-        return (await fetchSessionBuffer(alt, ctx, { signal, stage: "清单解析" })).buffer.toString("utf8");
+        return (await fetchSessionBuffer(alt, ctx, { signal, stage: "清单解析" })).buffer.toString(
+          "utf8",
+        );
       }
     };
     const text = await fetchPlaylistText(sourceUrl);
     if (/\.mpd(?:[?#]|$)/i.test(sourceUrl) || /^\s*(?:<\?xml|<MPD)/i.test(text)) {
       const parsed = parseDash(text, sourceUrl);
       const rep = [...parsed.representations].sort((a, b) => b.bandwidth - a.bandwidth)[0];
-      if (!rep || !rep.segments.length) throw new Error("该 MPD 没有可展开的分片，请选嗅探到的分片组");
+      if (!rep || !rep.segments.length)
+        throw new Error("该 MPD 没有可展开的分片，请选嗅探到的分片组");
       segments = onlyMediaSegments(rep.segments, "MPD");
     } else {
       let parsed = parseHls(text, sourceUrl);
@@ -1555,16 +1961,29 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
     }
   }
   if (!segments.length) throw new Error("没有解析到分片地址");
-  try { host = new URL(sourceUrl).host; } catch { /* 忽略 */ }
+  try {
+    host = new URL(sourceUrl).host;
+  } catch {
+    /* 忽略 */
+  }
 
-  const urls = orderSegments(segments.map((s) => s.url), segments[0]?.init || "");
+  const urls = orderSegments(
+    segments.map((s) => s.url),
+    segments[0]?.init || "",
+  );
   // 本地已缓存的分片完全不需要网络：先告诉用户「签名过期也能继续」，
   // 避免他因为看到旧地址提示又去反复重播。
   const cachePlan = cache.plan(urls);
   cacheStats.total = cachePlan.total;
   if (cachePlan.cached) {
-    progress(1, `本地已缓存 ${cachePlan.cached}/${urls.length} 片，签名过期也能继续…`,
-      0, 0, false, true);
+    progress(
+      1,
+      `本地已缓存 ${cachePlan.cached}/${urls.length} 片，签名过期也能继续…`,
+      0,
+      0,
+      false,
+      true,
+    );
   }
   // 密钥随清单下发、服务器本来就会发给播放器：这里用同一会话正常请求，
   // 不伪造签名、不绕过鉴权。取不到就明确报「密钥接口 403 / 404」，
@@ -1574,7 +1993,9 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
     for (const uri of aesPlan.keyUris) {
       try {
         const { buffer } = await fetchSessionBuffer(uri, ctx, {
-          signal, stage: "密钥获取", timeoutMs: STREAM_SEGMENT_TIMEOUT_MS,
+          signal,
+          stage: "密钥获取",
+          timeoutMs: STREAM_SEGMENT_TIMEOUT_MS,
         });
         keys.set(uri, assertAes128Key(buffer));
       } catch (e) {
@@ -1588,11 +2009,17 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
     }
     decrypt = (buf, url) => {
       const info = aesPlan.byUrl.get(String(url));
-      if (!info) return buf;   // init 段 / 未加密段保持原样
+      if (!info) return buf; // init 段 / 未加密段保持原样
       return decryptAes128Segment(buf, keys.get(info.keyUri), info.iv, info.sequence);
     };
-    progress(1, `清单含 AES-128 加密 · 已取得 ${keys.size} 个密钥，准备解密分片…`,
-      0, 0, false, true);
+    progress(
+      1,
+      `清单含 AES-128 加密 · 已取得 ${keys.size} 个密钥，准备解密分片…`,
+      0,
+      0,
+      false,
+      true,
+    );
   }
   if (urls.length > STREAM_MAX_SEGMENTS) {
     throw new Error(`分片过多（${urls.length} 个，上限 ${STREAM_MAX_SEGMENTS}），请用外部工具下载`);
@@ -1607,9 +2034,21 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
   if (urls.length + audioUrls.length > STREAM_INLINE_MAX_SEGMENTS && opts.workDir && opts.nameFor) {
     // 长视频：不再以「分片过多」拒绝，改走磁盘分段流式拼接，直接产出最终文件
     return assembleLargeStream({
-      urls, audioUrls, ctx, id, workDir: opts.workDir, nameFor: opts.nameFor,
-      progress, signal, sourceUrl, host, onBytes: onBytesOuter,
-      decrypt, aesLabel: aesLabel(), cache, cacheStats,
+      urls,
+      audioUrls,
+      ctx,
+      id,
+      workDir: opts.workDir,
+      nameFor: opts.nameFor,
+      progress,
+      signal,
+      sourceUrl,
+      host,
+      onBytes: onBytesOuter,
+      decrypt,
+      aesLabel: aesLabel(),
+      cache,
+      cacheStats,
     });
   }
 
@@ -1624,23 +2063,37 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
     progress(
       2 + 68 * (done / Math.max(1, n)),
       `已下载 ${done}/${n} 个分片 · ${progressNote(bytes, videoTotal)}`,
-      bytes, videoTotal, videoTotal > 0, force,
+      bytes,
+      videoTotal,
+      videoTotal > 0,
+      force,
     );
   };
   progress(2, `共 ${n} 个分片，开始下载…`, 0, 0, false, true);
-  const videoBuffers = await downloadSegments(urls, ctx, (done, total, bytes) => {
-    videoProgress(done, bytes, true);
-  }, {
-    signal, decrypt, cache, cacheStats,
-    onBytes: (bytes) => { onBytesOuter?.(bytes); videoProgress(videoDone, bytes); },
-  });
+  const videoBuffers = await downloadSegments(
+    urls,
+    ctx,
+    (done, total, bytes) => {
+      videoProgress(done, bytes, true);
+    },
+    {
+      signal,
+      decrypt,
+      cache,
+      cacheStats,
+      onBytes: (bytes) => {
+        onBytesOuter?.(bytes);
+        videoProgress(videoDone, bytes);
+      },
+    },
+  );
   const videoRaw = Buffer.concat(videoBuffers);
   // 第二道内容防线：即便每片都没被拦下，拼出来的整体也不能是清单 / 网页 / 图片。
   const bodyKind = classifyMediaBuffer(videoRaw);
   if (!isSafeMediaBuffer(videoRaw)) {
     throw new Error(
       `拼接结果是${mediaBodyLabel(bodyKind)}（${bodyKind}），不是视频；已放弃保存以免生成打不开的 .mp4。` +
-      "请重新播放视频后选择真实的视频分片候选",
+        "请重新播放视频后选择真实的视频分片候选",
     );
   }
   const kind = detectSegmentKind(videoBuffers[0], urls[0]);
@@ -1662,37 +2115,65 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
       progress(
         70 + 25 * (done / Math.max(1, an.length)),
         `音频轨 ${done}/${an.length} 片 · ${progressNote(received, total)}`,
-        received, total, total > 0, force,
+        received,
+        total,
+        total > 0,
+        force,
       );
     };
-    progress(70, `下载音频轨 ${an.length} 个分片…`,
-      videoBytes, videoTotal, videoTotal > 0, true);
-    const ab = await downloadSegments(an, ctx, (done, total, bytes) => {
-      audioProgress(done, bytes, true);
-    }, {
-      signal, decrypt, cache, cacheStats,
-      onBytes: (bytes) => { onBytesOuter?.(bytes); audioProgress(audioDone, bytes); },
-    });
+    progress(70, `下载音频轨 ${an.length} 个分片…`, videoBytes, videoTotal, videoTotal > 0, true);
+    const ab = await downloadSegments(
+      an,
+      ctx,
+      (done, total, bytes) => {
+        audioProgress(done, bytes, true);
+      },
+      {
+        signal,
+        decrypt,
+        cache,
+        cacheStats,
+        onBytes: (bytes) => {
+          onBytesOuter?.(bytes);
+          audioProgress(audioDone, bytes);
+        },
+      },
+    );
     audioRaw = Buffer.concat(ab);
   }
 
   const tmpDir = join(app.getPath("temp"), `omnibox-stream-${id}`);
   mkdirSync(tmpDir, { recursive: true });
   const cleanupTmp = () => {
-    try { for (const f of readdirSync(tmpDir)) unlinkSync(join(tmpDir, f)); } catch { /* 忽略 */ }
-    try { rmdirSync(tmpDir); } catch { /* 忽略 */ }
+    try {
+      for (const f of readdirSync(tmpDir)) unlinkSync(join(tmpDir, f));
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      rmdirSync(tmpDir);
+    } catch {
+      /* 忽略 */
+    }
   };
   let outBuf = videoRaw;
   let outExt = ext;
-  let note = `${urls.length} 个分片 · 字节拼接` +
+  let note =
+    `${urls.length} 个分片 · 字节拼接` +
     (bodyKind === "unknown" ? "（未识别标准视频封装，可能无法播放）" : "");
   const ffmpeg = findFfmpeg();
   try {
     if (ffmpeg) {
       const received = videoBytes + audioBytes;
       const total = videoTotal + audioTotal || received;
-      progress(96, audioRaw ? "正在用 ffmpeg 合并音视频…" : "正在用 ffmpeg 转封装…",
-        received, total, videoTotal + audioTotal > 0, true);
+      progress(
+        96,
+        audioRaw ? "正在用 ffmpeg 合并音视频…" : "正在用 ffmpeg 转封装…",
+        received,
+        total,
+        videoTotal + audioTotal > 0,
+        true,
+      );
       const vPath = join(tmpDir, `video.${ext}`);
       writeFileSync(vPath, videoRaw);
       if (audioRaw) {
@@ -1705,8 +2186,12 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
         note = `${urls.length} 个分片 · ffmpeg 合并音视频`;
       } else {
         const outPath = join(tmpDir, `remux.${ext}`);
-        await runFfmpeg(ffmpeg, ["-y", "-i", vPath, "-c", "copy", "-movflags", "+faststart", outPath],
-          120000, signal);
+        await runFfmpeg(
+          ffmpeg,
+          ["-y", "-i", vPath, "-c", "copy", "-movflags", "+faststart", outPath],
+          120000,
+          signal,
+        );
         outBuf = readFileSync(outPath);
         note = `${urls.length} 个分片 · ffmpeg 转封装`;
       }
@@ -1761,7 +2246,8 @@ function biliHttp() {
         // 媒体 CDN 可能被 Chromium 层直接拦掉，换 Node https 兜底
         if (!shouldFallbackToNode(err)) throw err;
         const { buffer } = await nodeHttpsBuffer(
-          url, { "User-Agent": ses.getUserAgent(), Accept: "*/*", ...headers },
+          url,
+          { "User-Agent": ses.getUserAgent(), Accept: "*/*", ...headers },
           { timeoutMs: 180000, onProgress: opts.onProgress },
         );
         return buffer;
@@ -1780,19 +2266,27 @@ async function getBiliWbi() {
 
 /** 下载一条 B 站轨道：主地址失败依次尝试 backupUrl，全部失败才报错（带字节进度） */
 async function downloadBiliTrack(track, ctx, onProgress) {
-  const candidates = [track.baseUrl, ...(Array.isArray(track.backupUrl) ? track.backupUrl : [])]
-    .filter(Boolean);
+  const candidates = [
+    track.baseUrl,
+    ...(Array.isArray(track.backupUrl) ? track.backupUrl : []),
+  ].filter(Boolean);
   let lastErr = null;
   for (const url of candidates) {
     try {
-      const { buffer } = await fetchSessionBuffer(url, ctx, { timeoutMs: 180000, onProgress, stage: "完整视频下载" });
+      const { buffer } = await fetchSessionBuffer(url, ctx, {
+        timeoutMs: 180000,
+        onProgress,
+        stage: "完整视频下载",
+      });
       if (buffer && buffer.length) return buffer;
       lastErr = new Error("空响应");
-    } catch (err) { lastErr = err; }
+    } catch (err) {
+      lastErr = err;
+    }
   }
   throw new Error(
     `下载 B 站媒体失败：${lastErr?.message || "全部地址均不可用"}` +
-    (candidates[0] ? ` · ${shortUrl(candidates[0])}` : ""),
+      (candidates[0] ? ` · ${shortUrl(candidates[0])}` : ""),
   );
 }
 
@@ -1801,9 +2295,12 @@ async function biliManifestFor(ref) {
   const wbi = await getBiliWbi();
   const manifest = await buildBiliManifest(biliHttp(), wbi, ref);
   const common = {
-    ok: true, type: manifest.type, duration: manifest.duration,
+    ok: true,
+    type: manifest.type,
+    duration: manifest.duration,
     clipDuration: manifest.clipDuration || 0,
-    title: manifest.title || "", ref,
+    title: manifest.title || "",
+    ref,
     episode: manifest.episode || null,
     mainAlt: manifest.mainAlt || null,
     seasonTitle: manifest.seasonTitle || "",
@@ -1814,7 +2311,11 @@ async function biliManifestFor(ref) {
     return {
       ...common,
       video: manifest.video.map((v) => ({
-        id: v.id, desc: v.desc, bandwidth: v.bandwidth, width: v.width, height: v.height,
+        id: v.id,
+        desc: v.desc,
+        bandwidth: v.bandwidth,
+        width: v.width,
+        height: v.height,
       })),
       audio: manifest.audio.map((a) => ({ id: a.id, desc: a.desc, bandwidth: a.bandwidth })),
     };
@@ -1831,9 +2332,18 @@ function startBiliSave(wc, ref, payload = {}) {
   const ctx = { wcId: wc.id, pageUrl };
   const title = String(payload.pageTitle || wc.getTitle() || "bilibili").slice(0, 120);
   const rec = {
-    id, filename: safeStreamName(title, "mp4"), url: "", kind: "video",
-    pageUrl, pageTitle: title, host: "api.bilibili.com", state: "starting",
-    path: "", size: 0, time: Date.now(), attempt: 1,
+    id,
+    filename: safeStreamName(title, "mp4"),
+    url: "",
+    kind: "video",
+    pageUrl,
+    pageTitle: title,
+    host: "api.bilibili.com",
+    state: "starting",
+    path: "",
+    size: 0,
+    time: Date.now(),
+    attempt: 1,
   };
   sendToUI("omnibox:grabber-item", { phase: "start", ...publicGrab(rec) });
   mirrorGrabTask("start", rec);
@@ -1849,8 +2359,14 @@ function startBiliSave(wc, ref, payload = {}) {
     lastPct = pct;
     lastAt = now;
     sendToUI("omnibox:grabber-item", {
-      phase: "progress", id, state: "progressing", percent: pct, note,
-      received, total, size: received,
+      phase: "progress",
+      id,
+      state: "progressing",
+      percent: pct,
+      note,
+      received,
+      total,
+      size: received,
     });
     mirrorGrabTask("progress", rec, { percent: pct, received, total });
   };
@@ -1877,12 +2393,19 @@ function startBiliSave(wc, ref, payload = {}) {
         // durl 直链（单文件 mp4）：大会员内容未登录时接口只给这一段试看片段
         const s = (manifest.streams || [])[0];
         if (!s) throw new Error("接口未返回可下载的媒体地址");
-        buffer = await downloadBiliTrack({ baseUrl: s.url, backupUrl: s.backupUrl }, ctx,
+        buffer = await downloadBiliTrack(
+          { baseUrl: s.url, backupUrl: s.backupUrl },
+          ctx,
           (received, len) => {
             const ratio = len > 0 ? Math.min(1, received / len) : 0;
-            pushProgress(Math.round(2 + 90 * ratio),
-              `下载媒体${len > 0 ? " · " + progressNote(received, len) : ""}`, received, len);
-          });
+            pushProgress(
+              Math.round(2 + 90 * ratio),
+              `下载媒体${len > 0 ? " · " + progressNote(received, len) : ""}`,
+              received,
+              len,
+            );
+          },
+        );
         ext = "mp4";
         const clipSec = Math.round(Number(manifest.clipDuration) || Number(manifest.duration) || 0);
         const fullSec = manifest.episode ? Math.round(Number(manifest.episode.duration) || 0) : 0;
@@ -1899,7 +2422,8 @@ function startBiliSave(wc, ref, payload = {}) {
           pushProgress(
             Math.round(2 + 68 * ratio),
             `下载视频轨${len > 0 ? " · " + progressNote(received, len) : ""}`,
-            received, len,
+            received,
+            len,
           );
         });
         const ffmpeg = findFfmpeg();
@@ -1909,7 +2433,8 @@ function startBiliSave(wc, ref, payload = {}) {
             pushProgress(
               Math.round(70 + 25 * ratio),
               `下载音轨${len > 0 ? " · " + progressNote(received, len) : ""}`,
-              received, len,
+              received,
+              len,
             );
           });
           pushProgress(96, "正在用 ffmpeg 合成音视频…");
@@ -1926,8 +2451,16 @@ function startBiliSave(wc, ref, payload = {}) {
             ext = "mp4";
             note = `${video.desc} · ffmpeg 合并音视频`;
           } finally {
-            try { for (const f of readdirSync(tmpDir)) unlinkSync(join(tmpDir, f)); } catch { /* 忽略 */ }
-            try { rmdirSync(tmpDir); } catch { /* 忽略 */ }
+            try {
+              for (const f of readdirSync(tmpDir)) unlinkSync(join(tmpDir, f));
+            } catch {
+              /* 忽略 */
+            }
+            try {
+              rmdirSync(tmpDir);
+            } catch {
+              /* 忽略 */
+            }
           }
         } else {
           buffer = vBuf;
@@ -1940,19 +2473,36 @@ function startBiliSave(wc, ref, payload = {}) {
         manifest.episode
           ? `${manifest.seasonTitle || "bilibili"}-${manifest.episode.title || ""}`.trim()
           : title,
-        ext);
+        ext,
+      );
       const outPath = uniquePath(join(grabberDir(), filename));
       writeFileSync(outPath, buffer);
       sendToUI("omnibox:grabber-item", {
-        phase: "finish", id, filename, path: outPath, size: buffer.length,
-        state: "completed", note, url: "", kind: "video", host: "api.bilibili.com",
+        phase: "finish",
+        id,
+        filename,
+        path: outPath,
+        size: buffer.length,
+        state: "completed",
+        note,
+        url: "",
+        kind: "video",
+        host: "api.bilibili.com",
         percent: 100,
       });
-      mirrorGrabTask("done", rec, { path: outPath, url: rec.pageUrl, total: buffer.length, received: buffer.length });
+      mirrorGrabTask("done", rec, {
+        path: outPath,
+        url: rec.pageUrl,
+        total: buffer.length,
+        received: buffer.length,
+      });
     } catch (err) {
       const note = String(err?.message || err).slice(0, 400);
       sendToUI("omnibox:grabber-item", {
-        phase: "finish", id, state: "failed", note,
+        phase: "finish",
+        id,
+        state: "failed",
+        note,
       });
       mirrorGrabTask("failed", rec, { note });
     }
@@ -1968,9 +2518,18 @@ function startStreamGrab(wc, payload = {}) {
   const pageUrl = isHttpUrl(payload.pageUrl) ? String(payload.pageUrl) : "";
   const ctx = { wcId: wc.id, pageUrl };
   const rec = {
-    id, filename: safeStreamName(title, "mp4"), url: String(payload.url || ""), kind: "video",
-    pageUrl, pageTitle: title, host: "", state: "starting", path: "", size: 0,
-    time: Date.now(), attempt: 1,
+    id,
+    filename: safeStreamName(title, "mp4"),
+    url: String(payload.url || ""),
+    kind: "video",
+    pageUrl,
+    pageTitle: title,
+    host: "",
+    state: "starting",
+    path: "",
+    size: 0,
+    time: Date.now(),
+    attempt: 1,
   };
   // 整片拷贝是主进程内拉 buffer，不经过 DownloadItem：没有可取消按钮时会永远
   // 停在某个百分比。这里给每个任务挂 AbortController + 总超时，用户可随时中止。
@@ -2005,29 +2564,38 @@ function startStreamGrab(wc, payload = {}) {
   void (async () => {
     try {
       const startedAt = rec.time;
-      const result = await assembleStream(payload, ctx, id, (phase, extra) => {
-        if (phase !== "progress") return;
-        mirrorGrabTask("progress", rec, {
-          percent: extra?.percent,
-          received: extra?.received || 0,
-          total: extra?.total || 0,
-          totalEstimated: !!extra?.totalEstimated,
-          note: extra?.note || "",
-        });
-      }, {
-        signal: controller.signal,
-        workDir: grabberDir(),
-        nameFor: (ext) => safeStreamName(title, ext, startedAt),
-        onBytes: resetStall,
-        onSegmentCount: (n) => armTimer(
-          Math.max(STREAM_GRAB_TIMEOUT_MS, Math.min(30 * 60 * 1000, n * 1500)),
-        ),
-      });
+      const result = await assembleStream(
+        payload,
+        ctx,
+        id,
+        (phase, extra) => {
+          if (phase !== "progress") return;
+          mirrorGrabTask("progress", rec, {
+            percent: extra?.percent,
+            received: extra?.received || 0,
+            total: extra?.total || 0,
+            totalEstimated: !!extra?.totalEstimated,
+            note: extra?.note || "",
+          });
+        },
+        {
+          signal: controller.signal,
+          workDir: grabberDir(),
+          nameFor: (ext) => safeStreamName(title, ext, startedAt),
+          onBytes: resetStall,
+          onSegmentCount: (n) =>
+            armTimer(Math.max(STREAM_GRAB_TIMEOUT_MS, Math.min(30 * 60 * 1000, n * 1500))),
+        },
+      );
       let outPath, filename, size;
       if (result.filePath) {
         // 长视频已直接写入最终文件；只读头部做安全校验，不把整文件读进内存
         if (!isSafeMediaBuffer(readHead(result.filePath))) {
-          try { unlinkSync(result.filePath); } catch { /* 忽略 */ }
+          try {
+            unlinkSync(result.filePath);
+          } catch {
+            /* 忽略 */
+          }
           throw new Error("拷贝结果不是视频数据，已取消保存；请重新播放视频后换一个候选");
         }
         outPath = result.filePath;
@@ -2044,12 +2612,23 @@ function startStreamGrab(wc, payload = {}) {
         size = result.buffer.length;
       }
       sendToUI("omnibox:grabber-item", {
-        phase: "finish", id, filename, path: outPath, size,
-        state: "completed", note: result.note, url: result.sourceUrl,
-        kind: "video", host: result.host, percent: 100,
+        phase: "finish",
+        id,
+        filename,
+        path: outPath,
+        size,
+        state: "completed",
+        note: result.note,
+        url: result.sourceUrl,
+        kind: "video",
+        host: result.host,
+        percent: 100,
       });
       mirrorGrabTask("done", rec, {
-        path: outPath, url: result.sourceUrl, total: size, received: size,
+        path: outPath,
+        url: result.sourceUrl,
+        total: size,
+        received: size,
       });
     } catch (err) {
       const cancelled = task.reason === "user";
@@ -2066,7 +2645,9 @@ function startStreamGrab(wc, payload = {}) {
         ? "下载停滞：服务器长时间没有返回任何数据，已自动停止。请重新播放视频后再试。"
         : timedOut
           ? "下载超时：服务器长时间没有响应，已自动停止。请重新播放视频后再试。"
-          : cancelled ? "已取消本次整片拷贝" : diag.note;
+          : cancelled
+            ? "已取消本次整片拷贝"
+            : diag.note;
       const state = cancelled ? "cancelled" : "failed";
       const diagnosis = cancelled ? null : diag;
       sendToUI("omnibox:grabber-item", { phase: "finish", id, state, note, diagnosis });
@@ -2118,8 +2699,11 @@ function ensureView(tabId, url, opts = {}) {
   });
   // createdAt / lastActiveAt 供后台标签休眠计时（见 hibernateIdleTabs）
   const entry = {
-    id: view.webContents.id, view, incognito,
-    createdAt: Date.now(), lastActiveAt: Date.now(),
+    id: view.webContents.id,
+    view,
+    incognito,
+    createdAt: Date.now(),
+    lastActiveAt: Date.now(),
   };
   tabViews.set(tabId, entry);
   win?.contentView.addChildView(view);
@@ -2171,8 +2755,16 @@ function ensureView(tabId, url, opts = {}) {
     if (wc.isDestroyed?.()) return;
     let audible = false;
     let muted = false;
-    try { audible = wc.isCurrentlyAudible(); } catch { /* 视图已销毁 */ }
-    try { muted = wc.isAudioMuted(); } catch { /* 老内核无此方法 */ }
+    try {
+      audible = wc.isCurrentlyAudible();
+    } catch {
+      /* 视图已销毁 */
+    }
+    try {
+      muted = wc.isAudioMuted();
+    } catch {
+      /* 老内核无此方法 */
+    }
     sendToUI("omnibox:tab-audio", { tabId, audible, muted });
   };
   wc.on("audio-state-changed", pushAudio);
@@ -2193,7 +2785,10 @@ function ensureView(tabId, url, opts = {}) {
     const finalUrl = wc.getURL();
     let matched = null;
     for (const t of pendingAutoOpen) {
-      if (t === finalUrl || sameHost(t, finalUrl)) { matched = t; break; }
+      if (t === finalUrl || sameHost(t, finalUrl)) {
+        matched = t;
+        break;
+      }
     }
     if (matched) {
       pendingAutoOpen.delete(matched);
@@ -2254,13 +2849,33 @@ function ensureView(tabId, url, opts = {}) {
     // --- 阶段 1 补全：与 UI 侧同一套语义（两处焦点路径必须一致） ---
     // Ctrl+Shift+T 恢复关闭标签 / Ctrl+Shift+Delete 清数据
     if (ctrl && input.shift && !input.alt) {
-      if (key === "t") { event.preventDefault(); sendToUI("omnibox:shortcut", "reopen-tab"); return; }
-      if (key === "n") { event.preventDefault(); sendToUI("omnibox:shortcut", "incognito-tab"); return; }
-      if (key === "delete" || key === "backspace") { event.preventDefault(); sendToUI("omnibox:shortcut", "clear-data"); return; }
-      if (input.key === "Tab") { event.preventDefault(); sendToUI("omnibox:shortcut", "switch-tab-prev"); return; }
+      if (key === "t") {
+        event.preventDefault();
+        sendToUI("omnibox:shortcut", "reopen-tab");
+        return;
+      }
+      if (key === "n") {
+        event.preventDefault();
+        sendToUI("omnibox:shortcut", "incognito-tab");
+        return;
+      }
+      if (key === "delete" || key === "backspace") {
+        event.preventDefault();
+        sendToUI("omnibox:shortcut", "clear-data");
+        return;
+      }
+      if (input.key === "Tab") {
+        event.preventDefault();
+        sendToUI("omnibox:shortcut", "switch-tab-prev");
+        return;
+      }
     }
     // F11 全屏
-    if (input.key === "F11") { event.preventDefault(); sendToUI("omnibox:shortcut", "fullscreen"); return; }
+    if (input.key === "F11") {
+      event.preventDefault();
+      sendToUI("omnibox:shortcut", "fullscreen");
+      return;
+    }
     // Ctrl+Tab 相邻切换
     if (ctrl && !input.shift && !input.alt && input.key === "Tab") {
       event.preventDefault();
@@ -2306,7 +2921,11 @@ function ensureView(tabId, url, opts = {}) {
           event.preventDefault();
           // 键盘焦点必须从原生网页视图交回 UI：否则查找框虽然显示、DOM 也 focus 了，
           // 真实按键仍然进网页，用户打不了字。
-          try { win?.webContents?.focus?.(); } catch { /* 窗口正在销毁 */ }
+          try {
+            win?.webContents?.focus?.();
+          } catch {
+            /* 窗口正在销毁 */
+          }
           sendToUI("omnibox:shortcut", "find");
           return;
         case "p":
@@ -2368,12 +2987,18 @@ function ensureView(tabId, url, opts = {}) {
     const add = (opts) => menu.append(new MenuItem(opts));
 
     if (params.linkURL) {
-      add({ label: "在新标签页中打开链接", click: () => sendToUI("omnibox:open-tab", params.linkURL) });
+      add({
+        label: "在新标签页中打开链接",
+        click: () => sendToUI("omnibox:open-tab", params.linkURL),
+      });
       add({ label: "复制链接地址", click: () => clipboard.writeText(params.linkURL) });
       menu.append(new MenuItem({ type: "separator" }));
     }
     if (params.mediaType === "image" && params.srcURL) {
-      add({ label: "在新标签页中打开图片", click: () => sendToUI("omnibox:open-tab", params.srcURL) });
+      add({
+        label: "在新标签页中打开图片",
+        click: () => sendToUI("omnibox:open-tab", params.srcURL),
+      });
       add({ label: "复制图片地址", click: () => clipboard.writeText(params.srcURL) });
       menu.append(new MenuItem({ type: "separator" }));
     }
@@ -2385,9 +3010,7 @@ function ensureView(tabId, url, opts = {}) {
         click: () => {
           const res = grabFromContext(wc, params);
           sendToUI("omnibox:grabber-toast", {
-            message: res.ok
-              ? `开始拷贝：${res.filename}`
-              : `拷贝失败：${res.error}`,
+            message: res.ok ? `开始拷贝：${res.filename}` : `拷贝失败：${res.error}`,
             tone: res.ok ? "ok" : "warn",
           });
         },
@@ -2466,20 +3089,16 @@ function startEngine() {
   try {
     // 关键：Electron 里 process.execPath 是 electron.exe，不是 node。
     // 必须用 ELECTRON_RUN_AS_NODE=1 让同一可执行文件以纯 Node 身份跑 tsx。
-    engineProc = spawn(
-      process.execPath,
-      ["--import", "tsx", join(ROOT, "demo", "server.ts")],
-      {
-        cwd: ROOT,
-        env: {
-          ...process.env,
-          PORT: "4321",
-          ELECTRON_RUN_AS_NODE: "1",
-        },
-        stdio: ["ignore", "pipe", "pipe"],
-        windowsHide: true,
+    engineProc = spawn(process.execPath, ["--import", "tsx", join(ROOT, "demo", "server.ts")], {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        PORT: "4321",
+        ELECTRON_RUN_AS_NODE: "1",
       },
-    );
+      stdio: ["ignore", "pipe", "pipe"],
+      windowsHide: true,
+    });
     engineProc.stdout?.on("data", (b) => process.stdout.write(`[engine] ${b}`));
     engineProc.stderr?.on("data", (b) => process.stderr.write(`[engine] ${b}`));
     engineProc.on("error", (err) => console.warn("[engine] 启动失败：", err.message));
@@ -2543,7 +3162,11 @@ function readExtraHosts() {
 function writeExtraHosts(hosts) {
   try {
     const fs = nodeFs;
-    fs.writeFileSync(HOSTS_FILE, JSON.stringify({ extraHosts: normalizeHosts(hosts) }, null, 2), "utf8");
+    fs.writeFileSync(
+      HOSTS_FILE,
+      JSON.stringify({ extraHosts: normalizeHosts(hosts) }, null, 2),
+      "utf8",
+    );
   } catch {
     // 写失败不影响当前会话
   }
@@ -2585,11 +3208,7 @@ function saveWindowState() {
     try {
       const fs = nodeFs;
       const b = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
-      fs.writeFileSync(
-        STATE_FILE,
-        JSON.stringify({ ...b, maximized: win.isMaximized() }),
-        "utf8",
-      );
+      fs.writeFileSync(STATE_FILE, JSON.stringify({ ...b, maximized: win.isMaximized() }), "utf8");
     } catch {
       // 写失败不影响使用
     }
@@ -2640,9 +3259,7 @@ const CHROME_COLORS = {
 function createWindow(opts = {}) {
   // 多窗口：新窗口不继承旧窗口的位置记录（否则两个窗口完全重叠）
   const saved = opts.isNew ? null : readWindowState();
-  const base = saved
-    ? clampToDisplay(saved)
-    : { width: 1440, height: 900 };
+  const base = saved ? clampToDisplay(saved) : { width: 1440, height: 900 };
 
   // 先赋给全局 win（createWindow 内部大量使用 win.*），
   // 随后由 makeContext 把它登记为独立上下文并切换 activeCtx。
@@ -2683,12 +3300,16 @@ function createWindow(opts = {}) {
     var selfWcId = win.webContents.id;
     ctx.wcId = selfWcId;
     windowContexts.set(selfWcId, ctx);
-    flushActiveProxy();       // 先把旧窗口的状态存回去
+    flushActiveProxy(); // 先把旧窗口的状态存回去
     focusContext(ctx);
     syncActiveProxy();
     // UI 一加载完就把「本窗口的标签表」交出去，避免两个窗口共用同一份 UI 状态
     win.webContents.on("did-finish-load", () => {
-      try { win.webContents.send("omnibox:window-ctx", { windowId: ctx.win.webContents.id }); } catch { /* 忽略 */ }
+      try {
+        win.webContents.send("omnibox:window-ctx", { windowId: ctx.win.webContents.id });
+      } catch {
+        /* 忽略 */
+      }
     });
     // 窗口被点击/聚焦时切换当前上下文
     win.on("focus", () => {
@@ -2726,7 +3347,11 @@ function createWindow(opts = {}) {
       if (rest.length) {
         activeCtx = rest[rest.length - 1];
         syncActiveProxy();
-        try { activeCtx.win.focus(); } catch { /* 忽略 */ }
+        try {
+          activeCtx.win.focus();
+        } catch {
+          /* 忽略 */
+        }
       } else {
         activeCtx = null;
         win = null;
@@ -2796,148 +3421,252 @@ ipcMain.on("adblock:inject-payload", (event, payload = {}) => {
 });
 
 registerUiHandler("adblock:get", () => (adblock ? adblock.getState() : null), { deny: DENY_NULL });
-registerUiHandler("adblock:set-enabled", (_e, { enabled } = {}) => adblock?.setEnabled(enabled), { deny: DENY_OBJ });
-registerUiHandler("adblock:set-site", (_e, { host, enabled } = {}) => adblock?.setSiteEnabled(host, enabled), { deny: DENY_OBJ });
-registerUiHandler("adblock:hits", (_e, { limit } = {}) => adblock?.getHits(limit) ?? [], { deny: DENY_ARR });
-registerUiHandler("adblock:set-custom", (_e, { text } = {}) => adblock?.setCustomRules(text), { deny: DENY_OBJ });
-registerUiHandler("adblock:update", (_e, { url } = {}) => adblock?.updateFromUrl(url), { deny: DENY_OBJ });
+registerUiHandler("adblock:set-enabled", (_e, { enabled } = {}) => adblock?.setEnabled(enabled), {
+  deny: DENY_OBJ,
+});
+registerUiHandler(
+  "adblock:set-site",
+  (_e, { host, enabled } = {}) => adblock?.setSiteEnabled(host, enabled),
+  { deny: DENY_OBJ },
+);
+registerUiHandler("adblock:hits", (_e, { limit } = {}) => adblock?.getHits(limit) ?? [], {
+  deny: DENY_ARR,
+});
+registerUiHandler("adblock:set-custom", (_e, { text } = {}) => adblock?.setCustomRules(text), {
+  deny: DENY_OBJ,
+});
+registerUiHandler("adblock:update", (_e, { url } = {}) => adblock?.updateFromUrl(url), {
+  deny: DENY_OBJ,
+});
 registerUiHandler("adblock:rollback", () => adblock?.rollback(), { deny: DENY_OBJ });
 registerUiHandler("adblock:reset", () => adblock?.resetToDefault(), { deny: DENY_OBJ });
-registerUiHandler("adblock:source", (_e, { url } = {}) => adblock?.setSourceUrl(url), { deny: DENY_OBJ });
+registerUiHandler("adblock:source", (_e, { url } = {}) => adblock?.setSourceUrl(url), {
+  deny: DENY_OBJ,
+});
 
 // --- 资源拷贝工具 -----------------------------------------------------------
 /** 内容视图 document_start 用 sendSync 取开关：只读内存，不做 IO */
 ipcMain.on("grabber:state", (event) => {
   const cfg = getGrabberConfig();
-  event.returnValue = { enabled: cfg.enabled, picker: cfg.picker, dir: cfg.dir || defaultGrabberDir() };
+  event.returnValue = {
+    enabled: cfg.enabled,
+    picker: cfg.picker,
+    dir: cfg.dir || defaultGrabberDir(),
+  };
 });
 
 /** 页面动态插入播放器 iframe：preload 通知主进程给新子 frame 补注入桥脚本 */
 ipcMain.on("grabber:inject-frames", (event) => {
-  try { injectFrameBridges(event.sender); } catch { /* 视图销毁中 */ }
+  try {
+    injectFrameBridges(event.sender);
+  } catch {
+    /* 视图销毁中 */
+  }
 });
 
-registerUiHandler("grabber:get-config", () => {
-  const cfg = getGrabberConfig();
-  return { enabled: cfg.enabled, picker: cfg.picker, dir: cfg.dir || defaultGrabberDir() };
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "grabber:get-config",
+  () => {
+    const cfg = getGrabberConfig();
+    return { enabled: cfg.enabled, picker: cfg.picker, dir: cfg.dir || defaultGrabberDir() };
+  },
+  { deny: DENY_OBJ },
+);
 
-registerUiHandler("grabber:set-enabled", (_e, { enabled } = {}) => {
-  const cfg = saveGrabberConfig({ enabled: !!enabled });
-  broadcastToViews("grabber:state-changed", { enabled: cfg.enabled, picker: cfg.picker });
-  sendToUI("omnibox:grabber-state", { enabled: cfg.enabled, picker: cfg.picker });
-  // 开启时给已加载页面里的 iframe 立即补注入；关闭时由 preload 广播 state 让桥脚本停用
-  if (cfg.enabled) {
-    for (const { view } of tabViews.values()) injectFrameBridges(view.webContents);
-  }
-  return { enabled: cfg.enabled, picker: cfg.picker };
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "grabber:set-enabled",
+  (_e, { enabled } = {}) => {
+    const cfg = saveGrabberConfig({ enabled: !!enabled });
+    broadcastToViews("grabber:state-changed", { enabled: cfg.enabled, picker: cfg.picker });
+    sendToUI("omnibox:grabber-state", { enabled: cfg.enabled, picker: cfg.picker });
+    // 开启时给已加载页面里的 iframe 立即补注入；关闭时由 preload 广播 state 让桥脚本停用
+    if (cfg.enabled) {
+      for (const { view } of tabViews.values()) injectFrameBridges(view.webContents);
+    }
+    return { enabled: cfg.enabled, picker: cfg.picker };
+  },
+  { deny: DENY_OBJ },
+);
 
 /** 拾取模式：自有 pointer 拖放，自定义播放器必须靠它；Alt+拖 始终可用 */
-registerUiHandler("grabber:set-picker", (_e, { enabled } = {}) => {
-  const cfg = saveGrabberConfig({ picker: !!enabled });
-  broadcastToViews("grabber:state-changed", { enabled: cfg.enabled, picker: cfg.picker });
-  sendToUI("omnibox:grabber-state", { enabled: cfg.enabled, picker: cfg.picker });
-  return { picker: cfg.picker };
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "grabber:set-picker",
+  (_e, { enabled } = {}) => {
+    const cfg = saveGrabberConfig({ picker: !!enabled });
+    broadcastToViews("grabber:state-changed", { enabled: cfg.enabled, picker: cfg.picker });
+    sendToUI("omnibox:grabber-state", { enabled: cfg.enabled, picker: cfg.picker });
+    return { picker: cfg.picker };
+  },
+  { deny: DENY_OBJ },
+);
 
-registerUiHandler("grabber:choose-dir", async () => {
-  const current = getGrabberConfig().dir || defaultGrabberDir();
-  const res = await dialog.showOpenDialog(win, {
-    title: "选择资源拷贝的保存目录",
-    defaultPath: current,
-    properties: ["openDirectory", "createDirectory"],
-  });
-  if (res.canceled || !Array.isArray(res.filePaths) || !res.filePaths[0]) {
-    return { ok: false, dir: current };
-  }
-  const dir = res.filePaths[0];
-  try { mkdirSync(dir, { recursive: true }); } catch { /* 下载时会再报错 */ }
-  saveGrabberConfig({ dir });
-  return { ok: true, dir };
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "grabber:choose-dir",
+  async () => {
+    const current = getGrabberConfig().dir || defaultGrabberDir();
+    const res = await dialog.showOpenDialog(win, {
+      title: "选择资源拷贝的保存目录",
+      defaultPath: current,
+      properties: ["openDirectory", "createDirectory"],
+    });
+    if (res.canceled || !Array.isArray(res.filePaths) || !res.filePaths[0]) {
+      return { ok: false, dir: current };
+    }
+    const dir = res.filePaths[0];
+    try {
+      mkdirSync(dir, { recursive: true });
+    } catch {
+      /* 下载时会再报错 */
+    }
+    saveGrabberConfig({ dir });
+    return { ok: true, dir };
+  },
+  { deny: DENY_OBJ },
+);
 
-registerUiHandler("grabber:reset-dir", () => {
-  saveGrabberConfig({ dir: "" });
-  return { dir: defaultGrabberDir() };
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "grabber:reset-dir",
+  () => {
+    saveGrabberConfig({ dir: "" });
+    return { dir: defaultGrabberDir() };
+  },
+  { deny: DENY_OBJ },
+);
 
-registerUiHandler("grabber:open-dir", () => {
-  const dir = grabberDir();
-  void shell.openPath(dir);
-  return { ok: true, dir };
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "grabber:open-dir",
+  () => {
+    const dir = grabberDir();
+    void shell.openPath(dir);
+    return { ok: true, dir };
+  },
+  { deny: DENY_OBJ },
+);
 
 /** 内容视图投放区 → 原始文件下载 */
-registerUiHandler("grabber:save", (event, payload = {}) => startGrab(event.sender, payload), { allowContent: true, deny: DENY_OBJ });
+registerUiHandler("grabber:save", (event, payload = {}) => startGrab(event.sender, payload), {
+  allowContent: true,
+  deny: DENY_OBJ,
+});
 
 /** blob / MSE 视频：返回该页面观察到的真实媒体请求与分片组 */
-registerUiHandler("grabber:stream-candidates", (event) =>
-  streamCandidatesFor(event.sender?.id ?? -1), { allowContent: true, deny: DENY_ARR });
+registerUiHandler(
+  "grabber:stream-candidates",
+  (event) => streamCandidatesFor(event.sender?.id ?? -1),
+  { allowContent: true, deny: DENY_ARR },
+);
 
 /** HLS / DASH / 分片组：整片下载并合并落盘 */
-registerUiHandler("grabber:stream-save", (event, payload = {}) =>
-  startStreamGrab(event.sender, payload), { allowContent: true, deny: DENY_OBJ });
+registerUiHandler(
+  "grabber:stream-save",
+  (event, payload = {}) => startStreamGrab(event.sender, payload),
+  { allowContent: true, deny: DENY_OBJ },
+);
 
 /** B 站：拉 playurl 清单，返回可选画质（视频 + 音轨）供 UI 选择 */
-registerUiHandler("grabber:bilibili-manifest", async (event) => {
-  const wc = event.sender;
-  const pageUrl = isHttpUrl(wc.getURL()) ? wc.getURL() : "";
-  if (!isBiliVideoPage(pageUrl)) return { ok: false, reason: "not-bilibili" };
-  const ref = extractBiliRef(pageUrl);
-  try {
-    return await biliManifestFor(ref);
-  } catch (err) {
-    return { ok: false, error: String(err?.message || err) };
-  }
-}, { allowContent: true, deny: DENY_OBJ });
+registerUiHandler(
+  "grabber:bilibili-manifest",
+  async (event) => {
+    const wc = event.sender;
+    const pageUrl = isHttpUrl(wc.getURL()) ? wc.getURL() : "";
+    if (!isBiliVideoPage(pageUrl)) return { ok: false, reason: "not-bilibili" };
+    const ref = extractBiliRef(pageUrl);
+    try {
+      return await biliManifestFor(ref);
+    } catch (err) {
+      return { ok: false, error: String(err?.message || err) };
+    }
+  },
+  { allowContent: true, deny: DENY_OBJ },
+);
 
 /** B 站：按画质整片下载并合成音视频落盘 */
-registerUiHandler("grabber:bilibili-save", (event, payload = {}) => {
-  const wc = event.sender;
-  const pageUrl = isHttpUrl(wc.getURL()) ? wc.getURL() : "";
-  const ref = extractBiliRef(pageUrl);
-  const merged = { ...payload, pageTitle: String(payload.pageTitle || wc.getTitle() || "").slice(0, 120) };
-  return startBiliSave(wc, ref, merged);
-}, { allowContent: true, deny: DENY_OBJ });
+registerUiHandler(
+  "grabber:bilibili-save",
+  (event, payload = {}) => {
+    const wc = event.sender;
+    const pageUrl = isHttpUrl(wc.getURL()) ? wc.getURL() : "";
+    const ref = extractBiliRef(pageUrl);
+    const merged = {
+      ...payload,
+      pageTitle: String(payload.pageTitle || wc.getTitle() || "").slice(0, 120),
+    };
+    return startBiliSave(wc, ref, merged);
+  },
+  { allowContent: true, deny: DENY_OBJ },
+);
 
 /** 复制真实地址给 yt-dlp / ffmpeg 等外部工具（页面没有剪贴板权限） */
-registerUiHandler("grabber:copy-url", (_e, { url } = {}) => {
-  if (!isHttpUrl(url)) return { ok: false };
-  clipboard.writeText(String(url));
-  return { ok: true };
-}, { allowContent: true, deny: DENY_OBJ });
+registerUiHandler(
+  "grabber:copy-url",
+  (_e, { url } = {}) => {
+    if (!isHttpUrl(url)) return { ok: false };
+    clipboard.writeText(String(url));
+    return { ok: true };
+  },
+  { allowContent: true, deny: DENY_OBJ },
+);
 
 // --- 下载控制：暂停 / 继续 / 取消 / 重试 / 打开 / 打开所在文件夹 ---
-registerUiHandler("download:pause", (_e, { id } = {}) => {
-  const r = downloads.get(Number(id));
-  if (r && r.item && !r.item.isPaused()) { r.item.pause(); return { ok: true }; }
-  return { ok: false };
-}, { deny: DENY_OBJ });
-registerUiHandler("download:resume", (_e, { id } = {}) => {
-  const r = downloads.get(Number(id));
-  if (r && r.item && r.item.isPaused()) { r.item.resume(); return { ok: true }; }
-  return { ok: false };
-}, { deny: DENY_OBJ });
-registerUiHandler("download:cancel", (_e, { id } = {}) => {
-  // 整片拷贝（synthetic）没有 DownloadItem，但同样要能中止卡住的任务
-  const sid = String(id ?? "");
-  if (sid.startsWith("grab-")) {
-    const t = streamTasks.get(Number(sid.slice(5)));
-    if (!t || t.controller.signal.aborted) return { ok: false };
-    t.reason = "user";
-    t.controller.abort();
-    return { ok: true };
-  }
-  const r = downloads.get(Number(id));
-  if (r && r.item) { try { r.item.cancel(); } catch (_) {} return { ok: true }; }
-  return { ok: false };
-}, { deny: DENY_OBJ });
-registerUiHandler("download:retry", (_e, { id } = {}) => {
-  const r = downloads.get(Number(id));
-  if (r && r.url && win && !win.isDestroyed()) { win.webContents.downloadURL(r.url); return { ok: true }; }
-  return { ok: false };
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "download:pause",
+  (_e, { id } = {}) => {
+    const r = downloads.get(Number(id));
+    if (r && r.item && !r.item.isPaused()) {
+      r.item.pause();
+      return { ok: true };
+    }
+    return { ok: false };
+  },
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "download:resume",
+  (_e, { id } = {}) => {
+    const r = downloads.get(Number(id));
+    if (r && r.item && r.item.isPaused()) {
+      r.item.resume();
+      return { ok: true };
+    }
+    return { ok: false };
+  },
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "download:cancel",
+  (_e, { id } = {}) => {
+    // 整片拷贝（synthetic）没有 DownloadItem，但同样要能中止卡住的任务
+    const sid = String(id ?? "");
+    if (sid.startsWith("grab-")) {
+      const t = streamTasks.get(Number(sid.slice(5)));
+      if (!t || t.controller.signal.aborted) return { ok: false };
+      t.reason = "user";
+      t.controller.abort();
+      return { ok: true };
+    }
+    const r = downloads.get(Number(id));
+    if (r && r.item) {
+      try {
+        r.item.cancel();
+      } catch (_) {}
+      return { ok: true };
+    }
+    return { ok: false };
+  },
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "download:retry",
+  (_e, { id } = {}) => {
+    const r = downloads.get(Number(id));
+    if (r && r.url && win && !win.isDestroyed()) {
+      win.webContents.downloadURL(r.url);
+      return { ok: true };
+    }
+    return { ok: false };
+  },
+  { deny: DENY_OBJ },
+);
 /**
  * 下载文件「打开 / 定位」的路径白名单。
  *
@@ -2952,7 +3681,9 @@ function isTrustedDownloadPath(p) {
   try {
     if (isWithinDir(p, app.getPath("downloads"))) return true;
     if (isWithinDir(p, grabberDir())) return true;
-  } catch { /* 目录不可用时按不信任处理 */ }
+  } catch {
+    /* 目录不可用时按不信任处理 */
+  }
   return false;
 }
 
@@ -2980,55 +3711,85 @@ ipcMain.handle("download:reveal", (e, { path } = {}) => {
  *  - 仅删除本应用下载目录（系统下载目录 / 资源拷贝目录）之下的文件，杜绝误删系统文件；
  *  - 路径优先取主进程可信的 rec.path，UI 传入的 path 仅作回退并同样走目录校验。
  */
-registerUiHandler("download:remove", (_e, { id, path: reqPath } = {}) => {
-  const numId = Number(id);
-  const rec = Number.isFinite(numId) && downloads.get(numId);
-  // 资源拷贝（synthetic）以 grab-<n> 标识，转交 AbortController 中止
-  if (!rec && typeof id === "string" && id.startsWith("grab-")) {
-    const sid = Number(id.slice(5));
-    const t = streamTasks.get(sid);
-    if (t && !t.controller.signal.aborted) { t.reason = "user"; t.controller.abort(); }
-    return { ok: true, removed: false, state: "synthetic" };
-  }
-  const targetPath = rec ? rec.path : (reqPath || "");
-  const state = rec ? rec.state : "unknown";
-  // completed 是成功下载：绝不删除磁盘文件（防御性只清内存记录）
-  if (state === "completed") {
+registerUiHandler(
+  "download:remove",
+  (_e, { id, path: reqPath } = {}) => {
+    const numId = Number(id);
+    const rec = Number.isFinite(numId) && downloads.get(numId);
+    // 资源拷贝（synthetic）以 grab-<n> 标识，转交 AbortController 中止
+    if (!rec && typeof id === "string" && id.startsWith("grab-")) {
+      const sid = Number(id.slice(5));
+      const t = streamTasks.get(sid);
+      if (t && !t.controller.signal.aborted) {
+        t.reason = "user";
+        t.controller.abort();
+      }
+      return { ok: true, removed: false, state: "synthetic" };
+    }
+    const targetPath = rec ? rec.path : reqPath || "";
+    const state = rec ? rec.state : "unknown";
+    // completed 是成功下载：绝不删除磁盘文件（防御性只清内存记录）
+    if (state === "completed") {
+      if (rec) downloads.delete(numId);
+      return { ok: true, removed: false, reason: "completed" };
+    }
+    // 仍在进行中：先中止，避免文件被持续写入
+    if (rec && rec.item) {
+      try {
+        rec.item.cancel();
+      } catch (_) {}
+    }
+    // 护栏：只删本应用下载目录（系统下载目录 / 资源拷贝目录）下的文件
+    let removed = false;
+    const safeDir =
+      targetPath &&
+      (isWithinDir(targetPath, app.getPath("downloads")) || isWithinDir(targetPath, grabberDir()));
+    if (safeDir) {
+      try {
+        if (nodeFs.existsSync(targetPath)) {
+          nodeFs.unlinkSync(targetPath);
+          removed = true;
+        }
+      } catch (_) {
+        /* 文件已被系统/用户清理或权限不足，忽略 */
+      }
+    }
     if (rec) downloads.delete(numId);
-    return { ok: true, removed: false, reason: "completed" };
-  }
-  // 仍在进行中：先中止，避免文件被持续写入
-  if (rec && rec.item) { try { rec.item.cancel(); } catch (_) {} }
-  // 护栏：只删本应用下载目录（系统下载目录 / 资源拷贝目录）下的文件
-  let removed = false;
-  const safeDir = targetPath && (
-    isWithinDir(targetPath, app.getPath("downloads")) || isWithinDir(targetPath, grabberDir())
-  );
-  if (safeDir) {
-    try {
-      if (nodeFs.existsSync(targetPath)) { nodeFs.unlinkSync(targetPath); removed = true; }
-    } catch (_) { /* 文件已被系统/用户清理或权限不足，忽略 */ }
-  }
-  if (rec) downloads.delete(numId);
-  return { ok: true, removed, path: targetPath || null, state };
-}, { deny: DENY_OBJ });
+    return { ok: true, removed, path: targetPath || null, state };
+  },
+  { deny: DENY_OBJ },
+);
 
 // ---------------------------------------------------------------------------
 // IPC：隐私防护
 // ---------------------------------------------------------------------------
 
 registerUiHandler("privacy:get", () => privacy?.getState() ?? null, { deny: DENY_NULL });
-registerUiHandler("privacy:set-enabled", (_e, { enabled } = {}) => privacy?.setEnabled(!!enabled) ?? null, { deny: DENY_NULL });
-registerUiHandler("privacy:set-level", (_e, { level } = {}) => privacy?.setLevel(level) ?? null, { deny: DENY_NULL });
-registerUiHandler("privacy:set-option", (_e, { key, value } = {}) => privacy?.setOption(key, value) ?? null, { deny: DENY_NULL });
+registerUiHandler(
+  "privacy:set-enabled",
+  (_e, { enabled } = {}) => privacy?.setEnabled(!!enabled) ?? null,
+  { deny: DENY_NULL },
+);
+registerUiHandler("privacy:set-level", (_e, { level } = {}) => privacy?.setLevel(level) ?? null, {
+  deny: DENY_NULL,
+});
+registerUiHandler(
+  "privacy:set-option",
+  (_e, { key, value } = {}) => privacy?.setOption(key, value) ?? null,
+  { deny: DENY_NULL },
+);
 registerUiHandler("privacy:reset-stats", () => privacy?.resetStats() ?? null, { deny: DENY_NULL });
-registerUiHandler("privacy:clear-data", async () => {
-  try {
-    return await (privacy?.clearSiteData() ?? Promise.resolve({ ok: false }));
-  } catch (err) {
-    return { ok: false, error: String(err?.message ?? err) };
-  }
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "privacy:clear-data",
+  async () => {
+    try {
+      return await (privacy?.clearSiteData() ?? Promise.resolve({ ok: false }));
+    } catch (err) {
+      return { ok: false, error: String(err?.message ?? err) };
+    }
+  },
+  { deny: DENY_OBJ },
+);
 /** 页面侧（隔离世界 preload）上报的拦截事件：只带类别，不带 URL / 表单内容 */
 ipcMain.on("privacy:event", (_e, payload = {}) => {
   const type = String(payload?.type || "");
@@ -3046,10 +3807,14 @@ ipcMain.on("privacy:inject-payload", (event) => {
 // IPC：UI ↔ 视图
 // ---------------------------------------------------------------------------
 
-registerUiHandler("tab:ensure", (_e, { tabId, url, incognito }) => {
-  ensureView(String(tabId), String(url ?? ""), { incognito: !!incognito });
-  return true;
-}, { deny: DENY_FALSE });
+registerUiHandler(
+  "tab:ensure",
+  (_e, { tabId, url, incognito }) => {
+    ensureView(String(tabId), String(url ?? ""), { incognito: !!incognito });
+    return true;
+  },
+  { deny: DENY_FALSE },
+);
 
 registerUiHandler("perf:enabled", () => perf.enabled, { deny: DENY_FALSE });
 ipcMain.on("perf:frame", (_e, sample) => perf.writeFrame(sample));
@@ -3058,10 +3823,14 @@ ipcMain.on("tab:navigate", (_e, { tabId, url, incognito }) => {
   const target = String(url ?? "");
   if (!canNavigate(target)) {
     sendToUI("omnibox:tab-fail", {
-      tabId: String(tabId), code: -1,
+      tabId: String(tabId),
+      code: -1,
       desc: "不支持的协议",
       url: target,
-      explain: { title: "地址被拒绝", detail: "只允许 http(s)、view-source: 与 about:blank；本地文件需设置 OMNIBOX_ALLOW_FILE=1" },
+      explain: {
+        title: "地址被拒绝",
+        detail: "只允许 http(s)、view-source: 与 about:blank；本地文件需设置 OMNIBOX_ALLOW_FILE=1",
+      },
     });
     return;
   }
@@ -3073,16 +3842,20 @@ ipcMain.on("tab:navigate", (_e, { tabId, url, incognito }) => {
     entry.privacyReady || Promise.resolve(),
     new Promise((resolve) => setTimeout(resolve, 800)),
   ]);
-  void ready.then(() => {
-    // 等待注入期间标签可能已被关闭（entry.view 会被 destroyView 解引用）。
-    // 这里必须逐步判空：直接 entry.view.webContents 在已销毁时会抛 TypeError，
-    // 表现为未捕获的 Promise 拒绝（实测会在关闭标签后刷屏）。
-    const view = entry?.view;
-    if (!view) return;
-    const wc = view.webContents;
-    if (!wc || wc.isDestroyed?.()) return;
-    wc.loadURL(target).catch(() => {});
-  }).catch(() => { /* 注入失败不阻断导航，loadURL 仍会在兜底后执行 */ });
+  void ready
+    .then(() => {
+      // 等待注入期间标签可能已被关闭（entry.view 会被 destroyView 解引用）。
+      // 这里必须逐步判空：直接 entry.view.webContents 在已销毁时会抛 TypeError，
+      // 表现为未捕获的 Promise 拒绝（实测会在关闭标签后刷屏）。
+      const view = entry?.view;
+      if (!view) return;
+      const wc = view.webContents;
+      if (!wc || wc.isDestroyed?.()) return;
+      wc.loadURL(target).catch(() => {});
+    })
+    .catch(() => {
+      /* 注入失败不阻断导航，loadURL 仍会在兜底后执行 */
+    });
 });
 
 ipcMain.on("tab:activate", (_e, { tabId, bounds }) => {
@@ -3097,18 +3870,22 @@ ipcMain.on("tab:close", (_e, { tabId }) => destroyView(String(tabId)));
  * 标签静音 / 取消静音。返回操作后的真实状态，供 UI 立即回显（不必等事件）。
  * 无效 tabId 一律返回 { ok:false }，不抛异常——UI 侧关闭标签与点击可能并发。
  */
-registerUiHandler("tab:mute", (_e, { tabId, muted } = {}) => {
-  const entry = tabViews.get(String(tabId));
-  if (!entry) return { ok: false, muted: false };
-  const wc = wcOf(entry);
-  if (wc.isDestroyed?.()) return { ok: false, muted: false };
-  try {
-    wc.setAudioMuted(!!muted);
-    return { ok: true, muted: wc.isAudioMuted(), audible: wc.isCurrentlyAudible() };
-  } catch {
-    return { ok: false, muted: false };
-  }
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "tab:mute",
+  (_e, { tabId, muted } = {}) => {
+    const entry = tabViews.get(String(tabId));
+    if (!entry) return { ok: false, muted: false };
+    const wc = wcOf(entry);
+    if (wc.isDestroyed?.()) return { ok: false, muted: false };
+    try {
+      wc.setAudioMuted(!!muted);
+      return { ok: true, muted: wc.isAudioMuted(), audible: wc.isCurrentlyAudible() };
+    } catch {
+      return { ok: false, muted: false };
+    }
+  },
+  { deny: DENY_OBJ },
+);
 
 ipcMain.on("tab:reload", (_e, { tabId }) => {
   tabViews.get(String(tabId))?.view.webContents.reload();
@@ -3138,69 +3915,85 @@ ipcMain.on("tab:forward", (_e, { tabId }) => {
  * 与「网络层不可达」（DNS 污染 / TLS 阻断 / 代理未开）。
  * UI 可据此给出可操作的提示，而不是笼统的"打不开"。
  */
-registerUiHandler("proxy:get", async () => {
-  const saved = readProxySetting();
-  const extraHosts = readExtraHosts();
-  return {
-    proxyUrl: saved,
-    envProxy: process.env.OMNIBOX_PROXY || "",
-    effective: saved || process.env.OMNIBOX_PROXY || "",
-    split: proxySplitState,
-    extraHosts,
-    hostCount: effectiveHosts().length,
-  };
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "proxy:get",
+  async () => {
+    const saved = readProxySetting();
+    const extraHosts = readExtraHosts();
+    return {
+      proxyUrl: saved,
+      envProxy: process.env.OMNIBOX_PROXY || "",
+      effective: saved || process.env.OMNIBOX_PROXY || "",
+      split: proxySplitState,
+      extraHosts,
+      hostCount: effectiveHosts().length,
+    };
+  },
+  { deny: DENY_OBJ },
+);
 
 /**
  * 保存代理设置。extraHosts 是可选参数：
  *  - 传数组（含空数组）→ 覆盖自定义分流域名并立即重建 PAC；
  *  - 不传 → 保持已存清单不变，避免「只改代理地址」时把域名清掉。
  */
-registerUiHandler("proxy:set", async (_e, { proxyUrl, split, extraHosts } = {}) => {
-  const value = typeof proxyUrl === "string" ? proxyUrl.trim() : "";
-  if (Array.isArray(extraHosts)) writeExtraHosts(extraHosts);
-  writeProxySetting(value);
-  const applied = await applyProxy(value, typeof split === "boolean" ? split : undefined);
-  return {
-    ok: applied.mode !== "error",
-    ...applied,
-    proxyUrl: value,
-    extraHosts: readExtraHosts(),
-    hostCount: effectiveHosts().length,
-  };
-}, { deny: DENY_OBJ });
-
-registerUiHandler("net:diagnose", async (_e, { url }) => {
-  const target = String(url || "");
-  if (!isHttpUrl(target)) return { verdict: "invalid-url" };
-  try {
-    const host = new URL(target).hostname;
-    // 与 applyProxy 同一优先级：设置面板 > 环境变量 > 系统代理
-    const effective = readProxySetting() || process.env.OMNIBOX_PROXY || "";
-    const proxyMode = effective ? "manual" : "system";
-    // 手动代理 + 智能分流时，明确告诉调用方这个域名到底会不会走代理
-    const viaProxy = effective
-      ? (proxySplitState ? hostMatches(host, effectiveHosts()) : true)
-      : null;
-    const notInList = viaProxy === false;
+registerUiHandler(
+  "proxy:set",
+  async (_e, { proxyUrl, split, extraHosts } = {}) => {
+    const value = typeof proxyUrl === "string" ? proxyUrl.trim() : "";
+    if (Array.isArray(extraHosts)) writeExtraHosts(extraHosts);
+    writeProxySetting(value);
+    const applied = await applyProxy(value, typeof split === "boolean" ? split : undefined);
     return {
-      verdict: "unknown",
-      host,
-      proxyMode,
-      proxyRules: effective,
-      viaProxy,
+      ok: applied.mode !== "error",
+      ...applied,
+      proxyUrl: value,
+      extraHosts: readExtraHosts(),
       hostCount: effectiveHosts().length,
-      hint:
-        "Chromium 已按" + (proxyMode === "manual" ? "手动代理" : "系统代理") + "发起请求。" +
-        (proxyMode === "manual" ? "当前代理：" + effective + "。" : "") +
-        (notInList
-          ? `当前是智能分流，而 ${host} 不在分流清单中，请求会直连。可在「设置 → 网络 → 走代理的域名」加入该域名（子域自动生效），或关闭智能分流让全部站点都走代理。`
-          : "若目标站点在系统浏览器可开而这里打不开，多半是代理工具为 TUN 模式或未继承到系统代理；可在设置面板填写代理地址后重新加载。"),
     };
-  } catch {
-    return { verdict: "invalid-url" };
-  }
-}, { deny: DENY_OBJ });
+  },
+  { deny: DENY_OBJ },
+);
+
+registerUiHandler(
+  "net:diagnose",
+  async (_e, { url }) => {
+    const target = String(url || "");
+    if (!isHttpUrl(target)) return { verdict: "invalid-url" };
+    try {
+      const host = new URL(target).hostname;
+      // 与 applyProxy 同一优先级：设置面板 > 环境变量 > 系统代理
+      const effective = readProxySetting() || process.env.OMNIBOX_PROXY || "";
+      const proxyMode = effective ? "manual" : "system";
+      // 手动代理 + 智能分流时，明确告诉调用方这个域名到底会不会走代理
+      const viaProxy = effective
+        ? proxySplitState
+          ? hostMatches(host, effectiveHosts())
+          : true
+        : null;
+      const notInList = viaProxy === false;
+      return {
+        verdict: "unknown",
+        host,
+        proxyMode,
+        proxyRules: effective,
+        viaProxy,
+        hostCount: effectiveHosts().length,
+        hint:
+          "Chromium 已按" +
+          (proxyMode === "manual" ? "手动代理" : "系统代理") +
+          "发起请求。" +
+          (proxyMode === "manual" ? "当前代理：" + effective + "。" : "") +
+          (notInList
+            ? `当前是智能分流，而 ${host} 不在分流清单中，请求会直连。可在「设置 → 网络 → 走代理的域名」加入该域名（子域自动生效），或关闭智能分流让全部站点都走代理。`
+            : "若目标站点在系统浏览器可开而这里打不开，多半是代理工具为 TUN 模式或未继承到系统代理；可在设置面板填写代理地址后重新加载。"),
+      };
+    } catch {
+      return { verdict: "invalid-url" };
+    }
+  },
+  { deny: DENY_OBJ },
+);
 
 /** Chromium 网络错误码 → 中文可读原因（用于失败提示） */
 function explainNetError(code, desc) {
@@ -3228,27 +4021,31 @@ function explainNetError(code, desc) {
   return { title: "加载失败", detail: desc || "未知网络错误" };
 }
 
-registerUiHandler("tab:find", (_e, { tabId, text, forward = true, findNext = false }) => {
-  const wc = tabViews.get(String(tabId))?.view.webContents;
-  if (!wc) return { matches: 0, activeMatch: 0 };
-  if (!text) {
-    wc.stopFindInPage("clearSelection");
-    return { matches: 0, activeMatch: 0 };
-  }
-  return new Promise((resolve) => {
-    const done = (_e2, result) => {
-      wc.removeListener("found-in-page", done);
-      resolve({ matches: result.matches, activeMatch: result.activeMatchOrdinal });
-    };
-    wc.on("found-in-page", done);
-    wc.findInPage(text, { forward, findNext });
-    // 兜底：3s 无响应返回当前状态
-    setTimeout(() => {
-      wc.removeListener("found-in-page", done);
-      resolve({ matches: 0, activeMatch: 0 });
-    }, 3000);
-  });
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "tab:find",
+  (_e, { tabId, text, forward = true, findNext = false }) => {
+    const wc = tabViews.get(String(tabId))?.view.webContents;
+    if (!wc) return { matches: 0, activeMatch: 0 };
+    if (!text) {
+      wc.stopFindInPage("clearSelection");
+      return { matches: 0, activeMatch: 0 };
+    }
+    return new Promise((resolve) => {
+      const done = (_e2, result) => {
+        wc.removeListener("found-in-page", done);
+        resolve({ matches: result.matches, activeMatch: result.activeMatchOrdinal });
+      };
+      wc.on("found-in-page", done);
+      wc.findInPage(text, { forward, findNext });
+      // 兜底：3s 无响应返回当前状态
+      setTimeout(() => {
+        wc.removeListener("found-in-page", done);
+        resolve({ matches: 0, activeMatch: 0 });
+      }, 3000);
+    });
+  },
+  { deny: DENY_OBJ },
+);
 
 /**
  * 内容区布局：UI 侧统一判断「哪些浮层需要让位」后一次性下发（矩形 + 是否隐藏）。
@@ -3267,24 +4064,32 @@ ipcMain.on("stage:set-layout", (_e, { bounds, hidden } = {}) => {
  * 每个窗口有独立的标签表与逐窗口持久化键（见 app.js 的 STORAGE_KEY 后缀），
  * 因此新窗口不会抢走旧窗口的标签。
  */
-registerUiHandler("window:new", (_e, { incognito } = {}) => {
-  try {
-    const before = windowContexts.size;
-    createWindow({ isNew: true });
-    const now = windowContexts.size;
-    return { ok: now > before, windows: now };
-  } catch (err) {
-    console.warn(`[window] 新建窗口失败：${err?.message ?? err}`);
-    return { ok: false, error: String(err?.message ?? err) };
-  }
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "window:new",
+  (_e, { incognito } = {}) => {
+    try {
+      const before = windowContexts.size;
+      createWindow({ isNew: true });
+      const now = windowContexts.size;
+      return { ok: now > before, windows: now };
+    } catch (err) {
+      console.warn(`[window] 新建窗口失败：${err?.message ?? err}`);
+      return { ok: false, error: String(err?.message ?? err) };
+    }
+  },
+  { deny: DENY_OBJ },
+);
 
-registerUiHandler("window:toggle-fullscreen", () => {
-  if (!win || win.isDestroyed()) return { ok: false, fullscreen: false };
-  const next = !win.isFullScreen();
-  win.setFullScreen(next);
-  return { ok: true, fullscreen: next };
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "window:toggle-fullscreen",
+  () => {
+    if (!win || win.isDestroyed()) return { ok: false, fullscreen: false };
+    const next = !win.isFullScreen();
+    win.setFullScreen(next);
+    return { ok: true, fullscreen: next };
+  },
+  { deny: DENY_OBJ },
+);
 
 /**
  * UI 切换亮/暗主题时同步 caption buttons 的底色与符号色。
@@ -3315,11 +4120,12 @@ ipcMain.handle("permission:respond", (event, payload = {}) => {
   if (!assertTrustedSender(event).ok) return { ok: false };
   const id = Number(payload?.id);
   if (!Number.isFinite(id)) return { ok: false };
-  const ok = permissionGate?.resolve(
-    id,
-    payload?.decision === "allow" ? "allow" : "deny",
-    !!payload?.remember,
-  ) || false;
+  const ok =
+    permissionGate?.resolve(
+      id,
+      payload?.decision === "allow" ? "allow" : "deny",
+      !!payload?.remember,
+    ) || false;
   return { ok };
 });
 
@@ -3338,27 +4144,35 @@ ipcMain.handle("permission:clear-all", (event) => {
   return { ok, rows: [] };
 });
 
-registerUiHandler("nav:state", (_e, { tabId }) => {
-  const wc = tabViews.get(String(tabId))?.view.webContents;
-  if (!wc) return { canGoBack: false, canGoForward: false, loading: false, url: "" };
-  return {
-    canGoBack: wc.navigationHistory.canGoBack(),
-    canGoForward: wc.navigationHistory.canGoForward(),
-    loading: wc.isLoading(),
-    url: wc.getURL(),
-  };
-}, { deny: DENY_OBJ });
+registerUiHandler(
+  "nav:state",
+  (_e, { tabId }) => {
+    const wc = tabViews.get(String(tabId))?.view.webContents;
+    if (!wc) return { canGoBack: false, canGoForward: false, loading: false, url: "" };
+    return {
+      canGoBack: wc.navigationHistory.canGoBack(),
+      canGoForward: wc.navigationHistory.canGoForward(),
+      loading: wc.isLoading(),
+      url: wc.getURL(),
+    };
+  },
+  { deny: DENY_OBJ },
+);
 
-registerUiHandler("tab:screenshot", async (_e, { tabId }) => {
-  const wc = tabViews.get(String(tabId))?.view.webContents;
-  if (!wc) return null;
-  try {
-    const img = await wc.capturePage();
-    return img.toDataURL();
-  } catch {
-    return null;
-  }
-}, { deny: DENY_NULL });
+registerUiHandler(
+  "tab:screenshot",
+  async (_e, { tabId }) => {
+    const wc = tabViews.get(String(tabId))?.view.webContents;
+    if (!wc) return null;
+    try {
+      const img = await wc.capturePage();
+      return img.toDataURL();
+    } catch {
+      return null;
+    }
+  },
+  { deny: DENY_NULL },
+);
 
 // 自动更新闭环（P0-3）：检查更新 / 应用更新 / 更新源配置
 // 传入来源校验：更新源可指向任意地址、apply 用清单自带 sha256 校验后静默执行，
@@ -3367,15 +4181,43 @@ registerUpdateIpc({ assertTrustedSender });
 
 // 本地信誉防护（P0-4）：等级 / 放行名单 / 自维护名单 / 单点探针
 registerUiHandler("reputation:get", () => reputation?.getState() ?? null, { deny: DENY_OBJ });
-registerUiHandler("reputation:set-level", (_e, { level } = {}) => reputation?.setLevel(level) ?? null, { deny: DENY_OBJ });
-registerUiHandler("reputation:allow", (_e, { host } = {}) => reputation?.allowHost(host) ?? null, { deny: DENY_OBJ });
-registerUiHandler("reputation:remove-allow", (_e, { host } = {}) => reputation?.removeAllow(host) ?? null, { deny: DENY_OBJ });
-registerUiHandler("reputation:bypass", (_e, { host } = {}) => reputation?.bypassHost(host) ?? { ok: false }, { deny: DENY_OBJ });
-registerUiHandler("reputation:import", (_e, { text } = {}) => reputation?.importCustom(text) ?? null, { deny: DENY_OBJ });
-registerUiHandler("reputation:add-custom", (_e, { host, category } = {}) => reputation?.addCustom(host, category) ?? null, { deny: DENY_OBJ });
-registerUiHandler("reputation:remove-custom", (_e, { host } = {}) => reputation?.removeCustom(host) ?? null, { deny: DENY_OBJ });
+registerUiHandler(
+  "reputation:set-level",
+  (_e, { level } = {}) => reputation?.setLevel(level) ?? null,
+  { deny: DENY_OBJ },
+);
+registerUiHandler("reputation:allow", (_e, { host } = {}) => reputation?.allowHost(host) ?? null, {
+  deny: DENY_OBJ,
+});
+registerUiHandler(
+  "reputation:remove-allow",
+  (_e, { host } = {}) => reputation?.removeAllow(host) ?? null,
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "reputation:bypass",
+  (_e, { host } = {}) => reputation?.bypassHost(host) ?? { ok: false },
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "reputation:import",
+  (_e, { text } = {}) => reputation?.importCustom(text) ?? null,
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "reputation:add-custom",
+  (_e, { host, category } = {}) => reputation?.addCustom(host, category) ?? null,
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "reputation:remove-custom",
+  (_e, { host } = {}) => reputation?.removeCustom(host) ?? null,
+  { deny: DENY_OBJ },
+);
 registerUiHandler("reputation:reset", () => reputation?.reset() ?? null, { deny: DENY_OBJ });
-registerUiHandler("reputation:check", (_e, { url } = {}) => reputation?.check(url) ?? null, { deny: DENY_OBJ });
+registerUiHandler("reputation:check", (_e, { url } = {}) => reputation?.check(url) ?? null, {
+  deny: DENY_OBJ,
+});
 
 // ---------------------------------------------------------------------------
 // AI 驾驶模式（Agent Mode）
@@ -3414,7 +4256,8 @@ async function injectAgentHud(wc, payload) {
 
 /** 关闭模式 / 退出时把网页里的浮层、虚拟光标与编号标记清干净 */
 function clearAgentHud() {
-  const code = "(() => { try { if (window.__mbAgentHud) window.__mbAgentHud.destroy();" +
+  const code =
+    "(() => { try { if (window.__mbAgentHud) window.__mbAgentHud.destroy();" +
     " if (window.__mbAgent) window.__mbAgent.clearMarks(); } catch (e) {} })()";
   for (const [, entry] of tabViews) {
     const wc = wcOf(entry);
@@ -3428,9 +4271,8 @@ const agentActions = createAgentActions({
   activeTabId: () => activeTabId,
   canNavigate,
   stepDelay: Number(process.env.OMNIBOX_AGENT_DELAY ?? 300),
-  openInUI: (url, newTab) => agentRunInUI(
-    "agentOpenUrl(" + JSON.stringify(url) + ", " + (newTab ? "true" : "false") + ")",
-  ),
+  openInUI: (url, newTab) =>
+    agentRunInUI("agentOpenUrl(" + JSON.stringify(url) + ", " + (newTab ? "true" : "false") + ")"),
   activateInUI: (id) => agentRunInUI("agentActivateTab(" + JSON.stringify(String(id)) + ")"),
   closeInUI: (id) => agentRunInUI("agentCloseTab(" + JSON.stringify(String(id)) + ")"),
   screenshot: async (wc) => {
@@ -3444,15 +4286,16 @@ const agent = createAgentBridge({
   // 自检可重定向到隔离目录 / 端口，避免污染用户真实配置或占用在跑的实例
   userDataDir: () => process.env.OMNIBOX_AGENT_USERDATA || app.getPath("userData"),
   port: Number(process.env.OMNIBOX_AGENT_PORT) || 17860,
-  listTabs: () => [...tabViews.entries()].map(([id, entry]) => {
-    const wc = wcOf(entry);
-    return {
-      id: String(id),
-      url: wc.isDestroyed() ? "" : wc.getURL(),
-      title: wc.isDestroyed() ? "" : wc.getTitle(),
-      active: String(id) === String(activeTabId),
-    };
-  }),
+  listTabs: () =>
+    [...tabViews.entries()].map(([id, entry]) => {
+      const wc = wcOf(entry);
+      return {
+        id: String(id),
+        url: wc.isDestroyed() ? "" : wc.getURL(),
+        title: wc.isDestroyed() ? "" : wc.getTitle(),
+        active: String(id) === String(activeTabId),
+      };
+    }),
   runAction: (name, params, ctx) => agentActions.run(name, params, ctx),
   // 推给 UI 的事件同样要脱敏：snapshot 里含令牌，而 UI 只是用来渲染状态条
   emit: (s) => sendToUI("omnibox:agent-state", redactAgentForUI(s)),
@@ -3504,10 +4347,14 @@ function agentConnectText() {
     "",
     "任意语言示例（curl）：",
     '  curl -H "X-MB-Agent-Token: ' + s.token + '" ' + s.baseUrl + "/help",
-    '  curl -H "X-MB-Agent-Token: ' + s.token + '" -H "Content-Type: application/json" ' +
-      '-d "{\\"action\\":\\"goto\\",\\"url\\":\\"https://example.com\\"}" ' + s.baseUrl + "/act",
+    '  curl -H "X-MB-Agent-Token: ' +
+      s.token +
+      '" -H "Content-Type: application/json" ' +
+      '-d "{\\"action\\":\\"goto\\",\\"url\\":\\"https://example.com\\"}" ' +
+      s.baseUrl +
+      "/act",
     "",
-    "批量：POST /act {\"steps\":[{...},{...}]}；看页面上有什么：GET /snapshot；",
+    '批量：POST /act {"steps":[{...},{...}]}；看页面上有什么：GET /snapshot；',
     "全程记录：GET /state；动作字典：GET /help。",
     "连接信息文件：" + s.infoPath,
     "注意：每一步都会用中文显示在浏览器里；点「我来接管」可随时暂停 AI。",
@@ -3531,17 +4378,27 @@ const agentUiHandler = (fn) => async (event, arg) => {
   return redactAgentForUI(out);
 };
 ipcMain.handle("agent:state", (e) => (assertTrustedSender(e).ok ? agent.stateForUI() : null));
-registerUiHandler("agent:set-enabled", agentUiHandler(async ({ enabled } = {}) => {
-  const s = await agent.setEnabled(!!enabled);
-  if (!enabled) clearAgentHud();
-  else {
-    const wc = agentActiveWc();
-    if (wc) void injectAgentHud(wc, agent.hudState());
-  }
-  return s;
-}), { deny: DENY_OBJ });
-ipcMain.handle("agent:set-paused", agentUiHandler(({ paused } = {}) => agent.setPaused(!!paused)));
-ipcMain.handle("agent:clear", agentUiHandler(() => agent.clear()));
+registerUiHandler(
+  "agent:set-enabled",
+  agentUiHandler(async ({ enabled } = {}) => {
+    const s = await agent.setEnabled(!!enabled);
+    if (!enabled) clearAgentHud();
+    else {
+      const wc = agentActiveWc();
+      if (wc) void injectAgentHud(wc, agent.hudState());
+    }
+    return s;
+  }),
+  { deny: DENY_OBJ },
+);
+ipcMain.handle(
+  "agent:set-paused",
+  agentUiHandler(({ paused } = {}) => agent.setPaused(!!paused)),
+);
+ipcMain.handle(
+  "agent:clear",
+  agentUiHandler(() => agent.clear()),
+);
 ipcMain.handle("agent:help", (e) => (assertTrustedSender(e).ok ? agent.help() : ""));
 ipcMain.handle("agent:connect-text", (e) => (assertTrustedSender(e).ok ? agentConnectText() : ""));
 ipcMain.handle("agent:copy-connect", (e) => {
@@ -3553,34 +4410,94 @@ ipcMain.handle("agent:copy-connect", (e) => {
 // UI ↔ 多 AI 圆桌：所有写操作都要过可信来源校验，异常不把堆栈/密钥抛给渲染层
 const rtUiHandler = (fn) => async (event, arg) => {
   if (!assertTrustedSender(event).ok) return { ok: false, error: "untrusted sender" };
-  try { return await fn(arg || {}); }
-  catch (e) { return { ok: false, error: String(e?.message || e) }; }
-};
-ipcMain.handle("roundtable:state", (e) => (assertTrustedSender(e).ok ? roundtable.stateForUI() : null));
-registerUiHandler("roundtable:set-enabled", rtUiHandler(async ({ enabled } = {}) => {
-  if (enabled) {
-    await roundtableHub.start();
-    return roundtable.setEnabled(true);
+  try {
+    return await fn(arg || {});
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) };
   }
-  roundtable.setEnabled(false);
-  await roundtableHub.stop();
-  return roundtable.stateForUI();
-}), { deny: DENY_OBJ });
-ipcMain.handle("roundtable:groups", (e) => (assertTrustedSender(e).ok ? roundtable.groupList() : null));
-registerUiHandler("roundtable:group-new", rtUiHandler((input) => roundtable.createGroup(input)), { deny: DENY_OBJ });
-registerUiHandler("roundtable:group-switch", rtUiHandler((input) => roundtable.switchGroup(input)), { deny: DENY_OBJ });
-registerUiHandler("roundtable:group-rename", rtUiHandler((input) => roundtable.renameGroup(input)), { deny: DENY_OBJ });
-registerUiHandler("roundtable:group-remove", rtUiHandler((input) => roundtable.removeGroup(input)), { deny: DENY_OBJ });
-registerUiHandler("roundtable:config", rtUiHandler((patch) => roundtable.setConfig(patch)), { deny: DENY_OBJ });
-registerUiHandler("roundtable:add", rtUiHandler((p) => roundtable.addParticipant(p)), { deny: DENY_OBJ });
-registerUiHandler("roundtable:remove", rtUiHandler((input) => roundtable.removeParticipant(input)), { deny: DENY_OBJ });
-registerUiHandler("roundtable:profile", rtUiHandler((input) => roundtable.updateParticipantByToken(input)), { deny: DENY_OBJ });
-ipcMain.handle("roundtable:start", rtUiHandler((opts) => roundtable.start(opts)));
-ipcMain.handle("roundtable:stop", rtUiHandler((opts) => roundtable.stop(opts)));
-ipcMain.handle("roundtable:clear", rtUiHandler((opts) => roundtable.clear(opts)));
-ipcMain.handle("roundtable:answer", rtUiHandler(({ id, text, group }) => roundtable.answer(id, text, group)));
-ipcMain.handle("roundtable:user-say", rtUiHandler((input) => roundtable.userSay(input)));
-ipcMain.handle("roundtable:connect-text", (e) => (assertTrustedSender(e).ok ? roundtable.connectText() : ""));
+};
+ipcMain.handle("roundtable:state", (e) =>
+  assertTrustedSender(e).ok ? roundtable.stateForUI() : null,
+);
+registerUiHandler(
+  "roundtable:set-enabled",
+  rtUiHandler(async ({ enabled } = {}) => {
+    if (enabled) {
+      await roundtableHub.start();
+      return roundtable.setEnabled(true);
+    }
+    roundtable.setEnabled(false);
+    await roundtableHub.stop();
+    return roundtable.stateForUI();
+  }),
+  { deny: DENY_OBJ },
+);
+ipcMain.handle("roundtable:groups", (e) =>
+  assertTrustedSender(e).ok ? roundtable.groupList() : null,
+);
+registerUiHandler(
+  "roundtable:group-new",
+  rtUiHandler((input) => roundtable.createGroup(input)),
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "roundtable:group-switch",
+  rtUiHandler((input) => roundtable.switchGroup(input)),
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "roundtable:group-rename",
+  rtUiHandler((input) => roundtable.renameGroup(input)),
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "roundtable:group-remove",
+  rtUiHandler((input) => roundtable.removeGroup(input)),
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "roundtable:config",
+  rtUiHandler((patch) => roundtable.setConfig(patch)),
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "roundtable:add",
+  rtUiHandler((p) => roundtable.addParticipant(p)),
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "roundtable:remove",
+  rtUiHandler((input) => roundtable.removeParticipant(input)),
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "roundtable:profile",
+  rtUiHandler((input) => roundtable.updateParticipantByToken(input)),
+  { deny: DENY_OBJ },
+);
+ipcMain.handle(
+  "roundtable:start",
+  rtUiHandler((opts) => roundtable.start(opts)),
+);
+ipcMain.handle(
+  "roundtable:stop",
+  rtUiHandler((opts) => roundtable.stop(opts)),
+);
+ipcMain.handle(
+  "roundtable:clear",
+  rtUiHandler((opts) => roundtable.clear(opts)),
+);
+ipcMain.handle(
+  "roundtable:answer",
+  rtUiHandler(({ id, text, group }) => roundtable.answer(id, text, group)),
+);
+ipcMain.handle(
+  "roundtable:user-say",
+  rtUiHandler((input) => roundtable.userSay(input)),
+);
+ipcMain.handle("roundtable:connect-text", (e) =>
+  assertTrustedSender(e).ok ? roundtable.connectText() : "",
+);
 ipcMain.handle("roundtable:copy-connect", (e) => {
   if (!assertTrustedSender(e).ok) return false;
   clipboard.writeText(roundtable.connectText());
@@ -3589,7 +4506,8 @@ ipcMain.handle("roundtable:copy-connect", (e) => {
 
 // P1 日常可用项：本地密码保险库 / 打印 PDF / 页面翻译
 const p1 = registerP1({
-  ipcMain, dialog,
+  ipcMain,
+  dialog,
   getWin: () => win,
   getActiveWc: () => tabViews.get(String(activeTabId))?.view?.webContents ?? null,
   sendToUI,
@@ -3598,7 +4516,9 @@ const p1 = registerP1({
   writeFile: writeFileSync,
   assertTrustedSender,
 });
-console.log(`[p1] 已启用 · 保险库 ${p1.vault.getState().exists ? "已建立" : "待建立"} · 翻译 ${p1.translate.getConfig().offlineOnly ? "完全离线" : "含自建端点"}`);
+console.log(
+  `[p1] 已启用 · 保险库 ${p1.vault.getState().exists ? "已建立" : "待建立"} · 翻译 ${p1.translate.getConfig().offlineOnly ? "完全离线" : "含自建端点"}`,
+);
 /** 内置翻译端点（仅 127.0.0.1，token 每次启动更换）；未启用 builtin 时不会发送任何页面文本。 */
 let translateEndpoint = null;
 /**
@@ -3657,7 +4577,11 @@ function installDisplayCapture(ses) {
       console.warn(`[permissions] 屏幕共享裁决异常：${err?.message ?? err}`);
     }
     if (!allowed) {
-      try { callback({}); } catch (_) { /* 请求方可能已取消 */ }
+      try {
+        callback({});
+      } catch (_) {
+        /* 请求方可能已取消 */
+      }
       return;
     }
     try {
@@ -3672,14 +4596,24 @@ function installDisplayCapture(ses) {
         return;
       }
       try {
-        callback(request?.audioRequested ? { video: source, audio: "loopback" } : { video: source });
+        callback(
+          request?.audioRequested ? { video: source, audio: "loopback" } : { video: source },
+        );
       } catch (err) {
         console.warn(`[permissions] 带音频的屏幕共享不可用，退回纯视频：${err?.message ?? err}`);
-        try { callback({ video: source }); } catch (_) { /* ignore */ }
+        try {
+          callback({ video: source });
+        } catch (_) {
+          /* ignore */
+        }
       }
     } catch (err) {
       console.warn(`[permissions] 获取屏幕源失败：${err?.message ?? err}`);
-      try { callback({}); } catch (_) { /* ignore */ }
+      try {
+        callback({});
+      } catch (_) {
+        /* ignore */
+      }
     }
   });
 }
@@ -3705,13 +4639,24 @@ function configureSession(partition = "persist:main") {
     permissionGate = createPermissionGate({
       store: permissionStore,
       // 静态策略只回答「确定放行 / 确定拒绝」；敏感权限由 gate 转成询问
-      classify: (permission) => classifyPermission(permission, !!privacy?.permissionAllowed(permission)),
+      classify: (permission) =>
+        classifyPermission(permission, !!privacy?.permissionAllowed(permission)),
       ask: (req) => showPermissionPrompt(req),
       // 超时/发送失败时提示作废：通知 UI 收起，否则会留下一个点不动的死弹窗
       cancel: (id) => sendToUI("omnibox:permission-cancel", { id }),
-      note: () => { try { privacy?.note("permission"); } catch (_) { /* 统计失败不影响裁决 */ } },
+      note: () => {
+        try {
+          privacy?.note("permission");
+        } catch (_) {
+          /* 统计失败不影响裁决 */
+        }
+      },
       isEphemeral: (wc) => {
-        try { return wc?.session?.isPersistent?.() === false; } catch { return false; }
+        try {
+          return wc?.session?.isPersistent?.() === false;
+        } catch {
+          return false;
+        }
       },
     });
   }
@@ -3721,32 +4666,43 @@ function configureSession(partition = "persist:main") {
   // onBeforeSendHeaders / onHeadersReceived / 权限 handler 由引擎自己接管。
   // 引擎对象只在第一次（主分区）创建；无痕分区复用同一份策略与规则，
   // 但 ses 绑定必须换成本分区的会话——否则无痕请求不受任何防护。
-  if (!privacy) privacy = createPrivacyEngine({
-    ses,
-    dir: join(app.getPath("userData"), "privacy"),
-    fromId: (id) => webContents.fromId(id),
-    broadcast: (state) => sendToUI("omnibox:privacy-update", state),
-    getViews: () => [...tabViews.values()].map((e) => e.view.webContents),
-    // 屏幕画像不能小于真实窗口，否则「报 1366 宽但窗口 1440」就是台不存在的设备。
-    // 用当前显示器的工作区做下界；取不到就回落到窗口默认尺寸。
-    profileNeed: () => {
-      try {
-        const d = screen.getPrimaryDisplay();
-        const b = d && (d.workAreaSize || d.size);
-        return { minWidth: (b && b.width) || 1440, minHeight: (b && b.height) || 900 };
-      } catch { return { minWidth: 1440, minHeight: 900 }; }
-    },
-    // 权限 handler 交给运行时询问层：静态策略只给确定结论，敏感权限弹提示
-    permissionGate,
-    // Chrome 主版本：UA 头 / UA-CH 请求头 / 页内 UA-CH 三处共用同一个真相源，
-    // 否则会出现「UA 说 156、UA-CH 说 157」这种自相矛盾（比不改更可疑）。
-    chromeMajor: CHROME_MAJOR,
-    // Chrome 完整版本（156.0.8078.100）：页内高熵 UA-CH 的 uaFullVersion /
-    // fullVersionList 必须用真实完整版本，写成 .0.0.0 是可被一眼识破的伪造特征。
-    chromeFull: CHROME_FULL,
-  });
-  else { try { privacy.rebindSession?.(ses); } catch (err) { console.warn(`[privacy] 会话重绑失败：${err?.message ?? err}`); } }
-  console.log(`[privacy] ${partition} · ${privacy.getState().levelLabel}档 · 追踪域名 ${privacy.getState().trackerHostCount} 条`);
+  if (!privacy)
+    privacy = createPrivacyEngine({
+      ses,
+      dir: join(app.getPath("userData"), "privacy"),
+      fromId: (id) => webContents.fromId(id),
+      broadcast: (state) => sendToUI("omnibox:privacy-update", state),
+      getViews: () => [...tabViews.values()].map((e) => e.view.webContents),
+      // 屏幕画像不能小于真实窗口，否则「报 1366 宽但窗口 1440」就是台不存在的设备。
+      // 用当前显示器的工作区做下界；取不到就回落到窗口默认尺寸。
+      profileNeed: () => {
+        try {
+          const d = screen.getPrimaryDisplay();
+          const b = d && (d.workAreaSize || d.size);
+          return { minWidth: (b && b.width) || 1440, minHeight: (b && b.height) || 900 };
+        } catch {
+          return { minWidth: 1440, minHeight: 900 };
+        }
+      },
+      // 权限 handler 交给运行时询问层：静态策略只给确定结论，敏感权限弹提示
+      permissionGate,
+      // Chrome 主版本：UA 头 / UA-CH 请求头 / 页内 UA-CH 三处共用同一个真相源，
+      // 否则会出现「UA 说 156、UA-CH 说 157」这种自相矛盾（比不改更可疑）。
+      chromeMajor: CHROME_MAJOR,
+      // Chrome 完整版本（156.0.8078.100）：页内高熵 UA-CH 的 uaFullVersion /
+      // fullVersionList 必须用真实完整版本，写成 .0.0.0 是可被一眼识破的伪造特征。
+      chromeFull: CHROME_FULL,
+    });
+  else {
+    try {
+      privacy.rebindSession?.(ses);
+    } catch (err) {
+      console.warn(`[privacy] 会话重绑失败：${err?.message ?? err}`);
+    }
+  }
+  console.log(
+    `[privacy] ${partition} · ${privacy.getState().levelLabel}档 · 追踪域名 ${privacy.getState().trackerHostCount} 条`,
+  );
 
   // ---- 内置去广告 L1：会话级请求拦截（对 persist:main 下所有标签生效） ----
   // 规则中心数据落在 userData/adblock，不联网上报；坏规则会在加载时自动回退内置快照。
@@ -3762,17 +4718,26 @@ function configureSession(partition = "persist:main") {
   // 判定完全本地：内置哈希名单 + 启发式（品牌仿冒 / 同形异义 / 高风险后缀），不联网查询任何 URL。
   // 同样不自行注册 webRequest 监听器（Electron 每事件只允许一个 listener），
   // 以 beforeRequest(details) 的形式插入下面的 onBeforeRequest 监听器。
-  if (!reputation) reputation = createReputationEngine({
-    ses,
-    dir: join(app.getPath("userData"), "reputation"),
-    fromId: (id) => webContents.fromId(id),
-    broadcast: (state) => sendToUI("omnibox:reputation-update", state),
-    getViews: () => [...tabViews.values()].map((e) => e.view.webContents),
-  });
-  else { try { reputation.rebindSession?.(ses); } catch (err) { console.warn(`[reputation] 会话重绑失败：${err?.message ?? err}`); } }
+  if (!reputation)
+    reputation = createReputationEngine({
+      ses,
+      dir: join(app.getPath("userData"), "reputation"),
+      fromId: (id) => webContents.fromId(id),
+      broadcast: (state) => sendToUI("omnibox:reputation-update", state),
+      getViews: () => [...tabViews.values()].map((e) => e.view.webContents),
+    });
+  else {
+    try {
+      reputation.rebindSession?.(ses);
+    } catch (err) {
+      console.warn(`[reputation] 会话重绑失败：${err?.message ?? err}`);
+    }
+  }
   {
     const rs = reputation.getState();
-    console.log(`[reputation] ${partition} · ${rs.level} 档 · 内置名单 ${rs.listCount} 条 · 自维护 ${rs.customCount} 条`);
+    console.log(
+      `[reputation] ${partition} · ${rs.level} 档 · 内置名单 ${rs.listCount} 条 · 自维护 ${rs.customCount} 条`,
+    );
   }
 
   ses.webRequest.onBeforeRequest({ urls: ["<all_urls>"] }, (details, callback) => {
@@ -3802,13 +4767,18 @@ function configureSession(partition = "persist:main") {
       if (rep?.cancel) return callback({ cancel: true });
       if (rep?.warn) {
         callback({ cancel: true });
-        console.warn(`[reputation] 已拦截 ${rep.warn.category} · ${rep.warn.host} · ${rep.warn.reason}`);
+        console.warn(
+          `[reputation] 已拦截 ${rep.warn.category} · ${rep.warn.host} · ${rep.warn.reason}`,
+        );
         const target = webContents.fromId(details.webContentsId);
         if (target && !target.isDestroyed()) {
           const warnUrl = reputation.buildWarnUrl(rep.warn);
           setImmediate(() => {
-            try { target.loadURL(warnUrl); }
-            catch (err) { console.warn(`[reputation] 拦截页载入失败：${err?.message ?? err}`); }
+            try {
+              target.loadURL(warnUrl);
+            } catch (err) {
+              console.warn(`[reputation] 拦截页载入失败：${err?.message ?? err}`);
+            }
           });
         }
         return;
@@ -3839,7 +4809,9 @@ function configureSession(partition = "persist:main") {
     }
     callback({ cancel: false });
   });
-  console.log(`[adblock] 已启用 · 规则 ${adblock.getState().stats.url} 条 URL / ${adblock.getState().stats.cssGlobal} 条通用 DOM`);
+  console.log(
+    `[adblock] 已启用 · 规则 ${adblock.getState().stats.url} 条 URL / ${adblock.getState().stats.cssGlobal} 条通用 DOM`,
+  );
 
   // 播放期字节镜像（「长期有效」第 2 期）：onCompleted 目前没有其它消费者
   // （privacy 只占 onBeforeSendHeaders / onHeadersReceived），挂独立监听不会覆盖别人。
@@ -3847,7 +4819,11 @@ function configureSession(partition = "persist:main") {
   // 镜像请求由主进程发起、不带 webContentsId，queuePlaybackMirror 会自行跳过，不会自激。
   try {
     ses.webRequest.onCompleted({ urls: ["<all_urls>"] }, (details) => {
-      try { queuePlaybackMirror(details); } catch { /* 镜像失败绝不影响页面 */ }
+      try {
+        queuePlaybackMirror(details);
+      } catch {
+        /* 镜像失败绝不影响页面 */
+      }
     });
   } catch (err) {
     console.warn(`[grabber] 播放期镜像监听未启用：${err?.message ?? err}`);
@@ -3891,14 +4867,27 @@ function configureSession(partition = "persist:main") {
     }
     const id = ++downloadSeq;
     // 资源拷贝：把这次下载与投放区记录配对（重定向时用整条 URL 链匹配）
-    const chain = (() => { try { return item.getURLChain?.() || []; } catch { return []; } })();
+    const chain = (() => {
+      try {
+        return item.getURLChain?.() || [];
+      } catch {
+        return [];
+      }
+    })();
     const grab = consumePendingGrab(item.getURL(), chain);
-    const mime = (() => { try { return item.getMimeType?.() || ""; } catch { return ""; } })();
+    const mime = (() => {
+      try {
+        return item.getMimeType?.() || "";
+      } catch {
+        return "";
+      }
+    })();
     // 只取文件名：避免远端返回带路径分隔符的名称写出下载目录
     let filename = safeFilename(item.getFilename() || "download");
     if (grab) {
       const hasRealExt = /\.[a-z0-9]{2,5}$/i.test(filename);
-      const generic = /^download(?:\.[a-z0-9]{2,5})?$/i.test(filename) || /^[a-f0-9]{24,}$/i.test(filename);
+      const generic =
+        /^download(?:\.[a-z0-9]{2,5})?$/i.test(filename) || /^[a-f0-9]{24,}$/i.test(filename);
       // CDN 常给图片起 hash 名，用内容脚本从 URL 推出的名字更可读
       filename = hasRealExt && !generic ? filename : grab.filename;
     }
@@ -3915,10 +4904,13 @@ function configureSession(partition = "persist:main") {
     }
 
     const rec = {
-      id, item, filename,
+      id,
+      item,
+      filename,
       path: savePath,
       url: item.getURL(),
-      received: 0, total: 0,
+      received: 0,
+      total: 0,
       startTime: Date.now(),
       lastTime: Date.now(),
       lastReceived: 0,
@@ -3929,8 +4921,12 @@ function configureSession(partition = "persist:main") {
     sendToUI("omnibox:download", { phase: "start", id, filename, path: savePath, url: rec.url });
     if (grab) {
       sendToUI("omnibox:grabber-item", {
-        phase: "link", id: grab.id, downloadId: id,
-        filename, path: savePath, state: "progressing",
+        phase: "link",
+        id: grab.id,
+        downloadId: id,
+        filename,
+        path: savePath,
+        state: "progressing",
       });
     }
 
@@ -3942,7 +4938,13 @@ function configureSession(partition = "persist:main") {
       }
       if (state === "interrupted") {
         rec.state = "interrupted";
-        sendToUI("omnibox:download", { phase: "paused", id, filename, path: rec.path, interrupted: true });
+        sendToUI("omnibox:download", {
+          phase: "paused",
+          id,
+          filename,
+          path: rec.path,
+          interrupted: true,
+        });
         return;
       }
       if (state === "progressing") {
@@ -3959,8 +4961,12 @@ function configureSession(partition = "persist:main") {
         if (now - (rec.lastEmitAt || 0) >= DOWNLOAD_PROGRESS_MS) {
           rec.lastEmitAt = now;
           sendToUI("omnibox:download", {
-            phase: "progress", id, filename,
-            received: rec.received, total: rec.total, speed,
+            phase: "progress",
+            id,
+            filename,
+            received: rec.received,
+            total: rec.total,
+            speed,
           });
         }
       }
@@ -3972,33 +4978,58 @@ function configureSession(partition = "persist:main") {
       } else {
         // cancelled / interrupted：UI 据此标记「已取消」或「下载失败」。
         // 以前这里不带 note，下载历史里就只剩「失败 · 0 B 已下载」，用户完全不知道为什么。
-        const failNote = state === "cancelled"
-          ? "下载被取消：未收到任何数据"
-          : `下载失败（${state}）：服务器未返回任何数据（0 B）。` +
-            "常见原因是防盗链 / 签名过期 / 站点主动中断，请重新播放视频后再试";
+        const failNote =
+          state === "cancelled"
+            ? "下载被取消：未收到任何数据"
+            : `下载失败（${state}）：服务器未返回任何数据（0 B）。` +
+              "常见原因是防盗链 / 签名过期 / 站点主动中断，请重新播放视频后再试";
         sendToUI("omnibox:download", {
-          phase: "failed", id, filename, path: item.getSavePath(), state, note: failNote,
+          phase: "failed",
+          id,
+          filename,
+          path: item.getSavePath(),
+          state,
+          note: failNote,
         });
       }
       if (!grab) return;
 
-      const finalMime = (() => { try { return item.getMimeType?.() || mime; } catch { return mime; } })();
+      const finalMime = (() => {
+        try {
+          return item.getMimeType?.() || mime;
+        } catch {
+          return mime;
+        }
+      })();
       let size = 0;
-      try { size = statSync(savePath).size; } catch { /* 文件可能已被取消删除 */ }
+      try {
+        size = statSync(savePath).size;
+      } catch {
+        /* 文件可能已被取消删除 */
+      }
       // 防盗链常返回 HTML 错误页并伪装成成功下载；这类"假完成"要判失败并换下一个候选
-      const wrongPayload = state !== "completed"
-        || /text\/html|application\/json/i.test(finalMime)
-        || (grab.kind === "image" && /^text\//i.test(finalMime));
+      const wrongPayload =
+        state !== "completed" ||
+        /text\/html|application\/json/i.test(finalMime) ||
+        (grab.kind === "image" && /^text\//i.test(finalMime));
       if (wrongPayload && state !== "cancelled" && grab.candidates.length && retryGrab(grab)) {
-        try { if (size < 256 * 1024) unlinkSync(savePath); } catch { /* 忽略 */ }
+        try {
+          if (size < 256 * 1024) unlinkSync(savePath);
+        } catch {
+          /* 忽略 */
+        }
         return;
       }
       grab.path = savePath;
       grab.size = size;
       grab.state = wrongPayload ? "failed" : "completed";
       sendToUI("omnibox:grabber-item", {
-        phase: "finish", id: grab.id, filename,
-        path: savePath, size, state: grab.state,
+        phase: "finish",
+        id: grab.id,
+        filename,
+        path: savePath,
+        size,
+        state: grab.state,
       });
     });
   });
@@ -4038,7 +5069,9 @@ async function applyProxy(proxyUrl, splitOverride) {
       const parsed = parseProxyUrl(manual);
       if (!parsed.ok) throw new Error(parsed.error);
       if (parsed.assumedPort) {
-        console.warn(`[proxy] 代理未写端口，按 ${parsed.scheme} 默认补为 ${parsed.hostPort}；建议显式填写端口`);
+        console.warn(
+          `[proxy] 代理未写端口，按 ${parsed.scheme} 默认补为 ${parsed.hostPort}；建议显式填写端口`,
+        );
       }
       const smart =
         typeof splitOverride === "boolean"
@@ -4050,7 +5083,9 @@ async function applyProxy(proxyUrl, splitOverride) {
         // pacScript 必须是 PAC 的 URL：直接传脚本文本会被 Chromium 判为非法并静默退回 DIRECT
         const pac = buildPac(manual, hosts);
         await ses.setProxy({ mode: "pac_script", pacScript: toPacUrl(pac) });
-        console.log(`[proxy] 智能分流（${hosts.length} 个域名走代理，其余直连）· ${parsed.pacResult}`);
+        console.log(
+          `[proxy] 智能分流（${hosts.length} 个域名走代理，其余直连）· ${parsed.pacResult}`,
+        );
         return { mode: "split", rules: parsed.proxyRules, split: true, hostCount: hosts.length };
       }
       // 全局代理：Electron 的 proxyRules 不吃 http:// 前缀，需转成 http=host:port;https=...
@@ -4151,7 +5186,8 @@ const isTestEnv =
   process.env.OMNIBOX_ADBLOCK_TEST === "1";
 
 try {
-  if (!app.isDefaultProtocolClient(CAPTURE_PROTOCOL)) app.setAsDefaultProtocolClient(CAPTURE_PROTOCOL);
+  if (!app.isDefaultProtocolClient(CAPTURE_PROTOCOL))
+    app.setAsDefaultProtocolClient(CAPTURE_PROTOCOL);
 } catch {
   /* 某些环境（无注册表权限）注册失败可忽略，仅影响外部触发 */
 }
@@ -4193,11 +5229,18 @@ if (gotLock) {
 
 app.whenReady().then(async () => {
   // 端到端自检改用隔离 userData：不读也不写用户真实会话 / 规则 / 设置
-  const e2eTag = process.env.OMNIBOX_ADBLOCK_TEST === "1" ? "adblock"
-    : process.env.OMNIBOX_PERF_E2E === "1" ? "perf"
-      : process.env.OMNIBOX_PERF_SAMPLE === "1" ? "perf-sample"
-        : process.env.OMNIBOX_TRANSLATE_E2E === "1" ? "translate"
-          : process.env.OMNIBOX_DOWNLOAD_CLEANUP_E2E === "1" ? "dlcleanup" : "";
+  const e2eTag =
+    process.env.OMNIBOX_ADBLOCK_TEST === "1"
+      ? "adblock"
+      : process.env.OMNIBOX_PERF_E2E === "1"
+        ? "perf"
+        : process.env.OMNIBOX_PERF_SAMPLE === "1"
+          ? "perf-sample"
+          : process.env.OMNIBOX_TRANSLATE_E2E === "1"
+            ? "translate"
+            : process.env.OMNIBOX_DOWNLOAD_CLEANUP_E2E === "1"
+              ? "dlcleanup"
+              : "";
   if (e2eTag) {
     const dir = join(app.getPath("temp"), `omnibox-${e2eTag}-e2e-${process.pid}`);
     mkdirSync(dir, { recursive: true });
@@ -4278,11 +5321,12 @@ async function adblockSelfTest() {
     if (!ok) failed += 1;
   };
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const settle = (wc) => new Promise((resolve) => {
-    if (!wc.isLoading()) return resolve();
-    wc.once("did-stop-loading", resolve);
-    setTimeout(resolve, 12000);
-  });
+  const settle = (wc) =>
+    new Promise((resolve) => {
+      if (!wc.isLoading()) return resolve();
+      wc.once("did-stop-loading", resolve);
+      setTimeout(resolve, 12000);
+    });
 
   const probe = `(function(){
     var vis = function(id){
@@ -4341,7 +5385,11 @@ async function adblockSelfTest() {
     check("节点清理计数非零", (p.stat?.hidden ?? 0) >= 3, JSON.stringify(p.stat));
 
     const hits = adblock.getHits(100);
-    check("命中日志记录拦截", hits.some((h) => h.url.includes("/ad/banner.js")), `共 ${hits.length} 条`);
+    check(
+      "命中日志记录拦截",
+      hits.some((h) => h.url.includes("/ad/banner.js")),
+      `共 ${hits.length} 条`,
+    );
 
     // 误伤自救：关闭当前站点 → 重载 → 页面行为应与原版一致
     adblock.setSiteEnabled(host, false);
@@ -4350,7 +5398,10 @@ async function adblockSelfTest() {
     await settle(wc);
     await wait(300);
     const p2 = await wc.executeJavaScript(probe);
-    check("关闭后广告恢复原样", p2.adLoaded === true && p2.staticHidden === false && p2.keepVisible === true);
+    check(
+      "关闭后广告恢复原样",
+      p2.adLoaded === true && p2.staticHidden === false && p2.keepVisible === true,
+    );
     check("关闭后不再注入样式", p2.styleInjected === false);
     adblock.setSiteEnabled(host, true);
 
@@ -4362,8 +5413,11 @@ async function adblockSelfTest() {
     const good = adblock.updateRules("||ads.example.org^\n##.new-ad\n");
     check("有效规则更新成功", good.ok === true);
     const rb = adblock.rollback();
-    check("规则可回退到上一版", rb.ok === true && adblock.getState().stats.url === urlCount,
-      `URL 规则 ${adblock.getState().stats.url} / 期望 ${urlCount}`);
+    check(
+      "规则可回退到上一版",
+      rb.ok === true && adblock.getState().stats.url === urlCount,
+      `URL 规则 ${adblock.getState().stats.url} / 期望 ${urlCount}`,
+    );
 
     log(`结论：${failed === 0 ? "PASS" : "FAIL"}（${failed} 项未通过）`);
     app.exit(failed === 0 ? 0 : 1);
@@ -4395,7 +5449,8 @@ async function grabberE2E(wc) {
   const expectVideo = process.env.OMNIBOX_GRABBER_E2E_VIDEO || "ORIGINAL-VIDEO";
   const expectVideo2 = process.env.OMNIBOX_GRABBER_E2E_VIDEO_2 || "ORIGINAL-VIDEO-2";
   const expectHls = process.env.OMNIBOX_GRABBER_E2E_HLS || "HLS-SEG-1\nHLS-SEG-2\nHLS-SEG-3\n";
-  const expectGroup = process.env.OMNIBOX_GRABBER_E2E_GROUP || "DASH-SEG-0\nDASH-SEG-1\nDASH-SEG-2\n";
+  const expectGroup =
+    process.env.OMNIBOX_GRABBER_E2E_GROUP || "DASH-SEG-0\nDASH-SEG-1\nDASH-SEG-2\n";
   mkdirSync(outDir, { recursive: true });
   const prev = { ...getGrabberConfig() };
   const ses = session.fromPartition("persist:main");
@@ -4416,7 +5471,8 @@ async function grabberE2E(wc) {
     await new Promise((r) => setTimeout(r, 400));
 
     // 冒烟：所有 video / 播放器容器已被注入可拖，且记录了原始值
-    const smoke = JSON.parse(await wc.executeJavaScript(`(() => {
+    const smoke = JSON.parse(
+      await wc.executeJavaScript(`(() => {
       const vids = Array.from(document.querySelectorAll('video'));
       const player = document.getElementById('player');
       return JSON.stringify({
@@ -4428,16 +5484,26 @@ async function grabberE2E(wc) {
         containerMarked: player ? player.hasAttribute('data-omnibox-video-drag') : false,
         on: document.documentElement.getAttribute('data-omnibox-grabber-on'),
       });
-    })()`));
-    log(`可拖性冒烟：video ${smoke.draggable}/${smoke.total} 可拖 · 标记 ${smoke.marked} · 容器=${smoke.containerDraggable} · -webkit-user-drag=${smoke.userDrag}`);
-    if (smoke.total < 3 || smoke.draggable !== smoke.total || smoke.marked !== smoke.total ||
-        smoke.containerDraggable !== true || !smoke.containerMarked || smoke.on !== "1") {
+    })()`),
+    );
+    log(
+      `可拖性冒烟：video ${smoke.draggable}/${smoke.total} 可拖 · 标记 ${smoke.marked} · 容器=${smoke.containerDraggable} · -webkit-user-drag=${smoke.userDrag}`,
+    );
+    if (
+      smoke.total < 3 ||
+      smoke.draggable !== smoke.total ||
+      smoke.marked !== smoke.total ||
+      smoke.containerDraggable !== true ||
+      !smoke.containerMarked ||
+      smoke.on !== "1"
+    ) {
       throw new Error("video / 播放器容器未被正确注入可拖性：" + JSON.stringify(smoke));
     }
 
     /** 按浏览器规则判定 drag source：命中点 → img 天然可拖 / 祖先链 draggable=true */
     async function resolveDragSource(id, expected) {
-      const res = JSON.parse(await wc.executeJavaScript(`(() => {
+      const res = JSON.parse(
+        await wc.executeJavaScript(`(() => {
         const el = document.getElementById(${JSON.stringify(id)});
         if (!el) return JSON.stringify({ ok:false });
         const r = el.getBoundingClientRect();
@@ -4452,17 +5518,23 @@ async function grabberE2E(wc) {
           }
         }
         return JSON.stringify({ ok:true, hit: hit ? hit.tagName + '#' + (hit.id || '') : 'null', source });
-      })()`));
-      log(`命中判定 ${id}：hit=${res.hit} · drag source=${res.source ? res.source.tag + '#' + res.source.id : 'null'}（期望 ${expected}）`);
+      })()`),
+      );
+      log(
+        `命中判定 ${id}：hit=${res.hit} · drag source=${res.source ? res.source.tag + "#" + res.source.id : "null"}（期望 ${expected}）`,
+      );
       if (!res.ok || !res.source || res.source.id !== expected) {
-        throw new Error(`${id}：按浏览器规则找不到可拖源，期望 ${expected}，实际 ${JSON.stringify(res)}`);
+        throw new Error(
+          `${id}：按浏览器规则找不到可拖源，期望 ${expected}，实际 ${JSON.stringify(res)}`,
+        );
       }
       return res.source.id;
     }
 
     /** 向上一步判定的 drag source 派发 DragEvent，验证解析 → 下载 → 落盘链路 */
     async function fireDrop(sourceId) {
-      return JSON.parse(await wc.executeJavaScript(`(() => {
+      return JSON.parse(
+        await wc.executeJavaScript(`(() => {
         const el = document.getElementById(${JSON.stringify(sourceId)});
         const host = document.getElementById('omnibox-grabber-dock');
         const card = host && host.shadowRoot ? host.shadowRoot.querySelector('[data-card]') : null;
@@ -4472,7 +5544,8 @@ async function grabberE2E(wc) {
         card.dispatchEvent(new DragEvent('dragover', { bubbles:true, cancelable:true, dataTransfer:dt }));
         card.dispatchEvent(new DragEvent('drop', { bubbles:true, cancelable:true, dataTransfer:dt }));
         return JSON.stringify({ ok:true });
-      })()`));
+      })()`),
+      );
     }
 
     async function dockStatus() {
@@ -4490,13 +5563,23 @@ async function grabberE2E(wc) {
         for (const name of readdirSync(outDir)) {
           if (before.has(name)) continue;
           const p = join(outDir, name);
-          try { if (readFileSync(p).toString("utf8") === expected) return p; } catch { /* 写入中 */ }
+          try {
+            if (readFileSync(p).toString("utf8") === expected) return p;
+          } catch {
+            /* 写入中 */
+          }
         }
         await new Promise((r) => setTimeout(r, 150));
       }
-      const dump = readdirSync(outDir).map((f) => {
-        try { return `${f}=${readFileSync(join(outDir, f)).toString("utf8").slice(0, 40)}`; } catch { return f; }
-      }).join(", ");
+      const dump = readdirSync(outDir)
+        .map((f) => {
+          try {
+            return `${f}=${readFileSync(join(outDir, f)).toString("utf8").slice(0, 40)}`;
+          } catch {
+            return f;
+          }
+        })
+        .join(", ");
       throw new Error(`未落盘期望内容 ${JSON.stringify(expected)}；目录=[${dump}]`);
     }
 
@@ -4512,7 +5595,9 @@ async function grabberE2E(wc) {
         return st ? st.textContent : '(no dock)';
       })()`);
       log(`${label} 投放区状态：${diag}`);
-      const uiDiag = await win.webContents.executeJavaScript(`JSON.stringify(state.grabberItems.slice(0, 2))`);
+      const uiDiag = await win.webContents.executeJavaScript(
+        `JSON.stringify(state.grabberItems.slice(0, 2))`,
+      );
       log(`${label} UI 记录：${uiDiag}`);
       const deadline = Date.now() + 12000;
       let hitPath = "";
@@ -4521,16 +5606,29 @@ async function grabberE2E(wc) {
           if (before.has(name)) continue;
           const p = join(outDir, name);
           try {
-            if (readFileSync(p).toString("utf8") === expected) { hitPath = p; break; }
-          } catch { /* 文件可能还在写入 */ }
+            if (readFileSync(p).toString("utf8") === expected) {
+              hitPath = p;
+              break;
+            }
+          } catch {
+            /* 文件可能还在写入 */
+          }
         }
         if (!hitPath) await new Promise((r) => setTimeout(r, 150));
       }
       if (!hitPath) {
-        const dump = readdirSync(outDir).map((f) => {
-          try { return `${f}=${readFileSync(join(outDir, f)).toString("utf8").slice(0, 40)}`; } catch { return f; }
-        }).join(", ");
-        throw new Error(`${label}：12 秒内未保存出内容为 ${expected} 的原文件；目录=[${dump}]；投放区状态=${diag}`);
+        const dump = readdirSync(outDir)
+          .map((f) => {
+            try {
+              return `${f}=${readFileSync(join(outDir, f)).toString("utf8").slice(0, 40)}`;
+            } catch {
+              return f;
+            }
+          })
+          .join(", ");
+        throw new Error(
+          `${label}：12 秒内未保存出内容为 ${expected} 的原文件；目录=[${dump}]；投放区状态=${diag}`,
+        );
       }
       log(`${label}：${basename(hitPath)} · ${statSync(hitPath).size} B · 内容一致`);
     }
@@ -4549,8 +5647,13 @@ async function grabberE2E(wc) {
       for (const name of readdirSync(outDir)) {
         if (beforeFallback.has(name)) continue;
         try {
-          if (readFileSync(join(outDir, name)).toString("utf8") === expectVideo2) { fbHit = name; break; }
-        } catch { /* 文件可能还在写入 */ }
+          if (readFileSync(join(outDir, name)).toString("utf8") === expectVideo2) {
+            fbHit = name;
+            break;
+          }
+        } catch {
+          /* 文件可能还在写入 */
+        }
       }
       if (!fbHit) await new Promise((r) => setTimeout(r, 150));
     }
@@ -4604,7 +5707,8 @@ async function grabberE2E(wc) {
 
     // ---- P1：自有 pointer 拖放，不经过原生 dragstart --------------------------------
     const beforePicker = new Set(readdirSync(outDir));
-    const gesture = JSON.parse(await wc.executeJavaScript(`(() => {
+    const gesture = JSON.parse(
+      await wc.executeJavaScript(`(() => {
       const el = document.getElementById('cover');
       if (!el) return JSON.stringify({ ok:false });
       const r = el.getBoundingClientRect();
@@ -4617,7 +5721,8 @@ async function grabberE2E(wc) {
       // 消耗拾取末尾被吞掉的那次 click，避免影响后续用例
       document.dispatchEvent(new MouseEvent('click', { bubbles:true }));
       return JSON.stringify({ ok:true });
-    })()`));
+    })()`),
+    );
     if (!gesture.ok) throw new Error("P1 拾取手势：覆盖层不存在");
     const pickerHit = await waitForContent(beforePicker, expectVideo2);
     log(`P1 自有拾取（覆盖层按住拖动 → 松手即拷贝）：${basename(pickerHit)} · 内容一致`);
@@ -4628,7 +5733,9 @@ async function grabberE2E(wc) {
     const hlsUrl = new URL("/hls/index.m3u8", fixtureUrl).href;
     const beforeHls = new Set(readdirSync(outDir));
     const hlsStart = startStreamGrab(wc, {
-      url: hlsUrl, pageUrl: fixtureUrl, pageTitle: "Grabber E2E HLS",
+      url: hlsUrl,
+      pageUrl: fixtureUrl,
+      pageTitle: "Grabber E2E HLS",
     });
     if (!hlsStart.ok) throw new Error("HLS 整片拷贝未启动：" + hlsStart.error);
     const hlsPath = await waitForContent(beforeHls, expectHls);
@@ -4642,7 +5749,8 @@ async function grabberE2E(wc) {
       const beforeAes = new Set(readdirSync(outDir));
       const aesStart = startStreamGrab(wc, {
         url: new URL("/hls/aes.m3u8", fixtureUrl).href,
-        pageUrl: fixtureUrl, pageTitle: "Grabber E2E AES-128",
+        pageUrl: fixtureUrl,
+        pageTitle: "Grabber E2E AES-128",
       });
       if (!aesStart.ok) throw new Error("AES-128 整片拷贝未启动：" + aesStart.error);
       const aesPath = await waitForContent(beforeAes, aesExpect);
@@ -4654,7 +5762,11 @@ async function grabberE2E(wc) {
     for (const name of ["init.mp4", "seg-1.m4s", "seg-2.m4s"]) {
       const url = dashBase + name;
       mediaSightings.push({
-        url, host: new URL(url).host, ts: Date.now(), wcId: wc.id, type: "xhr",
+        url,
+        host: new URL(url).host,
+        ts: Date.now(),
+        wcId: wc.id,
+        type: "xhr",
       });
     }
     const found = streamCandidatesFor(wc.id);
@@ -4664,7 +5776,9 @@ async function grabberE2E(wc) {
     }
     const beforeGroup = new Set(readdirSync(outDir));
     const groupStart = startStreamGrab(wc, {
-      groupId: group.id, pageUrl: fixtureUrl, pageTitle: "Grabber E2E DASH",
+      groupId: group.id,
+      pageUrl: fixtureUrl,
+      pageTitle: "Grabber E2E DASH",
     });
     if (!groupStart.ok) throw new Error("分片组整片拷贝未启动：" + groupStart.error);
     const groupPath = await waitForContent(beforeGroup, expectGroup);
@@ -4685,20 +5799,30 @@ async function grabberE2E(wc) {
       }
       const rotated = streamCandidatesFor(wc.id).groups.find((g) => g.key.includes("/rotate/"));
       if (!rotated || rotated.count !== 3) {
-        throw new Error("签名轮换分组嗅探失败：" + JSON.stringify(streamCandidatesFor(wc.id).groups));
+        throw new Error(
+          "签名轮换分组嗅探失败：" + JSON.stringify(streamCandidatesFor(wc.id).groups),
+        );
       }
       // 页面重新缓冲：同一路径带着新签名再次被真实请求
       for (const u of newUrls) {
-        mediaSightings.push({ url: u, host: new URL(u).host, ts: Date.now(), wcId: wc.id, type: "xhr" });
+        mediaSightings.push({
+          url: u,
+          host: new URL(u).host,
+          ts: Date.now(),
+          wcId: wc.id,
+          type: "xhr",
+        });
       }
       const beforeRotate = new Set(readdirSync(outDir));
       const rotateStart = startStreamGrab(wc, {
-        groupId: rotated.id, pageUrl: fixtureUrl, pageTitle: "Grabber E2E 地址重放",
+        groupId: rotated.id,
+        pageUrl: fixtureUrl,
+        pageTitle: "Grabber E2E 地址重放",
       });
       if (!rotateStart.ok) throw new Error("地址重放整片拷贝未启动：" + rotateStart.error);
       const rotatePath = await waitForContent(beforeRotate, rotateExpect);
       log(`P3 签名地址重放：旧 token 已换成最新地址 · ${basename(rotatePath)} 内容逐字节一致`);
-      mediaSightings.splice(rotateSightingBase);   // 只移除本用例塞入的观察
+      mediaSightings.splice(rotateSightingBase); // 只移除本用例塞入的观察
     }
 
     // ---- P4：播放期字节缓存 → 签名全部过期仍能保存 + 断点续传 ----------------------
@@ -4744,14 +5868,18 @@ async function grabberE2E(wc) {
       const offlineBase = addSightings([1, 2, 3].map(expired));
       const cachedGroup = streamCandidatesFor(wc.id).groups.find((g) => g.key.includes("/cache/"));
       if (!cachedGroup || cachedGroup.count !== 3) {
-        throw new Error("缓存候选分组嗅探失败：" + JSON.stringify(streamCandidatesFor(wc.id).groups));
+        throw new Error(
+          "缓存候选分组嗅探失败：" + JSON.stringify(streamCandidatesFor(wc.id).groups),
+        );
       }
       if (cachedGroup.cached !== 3 || !cachedGroup.cacheComplete) {
         throw new Error(`候选未回传缓存命中数：${JSON.stringify(cachedGroup)}`);
       }
       const beforeOffline = new Set(readdirSync(outDir));
       const offlineStart = startStreamGrab(wc, {
-        groupId: cachedGroup.id, pageUrl: fixtureUrl, pageTitle: "Grabber E2E 缓存离线保存",
+        groupId: cachedGroup.id,
+        pageUrl: fixtureUrl,
+        pageTitle: "Grabber E2E 缓存离线保存",
       });
       if (!offlineStart.ok) throw new Error("缓存离线保存未启动：" + offlineStart.error);
       const offlinePath = await waitForContent(beforeOffline, cacheExpect);
@@ -4763,17 +5891,19 @@ async function grabberE2E(wc) {
       for (const i of [1, 2]) {
         if (!(await mirrorMediaSegment(live(i), wc.id))) throw new Error(`第 ${i} 片镜像失败`);
       }
-      const resumeBase = addSightings([
-        expired(1), expired(2), `${cacheBase}seg-3.ts?token=live3`,
-      ]);
+      const resumeBase = addSightings([expired(1), expired(2), `${cacheBase}seg-3.ts?token=live3`]);
       const resumeGroup = streamCandidatesFor(wc.id).groups.find((g) => g.key.includes("/cache/"));
       if (!resumeGroup || resumeGroup.count !== 3 || resumeGroup.cached !== 2) {
-        throw new Error("断点续传分组缓存数异常：" + JSON.stringify(streamCandidatesFor(wc.id).groups));
+        throw new Error(
+          "断点续传分组缓存数异常：" + JSON.stringify(streamCandidatesFor(wc.id).groups),
+        );
       }
       const hitsBefore = cache.stats().hits;
       const beforeResume = new Set(readdirSync(outDir));
       const resumeStart = startStreamGrab(wc, {
-        groupId: resumeGroup.id, pageUrl: fixtureUrl, pageTitle: "Grabber E2E 断点续传",
+        groupId: resumeGroup.id,
+        pageUrl: fixtureUrl,
+        pageTitle: "Grabber E2E 断点续传",
       });
       if (!resumeStart.ok) throw new Error("断点续传未启动：" + resumeStart.error);
       const resumePath = await waitForContent(beforeResume, cacheExpect);
@@ -4794,7 +5924,9 @@ async function grabberE2E(wc) {
       let msg = "";
       try {
         await assembleStream(payload, { pageUrl: fixtureUrl }, ++grabSeq, () => {}, {});
-      } catch (err) { msg = String(err?.message || err); }
+      } catch (err) {
+        msg = String(err?.message || err);
+      }
       if (!pattern.test(msg)) throw new Error(`${label} 未给出明确失败提示：${msg}`);
       return msg;
     };
@@ -4807,7 +5939,11 @@ async function grabberE2E(wc) {
       while (Date.now() < deadline) {
         const extra = readdirSync(outDir).filter((f) => {
           if (before.has(f)) return false;
-          try { return statSync(join(outDir, f)).isFile(); } catch { return false; }
+          try {
+            return statSync(join(outDir, f)).isFile();
+          } catch {
+            return false;
+          }
         });
         if (extra.length) throw new Error(`${label} 不应落盘，却产生：${extra.join(", ")}`);
         await new Promise((r) => setTimeout(r, 120));
@@ -4822,7 +5958,13 @@ async function grabberE2E(wc) {
     const plA = new URL("/hls/index.m3u8", fixtureUrl).href;
     const plB = new URL("/hls/images.m3u8", fixtureUrl).href;
     for (const u of [plA, plB]) {
-      mediaSightings.push({ url: u, host: new URL(u).host, ts: Date.now(), wcId: wc.id, type: "xhr" });
+      mediaSightings.push({
+        url: u,
+        host: new URL(u).host,
+        ts: Date.now(),
+        wcId: wc.id,
+        type: "xhr",
+      });
     }
     const candGroups = streamCandidatesFor(wc.id).groups;
     if (candGroups.some((g) => /\.m3u8/.test(g.sample || ""))) {
@@ -4833,15 +5975,25 @@ async function grabberE2E(wc) {
     // 6 条带 seg-N 序号的 jpg / vtt 地址曾被标成「fMP4 分片组 · 6 片 · 推荐」，
     // 用户点「整片拷贝」后才会被 onlyMediaSegments 剔空，界面只剩「失败 · 0 B」。
     const fakeUrls = [
-      "/imgs/seg-1.jpg", "/imgs/seg-2.jpg", "/imgs/seg-3.png",
-      "/imgs/seg-4.webp", "/imgs/seg-5.jpg", "/imgs/seg-6.vtt",
+      "/imgs/seg-1.jpg",
+      "/imgs/seg-2.jpg",
+      "/imgs/seg-3.png",
+      "/imgs/seg-4.webp",
+      "/imgs/seg-5.jpg",
+      "/imgs/seg-6.vtt",
     ].map((p) => new URL(p, fixtureUrl).href);
     const sightingBase = mediaSightings.length;
     for (const u of fakeUrls) {
-      mediaSightings.push({ url: u, host: new URL(u).host, ts: Date.now(), wcId: wc.id, type: "xhr" });
+      mediaSightings.push({
+        url: u,
+        host: new URL(u).host,
+        ts: Date.now(),
+        wcId: wc.id,
+        type: "xhr",
+      });
     }
     const withFake = streamCandidatesFor(wc.id);
-    mediaSightings.splice(sightingBase);   // 只移除本用例塞入的观察，不污染后续
+    mediaSightings.splice(sightingBase); // 只移除本用例塞入的观察，不污染后续
     if (withFake.groups.some((g) => /\/imgs\//.test(g.sample || ""))) {
       throw new Error("图片序列仍被列成分片组候选：" + JSON.stringify(withFake.groups));
     }
@@ -4852,8 +6004,11 @@ async function grabberE2E(wc) {
 
     // 直接构造一个历史版本里会出现的「全是清单」的组，验证 groupId 路径也拦得住
     streamGroups.set("e2e-fake-playlists", { urls: [plA, plB], kind: "fmp4", ts: Date.now() });
-    await assertRejectedNoFile("清单伪装的分片组",
-      { groupId: "e2e-fake-playlists" }, /该分片组只有/);
+    await assertRejectedNoFile(
+      "清单伪装的分片组",
+      { groupId: "e2e-fake-playlists" },
+      /该分片组只有/,
+    );
 
     // 图片序列清单：解析出 2 个 .jpg，必须在下载前被剔除并明确报错
     await assertRejectedNoFile("图片序列清单", { url: plB }, /该HLS 清单只有/);
@@ -4864,8 +6019,14 @@ async function grabberE2E(wc) {
     let diagErr = "";
     try {
       await downloadSegments([missingUrl], { pageUrl: fixtureUrl }, () => {});
-    } catch (err) { diagErr = String(err?.message || err); }
-    if (!/__grabber_missing__/.test(diagErr) || !/127\.0\.0\.1/.test(diagErr) || !/重试 3 次/.test(diagErr)) {
+    } catch (err) {
+      diagErr = String(err?.message || err);
+    }
+    if (
+      !/__grabber_missing__/.test(diagErr) ||
+      !/127\.0\.0\.1/.test(diagErr) ||
+      !/重试 3 次/.test(diagErr)
+    ) {
       throw new Error(`下载失败信息缺少地址或重试次数：${diagErr}`);
     }
     log(`失败诊断：${diagErr.slice(0, 130)}`);
@@ -4876,7 +6037,9 @@ async function grabberE2E(wc) {
     const hangUrl = new URL("/hls/hang.m3u8", fixtureUrl).href;
     const beforeHang = new Set(readdirSync(outDir));
     const hangStart = startStreamGrab(wc, {
-      url: hangUrl, pageUrl: fixtureUrl, pageTitle: "Grabber E2E Stall",
+      url: hangUrl,
+      pageUrl: fixtureUrl,
+      pageTitle: "Grabber E2E Stall",
     });
     if (!hangStart.ok) throw new Error("停滞看门狗用例未启动：" + hangStart.error);
     const stallMs = Number(process.env.OMNIBOX_STREAM_STALL_MS || 120000);
@@ -4886,12 +6049,19 @@ async function grabberE2E(wc) {
     while (Date.now() < hangDeadline) {
       const extra = readdirSync(outDir).filter((f) => {
         if (beforeHang.has(f)) return false;
-        try { return statSync(join(outDir, f)).isFile(); } catch { return false; }
+        try {
+          return statSync(join(outDir, f)).isFile();
+        } catch {
+          return false;
+        }
       });
       if (extra.length) throw new Error(`停滞用例不应落盘，却产生：${extra.join(", ")}`);
       const t = streamTasks.get(hangStart.id);
-      if (!t) { hangRemoved = true; break; }
-      if (t.reason) hangReason = t.reason;   // 还没被 finally 删除前，先记下中止原因
+      if (!t) {
+        hangRemoved = true;
+        break;
+      }
+      if (t.reason) hangReason = t.reason; // 还没被 finally 删除前，先记下中止原因
       await new Promise((r) => setTimeout(r, 150));
     }
     if (!hangRemoved) throw new Error("停滞看门狗未在 STALL_MS 内中止挂起任务");
@@ -4905,13 +6075,15 @@ async function grabberE2E(wc) {
     broadcastToViews("grabber:state-changed", { enabled: false });
     sendToUI("omnibox:grabber-state", { enabled: false });
     await new Promise((r) => setTimeout(r, 300));
-    const restored = JSON.parse(await wc.executeJavaScript(`(() => {
+    const restored = JSON.parse(
+      await wc.executeJavaScript(`(() => {
       const v = document.getElementById('vid'), p = document.getElementById('player');
       return JSON.stringify({
         video: v.draggable, videoMarked: v.hasAttribute('data-omnibox-video-drag'),
         container: p.draggable, containerMarked: p.hasAttribute('data-omnibox-video-drag'),
       });
-    })()`));
+    })()`),
+    );
     log(`关闭后恢复：${JSON.stringify(restored)}`);
     if (restored.video !== false || restored.videoMarked || restored.containerMarked) {
       throw new Error("关闭拷贝模式后 draggable 未恢复");
@@ -4946,11 +6118,18 @@ async function agentE2E(wc) {
       await new Promise((r) => {
         if (!wc.isLoading()) return r();
         const t = setTimeout(r, 8000);
-        wc.once("did-stop-loading", () => { clearTimeout(t); r(); });
+        wc.once("did-stop-loading", () => {
+          clearTimeout(t);
+          r();
+        });
       });
     }
     st = await agent.setEnabled(true);
-    check("模式开启并分配端口与令牌", st.enabled && st.port > 0 && st.token.length >= 32, `port=${st.port}`);
+    check(
+      "模式开启并分配端口与令牌",
+      st.enabled && st.port > 0 && st.token.length >= 32,
+      `port=${st.port}`,
+    );
 
     const base = st.baseUrl;
     const headers = { "X-MB-Agent-Token": st.token, "Content-Type": "application/json" };
@@ -4960,10 +6139,15 @@ async function agentE2E(wc) {
     check("错误令牌被拒绝", wrong.status === 401);
     const helpRes = await fetch(base + "/help", { headers });
     const help = await helpRes.json();
-    check("动作字典可自助发现", helpRes.status === 200 && (help.actions?.length || 0) >= 15, `${help.actions?.length} 个动作`);
+    check(
+      "动作字典可自助发现",
+      helpRes.status === 200 && (help.actions?.length || 0) >= 15,
+      `${help.actions?.length} 个动作`,
+    );
 
     const actRes = await fetch(base + "/act", {
-      method: "POST", headers,
+      method: "POST",
+      headers,
       body: JSON.stringify({
         steps: [
           { action: "say", text: "我先看看这个页面上有什么" },
@@ -4975,17 +6159,32 @@ async function agentE2E(wc) {
       }),
     });
     const acted = await actRes.json();
-    check("批量动作全部成功", actRes.status === 200 && acted.ok === true && acted.steps?.length === 5,
-      `ok=${acted.ok} · ${acted.steps?.length} 步`);
+    check(
+      "批量动作全部成功",
+      actRes.status === 200 && acted.ok === true && acted.steps?.length === 5,
+      `ok=${acted.ok} · ${acted.steps?.length} 步`,
+    );
     const snapStep = acted.steps?.find((s) => s.action === "snapshot");
-    check("页面元素被编号", (snapStep?.result?.items?.length || 0) >= 2, `${snapStep?.result?.items?.length} 项`);
+    check(
+      "页面元素被编号",
+      (snapStep?.result?.items?.length || 0) >= 2,
+      `${snapStep?.result?.items?.length} 项`,
+    );
     const clickStep = acted.steps?.find((s) => s.action === "click");
-    check("点击命中并把元素名写进人话", !!clickStep?.ok && /点击「/.test(clickStep.title || ""), clickStep?.title);
+    check(
+      "点击命中并把元素名写进人话",
+      !!clickStep?.ok && /点击「/.test(clickStep.title || ""),
+      clickStep?.title,
+    );
     const typeStep = acted.steps?.find((s) => s.action === "type");
     check("输入命中且文案可读", !!typeStep?.ok, typeStep?.title);
 
     const state = agent.publicState();
-    check("中文时间线已生成", state.steps.length >= 6 && state.steps.some((s) => /点击/.test(s.title)), `${state.steps.length} 条`);
+    check(
+      "中文时间线已生成",
+      state.steps.length >= 6 && state.steps.some((s) => /点击/.test(s.title)),
+      `${state.steps.length} 条`,
+    );
     check("任务清单已记录并推进", state.plan.length === 3 && state.plan.some((p) => p.done));
 
     const hudRaw = await wc.executeJavaScript(`(() => {
@@ -4994,10 +6193,18 @@ async function agentE2E(wc) {
       return JSON.stringify({ has:true, text: box ? box.textContent : "" });
     })()`);
     const hud = JSON.parse(hudRaw);
-    check("网页内 HUD 已注入并显示人话", hud.has === true && /AI/.test(hud.text || ""), String(hud.text || "").slice(0, 48));
+    check(
+      "网页内 HUD 已注入并显示人话",
+      hud.has === true && /AI/.test(hud.text || ""),
+      String(hud.text || "").slice(0, 48),
+    );
 
     agent.setPaused(true);
-    const pausedRes = await fetch(base + "/act", { method: "POST", headers, body: JSON.stringify({ action: "say", text: "还能动吗" }) });
+    const pausedRes = await fetch(base + "/act", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ action: "say", text: "还能动吗" }),
+    });
     check("用户接管后动作被暂停", pausedRes.status === 423, `status=${pausedRes.status}`);
     agent.setPaused(false);
 
@@ -5007,7 +6214,14 @@ async function agentE2E(wc) {
     const net = await import("node:net");
     const closed = await new Promise((resolve) => {
       const s = net.connect(st.port, "127.0.0.1");
-      const done = (v) => { try { s.destroy(); } catch { /* ignore */ } resolve(v); };
+      const done = (v) => {
+        try {
+          s.destroy();
+        } catch {
+          /* ignore */
+        }
+        resolve(v);
+      };
       s.on("connect", () => done(false));
       s.on("error", () => done(true));
       setTimeout(() => done(true), 1500);
@@ -5017,7 +6231,11 @@ async function agentE2E(wc) {
     log("异常：" + (err?.message || err));
     failed += 1;
   } finally {
-    try { await agent.setEnabled(false); } catch { /* ignore */ }
+    try {
+      await agent.setEnabled(false);
+    } catch {
+      /* ignore */
+    }
   }
   log(`结论：${failed === 0 ? "PASS" : "FAIL"}（${failed} 项未通过）`);
   if (failed) throw new Error("AI 驾驶模式端到端自检失败 " + failed + " 项");
@@ -5042,7 +6260,10 @@ async function agentStandaloneE2E() {
     const wc = wcOf(entry);
     await wc.loadURL(fixture);
     await Promise.race([
-      new Promise((r) => { if (!wc.isLoading()) return r(); wc.once("did-stop-loading", r); }),
+      new Promise((r) => {
+        if (!wc.isLoading()) return r();
+        wc.once("did-stop-loading", r);
+      }),
       new Promise((r) => setTimeout(r, 8000)),
     ]);
     log(`fixture 已加载：${wc.getURL()} · ${wc.getTitle()}`);
@@ -5077,41 +6298,66 @@ async function translateStandaloneE2E() {
     const ui = win.webContents;
 
     const cfg = await ui.executeJavaScript("window.omnibox.translateGet()");
-    check("默认完全离线（端点待命但不启用）",
+    check(
+      "默认完全离线（端点待命但不启用）",
       !!cfg && cfg.offlineOnly === true && cfg.mode === "off" && cfg.pageTranslateEnabled === false,
-      `mode=${cfg?.mode}`);
+      `mode=${cfg?.mode}`,
+    );
     const shown = String(cfg?.builtinUrl || "").replace(/\?token=.*/, "?token=***");
-    check("内置端点已在主进程就绪且只听回环",
-      /^http:\/\/127\.0\.0\.1:\d+\/translate\?token=/.test(String(cfg?.builtinUrl || "")), shown);
+    check(
+      "内置端点已在主进程就绪且只听回环",
+      /^http:\/\/127\.0\.0\.1:\d+\/translate\?token=/.test(String(cfg?.builtinUrl || "")),
+      shown,
+    );
 
     const set = await ui.executeJavaScript("window.omnibox.translateSet({ mode: 'builtin' })");
     check("一键启用内置端点", !!set && set.ok === true, `mode=${set?.config?.mode}`);
 
     const test = await ui.executeJavaScript("window.omnibox.translateTest()");
-    check("连通性测试（IPC → 端点 → 离线词典）", !!test && test.ok === true && !!test.sample, JSON.stringify(test));
+    check(
+      "连通性测试（IPC → 端点 → 离线词典）",
+      !!test && test.ok === true && !!test.sample,
+      JSON.stringify(test),
+    );
 
-    const html = '<!doctype html><html><head><meta charset="utf-8"><title>translate fixture</title></head>' +
-      '<body><p>Open settings</p><p>Hello browser</p></body></html>';
+    const html =
+      '<!doctype html><html><head><meta charset="utf-8"><title>translate fixture</title></head>' +
+      "<body><p>Open settings</p><p>Hello browser</p></body></html>";
     const url = "data:text/html;charset=utf-8," + encodeURIComponent(html);
     const entry = ensureView("translate-e2e-tab", url);
     const wc = wcOf(entry);
     await wc.loadURL(url);
     await Promise.race([
-      new Promise((r) => { if (!wc.isLoading()) return r(); wc.once("did-stop-loading", r); }),
+      new Promise((r) => {
+        if (!wc.isLoading()) return r();
+        wc.once("did-stop-loading", r);
+      }),
       new Promise((r) => setTimeout(r, 8000)),
     ]);
 
     const r = await p1.translate.translatePage(wc);
     check("整页翻译写入页面", !!r && r.ok === true && r.applied >= 1, JSON.stringify(r));
     const translated = await wc.executeJavaScript("document.body.innerText");
-    check("译文包含中文", /[\u4e00-\u9fff]/.test(String(translated)), String(translated).slice(0, 60));
+    check(
+      "译文包含中文",
+      /[\u4e00-\u9fff]/.test(String(translated)),
+      String(translated).slice(0, 60),
+    );
 
     const restored = await p1.translate.restorePage(wc);
     const raw = await wc.executeJavaScript("document.body.innerText");
-    check("一键还原原文", !!restored && restored.ok === true && String(raw).includes("Open settings"), String(raw).slice(0, 60));
+    check(
+      "一键还原原文",
+      !!restored && restored.ok === true && String(raw).includes("Open settings"),
+      String(raw).slice(0, 60),
+    );
 
     const off = await ui.executeJavaScript("window.omnibox.translateSet({ mode: 'off' })");
-    check("随时切回完全离线", !!off && off.ok === true && off.config.offlineOnly === true, `mode=${off?.config?.mode}`);
+    check(
+      "随时切回完全离线",
+      !!off && off.ok === true && off.config.offlineOnly === true,
+      `mode=${off?.config?.mode}`,
+    );
 
     log(`结论：${failed === 0 ? "PASS" : "FAIL"}（${failed} 项未通过）`);
     app.exit(failed ? 1 : 0);
@@ -5153,8 +6399,11 @@ async function downloadCleanupE2E() {
     downloads.set(991001, { id: 991001, item: null, path: A, state: "cancelled" });
     await ui.executeJavaScript(`window.omnibox.downloadControl('remove', 991001, {})`);
     await new Promise((r) => setTimeout(r, 200));
-    check("下载目录内未完成残留被删除（IPC + 文件 + 记录）",
-      !nodeFs.existsSync(A) && !downloads.has(991001), A);
+    check(
+      "下载目录内未完成残留被删除（IPC + 文件 + 记录）",
+      !nodeFs.existsSync(A) && !downloads.has(991001),
+      A,
+    );
 
     // 2) 目录护栏：系统临时目录的文件不在下载目录之下，绝不删除
     const B = join(tmpDir, `dlclr-outside-${pid}.part`);
@@ -5162,9 +6411,12 @@ async function downloadCleanupE2E() {
     downloads.set(991002, { id: 991002, item: null, path: B, state: "cancelled" });
     await ui.executeJavaScript(`window.omnibox.downloadControl('remove', 991002, {})`);
     await new Promise((r) => setTimeout(r, 200));
-    check("目录护栏：下载目录之外的文件不被删",
-      nodeFs.existsSync(B) && !downloads.has(991002), B);
-    try { nodeFs.unlinkSync(B); } catch { /* ignore */ }
+    check("目录护栏：下载目录之外的文件不被删", nodeFs.existsSync(B) && !downloads.has(991002), B);
+    try {
+      nodeFs.unlinkSync(B);
+    } catch {
+      /* ignore */
+    }
 
     // 3) completed 文件受保护：只清内存记录，不删磁盘文件
     const C = join(dlDir, `dlclr-done-${pid}.mp4`);
@@ -5172,9 +6424,16 @@ async function downloadCleanupE2E() {
     downloads.set(991003, { id: 991003, item: null, path: C, state: "completed" });
     await ui.executeJavaScript(`window.omnibox.downloadControl('remove', 991003, {})`);
     await new Promise((r) => setTimeout(r, 200));
-    check("completed 文件受保护（只清记录、不删磁盘）",
-      nodeFs.existsSync(C) && !downloads.has(991003), C);
-    try { nodeFs.unlinkSync(C); } catch { /* ignore */ }
+    check(
+      "completed 文件受保护（只清记录、不删磁盘）",
+      nodeFs.existsSync(C) && !downloads.has(991003),
+      C,
+    );
+    try {
+      nodeFs.unlinkSync(C);
+    } catch {
+      /* ignore */
+    }
 
     log(`结论：${failed === 0 ? "PASS" : "FAIL"}（${failed} 项未通过）`);
     app.exit(failed ? 1 : 0);
@@ -5202,7 +6461,8 @@ async function downloadCleanupE2E() {
  */
 function registerUiHandler(name, fn, { allowContent = false, deny = DENY_OBJ } = {}) {
   ipcMain.handle(name, (event, ...args) =>
-    assertTrustedSender(event, { allowContent }).ok ? fn(event, ...args) : deny);
+    assertTrustedSender(event, { allowContent }).ok ? fn(event, ...args) : deny,
+  );
 }
 
 async function perfStandaloneE2E() {
@@ -5235,7 +6495,9 @@ async function perfStandaloneE2E() {
     const a = await ui.executeJavaScript(`!!(window.__liquid && window.__liquid.running())`);
     check("起始页可见时动画运行", a === true, `running=${a}`);
 
-    await ui.executeJavaScript(`(() => { document.getElementById('startPage').hidden = true; return true; })()`);
+    await ui.executeJavaScript(
+      `(() => { document.getElementById('startPage').hidden = true; return true; })()`,
+    );
     await new Promise((r) => setTimeout(r, 250));
     const b = await ui.executeJavaScript(`!!(window.__liquid && window.__liquid.running())`);
     check("切到网页标签后动画自行停转", b === false, `running=${b}`);
@@ -5249,19 +6511,26 @@ async function perfStandaloneE2E() {
     const c = await ui.executeJavaScript(`!!(window.__liquid && window.__liquid.running())`);
     check("切回起始页后动画恢复", c === true, `running=${c}`);
 
-    const reuse = JSON.parse(await ui.executeJavaScript(`(() => {
+    const reuse = JSON.parse(
+      await ui.executeJavaScript(`(() => {
       const before = document.getElementById('lbCanvas');
       if (typeof renderStartPage === 'function') { renderStartPage(); renderStartPage(); }
       return JSON.stringify({
         same: before === document.getElementById('lbCanvas'),
         running: !!(window.__liquid && window.__liquid.running()),
       });
-    })()`));
-    check("重复渲染复用起始页骨架", reuse.same === true && reuse.running === true, JSON.stringify(reuse));
+    })()`),
+    );
+    check(
+      "重复渲染复用起始页骨架",
+      reuse.same === true && reuse.running === true,
+      JSON.stringify(reuse),
+    );
 
     if (perf.enabled) {
       // data: URL 不依赖外网；页面内同步阻塞 90ms 让本次导航越过 30ms 噪声阈值
-      const html = "<!doctype html><html><head><title>perf fixture</title></head><body>" +
+      const html =
+        "<!doctype html><html><head><title>perf fixture</title></head><body>" +
         "<script>const t0=Date.now();while(Date.now()-t0<90){}</script><p>ok</p></body></html>";
       const url = "data:text/html;charset=utf-8," + encodeURIComponent(html);
       const entry = ensureView("perf-e2e-tab", url);
@@ -5313,7 +6582,10 @@ async function perfSampleRun() {
       if (i === 0) await wc.loadURL(url).catch(() => {});
       else wc.reload();
       await Promise.race([
-        new Promise((r) => { if (!wc.isLoading()) return r(); wc.once("did-stop-loading", r); }),
+        new Promise((r) => {
+          if (!wc.isLoading()) return r();
+          wc.once("did-stop-loading", r);
+        }),
         new Promise((r) => setTimeout(r, 15000)),
       ]);
       await new Promise((r) => setTimeout(r, 250)); // 等 finishNav 取数并落盘
@@ -5369,7 +6641,9 @@ async function selfTest() {
     if (failInfo) {
       const ex = explainNetError(failInfo.code, failInfo.desc);
       log(`加载失败：code=${failInfo.code} ${ex.title} —— ${ex.detail}`);
-      log(`网络层诊断：${process.env.OMNIBOX_PROXY ? "手动代理 " + process.env.OMNIBOX_PROXY : "系统代理"}`);
+      log(
+        `网络层诊断：${process.env.OMNIBOX_PROXY ? "手动代理 " + process.env.OMNIBOX_PROXY : "系统代理"}`,
+      );
       log("结论：网络不可达（非浏览器缺陷：需代理工具，或该站点在当前网络被阻断）");
       app.exit(2);
       return;
@@ -5383,7 +6657,9 @@ async function selfTest() {
     // 隐私防护：确认 CDP 注入的脚本真的在「页面主世界」生效（隔离世界改不到这些值）
     // 注意：写入的是**会话级随机画像**，所以不能断言具体数值（旧断言写死 cores===8 会失败）。
     // 正确的判据是「符合画像允许的取值」+「页内多次读取一致」+「屏幕不小于窗口」。
-    const fp = await wcSel.executeJavaScript(`(() => {
+    const fp = await wcSel
+      .executeJavaScript(
+        `(() => {
       const read = () => ({
         dnt: navigator.doNotTrack === null ? null : String(navigator.doNotTrack || ""),
         gpc: navigator.globalPrivacyControl === true,
@@ -5397,16 +6673,26 @@ async function selfTest() {
       });
       const a = read(), b = read();
       return { ...a, stable: JSON.stringify(a) === JSON.stringify(b) };
-    })()`).catch(() => null);
+    })()`,
+      )
+      .catch(() => null);
     log(`隐私注入（页面主世界）：${JSON.stringify(fp)}`);
     // 判据：注入生效 + 画像合法 + 页内自洽（不再断言具体数值——画像是随机的）
     const CORES_OK = [4, 8, 12, 16];
-    const fpInjected = !!fp && (fp.dnt === "1" || fp.dnt === null || fp.dnt === "") &&
-      fp.cores > 0 && fp.plugins === 5 && fp.tz === "Asia/Shanghai";
-    const fpSane = !!fp && CORES_OK.includes(fp.cores) &&
-      fp.availH < fp.screenH && (fp.screenH - fp.availH) <= 80 &&
-      fp.screenW >= fp.innerW && fp.screenH >= fp.innerH &&   // 屏幕不得小于窗口
-      fp.stable === true;                                      // 页内多次读取一致
+    const fpInjected =
+      !!fp &&
+      (fp.dnt === "1" || fp.dnt === null || fp.dnt === "") &&
+      fp.cores > 0 &&
+      fp.plugins === 5 &&
+      fp.tz === "Asia/Shanghai";
+    const fpSane =
+      !!fp &&
+      CORES_OK.includes(fp.cores) &&
+      fp.availH < fp.screenH &&
+      fp.screenH - fp.availH <= 80 &&
+      fp.screenW >= fp.innerW &&
+      fp.screenH >= fp.innerH && // 屏幕不得小于窗口
+      fp.stable === true; // 页内多次读取一致
     if (fpInjected && fpSane) {
       log("隐私注入：OK（画像随机且自洽）");
     } else {
@@ -5415,13 +6701,17 @@ async function selfTest() {
     }
 
     // 页面内查找：取页面正文里真实存在的词，确保验证的是查找能力本身
-    const needle = await entry.view.webContents.executeJavaScript(`
+    const needle = await entry.view.webContents
+      .executeJavaScript(
+        `
       (() => {
         const t = (document.body && document.body.innerText || "").replace(/\s+/g, " ").trim();
         const m = t.match(/[A-Za-z]{4,}|[一-鿿]{2,4}/);
         return m ? m[0] : "";
       })()
-    `).catch(() => "");
+    `,
+      )
+      .catch(() => "");
     if (needle) {
       const found = await win.webContents.executeJavaScript(
         `window.omnibox.find("selftest-tab", ${JSON.stringify(needle)})`,
@@ -5444,7 +6734,8 @@ async function selfTest() {
     else log("遮罩层切换：异常");
 
     // 多 AI 圆桌：入口 / 面板 / 嘉宾预设都要在真实 Electron UI 里可渲染
-    const rtUi = JSON.parse(await win.webContents.executeJavaScript(`(async () => {
+    const rtUi = JSON.parse(
+      await win.webContents.executeJavaScript(`(async () => {
       const btn = document.getElementById('btnRoundtable');
       const hasApi = !!(window.omnibox && typeof window.omnibox.roundtableState === 'function');
       if (btn) btn.click();
@@ -5534,36 +6825,74 @@ async function selfTest() {
       };
       closeDrawer();
       return JSON.stringify(out);
-    })()`));
+    })()`),
+    );
     log(`圆桌面板 UI：${JSON.stringify(rtUi)}`);
-    if (rtUi.btn && rtUi.hasApi && rtUi.open && rtUi.presets === 6 && rtUi.start && rtUi.chat
-      && rtUi.avatarHue && rtUi.extAvatar && rtUi.extTag && rtUi.typing
-      && rtUi.copyBtn && rtUi.logRole && rtUi.fold && rtUi.failBar && rtUi.ariaSource
-      && rtUi.tabs === 2 && rtUi.statusBar && rtUi.chatDefault && rtUi.settingsShown
-      && rtUi.presetLabelsFull && rtUi.startDisabled && rtUi.stopEnabled
-      && rtUi.safetyCollapsed && rtUi.safetyExpanded
-      && rtUi.groupChips === 2 && rtUi.groupAdd && rtUi.groupNameField
-      && rtUi.membersShown && rtUi.memberRole && rtUi.memberEditor) log("圆桌面板渲染：OK");
+    if (
+      rtUi.btn &&
+      rtUi.hasApi &&
+      rtUi.open &&
+      rtUi.presets === 6 &&
+      rtUi.start &&
+      rtUi.chat &&
+      rtUi.avatarHue &&
+      rtUi.extAvatar &&
+      rtUi.extTag &&
+      rtUi.typing &&
+      rtUi.copyBtn &&
+      rtUi.logRole &&
+      rtUi.fold &&
+      rtUi.failBar &&
+      rtUi.ariaSource &&
+      rtUi.tabs === 2 &&
+      rtUi.statusBar &&
+      rtUi.chatDefault &&
+      rtUi.settingsShown &&
+      rtUi.presetLabelsFull &&
+      rtUi.startDisabled &&
+      rtUi.stopEnabled &&
+      rtUi.safetyCollapsed &&
+      rtUi.safetyExpanded &&
+      rtUi.groupChips === 2 &&
+      rtUi.groupAdd &&
+      rtUi.groupNameField &&
+      rtUi.membersShown &&
+      rtUi.memberRole &&
+      rtUi.memberEditor
+    )
+      log("圆桌面板渲染：OK");
     else log("圆桌面板渲染：异常");
 
     // 代理配置现状（空 = 跟随系统代理）
     log(`代理：${readProxySetting() || process.env.OMNIBOX_PROXY || "(未设置，跟随系统代理)"}`);
-    log(`分流：${proxySplitState ? "智能分流" : "全局代理"} · ${effectiveHosts().length} 个域名 · 自定义 ${readExtraHosts().length} 个`);
+    log(
+      `分流：${proxySplitState ? "智能分流" : "全局代理"} · ${effectiveHosts().length} 个域名 · 自定义 ${readExtraHosts().length} 个`,
+    );
 
     // 可选端到端：让真实 Chromium 执行一次生成的 PAC（只做代理决策，不发起任何网络请求）。
     // 运行：OMNIBOX_PROXY_SELFTEST=1 npm run app:check
     if (process.env.OMNIBOX_PROXY_SELFTEST === "1") {
       const ses = session.fromPartition("persist:main");
       const hosts = mergeHosts({ extras: ["example.com"] });
-      await ses.setProxy({ mode: "pac_script", pacScript: toPacUrl(buildPac("http://127.0.0.1:7890", hosts)) });
+      await ses.setProxy({
+        mode: "pac_script",
+        pacScript: toPacUrl(buildPac("http://127.0.0.1:7890", hosts)),
+      });
       const hit = await ses.resolveProxy("https://example.com/");
       const sub = await ses.resolveProxy("https://v16.example.com/");
       const miss = await ses.resolveProxy("https://baidu.com/");
       log(`Chromium PAC 实测：清单内 → ${hit} / 子域 → ${sub} / 清单外 → ${miss}`);
-      if (!/127\.0\.0\.1:7890/.test(hit) || !/127\.0\.0\.1:7890/.test(sub) || !/DIRECT/i.test(miss)) {
+      if (
+        !/127\.0\.0\.1:7890/.test(hit) ||
+        !/127\.0\.0\.1:7890/.test(sub) ||
+        !/DIRECT/i.test(miss)
+      ) {
         throw new Error("Chromium 未正确执行生成的 PAC（HTTP 代理）");
       }
-      await ses.setProxy({ mode: "pac_script", pacScript: toPacUrl(buildPac("socks5://127.0.0.1:1080", hosts)) });
+      await ses.setProxy({
+        mode: "pac_script",
+        pacScript: toPacUrl(buildPac("socks5://127.0.0.1:1080", hosts)),
+      });
       const socks = await ses.resolveProxy("https://example.com/");
       log(`Chromium PAC 实测（SOCKS5）：清单内 → ${socks}`);
       if (!/127\.0\.0\.1:1080/.test(socks) || /DIRECT/i.test(socks)) {
@@ -5590,27 +6919,53 @@ async function selfTest() {
         };
       })()`);
       log(`设置面板分流控件：${JSON.stringify(panel)}`);
-      if (!panel.hasInput || !panel.hasButton || panel.disabled || panel.readFailed ||
-          !panel.hasExtraHosts || !panel.hasSplit || !(panel.hostCount > 0)) {
+      if (
+        !panel.hasInput ||
+        !panel.hasButton ||
+        panel.disabled ||
+        panel.readFailed ||
+        !panel.hasExtraHosts ||
+        !panel.hasSplit ||
+        !(panel.hostCount > 0)
+      ) {
         throw new Error("设置面板未正确接入分流域名配置");
       }
       log("设置面板分流控件：OK");
     }
 
     // 下载接管（仅验证事件已注册，不实际下载）
-    log(`下载接管：${typeof session.fromPartition("persist:main").listenerCount === "function" ? "已注册 will-download 监听" : "未知"}`);
+    log(
+      `下载接管：${typeof session.fromPartition("persist:main").listenerCount === "function" ? "已注册 will-download 监听" : "未知"}`,
+    );
 
     // 隐私防护：策略判定 + 权限白名单 + IPC 往返 + 面板
     const pv = privacy?.getState();
     if (!pv || !pv.enabled || !(pv.optionKeys.length >= 10)) throw new Error("隐私引擎状态不完整");
-    if (privacy.permissionAllowed("geolocation") || privacy.permissionAllowed("clipboard-read") ||
-        privacy.permissionAllowed("display-capture") || !privacy.permissionAllowed("fullscreen")) {
+    if (
+      privacy.permissionAllowed("geolocation") ||
+      privacy.permissionAllowed("clipboard-read") ||
+      privacy.permissionAllowed("display-capture") ||
+      !privacy.permissionAllowed("fullscreen")
+    ) {
       throw new Error("权限白名单未按强化档收紧");
     }
-    const tReq = privacy.beforeRequest({ url: "https://www.google-analytics.com/collect?v=1", resourceType: "image", method: "GET", webContentsId: 999999 });
-    const mainReq = privacy.beforeRequest({ url: "https://www.google-analytics.com/collect?v=1", resourceType: "mainFrame", method: "GET", webContentsId: 999999 });
+    const tReq = privacy.beforeRequest({
+      url: "https://www.google-analytics.com/collect?v=1",
+      resourceType: "image",
+      method: "GET",
+      webContentsId: 999999,
+    });
+    const mainReq = privacy.beforeRequest({
+      url: "https://www.google-analytics.com/collect?v=1",
+      resourceType: "mainFrame",
+      method: "GET",
+      webContentsId: 999999,
+    });
     if (!tReq?.cancel || mainReq?.cancel) throw new Error("追踪请求 / 主文档判定不正确");
-    if (!privacy.downloadVerdict("setup.exe", "").block || privacy.downloadVerdict("movie.mp4", "").block) {
+    if (
+      !privacy.downloadVerdict("setup.exe", "").block ||
+      privacy.downloadVerdict("movie.mp4", "").block
+    ) {
       throw new Error("危险下载判定不正确");
     }
     const pvIpc = await win.webContents.executeJavaScript(`(async () => {
@@ -5629,9 +6984,12 @@ async function selfTest() {
 
     // 会话指纹画像：同一会话内必须固定；重新开启防护才换身份
     const profA = privacy.getState().profile;
-    const readFp = () => wcSel.executeJavaScript(
-      "({ cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, dnt: navigator.doNotTrack, gpc: navigator.globalPrivacyControl })"
-    ).catch(() => null);
+    const readFp = () =>
+      wcSel
+        .executeJavaScript(
+          "({ cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, dnt: navigator.doNotTrack, gpc: navigator.globalPrivacyControl })",
+        )
+        .catch(() => null);
     const fpBefore = await readFp();
     // 触发一次重刷（改档位会 reinject），页面读到的画像不应变
     privacy.setLevel("hardened");
@@ -5639,10 +6997,16 @@ async function selfTest() {
     await wcSel.executeJavaScript("location.reload()").catch(() => {});
     await new Promise((r) => setTimeout(r, 1200));
     const fpAfter = await readFp();
-    const sameIdentity = !!fpBefore && !!fpAfter &&
-      fpBefore.cores === fpAfter.cores && fpBefore.memory === fpAfter.memory &&
-      String(fpBefore.dnt) === String(fpAfter.dnt) && fpBefore.gpc === fpAfter.gpc;
-    log(`指纹画像（会话内固定）：${JSON.stringify({ fpBefore, fpAfter, sameIdentity, sane: profA?.sane })}`);
+    const sameIdentity =
+      !!fpBefore &&
+      !!fpAfter &&
+      fpBefore.cores === fpAfter.cores &&
+      fpBefore.memory === fpAfter.memory &&
+      String(fpBefore.dnt) === String(fpAfter.dnt) &&
+      fpBefore.gpc === fpAfter.gpc;
+    log(
+      `指纹画像（会话内固定）：${JSON.stringify({ fpBefore, fpAfter, sameIdentity, sane: profA?.sane })}`,
+    );
     if (!profA?.sane) throw new Error("会话指纹画像不自洽");
     if (!sameIdentity) throw new Error("同一会话内指纹画像发生了漂移（页内自比对会立刻暴露）");
 
@@ -5676,14 +7040,21 @@ async function selfTest() {
     if (!omni.ok) throw new Error("地址栏本地引擎未正确注入或解析异常：" + JSON.stringify(omni));
 
     // 阶段 A2：网络诊断（net:diagnose）与截图（tab:screenshot）后端已就绪，UI 入口已接通
-    const diag = await win.webContents.executeJavaScript(`window.omnibox.diagnose('https://example.com')`);
+    const diag = await win.webContents.executeJavaScript(
+      `window.omnibox.diagnose('https://example.com')`,
+    );
     log(`网络诊断（example.com）：${JSON.stringify(diag)}`);
-    if (!diag || diag.host !== 'example.com') throw new Error("net:diagnose 未返回预期域名");
-    const shot = await win.webContents.executeJavaScript(`window.omnibox.screenshot('selftest-tab')`);
+    if (!diag || diag.host !== "example.com") throw new Error("net:diagnose 未返回预期域名");
+    const shot = await win.webContents.executeJavaScript(
+      `window.omnibox.screenshot('selftest-tab')`,
+    );
     // headless / offscreen 下 capturePage 可能返回 null（真实可见窗口中正常出图），
     // 这里只验证通道已接通且返回形态合法（dataURL 字符串或 null），不强制非空。
-    log(`截图当前页：返回类型 ${typeof shot}${typeof shot === 'string' ? '（' + shot.slice(0, 16) + '…）' : '（offscreen 下为 null，属预期）'}`);
-    if (shot !== null && typeof shot !== 'string') throw new Error("tab:screenshot 返回形态异常：" + typeof shot);
+    log(
+      `截图当前页：返回类型 ${typeof shot}${typeof shot === "string" ? "（" + shot.slice(0, 16) + "…）" : "（offscreen 下为 null，属预期）"}`,
+    );
+    if (shot !== null && typeof shot !== "string")
+      throw new Error("tab:screenshot 返回形态异常：" + typeof shot);
 
     // 阶段 A3：页面内查找 Web 模式分支（window.find）与 Electron 分支均已具备
     const findFns = await win.webContents.executeJavaScript(
@@ -5695,44 +7066,64 @@ async function selfTest() {
     // 阶段 P0-3：自动更新闭环接线（appMeta / checkUpdate 通道与形态；applyUpdate 不在此真正触发，避免自我覆盖）
     const appMeta = await win.webContents.executeJavaScript("window.omnibox.appMeta()");
     log(`应用构建元数据：${JSON.stringify(appMeta)}`);
-    if (!appMeta || typeof appMeta.buildSeq !== "number") throw new Error("app:meta 未返回合法 buildSeq");
+    if (!appMeta || typeof appMeta.buildSeq !== "number")
+      throw new Error("app:meta 未返回合法 buildSeq");
     const upd = await win.webContents.executeJavaScript("window.omnibox.checkUpdate()");
     if (!upd || typeof upd.updateAvailable !== "boolean" || !upd.current) {
       throw new Error("update:check 返回结构异常：" + JSON.stringify(upd));
     }
-    log(`检查更新：updateAvailable=${upd.updateAvailable} · current=${JSON.stringify(upd.current)} · error=${upd.error || "无"}`);
+    log(
+      `检查更新：updateAvailable=${upd.updateAvailable} · current=${JSON.stringify(upd.current)} · error=${upd.error || "无"}`,
+    );
     // 防漂移：本机已经发布过 latest.json 时，默认更新源必须能读到，不能报「源文件不存在」。
     // 未打包 / 未发布通道的环境不做此断言，避免误伤纯源码自检。
     let channelPublished = false;
     try {
-      channelPublished = sourceCandidates(app.getPath("userData"), process.env)
-        .some((p) => existsSync(p));
-    } catch { /* 取不到 userData 时退化为只记录 */ }
+      channelPublished = sourceCandidates(app.getPath("userData"), process.env).some((p) =>
+        existsSync(p),
+      );
+    } catch {
+      /* 取不到 userData 时退化为只记录 */
+    }
     if (channelPublished && upd.error) {
       throw new Error(
-        "本机更新通道已发布，但检查更新失败：" + upd.error +
-        "（发布/运行时路径可能漂移，先跑 npm run update:publish）",
+        "本机更新通道已发布，但检查更新失败：" +
+          upd.error +
+          "（发布/运行时路径可能漂移，先跑 npm run update:publish）",
       );
     }
-    const hasApply = await win.webContents.executeJavaScript("typeof window.omnibox.applyUpdate === 'function'");
+    const hasApply = await win.webContents.executeJavaScript(
+      "typeof window.omnibox.applyUpdate === 'function'",
+    );
     if (!hasApply) throw new Error("update:apply 未暴露到 window.omnibox");
 
     // 阶段 P0-4：本地信誉防护接线（等级 / 内置名单 / 探针 / 拦截页放行通道）
     const repState = await win.webContents.executeJavaScript("window.omnibox.reputationGet()");
     log(`本地信誉状态：${JSON.stringify(repState)}`);
-    if (!repState || !repState.level || typeof repState.listCount !== "number" || repState.listCount <= 0) {
+    if (
+      !repState ||
+      !repState.level ||
+      typeof repState.listCount !== "number" ||
+      repState.listCount <= 0
+    ) {
       throw new Error("reputation:get 返回异常：" + JSON.stringify(repState));
     }
-    const repProbe = await win.webContents.executeJavaScript("window.omnibox.reputationCheck('https://phishing-example.com/')");
+    const repProbe = await win.webContents.executeJavaScript(
+      "window.omnibox.reputationCheck('https://phishing-example.com/')",
+    );
     log(`信誉探测（名单内域名）：${JSON.stringify(repProbe)}`);
     if (!repProbe || !repProbe.blocked) {
       throw new Error("reputation:check 未识别名单内域名：" + JSON.stringify(repProbe));
     }
-    const repSafe = await win.webContents.executeJavaScript("window.omnibox.reputationCheck('https://example.com/')");
+    const repSafe = await win.webContents.executeJavaScript(
+      "window.omnibox.reputationCheck('https://example.com/')",
+    );
     if (!repSafe || repSafe.blocked) {
       throw new Error("reputation:check 误判正常域名：" + JSON.stringify(repSafe));
     }
-    const hasBypass = await win.webContents.executeJavaScript("typeof window.omnibox.reputationBypass === 'function'");
+    const hasBypass = await win.webContents.executeJavaScript(
+      "typeof window.omnibox.reputationBypass === 'function'",
+    );
     if (!hasBypass) throw new Error("reputation:bypass 未暴露到 window.omnibox（拦截页依赖它）");
 
     // P0-4 端到端：真实导航到名单内域名 → 应被拦下并换成离线拦截页（全程不发生任何网络请求）
@@ -5742,7 +7133,9 @@ async function selfTest() {
       await new Promise((r) => setTimeout(r, 1800));
       const finalUrl = String(repView.getURL() || "");
       const hit = /^data:text\/html/.test(finalUrl) && finalUrl.includes("phishing-example.com");
-      log(`拦截页实测：导航到名单内域名 → ${hit ? "已换成离线拦截页" : "未拦截（" + finalUrl.slice(0, 60) + "）"}`);
+      log(
+        `拦截页实测：导航到名单内域名 → ${hit ? "已换成离线拦截页" : "未拦截（" + finalUrl.slice(0, 60) + "）"}`,
+      );
       if (!hit) throw new Error("名单内域名未被拦截为离线拦截页：" + finalUrl.slice(0, 120));
     }
 
@@ -5778,7 +7171,8 @@ async function selfTest() {
       return r;
     })()`);
     log(`P1 设置面板控件：${JSON.stringify(p1Panel)}`);
-    if (!p1Panel.vault || !p1Panel.print || !p1Panel.translate) throw new Error("P1 设置面板分组未全部就位");
+    if (!p1Panel.vault || !p1Panel.print || !p1Panel.translate)
+      throw new Error("P1 设置面板分组未全部就位");
 
     // 设置栏整理（分类导航 / 跨分类搜索 / 折叠 / 重渲染状态保持）端到端
     const settingsNav = await win.webContents.executeJavaScript(`(() => {
@@ -5823,10 +7217,19 @@ async function selfTest() {
     })()`);
     log(`设置栏导航：${JSON.stringify(settingsNav)}`);
     // 13 组：新增「站点权限」分组
-    if (settingsNav.tabs !== 5 || settingsNav.groups !== 13 ||
-        settingsNav.defaultCat !== 'general' || !settingsNav.generalOn || !settingsNav.switched ||
-        !settingsNav.hitNetwork || !settingsNav.emptyHidden || !settingsNav.emptyShown ||
-        !settingsNav.collapsed || !settingsNav.expanded || settingsNav.kept !== 'tools') {
+    if (
+      settingsNav.tabs !== 5 ||
+      settingsNav.groups !== 13 ||
+      settingsNav.defaultCat !== "general" ||
+      !settingsNav.generalOn ||
+      !settingsNav.switched ||
+      !settingsNav.hitNetwork ||
+      !settingsNav.emptyHidden ||
+      !settingsNav.emptyShown ||
+      !settingsNav.collapsed ||
+      !settingsNav.expanded ||
+      settingsNav.kept !== "tools"
+    ) {
       throw new Error("设置栏分类 / 搜索 / 折叠自检失败：" + JSON.stringify(settingsNav));
     }
     log("设置栏分类导航 / 搜索 / 折叠：OK");
@@ -5866,10 +7269,17 @@ async function selfTest() {
       return { rules, proxy };
     })()`);
     log(`设置栏多行编辑布局：${JSON.stringify(rulesLayout)}`);
-    const layoutOK = (m) => !!m && m.dir === "column" && m.overflowX <= 1 &&
-      m.lblW > m.rowW * 0.7 && m.taW > m.rowW * 0.7 &&
-      m.btnH.length > 0 && m.btnH.every((h) => h > 0 && h <= 44) &&
-      m.btnSameLine && m.btnNoWrap && m.btnNoClip;
+    const layoutOK = (m) =>
+      !!m &&
+      m.dir === "column" &&
+      m.overflowX <= 1 &&
+      m.lblW > m.rowW * 0.7 &&
+      m.taW > m.rowW * 0.7 &&
+      m.btnH.length > 0 &&
+      m.btnH.every((h) => h > 0 && h <= 44) &&
+      m.btnSameLine &&
+      m.btnNoWrap &&
+      m.btnNoClip;
     if (!layoutOK(rulesLayout.rules) || !layoutOK(rulesLayout.proxy)) {
       throw new Error("设置栏多行编辑项仍有挤压 / 溢出：" + JSON.stringify(rulesLayout));
     }
@@ -5880,8 +7290,12 @@ async function selfTest() {
       throw new Error("内容脚本未接入登录框检测 / 划词翻译");
     }
     const { renderPdf, isPdf } = await import("./print/engine.mjs");
-    const pdfRes = await renderPdf(repView, { pageSize: "A4", margin: 0.4 }).catch((e) => ({ error: e?.message }));
-    log(`打印 PDF 实测：${pdfRes.error ? "跳过（" + pdfRes.error + "）" : isPdf(pdfRes.buffer) ? pdfRes.buffer.length + " 字节 · PDF 头合法" : "返回非 PDF"}`);
+    const pdfRes = await renderPdf(repView, { pageSize: "A4", margin: 0.4 }).catch((e) => ({
+      error: e?.message,
+    }));
+    log(
+      `打印 PDF 实测：${pdfRes.error ? "跳过（" + pdfRes.error + "）" : isPdf(pdfRes.buffer) ? pdfRes.buffer.length + " 字节 · PDF 头合法" : "返回非 PDF"}`,
+    );
     if (!pdfRes.error && !isPdf(pdfRes.buffer)) throw new Error("printToPDF 未返回合法 PDF");
 
     // 资源拷贝工具：注入脚本 + IPC 往返 + 面板控件（不发起任何下载、不改用户配置）
@@ -5897,9 +7311,16 @@ async function selfTest() {
       closeDrawer();
       return r;
     })()`);
-    log(`资源拷贝：注入 ${grabSrc.includes("grabber:save") ? "OK" : "缺失"} · 开关=${grabCfg.enabled} · 拾取=${grabCfg.picker} · 面板=${JSON.stringify(grabPanel)} · ffmpeg=${findFfmpeg() || "未安装（字节拼接降级）"}`);
-    if (!grabSrc.includes("grabber:save") || typeof grabCfg.enabled !== "boolean" ||
-        !grabPanel.toggle || !grabPanel.dir || !grabPanel.picker) {
+    log(
+      `资源拷贝：注入 ${grabSrc.includes("grabber:save") ? "OK" : "缺失"} · 开关=${grabCfg.enabled} · 拾取=${grabCfg.picker} · 面板=${JSON.stringify(grabPanel)} · ffmpeg=${findFfmpeg() || "未安装（字节拼接降级）"}`,
+    );
+    if (
+      !grabSrc.includes("grabber:save") ||
+      typeof grabCfg.enabled !== "boolean" ||
+      !grabPanel.toggle ||
+      !grabPanel.dir ||
+      !grabPanel.picker
+    ) {
       throw new Error("资源拷贝工具链路未接通");
     }
     const grabToggle = await win.webContents.executeJavaScript(`(async () => {
@@ -5911,26 +7332,49 @@ async function selfTest() {
       return on.enabled === true && p.picker === false;
     })()`);
     if (!grabToggle) throw new Error("资源拷贝开关 / 拾取模式 IPC 往返失败");
-    log(`资源拷贝开关往返：OK · srcset 最大候选=${grabberPure.bestSrcset("https://x/a.jpg 300w, https://x/b.jpg 1200w", 1)}`);
+    log(
+      `资源拷贝开关往返：OK · srcset 最大候选=${grabberPure.bestSrcset("https://x/a.jpg 300w, https://x/b.jpg 1200w", 1)}`,
+    );
     // B 站 DASH 播放修复：确认本地媒体中继已就绪（解决 Chromium 0ms 拦 .m4s）
-    log(`媒体中继：${mediaRelay ? `就绪 · ${mediaRelay.baseUrl}（仅本机）` : "未启用（B站 DASH 播放可能受影响）"}`);
+    log(
+      `媒体中继：${mediaRelay ? `就绪 · ${mediaRelay.baseUrl}（仅本机）` : "未启用（B站 DASH 播放可能受影响）"}`,
+    );
     if (mediaRelayEnabled() && !mediaRelay) throw new Error("本地媒体中继未就绪");
 
     // 下载控制端到端：合成事件发往渲染进程，再用 executeJavaScript 确认角标真的更新
     // （Electron 的 ipcMain.handle 通道不计入 eventNames，故改为真实链路验证）
     if (process.env.OMNIBOX_DOWNLOAD_SELFTEST === "1") {
       const preloadSrc = readFileSync(join(HERE, "preload.cjs"), "utf8");
-      if (!preloadSrc.includes("downloadControl")) throw new Error("preload 未暴露 downloadControl");
+      if (!preloadSrc.includes("downloadControl"))
+        throw new Error("preload 未暴露 downloadControl");
       if (!win || win.isDestroyed()) throw new Error("窗口未就绪，无法验证下载链路");
       const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-      sendToUI("omnibox:download", { phase: "start", id: 1, filename: "selftest.txt", path: "/tmp/selftest.txt", url: "https://example.com/selftest.txt" });
-      sendToUI("omnibox:download", { phase: "progress", id: 1, filename: "selftest.txt", received: 50, total: 100, speed: 1024 });
+      sendToUI("omnibox:download", {
+        phase: "start",
+        id: 1,
+        filename: "selftest.txt",
+        path: "/tmp/selftest.txt",
+        url: "https://example.com/selftest.txt",
+      });
+      sendToUI("omnibox:download", {
+        phase: "progress",
+        id: 1,
+        filename: "selftest.txt",
+        received: 50,
+        total: 100,
+        speed: 1024,
+      });
       await wait(400);
       const badgeHidden = await win.webContents.executeJavaScript(
         "var b=document.getElementById('downloadBadge'); b? b.hidden : 'no-badge';",
       );
       if (badgeHidden !== false) throw new Error("下载开始事件未更新角标（链路中断）");
-      sendToUI("omnibox:download", { phase: "done", id: 1, filename: "selftest.txt", path: "/tmp/selftest.txt" });
+      sendToUI("omnibox:download", {
+        phase: "done",
+        id: 1,
+        filename: "selftest.txt",
+        path: "/tmp/selftest.txt",
+      });
       await wait(300);
       const afterDone = await win.webContents.executeJavaScript(
         "var b=document.getElementById('downloadBadge'); b? b.hidden : 'no-badge';",
@@ -5949,7 +7393,8 @@ async function selfTest() {
       "JSON.stringify(window.parseEnginePrefix('g 猫咪'))",
     );
     log(`搜索前缀解析（g 猫咪）：${prefixTest}`);
-    if (!prefixTest || !JSON.parse(prefixTest)) throw new Error("搜索前缀解析返回异常：" + prefixTest);
+    if (!prefixTest || !JSON.parse(prefixTest))
+      throw new Error("搜索前缀解析返回异常：" + prefixTest);
 
     // 阶段 1 日常可用性：标签治理 / 快捷键 / 书签导入 / 历史上限
     // 这些都是"用户每天摸得到"的东西，回退不会报错但会立刻被感知，必须进常规门禁。
@@ -6039,8 +7484,10 @@ async function selfTest() {
     const cspObj = JSON.parse(cspProbe);
     if (cspObj.error) throw new Error("CSP 自检异常：" + cspObj.error);
     if (!cspObj.hasMeta) throw new Error("index.html 缺少 CSP meta");
-    if (!cspObj.scriptSelfOnly) throw new Error("CSP 的 script-src 不是严格的 'self'（存在 unsafe-inline/eval）");
-    if (!cspObj.hasObjectNone || !cspObj.hasBaseNone) throw new Error("CSP 缺少 object-src/base-uri 收口");
+    if (!cspObj.scriptSelfOnly)
+      throw new Error("CSP 的 script-src 不是严格的 'self'（存在 unsafe-inline/eval）");
+    if (!cspObj.hasObjectNone || !cspObj.hasBaseNone)
+      throw new Error("CSP 缺少 object-src/base-uri 收口");
     if (!cspObj.appJsLoaded) throw new Error("拆分的 app.js 未执行（UI 脚本缺失）");
 
     // 拆分完整性：index.html 不应再含内联样式/脚本，且 app.css 真的被应用
@@ -6072,12 +7519,18 @@ async function selfTest() {
       const probePath = join(app.getPath("temp"), "omnibox-csp-probe.html");
       const policy = JSON.parse(cspProbe).policy.replace(/"/g, "&quot;");
       try {
-        writeFileSync(probePath, `<!doctype html><meta charset="utf-8">
+        writeFileSync(
+          probePath,
+          `<!doctype html><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="${policy}">
 <body><div id="r">init</div>
 <script>window.__INLINE_RAN__ = 1; document.getElementById('r').textContent='inline-ran';</script>
-</body>`, "utf8");
-      } catch { /* 写不出则跳过 */ }
+</body>`,
+          "utf8",
+        );
+      } catch {
+        /* 写不出则跳过 */
+      }
       const probeWin = new BrowserWindow({
         show: false,
         webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
@@ -6086,11 +7539,21 @@ async function selfTest() {
       let inlineRan = null;
       try {
         await probeWin.loadFile(probePath);
-        inlineRan = await probeWin.webContents.executeJavaScript("window.__INLINE_RAN__ === 1").catch(() => null);
+        inlineRan = await probeWin.webContents
+          .executeJavaScript("window.__INLINE_RAN__ === 1")
+          .catch(() => null);
         cspBlocked = inlineRan === false;
       } finally {
-        try { probeWin.destroy(); } catch { /* 忽略 */ }
-        try { unlinkSync(probePath); } catch { /* 忽略 */ }
+        try {
+          probeWin.destroy();
+        } catch {
+          /* 忽略 */
+        }
+        try {
+          unlinkSync(probePath);
+        } catch {
+          /* 忽略 */
+        }
       }
       log(`阶段2 CSP 对抗测试（内联脚本）：${JSON.stringify({ inlineRan, cspBlocked })}`);
       if (inlineRan !== false) throw new Error("CSP 未拦住内联脚本（策略无效）");
@@ -6122,7 +7585,8 @@ async function selfTest() {
       const a = JSON.parse(a11y);
       if (a.error) throw new Error("可访问性自检异常：" + a.error);
       if (!a.allHaveRole) throw new Error("标签缺 role=tab");
-      if (a.ariaSelected !== 1) throw new Error("aria-selected 数量≠1（实际 " + a.ariaSelected + "）");
+      if (a.ariaSelected !== 1)
+        throw new Error("aria-selected 数量≠1（实际 " + a.ariaSelected + "）");
       if (a.roving !== 1) throw new Error("roving tabindex 数量≠1（实际 " + a.roving + "）");
       if (!a.kbNav || !a.incognitoFn) throw new Error("键盘导航 / 无痕入口缺失");
       if (!a.reduceMQ) throw new Error("prefers-reduced-motion 无法检测");
@@ -6134,7 +7598,11 @@ async function selfTest() {
         different: sesA !== sesB,
         incognitoNotPersist: !INCOGNITO_PARTITION.startsWith("persist:"),
         privacyBoundIncognito: (() => {
-          try { return privacy?.boundSession?.() === sesB; } catch { return false; }
+          try {
+            return privacy?.boundSession?.() === sesB;
+          } catch {
+            return false;
+          }
         })(),
       };
       log(`阶段2b 无痕隔离：${JSON.stringify(iso)}`);
@@ -6159,11 +7627,25 @@ async function selfTest() {
        */
       const marker = "MBPROBE" + Date.now();
       const flushAll = async (ses) => {
-        try { await ses.cookies.flushStore(); } catch { /* 部分平台无此方法 */ }
+        try {
+          await ses.cookies.flushStore();
+        } catch {
+          /* 部分平台无此方法 */
+        }
       };
       try {
-        await sesA.cookies.set({ url: "https://example.com/", name: "mb_probe", value: marker, expirationDate: Math.floor(Date.now() / 1000) + 3600 });
-        await sesB.cookies.set({ url: "https://example.com/", name: "mb_probe", value: marker, expirationDate: Math.floor(Date.now() / 1000) + 3600 });
+        await sesA.cookies.set({
+          url: "https://example.com/",
+          name: "mb_probe",
+          value: marker,
+          expirationDate: Math.floor(Date.now() / 1000) + 3600,
+        });
+        await sesB.cookies.set({
+          url: "https://example.com/",
+          name: "mb_probe",
+          value: marker,
+          expirationDate: Math.floor(Date.now() / 1000) + 3600,
+        });
         await flushAll(sesA);
         await flushAll(sesB);
         // 等一拍，让磁盘写入落定
@@ -6175,16 +7657,25 @@ async function selfTest() {
         const walk = (dir, depth) => {
           if (depth > 4) return;
           let ents = [];
-          try { ents = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+          try {
+            ents = readdirSync(dir, { withFileTypes: true });
+          } catch {
+            return;
+          }
           for (const e of ents) {
             const full = join(dir, e.name);
-            if (e.isDirectory()) { walk(full, depth + 1); continue; }
+            if (e.isDirectory()) {
+              walk(full, depth + 1);
+              continue;
+            }
             if (!/Cookies|Network/i.test(e.name)) continue;
             if (!/^Cookies/i.test(e.name)) continue;
             try {
               const buf = readFileSync(full);
               if (buf.includes(Buffer.from(marker))) hits.push(full.replace(ud, "<userData>"));
-            } catch { /* 被占用或不可读，忽略 */ }
+            } catch {
+              /* 被占用或不可读，忽略 */
+            }
           }
         };
         walk(ud, 0);
@@ -6192,84 +7683,97 @@ async function selfTest() {
         // 内存里两边都应读得到（证明写入确实成功，避免"没写成"导致假通过）
         const inA = (await sesA.cookies.get({ name: "mb_probe" })).some((c) => c.value === marker);
         const inB = (await sesB.cookies.get({ name: "mb_probe" })).some((c) => c.value === marker);
-        log(`阶段2b 无痕落盘实测：${JSON.stringify({ inMainMem: inA, inIncogMem: inB, diskHits: hits })}`);
+        log(
+          `阶段2b 无痕落盘实测：${JSON.stringify({ inMainMem: inA, inIncogMem: inB, diskHits: hits })}`,
+        );
         if (!inA || !inB) throw new Error("cookie 写入未成功，落盘测试无效");
         if (hits.length > 0) {
           throw new Error("无痕 cookie 出现在了磁盘上：" + hits.join(", "));
         }
         // 清理探针 cookie，避免污染用户会话
-        try { await sesA.cookies.remove("https://example.com/", "mb_probe"); } catch { /* 忽略 */ }
-        try { await sesB.cookies.remove("https://example.com/", "mb_probe"); } catch { /* 忽略 */ }
+        try {
+          await sesA.cookies.remove("https://example.com/", "mb_probe");
+        } catch {
+          /* 忽略 */
+        }
+        try {
+          await sesB.cookies.remove("https://example.com/", "mb_probe");
+        } catch {
+          /* 忽略 */
+        }
         log("阶段2b 无痕落盘：磁盘零命中（in-memory 可读）· OK");
 
-      /**
-       * 多窗口隔离实测：真的开第二个窗口，验证
-       *  ① 两个窗口各有独立上下文（不是同一份 tabViews）
-       *  ② 各自 UI 用不同的 localStorage 键（否则互相覆盖标签）
-       *  ③ 关掉其中一个不会让另一个的 win 引用失效
-       */
-      try {
-        const ctxBefore = activeCtx;
-        const nBefore = windowContexts.size;
-        const beforeWcId = activeCtx ? activeCtx.win.webContents.id : null;
-        createWindow({ isNew: true });
-        const nAfter = windowContexts.size;
-        const ctxNew = activeCtx;
-        const isolated = {
-          countGrew: nAfter === nBefore + 1,
-          differentCtx: ctxNew !== ctxBefore,
-          differentTabs: ctxNew && ctxBefore && ctxNew.tabViews !== ctxBefore.tabViews,
-          differentWin: ctxNew && ctxBefore && ctxNew.win !== ctxBefore.win,
-        };
-
-        // ② 新窗口的 UI 用的是带后缀的键
-        let storageKey = "";
+        /**
+         * 多窗口隔离实测：真的开第二个窗口，验证
+         *  ① 两个窗口各有独立上下文（不是同一份 tabViews）
+         *  ② 各自 UI 用不同的 localStorage 键（否则互相覆盖标签）
+         *  ③ 关掉其中一个不会让另一个的 win 引用失效
+         */
         try {
-          await new Promise((r) => {
-            if (!ctxNew.win.webContents.isLoading()) return r();
-            ctxNew.win.webContents.once("did-finish-load", r);
-            setTimeout(r, 4000);
-          });
-          storageKey = await ctxNew.win.webContents.executeJavaScript(
-            "String(typeof STORAGE_KEY !== 'undefined' ? STORAGE_KEY : '')"
-          ).catch(() => "");
-        } catch { /* 忽略 */ }
-        const keyIsolated = /#w\d+$/.test(storageKey);
-        const winIdOk = await ctxNew.win.webContents.executeJavaScript(
-          "Number(window.omnibox && window.omnibox.windowId) || 0"
-        ).catch(() => 0);
+          const ctxBefore = activeCtx;
+          const nBefore = windowContexts.size;
+          const beforeWcId = activeCtx ? activeCtx.win.webContents.id : null;
+          createWindow({ isNew: true });
+          const nAfter = windowContexts.size;
+          const ctxNew = activeCtx;
+          const isolated = {
+            countGrew: nAfter === nBefore + 1,
+            differentCtx: ctxNew !== ctxBefore,
+            differentTabs: ctxNew && ctxBefore && ctxNew.tabViews !== ctxBefore.tabViews,
+            differentWin: ctxNew && ctxBefore && ctxNew.win !== ctxBefore.win,
+          };
 
-        log(`阶段2b 多窗口：${JSON.stringify({ ...isolated, storageKey, keyIsolated, winId: winIdOk })}`);
+          // ② 新窗口的 UI 用的是带后缀的键
+          let storageKey = "";
+          try {
+            await new Promise((r) => {
+              if (!ctxNew.win.webContents.isLoading()) return r();
+              ctxNew.win.webContents.once("did-finish-load", r);
+              setTimeout(r, 4000);
+            });
+            storageKey = await ctxNew.win.webContents
+              .executeJavaScript("String(typeof STORAGE_KEY !== 'undefined' ? STORAGE_KEY : '')")
+              .catch(() => "");
+          } catch {
+            /* 忽略 */
+          }
+          const keyIsolated = /#w\d+$/.test(storageKey);
+          const winIdOk = await ctxNew.win.webContents
+            .executeJavaScript("Number(window.omnibox && window.omnibox.windowId) || 0")
+            .catch(() => 0);
 
-        // ③ 关掉新窗口，旧窗口必须还能用
-        ctxNew.win.destroy();
-        await new Promise((r) => setTimeout(r, 300));
-        const afterClose = {
-          ctxBackToOld: activeCtx === ctxBefore,
-          oldWinAlive: !!(ctxBefore && ctxBefore.win && !ctxBefore.win.isDestroyed()),
-          sameWcId: activeCtx && activeCtx.win.webContents.id === beforeWcId,
-        };
-        log(`阶段2b 多窗口关闭回退：${JSON.stringify(afterClose)}`);
+          log(
+            `阶段2b 多窗口：${JSON.stringify({ ...isolated, storageKey, keyIsolated, winId: winIdOk })}`,
+          );
 
-        if (!isolated.countGrew || !isolated.differentCtx || !isolated.differentTabs) {
-          throw new Error("多窗口上下文未隔离");
+          // ③ 关掉新窗口，旧窗口必须还能用
+          ctxNew.win.destroy();
+          await new Promise((r) => setTimeout(r, 300));
+          const afterClose = {
+            ctxBackToOld: activeCtx === ctxBefore,
+            oldWinAlive: !!(ctxBefore && ctxBefore.win && !ctxBefore.win.isDestroyed()),
+            sameWcId: activeCtx && activeCtx.win.webContents.id === beforeWcId,
+          };
+          log(`阶段2b 多窗口关闭回退：${JSON.stringify(afterClose)}`);
+
+          if (!isolated.countGrew || !isolated.differentCtx || !isolated.differentTabs) {
+            throw new Error("多窗口上下文未隔离");
+          }
+          if (!keyIsolated)
+            throw new Error("新窗口未使用独立 localStorage 键（会互相覆盖标签）：" + storageKey);
+          if (!afterClose.ctxBackToOld || !afterClose.oldWinAlive) {
+            throw new Error("关闭新窗口后旧窗口上下文未恢复");
+          }
+          log("阶段2b 多窗口隔离：上下文 / 存储键 / 关闭回退 全部通过");
+        } catch (err) {
+          if (/多窗口/.test(String(err?.message || err))) throw err;
+          log(`阶段2b 多窗口：跳过（${err?.message || err}）`);
         }
-        if (!keyIsolated) throw new Error("新窗口未使用独立 localStorage 键（会互相覆盖标签）：" + storageKey);
-        if (!afterClose.ctxBackToOld || !afterClose.oldWinAlive) {
-          throw new Error("关闭新窗口后旧窗口上下文未恢复");
-        }
-        log("阶段2b 多窗口隔离：上下文 / 存储键 / 关闭回退 全部通过");
-      } catch (err) {
-        if (/多窗口/.test(String(err?.message || err))) throw err;
-        log(`阶段2b 多窗口：跳过（${err?.message || err}）`);
-      }
-
       } catch (err) {
         if (String(err?.message || err).includes("无痕 cookie")) throw err;
         log(`阶段2b 无痕落盘：跳过（${err?.message || err}）`);
       }
     }
-
 
     const p1Obj = JSON.parse(p1Ui);
     if (p1Obj.error) throw new Error("阶段1 自检异常：" + p1Obj.error);
@@ -6338,7 +7842,8 @@ async function selfTest() {
     const guardObj = JSON.parse(guard);
     if (guardObj.error) throw new Error("安全基线自检异常：" + guardObj);
     if (!guardObj.agentTokenHidden) throw new Error("agent:state 仍在向渲染层下发令牌");
-    if (!guardObj.mutatorsRedacted) throw new Error("agent 变更方法（setPaused/clear）仍在向渲染层下发令牌");
+    if (!guardObj.mutatorsRedacted)
+      throw new Error("agent 变更方法（setPaused/clear）仍在向渲染层下发令牌");
     if (!guardObj.pushRedacted) throw new Error("omnibox:agent-state 推送事件里含令牌");
     if (!guardObj.badPathRejected) throw new Error("download:open 未拒绝下载目录之外的路径");
     if (!guardObj.dropGuard) throw new Error("拖入文件兜底未接线");
@@ -6349,10 +7854,13 @@ async function selfTest() {
       willRedirect: win.webContents.listenerCount("will-redirect"),
     };
     const ownOk = isUiOwnUrl("file:///" + APP_HTML.replace(/\\\\/g, "/")) === true;
-    const foreignRejected = isUiOwnUrl("file:///C:/Windows/System32/drivers/etc/hosts") === false &&
+    const foreignRejected =
+      isUiOwnUrl("file:///C:/Windows/System32/drivers/etc/hosts") === false &&
       isUiOwnUrl("https://example.com/") === false &&
       isUiOwnUrl("file:///C:/tmp/evil.html") === false;
-    log(`阶段0 安全基线（主进程侧）：${JSON.stringify({ ...uiWcListeners, ownOk, foreignRejected })}`);
+    log(
+      `阶段0 安全基线（主进程侧）：${JSON.stringify({ ...uiWcListeners, ownOk, foreignRejected })}`,
+    );
     if (uiWcListeners.willNavigate < 1) throw new Error("UI 窗口缺少 will-navigate 导航锁");
     if (uiWcListeners.willRedirect < 1) throw new Error("UI 窗口缺少 will-redirect 兜底");
     if (!ownOk || !foreignRejected) throw new Error("isUiOwnUrl 判定不符合预期");
@@ -6366,21 +7874,33 @@ async function selfTest() {
       const beforeUrl = win.webContents.getURL();
       const evilPath = join(app.getPath("temp"), "omnibox-ui-hijack-probe.html");
       let wrote = false;
-      try { writeFileSync(evilPath, "<script>window.__HIJACKED__=1</script>", "utf8"); wrote = true; } catch { /* 写不出则跳过 ① */ }
+      try {
+        writeFileSync(evilPath, "<script>window.__HIJACKED__=1</script>", "utf8");
+        wrote = true;
+      } catch {
+        /* 写不出则跳过 ① */
+      }
       const evilUrl = "file:///" + evilPath.replace(/\\/g, "/");
 
       // ① 页面内导航（攻击链真实路径）
       let inPageBlocked = null;
       if (wrote) {
-        inPageBlocked = await win.webContents.executeJavaScript(
-          `(() => { try { location.href = ${JSON.stringify(evilUrl)}; return false; } catch (e) { return true; } })()`
-        ).catch(() => null);
+        inPageBlocked = await win.webContents
+          .executeJavaScript(
+            `(() => { try { location.href = ${JSON.stringify(evilUrl)}; return false; } catch (e) { return true; } })()`,
+          )
+          .catch(() => null);
         await new Promise((r) => setTimeout(r, 600));
         const url1 = win.webContents.getURL();
-        const hij1 = await win.webContents.executeJavaScript("window.__HIJACKED__ === 1").catch(() => false);
-        log(`阶段0 对抗测试（页面内导航）：${JSON.stringify({ stillOwn: url1 === beforeUrl, hijacked: hij1 })}`);
+        const hij1 = await win.webContents
+          .executeJavaScript("window.__HIJACKED__ === 1")
+          .catch(() => false);
+        log(
+          `阶段0 对抗测试（页面内导航）：${JSON.stringify({ stillOwn: url1 === beforeUrl, hijacked: hij1 })}`,
+        );
         if (hij1) throw new Error("页面内导航把 UI 带走（will-navigate 锁失效）");
-        if (url1 !== beforeUrl) throw new Error("页面内导航改变了 UI 地址：" + String(url1).slice(-50));
+        if (url1 !== beforeUrl)
+          throw new Error("页面内导航改变了 UI 地址：" + String(url1).slice(-50));
       }
 
       // ② 主进程 loadURL：不触发 will-navigate（Electron 语义），无法在导航前拦下。
@@ -6390,7 +7910,9 @@ async function selfTest() {
       if (wrote) {
         const evilWithProbe = evilPath.replace(/\.html$/, "-probe.html");
         try {
-          writeFileSync(evilWithProbe, `<!doctype html><meta charset="utf-8"><body><script>
+          writeFileSync(
+            evilWithProbe,
+            `<!doctype html><meta charset="utf-8"><body><script>
             (async () => {
               const out = {};
               try { const s = await window.omnibox.agentState(); out.token = (s && s.token) || ""; out.stateGot = !!s; }
@@ -6403,21 +7925,37 @@ async function selfTest() {
               catch (e) { out.agentErr = String(e).slice(0, 60); }
               window.__PROBE__ = out;
             })();
-          </script></body>`, "utf8");
-        } catch { /* 忽略 */ }
+          </script></body>`,
+            "utf8",
+          );
+        } catch {
+          /* 忽略 */
+        }
         const evilProbeUrl = "file:///" + evilWithProbe.replace(/\\/g, "/");
-        await win.webContents.loadURL(evilProbeUrl).catch(() => { loadUrlBlocked = true; });
+        await win.webContents.loadURL(evilProbeUrl).catch(() => {
+          loadUrlBlocked = true;
+        });
         await new Promise((r) => setTimeout(r, 900));
-        const probe = await win.webContents.executeJavaScript("window.__PROBE__ || null").catch(() => null);
+        const probe = await win.webContents
+          .executeJavaScript("window.__PROBE__ || null")
+          .catch(() => null);
         const stayedOnOwn = isUiOwnUrl(win.webContents.getURL());
-        log(`阶段0 对抗测试（loadURL + 敏感 IPC）：${JSON.stringify({ loadUrlBlocked, stayedOnOwn, probe })}`);
+        log(
+          `阶段0 对抗测试（loadURL + 敏感 IPC）：${JSON.stringify({ loadUrlBlocked, stayedOnOwn, probe })}`,
+        );
         // 只要脚本跑起来了，敏感接口就必须全部被拒；这是本项的唯一硬要求。
         if (probe) {
           if (probe.token) throw new Error("被导航页面通过 agentState 拿到了令牌");
           if (probe.stateGot) throw new Error("被导航页面拿到了 agent 状态");
           if (probe.upd && probe.upd.ok !== false) throw new Error("被导航页面能修改更新源");
-          if (probe.agent && probe.agent.ok !== false) throw new Error("被导航页面能开启 AI 控制桥");
-          if (probe.vault && probe.vault.ok !== false && Array.isArray(probe.vault) && probe.vault.length) {
+          if (probe.agent && probe.agent.ok !== false)
+            throw new Error("被导航页面能开启 AI 控制桥");
+          if (
+            probe.vault &&
+            probe.vault.ok !== false &&
+            Array.isArray(probe.vault) &&
+            probe.vault.length
+          ) {
             throw new Error("被导航页面能读取保险库");
           }
         } else {
@@ -6429,9 +7967,17 @@ async function selfTest() {
           await new Promise((r) => setTimeout(r, 600));
           if (!isUiOwnUrl(win.webContents.getURL())) throw new Error("无法把 UI 恢复到自身页面");
         }
-        try { unlinkSync(evilWithProbe); } catch { /* 忽略 */ }
+        try {
+          unlinkSync(evilWithProbe);
+        } catch {
+          /* 忽略 */
+        }
       }
-      try { unlinkSync(evilPath); } catch { /* 忽略 */ }
+      try {
+        unlinkSync(evilPath);
+      } catch {
+        /* 忽略 */
+      }
     }
 
     // 可选：资源拷贝端到端（由 scripts/verify-grabber.mjs 起本地 fixture 服务后触发）
@@ -6462,8 +8008,20 @@ app.on("before-quit", () => {
   agent.stop(); // 关闭本机控制端口并清空令牌，避免退出后残留可访问服务
   roundtable?.stopAll?.();
   if (roundtableHub) void roundtableHub.stop();
-  if (translateEndpoint) { try { void translateEndpoint.close(); } catch { /* 忽略 */ } }
-  if (mediaRelay) { try { void mediaRelay.close(); } catch { /* 忽略 */ } }
+  if (translateEndpoint) {
+    try {
+      void translateEndpoint.close();
+    } catch {
+      /* 忽略 */
+    }
+  }
+  if (mediaRelay) {
+    try {
+      void mediaRelay.close();
+    } catch {
+      /* 忽略 */
+    }
+  }
   if (engineProc && !engineProc.killed) {
     try {
       engineProc.kill();

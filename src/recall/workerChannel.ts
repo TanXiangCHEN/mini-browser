@@ -1,21 +1,17 @@
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { cwd } from "node:process";
-import { fileURLToPath } from "node:url";
-import { Worker } from "node:worker_threads";
-import type {
-  RecallCandidate,
-  RecallChannel,
-  RecallSearchContext,
-} from "./types";
-import type { FtsDocument } from "./fts";
-import type { EmbedFn, VectorDocument, VectorRecord } from "./vector";
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { cwd } from 'node:process';
+import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
+import type { RecallCandidate, RecallChannel, RecallSearchContext } from './types';
+import type { FtsDocument } from './fts';
+import type { EmbedFn, VectorDocument, VectorRecord } from './vector';
 import type {
   WorkerMode,
   WorkerRequestBody,
   WorkerRequest,
   WorkerResponse,
-} from "./workerProtocol";
+} from './workerProtocol';
 
 export interface WorkerChannelOptions {
   /** 覆盖 worker 入口文件（测试/打包时需要） */
@@ -32,20 +28,20 @@ interface PendingEntry {
 }
 
 function abortError(): Error {
-  const err = new Error("aborted");
-  err.name = "AbortError";
+  const err = new Error('aborted');
+  err.name = 'AbortError';
   return err;
 }
 
 /** 默认入口：同目录的 .mjs 包装（内部注册 tsx loader 后加载 workerRuntime.ts） */
 function defaultWorkerFile(): string {
   try {
-    const candidate = join(dirname(fileURLToPath(import.meta.url)), "workerRuntime.entry.mjs");
+    const candidate = join(dirname(fileURLToPath(import.meta.url)), 'workerRuntime.entry.mjs');
     if (existsSync(candidate)) return candidate;
   } catch {
     // import.meta.url 不可用时走下面的回退
   }
-  return resolve(cwd(), "src/recall/workerRuntime.entry.mjs");
+  return resolve(cwd(), 'src/recall/workerRuntime.entry.mjs');
 }
 
 /** 把 Promise 与 AbortSignal 竞速；中止时立刻 reject */
@@ -53,17 +49,17 @@ function raceAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(abortError());
   return new Promise<T>((resolvePromise, rejectPromise) => {
     const onAbort = (): void => {
-      signal.removeEventListener("abort", onAbort);
+      signal.removeEventListener('abort', onAbort);
       rejectPromise(abortError());
     };
-    signal.addEventListener("abort", onAbort, { once: true });
+    signal.addEventListener('abort', onAbort, { once: true });
     promise.then(
       (value) => {
-        signal.removeEventListener("abort", onAbort);
+        signal.removeEventListener('abort', onAbort);
         resolvePromise(value);
       },
       (error) => {
-        signal.removeEventListener("abort", onAbort);
+        signal.removeEventListener('abort', onAbort);
         rejectPromise(error);
       },
     );
@@ -96,7 +92,7 @@ abstract class WorkerChannelBase<DocT> {
   protected constructor(mode: WorkerMode, opts: WorkerChannelOptions = {}) {
     this.mode = mode;
     this.workerFile = opts.workerFile ?? defaultWorkerFile();
-    this.execArgv = opts.execArgv ?? ["--import", "tsx"];
+    this.execArgv = opts.execArgv ?? ['--import', 'tsx'];
     this.spawn();
   }
 
@@ -104,7 +100,7 @@ abstract class WorkerChannelBase<DocT> {
   async ready(): Promise<void> {
     await this.restartChain;
     const readyPromise = this.readyPromise;
-    if (readyPromise === null) throw new Error("worker unavailable");
+    if (readyPromise === null) throw new Error('worker unavailable');
     await readyPromise;
     await this.writeChain;
   }
@@ -119,7 +115,7 @@ abstract class WorkerChannelBase<DocT> {
     this.worker = null;
     this.generation += 1;
     this.readyPromise = null;
-    this.rejectAll(new Error("worker shutdown"));
+    this.rejectAll(new Error('worker shutdown'));
     if (old) {
       old.removeAllListeners();
       await old.terminate().catch(() => {});
@@ -129,7 +125,7 @@ abstract class WorkerChannelBase<DocT> {
   protected addDocs(docs: readonly DocT[]): void {
     const batch: DocT[] = [];
     for (const doc of docs) {
-      if (!doc || typeof (doc as { id?: unknown }).id !== "string") continue;
+      if (!doc || typeof (doc as { id?: unknown }).id !== 'string') continue;
       batch.push(structuredClone(doc));
     }
     if (batch.length === 0) return;
@@ -148,7 +144,7 @@ abstract class WorkerChannelBase<DocT> {
     const gen = this.generation;
     const result = await this.send<RecallCandidate[]>(
       gen,
-      { type: "search", ...body, limit },
+      { type: 'search', ...body, limit },
       signal,
     );
     return Array.isArray(result) ? result : [];
@@ -156,16 +152,12 @@ abstract class WorkerChannelBase<DocT> {
 
   /** 测试钩子：让 worker 忙等，用于验证超时必须真的中断 */
   debugSleep(ms: number): Promise<void> {
-    return this.send<unknown>(this.generation, { type: "sleep", ms }).then(
-      () => undefined,
-    );
+    return this.send<unknown>(this.generation, { type: 'sleep', ms }).then(() => undefined);
   }
 
   /** 测试钩子：让 worker 在消息处理里抛异常，验证异常被序列化 */
   debugFault(): Promise<void> {
-    return this.send<unknown>(this.generation, { type: "fault" }).then(
-      () => undefined,
-    );
+    return this.send<unknown>(this.generation, { type: 'fault' }).then(() => undefined);
   }
 
   private spawn(): void {
@@ -180,22 +172,19 @@ abstract class WorkerChannelBase<DocT> {
     });
     this.worker = worker;
 
-    worker.on("message", (msg: WorkerResponse) => this.handleMessage(gen, msg));
-    worker.on("error", (err: Error) => this.handleFatal(gen, err));
-    worker.on("exit", (code: number) => {
+    worker.on('message', (msg: WorkerResponse) => this.handleMessage(gen, msg));
+    worker.on('error', (err: Error) => this.handleFatal(gen, err));
+    worker.on('exit', (code: number) => {
       if (code !== 0) {
         this.handleFatal(gen, new Error(`worker exited (code ${code})`));
       }
     });
 
     const ready = (async () => {
-      await this.send(gen, { type: "ping" });
+      await this.send(gen, { type: 'ping' });
       if (gen !== this.generation) return;
       if (snapshot.length > 0) {
-        await this.send(
-          gen,
-          { type: "add", docs: snapshot } as unknown as WorkerRequestBody,
-        );
+        await this.send(gen, { type: 'add', docs: snapshot } as unknown as WorkerRequestBody);
       }
     })();
     // 没有消费者时也不能冒出未处理的拒绝
@@ -219,13 +208,9 @@ abstract class WorkerChannelBase<DocT> {
     this.rejectAll(err);
   }
 
-  private send<T>(
-    gen: number,
-    body: WorkerRequestBody,
-    signal?: AbortSignal,
-  ): Promise<T> {
+  private send<T>(gen: number, body: WorkerRequestBody, signal?: AbortSignal): Promise<T> {
     if (this.closed || gen !== this.generation || this.worker === null) {
-      return Promise.reject(new Error("worker unavailable"));
+      return Promise.reject(new Error('worker unavailable'));
     }
     if (signal?.aborted) return Promise.reject(abortError());
 
@@ -238,7 +223,7 @@ abstract class WorkerChannelBase<DocT> {
         resolve: resolvePromise as (value: unknown) => void,
         reject: rejectPromise,
         cleanup: () => {
-          if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+          if (signal && onAbort) signal.removeEventListener('abort', onAbort);
         },
       };
       this.pending.set(id, entry);
@@ -253,7 +238,7 @@ abstract class WorkerChannelBase<DocT> {
           // 真的中断：终止当前 worker 并重建 + 重灌
           void this.restart(gen);
         };
-        signal.addEventListener("abort", onAbort, { once: true });
+        signal.addEventListener('abort', onAbort, { once: true });
       }
 
       try {
@@ -267,43 +252,44 @@ abstract class WorkerChannelBase<DocT> {
   }
 
   private async whenReady(signal: AbortSignal): Promise<void> {
-    if (this.closed) throw new Error("channel closed");
+    if (this.closed) throw new Error('channel closed');
     // 若上一个请求触发了重建，等它完成后再发新请求
     await raceAbort(this.restartChain, signal);
     const readyPromise = this.readyPromise;
-    if (readyPromise === null) throw new Error("worker unavailable");
+    if (readyPromise === null) throw new Error('worker unavailable');
     await raceAbort(readyPromise, signal);
     await raceAbort(this.writeChain, signal);
-    if (this.closed) throw new Error("channel closed");
+    if (this.closed) throw new Error('channel closed');
   }
 
   private enqueueAdd(batch: readonly DocT[]): void {
     const gen = this.generation;
-    this.writeChain = this.writeChain.catch(() => {}).then(async () => {
-      // 旧一代的增量写入跳过：重建时的快照重灌已经包含这批数据
-      if (this.closed || gen !== this.generation) return;
-      await this.send(
-        gen,
-        { type: "add", docs: batch } as unknown as WorkerRequestBody,
-      );
-    });
+    this.writeChain = this.writeChain
+      .catch(() => {})
+      .then(async () => {
+        // 旧一代的增量写入跳过：重建时的快照重灌已经包含这批数据
+        if (this.closed || gen !== this.generation) return;
+        await this.send(gen, { type: 'add', docs: batch } as unknown as WorkerRequestBody);
+      });
   }
 
   private restart(expectedGen: number): Promise<void> {
-    this.restartChain = this.restartChain.catch(() => {}).then(async () => {
-      if (this.closed || expectedGen !== this.generation) return;
-      const old = this.worker;
-      this.worker = null;
-      this.generation += 1; // 旧代的所有响应作废
-      this.rejectAll(new Error("worker terminated"));
-      this.readyPromise = null;
-      if (old) {
-        old.removeAllListeners();
-        await old.terminate().catch(() => {});
-      }
-      if (this.closed) return;
-      this.spawn();
-    });
+    this.restartChain = this.restartChain
+      .catch(() => {})
+      .then(async () => {
+        if (this.closed || expectedGen !== this.generation) return;
+        const old = this.worker;
+        this.worker = null;
+        this.generation += 1; // 旧代的所有响应作废
+        this.rejectAll(new Error('worker terminated'));
+        this.readyPromise = null;
+        if (old) {
+          old.removeAllListeners();
+          await old.terminate().catch(() => {});
+        }
+        if (this.closed) return;
+        this.spawn();
+      });
     return this.restartChain;
   }
 
@@ -320,10 +306,10 @@ abstract class WorkerChannelBase<DocT> {
 
 /** FTS 通道：SQLite 连接完全待在 worker 线程内 */
 export class FtsWorkerChannel extends WorkerChannelBase<FtsDocument> {
-  readonly name = "fts" as const;
+  readonly name = 'fts' as const;
 
   constructor(opts: WorkerChannelOptions = {}) {
-    super("fts", opts);
+    super('fts', opts);
   }
 
   addDocuments(docs: readonly FtsDocument[]): void {
@@ -331,7 +317,7 @@ export class FtsWorkerChannel extends WorkerChannelBase<FtsDocument> {
   }
 
   search(query: string, ctx: RecallSearchContext): Promise<RecallCandidate[]> {
-    if (ctx.signal.aborted || typeof query !== "string" || query.trim() === "") {
+    if (ctx.signal.aborted || typeof query !== 'string' || query.trim() === '') {
       return Promise.resolve([]);
     }
     return this.searchInWorker({ query, limit: ctx.limit }, ctx.signal);
@@ -340,39 +326,34 @@ export class FtsWorkerChannel extends WorkerChannelBase<FtsDocument> {
 
 /** 向量通道：向量索引待在 worker 内，查询向量在主线程用注入的 embed 生成后传过去 */
 export class VectorWorkerChannel extends WorkerChannelBase<VectorRecord> {
-  readonly name = "vec" as const;
+  readonly name = 'vec' as const;
 
   constructor(
     private readonly embed: EmbedFn,
     opts: WorkerChannelOptions = {},
   ) {
-    super("vec", opts);
+    super('vec', opts);
   }
 
   addDocuments(docs: readonly VectorDocument[]): void {
     const records: VectorRecord[] = [];
     for (const doc of docs) {
-      if (!doc || typeof doc.id !== "string") continue;
+      if (!doc || typeof doc.id !== 'string') continue;
       records.push({
         id: doc.id,
-        url: doc.url ?? "",
-        title: doc.title ?? "",
+        url: doc.url ?? '',
+        title: doc.title ?? '',
         body: doc.body,
-        embedding:
-          doc.embedding ??
-          this.embed(`${doc.title ?? ""} ${doc.body ?? ""}`.trim()),
+        embedding: doc.embedding ?? this.embed(`${doc.title ?? ''} ${doc.body ?? ''}`.trim()),
       });
     }
     this.addDocs(records);
   }
 
   search(query: string, ctx: RecallSearchContext): Promise<RecallCandidate[]> {
-    if (ctx.signal.aborted || typeof query !== "string" || query.trim() === "") {
+    if (ctx.signal.aborted || typeof query !== 'string' || query.trim() === '') {
       return Promise.resolve([]);
     }
-    return this.searchInWorker(
-      { query, vector: this.embed(query), limit: ctx.limit },
-      ctx.signal,
-    );
+    return this.searchInWorker({ query, vector: this.embed(query), limit: ctx.limit }, ctx.signal);
   }
 }

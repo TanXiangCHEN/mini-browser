@@ -16,10 +16,14 @@ import { createRoundtable } from "./engine.mjs";
 const REGISTRY = "roundtable-groups.json";
 const LEGACY_STORE = "roundtable.json";
 const MAX_GROUPS = 20;
-const ID = (prefix) => prefix + "-" + Date.now().toString(36) + "-" + randomBytes(3).toString("hex");
+const ID = (prefix) =>
+  prefix + "-" + Date.now().toString(36) + "-" + randomBytes(3).toString("hex");
 
 function cleanName(value) {
-  return String(value ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 60);
+  return String(value ?? "")
+    .replace(/[\r\n\t]+/g, " ")
+    .trim()
+    .slice(0, 60);
 }
 
 function stripGroup(input) {
@@ -28,7 +32,9 @@ function stripGroup(input) {
 }
 
 export function createRoundtableGroups(opts = {}) {
-  const dir = () => (typeof opts.userDataDir === "function" ? opts.userDataDir() : opts.userDataDir) || process.cwd();
+  const dir = () =>
+    (typeof opts.userDataDir === "function" ? opts.userDataDir() : opts.userDataDir) ||
+    process.cwd();
   const registryPath = () => join(dir(), REGISTRY);
   const onLog = opts.onLog || (() => {});
   const emit = opts.emit || (() => {});
@@ -44,15 +50,17 @@ export function createRoundtableGroups(opts = {}) {
     try {
       if (!existsSync(dir())) mkdirSync(dir(), { recursive: true });
       writeFileSync(registryPath(), JSON.stringify(registry, null, 2) + "\n", "utf8");
-    } catch (e) { onLog("项目群清单存档失败：" + e?.message); }
+    } catch (e) {
+      onLog("项目群清单存档失败：" + e?.message);
+    }
   }
 
   function summaryFromState(s) {
     const last = (s?.messages || []).slice(-1)[0];
     const raw = last
-      ? (last.kind === "report"
-          ? ((last.project ? last.project + "：" : "") + (last.content || last.text || ""))
-          : (last.text || ""))
+      ? last.kind === "report"
+        ? (last.project ? last.project + "：" : "") + (last.content || last.text || "")
+        : last.text || ""
       : "";
     return {
       memberCount: (s?.participants || []).length,
@@ -76,11 +84,14 @@ export function createRoundtableGroups(opts = {}) {
             lastMessage: String(g.lastMessage || "").slice(0, 120),
           }));
           registry.activeGroupId = registry.groups.some((g) => g.id === data.activeGroupId)
-            ? data.activeGroupId : registry.groups[0].id;
+            ? data.activeGroupId
+            : registry.groups[0].id;
           return;
         }
       }
-    } catch (e) { onLog("读取项目群清单失败：" + e?.message); }
+    } catch (e) {
+      onLog("读取项目群清单失败：" + e?.message);
+    }
 
     // 迁移旧单群存档：保留原 roundtable.json 与其令牌，只补一份群清单
     const hasLegacy = existsSync(join(dir(), LEGACY_STORE));
@@ -99,7 +110,9 @@ export function createRoundtableGroups(opts = {}) {
   }
 
   function activeGroup() {
-    return registry.groups.find((g) => g.id === registry.activeGroupId) || registry.groups[0] || null;
+    return (
+      registry.groups.find((g) => g.id === registry.activeGroupId) || registry.groups[0] || null
+    );
   }
 
   function groupIdOf(engine) {
@@ -117,7 +130,7 @@ export function createRoundtableGroups(opts = {}) {
         topic: g.topic,
         active: g.id === registry.activeGroupId,
         running: e ? e.isRunning() : false,
-        memberCount: s ? s.participants.length : (g.memberCount || 0),
+        memberCount: s ? s.participants.length : g.memberCount || 0,
         lastMessage: g.lastMessage || "",
         updatedAt: g.updatedAt,
       };
@@ -167,12 +180,16 @@ export function createRoundtableGroups(opts = {}) {
 
   /** 路由规则：显式 group > 嘉宾令牌反查 > 当前群 */
   function resolveGroup(primary, secondary) {
-    const input = (primary && typeof primary === "object")
-      ? primary
-      : ((secondary && typeof secondary === "object") ? secondary : {});
-    const explicit = typeof primary === "string" ? primary : (input.group || input.groupId || "");
+    const input =
+      primary && typeof primary === "object"
+        ? primary
+        : secondary && typeof secondary === "object"
+          ? secondary
+          : {};
+    const explicit = typeof primary === "string" ? primary : input.group || input.groupId || "";
     if (explicit) {
-      if (!registry.groups.some((g) => g.id === explicit)) throw new Error("项目群不存在：" + explicit);
+      if (!registry.groups.some((g) => g.id === explicit))
+        throw new Error("项目群不存在：" + explicit);
       return engineFor(explicit);
     }
     if (input.token) {
@@ -206,7 +223,7 @@ export function createRoundtableGroups(opts = {}) {
   }
 
   function removeParticipant(arg) {
-    const input = typeof arg === "string" ? { id: arg } : (arg || {});
+    const input = typeof arg === "string" ? { id: arg } : arg || {};
     return resolveGroup(input).removeParticipant(input.id);
   }
 
@@ -241,7 +258,7 @@ export function createRoundtableGroups(opts = {}) {
   }
 
   function answer(id, text, group) {
-    return resolveGroup(typeof group === "string" ? group : (group || {})).answer(id, text);
+    return resolveGroup(typeof group === "string" ? group : group || {}).answer(id, text);
   }
 
   function userSay(input = {}) {
@@ -255,13 +272,18 @@ export function createRoundtableGroups(opts = {}) {
   }
 
   function createGroup(input = {}) {
-    if (registry.groups.length >= MAX_GROUPS) throw new Error("最多创建 " + MAX_GROUPS + " 个项目群");
-    const name = cleanName(input.name || input.topic) || ("项目群 " + (registry.groups.length + 1));
+    if (registry.groups.length >= MAX_GROUPS)
+      throw new Error("最多创建 " + MAX_GROUPS + " 个项目群");
+    const name = cleanName(input.name || input.topic) || "项目群 " + (registry.groups.length + 1);
     const group = {
-      id: ID("grp"), name,
+      id: ID("grp"),
+      name,
       topic: String(input.topic || name).slice(0, 500),
-      legacy: false, createdAt: Date.now(), updatedAt: Date.now(),
-      memberCount: 0, lastMessage: "",
+      legacy: false,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      memberCount: 0,
+      lastMessage: "",
     };
     registry.groups.push(group);
     registry.activeGroupId = group.id;
@@ -276,7 +298,7 @@ export function createRoundtableGroups(opts = {}) {
   }
 
   function switchGroup(input) {
-    const id = typeof input === "string" ? input : (input?.groupId || input?.group);
+    const id = typeof input === "string" ? input : input?.groupId || input?.group;
     if (!registry.groups.some((g) => g.id === id)) throw new Error("项目群不存在：" + id);
     registry.activeGroupId = id;
     save();
@@ -298,7 +320,7 @@ export function createRoundtableGroups(opts = {}) {
   }
 
   function removeGroup(input) {
-    const id = typeof input === "string" ? input : (input?.groupId || input?.group);
+    const id = typeof input === "string" ? input : input?.groupId || input?.group;
     if (registry.groups.length <= 1) throw new Error("至少保留一个项目群");
     if (!registry.groups.some((g) => g.id === id)) throw new Error("项目群不存在：" + id);
     engines.get(id)?.stop();
@@ -316,11 +338,13 @@ export function createRoundtableGroups(opts = {}) {
 
   function connectText() {
     const group = activeGroup();
-    return engineFor(group?.id)?.connectText({
-      groupId: group?.id,
-      groupName: group?.name,
-      groups: groupsForUI(),
-    }) || "项目群尚未初始化。";
+    return (
+      engineFor(group?.id)?.connectText({
+        groupId: group?.id,
+        groupName: group?.name,
+        groups: groupsForUI(),
+      }) || "项目群尚未初始化。"
+    );
   }
 
   function help() {
@@ -335,11 +359,29 @@ export function createRoundtableGroups(opts = {}) {
   load();
 
   return {
-    stateForUI, setEnabled, setConfig, addParticipant, removeParticipant,
-    updateParticipantByToken, start, stop, stopAll, clear, answer, userSay, reportWork,
-    createGroup, switchGroup, renameGroup, removeGroup, groupList,
-    connectText, help, isEnabled: () => enabled,
+    stateForUI,
+    setEnabled,
+    setConfig,
+    addParticipant,
+    removeParticipant,
+    updateParticipantByToken,
+    start,
+    stop,
+    stopAll,
+    clear,
+    answer,
+    userSay,
+    reportWork,
+    createGroup,
+    switchGroup,
+    renameGroup,
+    removeGroup,
+    groupList,
+    connectText,
+    help,
+    isEnabled: () => enabled,
     isRunning: () => [...engines.values()].some((e) => e.isRunning()),
-    resolveGroup, save,
+    resolveGroup,
+    save,
   };
 }

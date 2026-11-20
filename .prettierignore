@@ -14,7 +14,11 @@ models/
 downloads/
 .screenshots/
 
-# 生成物与快照数据（体积大、机器生成，格式化无意义）
+# 生成物（机器产出，格式化会破坏与源文件的对应关系）
+electron/omni/engine.js
+electron/reputation/blocklist.json
+
+# 快照数据（体积大、机器生成，格式化无意义）
 package-lock.json
 eval/*.jsonl
 eval/*.json

@@ -28,7 +28,11 @@ function tokenEquals(a, b) {
   const x = Buffer.from(String(a || ""));
   const y = Buffer.from(String(b || ""));
   if (x.length !== y.length || !y.length) return false;
-  try { return timingSafeEqual(x, y); } catch { return false; }
+  try {
+    return timingSafeEqual(x, y);
+  } catch {
+    return false;
+  }
 }
 
 function send(res, status, obj) {
@@ -50,14 +54,21 @@ function readBody(req) {
     req.on("data", (c) => {
       size += c.length;
       // 超限后继续把请求体读完，才能正常回 413；直接 destroy 会让客户端只看到断连
-      if (size > MAX_BODY) { tooLarge = true; return; }
+      if (size > MAX_BODY) {
+        tooLarge = true;
+        return;
+      }
       if (!tooLarge) chunks.push(c);
     });
     req.on("end", () => {
       if (tooLarge) return reject(new Error("请求体过大"));
       const text = Buffer.concat(chunks).toString("utf8");
       if (!text.trim()) return resolve({});
-      try { resolve(JSON.parse(text)); } catch { reject(new Error("请求体不是合法 JSON")); }
+      try {
+        resolve(JSON.parse(text));
+      } catch {
+        reject(new Error("请求体不是合法 JSON"));
+      }
     });
     req.on("error", reject);
   });
@@ -68,8 +79,12 @@ function readBody(req) {
  * 返回 { port, url, urlWithToken, token, close }。
  */
 export function createTranslateServer({
-  translator, getState = () => ({}), token = newEndpointToken(), port = 0,
-  maxInflight = MAX_INFLIGHT, logger = () => {},
+  translator,
+  getState = () => ({}),
+  token = newEndpointToken(),
+  port = 0,
+  maxInflight = MAX_INFLIGHT,
+  logger = () => {},
 } = {}) {
   if (!translator || typeof translator.translate !== "function") {
     throw new Error("translate-server: 缺少 translator");
@@ -82,14 +97,22 @@ export function createTranslateServer({
       const u = new URL(req.url || "/", `http://${HOST}`);
       const actualPort = server.address()?.port;
       const allowedHosts = new Set([
-        `${HOST}:${actualPort}`, `localhost:${actualPort}`, `[::1]:${actualPort}`, `::1:${actualPort}`,
+        `${HOST}:${actualPort}`,
+        `localhost:${actualPort}`,
+        `[::1]:${actualPort}`,
+        `::1:${actualPort}`,
       ]);
       if (!allowedHosts.has(String(req.headers.host || ""))) {
         send(res, 403, { ok: false, error: "只允许本机回环 Host 访问" });
         return;
       }
       if (req.method === "GET" && u.pathname === "/health") {
-        send(res, 200, { ok: true, service: "omnibox-translate", ...(translator.mode?.() || {}), ...(getState() || {}) });
+        send(res, 200, {
+          ok: true,
+          service: "omnibox-translate",
+          ...(translator.mode?.() || {}),
+          ...(getState() || {}),
+        });
         return;
       }
       if (req.method === "GET" && u.pathname === "/help") {
@@ -104,7 +127,11 @@ export function createTranslateServer({
             "POST /translate": "翻译文本（需要 token）",
           },
           request: { q: "要翻译的文本", source: "auto", target: "zh", format: "text" },
-          response: { translatedText: "译文", engine: "local-dictionary | libre | openai", partial: false },
+          response: {
+            translatedText: "译文",
+            engine: "local-dictionary | libre | openai",
+            partial: false,
+          },
           example: `curl -X POST "http://${HOST}:${actualPort}/translate?token=YOUR_TOKEN" -H "Content-Type: application/json" -d "{\\"q\\":\\"Open settings\\",\\"source\\":\\"auto\\",\\"target\\":\\"zh\\"}"`,
           privacy: "未配置上游时完全离线；配置上游后文本会发往你填写的地址。不记录请求正文。",
         });
@@ -127,8 +154,14 @@ export function createTranslateServer({
       try {
         const body = await readBody(req);
         const q = String(body.q ?? body.text ?? "");
-        if (!q.trim()) { send(res, 400, { ok: false, error: "缺少 q（要翻译的文本）" }); return; }
-        if (q.length > MAX_Q) { send(res, 413, { ok: false, error: `单条文本超过 ${MAX_Q} 字上限` }); return; }
+        if (!q.trim()) {
+          send(res, 400, { ok: false, error: "缺少 q（要翻译的文本）" });
+          return;
+        }
+        if (q.length > MAX_Q) {
+          send(res, 413, { ok: false, error: `单条文本超过 ${MAX_Q} 字上限` });
+          return;
+        }
         const r = await translator.translate(q, body.source, body.target);
         send(res, 200, {
           translatedText: r.text,
@@ -143,8 +176,11 @@ export function createTranslateServer({
       }
     } catch (err) {
       const msg = err?.message || "端点处理失败";
-      const status = /请求体过大|超过 \d+ 字上限/.test(msg) ? 413
-        : /请求体不是合法 JSON/.test(msg) ? 400 : 502;
+      const status = /请求体过大|超过 \d+ 字上限/.test(msg)
+        ? 413
+        : /请求体不是合法 JSON/.test(msg)
+          ? 400
+          : 502;
       if (!res.headersSent) send(res, status, { ok: false, error: msg });
       else if (!res.writableEnded) res.end();
     }
@@ -154,7 +190,10 @@ export function createTranslateServer({
   server.requestTimeout = 30000;
 
   return new Promise((resolve, reject) => {
-    const onError = (err) => { logger(`[translate] 端点启动失败：${err.message}`); reject(err); };
+    const onError = (err) => {
+      logger(`[translate] 端点启动失败：${err.message}`);
+      reject(err);
+    };
     server.once("error", onError);
     server.listen(port, HOST, () => {
       server.removeListener("error", onError);
@@ -166,12 +205,13 @@ export function createTranslateServer({
         urlWithToken: `${url}?token=${token}`,
         token,
         healthUrl: `http://${HOST}:${actual}/health`,
-        close: () => new Promise((done) => {
-          if (closed) return done();
-          closed = true;
-          server.close(() => done());
-          server.closeAllConnections?.();
-        }),
+        close: () =>
+          new Promise((done) => {
+            if (closed) return done();
+            closed = true;
+            server.close(() => done());
+            server.closeAllConnections?.();
+          }),
       });
       logger(`[translate] 内置端点已就绪 · ${HOST}:${actual}（仅本机，POST 需 token）`);
     });

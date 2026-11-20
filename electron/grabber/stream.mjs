@@ -16,7 +16,11 @@
 export function resolveUrl(raw, base) {
   const s = String(raw || "").trim();
   if (!s || /^(?:javascript|data|blob):/i.test(s)) return "";
-  try { return new URL(s, base).href; } catch { return ""; }
+  try {
+    return new URL(s, base).href;
+  } catch {
+    return "";
+  }
 }
 
 export function isHttpUrl(u) {
@@ -34,7 +38,9 @@ export function isPlaylistUrl(u) {
  * 内嵌的 .m4s 误判成真实分片，导致「整片拷贝」去下载一个根本不是媒体的地址。
  */
 function pathOnly(u) {
-  return String(u || "").split("#")[0].split("?")[0];
+  return String(u || "")
+    .split("#")[0]
+    .split("?")[0];
 }
 
 const MEDIA_EXT = /\.(?:mp4|webm|mov|m4v|mkv|avi|flv|ogv|m3u8|mpd|m4s|m4f|ts)$/i;
@@ -52,8 +58,7 @@ export function isMediaFile(u) {
 export function isSegmentUrl(u) {
   const s = pathOnly(u);
   if (/\.(?:m3u8|mpd)$/i.test(s)) return false;
-  return isMediaFile(u)
-    || /\/(?:seg|segment|chunk|part|fr)[-_/]?\d+(?:[?#._-]|$)/i.test(s);
+  return isMediaFile(u) || /\/(?:seg|segment|chunk|part|fr)[-_/]?\d+(?:[?#._-]|$)/i.test(s);
 }
 
 /** 清单解析出来的条目是否是可拼接的视频分片（图片序列 / 字幕 / 网页都不算） */
@@ -111,10 +116,15 @@ export function isSafeMediaBuffer(buffer) {
 }
 
 export function mediaBodyLabel(kind) {
-  return ({
-    playlist: "HLS / DASH 清单文本", html: "网页或错误页", json: "接口返回的 JSON",
-    image: "图片数据", empty: "空响应",
-  })[kind] || "非视频数据";
+  return (
+    {
+      playlist: "HLS / DASH 清单文本",
+      html: "网页或错误页",
+      json: "接口返回的 JSON",
+      image: "图片数据",
+      empty: "空响应",
+    }[kind] || "非视频数据"
+  );
 }
 
 /** 归一化成分组键：把路径里的数字序号抹掉，查询串去掉 */
@@ -136,7 +146,7 @@ export function segmentKind(u) {
 // ---------------------------------------------------------------------------
 
 function tagAttr(line, name) {
-  const m = new RegExp(name + "\\s*=\\s*\"?([^\",\\s]+)\"?", "i").exec(String(line || ""));
+  const m = new RegExp(name + '\\s*=\\s*"?([^",\\s]+)"?', "i").exec(String(line || ""));
   return m ? m[1] : "";
 }
 
@@ -148,7 +158,10 @@ function tagAttr(line, name) {
  * 由主进程明确拒绝（需要许可证与 CDM，不在本工具范围内）。
  */
 export function parseHls(text, baseUrl) {
-  const lines = String(text || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const lines = String(text || "")
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
   const variants = [];
   const audioVariants = [];
   const segments = [];
@@ -193,7 +206,9 @@ export function parseHls(text, baseUrl) {
       const method = tagAttr(line, "METHOD").toUpperCase();
       // METHOD=NONE 表示后续分片不加密；密钥轮换时后续分片会用新的 KEY / IV。
       if (!method || method === "NONE") {
-        keyMethod = ""; key = ""; iv = "";
+        keyMethod = "";
+        key = "";
+        iv = "";
       } else {
         keyMethod = method;
         key = resolveUrl(tagAttr(line, "URI"), baseUrl);
@@ -216,7 +231,13 @@ export function parseHls(text, baseUrl) {
       continue;
     }
     segments.push({
-      url, init, key, iv, method: keyMethod, sequence: seqCounter++, duration,
+      url,
+      init,
+      key,
+      iv,
+      method: keyMethod,
+      sequence: seqCounter++,
+      duration,
     });
   }
 
@@ -335,14 +356,18 @@ export function segmentIndex(u) {
     const file = p.slice(p.lastIndexOf("/") + 1).replace(/\.[a-z0-9]{1,5}$/i, "");
     const parts = [...file.matchAll(/(\d+)/g)];
     return parts.length ? Number(parts[parts.length - 1][1]) : 0;
-  } catch { return 0; }
+  } catch {
+    return 0;
+  }
 }
 
 function dirOf(u) {
   try {
     const p = new URL(u).pathname;
     return p.slice(0, p.lastIndexOf("/"));
-  } catch { return ""; }
+  } catch {
+    return "";
+  }
 }
 
 /** 把 webRequest 观察到的分片 URL 聚成「同一轨」的组（B 站 DASH 无 mpd 的兜底） */
@@ -357,7 +382,11 @@ export function groupSegmentUrls(list) {
     const key = segmentGroupKey(url);
     if (!map.has(key)) {
       let host = "";
-      try { host = new URL(url).host; } catch { /* 忽略 */ }
+      try {
+        host = new URL(url).host;
+      } catch {
+        /* 忽略 */
+      }
       map.set(key, { key, kind: segmentKind(url), host, urls: [] });
     }
     const group = map.get(key);
@@ -370,7 +399,11 @@ export function groupSegmentUrls(list) {
   for (const g of groups) {
     if (g.urls.some((u) => /init/i.test(u))) continue;
     const idx = inits.findIndex((u) => {
-      try { return new URL(u).host === g.host && dirOf(u) === dirOf(g.urls[0]); } catch { return false; }
+      try {
+        return new URL(u).host === g.host && dirOf(u) === dirOf(g.urls[0]);
+      } catch {
+        return false;
+      }
     });
     if (idx >= 0) {
       const init = inits.splice(idx, 1)[0];
@@ -414,22 +447,50 @@ export function concatListText(paths) {
 }
 
 export function ffmpegConcatArgs(listPath, outPath) {
-  return ["-y", "-f", "concat", "-safe", "0", "-i", listPath, "-c", "copy", "-movflags", "+faststart", outPath];
+  return [
+    "-y",
+    "-f",
+    "concat",
+    "-safe",
+    "0",
+    "-i",
+    listPath,
+    "-c",
+    "copy",
+    "-movflags",
+    "+faststart",
+    outPath,
+  ];
 }
 
 /** 视频轨 + 音频轨（B 站 DASH 分离）合成单个 mp4 */
 export function ffmpegMuxArgs(videoPath, audioPath, outPath) {
-  return ["-y", "-i", videoPath, "-i", audioPath, "-map", "0:v:0", "-map", "1:a:0",
-    "-c", "copy", "-movflags", "+faststart", outPath];
+  return [
+    "-y",
+    "-i",
+    videoPath,
+    "-i",
+    audioPath,
+    "-map",
+    "0:v:0",
+    "-map",
+    "1:a:0",
+    "-c",
+    "copy",
+    "-movflags",
+    "+faststart",
+    outPath,
+  ];
 }
 
 /** 输出文件名：标题清洗 + 时间戳，避免覆盖已有文件 */
 export function safeStreamName(title, ext, now = Date.now()) {
-  const clean = String(title || "video")
-    .replace(/[\\/:*?"<>|\r\n\t]/g, "_")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 60) || "video";
+  const clean =
+    String(title || "video")
+      .replace(/[\\/:*?"<>|\r\n\t]/g, "_")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 60) || "video";
   const d = new Date(now);
   const p = (n) => String(n).padStart(2, "0");
   const stamp = `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;

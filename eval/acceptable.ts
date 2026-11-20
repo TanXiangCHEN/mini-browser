@@ -10,7 +10,7 @@
  * 2. 只有查询文本同时能命中组内 ≥2 页时，这些页才都算对；
  * 3. 若查询本身带了后缀（如「讨论」），组内只有长页能命中，仍只认唯一答案。
  */
-import { canonicalUrl, titleCoverage } from "../src/recall";
+import { canonicalUrl, titleCoverage } from '../src/recall';
 
 export interface SiblingPage {
   url: string;
@@ -25,9 +25,7 @@ function keyOf(url: string): string {
  * 构建兄弟组索引：URL -> 该 URL 所在组的全部成员（组内 <2 页的不收录）。
  * 成员判定：标题（去空白、小写）完全相同，或一方是另一方的前缀。
  */
-export function buildSiblingGroups(
-  pages: readonly SiblingPage[],
-): Map<string, SiblingPage[]> {
+export function buildSiblingGroups(pages: readonly SiblingPage[]): Map<string, SiblingPage[]> {
   const n = pages.length;
   const parent = Array.from({ length: n }, (_, i) => i);
   const find = (x: number): number => {
@@ -43,7 +41,7 @@ export function buildSiblingGroups(
     for (let j = i + 1; j < n; j += 1) {
       const a = titles[i];
       const b = titles[j];
-      if (a === "" || b === "") continue;
+      if (a === '' || b === '') continue;
       if (a === b || a.startsWith(b) || b.startsWith(a)) {
         const ra = find(i);
         const rb = find(j);

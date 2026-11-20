@@ -18,31 +18,31 @@
  * 避免把「同 host 同 path、仅业务参数不同」的页面误判成镜像。
  */
 const TRACKING_PARAMS = new Set([
-  "fbclid",
-  "gclid",
-  "gclsrc",
-  "dclid",
-  "msclkid",
-  "yclid",
-  "twclid",
-  "igshid",
-  "mc_cid",
-  "mc_eid",
-  "_ga",
-  "_gl",
-  "spm",
-  "scm",
-  "ref",
-  "ref_src",
-  "share_source",
-  "sr_share",
-  "mkt_tok",
-  "trk",
+  'fbclid',
+  'gclid',
+  'gclsrc',
+  'dclid',
+  'msclkid',
+  'yclid',
+  'twclid',
+  'igshid',
+  'mc_cid',
+  'mc_eid',
+  '_ga',
+  '_gl',
+  'spm',
+  'scm',
+  'ref',
+  'ref_src',
+  'share_source',
+  'sr_share',
+  'mkt_tok',
+  'trk',
 ]);
 
 function isTrackingParam(name: string): boolean {
   const n = name.toLowerCase();
-  return n.startsWith("utm_") || TRACKING_PARAMS.has(n);
+  return n.startsWith('utm_') || TRACKING_PARAMS.has(n);
 }
 
 /** host 去掉可互换的站点前缀：www. / m. / mobile.（可叠加，如 www.m.） */
@@ -51,10 +51,10 @@ function stripHostPrefix(host: string): string {
   let changed = true;
   while (changed) {
     changed = false;
-    for (const prefix of ["www.", "m.", "mobile."]) {
+    for (const prefix of ['www.', 'm.', 'mobile.']) {
       const rest = h.slice(prefix.length);
       // 剥完必须仍是域名（带点），避免把 m.com / mobile.cn 这种裸主机名剥成 com / cn
-      if (h.startsWith(prefix) && rest.includes(".")) {
+      if (h.startsWith(prefix) && rest.includes('.')) {
         h = rest;
         changed = true;
         break;
@@ -72,26 +72,24 @@ function stripHostPrefix(host: string): string {
  * - 参数按键值排序，避免 `?a=1&b=2` 与 `?b=2&a=1` 被当成两页。
  */
 export function mirrorKeyOf(rawUrl: string): string | null {
-  const s = typeof rawUrl === "string" ? rawUrl.trim() : "";
-  if (s === "") return null;
+  const s = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (s === '') return null;
   let url: URL;
   try {
     url = new URL(s);
   } catch {
     return null;
   }
-  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
 
   const host = stripHostPrefix(url.hostname);
-  if (host === "") return null;
+  if (host === '') return null;
 
-  const kept = [...url.searchParams.entries()].filter(
-    ([name]) => !isTrackingParam(name),
-  );
+  const kept = [...url.searchParams.entries()].filter(([name]) => !isTrackingParam(name));
   kept.sort(([a, av], [b, bv]) => {
     if (a !== b) return a < b ? -1 : 1;
     return av < bv ? -1 : av > bv ? 1 : 0;
   });
-  const query = kept.length === 0 ? "" : `?${new URLSearchParams(kept).toString()}`;
+  const query = kept.length === 0 ? '' : `?${new URLSearchParams(kept).toString()}`;
   return `${host}${url.pathname}${query}`;
 }

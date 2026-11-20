@@ -98,17 +98,69 @@ async function fetchText(url: string): Promise<string> {
 // HTML 实体反转义
 // ---------------------------------------------------------------------------
 const NAMED: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
-  ensp: ' ', emsp: ' ', thinsp: ' ', zwnj: '', zwj: '', lrm: '', rlm: '', shy: '',
-  ndash: '–', mdash: '—', hellip: '…', laquo: '«', raquo: '»',
-  lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', sbquo: '‚', bdquo: '„',
-  bull: '•', middot: '·', para: '¶', sect: '§', copy: '©', reg: '®', trade: '™',
-  times: '×', divide: '÷', plusmn: '±', deg: '°', sup1: '¹', sup2: '²', sup3: '³',
-  frac14: '¼', frac12: '½', frac34: '¾', micro: 'µ',
-  euro: '€', pound: '£', yen: '¥', cent: '¢',
-  larr: '←', uarr: '↑', rarr: '→', darr: '↓', harr: '↔',
-  ne: '≠', le: '≤', ge: '≥', hellip2: '…', prime: '′', Prime: '″',
-  oelig: 'œ', OElig: 'Œ', aelig: 'æ', AElig: 'Æ', szlig: 'ß',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  ensp: ' ',
+  emsp: ' ',
+  thinsp: ' ',
+  zwnj: '',
+  zwj: '',
+  lrm: '',
+  rlm: '',
+  shy: '',
+  ndash: '–',
+  mdash: '—',
+  hellip: '…',
+  laquo: '«',
+  raquo: '»',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  sbquo: '‚',
+  bdquo: '„',
+  bull: '•',
+  middot: '·',
+  para: '¶',
+  sect: '§',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  times: '×',
+  divide: '÷',
+  plusmn: '±',
+  deg: '°',
+  sup1: '¹',
+  sup2: '²',
+  sup3: '³',
+  frac14: '¼',
+  frac12: '½',
+  frac34: '¾',
+  micro: 'µ',
+  euro: '€',
+  pound: '£',
+  yen: '¥',
+  cent: '¢',
+  larr: '←',
+  uarr: '↑',
+  rarr: '→',
+  darr: '↓',
+  harr: '↔',
+  ne: '≠',
+  le: '≤',
+  ge: '≥',
+  hellip2: '…',
+  prime: '′',
+  Prime: '″',
+  oelig: 'œ',
+  OElig: 'Œ',
+  aelig: 'æ',
+  AElig: 'Æ',
+  szlig: 'ß',
 };
 function decodeEntities(s: string): string {
   return s.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-zA-Z][a-zA-Z0-9]*);/g, (all, e: string) => {
@@ -150,7 +202,10 @@ function extractBody(html: string): string {
   let s: string;
   const main = /<(main|article)\b[^>]*>([\s\S]*?)<\/\1>/i.exec(html);
   // 2) Sphinx 文档（docs.python.org）：<div class="body" role="main"> 到侧栏/页脚之前
-  const pyBody = /<div class="body" role="main"[^>]*>([\s\S]*?)(?:<div class="sphinxsidebar"|<div class="footer"|<\/body>)/i.exec(html);
+  const pyBody =
+    /<div class="body" role="main"[^>]*>([\s\S]*?)(?:<div class="sphinxsidebar"|<div class="footer"|<\/body>)/i.exec(
+      html,
+    );
   const body = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html);
   if (main) s = main[2];
   else if (pyBody) s = pyBody[1];
@@ -159,10 +214,16 @@ function extractBody(html: string): string {
 
   // 去掉脚本、样式、导航、页脚、侧栏、表单、SVG 等噪声块
   // 保留 <main>/<article>/<section> 里的段落、面包屑、prev-next、列表、<pre> 代码块文本
-  s = s.replace(/<(script|style|nav|footer|aside|form|svg|noscript|template|iframe|select|button)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ');
+  s = s.replace(
+    /<(script|style|nav|footer|aside|form|svg|noscript|template|iframe|select|button)\b[^>]*>[\s\S]*?<\/\1>/gi,
+    ' ',
+  );
 
   // 块级结束标签 / 换行标签 -> 换行（<pre> 起止也各自断开，代码块文本得以保留）
-  s = s.replace(/<\/(p|div|li|h[1-6]|pre|blockquote|section|article|tr|ul|ol|table|thead|tbody|figure|figcaption|dt|dd|dl|details|summary|center)\s*>/gi, '\n');
+  s = s.replace(
+    /<\/(p|div|li|h[1-6]|pre|blockquote|section|article|tr|ul|ol|table|thead|tbody|figure|figcaption|dt|dd|dl|details|summary|center)\s*>/gi,
+    '\n',
+  );
   s = s.replace(/<(pre|br|hr)\b[^>]*\/?>/gi, '\n');
   s = s.replace(/<[^>]+>/g, '');
   s = decodeEntities(s);
@@ -170,7 +231,7 @@ function extractBody(html: string): string {
 }
 
 // ---------------------------------------------------------------------------
-// robots.txt：解析 User-agent 组，支持 Allow / Disallow / Crawl-delay / * / $ 
+// robots.txt：解析 User-agent 组，支持 Allow / Disallow / Crawl-delay / * / $
 // ---------------------------------------------------------------------------
 type Rule = { re: RegExp; allow: boolean; len: number };
 type Robots = { rules: Rule[]; crawlDelay?: number };
@@ -212,7 +273,11 @@ function parseRobots(txt: string): Robots {
         const n = Number(val);
         if (Number.isFinite(n) && n > 0) cur.crawlDelay = Math.max(cur.crawlDelay ?? 0, n * 1000);
       } else if (val) {
-        cur.rules.push({ re: pathToRegex(val), allow: key === 'allow', len: val.replace(/[*?$]/g, '').length });
+        cur.rules.push({
+          re: pathToRegex(val),
+          allow: key === 'allow',
+          len: val.replace(/[*?$]/g, '').length,
+        });
       }
     }
     lastKey = key;
@@ -260,7 +325,11 @@ function locs(xml: string): string[] {
 function hrefs(html: string, base: string): string[] {
   return [...html.matchAll(/href\s*=\s*["']([^"']+)["']/gi)]
     .map((m) => {
-      try { return new URL(m[1], base).href.split('#')[0]; } catch { return ''; }
+      try {
+        return new URL(m[1], base).href.split('#')[0];
+      } catch {
+        return '';
+      }
     })
     .filter(Boolean);
 }
@@ -269,7 +338,8 @@ function sampleEven(urls: string[], n: number): string[] {
   if (uniq.length <= n) return uniq;
   const step = uniq.length / n;
   const out: string[] = [];
-  for (let i = 0; i < n; i++) out.push(uniq[Math.min(uniq.length - 1, Math.floor((i + 0.5) * step))]);
+  for (let i = 0; i < n; i++)
+    out.push(uniq[Math.min(uniq.length - 1, Math.floor((i + 0.5) * step))]);
   return [...new Set(out)];
 }
 type Pool = { name: string; urls: string[]; quota: number };
@@ -302,18 +372,22 @@ async function discover(): Promise<{ pools: Pool[]; sources: string[] }> {
     const subs = locs(index);
     sources.push(`MDN sitemapindex: ${subs.length} 个语言子图`);
     for (const sub of subs) {
-      const subLang = (new URL(sub).pathname.split('/')[2] || 'mdn');
+      const subLang = new URL(sub).pathname.split('/')[2] || 'mdn';
       // 补抓模式只看 zh-CN 的子图：其余语言无需重新发现，且避免扰动既有采样分布
       if (SUPPLEMENT && !/^zh-cn$/i.test(subLang)) continue;
       const xml = await fetchText(sub);
-      const docs = locs(xml).filter((u) => /\/docs\//.test(u) && !/\/(404|about|advertising)$/.test(u));
+      const docs = locs(xml).filter(
+        (u) => /\/docs\//.test(u) && !/\/(404|about|advertising)$/.test(u),
+      );
       const lang = subLang;
       if (SUPPLEMENT) {
         // 定向补抓池：zh-CN 的 Glossary 术语页 / Web 参考页（详见文件头「定向补抓」说明）
         if (GLOSSARY_ZH > 0) {
           const glossary = docs.filter((u) => /\/docs\/Glossary\//.test(u));
           pools.push({ name: 'mdn:zh-cn:glossary', urls: glossary, quota: GLOSSARY_ZH });
-          sources.push(`  zh-cn Glossary 定向补抓池：${glossary.length} 个术语页，取 ${GLOSSARY_ZH}`);
+          sources.push(
+            `  zh-cn Glossary 定向补抓池：${glossary.length} 个术语页，取 ${GLOSSARY_ZH}`,
+          );
         }
         if (WEBAPI_ZH > 0) {
           const web = docs.filter((u) => /\/docs\/Web\//.test(u));
@@ -335,9 +409,23 @@ async function discover(): Promise<{ pools: Pool[]; sources: string[] }> {
   try {
     const sm = await fetchText('https://docs.python.org/sitemap.xml');
     const roots = locs(sm);
-    sources.push(`Python sitemap: ${roots.length} 个版本首页（不含具体文档页，改由目录索引页发现）`);
-    const dirs = ['library', 'tutorial', 'reference', 'howto', 'using', 'c-api', 'faq',
-      'extending', 'installing', 'whatsnew', 'distributing', 'builtins'];
+    sources.push(
+      `Python sitemap: ${roots.length} 个版本首页（不含具体文档页，改由目录索引页发现）`,
+    );
+    const dirs = [
+      'library',
+      'tutorial',
+      'reference',
+      'howto',
+      'using',
+      'c-api',
+      'faq',
+      'extending',
+      'installing',
+      'whatsnew',
+      'distributing',
+      'builtins',
+    ];
     const found = new Set<string>();
     for (const d of dirs) {
       const idx = `https://docs.python.org/3/${d}/index.html`;
@@ -346,10 +434,17 @@ async function discover(): Promise<{ pools: Pool[]; sources: string[] }> {
         for (const h of hrefs(html, idx)) {
           if (!/^https:\/\/docs\.python\.org\/3\//.test(h)) continue;
           if (!/\.html$/i.test(h)) continue;
-          if (/\/(genindex|search|py-modindex|glossary|about|copyright|license|bugs|download|contents)\.html$/i.test(h)) continue;
+          if (
+            /\/(genindex|search|py-modindex|glossary|about|copyright|license|bugs|download|contents)\.html$/i.test(
+              h,
+            )
+          )
+            continue;
           found.add(h);
         }
-      } catch { /* 目录不存在则跳过 */ }
+      } catch {
+        /* 目录不存在则跳过 */
+      }
     }
     sources.push(`  目录页发现 ${found.size} 个 /3/*.html 文档页`);
     pools.push({ name: 'python', urls: [...found], quota: 60 });
@@ -368,10 +463,20 @@ async function discover(): Promise<{ pools: Pool[]; sources: string[] }> {
 // 字段构造
 // ---------------------------------------------------------------------------
 type CorpusRow = {
-  corpusVersion: string; url: string; title: string; body: string;
-  lang: string; htmlLang: string; hreflang: null; sameContent: null;
-  subject: string; category: string; kind: string; mirrorOf: null;
-  updatedAt: string; archivedFrom: null;
+  corpusVersion: string;
+  url: string;
+  title: string;
+  body: string;
+  lang: string;
+  htmlLang: string;
+  hreflang: null;
+  sameContent: null;
+  subject: string;
+  category: string;
+  kind: string;
+  mirrorOf: null;
+  updatedAt: string;
+  archivedFrom: null;
 };
 function langOf(url: string, html: string): { lang: string; htmlLang: string } {
   const m = /<html\b[^>]*\blang\s*=\s*["']([^"']+)["']/i.exec(html);
@@ -386,19 +491,21 @@ function langOf(url: string, html: string): { lang: string; htmlLang: string } {
   return { lang: 'en', htmlLang: 'en' };
 }
 function segmentsOf(url: string): string[] {
-  return new URL(url).pathname.split('/').filter(Boolean)
+  return new URL(url).pathname
+    .split('/')
+    .filter(Boolean)
     .map((s) => s.replace(/\.html?$/i, ''))
-    .filter((s) => !/^[a-z]{2}(-[a-z]{2})?$/i.test(s))   // 语言段 en-US / ja / zh-CN
-    .filter((s) => s.toLowerCase() !== 'docs')            // MDN 的 /docs/
-    .filter((s) => !/^\d+(\.\d+)*$/.test(s))              // Python 的 /3/
-    .filter((s) => !/^(web|www)$/i.test(s));              // 过泛的前缀段
+    .filter((s) => !/^[a-z]{2}(-[a-z]{2})?$/i.test(s)) // 语言段 en-US / ja / zh-CN
+    .filter((s) => s.toLowerCase() !== 'docs') // MDN 的 /docs/
+    .filter((s) => !/^\d+(\.\d+)*$/.test(s)) // Python 的 /3/
+    .filter((s) => !/^(web|www)$/i.test(s)); // 过泛的前缀段
 }
 function buildRow(url: string, html: string, title: string, body: string): CorpusRow {
   const segs = segmentsOf(url);
   const { lang, htmlLang } = langOf(url, html);
   return {
     corpusVersion: CORPUS_VERSION,
-    url,                 // sitemap / 目录页里的真实绝对 URL，也是本次实际发起请求的 URL
+    url, // sitemap / 目录页里的真实绝对 URL，也是本次实际发起请求的 URL
     title,
     body,
     lang,
@@ -425,7 +532,9 @@ function loadDone(): Set<string> {
     try {
       const o = JSON.parse(line);
       if (o.url) done.add(o.url);
-    } catch { /* 忽略损坏行 */ }
+    } catch {
+      /* 忽略损坏行 */
+    }
   }
   return done;
 }
@@ -434,7 +543,12 @@ function loadDone(): Set<string> {
 // 主流程
 // ---------------------------------------------------------------------------
 const stats = {
-  netFail: 0, httpFail: 0, notHtml: 0, empty: 0, tooShort: 0, robotsBlocked: 0,
+  netFail: 0,
+  httpFail: 0,
+  notHtml: 0,
+  empty: 0,
+  tooShort: 0,
+  robotsBlocked: 0,
   httpCodes: {} as Record<string, number>,
 };
 
@@ -457,20 +571,34 @@ async function fetchOne(url: string): Promise<CorpusRow | null> {
     return null;
   }
   let html: string;
-  try { html = await resp.text(); } catch { stats.netFail++; return null; }
+  try {
+    html = await resp.text();
+  } catch {
+    stats.netFail++;
+    return null;
+  }
   const title = extractTitle(html);
   const body = extractBody(html);
-  if (!title && !body.trim()) { stats.empty++; return null; }
-  if (body.replace(/\s/g, '').length < 120) { stats.tooShort++; return null; }
+  if (!title && !body.trim()) {
+    stats.empty++;
+    return null;
+  }
+  if (body.replace(/\s/g, '').length < 120) {
+    stats.tooShort++;
+    return null;
+  }
   return buildRow(url, html, title, body);
 }
 
 async function main(): Promise<void> {
   const t0 = Date.now();
-  console.log(`[配置] limit=${LIMIT} 并发=${CONCURRENCY} 间隔>=${requestInterval}ms 超时=${TIMEOUT_MS}ms`);
+  console.log(
+    `[配置] limit=${LIMIT} 并发=${CONCURRENCY} 间隔>=${requestInterval}ms 超时=${TIMEOUT_MS}ms`,
+  );
   console.log(`[配置] 输出=${OUT}`);
   console.log(`[配置] corpusVersion=${CORPUS_VERSION}`);
-  if (SUPPLEMENT) console.log(`[配置] 补抓模式：zh-CN 定向补抓 Glossary=${GLOSSARY_ZH} Web=${WEBAPI_ZH}`);
+  if (SUPPLEMENT)
+    console.log(`[配置] 补抓模式：zh-CN 定向补抓 Glossary=${GLOSSARY_ZH} Web=${WEBAPI_ZH}`);
 
   const done = loadDone();
   const before = done.size;
@@ -488,7 +616,11 @@ async function main(): Promise<void> {
 
   // 读取并应用 robots.txt（同时按最大的 Crawl-delay 调整全局间隔）
   const robotsByOrigin = new Map<string, Robots>();
-  for (const u of ['https://developer.mozilla.org/', 'https://docs.python.org/3/', 'https://hf-mirror.com/']) {
+  for (const u of [
+    'https://developer.mozilla.org/',
+    'https://docs.python.org/3/',
+    'https://hf-mirror.com/',
+  ]) {
     const r = await robotsFor(u);
     robotsByOrigin.set(new URL(u).origin, r);
     if (r.crawlDelay) requestInterval = Math.max(requestInterval, r.crawlDelay);
@@ -500,11 +632,16 @@ async function main(): Promise<void> {
   const queue: string[] = [];
   for (const u of candidates) {
     if (done.has(u)) continue;
-    const r = robotsByOrigin.get(new URL(u).origin) ?? await robotsFor(u);
-    if (!isAllowed(r, u)) { stats.robotsBlocked++; continue; }
+    const r = robotsByOrigin.get(new URL(u).origin) ?? (await robotsFor(u));
+    if (!isAllowed(r, u)) {
+      stats.robotsBlocked++;
+      continue;
+    }
     queue.push(u);
   }
-  console.log(`[队列] 候选 ${candidates.length} 条，跳过已抓 ${candidates.length - queue.length - stats.robotsBlocked} 条，robots 拦截 ${stats.robotsBlocked} 条，待抓 ${queue.length} 条`);
+  console.log(
+    `[队列] 候选 ${candidates.length} 条，跳过已抓 ${candidates.length - queue.length - stats.robotsBlocked} 条，robots 拦截 ${stats.robotsBlocked} 条，待抓 ${queue.length} 条`,
+  );
 
   let written = done.size;
   let cursor = 0;
@@ -524,7 +661,9 @@ async function main(): Promise<void> {
               written++;
               done.add(url);
               if (written % 25 === 0 || written === target) {
-                console.log(`[进度] 成功 ${written}/${target}  失败 ${stats.netFail + stats.httpFail + stats.notHtml + stats.empty + stats.tooShort}`);
+                console.log(
+                  `[进度] 成功 ${written}/${target}  失败 ${stats.netFail + stats.httpFail + stats.notHtml + stats.empty + stats.tooShort}`,
+                );
               }
             }
           } finally {
@@ -541,8 +680,12 @@ async function main(): Promise<void> {
   });
 
   const sec = ((Date.now() - t0) / 1000).toFixed(1);
-  console.log(`\n[结束] 耗时 ${sec}s  已写入 ${written} 条（本次新增 ${written - before} 条，文件累计见下方汇总）`);
-  console.log(`[失败] 网络/超时=${stats.netFail} HTTP非200=${stats.httpFail} ${JSON.stringify(stats.httpCodes)} 非HTML=${stats.notHtml} 空页=${stats.empty} 正文过短=${stats.tooShort} robots拦截=${stats.robotsBlocked}`);
+  console.log(
+    `\n[结束] 耗时 ${sec}s  已写入 ${written} 条（本次新增 ${written - before} 条，文件累计见下方汇总）`,
+  );
+  console.log(
+    `[失败] 网络/超时=${stats.netFail} HTTP非200=${stats.httpFail} ${JSON.stringify(stats.httpCodes)} 非HTML=${stats.notHtml} 空页=${stats.empty} 正文过短=${stats.tooShort} robots拦截=${stats.robotsBlocked}`,
+  );
   summarize();
 }
 
@@ -551,7 +694,11 @@ function summarize(): void {
   const rows: { url: string; body: string; title: string }[] = [];
   for (const line of fs.readFileSync(OUT, 'utf8').split(/\r?\n/)) {
     if (!line.trim()) continue;
-    try { rows.push(JSON.parse(line)); } catch { /* ignore */ }
+    try {
+      rows.push(JSON.parse(line));
+    } catch {
+      /* ignore */
+    }
   }
   if (!rows.length) return;
   const byHost: Record<string, number> = {};
@@ -564,7 +711,12 @@ function summarize(): void {
   console.log(`\n[汇总] 文件 ${OUT}`);
   console.log(`  总行数: ${rows.length}`);
   console.log(`  站点分布: ${JSON.stringify(byHost)}`);
-  console.log(`  正文长度: 平均 ${avg} 字符, 中位 ${lens[lens.length >> 1]}, 最短 ${lens[0]}, 最长 ${lens[lens.length - 1]}`);
+  console.log(
+    `  正文长度: 平均 ${avg} 字符, 中位 ${lens[lens.length >> 1]}, 最短 ${lens[0]}, 最长 ${lens[lens.length - 1]}`,
+  );
 }
 
-main().catch((e) => { console.error('[致命错误]', e); process.exitCode = 1; });
+main().catch((e) => {
+  console.error('[致命错误]', e);
+  process.exitCode = 1;
+});

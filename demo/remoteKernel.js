@@ -18,17 +18,17 @@
   var ready = false;
   var queue = [];
   var activeTabId = null;
-  var viewW = 1280;         // CSS 视口尺寸，只用于把鼠标坐标换算回内核
+  var viewW = 1280; // CSS 视口尺寸，只用于把鼠标坐标换算回内核
   var viewH = 720;
-  var dpr = 1;              // 与内核 Emulation.deviceScaleFactor 对齐
+  var dpr = 1; // 与内核 Emulation.deviceScaleFactor 对齐
   var frameFormat = 'png';
   var frameCount = 0;
-  var claims = new Map();   // url -> targetId（window.open 产生，等待 UI 认领）
+  var claims = new Map(); // url -> targetId（window.open 产生，等待 UI 认领）
   var retryMs = 1000;
   var resizeTimer = null;
   var lastSize = { w: 0, h: 0, d: 0 };
-  var composing = false;       // 中文输入法是否处于组合态（拼音未上屏）
-  var suppressInput = false;   // compositionend 后抑制紧随其后的等价 input 事件
+  var composing = false; // 中文输入法是否处于组合态（拼音未上屏）
+  var suppressInput = false; // compositionend 后抑制紧随其后的等价 input 事件
 
   var api = {
     ready: false,
@@ -54,22 +54,40 @@
       send({ t: 'activate', tabId: activeTabId });
       focusIme();
     },
-    back: function (tabId) { send({ t: 'back', tabId: String(tabId) }); },
-    forward: function (tabId) { send({ t: 'forward', tabId: String(tabId) }); },
-    reload: function (tabId) { send({ t: 'reload', tabId: String(tabId) }); },
-    stop: function (tabId) { send({ t: 'stop', tabId: String(tabId) }); },
-    close: function (tabId) { send({ t: 'close', tabId: String(tabId) }); },
+    back: function (tabId) {
+      send({ t: 'back', tabId: String(tabId) });
+    },
+    forward: function (tabId) {
+      send({ t: 'forward', tabId: String(tabId) });
+    },
+    reload: function (tabId) {
+      send({ t: 'reload', tabId: String(tabId) });
+    },
+    stop: function (tabId) {
+      send({ t: 'stop', tabId: String(tabId) });
+    },
+    close: function (tabId) {
+      send({ t: 'close', tabId: String(tabId) });
+    },
     resize: resize,
-    show: function (visible) { if (view) view.style.display = visible ? 'block' : 'none'; },
+    show: function (visible) {
+      if (view) view.style.display = visible ? 'block' : 'none';
+    },
     status: function () {
       return {
-        ready: ready, frames: frameCount,
-        width: viewW, height: viewH, dpr: dpr, format: frameFormat
+        ready: ready,
+        frames: frameCount,
+        width: viewW,
+        height: viewH,
+        dpr: dpr,
+        format: frameFormat,
       };
     },
     // 仅供自动化验证断言：键盘映射是无副作用纯函数，不触碰 DOM / WebSocket。
     // 生产代码走 keyHandler → mapKeyEvent → send 的同一条路径。
-    __mapKeyEvent: function (e) { return mapKeyEvent(e); }
+    __mapKeyEvent: function (e) {
+      return mapKeyEvent(e);
+    },
   };
   // 主脚本在 dynamic script 加载完成前可能已经发起导航：消费它留下的调用队列
   var stub = window.remoteKernel;
@@ -84,18 +102,35 @@
   }
 
   function emit(name, payload) {
-    (listeners[name] || []).forEach(function (fn) { try { fn(payload); } catch (e) { /* 忽略回调异常 */ } });
+    (listeners[name] || []).forEach(function (fn) {
+      try {
+        fn(payload);
+      } catch (e) {
+        /* 忽略回调异常 */
+      }
+    });
   }
 
   function send(msg) {
-    if (!ws || ws.readyState !== 1 || !ready) { queue.push(msg); return; }
-    try { ws.send(JSON.stringify(msg)); } catch (e) { queue.push(msg); }
+    if (!ws || ws.readyState !== 1 || !ready) {
+      queue.push(msg);
+      return;
+    }
+    try {
+      ws.send(JSON.stringify(msg));
+    } catch (e) {
+      queue.push(msg);
+    }
   }
 
   function flush() {
     var pending = queue.splice(0);
     pending.forEach(function (m) {
-      try { ws.send(JSON.stringify(m)); } catch (e) { /* 断线会重连 */ }
+      try {
+        ws.send(JSON.stringify(m));
+      } catch (e) {
+        /* 断线会重连 */
+      }
     });
   }
 
@@ -108,8 +143,14 @@
     errBox = document.createElement('div');
     errBox.id = 'kernelError';
     Object.assign(errBox.style, {
-      position: 'absolute', inset: '0', display: 'none', zIndex: '20',
-      background: '#fff', color: '#333', padding: '48px', font: '14px/1.7 sans-serif'
+      position: 'absolute',
+      inset: '0',
+      display: 'none',
+      zIndex: '20',
+      background: '#fff',
+      color: '#333',
+      padding: '48px',
+      font: '14px/1.7 sans-serif',
     });
     stage.appendChild(errBox);
     view = document.createElement('img');
@@ -117,11 +158,18 @@
     view.alt = '远程浏览器画面';
     view.draggable = false;
     Object.assign(view.style, {
-      position: 'absolute', inset: '0', width: '100%', height: '100%',
-      objectFit: 'fill', background: '#fff', display: 'none', userSelect: 'none', zIndex: '5',
+      position: 'absolute',
+      inset: '0',
+      width: '100%',
+      height: '100%',
+      objectFit: 'fill',
+      background: '#fff',
+      display: 'none',
+      userSelect: 'none',
+      zIndex: '5',
       // 帧已按 DPR 产出物理像素，让浏览器做常规高质量缩放即可；
       // pixelated 会在非整数 DPR（1.25/1.5）下产生锯齿，反而更糊。
-      imageRendering: 'auto'
+      imageRendering: 'auto',
     });
     stage.insertBefore(view, document.getElementById('frames'));
 
@@ -134,35 +182,61 @@
     ime.setAttribute('spellcheck', 'false');
     ime.setAttribute('autocapitalize', 'off');
     Object.assign(ime.style, {
-      position: 'absolute', left: '0', top: '0', width: '2px', height: '2px',
-      opacity: '0', border: '0', padding: '0', zIndex: '6', resize: 'none', overflow: 'hidden'
+      position: 'absolute',
+      left: '0',
+      top: '0',
+      width: '2px',
+      height: '2px',
+      opacity: '0',
+      border: '0',
+      padding: '0',
+      zIndex: '6',
+      resize: 'none',
+      overflow: 'hidden',
     });
     stage.appendChild(ime);
 
-    view.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    view.addEventListener('contextmenu', function (e) {
+      e.preventDefault();
+    });
     view.addEventListener('mousedown', mouseHandler('mousePressed'));
     view.addEventListener('mouseup', mouseHandler('mouseReleased'));
     view.addEventListener('mousemove', mouseHandler('mouseMoved'));
-    view.addEventListener('click', function () { focusIme(); });
-    view.addEventListener('wheel', function (e) {
-      e.preventDefault();
-      var p = point(e);
-      send({
-        t: 'mouse', tabId: activeTabId, type: 'mouseWheel',
-        x: p.x, y: p.y, deltaX: e.deltaX, deltaY: e.deltaY
-      });
-    }, { passive: false });
+    view.addEventListener('click', function () {
+      focusIme();
+    });
+    view.addEventListener(
+      'wheel',
+      function (e) {
+        e.preventDefault();
+        var p = point(e);
+        send({
+          t: 'mouse',
+          tabId: activeTabId,
+          type: 'mouseWheel',
+          x: p.x,
+          y: p.y,
+          deltaX: e.deltaX,
+          deltaY: e.deltaY,
+        });
+      },
+      { passive: false },
+    );
 
     document.addEventListener('keydown', keyHandler, true);
     document.addEventListener('keyup', keyHandler, true);
     // 粘贴：剪贴板在 /app 侧，必须由遥控器读出文本再以 insertText 送进内核。
     // 否则 Ctrl+V 只会把内容粘进这个隐形 textarea，而 Ctrl+V 的 keyDown 还会在内核里插一个 'v'。
-    document.addEventListener('paste', function (e) {
-      if (!activeTabId || isUiTarget(e.target)) return;
-      var text = e.clipboardData && e.clipboardData.getData('text/plain');
-      if (text) send({ t: 'insertText', tabId: activeTabId, text: text });
-      e.preventDefault();
-    }, true);
+    document.addEventListener(
+      'paste',
+      function (e) {
+        if (!activeTabId || isUiTarget(e.target)) return;
+        var text = e.clipboardData && e.clipboardData.getData('text/plain');
+        if (text) send({ t: 'insertText', tabId: activeTabId, text: text });
+        e.preventDefault();
+      },
+      true,
+    );
 
     // ---- 中文输入法：组合态只回显、不提交；最终文本只在 compositionend 提交一次 ----
     ime.addEventListener('compositionstart', function () {
@@ -175,28 +249,52 @@
       var t = e.data || '';
       // imeSetComposition 把拼音/候选下划线同步到内核页面当前焦点输入框，
       // 用户能看见正在输入的内容，而不是选字后才突然冒出来。
-      send({ t: 'ime', tabId: activeTabId, text: t, selectionStart: t.length, selectionEnd: t.length });
+      send({
+        t: 'ime',
+        tabId: activeTabId,
+        text: t,
+        selectionStart: t.length,
+        selectionEnd: t.length,
+      });
     });
     ime.addEventListener('compositionend', function (e) {
       composing = false;
-      suppressInput = true;   // Chrome 在 compositionend 之后还会派发一次 input，必须去重
+      suppressInput = true; // Chrome 在 compositionend 之后还会派发一次 input，必须去重
       var final = e.data || '';
-      if (final) send({ t: 'ime', tabId: activeTabId, text: '', selectionStart: 0, selectionEnd: 0, commit: final });
+      if (final)
+        send({
+          t: 'ime',
+          tabId: activeTabId,
+          text: '',
+          selectionStart: 0,
+          selectionEnd: 0,
+          commit: final,
+        });
       ime.value = '';
-      setTimeout(function () { suppressInput = false; }, 0); // 少数 IME 不派发后续 input
+      setTimeout(function () {
+        suppressInput = false;
+      }, 0); // 少数 IME 不派发后续 input
     });
     ime.addEventListener('input', function (e) {
       var v = ime.value;
       ime.value = '';
-      if (composing || e.isComposing) return;        // 组合中间态绝不当作最终文本
-      if (suppressInput) { suppressInput = false; return; } // 与 compositionend 重复
+      if (composing || e.isComposing) return; // 组合中间态绝不当作最终文本
+      if (suppressInput) {
+        suppressInput = false;
+        return;
+      } // 与 compositionend 重复
       if (v) send({ t: 'insertText', tabId: activeTabId, text: v });
     });
 
     // 必须包一层：ResizeObserver / resize 事件会把 entries / Event 当第一个参数传进来，
     // 直接把 resize 作为回调会绕过去重与防抖，导致 screencast 被反复重启、画面闪黑。
-    if (window.ResizeObserver) new ResizeObserver(function () { resize(); }).observe(stage);
-    window.addEventListener('resize', function () { resize(); });
+    if (window.ResizeObserver)
+      new ResizeObserver(function () {
+        resize();
+      }).observe(stage);
+    window.addEventListener('resize', function () {
+      resize();
+    });
     resize();
   }
 
@@ -204,7 +302,7 @@
     var r = view.getBoundingClientRect();
     return {
       x: Math.max(0, (e.clientX - r.left) * (viewW / Math.max(1, r.width))),
-      y: Math.max(0, (e.clientY - r.top) * (viewH / Math.max(1, r.height)))
+      y: Math.max(0, (e.clientY - r.top) * (viewH / Math.max(1, r.height))),
     };
   }
 
@@ -214,11 +312,14 @@
       var p = point(e);
       var button = e.button === 1 ? 'middle' : e.button === 2 ? 'right' : 'left';
       send({
-        t: 'mouse', tabId: activeTabId, type: type,
-        x: p.x, y: p.y,
+        t: 'mouse',
+        tabId: activeTabId,
+        type: type,
+        x: p.x,
+        y: p.y,
         button: type === 'mouseMoved' ? 'none' : button,
         buttons: e.buttons || 0,
-        clickCount: type === 'mouseMoved' ? 0 : (e.detail || 1)
+        clickCount: type === 'mouseMoved' ? 0 : e.detail || 1,
       });
       if (type === 'mousePressed') {
         // 把隐形 textarea 挪到点击处：中文输入法的候选框会跟着它的位置走
@@ -227,15 +328,20 @@
           ime.style.left = Math.max(0, e.clientX - sr.left) + 'px';
           ime.style.top = Math.max(0, e.clientY - sr.top) + 'px';
         }
-        setTimeout(function () { focusIme(); }, 0);
+        setTimeout(function () {
+          focusIme();
+        }, 0);
       }
     };
   }
 
   function isUiTarget(target) {
     if (!target || !target.closest) return false;
-    return !!target.closest('#addrInput, #findInput, #proxyInput, .addr-input, input, textarea, [contenteditable="true"]') &&
-      target.id !== 'kernelIme';
+    return (
+      !!target.closest(
+        '#addrInput, #findInput, #proxyInput, .addr-input, input, textarea, [contenteditable="true"]',
+      ) && target.id !== 'kernelIme'
+    );
   }
 
   /**
@@ -248,18 +354,21 @@
    * 组合键只需把修饰键状态送进内核（全选、复制、粘贴由页面自己处理）。
    */
   function mapKeyEvent(e) {
-    var modifiers = (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) |
-      (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+    var modifiers =
+      (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
     var base = {
-      t: 'key', key: e.key || '', code: e.code || '',
-      vk: e.keyCode || 0, modifiers: modifiers
+      t: 'key',
+      key: e.key || '',
+      code: e.code || '',
+      vk: e.keyCode || 0,
+      modifiers: modifiers,
     };
     if (e.type !== 'keydown') return Object.assign({}, base, { type: 'keyUp' });
     var shortcut = !!(e.altKey || e.ctrlKey || e.metaKey);
     var printable = !!e.key && e.key.length === 1 && !shortcut;
     return Object.assign({}, base, {
       type: printable ? 'keyDown' : 'rawKeyDown',
-      text: printable ? e.key : undefined
+      text: printable ? e.key : undefined,
     });
   }
 
@@ -285,9 +394,20 @@
     if (!ime || !activeTabId) return;
     var a = document.activeElement;
     if (a === ime) return;
-    if (a && a !== document.body && a.id !== 'addrInput' && a.id !== 'startInput' &&
-        a.matches && a.matches('input, textarea, [contenteditable="true"]')) return;
-    try { ime.focus({ preventScroll: true }); } catch (err) { ime.focus(); }
+    if (
+      a &&
+      a !== document.body &&
+      a.id !== 'addrInput' &&
+      a.id !== 'startInput' &&
+      a.matches &&
+      a.matches('input, textarea, [contenteditable="true"]')
+    )
+      return;
+    try {
+      ime.focus({ preventScroll: true });
+    } catch (err) {
+      ime.focus();
+    }
   }
 
   function resize() {
@@ -302,7 +422,9 @@
     resizeTimer = setTimeout(function () {
       resizeTimer = null;
       lastSize = { w: w, h: h, d: d };
-      viewW = w; viewH = h; dpr = d;
+      viewW = w;
+      viewH = h;
+      dpr = d;
       send({ t: 'resize', width: w, height: h, dpr: d });
     }, 120);
   }
@@ -316,11 +438,19 @@
       if (errBox) errBox.style.display = 'none';
       // hello 必须直发：send() 在 ready 之前会把消息排队，而队列只在收到
       // ready 之后才 flush —— 把 hello 排队会形成死锁，WS 永远连不上。
-      try { ws.send(JSON.stringify({ t: 'hello' })); } catch (e) { /* 断线会重连 */ }
+      try {
+        ws.send(JSON.stringify({ t: 'hello' }));
+      } catch (e) {
+        /* 断线会重连 */
+      }
     };
     ws.onmessage = function (ev) {
       var m;
-      try { m = JSON.parse(ev.data); } catch (e) { return; }
+      try {
+        m = JSON.parse(ev.data);
+      } catch (e) {
+        return;
+      }
       if (m.t === 'connected') return;
       if (m.t === 'ready') {
         ready = true;
@@ -343,26 +473,46 @@
         dpr = m.dpr || dpr;
         frameFormat = m.format || frameFormat;
         if (view) {
-          view.src = 'data:image/' + (frameFormat === 'png' ? 'png' : 'jpeg') +
-            ';base64,' + m.data;
+          view.src = 'data:image/' + (frameFormat === 'png' ? 'png' : 'jpeg') + ';base64,' + m.data;
         }
         frameCount += 1;
         api.frameCount = frameCount;
         emit('frame', { tabId: m.tabId });
         return;
       }
-      if (m.t === 'title') { emit('title', m); return; }
-      if (m.t === 'url') { emit('url', m); return; }
-      if (m.t === 'fail') { emit('fail', m); return; }
-      if (m.t === 'attached') { emit('attached', m); return; }
+      if (m.t === 'title') {
+        emit('title', m);
+        return;
+      }
+      if (m.t === 'url') {
+        emit('url', m);
+        return;
+      }
+      if (m.t === 'fail') {
+        emit('fail', m);
+        return;
+      }
+      if (m.t === 'attached') {
+        emit('attached', m);
+        return;
+      }
       if (m.t === 'newtab') {
         if (m.url) claims.set(m.url, m.targetId);
         emit('newtab', m);
         return;
       }
-      if (m.t === 'tabClosed') { emit('tabClosed', m); return; }
-      if (m.t === 'windowopen') { emit('windowopen', m); return; }
-      if (m.t === 'dialog') { handleDialog(m); return; }
+      if (m.t === 'tabClosed') {
+        emit('tabClosed', m);
+        return;
+      }
+      if (m.t === 'windowopen') {
+        emit('windowopen', m);
+        return;
+      }
+      if (m.t === 'dialog') {
+        handleDialog(m);
+        return;
+      }
     };
     ws.onclose = function () {
       ready = false;
@@ -375,7 +525,8 @@
         var h = document.createElement('h3');
         h.textContent = '浏览器内核未就绪';
         var p = document.createElement('p');
-        p.textContent = '本机需要可用的 Chrome / Edge / Electron，首次连接会自动启动。' +
+        p.textContent =
+          '本机需要可用的 Chrome / Edge / Electron，首次连接会自动启动。' +
           '请确认服务日志中的内核启动结果，或暂时切回旧的只读模式。';
         var a = document.createElement('a');
         a.href = '/app?legacy=1';
@@ -388,7 +539,13 @@
       setTimeout(connect, retryMs);
       retryMs = Math.min(5000, retryMs * 2);
     };
-    ws.onerror = function () { try { ws.close(); } catch (e) { /* 忽略 */ } };
+    ws.onerror = function () {
+      try {
+        ws.close();
+      } catch (e) {
+        /* 忽略 */
+      }
+    };
   }
 
   function handleDialog(m) {
@@ -397,7 +554,8 @@
     if (m.type === 'confirm') accept = window.confirm(m.message);
     else if (m.type === 'prompt') {
       var v = window.prompt(m.message, text);
-      if (v === null) accept = false; else text = v;
+      if (v === null) accept = false;
+      else text = v;
     } else {
       window.alert(m.message);
     }
@@ -405,7 +563,14 @@
   }
 
   if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', function () { mount(); connect(); }, { once: true });
+    document.addEventListener(
+      'DOMContentLoaded',
+      function () {
+        mount();
+        connect();
+      },
+      { once: true },
+    );
   } else {
     mount();
     connect();

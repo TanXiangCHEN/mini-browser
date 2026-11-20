@@ -17,19 +17,19 @@
 // ---------------------------------------------------------------------------
 
 export const OPTION_KEYS = [
-  "blockTrackers",              // 拦截已知追踪 / 统计 / 广告像素端点
-  "stripThirdPartyCookies",     // 第三方请求不带 Cookie、第三方响应不写 Cookie
-  "trimReferer",                // 跨站删 Referer，第一方只留 origin
-  "stripTrackingParams",        // 去掉 utm_* / fbclid / gclid / spm 等归因参数
-  "sendDnt",                    // DNT + Sec-GPC + 移除 X-Client-Data
-  "antiFingerprint",            // 主世界注入反指纹脚本
-  "blockWebrtcLocalIp",         // WebRTC 不走非代理 UDP，防内网 IP 泄露
-  "denySensitivePermissions",   // 收紧权限 + 注入 Permissions-Policy
-  "blockDangerousDownloads",    // 拦截可执行 / 脚本 / 宏类下载
-  "blockCrossSitePasswordForms",// 含密码框的表单不得提交到其它域名
-  "blockThirdPartySubresources",// 隔离档：连第三方图片/脚本都不加载
-  "blockCrossSitePosts",        // 隔离档：禁止向第三方域发送带 body 的请求
-  "clearOnQuit",                // 隔离档：退出时清空站点数据
+  "blockTrackers", // 拦截已知追踪 / 统计 / 广告像素端点
+  "stripThirdPartyCookies", // 第三方请求不带 Cookie、第三方响应不写 Cookie
+  "trimReferer", // 跨站删 Referer，第一方只留 origin
+  "stripTrackingParams", // 去掉 utm_* / fbclid / gclid / spm 等归因参数
+  "sendDnt", // DNT + Sec-GPC + 移除 X-Client-Data
+  "antiFingerprint", // 主世界注入反指纹脚本
+  "blockWebrtcLocalIp", // WebRTC 不走非代理 UDP，防内网 IP 泄露
+  "denySensitivePermissions", // 收紧权限 + 注入 Permissions-Policy
+  "blockDangerousDownloads", // 拦截可执行 / 脚本 / 宏类下载
+  "blockCrossSitePasswordForms", // 含密码框的表单不得提交到其它域名
+  "blockThirdPartySubresources", // 隔离档：连第三方图片/脚本都不加载
+  "blockCrossSitePosts", // 隔离档：禁止向第三方域发送带 body 的请求
+  "clearOnQuit", // 隔离档：退出时清空站点数据
 ];
 
 /** 三档预设：standard 保兼容、hardened 为默认、lockdown 牺牲可用性换隔离 */
@@ -124,7 +124,9 @@ export const DEFAULT_VERIFICATION_FRIENDLY_HOSTS = ["viggle.com", "viggle.ai"];
 /** 从磁盘读出的配置一律过这里：坏数据退回落盘前的默认，不让异常配置把浏览器搞坏 */
 export function normalizePolicy(raw) {
   const src = raw && typeof raw === "object" ? raw : {};
-  const level = Object.prototype.hasOwnProperty.call(LEVEL_PRESETS, src.level) ? src.level : DEFAULT_LEVEL;
+  const level = Object.prototype.hasOwnProperty.call(LEVEL_PRESETS, src.level)
+    ? src.level
+    : DEFAULT_LEVEL;
   const preset = LEVEL_PRESETS[level];
   const options = { ...preset };
   if (src.options && typeof src.options === "object") {
@@ -154,23 +156,78 @@ export function policyWithPreset(policy, level) {
 /** 明确的第三方统计 / 广告 / 会话回放 / 错误外报域名。用「域名等于或子域」匹配，不用宽泛关键字。 */
 export const TRACKER_HOSTS = [
   // 统计 / 分析
-  "google-analytics.com", "analytics.google.com", "googletagmanager.com",
-  "hm.baidu.com", "cnzz.com", "umeng.com", "umengcloud.com", "talkingdata.net",
-  "mixpanel.com", "api.mixpanel.com", "cdn.mxpnl.com", "segment.com", "api.segment.io",
-  "cdn.segment.com", "amplitude.com", "api.amplitude.com", "heap.io", "heapanalytics.com",
-  "hotjar.com", "fullstory.com", "mouseflow.com", "crazyegg.com", "clicktale.net",
-  "chartbeat.net", "chartbeat.com", "parsely.com", "nielsen.com", "comscore.com",
-  "imrworldwide.com", "scorecardresearch.com", "quantserve.com", "newrelic.com",
-  "nr-data.net", "sentry.io", "sentry-cdn.com", "bugsnag.com", "rollbar.com",
-  "mc.yandex.ru", "metrika.yandex.ru", "matomo.cloud", "plausible.io",
+  "google-analytics.com",
+  "analytics.google.com",
+  "googletagmanager.com",
+  "hm.baidu.com",
+  "cnzz.com",
+  "umeng.com",
+  "umengcloud.com",
+  "talkingdata.net",
+  "mixpanel.com",
+  "api.mixpanel.com",
+  "cdn.mxpnl.com",
+  "segment.com",
+  "api.segment.io",
+  "cdn.segment.com",
+  "amplitude.com",
+  "api.amplitude.com",
+  "heap.io",
+  "heapanalytics.com",
+  "hotjar.com",
+  "fullstory.com",
+  "mouseflow.com",
+  "crazyegg.com",
+  "clicktale.net",
+  "chartbeat.net",
+  "chartbeat.com",
+  "parsely.com",
+  "nielsen.com",
+  "comscore.com",
+  "imrworldwide.com",
+  "scorecardresearch.com",
+  "quantserve.com",
+  "newrelic.com",
+  "nr-data.net",
+  "sentry.io",
+  "sentry-cdn.com",
+  "bugsnag.com",
+  "rollbar.com",
+  "mc.yandex.ru",
+  "metrika.yandex.ru",
+  "matomo.cloud",
+  "plausible.io",
   // 广告 / 归因
-  "doubleclick.net", "googlesyndication.com", "googleadservices.com", "adservice.google.com",
-  "adnxs.com", "rubiconproject.com", "pubmatic.com", "criteo.com", "taboola.com",
-  "outbrain.com", "amazon-adsystem.com", "adsrvr.org", "casalemedia.com", "openx.net",
-  "smartadserver.com", "yieldmo.com", "indexww.com", "bluekai.com", "demdex.net",
-  "everesttech.net", "omtrdc.net", "2o7.net", "bat.bing.com", "bat.rspcdn.com",
-  "connect.facebook.net", "pixel.facebook.com", "analytics.tiktok.com",
-  "static.ads-twitter.com", "analytics.twitter.com", "ads-twitter.com",
+  "doubleclick.net",
+  "googlesyndication.com",
+  "googleadservices.com",
+  "adservice.google.com",
+  "adnxs.com",
+  "rubiconproject.com",
+  "pubmatic.com",
+  "criteo.com",
+  "taboola.com",
+  "outbrain.com",
+  "amazon-adsystem.com",
+  "adsrvr.org",
+  "casalemedia.com",
+  "openx.net",
+  "smartadserver.com",
+  "yieldmo.com",
+  "indexww.com",
+  "bluekai.com",
+  "demdex.net",
+  "everesttech.net",
+  "omtrdc.net",
+  "2o7.net",
+  "bat.bing.com",
+  "bat.rspcdn.com",
+  "connect.facebook.net",
+  "pixel.facebook.com",
+  "analytics.tiktok.com",
+  "static.ads-twitter.com",
+  "analytics.twitter.com",
+  "ads-twitter.com",
 ];
 
 /** 路径特征：即便站点自建域名，/collect、/beacon、/hm.gif 这类端点也按追踪处理 */
@@ -192,7 +249,11 @@ export const TRACKER_PATH_RES = [
 /** 返回 { hit, rule }；只认 http(s)，其它协议不受理 */
 export function matchTracker(rawUrl) {
   let u;
-  try { u = new URL(String(rawUrl)); } catch { return { hit: false, rule: "" }; }
+  try {
+    u = new URL(String(rawUrl));
+  } catch {
+    return { hit: false, rule: "" };
+  }
   if (u.protocol !== "http:" && u.protocol !== "https:") return { hit: false, rule: "" };
   const host = u.hostname.toLowerCase();
   for (const h of TRACKER_HOSTS) {
@@ -209,10 +270,12 @@ export function matchTracker(rawUrl) {
 // 三、网址归因参数 / 同源判定
 // ---------------------------------------------------------------------------
 
-const TRACK_PARAM_RE = /^(?:utm_[\w-]+|fbclid|gclid|gbraid|wbraid|dclid|msclkid|igshid|ttclid|twclid|yclid|mc_cid|mc_eid|spm|scm|from_source|ref_src|mkt_tok|trk|trkCampaign|vero_id|oly_anon_id|oly_enc_id|hsa_[\w-]+|pk_campaign|pk_kwd|mtm_[\w-]+|piwik_[\w-]+|_ga|_gid|_gl|_hsenc|_hsmi|__s|hsCtaTracking)$/i;
+const TRACK_PARAM_RE =
+  /^(?:utm_[\w-]+|fbclid|gclid|gbraid|wbraid|dclid|msclkid|igshid|ttclid|twclid|yclid|mc_cid|mc_eid|spm|scm|from_source|ref_src|mkt_tok|trk|trkCampaign|vero_id|oly_anon_id|oly_enc_id|hsa_[\w-]+|pk_campaign|pk_kwd|mtm_[\w-]+|piwik_[\w-]+|_ga|_gid|_gl|_hsenc|_hsmi|__s|hsCtaTracking)$/i;
 
 /** 带签名的地址不能改 query，改了会 403。这类请求跳过参数清理。 */
-const SIGNED_QUERY_RE = /[?&](?:sign|signature|sig|token|access_token|auth|key|expires|policy|oss|q-sign|credential)=/i;
+const SIGNED_QUERY_RE =
+  /[?&](?:sign|signature|sig|token|access_token|auth|key|expires|policy|oss|q-sign|credential)=/i;
 
 /**
  * 清掉 URL 里的归因参数，保留其它全部查询参数、hash 与路径。
@@ -220,7 +283,11 @@ const SIGNED_QUERY_RE = /[?&](?:sign|signature|sig|token|access_token|auth|key|e
  */
 export function stripTrackingParams(rawUrl) {
   let u;
-  try { u = new URL(String(rawUrl)); } catch { return { url: String(rawUrl), removed: 0 }; }
+  try {
+    u = new URL(String(rawUrl));
+  } catch {
+    return { url: String(rawUrl), removed: 0 };
+  }
   if (u.protocol !== "http:" && u.protocol !== "https:") return { url: u.href, removed: 0 };
   if (SIGNED_QUERY_RE.test(u.search)) return { url: u.href, removed: 0 };
   let removed = 0;
@@ -238,13 +305,34 @@ export function stripTrackingParams(rawUrl) {
 
 /** 常见的两段式公共后缀，用于求「可注册域名」（eTLD+1 的够用近似） */
 const MULTI_TLDS = new Set([
-  "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn", "com.hk", "com.tw",
-  "co.uk", "org.uk", "ac.uk", "co.jp", "ne.jp", "co.kr", "com.au", "co.nz",
-  "com.br", "com.sg", "com.mx", "co.in", "com.tr",
+  "com.cn",
+  "net.cn",
+  "org.cn",
+  "gov.cn",
+  "edu.cn",
+  "ac.cn",
+  "com.hk",
+  "com.tw",
+  "co.uk",
+  "org.uk",
+  "ac.uk",
+  "co.jp",
+  "ne.jp",
+  "co.kr",
+  "com.au",
+  "co.nz",
+  "com.br",
+  "com.sg",
+  "com.mx",
+  "co.in",
+  "com.tr",
 ]);
 
 export function registrableDomain(rawHost) {
-  const h = String(rawHost || "").toLowerCase().replace(/^\[|\]$/g, "").split(":")[0];
+  const h = String(rawHost || "")
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "")
+    .split(":")[0];
   if (!h) return "";
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(h)) return h; // IP 直连：整体作为身份
   if (h === "localhost" || h.endsWith(".localhost")) return h;
@@ -257,11 +345,19 @@ export function registrableDomain(rawHost) {
 /** 第三方 = 与顶层页面不是同一个可注册域名。data:/blob:/about: 一律不判第三方（避免误拦内联资源）。 */
 export function isThirdParty(resourceUrl, topUrl) {
   let a;
-  try { a = new URL(String(resourceUrl)); } catch { return false; }
+  try {
+    a = new URL(String(resourceUrl));
+  } catch {
+    return false;
+  }
   if (a.protocol !== "http:" && a.protocol !== "https:") return false;
   if (!topUrl) return false;
   let b;
-  try { b = new URL(String(topUrl)); } catch { return false; }
+  try {
+    b = new URL(String(topUrl));
+  } catch {
+    return false;
+  }
   if (b.protocol !== "http:" && b.protocol !== "https:") return false;
   return registrableDomain(a.hostname) !== registrableDomain(b.hostname);
 }
@@ -280,13 +376,25 @@ function headerKey(headers, name) {
 export function trimRefererValue(refValue, requestUrl, thirdParty) {
   if (!refValue) return "";
   let r;
-  try { r = new URL(String(refValue)); } catch { return ""; }
+  try {
+    r = new URL(String(refValue));
+  } catch {
+    return "";
+  }
   if (r.protocol !== "http:" && r.protocol !== "https:") return "";
   if (thirdParty) return "";
   // 同源完整保留（站点防盗链 / 站内跳转依赖它），跨子域只留 origin
   let req;
-  try { req = new URL(String(requestUrl)); } catch { return r.origin + "/"; }
-  if (registrableDomain(r.hostname) === registrableDomain(req.hostname) && r.hostname === req.hostname) return r.href;
+  try {
+    req = new URL(String(requestUrl));
+  } catch {
+    return r.origin + "/";
+  }
+  if (
+    registrableDomain(r.hostname) === registrableDomain(req.hostname) &&
+    r.hostname === req.hostname
+  )
+    return r.href;
   return r.origin + "/";
 }
 
@@ -331,14 +439,22 @@ export function sanitizeRequestHeaders(headers = {}, ctx = {}) {
 
   if (ctx.stripThirdPartyCookies && third) {
     const k = headerKey(out, "cookie");
-    if (k) { delete out[k]; actions.push("third-party-cookie"); }
+    if (k) {
+      delete out[k];
+      actions.push("third-party-cookie");
+    }
   }
   if (ctx.trimReferer) {
     const k = headerKey(out, "referer");
     if (k) {
       const next = trimRefererValue(String(out[k]), ctx.requestUrl || "", third);
-      if (next === "") { delete out[k]; actions.push("referer"); }
-      else if (next !== out[k]) { out[k] = next; actions.push("referer"); }
+      if (next === "") {
+        delete out[k];
+        actions.push("referer");
+      } else if (next !== out[k]) {
+        out[k] = next;
+        actions.push("referer");
+      }
     }
   }
   if (ctx.sendDnt) {
@@ -347,10 +463,17 @@ export function sanitizeRequestHeaders(headers = {}, ctx = {}) {
     // 避免出现「请求头发了 DNT:1、页内却报 null」这种自相矛盾。
     const dntValue = ctx.dntValue === undefined ? "1" : ctx.dntValue;
     const gpcValue = ctx.gpcValue === undefined ? true : !!ctx.gpcValue;
-    if (dntValue) { if (!headerKey(out, "dnt")) out.DNT = String(dntValue); }
-    if (gpcValue) { if (!headerKey(out, "sec-gpc")) out["Sec-GPC"] = "1"; }
+    if (dntValue) {
+      if (!headerKey(out, "dnt")) out.DNT = String(dntValue);
+    }
+    if (gpcValue) {
+      if (!headerKey(out, "sec-gpc")) out["Sec-GPC"] = "1";
+    }
     const xcd = headerKey(out, "x-client-data");
-    if (xcd) { delete out[xcd]; actions.push("client-data"); }
+    if (xcd) {
+      delete out[xcd];
+      actions.push("client-data");
+    }
   }
   /**
    * Accept-Language 必须与 JS 层 `navigator.languages` 一致。
@@ -364,7 +487,10 @@ export function sanitizeRequestHeaders(headers = {}, ctx = {}) {
     const k = headerKey(out, "accept-language");
     const want = String(ctx.alignLanguage);
     if (k) {
-      if (String(out[k]) !== want) { out[k] = want; actions.push("language"); }
+      if (String(out[k]) !== want) {
+        out[k] = want;
+        actions.push("language");
+      }
     } else {
       out["Accept-Language"] = want;
       actions.push("language");
@@ -381,7 +507,10 @@ export function sanitizeRequestHeaders(headers = {}, ctx = {}) {
     for (const [name, value] of Object.entries(ctx.clientHints)) {
       const k = headerKey(out, name);
       if (k) {
-        if (String(out[k]) !== value) { out[k] = value; actions.push("client-hints"); }
+        if (String(out[k]) !== value) {
+          out[k] = value;
+          actions.push("client-hints");
+        }
       } else {
         out[name] = value;
         actions.push("client-hints");
@@ -415,7 +544,10 @@ export function sanitizeResponseHeaders(headers = {}, ctx = {}) {
 
   if (ctx.stripThirdPartyCookies && third) {
     const k = headerKey(out, "set-cookie");
-    if (k) { delete out[k]; actions.push("third-party-set-cookie"); }
+    if (k) {
+      delete out[k];
+      actions.push("third-party-set-cookie");
+    }
   }
   if (!headerKey(out, "x-content-type-options")) out["X-Content-Type-Options"] = "nosniff";
   if (ctx.denySensitivePermissions && !headerKey(out, "permissions-policy")) {
@@ -439,35 +571,57 @@ export function sanitizeResponseHeaders(headers = {}, ctx = {}) {
  */
 export const VERIFICATION_HOSTS = [
   // Cloudflare Turnstile / Challenge
-  "challenges.cloudflare.com", "cloudflarechallenge.com", "cf-challenge.com",
+  "challenges.cloudflare.com",
+  "cloudflarechallenge.com",
+  "cf-challenge.com",
   // Google reCAPTCHA（下面两个域仅在路径含 /recaptcha/ 时豁免，避免放行整个 google）
-  "recaptcha.net", "grecaptcha.net", "www.google.com", "www.gstatic.com",
+  "recaptcha.net",
+  "grecaptcha.net",
+  "www.google.com",
+  "www.gstatic.com",
   // hCaptcha / 极验
-  "hcaptcha.com", "js.hcaptcha.com", "geetest.com", "www.geetest.com",
+  "hcaptcha.com",
+  "js.hcaptcha.com",
+  "geetest.com",
+  "www.geetest.com",
 ];
 
 /** 判断 URL 是否属于验证服务（域名等于或子域；google 两域需路径含 /recaptcha/） */
 export function isVerificationHost(rawUrl) {
   let u;
-  try { u = new URL(String(rawUrl)); } catch { return false; }
+  try {
+    u = new URL(String(rawUrl));
+  } catch {
+    return false;
+  }
   if (u.protocol !== "http:" && u.protocol !== "https:") return false;
   const host = u.hostname.toLowerCase();
   for (const h of VERIFICATION_HOSTS) {
     if (h === "www.google.com" || h === "www.gstatic.com") continue;
     if (host === h || host.endsWith("." + h)) return true;
   }
-  if ((host === "www.google.com" || host === "www.gstatic.com") &&
-      /\/recaptcha\//i.test(u.pathname)) return true;
+  if (
+    (host === "www.google.com" || host === "www.gstatic.com") &&
+    /\/recaptcha\//i.test(u.pathname)
+  )
+    return true;
   return false;
 }
 
 /** 判断是否「验证友好宿主站点」（顶层业务页，需要保留真实指纹与原生请求头） */
 export function isVerificationFriendlyHost(rawUrl, extraHosts = []) {
   let u;
-  try { u = new URL(String(rawUrl)); } catch { return false; }
+  try {
+    u = new URL(String(rawUrl));
+  } catch {
+    return false;
+  }
   if (u.protocol !== "http:" && u.protocol !== "https:") return false;
   const host = u.hostname.toLowerCase();
-  const list = [...DEFAULT_VERIFICATION_FRIENDLY_HOSTS, ...(Array.isArray(extraHosts) ? extraHosts : [])];
+  const list = [
+    ...DEFAULT_VERIFICATION_FRIENDLY_HOSTS,
+    ...(Array.isArray(extraHosts) ? extraHosts : []),
+  ];
   for (const h of list) {
     const v = String(h || "").toLowerCase();
     if (!v) continue;
@@ -505,7 +659,8 @@ export function evaluateRequest(details = {}, ctx = {}, options = {}) {
   if (options.blockCrossSitePosts && ctx.thirdParty && BODY_METHODS.has(method)) {
     return { cancel: true, reason: "cross-site-post" };
   }
-  if (options.blockThirdPartySubresources && ctx.thirdParty) return { cancel: true, reason: "third-party" };
+  if (options.blockThirdPartySubresources && ctx.thirdParty)
+    return { cancel: true, reason: "third-party" };
   return null;
 }
 
@@ -515,9 +670,24 @@ export function evaluateRequest(details = {}, ctx = {}, options = {}) {
 
 /** 永远不放行：串口 / USB / HID / 蓝牙 / 文件系统等本地硬件接口 */
 export const NEVER_ALLOWED = new Set([
-  "serial", "usb", "hid", "bluetooth", "fileSystem", "midi", "midiSysex",
-  "nfc", "smart-card", "vr", "ar", "hand-tracking", "local-network", "loopback-network",
-  "top-level-storage-access", "web-app-installation", "keyboardLock", "sensors",
+  "serial",
+  "usb",
+  "hid",
+  "bluetooth",
+  "fileSystem",
+  "midi",
+  "midiSysex",
+  "nfc",
+  "smart-card",
+  "vr",
+  "ar",
+  "hand-tracking",
+  "local-network",
+  "loopback-network",
+  "top-level-storage-access",
+  "web-app-installation",
+  "keyboardLock",
+  "sensors",
 ]);
 
 /** 基础能力：全屏、写剪贴板（写入不读用户数据）、DRM（否则大量视频站点直接黑屏） */
@@ -525,18 +695,38 @@ const BASE_PERMISSIONS = ["fullscreen", "clipboard-sanitized-write", "mediaKeySy
 
 /** 关闭「拒绝敏感权限」后放行的宽松集合（仍然不含本地硬件接口） */
 const RELAXED_PERMISSIONS = [
-  "clipboard-read", "deprecated-sync-clipboard-read", "geolocation", "geolocation-approximate",
-  "media", "notifications", "display-capture", "idle-detection", "background-sync",
-  "background-fetch", "periodic-background-sync", "pointerLock", "openExternal",
-  "storage-access", "local-fonts", "window-management", "screen-wake-lock",
-  "persistent-storage", "speaker-selection", "captured-surface-control", "web-printing",
-  "automatic-fullscreen", "system-wake-lock", "payment-handler",
+  "clipboard-read",
+  "deprecated-sync-clipboard-read",
+  "geolocation",
+  "geolocation-approximate",
+  "media",
+  "notifications",
+  "display-capture",
+  "idle-detection",
+  "background-sync",
+  "background-fetch",
+  "periodic-background-sync",
+  "pointerLock",
+  "openExternal",
+  "storage-access",
+  "local-fonts",
+  "window-management",
+  "screen-wake-lock",
+  "persistent-storage",
+  "speaker-selection",
+  "captured-surface-control",
+  "web-printing",
+  "automatic-fullscreen",
+  "system-wake-lock",
+  "payment-handler",
 ];
 
 export function permissionsFor(options = {}) {
-  return new Set(options.denySensitivePermissions
-    ? BASE_PERMISSIONS
-    : [...BASE_PERMISSIONS, ...RELAXED_PERMISSIONS]);
+  return new Set(
+    options.denySensitivePermissions
+      ? BASE_PERMISSIONS
+      : [...BASE_PERMISSIONS, ...RELAXED_PERMISSIONS],
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -544,16 +734,22 @@ export function permissionsFor(options = {}) {
 // ---------------------------------------------------------------------------
 
 /** 可执行 / 脚本 / 宏 / 安装包类扩展名。文本源码与网页不在拦截范围内，避免误伤。 */
-const DANGEROUS_EXT_RE = /\.(?:exe|msi|msp|msu|bat|cmd|com|pif|scr|vbs|vbe|jse|wsf|wsh|ps1|psm1|psd1|hta|jar|jnlp|reg|lnk|dll|sys|drv|cpl|scf|gadget|library-ms|dmg|pkg|app|deb|rpm|apk|ipa|docm|xlsm|pptm|dotm|xlam|xlsb|xltm|potm|ppam|iso|img|vhd|vhdx)$/i;
+const DANGEROUS_EXT_RE =
+  /\.(?:exe|msi|msp|msu|bat|cmd|com|pif|scr|vbs|vbe|jse|wsf|wsh|ps1|psm1|psd1|hta|jar|jnlp|reg|lnk|dll|sys|drv|cpl|scf|gadget|library-ms|dmg|pkg|app|deb|rpm|apk|ipa|docm|xlsm|pptm|dotm|xlam|xlsb|xltm|potm|ppam|iso|img|vhd|vhdx)$/i;
 
-const DANGEROUS_MIME_RE = /^(?:application\/(?:x-msdownload|x-msdos-program|x-msi|x-winexe|x-java-archive|java-archive|vnd\.microsoft\.portable-executable|x-sh|x-bat|x-vbscript)|text\/(?:vbscript|jscript))$/i;
+const DANGEROUS_MIME_RE =
+  /^(?:application\/(?:x-msdownload|x-msdos-program|x-msi|x-winexe|x-java-archive|java-archive|vnd\.microsoft\.portable-executable|x-sh|x-bat|x-vbscript)|text\/(?:vbscript|jscript))$/i;
 
 /** 明确安全的内容类型，即便 MIME 是 octet-stream 也不拦 */
-const SAFE_EXT_RE = /\.(?:mp4|m4v|webm|mov|mkv|avi|flv|mp3|m4a|aac|flac|ogg|wav|jpe?g|png|gif|webp|avif|bmp|svg|pdf|txt|csv|json|xml|zip|rar|7z|gz|tar|m3u8|mpd|ts|srt|ass|vtt|html?|css|js|ts|md|docx|xlsx|pptx|epub)$/i;
+const SAFE_EXT_RE =
+  /\.(?:mp4|m4v|webm|mov|mkv|avi|flv|mp3|m4a|aac|flac|ogg|wav|jpe?g|png|gif|webp|avif|bmp|svg|pdf|txt|csv|json|xml|zip|rar|7z|gz|tar|m3u8|mpd|ts|srt|ass|vtt|html?|css|js|ts|md|docx|xlsx|pptx|epub)$/i;
 
 export function evaluateDownload(filename = "", mime = "", options = {}) {
   if (!options.blockDangerousDownloads) return { block: false, reason: "" };
-  const name = String(filename || "").split(/[\\/]/).pop().split(/[?#]/)[0];
+  const name = String(filename || "")
+    .split(/[\\/]/)
+    .pop()
+    .split(/[?#]/)[0];
   if (DANGEROUS_EXT_RE.test(name)) return { block: true, reason: "可执行文件 / 脚本 / 安装包" };
   if (!SAFE_EXT_RE.test(name) && DANGEROUS_MIME_RE.test(String(mime || ""))) {
     return { block: true, reason: "可执行 MIME 类型" };
@@ -566,9 +762,18 @@ export function evaluateDownload(filename = "", mime = "", options = {}) {
 // ---------------------------------------------------------------------------
 
 export const STAT_KEYS = [
-  "tracker", "tracking-params", "third-party-cookie", "referer",
-  "permission", "download", "cross-site-form", "cross-site-post", "third-party",
-  "fingerprint", "outbound", "client-data",
+  "tracker",
+  "tracking-params",
+  "third-party-cookie",
+  "referer",
+  "permission",
+  "download",
+  "cross-site-form",
+  "cross-site-post",
+  "third-party",
+  "fingerprint",
+  "outbound",
+  "client-data",
 ];
 
 export function emptyStats() {

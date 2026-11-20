@@ -15,14 +15,14 @@
  *   npx tsx eval/runEval.ts --corpus-file eval/corpus.real.jsonl \
  *     --queries eval/queries.addressbar.anchoronly.jsonl --no-write
  */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import type { AddressBarQuery } from "./buildAddressBarQueries";
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { AddressBarQuery } from './buildAddressBarQueries';
 
 const EVAL_DIR = dirname(fileURLToPath(import.meta.url));
-const SRC_PATH = join(EVAL_DIR, "queries.addressbar.jsonl");
-const OUT_PATH = join(EVAL_DIR, "queries.addressbar.anchoronly.jsonl");
+const SRC_PATH = join(EVAL_DIR, 'queries.addressbar.jsonl');
+const OUT_PATH = join(EVAL_DIR, 'queries.addressbar.anchoronly.jsonl');
 
 interface Row extends AddressBarQuery {
   anchor?: string;
@@ -33,9 +33,9 @@ function main(): void {
     console.error(`找不到 ${SRC_PATH}，请先运行 npm run eval:build:addressbar`);
     process.exit(1);
   }
-  const rows = readFileSync(SRC_PATH, "utf8")
+  const rows = readFileSync(SRC_PATH, 'utf8')
     .split(/\r?\n/)
-    .filter((l) => l.trim() !== "")
+    .filter((l) => l.trim() !== '')
     .map((l) => JSON.parse(l) as Row);
 
   const out: Row[] = [];
@@ -43,7 +43,7 @@ function main(): void {
   let stripped = 0;
   let kept = 0;
   for (const r of rows) {
-    const isIntent = r.variant === "shortNL" || r.variant === "mixedLang";
+    const isIntent = r.variant === 'shortNL' || r.variant === 'mixedLang';
     if (isIntent && r.anchor && r.anchor !== r.query) {
       // query 被覆写成锚点；原查询另存一份，供日志展示"从 → 到"
       samples.push({ from: r.query, to: r.anchor });
@@ -55,7 +55,7 @@ function main(): void {
     }
   }
 
-  writeFileSync(OUT_PATH, `${out.map((r) => JSON.stringify(r)).join("\n")}\n`, "utf8");
+  writeFileSync(OUT_PATH, `${out.map((r) => JSON.stringify(r)).join('\n')}\n`, 'utf8');
 
   console.log(`== 意图词消融集 ==`);
   console.log(`去掉意图词（只留锚点）：${stripped} 条；原样保留：${kept} 条`);

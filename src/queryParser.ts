@@ -6,7 +6,7 @@
  *  - parseHost / publicSuffixLen / isIPv4 / isIPv6Literal / toAsciiHost
  *  - isPlausibleHostName / isMathExpression
  */
-import { isFullPinyinLike, isInitialsLike } from "./pinyin";
+import { isFullPinyinLike, isInitialsLike } from './pinyin';
 
 export interface Signals {
   hasScheme: boolean;
@@ -47,8 +47,7 @@ export interface HostParseResult {
 /** 显式协议：scheme + `://` */
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.\-]*:\/\//i;
 /** 不带 `//` 的显式协议前缀 */
-const BARE_SCHEME_RE =
-  /^(?:about|chrome|edge|file|view-source|mailto|javascript|data|blob):/i;
+const BARE_SCHEME_RE = /^(?:about|chrome|edge|file|view-source|mailto|javascript|data|blob):/i;
 /** 需要标记为危险协议的 scheme */
 const DANGEROUS_SCHEME_RE = /^(?:javascript|data|blob):/i;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -60,17 +59,36 @@ const PORT_RE = /:\d+$/;
 
 /** 公共后缀骨架：exact */
 const SUFFIX_EXACT = new Set([
-  "com", "cn", "uk", "jp", "io", "dev", "app",
-  "co.uk", "org.uk", "ac.uk", "gov.uk",
-  "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn",
-  "co.jp", "ne.jp", "or.jp",
-  "github.io", "appspot.com", "vercel.app", "netlify.app",
-  "xn--0zwm56d",
+  'com',
+  'cn',
+  'uk',
+  'jp',
+  'io',
+  'dev',
+  'app',
+  'co.uk',
+  'org.uk',
+  'ac.uk',
+  'gov.uk',
+  'com.cn',
+  'net.cn',
+  'org.cn',
+  'gov.cn',
+  'edu.cn',
+  'ac.cn',
+  'co.jp',
+  'ne.jp',
+  'or.jp',
+  'github.io',
+  'appspot.com',
+  'vercel.app',
+  'netlify.app',
+  'xn--0zwm56d',
 ]);
 /** 公共后缀骨架：wildcard（规则本身代表 `<rule>` 前缀，匹配时取其 label 数 + 1） */
-const SUFFIX_WILDCARD = ["ck", "kawasaki.jp"];
+const SUFFIX_WILDCARD = ['ck', 'kawasaki.jp'];
 /** 公共后缀骨架：exception（命中时后缀长度为规则 label 数 - 1） */
-const SUFFIX_EXCEPTION = ["www.ck"];
+const SUFFIX_EXCEPTION = ['www.ck'];
 
 function emptySignals(): Signals {
   return {
@@ -94,7 +112,7 @@ function emptySignals(): Signals {
 /** 主分类入口：任何输入都不抛异常 */
 export function classifyForms(q: string, cfg: ParseConfig): Signals {
   const s = emptySignals();
-  const input = typeof q === "string" ? q : "";
+  const input = typeof q === 'string' ? q : '';
   try {
     s.hasSpace = /\s/.test(input);
     s.isVeryLong = input.length > 200;
@@ -136,8 +154,8 @@ export function classifyForms(q: string, cfg: ParseConfig): Signals {
 
     const labels = hp.labels;
     if (labels.length <= 1) {
-      const name = labels[0] ?? "";
-      if (name === "localhost") {
+      const name = labels[0] ?? '';
+      if (name === 'localhost') {
         s.isLocalhost = true;
         s.isDomainLike = true;
       } else if (hp.plausible && cfg.intranetNames.has(name)) {
@@ -150,7 +168,7 @@ export function classifyForms(q: string, cfg: ParseConfig): Signals {
     if (hp.plausible) {
       s.isDomainLike = true;
       // multi-label 的 localhost 子域（app.localhost / x.y.localhost）同样视作 localhost
-      if (labels[labels.length - 1] === "localhost") {
+      if (labels[labels.length - 1] === 'localhost') {
         s.isLocalhost = true;
         return s;
       }
@@ -177,11 +195,11 @@ export function parseHost(raw: string): HostParseResult {
     plausible: false,
     labels: [],
   };
-  if (typeof raw !== "string" || raw.length === 0) return base;
+  if (typeof raw !== 'string' || raw.length === 0) return base;
 
   try {
     // host 部分截止到第一个 / ? # 之前
-    const head = raw.split(/[/?#]/)[0] ?? "";
+    const head = raw.split(/[/?#]/)[0] ?? '';
 
     // 1. IPv6 方括号字面量（整体作为 host）
     if (IPV6_COARSE_RE.test(head) && isIPv6Literal(head)) {
@@ -199,17 +217,17 @@ export function parseHost(raw: string): HostParseResult {
     let rest = head;
 
     // 2. 去 userinfo（取最后一个 @ 之后）
-    const at = rest.lastIndexOf("@");
+    const at = rest.lastIndexOf('@');
     if (at >= 0) rest = rest.slice(at + 1);
 
     // 3. 去端口（仅尾部纯数字）
-    rest = rest.replace(PORT_RE, "");
+    rest = rest.replace(PORT_RE, '');
 
     // 4. 剥尾点
     let trailingDot = false;
-    if (rest.endsWith(".")) {
+    if (rest.endsWith('.')) {
       trailingDot = true;
-      rest = rest.replace(/\.+$/, "");
+      rest = rest.replace(/\.+$/, '');
     }
 
     if (!rest) return { ...base, trailingDot };
@@ -224,7 +242,7 @@ export function parseHost(raw: string): HostParseResult {
       isIPv6Literal: false,
       trailingDot,
       plausible: isPlausibleHostName(ascii),
-      labels: ascii.split("."),
+      labels: ascii.split('.'),
     };
   } catch {
     return base;
@@ -233,21 +251,18 @@ export function parseHost(raw: string): HostParseResult {
 
 /** 4 段、每段 <= 255、不允许前导零 */
 export function isIPv4(s: string): boolean {
-  if (typeof s !== "string") return false;
-  const parts = s.split(".");
+  if (typeof s !== 'string') return false;
+  const parts = s.split('.');
   if (parts.length !== 4) return false;
   return parts.every(
-    (p) =>
-      /^[0-9]{1,3}$/.test(p) &&
-      (p.length === 1 || p[0] !== "0") &&
-      Number(p) <= 255,
+    (p) => /^[0-9]{1,3}$/.test(p) && (p.length === 1 || p[0] !== '0') && Number(p) <= 255,
   );
 }
 
 /** 先粗筛方括号字面量，再用 URL 做真实校验 */
 export function isIPv6Literal(lit: string): boolean {
   try {
-    if (typeof lit !== "string" || !IPV6_COARSE_RE.test(lit)) return false;
+    if (typeof lit !== 'string' || !IPV6_COARSE_RE.test(lit)) return false;
     new URL(`http://${lit}/`);
     return true;
   } catch {
@@ -257,7 +272,7 @@ export function isIPv6Literal(lit: string): boolean {
 
 /** 纯 ASCII 走快路径小写返回；含非 ASCII 才走 URL 转 punycode */
 export function toAsciiHost(host: string): string | null {
-  if (typeof host !== "string" || host === "") return null;
+  if (typeof host !== 'string' || host === '') return null;
   try {
     if (/^[\x00-\x7f]*$/.test(host)) return host.toLowerCase();
     const url = new URL(`http://${host}/`);
@@ -270,13 +285,13 @@ export function toAsciiHost(host: string): string | null {
 
 /** label 长度 1..63、合法字符、末段不得为纯数字 */
 export function isPlausibleHostName(host: string): boolean {
-  if (typeof host !== "string" || host === "") return false;
-  const labels = host.split(".");
+  if (typeof host !== 'string' || host === '') return false;
+  const labels = host.split('.');
   for (const label of labels) {
     if (label.length < 1 || label.length > 63) return false;
     if (!LABEL_RE.test(label)) return false;
   }
-  const last = labels[labels.length - 1] ?? "";
+  const last = labels[labels.length - 1] ?? '';
   if (/^[0-9]+$/.test(last)) return false;
   return true;
 }
@@ -285,8 +300,8 @@ export function isPlausibleHostName(host: string): boolean {
  * 公共后缀长度：exception 优先，其次 exact / wildcard 取最长匹配；无匹配返回 0。
  */
 export function publicSuffixLen(host: string): number {
-  if (typeof host !== "string" || host === "") return 0;
-  const labels = host.toLowerCase().split(".");
+  if (typeof host !== 'string' || host === '') return 0;
+  const labels = host.toLowerCase().split('.');
 
   const matches = (ruleLabels: string[]): boolean => {
     const n = labels.length;
@@ -299,17 +314,17 @@ export function publicSuffixLen(host: string): number {
   };
 
   for (const rule of SUFFIX_EXCEPTION) {
-    const rl = rule.split(".");
+    const rl = rule.split('.');
     if (matches(rl)) return rl.length - 1;
   }
 
   let best = 0;
   for (const rule of SUFFIX_EXACT) {
-    const rl = rule.split(".");
+    const rl = rule.split('.');
     if (matches(rl) && rl.length > best) best = rl.length;
   }
   for (const rule of SUFFIX_WILDCARD) {
-    const rl = rule.split(".");
+    const rl = rule.split('.');
     if (labels.length >= rl.length + 1 && matches(rl) && rl.length + 1 > best) {
       best = rl.length + 1;
     }
@@ -322,7 +337,7 @@ export function publicSuffixLen(host: string): number {
  * 支持四则/幂/百分号，以及货币/单位换算（100 usd to cny）。
  */
 export function isMathExpression(q: string): boolean {
-  if (typeof q !== "string") return false;
+  if (typeof q !== 'string') return false;
   const s = q.trim().toLowerCase();
   if (!s || !/[0-9]/.test(s)) return false;
 
@@ -367,10 +382,7 @@ const ZERO_WIDTH_CODE_POINTS = new Set([0x200b, 0x200c, 0x200d, 0xfeff]);
 
 /** C0（\t \n \r 留给空白步骤）与 C1、DEL */
 function isControlCodePoint(cp: number): boolean {
-  return (
-    (cp <= 0x1f && cp !== 0x09 && cp !== 0x0a && cp !== 0x0d) ||
-    (cp >= 0x7f && cp <= 0x9f)
-  );
+  return (cp <= 0x1f && cp !== 0x09 && cp !== 0x0a && cp !== 0x0d) || (cp >= 0x7f && cp <= 0x9f);
 }
 
 /** 需要转成普通空格的空白 */
@@ -380,7 +392,7 @@ function isNormalizeSpace(cp: number): boolean {
 
 function isCombiningMark(ch: string): boolean {
   const cp = ch.codePointAt(0);
-  return typeof cp === "number" && COMBINING_MARK_RE.test(String.fromCodePoint(cp));
+  return typeof cp === 'number' && COMBINING_MARK_RE.test(String.fromCodePoint(cp));
 }
 
 interface NormChunk {
@@ -396,17 +408,13 @@ interface NormChunk {
  * 顺序：控制字符 → 零宽字符 → 空白（可选折叠）→ 全角转半角 → 简繁（注入）→ 小写 → NFKC。
  * NFKC 以「组合字符簇」为单位执行，使 e + U+0301 之类跨码点的合成也能正确合并。
  */
-export function normalizeWithMap(
-  raw: string,
-  cfg: NormalizeConfig = {},
-): NormalizeResult {
-  const input = typeof raw === "string" ? raw : "";
+export function normalizeWithMap(raw: string, cfg: NormalizeConfig = {}): NormalizeResult {
+  const input = typeof raw === 'string' ? raw : '';
   const lowerCase = cfg.lowerCase ?? true;
   const unifyTrad = cfg.unifyTrad ?? false;
   const collapseWhitespace = cfg.collapseWhitespace ?? true;
   const stripControl = cfg.stripControl ?? true;
-  const tradToSimp =
-    unifyTrad && typeof cfg.tradToSimp === "function" ? cfg.tradToSimp : null;
+  const tradToSimp = unifyTrad && typeof cfg.tradToSimp === 'function' ? cfg.tradToSimp : null;
 
   const chunks: NormChunk[] = [];
   let prevSpace = false;
@@ -437,21 +445,18 @@ export function normalizeWithMap(
         continue;
       }
       prevSpace = true;
-      text = " ";
+      text = ' ';
     } else {
       prevSpace = false;
       // 4. 全角转半角
-      text =
-        cp >= 0xff01 && cp <= 0xff5e
-          ? String.fromCodePoint(cp - 0xfee0)
-          : ch;
+      text = cp >= 0xff01 && cp <= 0xff5e ? String.fromCodePoint(cp - 0xfee0) : ch;
     }
 
     // 5. 简繁（注入式，1:1）
     if (tradToSimp) {
       text = Array.from(text)
         .map((c) => tradToSimp(c))
-        .join("");
+        .join('');
       if (!text) {
         i += width;
         continue;
@@ -462,7 +467,7 @@ export function normalizeWithMap(
     if (lowerCase) {
       text = Array.from(text)
         .map((c) => c.toLowerCase())
-        .join("");
+        .join('');
     }
 
     chunks.push({ text, offset: i });
@@ -484,16 +489,16 @@ export function normalizeWithMap(
   const outOffsets: number[] = [];
 
   for (const cluster of clusters) {
-    const text = cluster.map((c) => c.text).join("");
-    const normalizedCodePoints = Array.from(text.normalize("NFKC"));
+    const text = cluster.map((c) => c.text).join('');
+    const normalizedCodePoints = Array.from(text.normalize('NFKC'));
 
     // 每个簇内按 chunk 边界计算「归一化前缀码点数」，用于把输出码点归因到原始码点
     const bounds: Array<{ len: number; offset: number }> = [];
-    let prefix = "";
+    let prefix = '';
     for (const chunk of cluster) {
       prefix += chunk.text;
       bounds.push({
-        len: Array.from(prefix.normalize("NFKC")).length,
+        len: Array.from(prefix.normalize('NFKC')).length,
         offset: chunk.offset,
       });
     }
@@ -508,7 +513,7 @@ export function normalizeWithMap(
 
   outOffsets.push(input.length);
   return {
-    normalized: outCodePoints.join(""),
+    normalized: outCodePoints.join(''),
     offsetMap: Int32Array.from(outOffsets),
   };
 }
@@ -517,7 +522,7 @@ export function normalizeWithMap(
 // tokenize
 // ---------------------------------------------------------------------------
 
-export type TokenKind = "latin" | "cjk" | "digit" | "mixed" | "punct";
+export type TokenKind = 'latin' | 'cjk' | 'digit' | 'mixed' | 'punct';
 
 export interface Token {
   text: string;
@@ -551,13 +556,13 @@ function isLatinCodePoint(cp: number): boolean {
   return LATIN_SCRIPT_RE.test(String.fromCodePoint(cp));
 }
 
-type CharClass = "cjk" | "latin" | "digit" | "other";
+type CharClass = 'cjk' | 'latin' | 'digit' | 'other';
 
 function charClassOf(cp: number): CharClass {
-  if (isCjkCodePoint(cp)) return "cjk";
-  if (cp >= 0x30 && cp <= 0x39) return "digit";
-  if (isLatinCodePoint(cp)) return "latin";
-  return "other";
+  if (isCjkCodePoint(cp)) return 'cjk';
+  if (cp >= 0x30 && cp <= 0x39) return 'digit';
+  if (isLatinCodePoint(cp)) return 'latin';
+  return 'other';
 }
 
 /**
@@ -567,7 +572,7 @@ function charClassOf(cp: number): CharClass {
  */
 export function tokenize(normalized: string, locale: string): Token[] {
   void locale;
-  const input = typeof normalized === "string" ? normalized : "";
+  const input = typeof normalized === 'string' ? normalized : '';
   const tokens: Token[] = [];
 
   let runStart = -1;
@@ -578,8 +583,7 @@ export function tokenize(normalized: string, locale: string): Token[] {
 
   const flushRun = (): void => {
     if (runStart < 0) return;
-    const kind: TokenKind =
-      runHasLetter && runHasDigit ? "mixed" : runHasDigit ? "digit" : "latin";
+    const kind: TokenKind = runHasLetter && runHasDigit ? 'mixed' : runHasDigit ? 'digit' : 'latin';
     tokens.push({
       text: input.slice(runStart, runEnd),
       start: runStart,
@@ -599,7 +603,7 @@ export function tokenize(normalized: string, locale: string): Token[] {
     const width = cp > 0xffff ? 2 : 1;
     const cls = charClassOf(cp);
 
-    if (cls === "cjk") {
+    if (cls === 'cjk') {
       flushRun();
       const start = i;
       const end = i + width;
@@ -607,7 +611,7 @@ export function tokenize(normalized: string, locale: string): Token[] {
         text: input.slice(start, end),
         start,
         end,
-        kind: "cjk",
+        kind: 'cjk',
         isTail: false,
       });
       // 仅当上一个码点也是紧邻的 CJK 时才产出 bigram
@@ -616,16 +620,16 @@ export function tokenize(normalized: string, locale: string): Token[] {
           text: input.slice(prevCjk.start, end),
           start: prevCjk.start,
           end,
-          kind: "cjk",
+          kind: 'cjk',
           isTail: false,
         });
       }
       prevCjk = { start, end };
-    } else if (cls === "latin" || cls === "digit") {
+    } else if (cls === 'latin' || cls === 'digit') {
       prevCjk = null;
       if (runStart < 0) runStart = i;
       runEnd = i + width;
-      if (cls === "latin") runHasLetter = true;
+      if (cls === 'latin') runHasLetter = true;
       else runHasDigit = true;
     } else {
       flushRun();
@@ -643,12 +647,7 @@ export function tokenize(normalized: string, locale: string): Token[] {
 // buildVariants
 // ---------------------------------------------------------------------------
 
-export type VariantKind =
-  | "norm"
-  | "raw"
-  | "despaced"
-  | "pinyinFull"
-  | "pinyinInit";
+export type VariantKind = 'norm' | 'raw' | 'despaced' | 'pinyinFull' | 'pinyinInit';
 
 export interface QueryVariant {
   text: string;
@@ -666,40 +665,39 @@ export function buildVariants(
   locale: string,
 ): QueryVariant[] {
   void tokens;
-  const rawInput = typeof raw === "string" ? raw : "";
-  const norm = typeof normalized === "string" ? normalized : "";
+  const rawInput = typeof raw === 'string' ? raw : '';
+  const norm = typeof normalized === 'string' ? normalized : '';
   const variants: QueryVariant[] = [];
   const seen = new Set<string>();
 
   const add = (v: QueryVariant, allowEmpty = false): void => {
-    if (!allowEmpty && v.text === "") return;
+    if (!allowEmpty && v.text === '') return;
     const key = `${v.kind}\u0000${v.text}`;
     if (seen.has(key)) return;
     seen.add(key);
     variants.push(v);
   };
 
-  add({ text: norm, kind: "norm", weight: 1, from: 0, to: norm.length }, true);
+  add({ text: norm, kind: 'norm', weight: 1, from: 0, to: norm.length }, true);
 
-  if (rawInput !== norm && rawInput !== "") {
-    add({ text: rawInput, kind: "raw", weight: 0.6, from: 0, to: norm.length });
+  if (rawInput !== norm && rawInput !== '') {
+    add({ text: rawInput, kind: 'raw', weight: 0.6, from: 0, to: norm.length });
   }
 
-  if (norm.includes(" ")) {
-    const despaced = norm.replace(/ /g, "");
+  if (norm.includes(' ')) {
+    const despaced = norm.replace(/ /g, '');
     if (despaced !== norm) {
-      add({ text: despaced, kind: "despaced", weight: 0.7, from: 0, to: norm.length });
+      add({ text: despaced, kind: 'despaced', weight: 0.7, from: 0, to: norm.length });
     }
   }
 
-  const zhLocale =
-    typeof locale === "string" && locale.toLowerCase().startsWith("zh");
+  const zhLocale = typeof locale === 'string' && locale.toLowerCase().startsWith('zh');
   if (zhLocale && /^[a-z]+$/.test(norm)) {
     if (isFullPinyinLike(norm)) {
-      add({ text: norm, kind: "pinyinFull", weight: 0.9, from: 0, to: norm.length });
+      add({ text: norm, kind: 'pinyinFull', weight: 0.9, from: 0, to: norm.length });
     }
     if (isInitialsLike(norm)) {
-      add({ text: norm, kind: "pinyinInit", weight: 0.8, from: 0, to: norm.length });
+      add({ text: norm, kind: 'pinyinInit', weight: 0.8, from: 0, to: norm.length });
     }
   }
 
@@ -710,19 +708,14 @@ export function buildVariants(
 // scoreIntents
 // ---------------------------------------------------------------------------
 
-export type IntentKey =
-  | "navigate"
-  | "search"
-  | "local"
-  | "command"
-  | "siteSearch";
+export type IntentKey = 'navigate' | 'search' | 'local' | 'command' | 'siteSearch';
 
 export interface LocalHit {
   exact: boolean;
   prefixLen: number;
 }
 
-export type DirectiveType = "command" | "site" | "bang";
+export type DirectiveType = 'command' | 'site' | 'bang';
 
 export interface Directive {
   type: DirectiveType;
@@ -734,11 +727,11 @@ export interface Directive {
 }
 
 const INTENT_KEYS: readonly IntentKey[] = [
-  "navigate",
-  "search",
-  "local",
-  "command",
-  "siteSearch",
+  'navigate',
+  'search',
+  'local',
+  'command',
+  'siteSearch',
 ] as const;
 
 /**
@@ -751,7 +744,7 @@ export function scoreIntents(
   normalized: string,
   localHit: LocalHit | null,
 ): Record<IntentKey, number> {
-  const n = typeof normalized === "string" ? normalized : "";
+  const n = typeof normalized === 'string' ? normalized : '';
   const dirs: Directive[] = Array.isArray(directives) ? directives : [];
   const scores: Record<IntentKey, number> = {
     navigate: 0,
@@ -762,12 +755,7 @@ export function scoreIntents(
   };
 
   // 2. 显式 URL / IP / localhost
-  if (
-    signals.hasScheme ||
-    signals.isIPv4 ||
-    signals.isIPv6 ||
-    signals.isLocalhost
-  ) {
+  if (signals.hasScheme || signals.isIPv4 || signals.isIPv6 || signals.isLocalhost) {
     scores.navigate = 0.98;
   } else if (signals.isDomainLike) {
     // 3. 域名：已知 TLD 更强
@@ -807,9 +795,9 @@ export function scoreIntents(
   }
 
   // 1. 显式语法压制一切：先保留各分量的低档形态，再设置显式高分
-  const hasCommand = dirs.some((d) => d && d.type === "command");
-  const hasSite = dirs.some((d) => d && d.type === "site");
-  const hasBang = dirs.some((d) => d && d.type === "bang");
+  const hasCommand = dirs.some((d) => d && d.type === 'command');
+  const hasSite = dirs.some((d) => d && d.type === 'site');
+  const hasBang = dirs.some((d) => d && d.type === 'bang');
   if (hasCommand || hasSite || hasBang) {
     for (const key of INTENT_KEYS) scores[key] *= 0.05;
     // 同时出现多种显式指令时按 command > site > bang 的优先级，避免并列
@@ -849,7 +837,7 @@ export function scoreIntents(
 // ---------------------------------------------------------------------------
 
 export interface RecallPlan {
-  localChannels: Array<"hot" | "trie" | "fts" | "vec">;
+  localChannels: Array<'hot' | 'trie' | 'fts' | 'vec'>;
   remote: { enabled: boolean; timeoutMs: number; appendOnly: true };
   budgetMs: { local: number; remote: number };
   maxCandidatesPerSource: number;
@@ -867,22 +855,21 @@ export function buildRecallPlan(
   cfg: ParseConfig,
   isVeryLong = false,
 ): RecallPlan {
-  const n = typeof normalized === "string" ? normalized : "";
+  const n = typeof normalized === 'string' ? normalized : '';
   const search = Number.isFinite(intents?.search) ? intents.search : 0;
   const navigate = Number.isFinite(intents?.navigate) ? intents.navigate : 0;
 
-  const localChannels: RecallPlan["localChannels"] = ["hot", "trie"];
-  if (n.length >= 2) localChannels.push("fts");
+  const localChannels: RecallPlan['localChannels'] = ['hot', 'trie'];
+  if (n.length >= 2) localChannels.push('fts');
   // 已经确定直达（navigate >= 0.9）时不做语义召回
   if ((n.length > 6 || search > 0.5) && navigate < 0.9) {
-    localChannels.push("vec");
+    localChannels.push('vec');
   }
 
   return {
     localChannels,
     remote: {
-      enabled:
-        n.length >= 2 && cfg.remoteSuggestions === true && isVeryLong !== true,
+      enabled: n.length >= 2 && cfg.remoteSuggestions === true && isVeryLong !== true,
       timeoutMs: 120,
       appendOnly: true,
     },
@@ -896,12 +883,12 @@ export function buildRecallPlan(
 // ---------------------------------------------------------------------------
 
 const DIRECTIVE_MARKER_TYPES: Record<string, DirectiveType> = {
-  ">": "command",
-  "＞": "command",
-  "@": "site",
-  "＠": "site",
-  "!": "bang",
-  "！": "bang",
+  '>': 'command',
+  '＞': 'command',
+  '@': 'site',
+  '＠': 'site',
+  '!': 'bang',
+  '！': 'bang',
 };
 
 function isWhitespaceChar(ch: string): boolean {
@@ -918,12 +905,12 @@ export function extractDirectives(raw: string): {
   rest: string;
   restStart: number;
 } {
-  const input = typeof raw === "string" ? raw : "";
+  const input = typeof raw === 'string' ? raw : '';
   let i = 0;
   while (i < input.length && isWhitespaceChar(input[i])) i += 1;
 
   if (i >= input.length) {
-    return { directives: [], rest: "", restStart: input.length };
+    return { directives: [], rest: '', restStart: input.length };
   }
 
   const type = DIRECTIVE_MARKER_TYPES[input[i]];
@@ -935,16 +922,14 @@ export function extractDirectives(raw: string): {
   while (j < input.length && isWhitespaceChar(input[j])) j += 1;
 
   // command 取指令符（及其后空白）之后的全部内容，首尾 trim；rest 为空
-  if (type === "command") {
+  if (type === 'command') {
     const commandValue = input.slice(j).trim();
-    if (commandValue === "") {
+    if (commandValue === '') {
       return { directives: [], rest: input.slice(i), restStart: i };
     }
     return {
-      directives: [
-        { type, value: commandValue, start: i, end: input.trimEnd().length },
-      ],
-      rest: "",
+      directives: [{ type, value: commandValue, start: i, end: input.trimEnd().length }],
+      rest: '',
       restStart: input.length,
     };
   }
@@ -954,7 +939,7 @@ export function extractDirectives(raw: string): {
   while (k < input.length && !isWhitespaceChar(input[k])) k += 1;
 
   const value = input.slice(j, k);
-  if (value === "") {
+  if (value === '') {
     return { directives: [], rest: input.slice(i), restStart: i };
   }
 
@@ -1025,23 +1010,20 @@ function safeErrorMessage(err: unknown): string {
   try {
     return err instanceof Error ? err.message : String(err);
   } catch {
-    return "unknown error";
+    return 'unknown error';
   }
 }
 
 /** 最多调用一次；抛异常或返回异常值都按 null 处理 */
-function readLocalHint(
-  port: LocalHintPort | undefined,
-  text: string,
-): LocalHit | null {
-  if (!port || typeof port.prefixHit !== "function") return null;
+function readLocalHint(port: LocalHintPort | undefined, text: string): LocalHit | null {
+  if (!port || typeof port.prefixHit !== 'function') return null;
   try {
     const hit = port.prefixHit(text);
     if (
       hit !== null &&
-      typeof hit === "object" &&
-      typeof hit.exact === "boolean" &&
-      typeof hit.prefixLen === "number" &&
+      typeof hit === 'object' &&
+      typeof hit.exact === 'boolean' &&
+      typeof hit.prefixLen === 'number' &&
       Number.isFinite(hit.prefixLen) &&
       hit.prefixLen >= 0
     ) {
@@ -1054,7 +1036,7 @@ function readLocalHint(
 }
 
 function degradedResult(raw: string, err: unknown): ParseResult {
-  const input = typeof raw === "string" ? raw : "";
+  const input = typeof raw === 'string' ? raw : '';
   let restStart = 0;
   while (restStart < input.length && isWhitespaceChar(input[restStart])) {
     restStart += 1;
@@ -1065,7 +1047,7 @@ function degradedResult(raw: string, err: unknown): ParseResult {
     rest: input.slice(restStart),
     restStart,
     directives: [],
-    normalized: "",
+    normalized: '',
     offsetMap: Int32Array.from([0]),
     tokens: [],
     variants: [],
@@ -1078,7 +1060,7 @@ function degradedResult(raw: string, err: unknown): ParseResult {
       siteSearch: 0,
     },
     plan: {
-      localChannels: ["hot", "trie"],
+      localChannels: ['hot', 'trie'],
       remote: { enabled: false, timeoutMs: 120, appendOnly: true },
       budgetMs: { local: 30, remote: 120 },
       maxCandidatesPerSource: 8,
@@ -1099,28 +1081,28 @@ function degradedResult(raw: string, err: unknown): ParseResult {
  * 这是最容易踩坑的地方，调用方务必使用 restStart 做偏移。
  */
 export function parseQuery(input: ParseInput): ParseResult {
-  const raw = typeof input?.raw === "string" ? input.raw : "";
+  const raw = typeof input?.raw === 'string' ? input.raw : '';
   try {
     const extracted = extractDirectives(raw);
 
     // 空串或纯空白：空态结果，不调用 localHint
-    if (raw.trim() === "") {
+    if (raw.trim() === '') {
       const signals = createBlankSignals();
-      const intents = scoreIntents(signals, [], "", null);
-      const plan = buildRecallPlan("", intents, input.config, signals.isVeryLong);
+      const intents = scoreIntents(signals, [], '', null);
+      const plan = buildRecallPlan('', intents, input.config, signals.isVeryLong);
       return {
         raw,
-        rest: "",
+        rest: '',
         restStart: extracted.restStart,
         directives: [],
-        normalized: "",
+        normalized: '',
         offsetMap: Int32Array.from([0]),
         tokens: [],
         variants: [],
         signals,
         intents,
         plan,
-        notes: ["empty"],
+        notes: ['empty'],
         engineHint: undefined,
       };
     }
@@ -1138,7 +1120,7 @@ export function parseQuery(input: ParseInput): ParseResult {
     const variants = buildVariants(raw, normalized, tokens, input.locale);
     const intents = scoreIntents(signals, extracted.directives, normalized, localHit);
     const plan = buildRecallPlan(normalized, intents, input.config, signals.isVeryLong);
-    const bang = extracted.directives.find((d) => d.type === "bang");
+    const bang = extracted.directives.find((d) => d.type === 'bang');
 
     return {
       raw,

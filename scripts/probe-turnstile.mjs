@@ -15,17 +15,17 @@
  *
  * 输出：.tmp/turnstile/<mode>.json
  */
-import { spawn } from "node:child_process";
-import http from "node:http";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const TMP = join(ROOT, ".tmp", "turnstile");
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const TMP = join(ROOT, '.tmp', 'turnstile');
 const PORT = 8901;
 const CDP_PORT = 8902;
-const CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe";
+const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 
 mkdirSync(TMP, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -64,87 +64,128 @@ window.addEventListener("load", () => setTimeout(() => { if (!window.turnstile) 
 
 function startServer() {
   const srv = http.createServer((req, res) => {
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
     res.end(PAGE);
   });
-  return new Promise((r) => srv.listen(PORT, "127.0.0.1", () => r(srv)));
+  return new Promise((r) => srv.listen(PORT, '127.0.0.1', () => r(srv)));
 }
 
 const getJSON = (port, path) =>
   new Promise((res, rej) => {
-    http.get({ host: "127.0.0.1", port, path }, (r) => {
-      let b = "";
-      r.on("data", (c) => (b += c));
-      r.on("end", () => { try { res(JSON.parse(b)); } catch (e) { rej(e); } });
-    }).on("error", rej);
+    http
+      .get({ host: '127.0.0.1', port, path }, (r) => {
+        let b = '';
+        r.on('data', (c) => (b += c));
+        r.on('end', () => {
+          try {
+            res(JSON.parse(b));
+          } catch (e) {
+            rej(e);
+          }
+        });
+      })
+      .on('error', rej);
   });
 
 // ---------------------------------------------------------------------------
 // Chrome
 // ---------------------------------------------------------------------------
 async function runChrome() {
-  const profile = join(TMP, "chrome-profile");
-  const proc = spawn(CHROME, [
-    `--remote-debugging-port=${CDP_PORT}`,
-    `--user-data-dir=${profile}`,
-    "--no-first-run", "--no-default-browser-check",
-    "--window-size=1280,900", "--window-position=0,0",
-    "--disable-blink-features=Translate",
-    "about:blank",
-  ], { stdio: "ignore" });
+  const profile = join(TMP, 'chrome-profile');
+  const proc = spawn(
+    CHROME,
+    [
+      `--remote-debugging-port=${CDP_PORT}`,
+      `--user-data-dir=${profile}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--window-size=1280,900',
+      '--window-position=0,0',
+      '--disable-blink-features=Translate',
+      'about:blank',
+    ],
+    { stdio: 'ignore' },
+  );
 
   let ver = null;
   for (let i = 0; i < 60; i++) {
-    try { ver = await getJSON(CDP_PORT, "/json/version"); break; } catch { await sleep(300); }
+    try {
+      ver = await getJSON(CDP_PORT, '/json/version');
+      break;
+    } catch {
+      await sleep(300);
+    }
   }
-  if (!ver) { proc.kill(); throw new Error("Chrome 未就绪"); }
-  const list = await getJSON(CDP_PORT, "/json/list");
-  const page = list.find((t) => t.type === "page");
+  if (!ver) {
+    proc.kill();
+    throw new Error('Chrome 未就绪');
+  }
+  const list = await getJSON(CDP_PORT, '/json/list');
+  const page = list.find((t) => t.type === 'page');
   const ws = new WebSocket(page.webSocketDebuggerUrl);
   let id = 0;
   const pending = new Map();
   const console_ = [];
   const net = [];
   const send = (method, params = {}) =>
-    new Promise((res) => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
-  ws.addEventListener("message", (ev) => {
+    new Promise((res) => {
+      const i = ++id;
+      pending.set(i, res);
+      ws.send(JSON.stringify({ id: i, method, params }));
+    });
+  ws.addEventListener('message', (ev) => {
     const m = JSON.parse(ev.data);
-    if (m.id && pending.has(m.id)) { pending.get(m.id)(m.result); pending.delete(m.id); }
-    if (m.method === "Runtime.consoleAPICalled") {
-      console_.push(`[${m.params.type}] ` + (m.params.args || []).map((a) => a.value ?? a.description ?? a.type).join(" "));
+    if (m.id && pending.has(m.id)) {
+      pending.get(m.id)(m.result);
+      pending.delete(m.id);
     }
-    if (m.method === "Runtime.exceptionThrown") {
-      console_.push("[exception] " + (m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text));
+    if (m.method === 'Runtime.consoleAPICalled') {
+      console_.push(
+        `[${m.params.type}] ` +
+          (m.params.args || []).map((a) => a.value ?? a.description ?? a.type).join(' '),
+      );
     }
-    if (m.method === "Network.responseReceived") {
+    if (m.method === 'Runtime.exceptionThrown') {
+      console_.push(
+        '[exception] ' +
+          (m.params.exceptionDetails?.exception?.description || m.params.exceptionDetails?.text),
+      );
+    }
+    if (m.method === 'Network.responseReceived') {
       const u = m.params.response.url;
       if (/cloudflare|turnstile/i.test(u)) {
         net.push({ url: u, status: m.params.response.status, type: m.params.type });
       }
     }
   });
-  await new Promise((r) => ws.addEventListener("open", r, { once: true }));
-  await send("Runtime.enable");
-  await send("Page.enable");
-  await send("Network.enable");
-  await send("Page.navigate", { url: `http://127.0.0.1:${PORT}/` });
+  await new Promise((r) => ws.addEventListener('open', r, { once: true }));
+  await send('Runtime.enable');
+  await send('Page.enable');
+  await send('Network.enable');
+  await send('Page.navigate', { url: `http://127.0.0.1:${PORT}/` });
 
   let result = null;
   for (let i = 0; i < 80; i++) {
     await sleep(700);
     try {
-      const r = await send("Runtime.evaluate", {
-        expression: "JSON.stringify(window.RESULT||null)", returnByValue: true,
+      const r = await send('Runtime.evaluate', {
+        expression: 'JSON.stringify(window.RESULT||null)',
+        returnByValue: true,
       });
       const raw = r?.result?.value;
       if (raw) {
         const o = JSON.parse(raw);
-        if (o.a !== "pending" && o.b !== "pending") { result = o; break; }
+        if (o.a !== 'pending' && o.b !== 'pending') {
+          result = o;
+          break;
+        }
         result = o;
       }
-    } catch { /* ignore */ }
+    } catch {
+      /* ignore */
+    }
   }
-  const env = await send("Runtime.evaluate", {
+  const env = await send('Runtime.evaluate', {
     expression: `JSON.stringify({
       ua: navigator.userAgent,
       webdriver: navigator.webdriver,
@@ -159,22 +200,31 @@ async function runChrome() {
       languages: navigator.languages,
       webgl: (()=>{try{const c=document.createElement('canvas');const g=c.getContext('webgl');const e=g.getExtension('WEBGL_debug_renderer_info');return e?g.getParameter(e.UNMASKED_RENDERER_WEBGL):'no-ext';}catch(e){return 'err';}})(),
       voiceCount: (window.speechSynthesis && speechSynthesis.getVoices) ? speechSynthesis.getVoices().length : 'n/a'
-    })`, returnByValue: true,
+    })`,
+    returnByValue: true,
   });
   let high = null;
   try {
-    const hr = await send("Runtime.evaluate", {
+    const hr = await send('Runtime.evaluate', {
       expression: `navigator.userAgentData.getHighEntropyValues(["architecture","bitness","model","platform","platformVersion","uaFullVersion","fullVersionList","wow64"]).then(v=>JSON.stringify(v))`,
-      awaitPromise: true, returnByValue: true,
+      awaitPromise: true,
+      returnByValue: true,
     });
-    high = JSON.parse(hr?.result?.value || "null");
-  } catch { /* ignore */ }
+    high = JSON.parse(hr?.result?.value || 'null');
+  } catch {
+    /* ignore */
+  }
   ws.close();
   proc.kill();
   await sleep(600);
   return {
-    mode: "chrome", browser: ver.Browser, result,
-    env: JSON.parse(env?.result?.value || "{}"), highEntropy: high, console: console_, net,
+    mode: 'chrome',
+    browser: ver.Browser,
+    result,
+    env: JSON.parse(env?.result?.value || '{}'),
+    highEntropy: high,
+    console: console_,
+    net,
   };
 }
 
@@ -182,8 +232,8 @@ async function runChrome() {
 // Electron（复现真实运行环境：UA 覆盖 + 隐私引擎 + 广告引擎 + 请求阻断）
 // ---------------------------------------------------------------------------
 async function runElectron({ inject = true } = {}) {
-  const probe = join(TMP, "probe.cjs");
-  const out = join(TMP, "electron.json");
+  const probe = join(TMP, 'probe.cjs');
+  const out = join(TMP, 'electron.json');
   const code = `
 const { app, BrowserWindow } = require("electron");
 const fs = require("node:fs");
@@ -214,7 +264,7 @@ app.whenReady().then(async () => {
   });
   // 与主进程 ensureView 一致：新建视图后必须 attachToWebContents，
   // 反指纹脚本才会通过 CDP 注入主世界。漏掉这一步探针就测不到真实行为。
-  if (${inject ? "true" : "false"}) {
+  if (${inject ? 'true' : 'false'}) {
     try { await privacy.attachToWebContents(wc); } catch (e) { console.error("attach 失败", e); }
   }
   const adblock = createAdblockEngine(ROOT + "/.tmp/turnstile/adblock");
@@ -277,52 +327,80 @@ app.whenReady().then(async () => {
   app.exit(1);
 });
 `;
-  writeFileSync(probe, code, "utf8");
-  const electronBin = join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "electron.cmd" : "electron");
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "ELECTRON_RUN_AS_NODE"));
+  writeFileSync(probe, code, 'utf8');
+  const electronBin = join(
+    ROOT,
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? 'electron.cmd' : 'electron',
+  );
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RUN_AS_NODE'),
+  );
   await new Promise((resolve) => {
-    const logFile = join(TMP, "electron-stdio.log");
-    const proc = spawn(electronBin, [".tmp/turnstile/probe.cjs"], { cwd: ROOT, env, stdio: ["ignore", "pipe", "pipe"], shell: true });
-    let log = "";
-    proc.stdout?.on("data", (d) => { log += d.toString(); });
-    proc.stderr?.on("data", (d) => { log += d.toString(); });
-    const timer = setTimeout(() => { try { proc.kill(); } catch {} resolve(); }, 120000);
-    proc.on("exit", () => {
+    const logFile = join(TMP, 'electron-stdio.log');
+    const proc = spawn(electronBin, ['.tmp/turnstile/probe.cjs'], {
+      cwd: ROOT,
+      env,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      shell: true,
+    });
+    let log = '';
+    proc.stdout?.on('data', (d) => {
+      log += d.toString();
+    });
+    proc.stderr?.on('data', (d) => {
+      log += d.toString();
+    });
+    const timer = setTimeout(() => {
+      try {
+        proc.kill();
+      } catch {}
+      resolve();
+    }, 120000);
+    proc.on('exit', () => {
       clearTimeout(timer);
-      try { writeFileSync(logFile, log, "utf8"); } catch { /* ignore */ }
+      try {
+        writeFileSync(logFile, log, 'utf8');
+      } catch {
+        /* ignore */
+      }
       resolve();
     });
   });
-  if (!existsSync(out)) throw new Error("Electron 探针无输出");
-  return JSON.parse(readFileSync(out, "utf8"));
+  if (!existsSync(out)) throw new Error('Electron 探针无输出');
+  return JSON.parse(readFileSync(out, 'utf8'));
 }
 
 // ---------------------------------------------------------------------------
-const modeArg = process.argv.find((a) => a.startsWith("--mode="))?.split("=")[1] || "both";
-const injectArg = process.argv.find((a) => a.startsWith("--inject="))?.split("=")[1];
-const inject = injectArg === undefined ? true : injectArg !== "0";
+const modeArg = process.argv.find((a) => a.startsWith('--mode='))?.split('=')[1] || 'both';
+const injectArg = process.argv.find((a) => a.startsWith('--inject='))?.split('=')[1];
+const inject = injectArg === undefined ? true : injectArg !== '0';
 const srv = await startServer();
 try {
-  if (modeArg === "chrome" || modeArg === "both") {
+  if (modeArg === 'chrome' || modeArg === 'both') {
     const r = await runChrome();
-    writeFileSync(join(TMP, "chrome.json"), JSON.stringify(r, null, 1));
-    console.log("=== Chrome ===");
-    console.log("browser :", r.browser);
-    console.log("result  :", JSON.stringify(r.result));
-    console.log("env     :", JSON.stringify(r.env));
-    console.log("highEnt :", JSON.stringify(r.highEntropy));
-    console.log("net     :", r.net.map((n) => `${n.status} ${n.url.slice(0, 90)}`).join("\n           "));
-    console.log("console :", r.console.slice(0, 12).join("\n           "));
+    writeFileSync(join(TMP, 'chrome.json'), JSON.stringify(r, null, 1));
+    console.log('=== Chrome ===');
+    console.log('browser :', r.browser);
+    console.log('result  :', JSON.stringify(r.result));
+    console.log('env     :', JSON.stringify(r.env));
+    console.log('highEnt :', JSON.stringify(r.highEntropy));
+    console.log(
+      'net     :',
+      r.net.map((n) => `${n.status} ${n.url.slice(0, 90)}`).join('\n           '),
+    );
+    console.log('console :', r.console.slice(0, 12).join('\n           '));
   }
-  if (modeArg === "electron" || modeArg === "both") {
+  if (modeArg === 'electron' || modeArg === 'both') {
     const r = await runElectron({ inject });
-    writeFileSync(join(TMP, "electron.json"), JSON.stringify(r, null, 1));
-    console.log("=== Electron（inject=" + inject + "）===");
-    console.log("chromeFull :", r.chromeFull);
-    console.log("result     :", JSON.stringify(r.result));
-    console.log("env        :", JSON.stringify(r.env));
-    console.log("console    :", (r.console || []).slice(0, 12).join("\n              "));
-    if (r.error) console.log("error      :", r.error);
+    writeFileSync(join(TMP, 'electron.json'), JSON.stringify(r, null, 1));
+    console.log('=== Electron（inject=' + inject + '）===');
+    console.log('chromeFull :', r.chromeFull);
+    console.log('result     :', JSON.stringify(r.result));
+    console.log('env        :', JSON.stringify(r.env));
+    console.log('console    :', (r.console || []).slice(0, 12).join('\n              '));
+    if (r.error) console.log('error      :', r.error);
   }
 } finally {
   srv.close();

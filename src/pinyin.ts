@@ -15,7 +15,7 @@
  *   不做拼音转写，也不会被当成拼音去匹配汉字。
  * - 不在汉字或拉丁数字字符集内的字符（标点、空白、emoji）仅作分隔符。
  */
-import { pinyin } from "pinyin-pro";
+import { pinyin } from 'pinyin-pro';
 
 export interface PinyinFields {
   /** 音节以空格分隔，如 "zhi hu wang" */
@@ -31,37 +31,55 @@ const WORD_CHAR_RE = /[a-z0-9.+\-_]/i;
 /** 合法拼音音节表（不带声调；v/ü 一律折叠为 u，故此处不含 v） */
 const PINYIN_SYLLABLES = new Set(
   (
-    "a ai an ang ao " +
-    "ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu " +
-    "ca cai can cang cao ce cen ceng cha chai chan chang chao che chen cheng chi chong chou chu chua chuai chuan chuang chui chun chuo ci cong cou cu cuan cui cun cuo " +
-    "da dai dan dang dao de dei deng di dian diao die ding diu dong dou du duan dui dun duo " +
-    "e ei en eng er " +
-    "fa fan fang fei fen feng fo fou fu " +
-    "ga gai gan gang gao ge gei gen geng gong gou gu gua guai guan guang gui gun guo " +
-    "ha hai han hang hao he hei hen heng hong hou hu hua huai huan huang hui hun huo " +
-    "ji jia jian jiang jiao jie jin jing jiong jiu ju juan jue jun " +
-    "ka kai kan kang kao ke ken keng kong kou ku kua kuai kuan kuang kui kun kuo " +
-    "la lai lan lang lao le lei leng li lia lian liang liao lie lin ling liu lo long lou lu luan lue lun luo " +
-    "ma mai man mang mao me mei men meng mi mian miao mie min ming miu mo mou mu " +
-    "na nai nan nang nao ne nei nen neng ni nian niang niao nie nin ning niu nong nou nu nuan nue nun nuo " +
-    "o ou " +
-    "pa pai pan pang pao pei pen peng pi pian piao pie pin ping po pou pu " +
-    "qi qia qian qiang qiao qie qin qing qiong qiu qu quan que qun " +
-    "ran rang rao re ren reng ri rong rou ru rua ruan rui run ruo " +
-    "sa sai san sang sao se sen seng sha shai shan shang shao she shei shen sheng shi shou shu shua shuai shuan shuang shui shun shuo si song sou su suan sui sun suo " +
-    "ta tai tan tang tao te teng ti tian tiao tie ting tong tou tu tuan tui tun tuo " +
-    "wa wai wan wang wei wen weng wo wu " +
-    "xi xia xian xiang xiao xie xin xing xiong xiu xu xuan xue xun " +
-    "ya yan yang yao ye yi yin ying yo yong you yu yuan yue yun " +
-    "za zai zan zang zao ze zei zen zeng zha zhai zhan zhang zhao zhe zhei zhen zheng zhi zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu zuan zui zun zuo"
-  ).split(" "),
+    'a ai an ang ao ' +
+    'ba bai ban bang bao bei ben beng bi bian biao bie bin bing bo bu ' +
+    'ca cai can cang cao ce cen ceng cha chai chan chang chao che chen cheng chi chong chou chu chua chuai chuan chuang chui chun chuo ci cong cou cu cuan cui cun cuo ' +
+    'da dai dan dang dao de dei deng di dian diao die ding diu dong dou du duan dui dun duo ' +
+    'e ei en eng er ' +
+    'fa fan fang fei fen feng fo fou fu ' +
+    'ga gai gan gang gao ge gei gen geng gong gou gu gua guai guan guang gui gun guo ' +
+    'ha hai han hang hao he hei hen heng hong hou hu hua huai huan huang hui hun huo ' +
+    'ji jia jian jiang jiao jie jin jing jiong jiu ju juan jue jun ' +
+    'ka kai kan kang kao ke ken keng kong kou ku kua kuai kuan kuang kui kun kuo ' +
+    'la lai lan lang lao le lei leng li lia lian liang liao lie lin ling liu lo long lou lu luan lue lun luo ' +
+    'ma mai man mang mao me mei men meng mi mian miao mie min ming miu mo mou mu ' +
+    'na nai nan nang nao ne nei nen neng ni nian niang niao nie nin ning niu nong nou nu nuan nue nun nuo ' +
+    'o ou ' +
+    'pa pai pan pang pao pei pen peng pi pian piao pie pin ping po pou pu ' +
+    'qi qia qian qiang qiao qie qin qing qiong qiu qu quan que qun ' +
+    'ran rang rao re ren reng ri rong rou ru rua ruan rui run ruo ' +
+    'sa sai san sang sao se sen seng sha shai shan shang shao she shei shen sheng shi shou shu shua shuai shuan shuang shui shun shuo si song sou su suan sui sun suo ' +
+    'ta tai tan tang tao te teng ti tian tiao tie ting tong tou tu tuan tui tun tuo ' +
+    'wa wai wan wang wei wen weng wo wu ' +
+    'xi xia xian xiang xiao xie xin xing xiong xiu xu xuan xue xun ' +
+    'ya yan yang yao ye yi yin ying yo yong you yu yuan yue yun ' +
+    'za zai zan zang zao ze zei zen zeng zha zhai zhan zhang zhao zhe zhei zhen zheng zhi zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu zuan zui zun zuo'
+  ).split(' '),
 );
 
 const MAX_SYLLABLE_LEN = 6;
 /** 合法声母首字母（zh/ch/sh 按 z/c/s 计） */
 const INITIAL_LETTERS = new Set([
-  "b", "p", "m", "f", "d", "t", "n", "l", "g", "k", "h", "j", "q", "x",
-  "r", "z", "c", "s", "y", "w",
+  'b',
+  'p',
+  'm',
+  'f',
+  'd',
+  't',
+  'n',
+  'l',
+  'g',
+  'k',
+  'h',
+  'j',
+  'q',
+  'x',
+  'r',
+  'z',
+  'c',
+  's',
+  'y',
+  'w',
 ]);
 
 function isCjk(ch: string): boolean {
@@ -72,24 +90,24 @@ function isCjk(ch: string): boolean {
 function normalizeSyllable(raw: string): string {
   return raw
     .toLowerCase()
-    .replace(/[üǖǘǚǜ]/g, "u")
-    .replace(/v/g, "u")
-    .replace(/[^a-z]/g, "");
+    .replace(/[üǖǘǚǜ]/g, 'u')
+    .replace(/v/g, 'u')
+    .replace(/[^a-z]/g, '');
 }
 
 function romanizeRun(run: string): string[] {
-  const parts = pinyin(run, { toneType: "none", type: "array" });
+  const parts = pinyin(run, { toneType: 'none', type: 'array' });
   const out: string[] = [];
   for (const part of parts) {
     const syllable = normalizeSyllable(part);
-    if (syllable !== "") out.push(syllable);
+    if (syllable !== '') out.push(syllable);
   }
   return out;
 }
 
 /** 汉字串 → 拼音字段；拉丁/数字片段原样保留 */
 export function pinyinFields(text: string): PinyinFields {
-  const input = typeof text === "string" ? text : "";
+  const input = typeof text === 'string' ? text : '';
   const full: string[] = [];
   const initials: string[] = [];
   const chars = Array.from(input);
@@ -99,7 +117,7 @@ export function pinyinFields(text: string): PinyinFields {
     const ch = chars[i];
     if (isCjk(ch)) {
       let j = i;
-      let run = "";
+      let run = '';
       while (j < chars.length && isCjk(chars[j])) {
         run += chars[j];
         j += 1;
@@ -109,13 +127,13 @@ export function pinyinFields(text: string): PinyinFields {
         full.push(syllable);
       }
       // 同一段汉字的首字母拼成一个 token（知乎网 → zhw），段与段之间才用空格
-      initials.push(syllables.map((s) => s[0]).join(""));
+      initials.push(syllables.map((s) => s[0]).join(''));
       i = j;
       continue;
     }
     if (WORD_CHAR_RE.test(ch)) {
       let j = i;
-      let word = "";
+      let word = '';
       while (j < chars.length && !isCjk(chars[j]) && WORD_CHAR_RE.test(chars[j])) {
         word += chars[j];
         j += 1;
@@ -129,7 +147,7 @@ export function pinyinFields(text: string): PinyinFields {
     i += 1;
   }
 
-  return { full: full.join(" "), initials: initials.join(" ") };
+  return { full: full.join(' '), initials: initials.join(' ') };
 }
 
 /**
@@ -138,14 +156,14 @@ export function pinyinFields(text: string): PinyinFields {
  * 返回值仍需交给 ftsIndexText 分词。
  */
 export function pinyinFullIndexText(full: string): string {
-  const syllables = (typeof full === "string" ? full : "").trim();
-  if (syllables === "") return "";
-  return `${syllables} ${syllables.replace(/\s+/g, "")}`;
+  const syllables = (typeof full === 'string' ? full : '').trim();
+  if (syllables === '') return '';
+  return `${syllables} ${syllables.replace(/\s+/g, '')}`;
 }
 
 /** 某个片段是否是合法拼音字节前缀（zh、zhw 中的 w、zhiw 中的 w 都算） */
 function isSyllablePrefix(text: string): boolean {
-  if (text === "") return true;
+  if (text === '') return true;
   for (const syllable of PINYIN_SYLLABLES) {
     if (syllable.startsWith(text)) return true;
   }
@@ -157,7 +175,7 @@ function isSyllablePrefix(text: string): boolean {
  * 或前面是完整音节、末尾是尚未打完的音节前缀。
  */
 export function isFullPinyinLike(text: string): boolean {
-  const word = typeof text === "string" ? text : "";
+  const word = typeof text === 'string' ? text : '';
   if (!/^[a-z]+$/.test(word)) return false;
   let i = 0;
   while (i < word.length) {
@@ -176,7 +194,7 @@ export function isFullPinyinLike(text: string): boolean {
 
 /** 纯小写字母串是否像「首字母串」（zhw / fwdxr） */
 export function isInitialsLike(text: string): boolean {
-  const word = typeof text === "string" ? text : "";
+  const word = typeof text === 'string' ? text : '';
   if (!/^[a-z]+$/.test(word)) return false;
   for (const ch of word) {
     if (!INITIAL_LETTERS.has(ch)) return false;
@@ -238,7 +256,7 @@ function boundaryVariants(words: readonly string[]): string[][] {
   const visit = (current: string[], idx: number): void => {
     if (out.length >= 32) return;
     if (idx >= current.length - 1) {
-      const key = current.join("\u0001");
+      const key = current.join('\u0001');
       if (!seen.has(key)) {
         seen.add(key);
         out.push(current.slice());
@@ -273,13 +291,13 @@ function boundaryVariants(words: readonly string[]): string[][] {
  *   因此不会把英文单词误当拼音去召回中文标题。
  */
 export function buildPinyinMatchQuery(query: string): string | null {
-  const q = typeof query === "string" ? query.trim().toLowerCase() : "";
-  if (q === "") return null;
+  const q = typeof query === 'string' ? query.trim().toLowerCase() : '';
+  if (q === '') return null;
 
   // 判定从「纯拉丁」放宽为「去掉标点与空白后是纯拉丁」：
   // 中文逗号 / 顿号 / 空格等只作分隔符，分隔出的每个词再按拼音校验。
-  const stripped = q.replace(/[\s\p{P}\p{S}]+/gu, "");
-  if (stripped === "" || !PINYIN_STRIPPED_RE.test(stripped)) return null;
+  const stripped = q.replace(/[\s\p{P}\p{S}]+/gu, '');
+  if (stripped === '' || !PINYIN_STRIPPED_RE.test(stripped)) return null;
 
   const words = q.split(PINYIN_SEPARATOR_RE).filter(Boolean);
   if (words.length === 0) return null;
@@ -290,21 +308,21 @@ export function buildPinyinMatchQuery(query: string): string | null {
     const forms: string[] = [];
     const tokens = splitSyllables(word);
     if (tokens !== null && tokens.length > 0) {
-      const phrase = `pinyin_full:"${tokens.join(" ")}"*`;
+      const phrase = `pinyin_full:"${tokens.join(' ')}"*`;
       if (tokens.length === 1) {
         forms.push(phrase);
       } else {
-        const loose = tokens.map((t) => `pinyin_full:"${t}"*`).join(" AND ");
+        const loose = tokens.map((t) => `pinyin_full:"${t}"*`).join(' AND ');
         forms.push(phrase, `(${loose})`);
       }
     }
     if (isInitialsLike(word)) forms.push(`pinyin_initials:"${word}"*`);
-    return forms.length > 0 ? `(${forms.join(" OR ")})` : null;
+    return forms.length > 0 ? `(${forms.join(' OR ')})` : null;
   }
 
   const forms = new Set<string>();
   const addPhrase = (ws: readonly string[]): void => {
-    const phrase = `"${ws.join(" ")}"*`;
+    const phrase = `"${ws.join(' ')}"*`;
     forms.add(`pinyin_full:${phrase}`);
     forms.add(`pinyin_initials:${phrase}`);
   };
@@ -312,5 +330,5 @@ export function buildPinyinMatchQuery(query: string): string | null {
   for (const variant of boundaryVariants(words)) {
     if (variant.length !== words.length) addPhrase(variant);
   }
-  return `(${[...forms].join(" OR ")})`;
+  return `(${[...forms].join(' OR ')})`;
 }

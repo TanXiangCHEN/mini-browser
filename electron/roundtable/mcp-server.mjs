@@ -88,7 +88,8 @@ const TOOLS = [
   },
   {
     name: "roundtable_join",
-    description: "加入指定项目群成为成员。名称和职务必填，会显示在微信式群成员列表里；返回只属于你的发言令牌。",
+    description:
+      "加入指定项目群成为成员。名称和职务必填，会显示在微信式群成员列表里；返回只属于你的发言令牌。",
     inputSchema: {
       type: "object",
       properties: {
@@ -102,11 +103,15 @@ const TOOLS = [
   },
   {
     name: "roundtable_profile",
-    description: "修改本 Agent 在群里的名片（名称 / 职务 / 风格）。用 join 返回的令牌鉴权，无需连接令牌之外的权限。",
+    description:
+      "修改本 Agent 在群里的名片（名称 / 职务 / 风格）。用 join 返回的令牌鉴权，无需连接令牌之外的权限。",
     inputSchema: {
       type: "object",
       properties: {
-        token: { type: "string", description: "join 返回的嘉宾令牌（可选，默认 MB_RT_JOIN_TOKEN）" },
+        token: {
+          type: "string",
+          description: "join 返回的嘉宾令牌（可选，默认 MB_RT_JOIN_TOKEN）",
+        },
         name: { type: "string", description: "新的展示名" },
         role: { type: "string", description: "新的职务 / 身份定位" },
         hint: { type: "string", description: "新的发言风格" },
@@ -148,7 +153,8 @@ const TOOLS = [
   },
   {
     name: "roundtable_report",
-    description: "干完活主动向指定项目群汇报成果。不占用发言轮次，随时可调用；没有实质进展会被拒绝。",
+    description:
+      "干完活主动向指定项目群汇报成果。不占用发言轮次，随时可调用；没有实质进展会被拒绝。",
     inputSchema: {
       type: "object",
       properties: {
@@ -176,9 +182,10 @@ async function callHub(path, body, group) {
   if (!TOKEN) throw new Error("缺少 MB_RT_TOKEN：请先从浏览器圆桌面板复制接入信息");
   const targetGroup = String(group || DEFAULT_GROUP || "");
   // GET 用 query 传群；POST 用 body 传群（body 即使是 {} 也必须保留，/stop 只收 POST）
-  const url = targetGroup && !body
-    ? path + (path.includes("?") ? "&" : "?") + "group=" + encodeURIComponent(targetGroup)
-    : path;
+  const url =
+    targetGroup && !body
+      ? path + (path.includes("?") ? "&" : "?") + "group=" + encodeURIComponent(targetGroup)
+      : path;
   const payload = body ? { ...body } : {};
   if (targetGroup) payload.group = targetGroup;
   const hasBody = !!body;
@@ -189,32 +196,57 @@ async function callHub(path, body, group) {
   });
   const raw = await res.text();
   let parsed;
-  try { parsed = JSON.parse(raw); } catch { parsed = { raw }; }
-  if (!res.ok) throw new Error(parsed?.error || ("HTTP " + res.status));
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    parsed = { raw };
+  }
+  if (!res.ok) throw new Error(parsed?.error || "HTTP " + res.status);
   return parsed;
 }
 
 async function callTool(name, args) {
   const a = args || {};
   switch (name) {
-    case "roundtable_groups": return callHub("/groups");
-    case "roundtable_group_create": return callHub("/groups", { name: a.name, topic: a.topic });
-    case "roundtable_group_switch": return callHub("/groups/switch", { groupId: a.groupId });
-    case "roundtable_state": return callHub("/state", null, a.group);
-    case "roundtable_transcript": return callHub("/transcript?limit=" + (Number(a.limit) || 30), null, a.group);
-    case "roundtable_join": return callHub("/join", { name: a.name, role: a.role, hint: a.hint, group: a.group });
-    case "roundtable_profile": return callHub("/profile", {
-      token: a.token || JOIN_TOKEN, name: a.name, role: a.role, hint: a.hint, group: a.group,
-    });
-    case "roundtable_say": return callHub("/say", { token: a.token || JOIN_TOKEN, text: a.text, group: a.group });
-    case "roundtable_start": return callHub("/start", { topic: a.topic, rounds: a.rounds, group: a.group });
+    case "roundtable_groups":
+      return callHub("/groups");
+    case "roundtable_group_create":
+      return callHub("/groups", { name: a.name, topic: a.topic });
+    case "roundtable_group_switch":
+      return callHub("/groups/switch", { groupId: a.groupId });
+    case "roundtable_state":
+      return callHub("/state", null, a.group);
+    case "roundtable_transcript":
+      return callHub("/transcript?limit=" + (Number(a.limit) || 30), null, a.group);
+    case "roundtable_join":
+      return callHub("/join", { name: a.name, role: a.role, hint: a.hint, group: a.group });
+    case "roundtable_profile":
+      return callHub("/profile", {
+        token: a.token || JOIN_TOKEN,
+        name: a.name,
+        role: a.role,
+        hint: a.hint,
+        group: a.group,
+      });
+    case "roundtable_say":
+      return callHub("/say", { token: a.token || JOIN_TOKEN, text: a.text, group: a.group });
+    case "roundtable_start":
+      return callHub("/start", { topic: a.topic, rounds: a.rounds, group: a.group });
     // /stop 在桥上只接受 POST；callHub 靠 body 判方法，传空对象强制 POST（不传会走 GET 被 405 拒绝）
-    case "roundtable_stop": return callHub("/stop", { group: a.group });
-    case "roundtable_report": return callHub("/report", {
-      project: a.project, content: a.content, name: a.name, role: a.role, group: a.group,
-    });
-    case "roundtable_message": return callHub("/message", { text: a.text, group: a.group });
-    default: throw new Error("未知工具：" + name);
+    case "roundtable_stop":
+      return callHub("/stop", { group: a.group });
+    case "roundtable_report":
+      return callHub("/report", {
+        project: a.project,
+        content: a.content,
+        name: a.name,
+        role: a.role,
+        group: a.group,
+      });
+    case "roundtable_message":
+      return callHub("/message", { text: a.text, group: a.group });
+    default:
+      throw new Error("未知工具：" + name);
   }
 }
 
@@ -224,8 +256,12 @@ function send(msg) {
 
 async function dispatch(line) {
   let req;
-  try { req = JSON.parse(line); }
-  catch { send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }); return; }
+  try {
+    req = JSON.parse(line);
+  } catch {
+    send({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+    return;
+  }
   if (req.jsonrpc !== "2.0") return;
   const id = req.id;
   const notify = id === undefined || id === null;
@@ -240,28 +276,39 @@ async function dispatch(line) {
           serverInfo: { name: "mini-browser-roundtable", version: "1.0.0" },
         };
         break;
-      case "ping": result = {}; break;
-      case "tools/list": result = { tools: TOOLS }; break;
+      case "ping":
+        result = {};
+        break;
+      case "tools/list":
+        result = { tools: TOOLS };
+        break;
       case "tools/call": {
         const r = await callTool(req.params?.name, req.params?.arguments);
         result = { content: [{ type: "text", text: JSON.stringify(r, null, 2) }] };
         break;
       }
       default:
-        if (!notify) send({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
+        if (!notify)
+          send({ jsonrpc: "2.0", id, error: { code: -32601, message: "Method not found" } });
         return;
     }
     if (!notify) send({ jsonrpc: "2.0", id, result });
   } catch (e) {
     if (!notify) {
       send({
-        jsonrpc: "2.0", id,
-        result: { content: [{ type: "text", text: "调用失败：" + String(e?.message || e) }], isError: true },
+        jsonrpc: "2.0",
+        id,
+        result: {
+          content: [{ type: "text", text: "调用失败：" + String(e?.message || e) }],
+          isError: true,
+        },
       });
     }
   }
 }
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
-rl.on("line", (line) => { if (line.trim()) void dispatch(line); });
+rl.on("line", (line) => {
+  if (line.trim()) void dispatch(line);
+});
 rl.on("close", () => process.exit(0));

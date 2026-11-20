@@ -33,7 +33,11 @@ function tokenEquals(a, b) {
   const x = Buffer.from(String(a || ""));
   const y = Buffer.from(String(b || ""));
   if (x.length !== y.length || !y.length) return false;
-  try { return timingSafeEqual(x, y); } catch { return false; }
+  try {
+    return timingSafeEqual(x, y);
+  } catch {
+    return false;
+  }
 }
 
 /** 这个 host 是否是允许的 B 站媒体 CDN（严格后缀匹配，防 b.bilivideo.com.evil.com） */
@@ -49,7 +53,11 @@ export function isAllowedMediaHost(host) {
  */
 export function isRelayableUrl(rawUrl) {
   let u;
-  try { u = new URL(String(rawUrl || "")); } catch { return false; }
+  try {
+    u = new URL(String(rawUrl || ""));
+  } catch {
+    return false;
+  }
   if (u.protocol !== "https:") return false;
   if (!isAllowedMediaHost(u.hostname)) return false;
   // 锚定到路径（去掉 query 签名）再判扩展名，避免把 ?name=x.mp4 的埋点当成媒体
@@ -76,7 +84,11 @@ export function buildRelayUrl(baseUrl, targetUrl, token) {
 /** 从 /relay 的 query 解析出目标 URL（纯函数，便于自检） */
 export function parseRelayRequest(rawUrl) {
   let u;
-  try { u = new URL(String(rawUrl || ""), "http://127.0.0.1"); } catch { return null; }
+  try {
+    u = new URL(String(rawUrl || ""), "http://127.0.0.1");
+  } catch {
+    return null;
+  }
   return { token: u.searchParams.get("t") || "", target: u.searchParams.get("u") || "" };
 }
 
@@ -86,7 +98,8 @@ function responseHeaders(up) {
     "Content-Type": String(up.headers["content-type"] || "application/octet-stream"),
     "Accept-Ranges": String(up.headers["accept-ranges"] || "bytes"),
     "Access-Control-Allow-Origin": "*",
-    "Access-Control-Expose-Headers": "Content-Range,Accept-Ranges,Content-Length,ETag,Last-Modified",
+    "Access-Control-Expose-Headers":
+      "Content-Range,Accept-Ranges,Content-Length,ETag,Last-Modified",
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
     "X-Media-Relay": "1",
@@ -109,8 +122,18 @@ function pipeUpstream(targetUrl, headers, res, reqMethod, depth, state, httpsGet
     if (status >= 300 && status < 400 && loc && depth < MAX_REDIRECTS) {
       up.resume();
       let next;
-      try { next = new URL(loc, targetUrl).toString(); } catch { res.writeHead(502); res.end(); return; }
-      if (!isRelayableUrl(next)) { res.writeHead(502); res.end(); return; }
+      try {
+        next = new URL(loc, targetUrl).toString();
+      } catch {
+        res.writeHead(502);
+        res.end();
+        return;
+      }
+      if (!isRelayableUrl(next)) {
+        res.writeHead(502);
+        res.end();
+        return;
+      }
       const child = pipeUpstream(next, headers, res, reqMethod, depth + 1, state, httpsGet);
       state.abort = child.abort;
       return;
@@ -122,23 +145,49 @@ function pipeUpstream(targetUrl, headers, res, reqMethod, depth, state, httpsGet
       return;
     }
     res.writeHead(status, responseHeaders(up));
-    if (reqMethod === "HEAD") { up.destroy(); res.end(); return; }
+    if (reqMethod === "HEAD") {
+      up.destroy();
+      res.end();
+      return;
+    }
     let received = 0;
     up.on("data", (chunk) => {
       received += chunk.length;
-      if (received > MAX_UPSTREAM_BYTES) { state.abort(); return; }
+      if (received > MAX_UPSTREAM_BYTES) {
+        state.abort();
+        return;
+      }
       if (!res.write(chunk)) up.pause();
     });
-    up.on("end", () => { if (!res.writableEnded) res.end(); });
-    up.on("error", () => { if (!res.writableEnded) res.end(); });
+    up.on("end", () => {
+      if (!res.writableEnded) res.end();
+    });
+    up.on("error", () => {
+      if (!res.writableEnded) res.end();
+    });
     res.on("drain", () => up.resume());
-    state.abort = () => { try { up.destroy(); } catch { /* 忽略 */ } };
+    state.abort = () => {
+      try {
+        up.destroy();
+      } catch {
+        /* 忽略 */
+      }
+    };
   });
-  req.on("error", () => { if (!res.headersSent) res.writeHead(502); if (!res.writableEnded) res.end(); });
+  req.on("error", () => {
+    if (!res.headersSent) res.writeHead(502);
+    if (!res.writableEnded) res.end();
+  });
   if (typeof req.setTimeout === "function") {
     req.setTimeout(UPSTREAM_TIMEOUT_MS, () => req.destroy(new Error("upstream timeout")));
   }
-  state.abort = () => { try { req.destroy(); } catch { /* 忽略 */ } };
+  state.abort = () => {
+    try {
+      req.destroy();
+    } catch {
+      /* 忽略 */
+    }
+  };
   return { abort: () => state.abort() };
 }
 
@@ -146,7 +195,12 @@ function pipeUpstream(targetUrl, headers, res, reqMethod, depth, state, httpsGet
  * 启动本地媒体中继服务。
  * 返回 { port, baseUrl, urlFor(target), token, close }。
  */
-export function createMediaRelay({ token = randomBytes(24).toString("hex"), port = 0, logger = () => {}, httpsGet = https.get } = {}) {
+export function createMediaRelay({
+  token = randomBytes(24).toString("hex"),
+  port = 0,
+  logger = () => {},
+  httpsGet = https.get,
+} = {}) {
   const HOST = "127.0.0.1";
   let closed = false;
 
@@ -160,20 +214,47 @@ export function createMediaRelay({ token = randomBytes(24).toString("hex"), port
   async function handle(req, res) {
     const actualPort = server.address()?.port;
     const allowedHosts = new Set([
-      `${HOST}:${actualPort}`, `localhost:${actualPort}`, `[::1]:${actualPort}`, `::1:${actualPort}`,
+      `${HOST}:${actualPort}`,
+      `localhost:${actualPort}`,
+      `[::1]:${actualPort}`,
+      `::1:${actualPort}`,
     ]);
     if (!allowedHosts.has(String(req.headers.host || ""))) {
-      res.writeHead(403); res.end("forbidden host"); return;
+      res.writeHead(403);
+      res.end("forbidden host");
+      return;
     }
     let u;
-    try { u = new URL(req.url || "/", `http://${HOST}`); } catch { res.writeHead(400); res.end(); return; }
-    if (u.pathname !== "/relay") { res.writeHead(404); res.end(); return; }
-    if (req.method !== "GET" && req.method !== "HEAD") { res.writeHead(405); res.end(); return; }
+    try {
+      u = new URL(req.url || "/", `http://${HOST}`);
+    } catch {
+      res.writeHead(400);
+      res.end();
+      return;
+    }
+    if (u.pathname !== "/relay") {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      res.writeHead(405);
+      res.end();
+      return;
+    }
 
     const supplied = u.searchParams.get("t") || "";
     const target = u.searchParams.get("u") || "";
-    if (!tokenEquals(supplied, token)) { res.writeHead(401); res.end("bad token"); return; }
-    if (!isRelayableUrl(target)) { res.writeHead(400); res.end("bad target"); return; }
+    if (!tokenEquals(supplied, token)) {
+      res.writeHead(401);
+      res.end("bad token");
+      return;
+    }
+    if (!isRelayableUrl(target)) {
+      res.writeHead(400);
+      res.end("bad target");
+      return;
+    }
 
     const headers = {
       "User-Agent": String(req.headers["user-agent"] || ""),
@@ -190,7 +271,10 @@ export function createMediaRelay({ token = randomBytes(24).toString("hex"), port
   }
 
   return new Promise((resolve, reject) => {
-    const onError = (err) => { logger(`[media-relay] 启动失败：${err.message}`); reject(err); };
+    const onError = (err) => {
+      logger(`[media-relay] 启动失败：${err.message}`);
+      reject(err);
+    };
     server.once("error", onError);
     server.listen(port, HOST, () => {
       server.removeListener("error", onError);
@@ -202,12 +286,13 @@ export function createMediaRelay({ token = randomBytes(24).toString("hex"), port
         baseUrl,
         token,
         urlFor: (target) => buildRelayUrl(baseUrl, target, token),
-        close: () => new Promise((done) => {
-          if (closed) return done();
-          closed = true;
-          server.close(() => done());
-          server.closeAllConnections?.();
-        }),
+        close: () =>
+          new Promise((done) => {
+            if (closed) return done();
+            closed = true;
+            server.close(() => done());
+            server.closeAllConnections?.();
+          }),
       });
     });
   });

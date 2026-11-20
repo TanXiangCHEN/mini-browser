@@ -1,4 +1,4 @@
-import { ftsIndexText } from "./fts";
+import { ftsIndexText } from './fts';
 
 /**
  * 64 位 SimHash（以 16 位十六进制字符串存储）。
@@ -18,7 +18,7 @@ function fnv1a(token: string, seed: number): number {
 }
 
 function hex32(value: number): string {
-  return (value >>> 0).toString(16).padStart(8, "0");
+  return (value >>> 0).toString(16).padStart(8, '0');
 }
 
 /**
@@ -76,10 +76,5 @@ export function simhashDistance(a: string, b: string): number {
 
 /** 4 段 16 bit 分桶：距离 ≤ 3 的两条 hash 至少有一段完全相同（鸽巢原理） */
 export function simhashBands(hash: string): string[] {
-  return [
-    hash.slice(0, 4),
-    hash.slice(4, 8),
-    hash.slice(8, 12),
-    hash.slice(12, 16),
-  ];
+  return [hash.slice(0, 4), hash.slice(4, 8), hash.slice(8, 12), hash.slice(12, 16)];
 }

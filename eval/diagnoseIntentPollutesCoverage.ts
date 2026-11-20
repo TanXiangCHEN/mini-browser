@@ -22,15 +22,15 @@
  * 用法：
  *   npx tsx eval/diagnoseIntentPollutesCoverage.ts
  */
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { canonicalUrl, titleCoverage } from "../src/recall";
-import { stripIntentModifiers } from "../src/recall/fts";
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { canonicalUrl, titleCoverage } from '../src/recall';
+import { stripIntentModifiers } from '../src/recall/fts';
 
 const EVAL_DIR = dirname(fileURLToPath(import.meta.url));
-const CORPUS_PATH = join(EVAL_DIR, "corpus.real.jsonl");
-const QUERIES_PATH = join(EVAL_DIR, "queries.addressbar.jsonl");
+const CORPUS_PATH = join(EVAL_DIR, 'corpus.real.jsonl');
+const QUERIES_PATH = join(EVAL_DIR, 'queries.addressbar.jsonl');
 
 interface CorpusPage {
   url: string;
@@ -48,9 +48,9 @@ interface AddressBarQuery {
 }
 
 function loadJsonl<T>(path: string): T[] {
-  return readFileSync(path, "utf8")
+  return readFileSync(path, 'utf8')
     .split(/\r?\n/)
-    .filter((l) => l.trim() !== "")
+    .filter((l) => l.trim() !== '')
     .map((l) => JSON.parse(l) as T);
 }
 
@@ -61,7 +61,7 @@ function matchOf(cov: number): number {
 
 function main(): void {
   if (!existsSync(CORPUS_PATH) || !existsSync(QUERIES_PATH)) {
-    console.error("缺少语料或查询集");
+    console.error('缺少语料或查询集');
     process.exit(1);
   }
   const pages = loadJsonl<CorpusPage>(CORPUS_PATH);
@@ -71,11 +71,10 @@ function main(): void {
   // 手工挑出已知的 Top-1 未中样本（来自 --debug-top1 实测）
   const suspects = queries.filter(
     (q) =>
-      q.expectedUrl !== null &&
-      ["Árbol de api", "font - CSS api", "Grid Column"].includes(q.query),
+      q.expectedUrl !== null && ['Árbol de api', 'font - CSS api', 'Grid Column'].includes(q.query),
   );
 
-  console.log("== 意图词对标题覆盖度的影响（Top-1 未中样本）==\n");
+  console.log('== 意图词对标题覆盖度的影响（Top-1 未中样本）==\n');
   for (const q of suspects) {
     const expected = byUrl.get(canonicalUrl(q.expectedUrl!) || q.expectedUrl!);
     const strip = stripIntentModifiers(q.query);
@@ -83,20 +82,16 @@ function main(): void {
 
     console.log(`查询「${q.query}」  实体部分「${entity}」`);
     if (!expected) {
-      console.log("  期望页不在语料里");
+      console.log('  期望页不在语料里');
       continue;
     }
     const covFull = titleCoverage(q.query, expected.title);
     const covStrip = titleCoverage(entity, expected.title);
     console.log(`  期望页标题：${expected.title}`);
+    console.log(`  cov(原查询)=${covFull.toFixed(4)} → match=${matchOf(covFull).toFixed(4)}`);
+    console.log(`  cov(实体部分)=${covStrip.toFixed(4)} → match=${matchOf(covStrip).toFixed(4)}`);
     console.log(
-      `  cov(原查询)=${covFull.toFixed(4)} → match=${matchOf(covFull).toFixed(4)}`,
-    );
-    console.log(
-      `  cov(实体部分)=${covStrip.toFixed(4)} → match=${matchOf(covStrip).toFixed(4)}`,
-    );
-    console.log(
-      `  结论：${covStrip > covFull ? "实体部分的覆盖度更高，可用" : "实体部分没有改善"}`,
+      `  结论：${covStrip > covFull ? '实体部分的覆盖度更高，可用' : '实体部分没有改善'}`,
     );
     console.log();
   }
@@ -123,17 +118,15 @@ function main(): void {
       }
     }
   }
-  console.log("== 全量体检：地址栏集正向查询 ==");
+  console.log('== 全量体检：地址栏集正向查询 ==');
   console.log(`  含意图词的查询：${withIntent} 条`);
   console.log(`  旧口径 cov(原查询) = -1（正确页被判定为标题不匹配）：${fullNegative} 条`);
   console.log(`  新口径（实体部分）能救回（cov ≥ 0）：${stripPositive} 条`);
   if (samples.length > 0) {
-    console.log("  样例：");
+    console.log('  样例：');
     for (const s of samples) console.log(s);
   }
-  console.log(
-    `  结论：排序层修复后，这 ${stripPositive} 条正确页不再掉到 0.2 地板，`,
-  );
+  console.log(`  结论：排序层修复后，这 ${stripPositive} 条正确页不再掉到 0.2 地板，`);
   console.log(
     `        与「URL 路径含意图词的噪声页」按标题覆盖度拉开差距（ranker.ts 的 titleCoverageOf）。`,
   );

@@ -23,16 +23,16 @@
  *       （Electron 每个 webRequest 事件只允许一个 listener），抓到的是处理前的值。
  *       必须让本地服务端收头。
  */
-import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const TMP = join(ROOT, ".tmp", "clienthints");
-const PROBE = join(TMP, "probe.cjs");
-const RESULT = join(TMP, "headers.json");
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const TMP = join(ROOT, '.tmp', 'clienthints');
+const PROBE = join(TMP, 'probe.cjs');
+const RESULT = join(TMP, 'headers.json');
 const PORT = 8893;
 
 /** 真 Chrome 157 实测值（见 .tmp/hdr-chrome-real.json / .tmp/fplab/chrome.json） */
@@ -88,24 +88,44 @@ app.whenReady().then(async () => {
   app.exit(0);
 }).catch((e) => { fs.writeFileSync(OUT, "ERR " + String((e && e.stack) || e), "utf8"); app.exit(1); });
 `;
-writeFileSync(PROBE, probeCode, "utf8");
+writeFileSync(PROBE, probeCode, 'utf8');
 
-console.log("[clienthints] 起 Electron 实例并监听本地端口 …");
-const electronBin = join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "electron.cmd" : "electron");
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "ELECTRON_RUN_AS_NODE"));
+console.log('[clienthints] 起 Electron 实例并监听本地端口 …');
+const electronBin = join(
+  ROOT,
+  'node_modules',
+  '.bin',
+  process.platform === 'win32' ? 'electron.cmd' : 'electron',
+);
+const env = Object.fromEntries(
+  Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RUN_AS_NODE'),
+);
 
 await new Promise((resolve) => {
-  const proc = spawn(electronBin, [".tmp/clienthints/probe.cjs"], { cwd: ROOT, env, stdio: "ignore", shell: true });
-  const timer = setTimeout(() => { try { proc.kill(); } catch {} resolve(); }, 90000);
-  proc.on("exit", () => { clearTimeout(timer); resolve(); });
+  const proc = spawn(electronBin, ['.tmp/clienthints/probe.cjs'], {
+    cwd: ROOT,
+    env,
+    stdio: 'ignore',
+    shell: true,
+  });
+  const timer = setTimeout(() => {
+    try {
+      proc.kill();
+    } catch {}
+    resolve();
+  }, 90000);
+  proc.on('exit', () => {
+    clearTimeout(timer);
+    resolve();
+  });
 });
 
 if (!existsSync(RESULT)) {
-  console.error("[clienthints] FAIL · 探针未产出结果");
+  console.error('[clienthints] FAIL · 探针未产出结果');
   process.exit(1);
 }
-const raw = readFileSync(RESULT, "utf8");
-if (raw.startsWith("ERR")) {
+const raw = readFileSync(RESULT, 'utf8');
+if (raw.startsWith('ERR')) {
   console.error(`[clienthints] FAIL · ${raw}`);
   process.exit(1);
 }
@@ -117,7 +137,7 @@ let failed = 0;
 function expect(label, actual, expected) {
   const ok = actual === expected;
   if (!ok) failed += 1;
-  console.log(`  [${ok ? "PASS" : "FAIL"}] ${label}`);
+  console.log(`  [${ok ? 'PASS' : 'FAIL'}] ${label}`);
   if (!ok) console.log(`         实际: ${String(actual)}\n         期望: ${String(expected)}`);
 }
 
@@ -126,36 +146,53 @@ const h = (name) => {
   return k ? headers[k] : undefined;
 };
 
-console.log("[clienthints] 一、请求头层（真 Chrome 逐字节对齐）");
-expect("Sec-CH-UA 存在且为 Chrome 品牌格式",
-  h("sec-ch-ua"), REAL_CHROME_UA_HINT.replaceAll("157", String(ELECTRON_CHROME_MAJOR)));
-expect("Sec-CH-UA-Mobile 存在", h("sec-ch-ua-mobile"), "?0");
-expect("Sec-CH-UA-Platform 存在", h("sec-ch-ua-platform"), '"Windows"');
-expect("UA 头用 Chrome 缩减版本号（真 Chrome 157 的 UA 构建号与补丁号均为 0）",
-  /Chrome\/\d+\.0\.0\.0 Safari\/537\.36$/.test(String(h("user-agent")) || ""), true);
+console.log('[clienthints] 一、请求头层（真 Chrome 逐字节对齐）');
+expect(
+  'Sec-CH-UA 存在且为 Chrome 品牌格式',
+  h('sec-ch-ua'),
+  REAL_CHROME_UA_HINT.replaceAll('157', String(ELECTRON_CHROME_MAJOR)),
+);
+expect('Sec-CH-UA-Mobile 存在', h('sec-ch-ua-mobile'), '?0');
+expect('Sec-CH-UA-Platform 存在', h('sec-ch-ua-platform'), '"Windows"');
+expect(
+  'UA 头用 Chrome 缩减版本号（真 Chrome 157 的 UA 构建号与补丁号均为 0）',
+  /Chrome\/\d+\.0\.0\.0 Safari\/537\.36$/.test(String(h('user-agent')) || ''),
+  true,
+);
 
-console.log("[clienthints] 二、页内层（注入必须赶在首个文档之前生效）");
-expect("页内 UA 无 Electron 标识", /Electron/.test(page.ua), false);
-expect("页内 UA-CH 品牌为 Chrome 品牌（非原生 Not:A-Brand/Chromium）",
-  page.brands.includes("Google Chrome/" + ELECTRON_CHROME_MAJOR), true);
-expect("页内 navigator.webdriver 为 false", page.webdriver, false);
+console.log('[clienthints] 二、页内层（注入必须赶在首个文档之前生效）');
+expect('页内 UA 无 Electron 标识', /Electron/.test(page.ua), false);
+expect(
+  '页内 UA-CH 品牌为 Chrome 品牌（非原生 Not:A-Brand/Chromium）',
+  page.brands.includes('Google Chrome/' + ELECTRON_CHROME_MAJOR),
+  true,
+);
+expect('页内 navigator.webdriver 为 false', page.webdriver, false);
 
-console.log("[clienthints] 三、请求头 vs 页内（自相矛盾 = 伪装铁证）");
+console.log('[clienthints] 三、请求头 vs 页内（自相矛盾 = 伪装铁证）');
 // Accept-Language 的 q 值列表必须与 navigator.languages 一一对应
-const acceptLang = String(h("accept-language") || "");
-const langList = acceptLang.split(",").map((s) => s.split(";")[0].trim()).filter(Boolean);
-expect("Accept-Language 列表与 navigator.languages 一致",
-  JSON.stringify(langList), JSON.stringify(page.languages));
+const acceptLang = String(h('accept-language') || '');
+const langList = acceptLang
+  .split(',')
+  .map((s) => s.split(';')[0].trim())
+  .filter(Boolean);
+expect(
+  'Accept-Language 列表与 navigator.languages 一致',
+  JSON.stringify(langList),
+  JSON.stringify(page.languages),
+);
 // DNT 头存在 ⇔ 页内 doNotTrack === "1"
-expect("DNT 头与 navigator.doNotTrack 一致",
-  (h("dnt") !== undefined), page.doNotTrack === "1");
+expect('DNT 头与 navigator.doNotTrack 一致', h('dnt') !== undefined, page.doNotTrack === '1');
 // Sec-GPC 头存在 ⇔ 页内 globalPrivacyControl === true
-expect("Sec-GPC 头与 navigator.globalPrivacyControl 一致",
-  (h("sec-gpc") !== undefined), page.globalPrivacyControl === true);
+expect(
+  'Sec-GPC 头与 navigator.globalPrivacyControl 一致',
+  h('sec-gpc') !== undefined,
+  page.globalPrivacyControl === true,
+);
 // Sec-CH-UA 头的主版本必须与页内 UA-CH 品牌的主版本一致
-const hintMajor = (String(h("sec-ch-ua") || "").match(/"Google Chrome";v="(\d+)"/) || [])[1];
-const pageMajor = (page.brands.find((b) => b.startsWith("Google Chrome/")) || "").split("/")[1];
-expect("Sec-CH-UA 头主版本与页内 UA-CH 品牌主版本一致", hintMajor, pageMajor);
+const hintMajor = (String(h('sec-ch-ua') || '').match(/"Google Chrome";v="(\d+)"/) || [])[1];
+const pageMajor = (page.brands.find((b) => b.startsWith('Google Chrome/')) || '').split('/')[1];
+expect('Sec-CH-UA 头主版本与页内 UA-CH 品牌主版本一致', hintMajor, pageMajor);
 
-console.log(`[clienthints] ${failed === 0 ? "ALL_PASS" : failed + " 项失败"}`);
+console.log(`[clienthints] ${failed === 0 ? 'ALL_PASS' : failed + ' 项失败'}`);
 process.exit(failed === 0 ? 0 : 1);

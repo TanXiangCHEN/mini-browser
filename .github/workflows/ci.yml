@@ -1,0 +1,110 @@
+name: CI
+
+# 触发条件：推送到主线和所有 PR。
+# 注意：本仓库若尚未配置远端，此文件不会自动运行 —— 需要推到 GitHub 并在
+# 仓库 Settings → Actions 中确认 workflow 已启用。
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch: # 允许手动触发，便于首次验证
+
+# 同一分支的新提交取消上一次未完成的运行，避免排队浪费
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ---------- 快检：几秒级，失败就不必往下跑 ----------
+  static:
+    name: 静态检查（lint + 格式 + 类型）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22' # 与 package.json 的 engines 一致
+          cache: npm
+
+      - name: 安装依赖
+        # 跳过 Electron 二进制下载：静态检查与单测都不需要它，
+        # 能省下约 250MB 下载和数十秒。真正需要 Electron 的 e2e 不在此 job。
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: Prettier 格式检查
+        run: npm run format:check
+
+      - name: TypeScript 类型检查
+        # tsc 覆盖 src / test / demo / eval；
+        # app.js 与 electron/ 由 ESLint 的 no-undef 兜底（见 README 分工说明）
+        run: npm run typecheck
+
+  # ---------- 单元测试 ----------
+  test:
+    name: 单元测试
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安装依赖
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+
+      - name: vitest
+        run: npm test
+
+  # ---------- 安全门禁 ----------
+  security:
+    name: 安全门禁
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安装依赖
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+
+      - name: security:check
+        # 校验 UI 三件套完整、渲染进程沙箱、零 npm 运行依赖、UA 与内核一致。
+        # 其中「安装包未签名」在 CI 里必然是 WARN，属预期，不会让本步失败。
+        run: npm run security:check
+
+  # ---------- 构建配置可打包性（dry-run，不出包） ----------
+  build-check:
+    name: 打包配置校验
+    runs-on: windows-latest # 打包目标是 NSIS/Windows，配置校验需在 Windows 上才有意义
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安装依赖
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+        run: npm ci --no-audit --no-fund
+
+      - name: build:check（dry-run）
+        # 只校验配置与命令拼装，不真正打包，因此不需要 Electron 二进制
+        run: npm run build:check

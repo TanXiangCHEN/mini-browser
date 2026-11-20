@@ -1,7 +1,7 @@
-import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { existsSync, mkdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, extname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import { dirname, extname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   HotIndex,
   PersistentIndex,
@@ -11,21 +11,12 @@ import {
   createLocalHint,
   type FilterCriteria,
   type TimeWindow,
-} from "../src/recall";
-import {
-  parseQuery,
-  type IntentKey,
-  type ParseConfig,
-  type ParseResult,
-} from "../src/queryParser";
-import {
-  SEED_ENTRIES,
-  toMemoryDocuments,
-  toStoreDocuments,
-} from "./seedData";
-import { embed, warmupEmbedder } from "./embed";
-import { gateVecCandidates } from "../src/recall/vecConfig";
-import { Agent, fetch as undiciFetch } from "undici";
+} from '../src/recall';
+import { parseQuery, type IntentKey, type ParseConfig, type ParseResult } from '../src/queryParser';
+import { SEED_ENTRIES, toMemoryDocuments, toStoreDocuments } from './seedData';
+import { embed, warmupEmbedder } from './embed';
+import { gateVecCandidates } from '../src/recall/vecConfig';
+import { Agent, fetch as undiciFetch } from 'undici';
 
 /**
  * 地址栏 demo 后端。
@@ -45,18 +36,18 @@ import { Agent, fetch as undiciFetch } from "undici";
  */
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const ROOT = resolve(HERE, "..");
+const ROOT = resolve(HERE, '..');
 // 数据目录可用 OMNIBOX_DATA_DIR 覆盖（测试时指向一次性目录，避免污染 demo/.data）
 const DATA_DIR = process.env.OMNIBOX_DATA_DIR
   ? resolve(process.env.OMNIBOX_DATA_DIR)
-  : join(HERE, ".data");
-const DB_PATH = join(DATA_DIR, "index.db");
-const INDEX_HTML = join(HERE, "index.html");
-const APP_HTML = join(ROOT, "index.html");
+  : join(HERE, '.data');
+const DB_PATH = join(DATA_DIR, 'index.db');
+const INDEX_HTML = join(HERE, 'index.html');
+const APP_HTML = join(ROOT, 'index.html');
 // 视差滚动页面用的海洋视觉素材（图片/字体），只读
-const ASSETS_DIR = join(HERE, "assets");
+const ASSETS_DIR = join(HERE, 'assets');
 /** 迷你浏览器（项目根 index.html）使用的素材目录 */
-const ROOT_ASSETS_DIR = join(ROOT, "assets");
+const ROOT_ASSETS_DIR = join(ROOT, 'assets');
 const PORT = Number(process.env.PORT ?? 4321);
 // Web 完整模式内核（懒加载的独立 ESM 模块，不参与 TS 类型检查）
 let kernelApi: any = null;
@@ -64,18 +55,18 @@ const BUDGET_MS = 30;
 const MAX_ALIASES_PER_DOC = 3;
 
 const HOSTS = [
-  "github.com",
-  "developer.mozilla.org",
-  "zhihu.com",
-  "bilibili.com",
-  "google.com",
-  "bing.com",
-  "youtube.com",
-  "npmjs.com",
-  "react.dev",
-  "vuejs.org",
-  "rust-lang.org",
-  "sqlite.org",
+  'github.com',
+  'developer.mozilla.org',
+  'zhihu.com',
+  'bilibili.com',
+  'google.com',
+  'bing.com',
+  'youtube.com',
+  'npmjs.com',
+  'react.dev',
+  'vuejs.org',
+  'rust-lang.org',
+  'sqlite.org',
 ];
 
 const PARSE_CONFIG: ParseConfig = {
@@ -95,10 +86,9 @@ const index = new PersistentIndex({
   embed,
   maxAliasesPerDoc: MAX_ALIASES_PER_DOC,
 });
-const orchestrator = new RecallOrchestrator(
-  [hot, trie, index.fts, index.vec],
-  { budgetMs: BUDGET_MS },
-);
+const orchestrator = new RecallOrchestrator([hot, trie, index.fts, index.vec], {
+  budgetMs: BUDGET_MS,
+});
 const localHint = createLocalHint({ hot, trie });
 
 let coldStartMs = 0;
@@ -150,13 +140,7 @@ function serializeParse(parsed: ParseResult): Record<string, unknown> {
   };
 }
 
-const INTENT_KEYS: IntentKey[] = [
-  "navigate",
-  "search",
-  "local",
-  "command",
-  "siteSearch",
-];
+const INTENT_KEYS: IntentKey[] = ['navigate', 'search', 'local', 'command', 'siteSearch'];
 
 function buildIntentBars(intents: Record<IntentKey, number>) {
   return INTENT_KEYS.map((key) => ({
@@ -167,20 +151,20 @@ function buildIntentBars(intents: Record<IntentKey, number>) {
 
 /** 合法过滤条件白名单解析；非法输入一律丢弃（不抛错） */
 function parseFilters(raw: unknown): FilterCriteria | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
+  if (!raw || typeof raw !== 'object') return undefined;
   const r = raw as Record<string, unknown>;
   const out: FilterCriteria = {};
-  const windows: TimeWindow[] = ["today", "week", "month"];
-  if (typeof r.timeWindow === "string" && windows.includes(r.timeWindow as TimeWindow)) {
+  const windows: TimeWindow[] = ['today', 'week', 'month'];
+  if (typeof r.timeWindow === 'string' && windows.includes(r.timeWindow as TimeWindow)) {
     out.timeWindow = r.timeWindow as TimeWindow;
   }
-  if (typeof r.minVisits === "number" && Number.isFinite(r.minVisits) && r.minVisits > 0) {
+  if (typeof r.minVisits === 'number' && Number.isFinite(r.minVisits) && r.minVisits > 0) {
     out.minVisits = Math.floor(r.minVisits);
   }
-  if (typeof r.host === "string" && r.host.trim() !== "") {
+  if (typeof r.host === 'string' && r.host.trim() !== '') {
     out.host = r.host.trim().toLowerCase();
   }
-  if (typeof r.lang === "string" && ["zh", "en"].includes(r.lang)) {
+  if (typeof r.lang === 'string' && ['zh', 'en'].includes(r.lang)) {
     out.lang = r.lang;
   }
   return Object.keys(out).length > 0 ? out : undefined;
@@ -191,14 +175,14 @@ async function handleQuery(input: string, filters?: FilterCriteria) {
   const parsed = parseQuery({
     raw: input,
     now: Date.now(),
-    locale: "zh-CN",
+    locale: 'zh-CN',
     config: PARSE_CONFIG,
     localHint,
   });
 
-  const hasCommand = parsed.directives.some((d) => d.type === "command");
+  const hasCommand = parsed.directives.some((d) => d.type === 'command');
   const queryForRecall = parsed.normalized.trim();
-  const skipped = hasCommand || queryForRecall === "";
+  const skipped = hasCommand || queryForRecall === '';
 
   const recall = skipped
     ? { candidates: [], timings: {}, dropped: [] as string[] }
@@ -206,7 +190,7 @@ async function handleQuery(input: string, filters?: FilterCriteria) {
         parsed.normalized,
         parsed.plan.localChannels,
         parsed.plan.maxCandidatesPerSource,
-        "zh-CN",
+        'zh-CN',
         filters,
       );
 
@@ -238,13 +222,13 @@ async function handleQuery(input: string, filters?: FilterCriteria) {
       hitBudget,
     },
     groups: {
-      local: candidates.filter((c) => c.source === "hot" || c.source === "trie"),
-      search: candidates.filter((c) => c.source === "fts" || c.source === "vec"),
+      local: candidates.filter((c) => c.source === 'hot' || c.source === 'trie'),
+      search: candidates.filter((c) => c.source === 'fts' || c.source === 'vec'),
     },
   };
 }
 
-const VISIT_QUERY_HASH = "visit";
+const VISIT_QUERY_HASH = 'visit';
 
 /** 稳定 id：同一 URL 的多次访问映射到同一文档，避免重复建条目 */
 function visitDocId(url: string): string {
@@ -265,9 +249,9 @@ function visitDocId(url: string): string {
 async function recordVisit(rawUrl: string, rawTitle: string) {
   const url = canonicalUrl(rawUrl).trim();
   if (!/^https?:\/\//i.test(url)) {
-    throw new Error("url 必须是 http(s) 地址");
+    throw new Error('url 必须是 http(s) 地址');
   }
-  const title = (typeof rawTitle === "string" ? rawTitle : "").trim().slice(0, 200);
+  const title = (typeof rawTitle === 'string' ? rawTitle : '').trim().slice(0, 200);
   const now = Date.now();
 
   await index
@@ -277,7 +261,7 @@ async function recordVisit(rawUrl: string, rawTitle: string) {
   const known = await index.debugGetDocument(url).catch(() => null);
   if (!known) {
     await index.upsertDocuments([
-      { id: visitDocId(url), url, title, body: "", visits: 1, lastVisit: now },
+      { id: visitDocId(url), url, title, body: '', visits: 1, lastVisit: now },
     ]);
     await index.flush();
   }
@@ -315,8 +299,8 @@ async function status() {
     uptimeMs: Date.now() - startedAt,
     budgetMs: BUDGET_MS,
     maxAliasesPerDoc: MAX_ALIASES_PER_DOC,
-    channels: ["hot", "trie", "fts", "vec"],
-    dbPathRelative: "demo/.data/index.db",
+    channels: ['hot', 'trie', 'fts', 'vec'],
+    dbPathRelative: 'demo/.data/index.db',
   };
 }
 
@@ -327,12 +311,12 @@ async function status() {
 const PROXY_TIMEOUT_MS = 30_000; // 慢链路容忍：CN→GitHub 实测整页 ~20s（首字节 1s，正文限速）
 const PROXY_MAX_BYTES = 5 * 1024 * 1024;
 // 默认拒绝内网/本机目标（SSRF 防护）；测试时用环境变量放行本地 mock 站
-const PROXY_ALLOW_PRIVATE = process.env.OMNIBOX_PROXY_ALLOW_PRIVATE === "1";
+const PROXY_ALLOW_PRIVATE = process.env.OMNIBOX_PROXY_ALLOW_PRIVATE === '1';
 
 const PROXY_FETCH_HEADERS = {
-  "user-agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) OmniboxMiniBrowser/0.1",
-  accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-  "accept-language": "zh-CN,zh;q=0.9,en;q=0.8",
+  'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) OmniboxMiniBrowser/0.1',
+  accept: 'text/html,application/xhtml+xml;q=0.9,*/*;q=0.8',
+  'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
 };
 
 /**
@@ -342,7 +326,7 @@ const PROXY_FETCH_HEADERS = {
  * 仅对列出的主机启用；其余站点走系统解析直连。IP 由实测筛选，失效可增删。
  */
 const PROXY_IP_CANDIDATES: Record<string, string[]> = {
-  "github.com": ["140.82.113.3", "140.82.112.3", "140.82.114.3", "20.205.243.166"],
+  'github.com': ['140.82.113.3', '140.82.112.3', '140.82.114.3', '20.205.243.166'],
 };
 
 /** 固定解析结果的 lookup：跳过系统 DNS，直接返回候选 IP（FastGithub 同款思路）。
@@ -417,36 +401,41 @@ function proxyCacheSet(key: string, body: Buffer): void {
  */
 function proxyHostBlocked(hostname: string): boolean {
   if (PROXY_ALLOW_PRIVATE) return false;
-  const h = hostname.toLowerCase().replace(/\.$/, "");
-  if (h === "localhost" || h.endsWith(".localhost") || h.endsWith(".local") || h.endsWith(".internal")) {
+  const h = hostname.toLowerCase().replace(/\.$/, '');
+  if (
+    h === 'localhost' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h.endsWith('.internal')
+  ) {
     return true;
   }
   if (/^127\.|^10\.|^192\.168\.|^169\.254\.|^0\./.test(h)) return true;
   if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
-  if (h === "::1" || h === "[::1]" || h.startsWith("[::")) return true;
+  if (h === '::1' || h === '[::1]' || h.startsWith('[::')) return true;
   return false;
 }
 
 function escapeHtmlAttr(s: string): string {
   return s
-    .replace(/&/g, "&amp;")
-    .replace(/"/g, "&quot;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
 }
 
 /** 优先响应头 charset，缺失时嗅探前 4KB 的 meta；解码失败回退 utf-8 */
 function decodeHtmlBody(buf: Buffer, contentType: string): string {
-  let label = /charset\s*=\s*"?([\w-]+)"?/i.exec(contentType)?.[1] ?? "";
+  let label = /charset\s*=\s*"?([\w-]+)"?/i.exec(contentType)?.[1] ?? '';
   if (!label) {
-    const head = buf.subarray(0, 4096).toString("latin1");
-    label = /charset\s*=\s*["']?([\w-]+)/i.exec(head)?.[1] ?? "";
+    const head = buf.subarray(0, 4096).toString('latin1');
+    label = /charset\s*=\s*["']?([\w-]+)/i.exec(head)?.[1] ?? '';
   }
-  if (!label) return buf.toString("utf8");
+  if (!label) return buf.toString('utf8');
   try {
     return new TextDecoder(label.trim()).decode(buf);
   } catch {
-    return buf.toString("utf8");
+    return buf.toString('utf8');
   }
 }
 
@@ -485,11 +474,13 @@ function proxyError(res: ServerResponse, code: number, message: string): void {
   const html =
     '<!DOCTYPE html><meta charset="utf-8"><title>omnibox-proxy error</title>' +
     "<script>try{parent.postMessage({__omniboxProxy:true,type:'proxyError'," +
-    "message:" + JSON.stringify(message) + "},'*');}catch(e){}<\/script>";
+    'message:' +
+    JSON.stringify(message) +
+    "},'*');}catch(e){}<\/script>";
   res.writeHead(code, {
-    "content-type": "text/html; charset=utf-8",
-    "cache-control": "no-store",
-    "x-content-type-options": "nosniff",
+    'content-type': 'text/html; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
   });
   res.end(html);
 }
@@ -515,7 +506,7 @@ function describeFetchError(err: unknown): string {
     parts.push(e.cause.message);
   }
   const base = e.message || String(err);
-  return parts.length ? `${base}（${parts.join(" · ")}）` : base;
+  return parts.length ? `${base}（${parts.join(' · ')}）` : base;
 }
 
 /**
@@ -537,26 +528,24 @@ async function fetchUpstreamRace(
       label: `ip:${ip}`,
       run: (signal: AbortSignal) =>
         undiciFetch(target, {
-          redirect: "follow",
+          redirect: 'follow',
           signal,
           headers: PROXY_FETCH_HEADERS,
           dispatcher: pinnedIpAgent(target.hostname, ip),
         }) as Promise<UpstreamResponse>,
     })),
     {
-      label: "direct",
+      label: 'direct',
       run: (signal: AbortSignal) =>
         fetch(target, {
-          redirect: "follow",
+          redirect: 'follow',
           signal,
           headers: PROXY_FETCH_HEADERS,
         }) as Promise<UpstreamResponse>,
     },
   ];
   const controllers = lanes.map(() => new AbortController());
-  const killers = controllers.map((ac) =>
-    setTimeout(() => ac.abort(), PROXY_TIMEOUT_MS),
-  );
+  const killers = controllers.map((ac) => setTimeout(() => ac.abort(), PROXY_TIMEOUT_MS));
   const attempts = lanes.map(async (lane, i) => {
     if (i > 0) {
       // 错峰启动，摊开同时被重置的风险
@@ -586,20 +575,20 @@ async function fetchUpstreamRace(
 }
 
 async function handleProxy(reqUrl: URL, res: ServerResponse): Promise<void> {
-  const targetRaw = reqUrl.searchParams.get("url") ?? "";
+  const targetRaw = reqUrl.searchParams.get('url') ?? '';
   let target: URL;
   try {
     target = new URL(targetRaw);
   } catch {
-    proxyError(res, 400, "缺少或非法的 url 参数");
+    proxyError(res, 400, '缺少或非法的 url 参数');
     return;
   }
-  if (target.protocol !== "http:" && target.protocol !== "https:") {
-    proxyError(res, 400, "仅支持 http(s) 地址");
+  if (target.protocol !== 'http:' && target.protocol !== 'https:') {
+    proxyError(res, 400, '仅支持 http(s) 地址');
     return;
   }
   if (proxyHostBlocked(target.hostname)) {
-    proxyError(res, 403, "禁止代理内网/本机地址（SSRF 防护）");
+    proxyError(res, 403, '禁止代理内网/本机地址（SSRF 防护）');
     return;
   }
 
@@ -607,9 +596,9 @@ async function handleProxy(reqUrl: URL, res: ServerResponse): Promise<void> {
   if (cached) {
     console.log(`[proxy] ${target.href} ← 缓存命中`);
     res.writeHead(200, {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
     });
     res.end(cached.body);
     return;
@@ -619,7 +608,7 @@ async function handleProxy(reqUrl: URL, res: ServerResponse): Promise<void> {
     const startedAt = Date.now();
     const { upstream, label } = await fetchUpstreamRace(target);
     const finalUrl = upstream.url || target.toString();
-    const contentType = upstream.headers.get("content-type") ?? "";
+    const contentType = upstream.headers.get('content-type') ?? '';
     const isHtml = /text\/html|xhtml/i.test(contentType);
 
     if (!upstream.ok && !isHtml) {
@@ -632,16 +621,16 @@ async function handleProxy(reqUrl: URL, res: ServerResponse): Promise<void> {
       `[proxy] ${target.href} ← ${upstream.status} ${buf.byteLength}B ${Date.now() - startedAt}ms（${label}）`,
     );
     if (buf.byteLength > PROXY_MAX_BYTES) {
-      proxyError(res, 502, "目标文档超过代理大小上限");
+      proxyError(res, 502, '目标文档超过代理大小上限');
       return;
     }
 
     // 非 HTML（图片等）：直接透传字节，不注入
     if (!isHtml) {
       res.writeHead(upstream.status, {
-        "content-type": contentType || "application/octet-stream",
-        "cache-control": "no-store",
-        "x-content-type-options": "nosniff",
+        'content-type': contentType || 'application/octet-stream',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
       });
       res.end(buf);
       return;
@@ -649,28 +638,28 @@ async function handleProxy(reqUrl: URL, res: ServerResponse): Promise<void> {
 
     let html = decodeHtmlBody(buf, contentType);
     // 剥离文档内 CSP（响应头 CSP 不会被转发，这里只清 meta）
-    html = html.replace(/<meta[^>]+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, "");
+    html = html.replace(/<meta[^>]+http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/gi, '');
     // 禁 meta refresh 跳转逃逸
     html = html.replace(
       /<meta[^>]+http-equiv\s*=\s*["']?refresh["']?[^>]*>/gi,
-      "<!-- omnibox-proxy: meta refresh removed -->",
+      '<!-- omnibox-proxy: meta refresh removed -->',
     );
     // 注入 <base>（相对资源/链接按最终 URL 解析）与导航拦截脚本
     const inject =
       `<base href="${escapeHtmlAttr(finalUrl)}">` +
-      PROXY_SCRIPT.replace("__OMNIBOX_REAL_URL__", JSON.stringify(finalUrl));
+      PROXY_SCRIPT.replace('__OMNIBOX_REAL_URL__', JSON.stringify(finalUrl));
     if (/<head[^>]*>/i.test(html)) {
       html = html.replace(/<head[^>]*>/i, (m) => m + inject);
     } else {
       html = inject + html;
     }
 
-    const served = Buffer.from(html, "utf8");
+    const served = Buffer.from(html, 'utf8');
     if (upstream.status === 200) proxyCacheSet(target.href, served);
     res.writeHead(200, {
-      "content-type": "text/html; charset=utf-8",
-      "cache-control": "no-store",
-      "x-content-type-options": "nosniff",
+      'content-type': 'text/html; charset=utf-8',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
     });
     res.end(served);
   } catch (err) {
@@ -686,17 +675,17 @@ async function handleProxy(reqUrl: URL, res: ServerResponse): Promise<void> {
 // ---------------------------------------------------------------------------
 
 function setCommonHeaders(res: ServerResponse): void {
-  res.setHeader("Access-Control-Allow-Origin", "*");
-  res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
-  res.setHeader("Access-Control-Allow-Headers", "content-type");
-  res.setHeader("Cache-Control", "no-store");
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+  res.setHeader('Access-Control-Allow-Headers', 'content-type');
+  res.setHeader('Cache-Control', 'no-store');
 }
 
 function sendJson(res: ServerResponse, code: number, payload: unknown): void {
   const body = JSON.stringify(payload);
   res.writeHead(code, {
-    "content-type": "application/json; charset=utf-8",
-    "content-length": Buffer.byteLength(body),
+    'content-type': 'application/json; charset=utf-8',
+    'content-length': Buffer.byteLength(body),
   });
   res.end(body);
 }
@@ -706,45 +695,45 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
   let size = 0;
   for await (const chunk of req) {
     size += chunk.length;
-    if (size > 64 * 1024) throw new Error("请求体过大");
+    if (size > 64 * 1024) throw new Error('请求体过大');
     chunks.push(Buffer.from(chunk));
   }
-  const text = Buffer.concat(chunks).toString("utf8").trim();
-  if (text === "") return {};
+  const text = Buffer.concat(chunks).toString('utf8').trim();
+  if (text === '') return {};
   const value: unknown = JSON.parse(text);
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    throw new Error("请求体必须是 JSON 对象");
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('请求体必须是 JSON 对象');
   }
   return value as Record<string, unknown>;
 }
 
 function sendHtmlFile(res: ServerResponse, filePath: string, notFound: string): void {
   if (!existsSync(filePath)) {
-    res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
     res.end(notFound);
     return;
   }
-  const html = readFileSync(filePath, "utf8");
+  const html = readFileSync(filePath, 'utf8');
   res.writeHead(200, {
-    "content-type": "text/html; charset=utf-8",
-    "content-length": Buffer.byteLength(html),
+    'content-type': 'text/html; charset=utf-8',
+    'content-length': Buffer.byteLength(html),
   });
   res.end(html);
 }
 
 function sendIndexHtml(res: ServerResponse): void {
-  sendHtmlFile(res, INDEX_HTML, "demo/index.html 不存在");
+  sendHtmlFile(res, INDEX_HTML, 'demo/index.html 不存在');
 }
 
 const ASSET_MIME: Record<string, string> = {
-  ".webp": "image/webp",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".png": "image/png",
-  ".svg": "image/svg+xml",
-  ".woff2": "font/woff2",
-  ".css": "text/css; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
+  '.webp': 'image/webp',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
 };
 
 /**
@@ -753,15 +742,15 @@ const ASSET_MIME: Record<string, string> = {
  * 路由保留，以便后续新增素材时无需再改服务端。
  */
 function sendAsset(req: ServerResponse, urlPath: string): void {
-  const rel = decodeURIComponent(urlPath.replace(/^\/assets\/?/, ""));
-  if (rel.includes("\0")) {
-    req.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
-    req.end("非法路径");
+  const rel = decodeURIComponent(urlPath.replace(/^\/assets\/?/, ''));
+  if (rel.includes('\0')) {
+    req.writeHead(400, { 'content-type': 'text/plain; charset=utf-8' });
+    req.end('非法路径');
     return;
   }
   // 依次尝试根 assets（浏览器用）与 demo assets（诊断页用）
   const candidates = [ROOT_ASSETS_DIR, ASSETS_DIR];
-  let target = "";
+  let target = '';
   for (const dir of candidates) {
     const resolved = resolve(dir, rel);
     // 归一化后必须仍在该目录内（防 ../ 穿越）
@@ -772,59 +761,59 @@ function sendAsset(req: ServerResponse, urlPath: string): void {
     }
   }
   if (!target) {
-    req.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-    req.end("素材不存在");
+    req.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    req.end('素材不存在');
     return;
   }
   const ext = extname(target).toLowerCase();
   const data = readFileSync(target);
   req.writeHead(200, {
-    "content-type": ASSET_MIME[ext] ?? "application/octet-stream",
-    "content-length": data.byteLength,
-    "cache-control": "public, max-age=3600",
+    'content-type': ASSET_MIME[ext] ?? 'application/octet-stream',
+    'content-length': data.byteLength,
+    'cache-control': 'public, max-age=3600',
   });
   req.end(data);
 }
 
 async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
   setCommonHeaders(res);
 
-  if (req.method === "OPTIONS") {
+  if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
     return;
   }
 
-  if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+  if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) {
     sendIndexHtml(res);
     return;
   }
 
-  if (req.method === "GET" && url.pathname === "/api/status") {
+  if (req.method === 'GET' && url.pathname === '/api/status') {
     sendJson(res, 200, await status());
     return;
   }
 
-  if (req.method === "POST" && url.pathname === "/api/seed") {
+  if (req.method === 'POST' && url.pathname === '/api/seed') {
     sendJson(res, 200, { ok: true, ...(await seed()), at: Date.now() });
     return;
   }
 
-  if (req.method === "POST" && url.pathname === "/api/query") {
+  if (req.method === 'POST' && url.pathname === '/api/query') {
     const body = await readJson(req);
-    const input = typeof body.input === "string" ? body.input : "";
+    const input = typeof body.input === 'string' ? body.input : '';
     const filters = parseFilters(body.filters);
     sendJson(res, 200, { ok: true, ...(await handleQuery(input, filters)) });
     return;
   }
 
-  if (req.method === "POST" && url.pathname === "/api/visit") {
+  if (req.method === 'POST' && url.pathname === '/api/visit') {
     const body = await readJson(req);
-    const visitUrl = typeof body.url === "string" ? body.url : "";
-    const visitTitle = typeof body.title === "string" ? body.title : "";
-    if (visitUrl.trim() === "") {
-      sendJson(res, 400, { ok: false, error: "缺少 url" });
+    const visitUrl = typeof body.url === 'string' ? body.url : '';
+    const visitTitle = typeof body.title === 'string' ? body.title : '';
+    if (visitUrl.trim() === '') {
+      sendJson(res, 400, { ok: false, error: '缺少 url' });
       return;
     }
     sendJson(res, 200, {
@@ -835,23 +824,23 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     return;
   }
 
-  if (req.method === "GET" && url.pathname === "/proxy") {
+  if (req.method === 'GET' && url.pathname === '/proxy') {
     await handleProxy(url, res);
     return;
   }
 
-  if (req.method === "GET" && url.pathname === "/liquid-start.js") {
+  if (req.method === 'GET' && url.pathname === '/liquid-start.js') {
     // 迷你浏览器起始页的液态雕塑控制器（根目录，no-store）
-    const liquidPath = join(ROOT, "liquid-start.js");
+    const liquidPath = join(ROOT, 'liquid-start.js');
     if (!existsSync(liquidPath)) {
-      sendJson(res, 404, { ok: false, error: "liquid-start.js 不存在" });
+      sendJson(res, 404, { ok: false, error: 'liquid-start.js 不存在' });
       return;
     }
-    const script = readFileSync(liquidPath, "utf8");
+    const script = readFileSync(liquidPath, 'utf8');
     res.writeHead(200, {
-      "content-type": "text/javascript; charset=utf-8",
-      "content-length": Buffer.byteLength(script),
-      "cache-control": "no-store",
+      'content-type': 'text/javascript; charset=utf-8',
+      'content-length': Buffer.byteLength(script),
+      'cache-control': 'no-store',
     });
     res.end(script);
     return;
@@ -865,96 +854,95 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
    * 而原来的静态资源处理只覆盖 `/liquid-start.js` 与 `/app/assets/*`。
    * 漏掉这两条会让 Web 完整模式整页无法初始化（脚本 404 → 什么按钮都不响应）。
    */
-  if (req.method === "GET" && (url.pathname === "/app.js" || url.pathname === "/app.css")) {
-    const file = url.pathname === "/app.js" ? "app.js" : "app.css";
+  if (req.method === 'GET' && (url.pathname === '/app.js' || url.pathname === '/app.css')) {
+    const file = url.pathname === '/app.js' ? 'app.js' : 'app.css';
     const full = join(ROOT, file);
     if (!existsSync(full)) {
-      sendJson(res, 404, { ok: false, error: file + " 不存在" });
+      sendJson(res, 404, { ok: false, error: file + ' 不存在' });
       return;
     }
-    const body = readFileSync(full, "utf8");
+    const body = readFileSync(full, 'utf8');
     res.writeHead(200, {
-      "content-type": url.pathname === "/app.js"
-        ? "text/javascript; charset=utf-8"
-        : "text/css; charset=utf-8",
-      "content-length": Buffer.byteLength(body),
-      "cache-control": "no-store",
+      'content-type':
+        url.pathname === '/app.js' ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8',
+      'content-length': Buffer.byteLength(body),
+      'cache-control': 'no-store',
     });
     res.end(body);
     return;
   }
 
-  if (req.method === "GET" && url.pathname === "/dive.js") {
+  if (req.method === 'GET' && url.pathname === '/dive.js') {
     // 视差滚动控制器（no-store，改完刷新即生效）
-    const divePath = join(HERE, "dive.js");
+    const divePath = join(HERE, 'dive.js');
     if (!existsSync(divePath)) {
-      sendJson(res, 404, { ok: false, error: "dive.js 不存在" });
+      sendJson(res, 404, { ok: false, error: 'dive.js 不存在' });
       return;
     }
-    const script = readFileSync(divePath, "utf8");
+    const script = readFileSync(divePath, 'utf8');
     res.writeHead(200, {
-      "content-type": "text/javascript; charset=utf-8",
-      "content-length": Buffer.byteLength(script),
-      "cache-control": "no-store",
+      'content-type': 'text/javascript; charset=utf-8',
+      'content-length': Buffer.byteLength(script),
+      'cache-control': 'no-store',
     });
     res.end(script);
     return;
   }
 
-  if (req.method === "GET" && url.pathname.startsWith("/assets/")) {
+  if (req.method === 'GET' && url.pathname.startsWith('/assets/')) {
     sendAsset(res, url.pathname);
     return;
   }
 
-  if (req.method === "GET" && url.pathname === "/kernel.js") {
+  if (req.method === 'GET' && url.pathname === '/kernel.js') {
     // Web 完整模式的遥控器脚本（/app 默认模式会加载；no-store 保证改动刷新即生效）
-    const scriptPath = join(HERE, "remoteKernel.js");
+    const scriptPath = join(HERE, 'remoteKernel.js');
     if (!existsSync(scriptPath)) {
-      res.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-      res.end("remoteKernel.js 不存在");
+      res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+      res.end('remoteKernel.js 不存在');
       return;
     }
-    const js = readFileSync(scriptPath, "utf8");
+    const js = readFileSync(scriptPath, 'utf8');
     res.writeHead(200, {
-      "content-type": "text/javascript; charset=utf-8",
-      "content-length": Buffer.byteLength(js),
-      "cache-control": "no-store",
+      'content-type': 'text/javascript; charset=utf-8',
+      'content-length': Buffer.byteLength(js),
+      'cache-control': 'no-store',
     });
     res.end(js);
     return;
   }
 
-  if (req.method === "GET" && url.pathname === "/api/kernel/status") {
+  if (req.method === 'GET' && url.pathname === '/api/kernel/status') {
     sendJson(res, 200, { ok: true, kernel: kernelApi?.kernelStatus?.() ?? { running: false } });
     return;
   }
 
-  if (req.method === "GET" && url.pathname.startsWith("/app/assets/")) {
+  if (req.method === 'GET' && url.pathname.startsWith('/app/assets/')) {
     // 兜底：用户访问 /app/（带斜杠）时，相对路径会解析到 /app/assets/*
-    sendAsset(res, url.pathname.replace(/^\/app/, ""));
+    sendAsset(res, url.pathname.replace(/^\/app/, ''));
     return;
   }
 
-  if (req.method === "GET" && url.pathname === "/app/liquid-start.js") {
+  if (req.method === 'GET' && url.pathname === '/app/liquid-start.js') {
     // 兜底：/app/ 下的相对脚本路径
-    const liquidPath = join(ROOT, "liquid-start.js");
+    const liquidPath = join(ROOT, 'liquid-start.js');
     if (!existsSync(liquidPath)) {
-      sendJson(res, 404, { ok: false, error: "liquid-start.js 不存在" });
+      sendJson(res, 404, { ok: false, error: 'liquid-start.js 不存在' });
       return;
     }
-    const script = readFileSync(liquidPath, "utf8");
+    const script = readFileSync(liquidPath, 'utf8');
     res.writeHead(200, {
-      "content-type": "text/javascript; charset=utf-8",
-      "content-length": Buffer.byteLength(script),
-      "cache-control": "no-store",
+      'content-type': 'text/javascript; charset=utf-8',
+      'content-length': Buffer.byteLength(script),
+      'cache-control': 'no-store',
     });
     res.end(script);
     return;
   }
 
-  if (req.method === "GET" && (url.pathname === "/app" || url.pathname === "/app/")) {
+  if (req.method === 'GET' && (url.pathname === '/app' || url.pathname === '/app/')) {
     // 迷你浏览器（项目根 index.html）：与引擎同源托管，前端用相对路径调 /api/*
-    sendHtmlFile(res, APP_HTML, "迷你浏览器页面不存在（项目根目录 index.html）");
+    sendHtmlFile(res, APP_HTML, '迷你浏览器页面不存在（项目根目录 index.html）');
     return;
   }
 
@@ -1000,11 +988,14 @@ async function main(): Promise<void> {
   // Web 完整模式：/kernel 的 WebSocket 桥。浏览器内核懒启动，首次连接才拉起 Chromium，
   // 不影响 /api/* 检索接口；/app 默认即为完整模式。
   try {
-    const kernelUrl = new URL("./kernelServer.mjs", import.meta.url).href;
-    kernelApi = await import(/* @vite-ignore */ kernelUrl) as any;
+    const kernelUrl = new URL('./kernelServer.mjs', import.meta.url).href;
+    kernelApi = (await import(/* @vite-ignore */ kernelUrl)) as any;
     kernelApi.attachKernelServer(server);
   } catch (err) {
-    console.warn("[kernel] 挂载失败（/app?kernel=1 不可用）：", err instanceof Error ? err.message : err);
+    console.warn(
+      '[kernel] 挂载失败（/app?kernel=1 不可用）：',
+      err instanceof Error ? err.message : err,
+    );
   }
 
   server.listen(PORT, () => {
@@ -1012,13 +1003,21 @@ async function main(): Promise<void> {
     console.log(`冷启动（打开库到 ready）${round(coldStartMs)}ms · 预算 ${BUDGET_MS}ms`);
     console.log(`播种示例数据：POST http://localhost:${PORT}/api/seed`);
     console.log(`查询：POST http://localhost:${PORT}/api/query  body={"input":"react hooks"}`);
-    console.log(`回写：POST http://localhost:${PORT}/api/visit  body={"url":"https://example.com","title":"…"}`);
-    console.log(`迷你浏览器（完整模式）：http://localhost:${PORT}/app（首次连接启动本机 Chromium）`);
+    console.log(
+      `回写：POST http://localhost:${PORT}/api/visit  body={"url":"https://example.com","title":"…"}`,
+    );
+    console.log(
+      `迷你浏览器（完整模式）：http://localhost:${PORT}/app（首次连接启动本机 Chromium）`,
+    );
     const ks = kernelApi?.kernelStatus?.();
-    console.log(`浏览器内核：${ks?.headed ? "有头" : "无头"} · ${ks?.frameFormat === "png" ? "PNG 无损投屏" : `JPEG q${ks?.frameQuality ?? "?"}`}`);
-    console.log(ks?.headed
-      ? `  ${ks?.hideWindow ? "内核窗口已移出屏幕" : "内核窗口可见"} · 有头回退：任务栏仍会出现一个 Chrome 图标（属正常）`
-      : `  默认无头：无原生窗口 / 任务栏图标 · --force-device-scale-factor=${ks?.forceDpr ?? 2.5} 保持高 DPI 1:1 · 回退有头用 OMNIBOX_KERNEL_HEADED=1`);
+    console.log(
+      `浏览器内核：${ks?.headed ? '有头' : '无头'} · ${ks?.frameFormat === 'png' ? 'PNG 无损投屏' : `JPEG q${ks?.frameQuality ?? '?'}`}`,
+    );
+    console.log(
+      ks?.headed
+        ? `  ${ks?.hideWindow ? '内核窗口已移出屏幕' : '内核窗口可见'} · 有头回退：任务栏仍会出现一个 Chrome 图标（属正常）`
+        : `  默认无头：无原生窗口 / 任务栏图标 · --force-device-scale-factor=${ks?.forceDpr ?? 2.5} 保持高 DPI 1:1 · 回退有头用 OMNIBOX_KERNEL_HEADED=1`,
+    );
     console.log(`旧只读模式：http://localhost:${PORT}/app?legacy=1\n`);
   });
 
@@ -1028,8 +1027,8 @@ async function main(): Promise<void> {
     await index.close().catch(() => {});
     process.exit(0);
   };
-  process.on("SIGINT", () => void shutdown("SIGINT"));
-  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on('SIGINT', () => void shutdown('SIGINT'));
+  process.on('SIGTERM', () => void shutdown('SIGTERM'));
 }
 
 main().catch((err: unknown) => {

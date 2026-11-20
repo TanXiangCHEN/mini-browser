@@ -40,7 +40,7 @@ interface Segment extends Span {
 }
 
 function isBlank(ch: string): boolean {
-  return ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === "\u3000";
+  return ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n' || ch === '\u3000';
 }
 
 function trimSpan(body: string, span: Span): Span {
@@ -64,7 +64,7 @@ function segmentsOf(body: string): Segment[] {
 
   let lineStart = 0;
   for (;;) {
-    const nl = body.indexOf("\n", lineStart);
+    const nl = body.indexOf('\n', lineStart);
     const lineEnd = nl === -1 ? body.length : nl;
     const line = body.slice(lineStart, lineEnd);
     const heading = /^#{1,6}\s+\S/.test(line);
@@ -73,7 +73,7 @@ function segmentsOf(body: string): Segment[] {
       flushParagraph();
       const trimmed = trimSpan(body, { start: lineStart, end: lineEnd });
       if (trimmed.end > trimmed.start) out.push({ ...trimmed, heading: true });
-    } else if (line.trim() === "") {
+    } else if (line.trim() === '') {
       flushParagraph();
     } else if (paragraph) {
       paragraph.end = lineEnd;
@@ -88,9 +88,7 @@ function segmentsOf(body: string): Segment[] {
   return out;
 }
 
-const SENTENCE_END = new Set([
-  "。", "！", "？", "；", "…", "!", "?", ";", "\n",
-]);
+const SENTENCE_END = new Set(['。', '！', '？', '；', '…', '!', '?', ';', '\n']);
 
 /** 长段按句末标点切成句子（不丢标点，偏移仍对应原文） */
 function sentenceSpans(body: string, span: Span): Span[] {
@@ -103,10 +101,10 @@ function sentenceSpans(body: string, span: Span): Span[] {
     while (
       end < span.end &&
       (SENTENCE_END.has(body[end]) ||
-        body[end] === "」" ||
-        body[end] === "”" ||
+        body[end] === '」' ||
+        body[end] === '”' ||
         body[end] === '"' ||
-        body[end] === "’")
+        body[end] === '’')
     ) {
       end += 1;
     }
@@ -121,12 +119,7 @@ function sentenceSpans(body: string, span: Span): Span[] {
 }
 
 /** 把已经不超过 max 的段按顺序打包成块；标题段之前强制换块 */
-function packSpans(
-  body: string,
-  spans: readonly Segment[],
-  min: number,
-  max: number,
-): Span[] {
+function packSpans(body: string, spans: readonly Segment[], min: number, max: number): Span[] {
   const out: Span[] = [];
   let current: Span | null = null;
 
@@ -165,11 +158,7 @@ function packSpans(
 }
 
 /** 超长段先按句子切，句子仍超长就按 max 硬切 */
-function expandLongSegments(
-  body: string,
-  segments: readonly Segment[],
-  max: number,
-): Segment[] {
+function expandLongSegments(body: string, segments: readonly Segment[], max: number): Segment[] {
   const ready: Segment[] = [];
   for (const segment of segments) {
     if (segment.end - segment.start <= max) {
@@ -204,10 +193,10 @@ function expandLongSegments(
  * 每块 `text` 与 `body.slice(start, end)` 完全一致。
  */
 export function chunkBody(body: string, opts: ChunkOptions = {}): BodyChunk[] {
-  const text = typeof body === "string" ? body : "";
+  const text = typeof body === 'string' ? body : '';
   const min = Math.max(1, Math.floor(opts.min ?? DEFAULT_MIN));
   const max = Math.max(min, Math.floor(opts.max ?? DEFAULT_MAX));
-  if (text.trim() === "") return [];
+  if (text.trim() === '') return [];
 
   const segments = segmentsOf(text);
   if (segments.length === 0) return [];

@@ -1,19 +1,15 @@
-import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
-import { cwd } from "node:process";
-import { fileURLToPath } from "node:url";
-import { Worker } from "node:worker_threads";
-import type {
-  RecallCandidate,
-  RecallChannel,
-  RecallSearchContext,
-} from "./types";
-import type { MaybeAsyncEmbedFn } from "./vector";
+import { existsSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { cwd } from 'node:process';
+import { fileURLToPath } from 'node:url';
+import { Worker } from 'node:worker_threads';
+import type { RecallCandidate, RecallChannel, RecallSearchContext } from './types';
+import type { MaybeAsyncEmbedFn } from './vector';
 import {
   DEFAULT_HNSW_MIN_NODES,
   DEFAULT_MIN_FTS_SCORE,
   DEFAULT_MIN_VEC_SCORE,
-} from "./persistentStore";
+} from './persistentStore';
 import type {
   BehaviorCtr,
   BehaviorRecord,
@@ -25,7 +21,7 @@ import type {
   StoreRequest,
   StoreResponse,
   StoreStats,
-} from "./storeProtocol";
+} from './storeProtocol';
 
 export interface PersistentIndexOptions {
   /** SQLite 文件路径（必填） */
@@ -55,20 +51,20 @@ interface PendingEntry {
 }
 
 function abortError(): Error {
-  const err = new Error("aborted");
-  err.name = "AbortError";
+  const err = new Error('aborted');
+  err.name = 'AbortError';
   return err;
 }
 
 /** 默认入口：同目录的 .mjs 包装（内部注册 tsx loader 后加载 storeWorker.ts） */
 function defaultWorkerFile(): string {
   try {
-    const candidate = join(dirname(fileURLToPath(import.meta.url)), "storeWorker.entry.mjs");
+    const candidate = join(dirname(fileURLToPath(import.meta.url)), 'storeWorker.entry.mjs');
     if (existsSync(candidate)) return candidate;
   } catch {
     // import.meta.url 不可用时走下面的回退
   }
-  return resolve(cwd(), "src/recall/storeWorker.entry.mjs");
+  return resolve(cwd(), 'src/recall/storeWorker.entry.mjs');
 }
 
 /**
@@ -93,12 +89,12 @@ export class PersistentIndex {
   private closed = false;
 
   constructor(opts: PersistentIndexOptions) {
-    if (typeof opts.dbPath !== "string" || opts.dbPath.trim() === "") {
-      throw new Error("PersistentIndex 需要 dbPath");
+    if (typeof opts.dbPath !== 'string' || opts.dbPath.trim() === '') {
+      throw new Error('PersistentIndex 需要 dbPath');
     }
     this.embed = opts.embed;
     this.workerFile = opts.workerFile ?? defaultWorkerFile();
-    this.execArgv = opts.execArgv ?? ["--import", "tsx"];
+    this.execArgv = opts.execArgv ?? ['--import', 'tsx'];
 
     this.worker = new Worker(this.workerFile, {
       workerData: {
@@ -112,13 +108,13 @@ export class PersistentIndex {
       execArgv: this.execArgv,
     });
     const worker = this.worker;
-    worker.on("message", (msg: StoreResponse) => this.handleMessage(msg));
-    worker.on("error", (err: Error) => this.handleFatal(err));
-    worker.on("exit", (code: number) => {
+    worker.on('message', (msg: StoreResponse) => this.handleMessage(msg));
+    worker.on('error', (err: Error) => this.handleFatal(err));
+    worker.on('exit', (code: number) => {
       if (code !== 0) this.handleFatal(new Error(`store worker exited (code ${code})`));
     });
 
-    this.readyPromise = this.send({ type: "ping" }).then(
+    this.readyPromise = this.send({ type: 'ping' }).then(
       () => undefined,
       (err: unknown) => {
         throw err instanceof Error ? err : new Error(String(err));
@@ -127,14 +123,12 @@ export class PersistentIndex {
     this.readyPromise.catch(() => {});
 
     this.fts = {
-      name: "fts",
-      search: (query: string, ctx: RecallSearchContext) =>
-        this.searchFts(query, ctx),
+      name: 'fts',
+      search: (query: string, ctx: RecallSearchContext) => this.searchFts(query, ctx),
     };
     this.vec = {
-      name: "vec",
-      search: (query: string, ctx: RecallSearchContext) =>
-        this.searchVec(query, ctx),
+      name: 'vec',
+      search: (query: string, ctx: RecallSearchContext) => this.searchVec(query, ctx),
     };
   }
 
@@ -150,7 +144,7 @@ export class PersistentIndex {
   async upsertDocuments(docs: readonly StoreDocument[]): Promise<number> {
     const prepared: StoreDocument[] = [];
     for (const doc of docs) {
-      if (!doc || typeof doc.id !== "string" || typeof doc.url !== "string") {
+      if (!doc || typeof doc.id !== 'string' || typeof doc.url !== 'string') {
         continue;
       }
       const item: StoreDocument = { ...doc };
@@ -158,37 +152,33 @@ export class PersistentIndex {
         item.embedding = [...doc.embedding];
       } else if (this.embed) {
         // 真模型是异步推理；await 同步假向量也不会改变行为
-        item.embedding = await this.embed(
-          `${doc.title ?? ""} ${doc.body ?? ""}`.trim(),
-        );
+        item.embedding = await this.embed(`${doc.title ?? ''} ${doc.body ?? ''}`.trim());
       }
       prepared.push(item);
     }
     if (prepared.length === 0) return 0;
-    await this.send({ type: "upsert", docs: prepared });
+    await this.send({ type: 'upsert', docs: prepared });
     return prepared.length;
   }
 
   async flush(): Promise<void> {
-    await this.send({ type: "flush" });
+    await this.send({ type: 'flush' });
   }
 
   async cleanup(nowMs?: number): Promise<void> {
     await this.send(
-      typeof nowMs === "number"
-        ? { type: "cleanup", now: nowMs }
-        : { type: "cleanup" },
+      typeof nowMs === 'number' ? { type: 'cleanup', now: nowMs } : { type: 'cleanup' },
     );
   }
 
   /** 删除单个别名；若该内容还有其他别名则保留正文与向量 */
   async deleteAlias(url: string): Promise<boolean> {
-    const result = await this.send<boolean>({ type: "deleteAlias", value: url });
+    const result = await this.send<boolean>({ type: 'deleteAlias', value: url });
     return result === true;
   }
 
   async stats(): Promise<StoreStats> {
-    const result = await this.send<StoreStats>({ type: "stats" });
+    const result = await this.send<StoreStats>({ type: 'stats' });
     return result;
   }
 
@@ -199,7 +189,7 @@ export class PersistentIndex {
   /** 写入一条曝光/点击记录，返回该 URL 聚合后的计数 */
   async recordBehavior(entry: BehaviorRecord): Promise<BehaviorCtr> {
     const result = await this.send<BehaviorCtr>({
-      type: "behavior.record",
+      type: 'behavior.record',
       entry,
     });
     return result;
@@ -208,7 +198,7 @@ export class PersistentIndex {
   /** 批量聚合曝光/点击；无记录的 URL 返回 shown=0/clicked=0/ctr=null */
   async ctrFor(urls: readonly string[]): Promise<BehaviorCtr[]> {
     const result = await this.send<BehaviorCtr[]>({
-      type: "behavior.ctr",
+      type: 'behavior.ctr',
       urls: [...urls],
     });
     return Array.isArray(result) ? result : [];
@@ -218,27 +208,21 @@ export class PersistentIndex {
   // 查询
   // -------------------------------------------------------------------------
 
-  private async searchFts(
-    query: string,
-    ctx: RecallSearchContext,
-  ): Promise<RecallCandidate[]> {
-    if (ctx.signal.aborted || typeof query !== "string" || query.trim() === "") {
+  private async searchFts(query: string, ctx: RecallSearchContext): Promise<RecallCandidate[]> {
+    if (ctx.signal.aborted || typeof query !== 'string' || query.trim() === '') {
       return [];
     }
     const limit = Math.max(0, Math.min(ctx.limit, 8));
     if (limit === 0) return [];
     const result = await this.send<RecallCandidate[]>(
-      { type: "searchFts", query, limit, locale: ctx.locale, filter: ctx.filter },
+      { type: 'searchFts', query, limit, locale: ctx.locale, filter: ctx.filter },
       ctx.signal,
     );
     return Array.isArray(result) ? result : [];
   }
 
-  private async searchVec(
-    query: string,
-    ctx: RecallSearchContext,
-  ): Promise<RecallCandidate[]> {
-    if (ctx.signal.aborted || typeof query !== "string" || query.trim() === "") {
+  private async searchVec(query: string, ctx: RecallSearchContext): Promise<RecallCandidate[]> {
+    if (ctx.signal.aborted || typeof query !== 'string' || query.trim() === '') {
       return [];
     }
     const limit = Math.max(0, Math.min(ctx.limit, 8));
@@ -246,7 +230,7 @@ export class PersistentIndex {
     if (!this.embed) return [];
     const vector = await this.embed(query);
     const result = await this.send<RecallCandidate[]>(
-      { type: "searchVec", vector, limit, filter: ctx.filter },
+      { type: 'searchVec', vector, limit, filter: ctx.filter },
       ctx.signal,
     );
     return Array.isArray(result) ? result : [];
@@ -256,16 +240,9 @@ export class PersistentIndex {
    * 域名定向召回：直接枚举该 host 下全部页面。
    * 不套用通道限额（上限仅防抖），裸域名意图不再被全局 k=8 截断。
    */
-  async searchHost(
-    host: string,
-    limit = 1000,
-    signal?: AbortSignal,
-  ): Promise<RecallCandidate[]> {
-    if (typeof host !== "string" || host.trim() === "") return [];
-    const result = await this.send<RecallCandidate[]>(
-      { type: "searchHost", host, limit },
-      signal,
-    );
+  async searchHost(host: string, limit = 1000, signal?: AbortSignal): Promise<RecallCandidate[]> {
+    if (typeof host !== 'string' || host.trim() === '') return [];
+    const result = await this.send<RecallCandidate[]>({ type: 'searchHost', host, limit }, signal);
     return Array.isArray(result) ? result : [];
   }
 
@@ -277,15 +254,15 @@ export class PersistentIndex {
   async close(): Promise<void> {
     if (this.closed) return;
     try {
-      await this.send({ type: "flush" });
-      await this.send({ type: "close" });
+      await this.send({ type: 'flush' });
+      await this.send({ type: 'close' });
     } catch {
       // 关库失败以 terminate 兜底，已提交事务仍在 WAL 中
     }
     this.closed = true;
     const worker = this.worker;
     this.worker = null;
-    this.rejectAll(new Error("index closed"));
+    this.rejectAll(new Error('index closed'));
     if (worker) {
       worker.removeAllListeners();
       await worker.terminate().catch(() => {});
@@ -298,7 +275,7 @@ export class PersistentIndex {
     this.closed = true;
     const worker = this.worker;
     this.worker = null;
-    this.rejectAll(new Error("index crashed"));
+    this.rejectAll(new Error('index crashed'));
     if (worker) {
       worker.removeAllListeners();
       await worker.terminate().catch(() => {});
@@ -310,17 +287,17 @@ export class PersistentIndex {
   // -------------------------------------------------------------------------
 
   async debugSetUserVersion(value: number): Promise<void> {
-    await this.send({ type: "debug.setUserVersion", value });
+    await this.send({ type: 'debug.setUserVersion', value });
   }
 
   async debugIntegrityCheck(): Promise<boolean> {
-    const result = await this.send<boolean>({ type: "debug.integrityCheck" });
+    const result = await this.send<boolean>({ type: 'debug.integrityCheck' });
     return result === true;
   }
 
   async debugEnforceQuota(maxBytes: number): Promise<StoreStats> {
     const result = await this.send<StoreStats>({
-      type: "debug.enforceQuota",
+      type: 'debug.enforceQuota',
       value: maxBytes,
     });
     return result;
@@ -328,7 +305,7 @@ export class PersistentIndex {
 
   async debugGetDocument(url: string): Promise<StoreDocumentView | null> {
     const result = await this.send<StoreDocumentView | null>({
-      type: "debug.getDocument",
+      type: 'debug.getDocument',
       value: url,
     });
     return result ?? null;
@@ -336,14 +313,14 @@ export class PersistentIndex {
 
   async debugListAliases(docId: string): Promise<StoreAliasView[]> {
     const result = await this.send<StoreAliasView[]>({
-      type: "debug.listAliases",
+      type: 'debug.listAliases',
       value: docId,
     });
     return Array.isArray(result) ? result : [];
   }
 
   async debugCounts(): Promise<StoreCounts> {
-    const result = await this.send<StoreCounts>({ type: "debug.counts" });
+    const result = await this.send<StoreCounts>({ type: 'debug.counts' });
     return result;
   }
 
@@ -353,7 +330,7 @@ export class PersistentIndex {
 
   private send<T>(body: StoreRequestBody, signal?: AbortSignal): Promise<T> {
     if (this.closed || this.worker === null) {
-      return Promise.reject(new Error("store worker unavailable"));
+      return Promise.reject(new Error('store worker unavailable'));
     }
     if (signal?.aborted) return Promise.reject(abortError());
 
@@ -366,7 +343,7 @@ export class PersistentIndex {
         resolve: resolvePromise as (value: unknown) => void,
         reject: rejectPromise,
         cleanup: () => {
-          if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+          if (signal && onAbort) signal.removeEventListener('abort', onAbort);
         },
       };
       this.pending.set(id, entry);
@@ -379,7 +356,7 @@ export class PersistentIndex {
           // 只放弃等待，不打断写者
           rejectPromise(abortError());
         };
-        signal.addEventListener("abort", onAbort, { once: true });
+        signal.addEventListener('abort', onAbort, { once: true });
       }
 
       try {
@@ -401,10 +378,10 @@ export class PersistentIndex {
     else {
       // 还原 worker 侧的错误名与错误码，启动保护错误因此能原样到达主线程
       const error = new Error(msg.error);
-      if (typeof msg.errorName === "string" && msg.errorName !== "") {
+      if (typeof msg.errorName === 'string' && msg.errorName !== '') {
         error.name = msg.errorName;
       }
-      if (typeof msg.errorCode === "string" && msg.errorCode !== "") {
+      if (typeof msg.errorCode === 'string' && msg.errorCode !== '') {
         (error as Error & { code?: string }).code = msg.errorCode;
       }
       entry.reject(error);

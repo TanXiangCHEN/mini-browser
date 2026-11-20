@@ -17,10 +17,15 @@ const STORE_FILE = "site-permissions.json";
 
 /** 需要询问用户的权限（Electron 的 permission 名称） */
 export const ASKABLE_PERMISSIONS = new Set([
-  "media", "camera", "microphone",
-  "notifications", "geolocation",
-  "clipboard-read", "clipboard-read-write",
-  "midi", "midiSysex",
+  "media",
+  "camera",
+  "microphone",
+  "notifications",
+  "geolocation",
+  "clipboard-read",
+  "clipboard-read-write",
+  "midi",
+  "midiSysex",
   "display-capture",
   "speaker-selection",
 ]);
@@ -30,9 +35,22 @@ export const ASKABLE_PERMISSIONS = new Set([
  * MIDI 不在此列——它是用户可感知的媒体接口，按本次需求走询问。
  */
 const HARD_DENY_PERMISSIONS = new Set([
-  "serial", "usb", "hid", "bluetooth", "fileSystem", "nfc", "smart-card",
-  "vr", "ar", "hand-tracking", "local-network", "loopback-network",
-  "top-level-storage-access", "web-app-installation", "keyboardLock", "sensors",
+  "serial",
+  "usb",
+  "hid",
+  "bluetooth",
+  "fileSystem",
+  "nfc",
+  "smart-card",
+  "vr",
+  "ar",
+  "hand-tracking",
+  "local-network",
+  "loopback-network",
+  "top-level-storage-access",
+  "web-app-installation",
+  "keyboardLock",
+  "sensors",
 ]);
 
 const PERMISSION_LABELS = {
@@ -94,7 +112,10 @@ export function labelFor(permission, details) {
 }
 
 export function detailFor(permission) {
-  return PERMISSION_DETAILS[permission] || `网页将可以使用「${PERMISSION_LABELS[permission] || permission}」权限。`;
+  return (
+    PERMISSION_DETAILS[permission] ||
+    `网页将可以使用「${PERMISSION_LABELS[permission] || permission}」权限。`
+  );
 }
 
 /**
@@ -186,17 +207,22 @@ export function createSitePermissionStore(dir) {
  * @param {number} [opts.timeoutMs] 不响应视为拒绝
  */
 export function createPermissionGate({
-  store, classify, ask, note = () => {}, isEphemeral = () => false,
-  cancel = () => {}, timeoutMs = 30000,
+  store,
+  classify,
+  ask,
+  note = () => {},
+  isEphemeral = () => false,
+  cancel = () => {},
+  timeoutMs = 30000,
 }) {
-  const pending = new Map();          // id -> item
-  const pendingByKey = new Map();     // host|permission -> item（合并重复请求）
+  const pending = new Map(); // id -> item
+  const pendingByKey = new Map(); // host|permission -> item（合并重复请求）
   /**
    * 刚被拒绝、但用户没勾「记住」的站点：短时间内不再重复弹。
    * Chromium 在页面还有未完成的请求（例如 getCurrentPosition 仍在等）时，
    * 每次拒绝都会立刻重发权限请求；没有这层抑制会变成关不掉的无限弹窗。
    */
-  const recentlyDenied = new Map();   // host|permission -> 冷却截止时间戳
+  const recentlyDenied = new Map(); // host|permission -> 冷却截止时间戳
   const DENY_COOLDOWN_MS = 60_000;
   let seq = 0;
 
@@ -206,7 +232,11 @@ export function createPermissionGate({
     pending.delete(id);
     clearTimeout(item.timer);
     if (reason !== "ui") {
-      try { cancel(id); } catch (_) { /* UI 可能已销毁 */ }
+      try {
+        cancel(id);
+      } catch (_) {
+        /* UI 可能已销毁 */
+      }
     }
     const key = `${item.host}|${item.permission}`;
     if (pendingByKey.get(key) === item) pendingByKey.delete(key);
@@ -223,7 +253,11 @@ export function createPermissionGate({
       }
     }
     if (!allow) {
-      try { note(item.permission); } catch (_) { /* 统计失败不影响裁决 */ }
+      try {
+        note(item.permission);
+      } catch (_) {
+        /* 统计失败不影响裁决 */
+      }
     }
     item.resolve(allow);
     return true;
@@ -231,10 +265,18 @@ export function createPermissionGate({
 
   function authorize({ permission, url, details, wc, ephemeral = null }) {
     let verdict = "deny";
-    try { verdict = classify(permission); } catch (_) { verdict = "deny"; }
+    try {
+      verdict = classify(permission);
+    } catch (_) {
+      verdict = "deny";
+    }
     if (verdict === "allow") return Promise.resolve(true);
     if (verdict === "deny") {
-      try { note(permission); } catch (_) { /* ignore */ }
+      try {
+        note(permission);
+      } catch (_) {
+        /* ignore */
+      }
       return Promise.resolve(false);
     }
 
@@ -242,24 +284,40 @@ export function createPermissionGate({
     const remembered = host ? store.get(host, permission) : null;
     if (remembered === "allow") return Promise.resolve(true);
     if (remembered === "deny") {
-      try { note(permission); } catch (_) { /* ignore */ }
+      try {
+        note(permission);
+      } catch (_) {
+        /* ignore */
+      }
       return Promise.resolve(false);
     }
 
     const key = `${host}|${permission}`;
     const quietUntil = recentlyDenied.get(key);
     if (quietUntil && quietUntil > Date.now()) {
-      try { note(permission); } catch (_) { /* ignore */ }
+      try {
+        note(permission);
+      } catch (_) {
+        /* ignore */
+      }
       return Promise.resolve(false);
     }
     if (quietUntil) recentlyDenied.delete(key);
     if (pendingByKey.has(key)) return pendingByKey.get(key).promise;
 
     let resolve = () => {};
-    const promise = new Promise((r) => { resolve = r; });
+    const promise = new Promise((r) => {
+      resolve = r;
+    });
     const id = ++seq;
     const item = {
-      id, host, permission, wc, promise, resolve, timer: null,
+      id,
+      host,
+      permission,
+      wc,
+      promise,
+      resolve,
+      timer: null,
       ephemeral: ephemeral === null ? !!isEphemeral(wc) : !!ephemeral,
     };
     item.timer = setTimeout(() => settle(id, false, false, "timeout"), timeoutMs);
@@ -269,7 +327,10 @@ export function createPermissionGate({
 
     try {
       ask({
-        id, host, permission, wc,
+        id,
+        host,
+        permission,
+        wc,
         label: labelFor(permission, details),
         detail: detailFor(permission),
       });
@@ -290,16 +351,24 @@ export function createPermissionGate({
         details,
         wc,
       }).then((ok) => {
-        try { callback(ok); } catch (_) { /* 页面可能已销毁 */ }
+        try {
+          callback(ok);
+        } catch (_) {
+          /* 页面可能已销毁 */
+        }
       });
     },
     /** setPermissionCheckHandler 必须同步：只认已确定的结论，没记忆就按未授权 */
     check({ wc, permission, origin }) {
       let verdict = "deny";
-      try { verdict = classify(permission); } catch (_) { verdict = "deny"; }
+      try {
+        verdict = classify(permission);
+      } catch (_) {
+        verdict = "deny";
+      }
       const host = hostOf(origin) || hostOf(wc?.getURL?.());
       const stored = host ? store.get(host, permission) : null;
-      return verdict === "allow" ? true : (verdict === "ask" ? stored === "allow" : false);
+      return verdict === "allow" ? true : verdict === "ask" ? stored === "allow" : false;
     },
     /** UI 回传：decision 为 "allow" / "deny" */
     resolve(id, decision, remember) {

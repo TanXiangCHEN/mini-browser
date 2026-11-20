@@ -37,8 +37,13 @@ const infoOpt = rawArgs.find((a) => a.startsWith("--info="));
 const cmd = (args[0] || "state").toLowerCase();
 const rest = args.slice(1);
 
-function say(v) { console.log(COMPACT ? JSON.stringify(v) : JSON.stringify(v, null, 2)); }
-function fail(msg, extra = {}) { console.log(JSON.stringify({ ok: false, error: msg, ...extra }, null, 2)); process.exitCode = 1; }
+function say(v) {
+  console.log(COMPACT ? JSON.stringify(v) : JSON.stringify(v, null, 2));
+}
+function fail(msg, extra = {}) {
+  console.log(JSON.stringify({ ok: false, error: msg, ...extra }, null, 2));
+  process.exitCode = 1;
+}
 
 function infoCandidates() {
   const list = [];
@@ -59,7 +64,9 @@ function readInfo() {
     try {
       const j = JSON.parse(readFileSync(p, "utf8"));
       return { ...j, from: p };
-    } catch { /* 换下一个 */ }
+    } catch {
+      /* 换下一个 */
+    }
   }
   return null;
 }
@@ -85,13 +92,23 @@ async function request(method, path, body) {
       signal: AbortSignal.timeout(40000),
     });
   } catch (e) {
-    throw new Error("连不上浏览器（" + base + "）：" + (e?.message || e) + "。请先在 Mini Browser 工具栏点机器人按钮开启 AI 驾驶模式");
+    throw new Error(
+      "连不上浏览器（" +
+        base +
+        "）：" +
+        (e?.message || e) +
+        "。请先在 Mini Browser 工具栏点机器人按钮开启 AI 驾驶模式",
+    );
   }
   const text = await res.text();
   let out;
-  try { out = JSON.parse(text); } catch { out = { ok: res.ok, raw: text.slice(0, 200) }; }
+  try {
+    out = JSON.parse(text);
+  } catch {
+    out = { ok: res.ok, raw: text.slice(0, 200) };
+  }
   if (!res.ok) {
-    const err = new Error(out?.error || ("HTTP " + res.status));
+    const err = new Error(out?.error || "HTTP " + res.status);
     err.status = res.status;
     err.payload = out;
     throw err;
@@ -99,7 +116,9 @@ async function request(method, path, body) {
   return out;
 }
 
-function act(payload) { return request("POST", "/act", payload); }
+function act(payload) {
+  return request("POST", "/act", payload);
+}
 
 /** 把位置参数解析成动作：数字→ref，#/. 开头→selector，其余→text */
 function targetFrom(s) {
@@ -111,25 +130,37 @@ function targetFrom(s) {
 
 function parseJsonArg(s, fallback) {
   if (s === undefined) return fallback;
-  try { return JSON.parse(s); } catch { return fallback; }
+  try {
+    return JSON.parse(s);
+  } catch {
+    return fallback;
+  }
 }
 
 async function main() {
   if (cmd === "info") {
     const c = connection();
-    return say({ ok: true, base: c.base, port: c.port, tokenConfigured: !!c.token, infoFile: c.info.from || null, enabledInFile: !!c.info.enabled });
+    return say({
+      ok: true,
+      base: c.base,
+      port: c.port,
+      tokenConfigured: !!c.token,
+      infoFile: c.info.from || null,
+      enabledInFile: !!c.info.enabled,
+    });
   }
   if (cmd === "help") {
     const h = await request("GET", "/help");
     return say({
-      ok: true, server: h.baseUrl,
+      ok: true,
+      server: h.baseUrl,
       cli: [
         "state / log / info / help",
         "goto <网址或搜索词> [--new]   newtab <网址>",
         "snap [数量]   read [字数]   shot <文件.png>",
         "click <编号|文字|CSS>   type <编号> <文字>   press <按键>",
         "scroll [down|up] [像素]   wait <毫秒>   back / forward / reload / stop",
-        "say <想说的一句话>   plan '[\"第一步\",\"第二步\"]'",
+        'say <想说的一句话>   plan \'["第一步","第二步"]\'',
         "run '<动作数组 JSON>'   act <动作名> '<参数 JSON>'   off",
       ],
       ...h,
@@ -137,16 +168,20 @@ async function main() {
   }
 
   switch (cmd) {
-    case "state": return say(await request("GET", "/state"));
-    case "log": return say(await request("GET", "/log"));
-    case "off": return say(await request("POST", "/mode", { enabled: false }));
+    case "state":
+      return say(await request("GET", "/state"));
+    case "log":
+      return say(await request("GET", "/log"));
+    case "off":
+      return say(await request("POST", "/mode", { enabled: false }));
 
     case "goto":
     case "open": {
       if (!rest[0]) throw new Error("用法：goto <网址或搜索词>");
       return say(await act({ action: "goto", url: rest[0], newTab: rawArgs.includes("--new") }));
     }
-    case "newtab": return say(await act({ action: "newtab", url: rest[0] || "about:blank" }));
+    case "newtab":
+      return say(await act({ action: "newtab", url: rest[0] || "about:blank" }));
 
     case "snap":
     case "snapshot": {
@@ -157,15 +192,32 @@ async function main() {
       const r = await act({ action: "read", limit: Number(rest[0]) || 6000 });
       return say(r);
     }
-    case "click": return say(await act({ action: "click", ...targetFrom(rest[0]) }));
+    case "click":
+      return say(await act({ action: "click", ...targetFrom(rest[0]) }));
     case "type":
-    case "fill": return say(await act({ action: "type", ...targetFrom(rest[0]), value: rest.slice(1).join(" ") }));
-    case "highlight": return say(await act({ action: "highlight", ...targetFrom(rest[0]) }));
-    case "press": return say(await act({ action: "press", key: rest[0] || "Enter" }));
-    case "scroll": return say(await act({ action: "scroll", direction: rest[0] || "down", amount: Number(rest[1]) || 600 }));
-    case "back": case "forward": case "reload": case "stop":
+    case "fill":
+      return say(
+        await act({ action: "type", ...targetFrom(rest[0]), value: rest.slice(1).join(" ") }),
+      );
+    case "highlight":
+      return say(await act({ action: "highlight", ...targetFrom(rest[0]) }));
+    case "press":
+      return say(await act({ action: "press", key: rest[0] || "Enter" }));
+    case "scroll":
+      return say(
+        await act({
+          action: "scroll",
+          direction: rest[0] || "down",
+          amount: Number(rest[1]) || 600,
+        }),
+      );
+    case "back":
+    case "forward":
+    case "reload":
+    case "stop":
       return say(await act({ action: cmd }));
-    case "wait": return say(await act({ action: "wait", ms: Number(rest[0]) || 800 }));
+    case "wait":
+      return say(await act({ action: "wait", ms: Number(rest[0]) || 800 }));
     case "say": {
       const text = rest.join(" ");
       if (!text) throw new Error("用法：say <想说的一句话>");
@@ -173,12 +225,18 @@ async function main() {
     }
     case "plan": {
       const parsed = parseJsonArg(rest.join(" "), null);
-      const steps = Array.isArray(parsed) ? parsed : String(rest.join(" ")).split(/[,，、;；\n]/).map((s) => s.trim()).filter(Boolean);
+      const steps = Array.isArray(parsed)
+        ? parsed
+        : String(rest.join(" "))
+            .split(/[,，、;；\n]/)
+            .map((s) => s.trim())
+            .filter(Boolean);
       return say(await act({ action: "plan", steps }));
     }
     case "run": {
       const steps = parseJsonArg(rest.join(" "), null);
-      if (!Array.isArray(steps)) throw new Error("用法：run '[{\"action\":\"goto\",\"url\":\"...\"},{\"action\":\"snapshot\"}]'");
+      if (!Array.isArray(steps))
+        throw new Error('用法：run \'[{"action":"goto","url":"..."},{"action":"snapshot"}]\'');
       return say(await act({ steps }));
     }
     case "act": {
@@ -190,7 +248,10 @@ async function main() {
     case "shot":
     case "screenshot": {
       const { base, token } = connection();
-      const res = await fetch(base + "/screenshot", { headers: { "X-MB-Agent-Token": token }, signal: AbortSignal.timeout(40000) });
+      const res = await fetch(base + "/screenshot", {
+        headers: { "X-MB-Agent-Token": token },
+        signal: AbortSignal.timeout(40000),
+      });
       if (!res.ok) throw new Error("截图失败：" + (await res.text()).slice(0, 200));
       const buf = Buffer.from(await res.arrayBuffer());
       const file = rest[0] || "agent-shot.png";

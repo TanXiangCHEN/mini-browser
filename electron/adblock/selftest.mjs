@@ -8,7 +8,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  parseRules, matchUrl, cssForHost, selectorsForHost, ruleStats, validateRulesText,
+  parseRules,
+  matchUrl,
+  cssForHost,
+  selectorsForHost,
+  ruleStats,
+  validateRulesText,
 } from "./rules.mjs";
 import { createAdblockEngine } from "./engine.mjs";
 
@@ -184,7 +189,11 @@ t("规则源只接受 http(s)", () => {
   assert.equal(e.setSourceUrl("https://example.com/easylist.txt").ok, true);
 });
 
-try { rmSync(dir, { recursive: true, force: true }); } catch { /* 忽略清理失败 */ }
+try {
+  rmSync(dir, { recursive: true, force: true });
+} catch {
+  /* 忽略清理失败 */
+}
 
 console.log(`[adblock] 结果：${passed} PASS / ${failed} FAIL`);
 if (failed) process.exit(1);

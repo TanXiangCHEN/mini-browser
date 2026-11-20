@@ -30,7 +30,7 @@ export interface GateRow {
   label: string;
   before: number;
   after: number;
-  unit: "ratio" | "percent" | "ms" | "count";
+  unit: 'ratio' | 'percent' | 'ms' | 'count';
   /** 相对变化文本（绝对阈值行为「+N 条」） */
   changeText: string;
   /** 判定依据文本（相对百分比 / 绝对条数 / 跨进程状态方差导致不可判定等） */
@@ -63,9 +63,7 @@ export function median(values: readonly number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? sorted[mid]
-    : (sorted[mid - 1] + sorted[mid]) / 2;
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
 function diffPct(before: number, after: number): number {
@@ -78,7 +76,7 @@ function pctText(value: number): string {
 }
 
 function signedPct(value: number): string {
-  return `${value >= 0 ? "+" : ""}${pctText(value)}`;
+  return `${value >= 0 ? '+' : ''}${pctText(value)}`;
 }
 
 /** 数据集身份：行数 + 内容指纹，用于发现「基线对应的语料/查询集已变化」 */
@@ -138,42 +136,37 @@ export function evaluateGate(
     label: string,
     before: number,
     after: number,
-    unit: "ratio" | "percent" | "ms",
-    worseDirection: "lower" | "higher",
+    unit: 'ratio' | 'percent' | 'ms',
+    worseDirection: 'lower' | 'higher',
     latency = false,
   ): GateRow => {
     const d = diffPct(before, after);
     const worse =
-      worseDirection === "lower"
+      worseDirection === 'lower'
         ? d < -COMPARE_THRESHOLD
-        : d > COMPARE_THRESHOLD &&
-          (!latency || after - before > LATENCY_NOISE_FLOOR_MS);
+        : d > COMPARE_THRESHOLD && (!latency || after - before > LATENCY_NOISE_FLOOR_MS);
     return {
       label,
       before,
       after,
       unit,
       changeText: signedPct(d),
-      basis: "相对",
+      basis: '相对',
       worse,
     };
   };
 
   /** 基线 0 → 绝对条数判定 */
-  const absoluteZero = (
-    label: string,
-    afterRate: number,
-    denominator: number,
-  ): GateRow => {
+  const absoluteZero = (label: string, afterRate: number, denominator: number): GateRow => {
     const afterCount = Math.round(afterRate * denominator);
     const delta = afterCount - 0;
     return {
       label,
       before: 0,
       after: afterCount,
-      unit: "count",
-      changeText: `${delta >= 0 ? "+" : ""}${delta} 条`,
-      basis: "绝对",
+      unit: 'count',
+      changeText: `${delta >= 0 ? '+' : ''}${delta} 条`,
+      basis: '绝对',
       worse: delta > ZERO_BASE_ABS_LIMIT,
     };
   };
@@ -192,7 +185,7 @@ export function evaluateGate(
   //   > 75% → 严重劣化：远超实测冷/热噪声（≤46%），几乎可确定是代码/配置回归，判 FAIL。
   // 这样两套语料都不误报：v4 21→30（+43%）与 v3 15→21（+40%）落中间带不误判；同态内 21→25（Δ4ms）不误判；
   // 真正 >5ms 的同态回归（如 21→27）与严重劣化（如 21→40）仍能被捕获。
-  const MODE_GAP_RELATIVE = 0.30;
+  const MODE_GAP_RELATIVE = 0.3;
   const SEVERE_REGRESSION_RELATIVE = 0.75;
   const SAME_MODE_FAIL_MS = 5.0;
   const p95Before = base.p95LatencyMs ?? 0;
@@ -202,30 +195,30 @@ export function evaluateGate(
   let p95Row: GateRow;
   if (p95RelGap > SEVERE_REGRESSION_RELATIVE) {
     p95Row = {
-      label: "p95 延迟",
+      label: 'p95 延迟',
       before: p95Before,
       after: p95After,
-      unit: "ms",
+      unit: 'ms',
       changeText: p95Change,
-      basis: "相对",
+      basis: '相对',
       worse: p95After > p95Before,
     };
   } else if (p95RelGap <= MODE_GAP_RELATIVE) {
     p95Row = {
-      label: "p95 延迟",
+      label: 'p95 延迟',
       before: p95Before,
       after: p95After,
-      unit: "ms",
+      unit: 'ms',
       changeText: p95Change,
-      basis: "相对",
+      basis: '相对',
       worse: p95After - p95Before > SAME_MODE_FAIL_MS,
     };
   } else {
     p95Row = {
-      label: "p95 延迟",
+      label: 'p95 延迟',
       before: p95Before,
       after: p95After,
-      unit: "ms",
+      unit: 'ms',
       changeText: p95Change,
       basis: `不可判定（相对差 ${(p95RelGap * 100).toFixed(1)}% 落 30%–75% 中间带，疑冷/热方差或真实劣化，需复跑确认）`,
       worse: false,
@@ -233,39 +226,15 @@ export function evaluateGate(
   }
 
   const rows: GateRow[] = [
-    relative(
-      "MRR",
-      base.mrr ?? 0,
-      current.mrr,
-      "ratio",
-      "lower",
-    ),
-    relative(
-      "Recall@10",
-      base.recallAt10 ?? 0,
-      current.recallAt10,
-      "percent",
-      "lower",
-    ),
-    relative("Top-1", base.top1 ?? 0, current.top1, "percent", "lower"),
+    relative('MRR', base.mrr ?? 0, current.mrr, 'ratio', 'lower'),
+    relative('Recall@10', base.recallAt10 ?? 0, current.recallAt10, 'percent', 'lower'),
+    relative('Top-1', base.top1 ?? 0, current.top1, 'percent', 'lower'),
     zeroBefore === 0
-      ? absoluteZero("零结果率", current.zeroResultRate, counts.positiveCount)
-      : relative(
-          "零结果率",
-          zeroBefore ?? 0,
-          current.zeroResultRate,
-          "percent",
-          "higher",
-        ),
+      ? absoluteZero('零结果率', current.zeroResultRate, counts.positiveCount)
+      : relative('零结果率', zeroBefore ?? 0, current.zeroResultRate, 'percent', 'higher'),
     falseBefore === 0
-      ? absoluteZero("误召回率", current.falseRecallRate, counts.negativeCount)
-      : relative(
-          "误召回率",
-          falseBefore ?? 0,
-          current.falseRecallRate,
-          "percent",
-          "higher",
-        ),
+      ? absoluteZero('误召回率', current.falseRecallRate, counts.negativeCount)
+      : relative('误召回率', falseBefore ?? 0, current.falseRecallRate, 'percent', 'higher'),
     p95Row,
   ];
 

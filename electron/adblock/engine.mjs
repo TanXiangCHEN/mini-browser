@@ -29,15 +29,21 @@ const FILE_PREVIOUS = "adblock-rules.prev.txt";
 
 /** 默认不过滤的高风险站点（用户站点开关只能「关」，不能强制开启这些站点） */
 export const SAFE_HOSTS = [
-  "alipay.com", "pay.weixin.qq.com", "pay.qq.com",
-  "cmbchina.com", "icbc.com.cn", "ccb.com", "abchina.com", "boc.cn",
+  "alipay.com",
+  "pay.weixin.qq.com",
+  "pay.qq.com",
+  "cmbchina.com",
+  "icbc.com.cn",
+  "ccb.com",
+  "abchina.com",
+  "boc.cn",
 ];
 
 const DEFAULT_SETTINGS = {
-  enabled: true,           // 默认全站开启：打开任意网站即生效
-  sitesDisabled: {},       // host -> true，用户手动关闭的站点
-  customRules: "",         // 设置面板里用户附加的规则
-  sourceUrl: "",           // 可选订阅源地址
+  enabled: true, // 默认全站开启：打开任意网站即生效
+  sitesDisabled: {}, // host -> true，用户手动关闭的站点
+  customRules: "", // 设置面板里用户附加的规则
+  sourceUrl: "", // 可选订阅源地址
   version: 1,
   totalBlocked: 0,
 };
@@ -66,7 +72,8 @@ export function createAdblockEngine(userDataDir) {
 
   const builtinText = readTextSafe(DEFAULT_RULES_PATH, "! fallback\n##.adsbox\n");
   let settings = { ...DEFAULT_SETTINGS, ...readJson(settingsPath, DEFAULT_SETTINGS) };
-  if (typeof settings.sitesDisabled !== "object" || !settings.sitesDisabled) settings.sitesDisabled = {};
+  if (typeof settings.sitesDisabled !== "object" || !settings.sitesDisabled)
+    settings.sitesDisabled = {};
 
   /** 快照损坏时自动回退内置规则，不让浏览器带病启动 */
   let rulesText = readTextSafe(snapshotPath, builtinText);
@@ -114,7 +121,9 @@ export function createAdblockEngine(userDataDir) {
     if (!isEnabledFor(host)) return { block: false, reason: "disabled", host };
     if (resourceType === "mainFrame") return { block: false, reason: "main-frame", host };
     const hit = matchUrl(url, compiled);
-    return hit ? { ...hit, host, resourceType } : { block: false, reason: "none", host, resourceType };
+    return hit
+      ? { ...hit, host, resourceType }
+      : { block: false, reason: "none", host, resourceType };
   }
 
   /** 提供给 content preload 的注入产物：一条 CSS + 一组选择器 */

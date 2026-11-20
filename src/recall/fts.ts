@@ -1,9 +1,5 @@
-import Database from "better-sqlite3";
-import type {
-  RecallCandidate,
-  RecallChannel,
-  RecallSearchContext,
-} from "./types";
+import Database from 'better-sqlite3';
+import type { RecallCandidate, RecallChannel, RecallSearchContext } from './types';
 
 export interface FtsDocument {
   id: string;
@@ -29,14 +25,14 @@ function isCjk(ch: string): boolean {
  * - 其他字母/数字段 -> 整段小写单词
  */
 function tokenizeRuns(text: string): string[][] {
-  const chars = Array.from(typeof text === "string" ? text : "");
+  const chars = Array.from(typeof text === 'string' ? text : '');
   const runs: string[][] = [];
   let i = 0;
   while (i < chars.length) {
     const ch = chars[i];
     if (isCjk(ch)) {
       let j = i;
-      let cjk = "";
+      let cjk = '';
       while (j < chars.length && isCjk(chars[j])) {
         cjk += chars[j];
         j += 1;
@@ -53,12 +49,8 @@ function tokenizeRuns(text: string): string[][] {
       i = j;
     } else if (WORD_RE.test(ch)) {
       let j = i;
-      let word = "";
-      while (
-        j < chars.length &&
-        !isCjk(chars[j]) &&
-        WORD_RE.test(chars[j])
-      ) {
+      let word = '';
+      while (j < chars.length && !isCjk(chars[j]) && WORD_RE.test(chars[j])) {
         word += chars[j].toLowerCase();
         j += 1;
       }
@@ -73,9 +65,7 @@ function tokenizeRuns(text: string): string[][] {
 
 /** 索引侧文本：CJK 二元组 + 小写单词，空格连接 */
 export function ftsIndexText(text: string): string {
-  return tokenizeRuns(text)
-    .flat()
-    .join(" ");
+  return tokenizeRuns(text).flat().join(' ');
 }
 
 /**
@@ -86,7 +76,7 @@ export function ftsIndexText(text: string): string {
  * 正确页被判成「标题不匹配」而掉到 0.2 地板分，与噪声页同分。
  * intentModifier.ts 不依赖 SQLite，排序层可以直接引用。
  */
-import { stripIntentModifierText } from "./intentModifier";
+import { stripIntentModifierText } from './intentModifier';
 
 export interface IntentModifierStrip {
   /** 剥离后的查询文本 */
@@ -115,7 +105,7 @@ export function stripIntentModifiers(query: string): IntentModifierStrip | null 
  */
 export function buildFtsMatchQuery(query: string): string {
   const runs = tokenizeRuns(query).filter((r) => r.length > 0);
-  return runs.map((tokens) => `"${tokens.join(" ")}"`).join(" ");
+  return runs.map((tokens) => `"${tokens.join(' ')}"`).join(' ');
 }
 
 /**
@@ -145,7 +135,7 @@ export function buildFtsTermQueryParts(query: string): FtsTermQueryPart[] {
     .map((tokens) => {
       const single = tokens.length === 1 ? tokens[0] : null;
       return {
-        phrase: `"${tokens.join(" ")}"`,
+        phrase: `"${tokens.join(' ')}"`,
         prefix: single !== null && /^[a-z0-9]+$/.test(single) ? `${single}*` : null,
       };
     });
@@ -156,13 +146,13 @@ export function buildFtsTermQueryParts(query: string): FtsTermQueryPart[] {
  * 中文以二元组入索引，BM25 权重：title 4 > url 2 > body 1。
  */
 export class FtsIndex implements RecallChannel {
-  readonly name = "fts" as const;
+  readonly name = 'fts' as const;
   private readonly db: Database.Database;
   private readonly insertStmt: Database.Statement;
   private readonly searchStmt: Database.Statement;
 
   constructor(opts: FtsIndexOptions = {}) {
-    this.db = new Database(opts.dbPath ?? ":memory:");
+    this.db = new Database(opts.dbPath ?? ':memory:');
     this.db.exec(`
       CREATE VIRTUAL TABLE IF NOT EXISTS documents_fts USING fts5(
         id UNINDEXED,
@@ -173,7 +163,7 @@ export class FtsIndex implements RecallChannel {
       );
     `);
     this.insertStmt = this.db.prepare(
-      "INSERT INTO documents_fts (id, url, title, body) VALUES (?, ?, ?, ?)",
+      'INSERT INTO documents_fts (id, url, title, body) VALUES (?, ?, ?, ?)',
     );
     this.searchStmt = this.db.prepare(
       `SELECT id, url, title,
@@ -186,21 +176,19 @@ export class FtsIndex implements RecallChannel {
   }
 
   get size(): number {
-    const row = this.db
-      .prepare("SELECT COUNT(*) AS n FROM documents_fts")
-      .get() as { n: number };
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM documents_fts').get() as { n: number };
     return row.n;
   }
 
   addDocuments(docs: readonly FtsDocument[]): void {
     const tx = this.db.transaction((batch: readonly FtsDocument[]) => {
       for (const doc of batch) {
-        if (!doc || typeof doc.id !== "string") continue;
+        if (!doc || typeof doc.id !== 'string') continue;
         this.insertStmt.run(
           doc.id,
-          doc.url ?? "",
-          ftsIndexText(doc.title ?? ""),
-          ftsIndexText(doc.body ?? ""),
+          doc.url ?? '',
+          ftsIndexText(doc.title ?? ''),
+          ftsIndexText(doc.body ?? ''),
         );
       }
     });
@@ -208,11 +196,11 @@ export class FtsIndex implements RecallChannel {
   }
 
   search(query: string, ctx: RecallSearchContext): Promise<RecallCandidate[]> {
-    if (ctx.signal.aborted || typeof query !== "string" || query.trim() === "") {
+    if (ctx.signal.aborted || typeof query !== 'string' || query.trim() === '') {
       return Promise.resolve([]);
     }
     const match = buildFtsMatchQuery(query);
-    if (match === "") return Promise.resolve([]);
+    if (match === '') return Promise.resolve([]);
 
     const limit = Math.max(0, Math.min(ctx.limit, 8));
     if (limit === 0) return Promise.resolve([]);
@@ -226,7 +214,7 @@ export class FtsIndex implements RecallChannel {
 
     const candidates = rows.map((row) => ({
       id: row.id,
-      source: "fts" as const,
+      source: 'fts' as const,
       url: row.url,
       title: row.title,
       // SQLite bm25 越负越相关，转成正分

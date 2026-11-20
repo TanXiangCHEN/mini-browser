@@ -35,19 +35,28 @@ const CATEGORY_LABELS = {
 
 /** 主机名归一化后取 sha256：名单里只存哈希，不存明文域名。 */
 export function hashHost(host) {
-  return createHash("sha256").update(String(host || "").toLowerCase()).digest("hex");
+  return createHash("sha256")
+    .update(String(host || "").toLowerCase())
+    .digest("hex");
 }
 
 function normalizeConfig(raw) {
   const level = LEVELS.includes(raw?.level) ? raw.level : "standard";
   const allow = Array.isArray(raw?.allow)
-    ? [...new Set(raw.allow.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim().toLowerCase()))]
+    ? [
+        ...new Set(
+          raw.allow
+            .filter((x) => typeof x === "string" && x.trim())
+            .map((x) => x.trim().toLowerCase()),
+        ),
+      ]
     : [];
   // 用户自维护名单：{ host: category }，同样只以哈希形式参与判定
   const custom = {};
   if (raw?.custom && typeof raw.custom === "object") {
     for (const [k, v] of Object.entries(raw.custom)) {
-      if (typeof k === "string" && k.trim()) custom[k.trim().toLowerCase()] = typeof v === "string" ? v : "suspicious";
+      if (typeof k === "string" && k.trim())
+        custom[k.trim().toLowerCase()] = typeof v === "string" ? v : "suspicious";
     }
   }
   return { level, allow, custom };
@@ -56,9 +65,11 @@ function normalizeConfig(raw) {
 /** 拦截页：自包含 HTML，走 data: URL 载入，数据不进任何网络请求。 */
 function renderWarnPage(warn) {
   const catLabel = CATEGORY_LABELS[warn.category] || "高风险站点";
-  const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => (
-    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
-  ));
+  const esc = (s) =>
+    String(s ?? "").replace(
+      /[&<>"']/g,
+      (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c],
+    );
   return `<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -127,22 +138,45 @@ function renderWarnPage(warn) {
 </script></body></html>`;
 }
 
-export function createReputationEngine({ ses, dir, fromId, broadcast = () => {}, getViews = () => [] } = {}) {
+export function createReputationEngine({
+  ses,
+  dir,
+  fromId,
+  broadcast = () => {},
+  getViews = () => [],
+} = {}) {
   if (dir && !existsSync(dir)) mkdirSync(dir, { recursive: true });
   const configPath = join(dir || "", CONFIG_FILE);
 
   let config = normalizeConfig(readConfig());
   /** 会话级放行：本次运行内有效，重启清空（用于拦截页「仍要访问」） */
   const sessionAllow = new Set();
-  const stats = { blocked: 0, malware: 0, phishing: 0, scam: 0, suspicious: 0, typosquat: 0, homograph: 0, riskTld: 0 };
+  const stats = {
+    blocked: 0,
+    malware: 0,
+    phishing: 0,
+    scam: 0,
+    suspicious: 0,
+    typosquat: 0,
+    homograph: 0,
+    riskTld: 0,
+  };
 
   function readConfig() {
-    try { return existsSync(configPath) ? JSON.parse(readFileSync(configPath, "utf8")) : null; }
-    catch { return null; }
+    try {
+      return existsSync(configPath) ? JSON.parse(readFileSync(configPath, "utf8")) : null;
+    } catch {
+      return null;
+    }
   }
   function saveConfig() {
-    try { writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", "utf8"); return true; }
-    catch (err) { console.warn(`[reputation] 配置写入失败：${err?.message ?? err}`); return false; }
+    try {
+      writeFileSync(configPath, JSON.stringify(config, null, 2) + "\n", "utf8");
+      return true;
+    } catch (err) {
+      console.warn(`[reputation] 配置写入失败：${err?.message ?? err}`);
+      return false;
+    }
   }
 
   // ---- 内置哈希名单 ----
@@ -241,7 +275,9 @@ export function createReputationEngine({ ses, dir, fromId, broadcast = () => {},
       const u = new URL(url);
       if (u.protocol !== "http:" && u.protocol !== "https:") return "";
       return u.hostname.toLowerCase();
-    } catch { return ""; }
+    } catch {
+      return "";
+    }
   }
 
   /**
@@ -322,7 +358,9 @@ export function createReputationEngine({ ses, dir, fromId, broadcast = () => {},
 
   /** 持久放行（误报反馈）：对该域名及子域永久放行 */
   function allowHost(host) {
-    const h = String(host || "").trim().toLowerCase();
+    const h = String(host || "")
+      .trim()
+      .toLowerCase();
     if (!h) return getState();
     if (!config.allow.includes(h)) {
       config = { ...config, allow: [...config.allow, h] };
@@ -333,7 +371,9 @@ export function createReputationEngine({ ses, dir, fromId, broadcast = () => {},
   }
 
   function removeAllow(host) {
-    const h = String(host || "").trim().toLowerCase();
+    const h = String(host || "")
+      .trim()
+      .toLowerCase();
     config = { ...config, allow: config.allow.filter((x) => x !== h) };
     saveConfig();
     broadcast(getState());
@@ -342,7 +382,9 @@ export function createReputationEngine({ ses, dir, fromId, broadcast = () => {},
 
   /** 会话级放行：拦截页「仍要访问（本次）」走这里，重启即失效 */
   function bypassHost(host) {
-    const h = String(host || "").trim().toLowerCase();
+    const h = String(host || "")
+      .trim()
+      .toLowerCase();
     if (!h) return { ok: false };
     sessionAllow.add(h);
     return { ok: true, host: h, scope: "session" };
@@ -360,8 +402,14 @@ export function createReputationEngine({ ses, dir, fromId, broadcast = () => {},
       if (!line || line.startsWith("#")) continue;
       const parts = line.split(/[\s,;\t]+/).filter(Boolean);
       if (!parts.length) continue;
-      const host = String(parts[0]).toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
-      if (!host || !host.includes(".")) { skipped.push(line); continue; }
+      const host = String(parts[0])
+        .toLowerCase()
+        .replace(/^https?:\/\//, "")
+        .replace(/\/.*$/, "");
+      if (!host || !host.includes(".")) {
+        skipped.push(line);
+        continue;
+      }
       const cat = CATEGORY_LABELS[parts[1]] ? parts[1] : "suspicious";
       const custom = { ...config.custom, [host]: cat };
       config = { ...config, custom };
@@ -374,7 +422,9 @@ export function createReputationEngine({ ses, dir, fromId, broadcast = () => {},
   }
 
   function addCustom(host, category) {
-    const h = String(host || "").trim().toLowerCase();
+    const h = String(host || "")
+      .trim()
+      .toLowerCase();
     if (!h || !h.includes(".")) return getState();
     const cat = CATEGORY_LABELS[category] ? category : "suspicious";
     config = { ...config, custom: { ...config.custom, [h]: cat } };
@@ -385,7 +435,9 @@ export function createReputationEngine({ ses, dir, fromId, broadcast = () => {},
   }
 
   function removeCustom(host) {
-    const h = String(host || "").trim().toLowerCase();
+    const h = String(host || "")
+      .trim()
+      .toLowerCase();
     const custom = { ...config.custom };
     delete custom[h];
     config = { ...config, custom };
@@ -399,8 +451,14 @@ export function createReputationEngine({ ses, dir, fromId, broadcast = () => {},
   function reset() {
     config = normalizeConfig(null);
     sessionAllow.clear();
-    stats.blocked = 0; stats.malware = 0; stats.phishing = 0; stats.scam = 0;
-    stats.suspicious = 0; stats.typosquat = 0; stats.homograph = 0; stats.riskTld = 0;
+    stats.blocked = 0;
+    stats.malware = 0;
+    stats.phishing = 0;
+    stats.scam = 0;
+    stats.suspicious = 0;
+    stats.typosquat = 0;
+    stats.homograph = 0;
+    stats.riskTld = 0;
     saveConfig();
     broadcast(getState());
     return getState();

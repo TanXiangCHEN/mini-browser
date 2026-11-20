@@ -1,6 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   FtsIndex,
   FtsWorkerChannel,
@@ -13,7 +13,7 @@ import {
   type RecallChannel,
   type RecallSearchContext,
   type RecallSource,
-} from "../src/recall";
+} from '../src/recall';
 
 const DOC_COUNT = 10000;
 const QUERY_COUNT = 100;
@@ -21,10 +21,34 @@ const DIM = 24;
 const BUDGET_MS = 30;
 
 const words = [
-  "github", "browser", "search", "typescript", "vitest", "omnibox",
-  "query", "parser", "index", "vector", "sqlite", "actions", "workflow",
-  "frontend", "backend", "network", "security", "design", "docs", "guide",
-  "前端", "搜索", "浏览器", "解析", "索引", "向量", "数据库", "工程",
+  'github',
+  'browser',
+  'search',
+  'typescript',
+  'vitest',
+  'omnibox',
+  'query',
+  'parser',
+  'index',
+  'vector',
+  'sqlite',
+  'actions',
+  'workflow',
+  'frontend',
+  'backend',
+  'network',
+  'security',
+  'design',
+  'docs',
+  'guide',
+  '前端',
+  '搜索',
+  '浏览器',
+  '解析',
+  '索引',
+  '向量',
+  '数据库',
+  '工程',
 ];
 
 function embed(text: string): number[] {
@@ -45,7 +69,7 @@ function makeDocs(n: number) {
     const w1 = words[content % words.length];
     const w2 = words[(content * 7 + 3) % words.length];
     // 正文按 content 唯一：10k 个 URL 共享 8k 份正文，用于验证「正文只存一份 + 别名」
-    const unique = Array.from({ length: 10 }, (_, k) => `u${content}x${k}`).join(" ");
+    const unique = Array.from({ length: 10 }, (_, k) => `u${content}x${k}`).join(' ');
     return {
       id: `doc-${i}`,
       url: `https://site${i}.example.com/${w1}/${w2}`,
@@ -59,12 +83,9 @@ function makeDocs(n: number) {
 
 const docs = makeDocs(DOC_COUNT);
 
-const queries = Array.from(
-  { length: QUERY_COUNT },
-  (_, i) => words[(i * 13 + 5) % words.length],
-);
+const queries = Array.from({ length: QUERY_COUNT }, (_, i) => words[(i * 13 + 5) % words.length]);
 
-const NAMES: readonly RecallSource[] = ["hot", "trie", "fts", "vec"];
+const NAMES: readonly RecallSource[] = ['hot', 'trie', 'fts', 'vec'];
 
 interface Stats {
   p50: number;
@@ -126,9 +147,12 @@ async function runRound(
   label: string,
   channels: Record<RecallSource, RecallChannel>,
 ): Promise<RoundResult> {
-  const orch = new RecallOrchestrator(NAMES.map((n) => channels[n]), {
-    budgetMs: BUDGET_MS,
-  });
+  const orch = new RecallOrchestrator(
+    NAMES.map((n) => channels[n]),
+    {
+      budgetMs: BUDGET_MS,
+    },
+  );
 
   // 预热，避免 JIT / prepared statement / worker 首次 IPC 开销污染
   for (let i = 0; i < 10; i += 1) {
@@ -187,9 +211,7 @@ async function runRound(
   console.log(`docs=${DOC_COUNT} queries=${QUERY_COUNT} dim=${DIM} budget=${BUDGET_MS}ms`);
   for (const name of NAMES) {
     const s = channelLatency[name];
-    console.log(
-      `${name.padEnd(4)} p50=${fmt(s.p50)}ms p95=${fmt(s.p95)}ms max=${fmt(s.max)}ms`,
-    );
+    console.log(`${name.padEnd(4)} p50=${fmt(s.p50)}ms p95=${fmt(s.p95)}ms max=${fmt(s.max)}ms`);
   }
   console.log(
     `overall p50=${fmt(result.overall.p50)}ms p95=${fmt(result.overall.p95)}ms max=${fmt(result.overall.max)}ms`,
@@ -197,9 +219,7 @@ async function runRound(
   console.log(
     `eventLoopLag p50=${fmt(result.lag.p50)}ms p95=${fmt(result.lag.p95)}ms max=${fmt(result.lag.max)}ms samples=${result.lagSamples}`,
   );
-  console.log(
-    `within30=${under30}/${QUERY_COUNT} droppedChannels=${droppedChannels}`,
-  );
+  console.log(`within30=${under30}/${QUERY_COUNT} droppedChannels=${droppedChannels}`);
   return result;
 }
 
@@ -214,7 +234,7 @@ async function main(): Promise<void> {
   const vec = new VectorChannel(embed);
   vec.addDocuments(docs);
 
-  const inProcess = await runRound("in-process（FTS/向量在主线程）", {
+  const inProcess = await runRound('in-process（FTS/向量在主线程）', {
     hot,
     trie,
     fts,
@@ -236,7 +256,7 @@ async function main(): Promise<void> {
   await Promise.all([ftsWorker.ready(), vecWorker.ready()]);
   console.log(`\nworker 启动 + 重灌耗时 ${(performance.now() - bootT0).toFixed(2)}ms`);
 
-  const workerRound = await runRound("worker（FTS/向量在 worker 线程）", {
+  const workerRound = await runRound('worker（FTS/向量在 worker 线程）', {
     hot: hotW,
     trie: trieW,
     fts: ftsWorker,
@@ -246,15 +266,15 @@ async function main(): Promise<void> {
   await Promise.all([ftsWorker.shutdown(), vecWorker.shutdown()]);
 
   // ---- 对比 ----
-  console.log("\n[主线程事件循环延迟对比]");
+  console.log('\n[主线程事件循环延迟对比]');
   console.log(
     `in-process p95=${fmt(inProcess.lag.p95)}ms  worker p95=${fmt(workerRound.lag.p95)}ms  ` +
       `Δ=${fmt(inProcess.lag.p95 - workerRound.lag.p95)}ms`,
   );
 
   // ---- 第三轮：落盘持久化（关闭 → 重开，冷启动与 p95 对比）----
-  const dir = mkdtempSync(join(tmpdir(), "recall-bench-"));
-  const dbPath = join(dir, "index.db");
+  const dir = mkdtempSync(join(tmpdir(), 'recall-bench-'));
+  const dbPath = join(dir, 'index.db');
   let persistent = new PersistentIndex({ dbPath, embed });
 
   try {
@@ -280,7 +300,7 @@ async function main(): Promise<void> {
         `bytes=${storeStats.bytes} aliasBytes=${storeStats.aliasBytes}`,
     );
 
-    const beforeRestart = await runRound("persistent（重启前）", {
+    const beforeRestart = await runRound('persistent（重启前）', {
       hot: hotW,
       trie: trieW,
       fts: persistent.fts,
@@ -294,24 +314,20 @@ async function main(): Promise<void> {
     await persistent.ready();
     await persistent.fts.search(queries[0], freshCtx());
     const coldMs = performance.now() - coldT0;
-    console.log(
-      `\n冷启动（打开库到首个查询返回）${coldMs.toFixed(2)}ms（${DOC_COUNT} 条文档）`,
-    );
+    console.log(`\n冷启动（打开库到首个查询返回）${coldMs.toFixed(2)}ms（${DOC_COUNT} 条文档）`);
 
-    const afterRestart = await runRound("persistent（重启后）", {
+    const afterRestart = await runRound('persistent（重启后）', {
       hot: hotW,
       trie: trieW,
       fts: persistent.fts,
       vec: persistent.vec,
     });
 
-    console.log("\n[落盘索引重启前后 p95 对比]");
+    console.log('\n[落盘索引重启前后 p95 对比]');
     for (const name of NAMES) {
       const b = beforeRestart.channelLatency[name].p95;
       const a = afterRestart.channelLatency[name].p95;
-      console.log(
-        `${name.padEnd(4)} before=${fmt(b)}ms after=${fmt(a)}ms Δ=${fmt(a - b)}ms`,
-      );
+      console.log(`${name.padEnd(4)} before=${fmt(b)}ms after=${fmt(a)}ms Δ=${fmt(a - b)}ms`);
     }
     console.log(
       `overall before=${fmt(beforeRestart.overall.p95)}ms after=${fmt(afterRestart.overall.p95)}ms ` +

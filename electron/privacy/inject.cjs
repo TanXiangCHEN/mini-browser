@@ -27,7 +27,9 @@ function buildMainWorldSource(cfg) {
     hosts: Array.isArray(cfg.trackerHosts) ? cfg.trackerHosts : [],
     pathSources: Array.isArray(cfg.trackerPathSources) ? cfg.trackerPathSources : [],
     verificationHosts: Array.isArray(cfg.verificationHosts) ? cfg.verificationHosts : [],
-    verificationFriendlyHosts: Array.isArray(cfg.verificationFriendlyHosts) ? cfg.verificationFriendlyHosts : [],
+    verificationFriendlyHosts: Array.isArray(cfg.verificationFriendlyHosts)
+      ? cfg.verificationFriendlyHosts
+      : [],
     /**
      * Chrome 主版本：与 main.mjs 的 CHROME_MAJOR、请求头层的 Sec-CH-UA 同源。
      * UA 头 / UA-CH 请求头 / 页内 navigator.userAgentData 三处必须永远说同一个版本，
@@ -41,9 +43,9 @@ function buildMainWorldSource(cfg) {
      * （实测 Chrome 157 → 157.0.8103.51），全 0 的版本号是自动化框架的典型特征。
      */
     chromeFull: (function () {
-      var raw = String(cfg.chromeFull || "");
+      var raw = String(cfg.chromeFull || '');
       if (/^\d+\.\d+\.\d+\.\d+$/.test(raw)) return raw;
-      return String(cfg.chromeMajor || 156) + ".0.0.0";
+      return String(cfg.chromeMajor || 156) + '.0.0.0';
     })(),
     /**
      * 会话级指纹画像（由 engine 每次启动/每次开保护时生成一次，整个会话内固定）。
@@ -58,13 +60,16 @@ function buildMainWorldSource(cfg) {
     profile: cfg.profile || null,
   };
 
-  const head = "/* MiniBrowser Privacy Guard */(function(){\n" +
+  const head =
+    '/* MiniBrowser Privacy Guard */(function(){\n' +
     '"use strict";\n' +
-    "var CFG = " + JSON.stringify(conf) + ";\n";
+    'var CFG = ' +
+    JSON.stringify(conf) +
+    ';\n';
 
   const body = String(rawBody);
 
-  return head + body + "\n})();";
+  return head + body + '\n})();';
 }
 
 /**
@@ -865,4 +870,3 @@ void CFG.webrtc;
 `;
 
 module.exports = { buildMainWorldSource };
-

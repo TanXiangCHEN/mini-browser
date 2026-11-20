@@ -11,9 +11,19 @@
 export const PAGE_HELPERS_VERSION = 1;
 
 const SEL = [
-  "a[href]", "button", "input", "select", "textarea", "summary",
-  "[role=button]", "[role=link]", "[role=textbox]", "[role=searchbox]",
-  "[contenteditable=true]", "[onclick]", "[tabindex]:not([tabindex='-1'])",
+  "a[href]",
+  "button",
+  "input",
+  "select",
+  "textarea",
+  "summary",
+  "[role=button]",
+  "[role=link]",
+  "[role=textbox]",
+  "[role=searchbox]",
+  "[contenteditable=true]",
+  "[onclick]",
+  "[tabindex]:not([tabindex='-1'])",
 ].join(",");
 
 export const PAGE_HELPERS_SOURCE = String.raw`
@@ -221,6 +231,11 @@ export const PAGE_HELPERS_SOURCE = String.raw`
 
 /** 生成一次页面方法调用的代码（helpers 已由 actions 单独注入） */
 export function pageCall(method, ...args) {
-  return "window.__mbAgent." + String(method) + "(" +
-    args.map((a) => JSON.stringify(a ?? null)).join(",") + ")";
+  return (
+    "window.__mbAgent." +
+    String(method) +
+    "(" +
+    args.map((a) => JSON.stringify(a ?? null)).join(",") +
+    ")"
+  );
 }

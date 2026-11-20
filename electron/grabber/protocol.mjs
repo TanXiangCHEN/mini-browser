@@ -25,7 +25,11 @@ export function parseCaptureUrl(raw, protocol = CAPTURE_PROTOCOL) {
 }
 
 /** 反向构造 deep link（书签/插件用） */
-export function makeCaptureUrl(target, { referer = "", title = "" } = {}, protocol = CAPTURE_PROTOCOL) {
+export function makeCaptureUrl(
+  target,
+  { referer = "", title = "" } = {},
+  protocol = CAPTURE_PROTOCOL,
+) {
   const p = new URLSearchParams();
   p.set("url", target);
   if (referer) p.set("referer", referer);

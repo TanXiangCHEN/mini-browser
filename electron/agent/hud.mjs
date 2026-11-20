@@ -151,6 +151,11 @@ export const HUD_SOURCE = String.raw`
 
 /** 生成一段「在页面里调用 HUD 方法」的代码（主进程用） */
 export function hudCall(method, payload) {
-  return "(() => { if (!window.__mbAgentHud) return null; return window.__mbAgentHud." +
-    String(method) + "(" + JSON.stringify(payload ?? null) + "); })()";
+  return (
+    "(() => { if (!window.__mbAgentHud) return null; return window.__mbAgentHud." +
+    String(method) +
+    "(" +
+    JSON.stringify(payload ?? null) +
+    "); })()"
+  );
 }

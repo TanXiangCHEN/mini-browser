@@ -1,14 +1,14 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
-import { PersistentIndex, type StoreDocument } from "../src/recall";
-import { chunkBody } from "../src/recall/chunking";
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { PersistentIndex, type StoreDocument } from '../src/recall';
+import { chunkBody } from '../src/recall/chunking';
 
 const dirs: string[] = [];
 
 function makeDir(): string {
-  const dir = mkdtempSync(join(tmpdir(), "recall-cross-block-"));
+  const dir = mkdtempSync(join(tmpdir(), 'recall-cross-block-'));
   dirs.push(dir);
   return dir;
 }
@@ -25,59 +25,59 @@ afterEach(() => {
 });
 
 /** 唯一词与高频词：唯一词只出现在「全覆盖」文档里 */
-const RARE = "quantumzebra";
-const COMMON = "p95";
+const RARE = 'quantumzebra';
+const COMMON = 'p95';
 
 function filler(tag: string, count: number): string {
   const out: string[] = [];
   for (let i = 1; i <= count; i += 1) {
-    out.push(`${tag}${String(i).padStart(2, "0")}token`);
+    out.push(`${tag}${String(i).padStart(2, '0')}token`);
   }
-  return out.join(" ");
+  return out.join(' ');
 }
 
 /** 两个词故意落在不同标题块：块级 FTS 的单块 AND 必然不可命中 */
 const fullBody = [
-  "# Part one",
-  "",
-  `${filler("fa", 12)} and ${RARE} shows up here.`,
-  "",
-  "# Part two",
-  "",
-  `${filler("fb", 12)} where ${COMMON} is measured.`,
-].join("\n");
+  '# Part one',
+  '',
+  `${filler('fa', 12)} and ${RARE} shows up here.`,
+  '',
+  '# Part two',
+  '',
+  `${filler('fb', 12)} where ${COMMON} is measured.`,
+].join('\n');
 
 /** 只有一个块，且高频词在同一块里重复出现（同块命中的强候选） */
 const partialBody = [
-  "# Common only",
-  "",
-  `${filler("pc", 10)} ${COMMON} ${COMMON} ${COMMON} ${COMMON} ${COMMON} retried.`,
-].join("\n");
+  '# Common only',
+  '',
+  `${filler('pc', 10)} ${COMMON} ${COMMON} ${COMMON} ${COMMON} ${COMMON} retried.`,
+].join('\n');
 
 /** 高频词铺在很多个块里：分散度加成最大，但覆盖率只有一半 */
-const spamSections = ["# A", "# B", "# C", "# D"]
+const spamSections = ['# A', '# B', '# C', '# D']
   .map((heading, i) => `${heading}\n\n${filler(`s${i}`, 12)} ${COMMON} latency.`)
-  .join("\n\n");
+  .join('\n\n');
 
 const docs: StoreDocument[] = [
   {
-    id: "full",
-    url: "https://alpha.example.com/guides/full",
-    title: "Alpha handbook",
+    id: 'full',
+    url: 'https://alpha.example.com/guides/full',
+    title: 'Alpha handbook',
     body: fullBody,
     visits: 10,
   },
   {
-    id: "partial",
-    url: "https://beta.example.com/guides/partial",
-    title: "Beta handbook",
+    id: 'partial',
+    url: 'https://beta.example.com/guides/partial',
+    title: 'Beta handbook',
     body: partialBody,
     visits: 9,
   },
   {
-    id: "spam",
-    url: "https://gamma.example.com/guides/spam",
-    title: "Gamma handbook",
+    id: 'spam',
+    url: 'https://gamma.example.com/guides/spam',
+    title: 'Gamma handbook',
     body: spamSections,
     visits: 8,
   },
@@ -90,10 +90,8 @@ const docs: StoreDocument[] = [
   })),
 ];
 
-async function withIndex<T>(
-  fn: (index: PersistentIndex) => Promise<T>,
-): Promise<T> {
-  const index = new PersistentIndex({ dbPath: join(makeDir(), "index.db") });
+async function withIndex<T>(fn: (index: PersistentIndex) => Promise<T>): Promise<T> {
+  const index = new PersistentIndex({ dbPath: join(makeDir(), 'index.db') });
   try {
     await index.ready();
     await index.upsertDocuments(docs);
@@ -108,15 +106,15 @@ const enCtx = (limit = 8) => ({
   signal: new AbortController().signal,
   limit,
   // 关掉拼音通道，确保命中只来自块级 / 整篇正文
-  locale: "en-US",
+  locale: 'en-US',
 });
 
 function chunksOf(body: string): ReturnType<typeof chunkBody> {
   return chunkBody(body, { min: 200, max: 300 });
 }
 
-describe("跨块多词召回：分块与整篇并行", () => {
-  it("两个词分属不同块的文档能被召回（单块 AND 不可达）", { timeout: 40000 }, async () => {
+describe('跨块多词召回：分块与整篇并行', () => {
+  it('两个词分属不同块的文档能被召回（单块 AND 不可达）', { timeout: 40000 }, async () => {
     // 前提校验：两个词确实不在同一个块里
     const chunks = chunksOf(fullBody);
     const rareAt = chunks.findIndex((c) => c.text.includes(RARE));
@@ -129,26 +127,30 @@ describe("跨块多词召回：分块与整篇并行", () => {
       const results = await index.fts.search(`${RARE} ${COMMON}`, enCtx());
       const full = results.find((c) => c.url === docs[0].url);
       expect(full).toBeDefined();
-      expect(full?.matchKind).toBe("chunk");
+      expect(full?.matchKind).toBe('chunk');
     });
   });
 
-  it("覆盖全部查询词的文档排在只覆盖一个词（哪怕同块高频）的文档之前", { timeout: 40000 }, async () => {
-    await withIndex(async (index) => {
-      const results = await index.fts.search(`${RARE} ${COMMON}`, enCtx());
-      const urls = results.map((c) => c.url);
-      const fullAt = urls.indexOf(docs[0].url);
-      expect(fullAt).toBeGreaterThanOrEqual(0);
+  it(
+    '覆盖全部查询词的文档排在只覆盖一个词（哪怕同块高频）的文档之前',
+    { timeout: 40000 },
+    async () => {
+      await withIndex(async (index) => {
+        const results = await index.fts.search(`${RARE} ${COMMON}`, enCtx());
+        const urls = results.map((c) => c.url);
+        const fullAt = urls.indexOf(docs[0].url);
+        expect(fullAt).toBeGreaterThanOrEqual(0);
 
-      // 单个高频词命中（同块重复 / 多块铺开）都必须排在全覆盖文档之后
-      const partialAt = urls.indexOf(docs[1].url);
-      if (partialAt >= 0) expect(fullAt).toBeLessThan(partialAt);
-      const spamAt = urls.indexOf(docs[2].url);
-      if (spamAt >= 0) expect(fullAt).toBeLessThan(spamAt);
-    });
-  });
+        // 单个高频词命中（同块重复 / 多块铺开）都必须排在全覆盖文档之后
+        const partialAt = urls.indexOf(docs[1].url);
+        if (partialAt >= 0) expect(fullAt).toBeLessThan(partialAt);
+        const spamAt = urls.indexOf(docs[2].url);
+        if (spamAt >= 0) expect(fullAt).toBeLessThan(spamAt);
+      });
+    },
+  );
 
-  it("单个高频词不会独占前列", { timeout: 40000 }, async () => {
+  it('单个高频词不会独占前列', { timeout: 40000 }, async () => {
     await withIndex(async (index) => {
       const results = await index.fts.search(`${RARE} ${COMMON}`, enCtx());
       const urls = results.map((c) => c.url);
@@ -157,14 +159,14 @@ describe("跨块多词召回：分块与整篇并行", () => {
     });
   });
 
-  it("matchRanges 能按 offset 从 documents.body 还原片段", { timeout: 40000 }, async () => {
+  it('matchRanges 能按 offset 从 documents.body 还原片段', { timeout: 40000 }, async () => {
     await withIndex(async (index) => {
       const results = await index.fts.search(`${RARE} ${COMMON}`, enCtx());
       const full = results.find((c) => c.url === docs[0].url);
       expect(full?.matchRanges?.length ?? 0).toBeGreaterThan(0);
 
       const range = (full?.matchRanges ?? [])[0];
-      expect(range.field).toBe("body");
+      expect(range.field).toBe('body');
       expect(range.start).toBeLessThan(range.end);
 
       const slice = fullBody.slice(range.start, range.end);

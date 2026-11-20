@@ -1,9 +1,9 @@
-import type { FilterCriteria } from "./filters";
+import type { FilterCriteria } from './filters';
 
-export type RecallSource = "hot" | "trie" | "fts" | "vec";
+export type RecallSource = 'hot' | 'trie' | 'fts' | 'vec';
 
 export interface MatchRange {
-  field: "title" | "url" | "body";
+  field: 'title' | 'url' | 'body';
   start: number;
   end: number;
 }
@@ -26,7 +26,7 @@ export interface RecallCandidate {
    * 正文分块命中为 "chunk"（匹配质量低于标题字面、高于纯向量）。
    * 未标记视为普通字面命中。
    */
-  matchKind?: "literal" | "pinyin" | "chunk";
+  matchKind?: 'literal' | 'pinyin' | 'chunk';
   /**
    * 同一内容的跨语言版本组（由 hreflang / html lang 关联得到的正文之外信号）。
    * 不同语言的正文各自独立存储，这里只用于把检索结果归组与展示其它语言版本。
@@ -60,11 +60,11 @@ export interface RecallResult {
 
 /** 同一 canonical url 的归一键（大小写/默认端口/哈希差异会被归一） */
 export function canonicalUrl(raw: string): string {
-  const s = typeof raw === "string" ? raw.trim() : "";
-  if (s === "") return "";
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (s === '') return '';
   try {
     const u = new URL(s);
-    u.hash = "";
+    u.hash = '';
     return u.toString();
   } catch {
     return s;
@@ -97,9 +97,7 @@ function mergeMatchRanges(
  * 命中方式优先级更高的候选优先保留（即使分数更低）。
  * 最终按 (score desc, url asc, id asc) 稳定排序。
  */
-export function dedupeAndSort(
-  candidates: readonly RecallCandidate[],
-): RecallCandidate[] {
+export function dedupeAndSort(candidates: readonly RecallCandidate[]): RecallCandidate[] {
   const byUrl = new Map<string, RecallCandidate>();
   for (const c of candidates) {
     const key = canonicalUrl(c.url);
@@ -107,9 +105,7 @@ export function dedupeAndSort(
     if (!prev) {
       byUrl.set(key, {
         ...c,
-        matchRanges: c.matchRanges
-          ? mergeMatchRanges(undefined, c.matchRanges)
-          : undefined,
+        matchRanges: c.matchRanges ? mergeMatchRanges(undefined, c.matchRanges) : undefined,
       });
       continue;
     }
@@ -117,15 +113,15 @@ export function dedupeAndSort(
     const prevKind = prev.matchKind;
     const nextKind = c.matchKind;
     let winner: RecallCandidate;
-    if (prevKind === "literal" && nextKind === "pinyin") {
+    if (prevKind === 'literal' && nextKind === 'pinyin') {
       // 原有规则：同一 URL 同时有字面命中与拼音命中时，保留字面命中
       winner = prev;
-    } else if (nextKind === "literal" && prevKind === "pinyin") {
+    } else if (nextKind === 'literal' && prevKind === 'pinyin') {
       winner = c;
-    } else if (prevKind === "chunk" && nextKind !== "chunk") {
+    } else if (prevKind === 'chunk' && nextKind !== 'chunk') {
       // 分块命中不压过字面 / 拼音；但优先于未标记的纯向量候选
       winner = nextKind === undefined ? prev : c;
-    } else if (nextKind === "chunk" && prevKind !== "chunk") {
+    } else if (nextKind === 'chunk' && prevKind !== 'chunk') {
       winner = prevKind === undefined ? c : prev;
     } else {
       winner = c.score > prev.score ? c : prev;

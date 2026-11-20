@@ -22,7 +22,8 @@ export function parseUpstreamResponse(body, protocol = "libre") {
     const choice = Array.isArray(body.choices) ? body.choices[0] : null;
     const direct = choice?.message?.content ?? choice?.text ?? body.output_text ?? body.response;
     if (typeof direct === "string" && direct.trim()) return direct.trim().slice(0, 8000);
-    if (typeof body.output === "string" && body.output.trim()) return body.output.trim().slice(0, 8000);
+    if (typeof body.output === "string" && body.output.trim())
+      return body.output.trim().slice(0, 8000);
   }
   return parseTranslation(body, "");
 }
@@ -35,12 +36,20 @@ export function upstreamBody(protocol, q, source, target, model) {
       model: String(model || "translator"),
       temperature: 0,
       messages: [
-        { role: "system", content: `You are a translator. Translate the user's text into ${lang}. Return only the translation, no notes.` },
+        {
+          role: "system",
+          content: `You are a translator. Translate the user's text into ${lang}. Return only the translation, no notes.`,
+        },
         { role: "user", content: String(q) },
       ],
     };
   }
-  return { q: String(q), source: String(source || "auto"), target: String(target || "zh"), format: "text" };
+  return {
+    q: String(q),
+    source: String(source || "auto"),
+    target: String(target || "zh"),
+    format: "text",
+  };
 }
 
 /**
@@ -70,10 +79,19 @@ export async function callUpstream(text, up = {}, lang = {}, fetchImpl = globalT
     if (res.ok === false) throw new Error("上游 HTTP " + res.status);
     const raw = await res.text();
     let parsed = raw;
-    try { parsed = JSON.parse(raw); } catch { /* 允许纯文本响应 */ }
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      /* 允许纯文本响应 */
+    }
     const out = parseUpstreamResponse(parsed, protocol);
     if (!out) throw new Error("上游未返回译文");
-    return { text: out, engine: protocol, external: ep.external, endpointHost: new URL(ep.url).host };
+    return {
+      text: out,
+      engine: protocol,
+      external: ep.external,
+      endpointHost: new URL(ep.url).host,
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -89,7 +107,10 @@ export function createTranslator({ getConfig, fetchImpl = globalThis.fetch } = {
     const cfg = getConfig() || {};
     const up = cfg.upstream || {};
     return {
-      engine: up.enabled && up.url ? `upstream:${UPSTREAM_PROTOCOLS.includes(up.protocol) ? up.protocol : "libre"}` : "local-dictionary",
+      engine:
+        up.enabled && up.url
+          ? `upstream:${UPSTREAM_PROTOCOLS.includes(up.protocol) ? up.protocol : "libre"}`
+          : "local-dictionary",
       upstream: !!(up.enabled && up.url),
       protocol: up.protocol === "openai" ? "openai" : "libre",
       external: up.enabled && up.url ? validateEndpoint(up.url).external : false,
@@ -102,16 +123,31 @@ export function createTranslator({ getConfig, fetchImpl = globalThis.fetch } = {
     const cfg = getConfig() || {};
     const up = cfg.upstream || {};
     if (up.enabled && up.url) {
-      const r = await callUpstream(text, up, {
-        source: source || cfg.source || "auto",
-        target: target || cfg.target || "zh",
-      }, fetchImpl);
-      return { text: r.text, engine: r.engine, external: r.external, endpointHost: r.endpointHost, partial: false };
+      const r = await callUpstream(
+        text,
+        up,
+        {
+          source: source || cfg.source || "auto",
+          target: target || cfg.target || "zh",
+        },
+        fetchImpl,
+      );
+      return {
+        text: r.text,
+        engine: r.engine,
+        external: r.external,
+        endpointHost: r.endpointHost,
+        partial: false,
+      };
     }
     const g = glossText(text);
     return {
-      text: g.text, engine: "local-dictionary", external: false, partial: g.partial,
-      hits: g.hits, total: g.total,
+      text: g.text,
+      engine: "local-dictionary",
+      external: false,
+      partial: g.partial,
+      hits: g.hits,
+      total: g.total,
     };
   }
 

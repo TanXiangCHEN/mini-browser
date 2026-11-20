@@ -21,7 +21,10 @@ const CLI_TIMEOUT_MS = 120_000;
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]", "0.0.0.0"]);
 
 export function sanitizeText(value, limit = MAX_TEXT) {
-  return String(value ?? "").replace(/\0/g, "").trim().slice(0, limit);
+  return String(value ?? "")
+    .replace(/\0/g, "")
+    .trim()
+    .slice(0, limit);
 }
 
 /** 本地服务白名单：不让 UI 配置把请求打到公网 */
@@ -30,7 +33,9 @@ export function isLoopbackUrl(value) {
     const u = new URL(String(value || ""));
     if (u.protocol !== "http:" && u.protocol !== "https:") return false;
     return LOOPBACK.has(u.hostname.toLowerCase());
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 function chatUrl(adapter, endpoint) {
@@ -44,7 +49,9 @@ async function readBody(res, limit = 4096) {
   try {
     const text = await res.text();
     return text.slice(0, limit);
-  } catch { return ""; }
+  } catch {
+    return "";
+  }
 }
 
 async function httpAdapter(p, prompt, ctx) {
@@ -53,10 +60,15 @@ async function httpAdapter(p, prompt, ctx) {
     "身份：" + (p.name || "嘉宾") + (p.role ? "（" + p.role + "）" : ""),
     p.hint ? "发言风格：" + p.hint : "",
     "要求：直接给出观点，不超过 220 字；引用他人时用「@名字」。不要写标题、不要复述题目。",
-  ].filter(Boolean).join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 
   const isOllama = (p.adapter || "") === "ollama-http";
-  const messages = [{ role: "system", content: system }, { role: "user", content: prompt }];
+  const messages = [
+    { role: "system", content: system },
+    { role: "user", content: prompt },
+  ];
   const body = isOllama
     ? { model: p.model || "qwen2.5:7b", stream: false, messages, options: { temperature: 0.7 } }
     : { model: p.model || "local-model", temperature: 0.7, messages };
@@ -66,17 +78,28 @@ async function httpAdapter(p, prompt, ctx) {
   let res;
   try {
     res = await ctx.fetch(chatUrl(p.adapter, p.endpoint), {
-      method: "POST", headers, body: JSON.stringify(body),
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
       signal: withTimeoutSignal(ctx.signal, HTTP_TIMEOUT_MS),
     });
   } catch (e) {
-    if (e?.name === "TimeoutError" || e?.name === "AbortError") throw new Error("模型服务 90 秒未响应，已跳过这一步");
+    if (e?.name === "TimeoutError" || e?.name === "AbortError")
+      throw new Error("模型服务 90 秒未响应，已跳过这一步");
     throw e;
   }
-  if (!res.ok) throw new Error("模型服务返回 HTTP " + res.status + "：" + sanitizeText(await readBody(res), 160));
+  if (!res.ok)
+    throw new Error(
+      "模型服务返回 HTTP " + res.status + "：" + sanitizeText(await readBody(res), 160),
+    );
   let json;
-  try { json = await res.json(); } catch { throw new Error("模型服务返回的不是合法 JSON"); }
-  const text = json?.choices?.[0]?.message?.content ?? json?.message?.content ?? json?.response ?? "";
+  try {
+    json = await res.json();
+  } catch {
+    throw new Error("模型服务返回的不是合法 JSON");
+  }
+  const text =
+    json?.choices?.[0]?.message?.content ?? json?.message?.content ?? json?.response ?? "";
   if (!sanitizeText(text)) throw new Error("模型返回了空内容");
   return sanitizeText(text);
 }
@@ -86,7 +109,9 @@ async function cliAdapter(p, prompt, ctx) {
   if (!command) throw new Error("还没配置命令行程序（例如 rea / codex / opencode）");
   if (/[\r\n\0]/.test(command)) throw new Error("命令行程序名不能包含换行");
   const template = Array.isArray(p.args) && p.args.length ? p.args : ["-p", "{prompt}"];
-  const args = template.slice(0, 20).map((a) => String(a).slice(0, 2000).replaceAll("{prompt}", prompt));
+  const args = template
+    .slice(0, 20)
+    .map((a) => String(a).slice(0, 2000).replaceAll("{prompt}", prompt));
 
   return new Promise((resolve, reject) => {
     let child;
@@ -98,9 +123,14 @@ async function cliAdapter(p, prompt, ctx) {
         windowsHide: true,
         shell: false,
       });
-    } catch (e) { reject(new Error("启动失败：" + (e?.message || e))); return; }
+    } catch (e) {
+      reject(new Error("启动失败：" + (e?.message || e)));
+      return;
+    }
 
-    let out = "", err = "", settled = false;
+    let out = "",
+      err = "",
+      settled = false;
     const finish = (fn, value) => {
       if (settled) return;
       settled = true;
@@ -108,17 +138,28 @@ async function cliAdapter(p, prompt, ctx) {
       ctx.signal?.removeEventListener?.("abort", onAbort);
       fn(value);
     };
-    const onAbort = () => { try { child.kill(); } catch {} finish(reject, new Error("已停止")); };
+    const onAbort = () => {
+      try {
+        child.kill();
+      } catch {}
+      finish(reject, new Error("已停止"));
+    };
     const timer = setTimeout(() => {
-      try { child.kill(); } catch {}
+      try {
+        child.kill();
+      } catch {}
       finish(reject, new Error("命令行智能体超过 120 秒未返回，已终止"));
     }, CLI_TIMEOUT_MS);
     ctx.signal?.addEventListener?.("abort", onAbort, { once: true });
 
     child.stdout?.setEncoding?.("utf8");
     child.stderr?.setEncoding?.("utf8");
-    child.stdout?.on("data", (d) => { if (out.length < MAX_TEXT) out += String(d); });
-    child.stderr?.on("data", (d) => { if (err.length < MAX_TEXT) err += String(d); });
+    child.stdout?.on("data", (d) => {
+      if (out.length < MAX_TEXT) out += String(d);
+    });
+    child.stderr?.on("data", (d) => {
+      if (err.length < MAX_TEXT) err += String(d);
+    });
     child.on("error", (e) => finish(reject, new Error("进程出错：" + (e?.message || e))));
     child.on("close", (code) => {
       const text = sanitizeText(out) || sanitizeText(err);
@@ -142,7 +183,8 @@ function withTimeoutSignal(signal, ms) {
 /** mock 也要说人话：按「项目 + 内容」汇报格式输出，方便一眼看出汇报是否串起来 */
 function mockAdapter(p, prompt, ctx) {
   const lines = prompt.split("\n");
-  const last = [...lines].reverse().find((l) => /^[^【】]+：/.test(l) && !l.startsWith("项目群主题")) || "";
+  const last =
+    [...lines].reverse().find((l) => /^[^【】]+：/.test(l) && !l.startsWith("项目群主题")) || "";
   const target = last.split("：")[0].slice(0, 20);
   const round = (prompt.match(/当前第 (\d+) 轮/) || [])[1] || "1";
   const seeds = (p.hint ? [p.hint] : []).concat([
@@ -154,7 +196,10 @@ function mockAdapter(p, prompt, ctx) {
   const seed = seeds[(ctx.turn + String(p.id).length) % seeds.length];
   const project = (p.role || p.name || "示例项目").slice(0, 24);
   const prefix = target && target !== p.name ? "（回应 " + target + "）" : "";
-  return sanitizeText("项目：" + project + "\n内容：" + prefix + seed + "（第 " + round + " 轮）", 400);
+  return sanitizeText(
+    "项目：" + project + "\n内容：" + prefix + seed + "（第 " + round + " 轮）",
+    400,
+  );
 }
 
 /**
@@ -164,11 +209,16 @@ function mockAdapter(p, prompt, ctx) {
 export async function invokeAdapter(p, prompt, ctx) {
   switch (p.adapter) {
     case "openai-http":
-    case "ollama-http": return httpAdapter(p, prompt, ctx);
-    case "cli": return cliAdapter(p, prompt, ctx);
-    case "mock": return mockAdapter(p, prompt, ctx);
+    case "ollama-http":
+      return httpAdapter(p, prompt, ctx);
+    case "cli":
+      return cliAdapter(p, prompt, ctx);
+    case "mock":
+      return mockAdapter(p, prompt, ctx);
     case "manual":
-    case "join": return { wait: true };
-    default: throw new Error("未知的嘉宾类型：" + p.adapter);
+    case "join":
+      return { wait: true };
+    default:
+      throw new Error("未知的嘉宾类型：" + p.adapter);
   }
 }

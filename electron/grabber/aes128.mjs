@@ -19,7 +19,11 @@ const BLOCK = 16;
 
 /** 只有标准 AES-128 属于本模块范围 */
 export function isStandardAes128(method) {
-  return String(method || "").trim().toUpperCase() === "AES-128";
+  return (
+    String(method || "")
+      .trim()
+      .toUpperCase() === "AES-128"
+  );
 }
 
 /** 密钥必须是 16 字节；错误页 / 空响应不能当密钥用 */
@@ -28,7 +32,7 @@ export function assertAes128Key(buffer) {
   if (b.length !== AES128_KEY_BYTES) {
     throw new Error(
       `HLS 解密密钥应为 ${AES128_KEY_BYTES} 字节，实际 ${b.length} 字节` +
-      "（密钥接口可能返回了错误页或需要登录）",
+        "（密钥接口可能返回了错误页或需要登录）",
     );
   }
   return b;
@@ -62,7 +66,7 @@ export function decryptAes128Segment(buffer, key, ivText, sequence = 0) {
   if (buf.length % BLOCK !== 0) {
     throw new Error(
       `加密分片长度 ${buf.length} 不是 ${BLOCK} 的倍数，无法按 AES-128-CBC 解密` +
-      "（可能不是加密分片，或分片被截断）",
+        "（可能不是加密分片，或分片被截断）",
     );
   }
   const k = assertAes128Key(key);
@@ -74,7 +78,7 @@ export function decryptAes128Segment(buffer, key, ivText, sequence = 0) {
   } catch (err) {
     throw new Error(
       `AES-128 解密失败：${String(err?.message || err)}` +
-      "（密钥或 IV 与分片不匹配，常见原因是清单里的密钥已轮换）",
+        "（密钥或 IV 与分片不匹配，常见原因是清单里的密钥已轮换）",
     );
   }
 }

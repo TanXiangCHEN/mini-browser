@@ -4,16 +4,12 @@
  * 输入是各通道各自的候选（带源内分数），输出统一排序结果，
  * 并为每条候选附上可解释的特征贡献明细。
  */
-import { urlKeyOf } from "./localHint";
-import { stripIntentModifierText } from "./intentModifier";
-import {
-  canonicalUrl,
-  type MatchRange,
-  type RecallSource,
-} from "./types";
+import { urlKeyOf } from './localHint';
+import { stripIntentModifierText } from './intentModifier';
+import { canonicalUrl, type MatchRange, type RecallSource } from './types';
 
 /** 支持远程建议作为候选源（当前无通道实现，权重预留） */
-export type RankerSource = RecallSource | "remote";
+export type RankerSource = RecallSource | 'remote';
 
 export interface RankerCandidate {
   id: string;
@@ -24,7 +20,7 @@ export interface RankerCandidate {
   matchRanges?: MatchRange[];
   moreAliases?: number;
   /** "pinyin" 表示来自拼音列的命中，"chunk" 表示正文分块命中，match 质量均低于字面命中 */
-  matchKind?: "literal" | "pinyin" | "chunk";
+  matchKind?: 'literal' | 'pinyin' | 'chunk';
   /** 同一内容的跨语言版本组（正文各自独立存储，仅用于归组与展示） */
   contentGroup?: string;
   /** 该内容还有哪些语言版本（其它语言的代表 URL） */
@@ -41,7 +37,7 @@ export interface RankerCandidate {
 
 /** 解析出的显式指令（结构上兼容 queryParser 的 Directive） */
 export interface RankerDirective {
-  type: "command" | "site" | "bang";
+  type: 'command' | 'site' | 'bang';
   value: string;
 }
 
@@ -57,14 +53,14 @@ export interface FeatureWeights {
  * - "absolute"（默认）：用通道原始分做固定饱和映射，不受「本通道只返回 top-k」的截断影响；
  * - "perListMinMax"：旧行为，在通道返回列表内做 min-max（列表第一名恒为 1.0、末尾恒为 0）。
  */
-export type SourceNormalization = "perListMinMax" | "absolute";
+export type SourceNormalization = 'perListMinMax' | 'absolute';
 
 /**
  * 匹配质量的计算方式：
  * - "coverage"（默认）：连续覆盖度（查询占标题长度的比例）；
  * - "tiered"：旧的三档（1.0 / 0.55 / 0.2），仅用于消融对照。
  */
-export type MatchQualityMode = "tiered" | "coverage";
+export type MatchQualityMode = 'tiered' | 'coverage';
 
 export interface RankerContext {
   /** 归一化后的输入串，用于完全匹配 URL 与匹配质量判定 */
@@ -200,11 +196,7 @@ export function ctrValue(
 }
 
 /** 时间衰减：exp(-Δdays/30) */
-export function timeDecay(
-  lastVisitMs: number | undefined,
-  now: number,
-  days = 30,
-): number {
+export function timeDecay(lastVisitMs: number | undefined, now: number, days = 30): number {
   if (lastVisitMs === undefined || !Number.isFinite(lastVisitMs)) return 0;
   const deltaDays = Math.max(0, now - lastVisitMs) / DAY_MS;
   return Math.exp(-deltaDays / days);
@@ -214,7 +206,7 @@ function hostOf(url: string): string {
   try {
     return new URL(url).hostname.toLowerCase();
   } catch {
-    return "";
+    return '';
   }
 }
 
@@ -235,7 +227,7 @@ function hostPathOf(url: string): string {
  * 匹配质量被错误地压到「无匹配」档。
  */
 function normalizeText(text: string): string {
-  return text.normalize("NFKC").toLowerCase();
+  return text.normalize('NFKC').toLowerCase();
 }
 
 /**
@@ -257,7 +249,7 @@ function normalizeText(text: string): string {
 export function titleCoverage(query: string, title: string): number {
   const q = normalizeText(query).trim();
   const t = normalizeText(title).trim();
-  if (q === "" || t === "") return -1;
+  if (q === '' || t === '') return -1;
   if (t.includes(q)) return Math.min(1, q.length / t.length);
   const tokens = q.split(/[\s\u3000]+/).filter(Boolean);
   if (tokens.length < 2) return -1;
@@ -277,17 +269,14 @@ export function titleCoverage(query: string, title: string): number {
  */
 function titleContainsToken(title: string, token: string): boolean {
   if (CJK_TOKEN_RE.test(token)) return title.includes(token);
-  const pattern = new RegExp(
-    `(^|[^\\p{L}\\p{N}])${escapeRegExp(token)}([^\\p{L}\\p{N}]|$)`,
-    "u",
-  );
+  const pattern = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(token)}([^\\p{L}\\p{N}]|$)`, 'u');
   return pattern.test(title);
 }
 
 const CJK_TOKEN_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 
 function escapeRegExp(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 /** 旧的三档匹配质量，仅用于消融对照 */
@@ -297,15 +286,13 @@ function tieredMatchQualityOf(
   query: string,
 ): number {
   const title = normalizeText(candidate.title);
-  if (query !== "") {
-    const prefixRange = (ranges ?? []).some(
-      (r) => r.field === "title" && r.start === 0,
-    );
+  if (query !== '') {
+    const prefixRange = (ranges ?? []).some((r) => r.field === 'title' && r.start === 0);
     if (prefixRange) return 1;
     if (title.startsWith(query)) return 1;
   }
   if (ranges && ranges.length > 0) return 0.55;
-  if (query !== "") {
+  if (query !== '') {
     if (title.includes(query)) return 1;
     if (candidate.url.toLowerCase().includes(query)) return 0.55;
   }
@@ -338,14 +325,14 @@ function matchQualityOf(
   entityQuery: string | null,
 ): number {
   // 拼音 / 分块命中即使标题里恰好带同一串字符，也按各自档位，低于任何字面命中
-  if (candidate.matchKind === "pinyin") return 0.4;
-  if (candidate.matchKind === "chunk") return 0.35;
-  if (query === "") return 0.2;
-  if (mode === "tiered") return tieredMatchQualityOf(candidate, ranges, query);
+  if (candidate.matchKind === 'pinyin') return 0.4;
+  if (candidate.matchKind === 'chunk') return 0.35;
+  if (query === '') return 0.2;
+  if (mode === 'tiered') return tieredMatchQualityOf(candidate, ranges, query);
 
   const cov = titleCoverageOf(query, entityQuery, candidate.title);
   if (cov >= 0) return 0.55 + 0.45 * cov;
-  if ((ranges ?? []).some((r) => r.field === "body")) return 0.55;
+  if ((ranges ?? []).some((r) => r.field === 'body')) return 0.55;
   if (candidate.url.toLowerCase().includes(query)) return 0.5;
   return 0.2;
 }
@@ -355,11 +342,7 @@ function matchQualityOf(
  *
  * 两者都不含查询时返回 -1（表示标题不匹配）。
  */
-function titleCoverageOf(
-  query: string,
-  entityQuery: string | null,
-  title: string,
-): number {
+function titleCoverageOf(query: string, entityQuery: string | null, title: string): number {
   const covFull = titleCoverage(query, title);
   if (entityQuery === null || entityQuery === query) return covFull;
   const covEntity = titleCoverage(entityQuery, title);
@@ -372,21 +355,17 @@ function applyDirectives(
   directives: readonly RankerDirective[] | undefined,
 ): RankerCandidate[] {
   if (!directives || directives.length === 0) return [...candidates];
-  if (directives.some((d) => d.type === "command" || d.type === "bang")) {
+  if (directives.some((d) => d.type === 'command' || d.type === 'bang')) {
     return [];
   }
-  const site = directives.find((d) => d.type === "site");
+  const site = directives.find((d) => d.type === 'site');
   if (!site) return [...candidates];
   const value = site.value.trim().toLowerCase();
-  if (value === "") return [...candidates];
+  if (value === '') return [...candidates];
   return candidates.filter((c) => {
     const host = hostOf(c.url);
     const hostPath = hostPathOf(c.url);
-    return (
-      host.includes(value) ||
-      hostPath.includes(value) ||
-      urlKeyOf(c.url).includes(value)
-    );
+    return host.includes(value) || hostPath.includes(value) || urlKeyOf(c.url).includes(value);
   });
 }
 
@@ -436,8 +415,8 @@ export function rankCandidates(
 ): RankedCandidate[] {
   const sourceWeights = { ...DEFAULT_SOURCE_WEIGHTS, ...ctx.sourceWeights };
   const featureWeights = { ...DEFAULT_FEATURE_WEIGHTS, ...ctx.featureWeights };
-  const sourceNormalization = ctx.sourceNormalization ?? "perListMinMax";
-  const matchQualityMode = ctx.matchQuality ?? "coverage";
+  const sourceNormalization = ctx.sourceNormalization ?? 'perListMinMax';
+  const matchQualityMode = ctx.matchQuality ?? 'coverage';
   const openTabBoost = ctx.openTabBoost ?? 0.2;
   const days = ctx.timeDecayDays ?? 30;
 
@@ -445,7 +424,7 @@ export function rankCandidates(
 
   // ---- 源分归一化（正文分块单独成组，避免影响既有字面候选的归一化） ----
   const groupKeyOf = (c: RankerCandidate): string =>
-    c.matchKind === "chunk" ? `${c.source}:chunk` : c.source;
+    c.matchKind === 'chunk' ? `${c.source}:chunk` : c.source;
   const bySource = new Map<string, RankerCandidate[]>();
   for (const c of filtered) {
     const key = groupKeyOf(c);
@@ -455,7 +434,7 @@ export function rankCandidates(
   }
   const normalized = new Map<RankerCandidate, number>();
   for (const list of bySource.values()) {
-    if (sourceNormalization === "perListMinMax") {
+    if (sourceNormalization === 'perListMinMax') {
       const values = normalizeMinMax(list.map((c) => c.score));
       list.forEach((c, i) => normalized.set(c, values[i]));
     } else {
@@ -487,16 +466,16 @@ export function rankCandidates(
       const prevKind = prev.candidate.matchKind;
       const incKind = incoming.candidate.matchKind;
       let winner: MergedCandidate;
-      if (prevKind === "chunk" && incKind !== "chunk") {
+      if (prevKind === 'chunk' && incKind !== 'chunk') {
         // 分块命中不压过字面 / 拼音；但优先于未标记的纯向量候选
         winner = incKind === undefined ? prev : incoming;
-      } else if (incKind === "chunk" && prevKind !== "chunk") {
+      } else if (incKind === 'chunk' && prevKind !== 'chunk') {
         winner = prevKind === undefined ? incoming : prev;
       } else {
         // 原有规则：同一 URL 上拼音命中总是让位给其他命中；
         // 否则按源贡献（权重 × 组内归一化分）比较
-        const prevPinyin = prevKind === "pinyin";
-        const incPinyin = incKind === "pinyin";
+        const prevPinyin = prevKind === 'pinyin';
+        const incPinyin = incKind === 'pinyin';
         winner =
           incPinyin && !prevPinyin
             ? prev
@@ -521,7 +500,7 @@ export function rankCandidates(
 
   const inputKeys = new Set<string>();
   const rawInput = ctx.input.trim();
-  if (rawInput !== "") {
+  if (rawInput !== '') {
     inputKeys.add(canonicalUrl(rawInput));
     inputKeys.add(urlKeyOf(rawInput));
   }
@@ -536,8 +515,7 @@ export function rankCandidates(
   // 实体部分：剥掉意图修饰词（api / docs / 用法 / 怎么用…）后的查询。
   // 与召回层共用 intentModifier.ts 的判定，保证两层口径一致。
   const entityStrip = stripIntentModifierText(ctx.input);
-  const entityQuery =
-    entityStrip === null ? null : entityStrip.text.trim().toLowerCase();
+  const entityQuery = entityStrip === null ? null : entityStrip.text.trim().toLowerCase();
 
   const scored: Scored[] = merged.map((m) => {
     const c = m.candidate;
@@ -550,18 +528,15 @@ export function rankCandidates(
     const visits = Math.max(0, c.visits ?? 0);
     const freq = maxFreq > 0 ? Math.log1p(visits) / maxFreq : 0;
 
-    const exactUrlMatch =
-      inputKeys.size > 0 && (inputKeys.has(canon) || inputKeys.has(rawKey));
-    const openTab =
-      openTabKeys.size > 0 && (openTabKeys.has(canon) || openTabKeys.has(rawKey));
+    const exactUrlMatch = inputKeys.size > 0 && (inputKeys.has(canon) || inputKeys.has(rawKey));
+    const openTab = openTabKeys.size > 0 && (openTabKeys.has(canon) || openTabKeys.has(rawKey));
     const boost = openTab ? openTabBoost : 0;
 
     const matchPart = featureWeights.match * match;
     const ctrPart = featureWeights.ctr * ctr;
     const timePart = featureWeights.time * time;
     const freqPart = featureWeights.freq * freq;
-    const rankScore =
-      sourceContribution + matchPart + ctrPart + timePart + freqPart + boost;
+    const rankScore = sourceContribution + matchPart + ctrPart + timePart + freqPart + boost;
 
     const explainParts = [
       `src ${m.sourceWeight.toFixed(2)}×${m.sourceNormalized.toFixed(2)}=${sourceContribution.toFixed(3)}`,
@@ -571,7 +546,7 @@ export function rankCandidates(
       `freq ${featureWeights.freq.toFixed(2)}×${freq.toFixed(2)}=${freqPart.toFixed(3)}`,
     ];
     if (boost > 0) explainParts.push(`openTab +${boost.toFixed(2)}`);
-    if (exactUrlMatch) explainParts.push("exactUrl");
+    if (exactUrlMatch) explainParts.push('exactUrl');
 
     const features: FeatureContribution = {
       sourceWeight: m.sourceWeight,
@@ -582,7 +557,7 @@ export function rankCandidates(
       time: timePart,
       freq: freqPart,
       total: rankScore,
-      explain: explainParts.join(" + "),
+      explain: explainParts.join(' + '),
     };
 
     return {
@@ -620,10 +595,7 @@ export function rankCandidates(
 }
 
 /** 稳定化：exact URL 仍置顶；其余仍存在项保持 previousOrder 的相对顺序，新项按分数插入 */
-function applyPreviousOrder(
-  scored: readonly Scored[],
-  previousOrder: readonly string[],
-): Scored[] {
+function applyPreviousOrder(scored: readonly Scored[], previousOrder: readonly string[]): Scored[] {
   const prevIndex = new Map<string, number>();
   previousOrder.forEach((url, i) => {
     const canon = canonicalUrl(url);

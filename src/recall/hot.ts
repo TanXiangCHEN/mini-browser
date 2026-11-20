@@ -1,9 +1,5 @@
-import type {
-  RecallCandidate,
-  RecallChannel,
-  RecallSearchContext,
-} from "./types";
-import { commonPrefixLen, urlKeyOf } from "./localHint";
+import type { RecallCandidate, RecallChannel, RecallSearchContext } from './types';
+import { commonPrefixLen, urlKeyOf } from './localHint';
 
 export interface HotDocument {
   id: string;
@@ -36,7 +32,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * 查询里的半角字符，字面包含会整类失效。
  */
 function normalizeTitle(text: string): string {
-  return (typeof text === "string" ? text : "").normalize("NFKC").toLowerCase();
+  return (typeof text === 'string' ? text : '').normalize('NFKC').toLowerCase();
 }
 
 /**
@@ -44,7 +40,7 @@ function normalizeTitle(text: string): string {
  * 分数雏形：log1p(visits) * exp(-天数/30)。
  */
 export class HotIndex implements RecallChannel {
-  readonly name = "hot" as const;
+  readonly name = 'hot' as const;
   private readonly capacity: number;
   private readonly now: () => number;
   /** Map 的插入顺序同时用作 LRU 顺序（最近访问在末尾） */
@@ -52,9 +48,7 @@ export class HotIndex implements RecallChannel {
 
   constructor(opts: HotIndexOptions = {}) {
     this.capacity = Math.max(1, opts.capacity ?? 512);
-    this.now =
-      opts.now ??
-      (() => (typeof performance !== "undefined" ? Date.now() : Date.now()));
+    this.now = opts.now ?? (() => (typeof performance !== 'undefined' ? Date.now() : Date.now()));
   }
 
   get size(): number {
@@ -63,14 +57,14 @@ export class HotIndex implements RecallChannel {
 
   addDocuments(docs: readonly HotDocument[]): void {
     for (const doc of docs) {
-      if (!doc || typeof doc.url !== "string") continue;
+      if (!doc || typeof doc.url !== 'string') continue;
       const key = doc.url;
       const prev = this.entries.get(key);
       const entry: HotEntry = {
         id: doc.id,
         url: doc.url,
-        title: doc.title ?? "",
-        titleNorm: normalizeTitle(doc.title ?? ""),
+        title: doc.title ?? '',
+        titleNorm: normalizeTitle(doc.title ?? ''),
         visits: doc.visits ?? prev?.visits ?? 0,
         lastVisitMs: doc.lastVisitMs ?? prev?.lastVisitMs ?? 0,
       };
@@ -82,9 +76,7 @@ export class HotIndex implements RecallChannel {
 
   /** 记录一次访问；key 可以是 url 或 id。 */
   recordVisit(key: string, at = this.now()): boolean {
-    const entry =
-      this.entries.get(key) ??
-      [...this.entries.values()].find((e) => e.id === key);
+    const entry = this.entries.get(key) ?? [...this.entries.values()].find((e) => e.id === key);
     if (!entry) return false;
     entry.visits += 1;
     entry.lastVisitMs = at;
@@ -94,7 +86,7 @@ export class HotIndex implements RecallChannel {
   }
 
   search(query: string, ctx: RecallSearchContext): Promise<RecallCandidate[]> {
-    if (ctx.signal.aborted || typeof query !== "string" || query.trim() === "") {
+    if (ctx.signal.aborted || typeof query !== 'string' || query.trim() === '') {
       return Promise.resolve([]);
     }
     const q = query.trim().toLowerCase();
@@ -128,15 +120,13 @@ export class HotIndex implements RecallChannel {
         const idx = entry.titleNorm.indexOf(q);
         const candidate: RecallCandidate = {
           id: entry.id,
-          source: "hot",
+          source: 'hot',
           url: entry.url,
           title: entry.title,
           score,
         };
         if (idx >= 0) {
-          candidate.matchRanges = [
-            { field: "title", start: idx, end: idx + q.length },
-          ];
+          candidate.matchRanges = [{ field: 'title', start: idx, end: idx + q.length }];
         }
         return candidate;
       });
@@ -149,15 +139,15 @@ export class HotIndex implements RecallChannel {
    * exact 表示查询串与某个键完全相等，prefixLen 为与某个键的最长公共前缀长度。
    */
   prefixHit(text: string): { exact: boolean; prefixLen: number } | null {
-    if (typeof text !== "string") return null;
+    if (typeof text !== 'string') return null;
     const q = text.trim().toLowerCase();
-    if (q === "") return null;
+    if (q === '') return null;
 
     let exact = false;
     let best = 0;
     const consider = (raw: string): void => {
       const key = raw.toLowerCase();
-      if (key === "") return;
+      if (key === '') return;
       if (key === q) {
         exact = true;
         if (key.length > best) best = key.length;

@@ -17,8 +17,8 @@
 const ARRAY_MAX = 4096;
 const BITSET_WORDS = 4096; // 4096 词 × 16 bit = 65536 个取值 / 桶
 
-type ArrayContainer = { kind: "array"; values: number[] }; // 升序 uint16
-type BitsetContainer = { kind: "bitset"; words: Uint16Array };
+type ArrayContainer = { kind: 'array'; values: number[] }; // 升序 uint16
+type BitsetContainer = { kind: 'bitset'; words: Uint16Array };
 type Container = ArrayContainer | BitsetContainer;
 
 function popcount16(w: number): number {
@@ -37,22 +37,22 @@ function popcount16(w: number): number {
 function arrayToBitset(c: { values: number[] }): BitsetContainer {
   const words = new Uint16Array(BITSET_WORDS);
   for (const v of c.values) words[v >> 4] |= 1 << (v & 15);
-  return { kind: "bitset", words };
+  return { kind: 'bitset', words };
 }
 
 function wordsOf(c: Container): Uint16Array {
-  if (c.kind === "bitset") return c.words;
+  if (c.kind === 'bitset') return c.words;
   return arrayToBitset(c).words;
 }
 
 function cloneContainer(c: Container): Container {
-  return c.kind === "array"
-    ? { kind: "array", values: [...c.values] }
-    : { kind: "bitset", words: new Uint16Array(c.words) };
+  return c.kind === 'array'
+    ? { kind: 'array', values: [...c.values] }
+    : { kind: 'bitset', words: new Uint16Array(c.words) };
 }
 
 function containerAdd(c: Container, v: number): Container {
-  if (c.kind === "array") {
+  if (c.kind === 'array') {
     const vs = c.values;
     let lo = 0;
     let hi = vs.length;
@@ -70,7 +70,7 @@ function containerAdd(c: Container, v: number): Container {
 }
 
 function containerHas(c: Container, v: number): boolean {
-  if (c.kind === "array") {
+  if (c.kind === 'array') {
     const vs = c.values;
     let lo = 0;
     let hi = vs.length - 1;
@@ -86,7 +86,7 @@ function containerHas(c: Container, v: number): boolean {
 }
 
 function containerRemove(c: Container, v: number): Container {
-  if (c.kind === "array") {
+  if (c.kind === 'array') {
     const vs = c.values;
     let lo = 0;
     let hi = vs.length - 1;
@@ -106,14 +106,14 @@ function containerRemove(c: Container, v: number): Container {
 }
 
 function containerCardinality(c: Container): number {
-  if (c.kind === "array") return c.values.length;
+  if (c.kind === 'array') return c.values.length;
   let n = 0;
   for (let i = 0; i < c.words.length; i += 1) n += popcount16(c.words[i]);
   return n;
 }
 
 function containerOr(a: Container, b: Container): Container {
-  if (a.kind === "array" && b.kind === "array") {
+  if (a.kind === 'array' && b.kind === 'array') {
     const merged: number[] = [];
     let i = 0;
     let j = 0;
@@ -134,17 +134,19 @@ function containerOr(a: Container, b: Container): Container {
     }
     while (i < av.length) merged.push(av[i++]);
     while (j < bv.length) merged.push(bv[j++]);
-    return merged.length > ARRAY_MAX ? arrayToBitset({ values: merged }) : { kind: "array", values: merged };
+    return merged.length > ARRAY_MAX
+      ? arrayToBitset({ values: merged })
+      : { kind: 'array', values: merged };
   }
   const ab = wordsOf(a);
   const bb = wordsOf(b);
   const words = new Uint16Array(BITSET_WORDS);
   for (let i = 0; i < BITSET_WORDS; i += 1) words[i] = ab[i] | bb[i];
-  return { kind: "bitset", words };
+  return { kind: 'bitset', words };
 }
 
 function containerAnd(a: Container, b: Container): Container {
-  if (a.kind === "array" && b.kind === "array") {
+  if (a.kind === 'array' && b.kind === 'array') {
     const av = a.values;
     const bv = b.values;
     const out: number[] = [];
@@ -158,39 +160,39 @@ function containerAnd(a: Container, b: Container): Container {
       } else if (av[i] < bv[j]) i += 1;
       else j += 1;
     }
-    return { kind: "array", values: out };
+    return { kind: 'array', values: out };
   }
-  if (a.kind === "array" || b.kind === "array") {
+  if (a.kind === 'array' || b.kind === 'array') {
     // 数组 ∩ 位图：沿数组侧逐值测位
-    const arr = a.kind === "array" ? a.values : (b as { values: number[] }).values;
-    const bs = a.kind === "bitset" ? a.words : wordsOf(b);
+    const arr = a.kind === 'array' ? a.values : (b as { values: number[] }).values;
+    const bs = a.kind === 'bitset' ? a.words : wordsOf(b);
     const values = arr.filter((v) => (bs[v >> 4] & (1 << (v & 15))) !== 0);
-    return { kind: "array", values };
+    return { kind: 'array', values };
   }
   const words = new Uint16Array(BITSET_WORDS);
   for (let i = 0; i < BITSET_WORDS; i += 1) words[i] = a.words[i] & b.words[i];
-  return { kind: "bitset", words };
+  return { kind: 'bitset', words };
 }
 
 function containerAndNot(a: Container, b: Container): Container {
-  if (a.kind === "array") {
+  if (a.kind === 'array') {
     const values =
-      b.kind === "array"
+      b.kind === 'array'
         ? a.values.filter((v) => !containerHas(b, v))
         : a.values.filter((v) => (b.words[v >> 4] & (1 << (v & 15))) === 0);
-    return { kind: "array", values };
+    return { kind: 'array', values };
   }
   const words = new Uint16Array(a.words);
-  if (b.kind === "bitset") {
+  if (b.kind === 'bitset') {
     for (let i = 0; i < BITSET_WORDS; i += 1) words[i] &= ~b.words[i];
   } else {
     for (const v of b.values) words[v >> 4] &= ~(1 << (v & 15));
   }
-  return { kind: "bitset", words };
+  return { kind: 'bitset', words };
 }
 
 function containerValues(c: Container): number[] {
-  if (c.kind === "array") return c.values;
+  if (c.kind === 'array') return c.values;
   const out: number[] = [];
   for (let i = 0; i < c.words.length; i += 1) {
     const w = c.words[i];
@@ -216,7 +218,7 @@ export class RoaringBitmap {
       throw new Error(`RoaringBitmap.add 非法取值：${x}`);
     }
     const key = x >>> 16;
-    const cur = this.containers.get(key) ?? { kind: "array" as const, values: [] };
+    const cur = this.containers.get(key) ?? { kind: 'array' as const, values: [] };
     this.containers.set(key, containerAdd(cur, x & 0xffff));
   }
 
@@ -286,7 +288,7 @@ export class RoaringBitmap {
 // 过滤条件与 doc 级元数据索引
 // ---------------------------------------------------------------------------
 
-export type TimeWindow = "today" | "week" | "month";
+export type TimeWindow = 'today' | 'week' | 'month';
 
 export interface FilterCriteria {
   /** 滚动时间窗：24 小时内 / 7 天内 / 30 天内 */
@@ -376,13 +378,12 @@ export class MetadataFilterIndex {
     if (criteria.timeWindow) {
       // 维度内 UNION（Libro：周六 ∪ 周日 = 周末掩码）；互斥桶合并成单一时间掩码
       const buckets = state.timeBuckets;
-      const span =
-        criteria.timeWindow === "today" ? 1 : criteria.timeWindow === "week" ? 2 : 3;
+      const span = criteria.timeWindow === 'today' ? 1 : criteria.timeWindow === 'week' ? 2 : 3;
       let timeMask = buckets[0];
       for (let i = 1; i < span; i += 1) timeMask = timeMask.or(buckets[i]);
       parts.push(timeMask);
     }
-    if (typeof criteria.minVisits === "number" && criteria.minVisits > 0) {
+    if (typeof criteria.minVisits === 'number' && criteria.minVisits > 0) {
       const t = Math.floor(criteria.minVisits);
       let tier = state.visitTiers.get(t);
       if (!tier) {
@@ -397,12 +398,12 @@ export class MetadataFilterIndex {
       }
       parts.push(tier);
     }
-    if (typeof criteria.host === "string" && criteria.host !== "") {
+    if (typeof criteria.host === 'string' && criteria.host !== '') {
       const m = state.hostMasks.get(criteria.host.toLowerCase());
       if (!m) return emptyMask(state.numByDoc);
       parts.push(m);
     }
-    if (typeof criteria.lang === "string" && criteria.lang !== "") {
+    if (typeof criteria.lang === 'string' && criteria.lang !== '') {
       const m = state.langMasks.get(criteria.lang.toLowerCase());
       if (!m) return emptyMask(state.numByDoc);
       parts.push(m);
@@ -450,7 +451,7 @@ export class MetadataFilterIndex {
         m.add(num);
       }
       const lang = row.lang.toLowerCase();
-      if (lang !== "") {
+      if (lang !== '') {
         let m = langMasks.get(lang);
         if (!m) {
           m = new RoaringBitmap();

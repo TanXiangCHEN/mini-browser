@@ -7,9 +7,9 @@
  * - 每条查询在镜像折叠后是否唯一命中 1 页；
  * - 为了达到唯一性平均多敲了几个字符。
  */
-import { CORPUS_VERSION, type CorpusPage } from "./buildCorpus";
-import { createCorpusMatcher, normalizeForMatch, type EvalQuery } from "./buildQueries";
-import { acceptableUrlsFor, buildSiblingGroups } from "./acceptable";
+import { CORPUS_VERSION, type CorpusPage } from './buildCorpus';
+import { createCorpusMatcher, normalizeForMatch, type EvalQuery } from './buildQueries';
+import { acceptableUrlsFor, buildSiblingGroups } from './acceptable';
 
 export interface CorpusQuality {
   version: string;
@@ -79,7 +79,7 @@ function commonPrefixLen(a: string, b: string): number {
 }
 
 /** 镜像折叠后的标题唯一性（v2 起全语料标题应唯一） */
-function titleStats(canonical: readonly CorpusPage[]): CorpusQuality["titleUniqueness"] {
+function titleStats(canonical: readonly CorpusPage[]): CorpusQuality['titleUniqueness'] {
   const titles = canonical.map((p) => normalizeForMatch(p.title));
   const lengths: number[] = [];
   let exactDuplicatePages = 0;
@@ -110,7 +110,7 @@ function titleStats(canonical: readonly CorpusPage[]): CorpusQuality["titleUniqu
 }
 
 /** sameContent 组内同语言正文是否逐字一致；跨语言版本是否互声明 hreflang */
-function sameContentStats(pages: readonly CorpusPage[]): CorpusQuality["sameContent"] {
+function sameContentStats(pages: readonly CorpusPage[]): CorpusQuality['sameContent'] {
   const groups = new Map<string, CorpusPage[]>();
   for (const page of pages) {
     if (!page.sameContent) continue;
@@ -125,7 +125,7 @@ function sameContentStats(pages: readonly CorpusPage[]): CorpusQuality["sameCont
   let crossLangHreflangOk = 0;
 
   for (const members of groups.values()) {
-    const byLang = new Map<"en" | "zh", CorpusPage[]>();
+    const byLang = new Map<'en' | 'zh', CorpusPage[]>();
     for (const page of members) {
       const list = byLang.get(page.lang) ?? [];
       list.push(page);
@@ -141,8 +141,8 @@ function sameContentStats(pages: readonly CorpusPage[]): CorpusQuality["sameCont
 
     if (byLang.size >= 2) {
       crossLangGroups += 1;
-      const en = byLang.get("en")?.[0];
-      const zh = byLang.get("zh")?.[0];
+      const en = byLang.get('en')?.[0];
+      const zh = byLang.get('zh')?.[0];
       const enOk = !!en && en.hreflang.some((h) => h.href === zh?.url);
       const zhOk = !!zh && zh.hreflang.some((h) => h.href === en?.url);
       if (enOk && zhOk) crossLangHreflangOk += 1;
@@ -162,7 +162,7 @@ function sameContentStats(pages: readonly CorpusPage[]): CorpusQuality["sameCont
 function queryStats(
   pages: readonly CorpusPage[],
   queries: readonly EvalQuery[],
-): CorpusQuality["queryCandidates"] {
+): CorpusQuality['queryCandidates'] {
   const matcher = createCorpusMatcher(pages);
   let positives = 0;
   let one = 0;
@@ -185,7 +185,7 @@ function queryStats(
   return { positives, one, more, zero, wrongPage };
 }
 
-function extraStats(queries: readonly EvalQuery[]): CorpusQuality["extraChars"] {
+function extraStats(queries: readonly EvalQuery[]): CorpusQuality['extraChars'] {
   const acc = new Map<string, { n: number; sum: number; max: number }>();
   for (const q of queries) {
     if (q.expectedUrl === null) continue;
@@ -196,7 +196,7 @@ function extraStats(queries: readonly EvalQuery[]): CorpusQuality["extraChars"] 
     cur.max = Math.max(cur.max, extra);
     acc.set(q.variant, cur);
   }
-  const out: CorpusQuality["extraChars"] = {};
+  const out: CorpusQuality['extraChars'] = {};
   for (const [variant, stat] of [...acc.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     out[variant] = {
       n: stat.n,
@@ -212,9 +212,9 @@ export function measureCorpusQuality(
   queries: readonly EvalQuery[],
 ): CorpusQuality {
   // 独立检索目标：排除镜像别名与同主题旧版归档
-  const canonical = pages.filter((p) => p.kind !== "mirror" && p.kind !== "archive");
+  const canonical = pages.filter((p) => p.kind !== 'mirror' && p.kind !== 'archive');
   // 标题可区分性要连归档页一起检查（镜像标题本来就与规范页相同）
-  const distinguishable = pages.filter((p) => p.kind !== "mirror");
+  const distinguishable = pages.filter((p) => p.kind !== 'mirror');
   const groups = buildSiblingGroups(distinguishable);
   const prefixTwinGroups = new Set(groups.values()).size;
 
@@ -223,11 +223,7 @@ export function measureCorpusQuality(
   let acceptableApplied = 0;
   for (const q of queries) {
     if (q.expectedUrl === null) continue;
-    const acceptable = acceptableUrlsFor(
-      q.uniquenessProbe ?? q.query,
-      q.expectedUrl,
-      groups,
-    );
+    const acceptable = acceptableUrlsFor(q.uniquenessProbe ?? q.query, q.expectedUrl, groups);
     if (acceptable.length >= 2) acceptableApplied += 1;
   }
 
@@ -235,8 +231,8 @@ export function measureCorpusQuality(
     version: CORPUS_VERSION,
     rawPages: pages.length,
     canonicalPages: canonical.length,
-    mirrorPages: pages.length - canonical.length - pages.filter((p) => p.kind === "archive").length,
-    archivePages: pages.filter((p) => p.kind === "archive").length,
+    mirrorPages: pages.length - canonical.length - pages.filter((p) => p.kind === 'archive').length,
+    archivePages: pages.filter((p) => p.kind === 'archive').length,
     acceptableApplied,
     titleUniqueness: titleStats(distinguishable),
     prefixTwinGroups,

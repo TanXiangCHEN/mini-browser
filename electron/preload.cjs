@@ -4,7 +4,7 @@
  * contextBridge 只暴露白名单方法，不暴露 ipcRenderer 本体；
  * UI 通过 window.omnibox 是否存在判断当前是 Electron 模式还是 Web 模式。
  */
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer } = require('electron');
 
 /**
  * 窗口序号（1 = 主窗口；2、3… 是 Ctrl+N 新建的）。
@@ -13,10 +13,12 @@ const { contextBridge, ipcRenderer } = require("electron");
  */
 const WINDOW_ID = (() => {
   try {
-    const hit = (process.argv || []).find((a) => String(a).startsWith("--mb-window-id="));
-    const n = hit ? Number(String(hit).split("=")[1]) : 1;
+    const hit = (process.argv || []).find((a) => String(a).startsWith('--mb-window-id='));
+    const n = hit ? Number(String(hit).split('=')[1]) : 1;
     return Number.isFinite(n) && n > 0 ? n : 1;
-  } catch { return 1; }
+  } catch {
+    return 1;
+  }
 })();
 
 /** 事件订阅统一收口：返回取消函数，避免 UI 侧泄漏监听 */
@@ -26,7 +28,7 @@ function on(channel, handler) {
   return () => ipcRenderer.removeListener(channel, wrapped);
 }
 
-contextBridge.exposeInMainWorld("omnibox", {
+contextBridge.exposeInMainWorld('omnibox', {
   /** 标记：UI 据此切换渲染载体 */
   isElectron: true,
   platform: process.platform,
@@ -35,173 +37,189 @@ contextBridge.exposeInMainWorld("omnibox", {
 
   // --- 视图生命周期 ---
   // incognito=true 时主进程用非持久化分区（纯内存会话）
-  ensure: (tabId, url, opts) => ipcRenderer.invoke("tab:ensure", { tabId, url, incognito: !!(opts && opts.incognito) }),
-  navigate: (tabId, url, opts) => ipcRenderer.send("tab:navigate", { tabId, url, incognito: !!(opts && opts.incognito) }),
-  activate: (tabId, bounds) => ipcRenderer.send("tab:activate", { tabId, bounds }),
-  close: (tabId) => ipcRenderer.send("tab:close", { tabId }),
-  mute: (tabId, muted) => ipcRenderer.invoke("tab:mute", { tabId, muted: !!muted }),
-  toggleFullScreen: () => ipcRenderer.invoke("window:toggle-fullscreen"),
+  ensure: (tabId, url, opts) =>
+    ipcRenderer.invoke('tab:ensure', { tabId, url, incognito: !!(opts && opts.incognito) }),
+  navigate: (tabId, url, opts) =>
+    ipcRenderer.send('tab:navigate', { tabId, url, incognito: !!(opts && opts.incognito) }),
+  activate: (tabId, bounds) => ipcRenderer.send('tab:activate', { tabId, bounds }),
+  close: (tabId) => ipcRenderer.send('tab:close', { tabId }),
+  mute: (tabId, muted) => ipcRenderer.invoke('tab:mute', { tabId, muted: !!muted }),
+  toggleFullScreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
   // 单层 chrome：主题切换时同步系统 caption buttons 的配色
-  setChromeTheme: (theme) => ipcRenderer.send("window:chrome-theme", { theme: theme === "light" ? "light" : "dark" }),
-  newWindow: () => ipcRenderer.invoke("window:new", {}),
-  reload: (tabId) => ipcRenderer.send("tab:reload", { tabId }),
-  stop: (tabId) => ipcRenderer.send("tab:stop", { tabId }),
-  back: (tabId) => ipcRenderer.send("tab:back", { tabId }),
-  forward: (tabId) => ipcRenderer.send("tab:forward", { tabId }),
+  setChromeTheme: (theme) =>
+    ipcRenderer.send('window:chrome-theme', { theme: theme === 'light' ? 'light' : 'dark' }),
+  newWindow: () => ipcRenderer.invoke('window:new', {}),
+  reload: (tabId) => ipcRenderer.send('tab:reload', { tabId }),
+  stop: (tabId) => ipcRenderer.send('tab:stop', { tabId }),
+  back: (tabId) => ipcRenderer.send('tab:back', { tabId }),
+  forward: (tabId) => ipcRenderer.send('tab:forward', { tabId }),
 
   // --- 布局 ---
   // 单一通道：UI 侧统一判断「哪些浮层需要让位」，这里只负责把结果（矩形 + 是否隐藏）转发给主进程。
   // bounds 用 CSS 像素 / DIP（与 WebContentsView.setBounds 同口径，不乘 devicePixelRatio）。
-  setLayout: (bounds, hidden) => ipcRenderer.send("stage:set-layout", { bounds, hidden: hidden === true }),
-  state: (tabId) => ipcRenderer.invoke("nav:state", { tabId }),
+  setLayout: (bounds, hidden) =>
+    ipcRenderer.send('stage:set-layout', { bounds, hidden: hidden === true }),
+  state: (tabId) => ipcRenderer.invoke('nav:state', { tabId }),
 
   // --- 诊断 ---
-  screenshot: (tabId) => ipcRenderer.invoke("tab:screenshot", { tabId }),
-  find: (tabId, text, opts) => ipcRenderer.invoke("tab:find", { tabId, text, ...opts }),
-  diagnose: (url) => ipcRenderer.invoke("net:diagnose", { url }),
+  screenshot: (tabId) => ipcRenderer.invoke('tab:screenshot', { tabId }),
+  find: (tabId, text, opts) => ipcRenderer.invoke('tab:find', { tabId, text, ...opts }),
+  diagnose: (url) => ipcRenderer.invoke('net:diagnose', { url }),
   // getProxy 返回 { proxyUrl, envProxy, effective, split, extraHosts, hostCount }；
   // setProxy 的 opts 支持 { split, extraHosts }（extraHosts 不传则保持已存清单不变）
-  getProxy: () => ipcRenderer.invoke("proxy:get"),
-  setProxy: (proxyUrl, opts) => ipcRenderer.invoke("proxy:set", { proxyUrl, ...opts }),
+  getProxy: () => ipcRenderer.invoke('proxy:get'),
+  setProxy: (proxyUrl, opts) => ipcRenderer.invoke('proxy:set', { proxyUrl, ...opts }),
 
   // --- 内置去广告 ---
-  adblockGet: () => ipcRenderer.invoke("adblock:get"),
-  adblockSetEnabled: (enabled) => ipcRenderer.invoke("adblock:set-enabled", { enabled }),
-  adblockSetSite: (host, enabled) => ipcRenderer.invoke("adblock:set-site", { host, enabled }),
-  adblockHits: (limit) => ipcRenderer.invoke("adblock:hits", { limit }),
-  adblockSetCustom: (text) => ipcRenderer.invoke("adblock:set-custom", { text }),
-  adblockSetSource: (url) => ipcRenderer.invoke("adblock:source", { url }),
-  adblockUpdate: () => ipcRenderer.invoke("adblock:update", {}),
-  adblockRollback: () => ipcRenderer.invoke("adblock:rollback"),
-  adblockReset: () => ipcRenderer.invoke("adblock:reset"),
+  adblockGet: () => ipcRenderer.invoke('adblock:get'),
+  adblockSetEnabled: (enabled) => ipcRenderer.invoke('adblock:set-enabled', { enabled }),
+  adblockSetSite: (host, enabled) => ipcRenderer.invoke('adblock:set-site', { host, enabled }),
+  adblockHits: (limit) => ipcRenderer.invoke('adblock:hits', { limit }),
+  adblockSetCustom: (text) => ipcRenderer.invoke('adblock:set-custom', { text }),
+  adblockSetSource: (url) => ipcRenderer.invoke('adblock:source', { url }),
+  adblockUpdate: () => ipcRenderer.invoke('adblock:update', {}),
+  adblockRollback: () => ipcRenderer.invoke('adblock:rollback'),
+  adblockReset: () => ipcRenderer.invoke('adblock:reset'),
 
   // --- 资源拷贝工具：拖网页里的图片 / 视频到页面内投放区，保存原文件 ---
-  grabberGetConfig: () => ipcRenderer.invoke("grabber:get-config"),
-  grabberSetEnabled: (enabled) => ipcRenderer.invoke("grabber:set-enabled", { enabled: !!enabled }),
-  grabberSetPicker: (enabled) => ipcRenderer.invoke("grabber:set-picker", { enabled: !!enabled }),
-  grabberChooseDir: () => ipcRenderer.invoke("grabber:choose-dir"),
-  grabberResetDir: () => ipcRenderer.invoke("grabber:reset-dir"),
-  grabberOpenDir: () => ipcRenderer.invoke("grabber:open-dir"),
+  grabberGetConfig: () => ipcRenderer.invoke('grabber:get-config'),
+  grabberSetEnabled: (enabled) => ipcRenderer.invoke('grabber:set-enabled', { enabled: !!enabled }),
+  grabberSetPicker: (enabled) => ipcRenderer.invoke('grabber:set-picker', { enabled: !!enabled }),
+  grabberChooseDir: () => ipcRenderer.invoke('grabber:choose-dir'),
+  grabberResetDir: () => ipcRenderer.invoke('grabber:reset-dir'),
+  grabberOpenDir: () => ipcRenderer.invoke('grabber:open-dir'),
 
   // --- 隐私防护：等级 / 分项开关 / 统计 / 清空站点数据 ---
-  privacyGet: () => ipcRenderer.invoke("privacy:get"),
-  privacySetEnabled: (enabled) => ipcRenderer.invoke("privacy:set-enabled", { enabled }),
-  privacySetLevel: (level) => ipcRenderer.invoke("privacy:set-level", { level }),
-  privacySetOption: (key, value) => ipcRenderer.invoke("privacy:set-option", { key, value }),
-  privacyResetStats: () => ipcRenderer.invoke("privacy:reset-stats"),
-  privacyClearData: () => ipcRenderer.invoke("privacy:clear-data"),
+  privacyGet: () => ipcRenderer.invoke('privacy:get'),
+  privacySetEnabled: (enabled) => ipcRenderer.invoke('privacy:set-enabled', { enabled }),
+  privacySetLevel: (level) => ipcRenderer.invoke('privacy:set-level', { level }),
+  privacySetOption: (key, value) => ipcRenderer.invoke('privacy:set-option', { key, value }),
+  privacyResetStats: () => ipcRenderer.invoke('privacy:reset-stats'),
+  privacyClearData: () => ipcRenderer.invoke('privacy:clear-data'),
 
   // --- 自动更新闭环（P0-3） ---
-  appMeta: () => ipcRenderer.invoke("app:meta"),
-  checkUpdate: () => ipcRenderer.invoke("update:check"),
-  applyUpdate: () => ipcRenderer.invoke("update:apply"),
-  getUpdateSource: () => ipcRenderer.invoke("update:source-get"),
-  setUpdateSource: (url) => ipcRenderer.invoke("update:source-set", { url }),
+  appMeta: () => ipcRenderer.invoke('app:meta'),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  applyUpdate: () => ipcRenderer.invoke('update:apply'),
+  getUpdateSource: () => ipcRenderer.invoke('update:source-get'),
+  setUpdateSource: (url) => ipcRenderer.invoke('update:source-set', { url }),
 
   // --- 本地信誉防护（P0-4）：离线拦截钓鱼 / 恶意软件站点 ---
-  reputationGet: () => ipcRenderer.invoke("reputation:get"),
-  reputationSetLevel: (level) => ipcRenderer.invoke("reputation:set-level", { level }),
-  reputationAllow: (host) => ipcRenderer.invoke("reputation:allow", { host }),
-  reputationRemoveAllow: (host) => ipcRenderer.invoke("reputation:remove-allow", { host }),
-  reputationBypass: (host) => ipcRenderer.invoke("reputation:bypass", { host }),
-  reputationImport: (text) => ipcRenderer.invoke("reputation:import", { text }),
-  reputationAddCustom: (host, category) => ipcRenderer.invoke("reputation:add-custom", { host, category }),
-  reputationRemoveCustom: (host) => ipcRenderer.invoke("reputation:remove-custom", { host }),
-  reputationReset: () => ipcRenderer.invoke("reputation:reset"),
-  reputationCheck: (url) => ipcRenderer.invoke("reputation:check", { url }),
+  reputationGet: () => ipcRenderer.invoke('reputation:get'),
+  reputationSetLevel: (level) => ipcRenderer.invoke('reputation:set-level', { level }),
+  reputationAllow: (host) => ipcRenderer.invoke('reputation:allow', { host }),
+  reputationRemoveAllow: (host) => ipcRenderer.invoke('reputation:remove-allow', { host }),
+  reputationBypass: (host) => ipcRenderer.invoke('reputation:bypass', { host }),
+  reputationImport: (text) => ipcRenderer.invoke('reputation:import', { text }),
+  reputationAddCustom: (host, category) =>
+    ipcRenderer.invoke('reputation:add-custom', { host, category }),
+  reputationRemoveCustom: (host) => ipcRenderer.invoke('reputation:remove-custom', { host }),
+  reputationReset: () => ipcRenderer.invoke('reputation:reset'),
+  reputationCheck: (url) => ipcRenderer.invoke('reputation:check', { url }),
 
   // --- P1 日常可用项：本地密码保险库（加密存储 / 域名绑定填充） ---
-  vaultGet: () => ipcRenderer.invoke("vault:get"),
-  vaultCurrent: () => ipcRenderer.invoke("vault:current"),
-  vaultSetup: (master) => ipcRenderer.invoke("vault:setup", { master }),
-  vaultUnlock: (master) => ipcRenderer.invoke("vault:unlock", { master }),
-  vaultLock: () => ipcRenderer.invoke("vault:lock"),
-  vaultSetAutoLock: (ms) => ipcRenderer.invoke("vault:auto-lock", { ms }),
-  vaultList: () => ipcRenderer.invoke("vault:list"),
-  vaultMatches: () => ipcRenderer.invoke("vault:matches"),
-  vaultAdd: (entry) => ipcRenderer.invoke("vault:add", entry || {}),
-  vaultUpdate: (id, patch) => ipcRenderer.invoke("vault:update", { id, patch }),
-  vaultRemove: (id) => ipcRenderer.invoke("vault:remove", { id }),
-  vaultDestroy: () => ipcRenderer.invoke("vault:destroy"),
-  vaultGenerate: (length, noSymbols) => ipcRenderer.invoke("vault:generate", { length: length || 20, noSymbols: !!noSymbols }),
-  vaultFill: (id) => ipcRenderer.invoke("vault:fill", { id }),
+  vaultGet: () => ipcRenderer.invoke('vault:get'),
+  vaultCurrent: () => ipcRenderer.invoke('vault:current'),
+  vaultSetup: (master) => ipcRenderer.invoke('vault:setup', { master }),
+  vaultUnlock: (master) => ipcRenderer.invoke('vault:unlock', { master }),
+  vaultLock: () => ipcRenderer.invoke('vault:lock'),
+  vaultSetAutoLock: (ms) => ipcRenderer.invoke('vault:auto-lock', { ms }),
+  vaultList: () => ipcRenderer.invoke('vault:list'),
+  vaultMatches: () => ipcRenderer.invoke('vault:matches'),
+  vaultAdd: (entry) => ipcRenderer.invoke('vault:add', entry || {}),
+  vaultUpdate: (id, patch) => ipcRenderer.invoke('vault:update', { id, patch }),
+  vaultRemove: (id) => ipcRenderer.invoke('vault:remove', { id }),
+  vaultDestroy: () => ipcRenderer.invoke('vault:destroy'),
+  vaultGenerate: (length, noSymbols) =>
+    ipcRenderer.invoke('vault:generate', { length: length || 20, noSymbols: !!noSymbols }),
+  vaultFill: (id) => ipcRenderer.invoke('vault:fill', { id }),
 
   // --- P1 日常可用项：打印 / 另存为 PDF ---
-  printInfo: () => ipcRenderer.invoke("print:info"),
-  printPdf: (opts) => ipcRenderer.invoke("print:pdf", opts || {}),
-  printDialog: (opts) => ipcRenderer.invoke("print:dialog", opts || {}),
+  printInfo: () => ipcRenderer.invoke('print:info'),
+  printPdf: (opts) => ipcRenderer.invoke('print:pdf', opts || {}),
+  printDialog: (opts) => ipcRenderer.invoke('print:dialog', opts || {}),
 
   // --- P1 日常可用项：页面翻译（划词离线 / 整页可选端点） ---
-  translateGet: () => ipcRenderer.invoke("translate:get"),
-  translateSet: (patch) => ipcRenderer.invoke("translate:set", patch || {}),
-  translateLookup: (text) => ipcRenderer.invoke("translate:lookup", { text }),
-  translatePage: (opts) => ipcRenderer.invoke("translate:page", opts || {}),
-  translateRestore: () => ipcRenderer.invoke("translate:restore"),
-  translateTest: () => ipcRenderer.invoke("translate:test"),
+  translateGet: () => ipcRenderer.invoke('translate:get'),
+  translateSet: (patch) => ipcRenderer.invoke('translate:set', patch || {}),
+  translateLookup: (text) => ipcRenderer.invoke('translate:lookup', { text }),
+  translatePage: (opts) => ipcRenderer.invoke('translate:page', opts || {}),
+  translateRestore: () => ipcRenderer.invoke('translate:restore'),
+  translateTest: () => ipcRenderer.invoke('translate:test'),
 
   // --- 主进程 → UI 事件 ---
-  onVaultHint: (h) => on("omnibox:vault-hint", h),
-  onReputationUpdate: (h) => on("omnibox:reputation-update", h),
-  onPrivacyUpdate: (h) => on("omnibox:privacy-update", h),
-  onPrivacyAlert: (h) => on("omnibox:privacy-alert", h),
-  onTitle: (h) => on("omnibox:tab-title", h),
-  onUrl: (h) => on("omnibox:tab-url", h),
-  onAudio: (h) => on("omnibox:tab-audio", h),
-  onHibernated: (h) => on("omnibox:tab-hibernated", h),
-  onLoading: (h) => on("omnibox:tab-loading", h),
-  onFail: (h) => on("omnibox:tab-fail", h),
-  onCrash: (h) => on("omnibox:tab-crash", h),
-  onOpenTab: (h) => on("omnibox:open-tab", h),
-  onShortcut: (h) => on("omnibox:shortcut", h),
-  onDownload: (h) => on("omnibox:download", h),
+  onVaultHint: (h) => on('omnibox:vault-hint', h),
+  onReputationUpdate: (h) => on('omnibox:reputation-update', h),
+  onPrivacyUpdate: (h) => on('omnibox:privacy-update', h),
+  onPrivacyAlert: (h) => on('omnibox:privacy-alert', h),
+  onTitle: (h) => on('omnibox:tab-title', h),
+  onUrl: (h) => on('omnibox:tab-url', h),
+  onAudio: (h) => on('omnibox:tab-audio', h),
+  onHibernated: (h) => on('omnibox:tab-hibernated', h),
+  onLoading: (h) => on('omnibox:tab-loading', h),
+  onFail: (h) => on('omnibox:tab-fail', h),
+  onCrash: (h) => on('omnibox:tab-crash', h),
+  onOpenTab: (h) => on('omnibox:open-tab', h),
+  onShortcut: (h) => on('omnibox:shortcut', h),
+  onDownload: (h) => on('omnibox:download', h),
   // --- 站点权限：请求提示 + 设置页查看/撤销 ---
-  onPermissionRequest: (h) => on("omnibox:permission-request", h),
-  onPermissionCancel: (h) => on("omnibox:permission-cancel", h),
-  permissionRespond: (id, decision, remember) => ipcRenderer.invoke("permission:respond", {
-    id, decision: decision === "allow" ? "allow" : "deny", remember: !!remember,
-  }),
-  permissionList: () => ipcRenderer.invoke("permission:list"),
-  permissionRevoke: (host, permission) => ipcRenderer.invoke("permission:revoke", { host, permission }),
-  permissionClearAll: () => ipcRenderer.invoke("permission:clear-all"),
-  onGrabberItem: (h) => on("omnibox:grabber-item", h),
-  onGrabberState: (h) => on("omnibox:grabber-state", h),
-  onGrabberToast: (h) => on("omnibox:grabber-toast", h),
+  onPermissionRequest: (h) => on('omnibox:permission-request', h),
+  onPermissionCancel: (h) => on('omnibox:permission-cancel', h),
+  permissionRespond: (id, decision, remember) =>
+    ipcRenderer.invoke('permission:respond', {
+      id,
+      decision: decision === 'allow' ? 'allow' : 'deny',
+      remember: !!remember,
+    }),
+  permissionList: () => ipcRenderer.invoke('permission:list'),
+  permissionRevoke: (host, permission) =>
+    ipcRenderer.invoke('permission:revoke', { host, permission }),
+  permissionClearAll: () => ipcRenderer.invoke('permission:clear-all'),
+  onGrabberItem: (h) => on('omnibox:grabber-item', h),
+  onGrabberState: (h) => on('omnibox:grabber-state', h),
+  onGrabberToast: (h) => on('omnibox:grabber-toast', h),
   // --- AI 驾驶模式：外部 AI 极简控制 + 全程人话播报 ---
-  agentState: () => ipcRenderer.invoke("agent:state"),
-  agentSetEnabled: (enabled) => ipcRenderer.invoke("agent:set-enabled", { enabled: !!enabled }),
-  agentSetPaused: (paused) => ipcRenderer.invoke("agent:set-paused", { paused: !!paused }),
-  agentClear: () => ipcRenderer.invoke("agent:clear"),
-  agentHelp: () => ipcRenderer.invoke("agent:help"),
-  agentConnectText: () => ipcRenderer.invoke("agent:connect-text"),
-  agentCopyConnect: () => ipcRenderer.invoke("agent:copy-connect"),
-  onAgentState: (h) => on("omnibox:agent-state", h),
+  agentState: () => ipcRenderer.invoke('agent:state'),
+  agentSetEnabled: (enabled) => ipcRenderer.invoke('agent:set-enabled', { enabled: !!enabled }),
+  agentSetPaused: (paused) => ipcRenderer.invoke('agent:set-paused', { paused: !!paused }),
+  agentClear: () => ipcRenderer.invoke('agent:clear'),
+  agentHelp: () => ipcRenderer.invoke('agent:help'),
+  agentConnectText: () => ipcRenderer.invoke('agent:connect-text'),
+  agentCopyConnect: () => ipcRenderer.invoke('agent:copy-connect'),
+  onAgentState: (h) => on('omnibox:agent-state', h),
 
   // --- 多 AI 圆桌：本地模型 / CLI 智能体 / 桌面 Agent 协作讨论 ---
-  roundtableState: () => ipcRenderer.invoke("roundtable:state"),
-  roundtableSetEnabled: (enabled) => ipcRenderer.invoke("roundtable:set-enabled", { enabled: !!enabled }),
-  roundtableGroups: () => ipcRenderer.invoke("roundtable:groups"),
-  roundtableGroupNew: (input) => ipcRenderer.invoke("roundtable:group-new", input || {}),
-  roundtableGroupSwitch: (input) => ipcRenderer.invoke("roundtable:group-switch", input || {}),
-  roundtableGroupRename: (input) => ipcRenderer.invoke("roundtable:group-rename", input || {}),
-  roundtableGroupRemove: (input) => ipcRenderer.invoke("roundtable:group-remove", input || {}),
-  roundtableConfig: (patch) => ipcRenderer.invoke("roundtable:config", patch || {}),
-  roundtableAdd: (participant) => ipcRenderer.invoke("roundtable:add", participant || {}),
-  roundtableRemove: (input) => ipcRenderer.invoke("roundtable:remove", input || {}),
-  roundtableProfile: (input) => ipcRenderer.invoke("roundtable:profile", input || {}),
-  roundtableStart: (opts) => ipcRenderer.invoke("roundtable:start", opts || {}),
-  roundtableStop: () => ipcRenderer.invoke("roundtable:stop"),
-  roundtableClear: () => ipcRenderer.invoke("roundtable:clear"),
-  roundtableAnswer: (id, text, group) => ipcRenderer.invoke("roundtable:answer", { id, text, group }),
-  roundtableUserSay: (input) => ipcRenderer.invoke("roundtable:user-say",
-    typeof input === "string" ? { text: input } : (input || {})),
-  roundtableConnectText: () => ipcRenderer.invoke("roundtable:connect-text"),
-  roundtableCopyConnect: () => ipcRenderer.invoke("roundtable:copy-connect"),
-  onRoundtableState: (h) => on("omnibox:roundtable-state", h),
+  roundtableState: () => ipcRenderer.invoke('roundtable:state'),
+  roundtableSetEnabled: (enabled) =>
+    ipcRenderer.invoke('roundtable:set-enabled', { enabled: !!enabled }),
+  roundtableGroups: () => ipcRenderer.invoke('roundtable:groups'),
+  roundtableGroupNew: (input) => ipcRenderer.invoke('roundtable:group-new', input || {}),
+  roundtableGroupSwitch: (input) => ipcRenderer.invoke('roundtable:group-switch', input || {}),
+  roundtableGroupRename: (input) => ipcRenderer.invoke('roundtable:group-rename', input || {}),
+  roundtableGroupRemove: (input) => ipcRenderer.invoke('roundtable:group-remove', input || {}),
+  roundtableConfig: (patch) => ipcRenderer.invoke('roundtable:config', patch || {}),
+  roundtableAdd: (participant) => ipcRenderer.invoke('roundtable:add', participant || {}),
+  roundtableRemove: (input) => ipcRenderer.invoke('roundtable:remove', input || {}),
+  roundtableProfile: (input) => ipcRenderer.invoke('roundtable:profile', input || {}),
+  roundtableStart: (opts) => ipcRenderer.invoke('roundtable:start', opts || {}),
+  roundtableStop: () => ipcRenderer.invoke('roundtable:stop'),
+  roundtableClear: () => ipcRenderer.invoke('roundtable:clear'),
+  roundtableAnswer: (id, text, group) =>
+    ipcRenderer.invoke('roundtable:answer', { id, text, group }),
+  roundtableUserSay: (input) =>
+    ipcRenderer.invoke(
+      'roundtable:user-say',
+      typeof input === 'string' ? { text: input } : input || {},
+    ),
+  roundtableConnectText: () => ipcRenderer.invoke('roundtable:connect-text'),
+  roundtableCopyConnect: () => ipcRenderer.invoke('roundtable:copy-connect'),
+  onRoundtableState: (h) => on('omnibox:roundtable-state', h),
 
   // --- 性能采样：仅 OMNIBOX_PERF=1 时采集，普通启动零开销 ---
-  perfEnabled: () => ipcRenderer.invoke("perf:enabled"),
-  perfFrame: (sample) => ipcRenderer.send("perf:frame", sample),
+  perfEnabled: () => ipcRenderer.invoke('perf:enabled'),
+  perfFrame: (sample) => ipcRenderer.send('perf:frame', sample),
 
   // 下载控制：action ∈ pause|resume|cancel|retry|open|reveal；open/reveal 传 { path }
-  downloadControl: (action, id, extra) => ipcRenderer.invoke("download:" + action, { id, ...extra }),
+  downloadControl: (action, id, extra) =>
+    ipcRenderer.invoke('download:' + action, { id, ...extra }),
 });

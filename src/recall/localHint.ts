@@ -1,4 +1,4 @@
-import type { LocalHintPort } from "../queryParser";
+import type { LocalHintPort } from '../queryParser';
 
 /** 同步前缀查询源的最小面：热表与 Trie 各实现一份 */
 export interface LocalPrefixSource {
@@ -20,9 +20,9 @@ export function commonPrefixLen(a: string, b: string): number {
 
 /** url 的比对键：去协议、去尾部斜杠、小写 */
 export function urlKeyOf(url: string): string {
-  return String(url ?? "")
-    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, "")
-    .replace(/\/+$/, "")
+  return String(url ?? '')
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    .replace(/\/+$/, '')
     .toLowerCase();
 }
 
@@ -34,15 +34,15 @@ export function createLocalHint(index: LocalIndex): LocalHintPort {
   return {
     prefixHit(text: string): { exact: boolean; prefixLen: number } | null {
       try {
-        if (!index || typeof text !== "string") return null;
+        if (!index || typeof text !== 'string') return null;
         const q = text.trim();
-        if (q === "") return null;
+        if (q === '') return null;
 
         let exact = false;
         let prefixLen = 0;
 
         for (const source of [index.hot, index.trie]) {
-          if (!source || typeof source.prefixHit !== "function") continue;
+          if (!source || typeof source.prefixHit !== 'function') continue;
           const hit = source.prefixHit(q);
           if (!hit) continue;
           if (hit.exact) exact = true;

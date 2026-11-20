@@ -14,7 +14,8 @@ import { ADAPTER_TYPES, invokeAdapter, sanitizeText, isLoopbackUrl } from "./ada
 const STORE_FILE = "roundtable.json";
 const MAX_MESSAGES = 300;
 const MAX_ROUNDS = 5;
-const ID = (prefix) => prefix + "-" + Date.now().toString(36) + "-" + randomBytes(3).toString("hex");
+const ID = (prefix) =>
+  prefix + "-" + Date.now().toString(36) + "-" + randomBytes(3).toString("hex");
 
 function clampRound(n) {
   const v = Number(n);
@@ -24,9 +25,13 @@ function clampRound(n) {
 
 /** 配置清洗：隐藏字段沿用旧值（UI 回传 ****** 表示「没改」） */
 function sanitizeParticipant(input, old = {}) {
-  const adapter = ADAPTER_TYPES.includes(input?.adapter) ? input.adapter : (old.adapter || "mock");
+  const adapter = ADAPTER_TYPES.includes(input?.adapter) ? input.adapter : old.adapter || "mock";
   const endpoint = sanitizeText(input?.endpoint ?? old.endpoint ?? "", 300);
-  if ((adapter === "openai-http" || adapter === "ollama-http") && endpoint && !isLoopbackUrl(endpoint)) {
+  if (
+    (adapter === "openai-http" || adapter === "ollama-http") &&
+    endpoint &&
+    !isLoopbackUrl(endpoint)
+  ) {
     throw new Error("模型端点只允许本机回环地址（127.0.0.1 / localhost）");
   }
   const keepSecret = (key, limit) => {
@@ -46,15 +51,18 @@ function sanitizeParticipant(input, old = {}) {
     command: sanitizeText(input?.command ?? old.command, 300) || "",
     args: Array.isArray(input?.args)
       ? input.args.slice(0, 20).map((a) => String(a).slice(0, 2000))
-      : (Array.isArray(old.args) ? old.args : []),
+      : Array.isArray(old.args)
+        ? old.args
+        : [],
     cwd: sanitizeText(input?.cwd ?? old.cwd, 400) || "",
     // join 嘉宾的令牌随配置持久化，重启后 MCP 配置仍然有效
-    joinToken: adapter === "join" ? (old.joinToken || randomBytes(18).toString("hex")) : "",
+    joinToken: adapter === "join" ? old.joinToken || randomBytes(18).toString("hex") : "",
   };
 }
 
 /** 没进展就不刷屏：命中这些说法时不再写入群 */
-const NO_PROGRESS_RE = /无实质进展|没有实质进展|暂无实质进展|本轮无实质进展|无进展|没有进展|暂无进展|尚未完成|还没完成|未推进/;
+const NO_PROGRESS_RE =
+  /无实质进展|没有实质进展|暂无实质进展|本轮无实质进展|无进展|没有进展|暂无进展|尚未完成|还没完成|未推进/;
 
 /**
  * 把嘉宾回复解析成「工作汇报」。
@@ -73,12 +81,15 @@ function parseReport(raw) {
       if (!content || NO_PROGRESS_RE.test(content)) return { none: true };
       return { project, content };
     }
-  } catch { /* 不是 JSON，继续试文本格式 */ }
+  } catch {
+    /* 不是 JSON，继续试文本格式 */
+  }
   // 2) 项目：xxx / 内容：xxx（也接受「进展：」和竖线分隔）
   const pm = text.match(/项\s*目\s*[:：]\s*([^\n\r|]{1,80})/i);
-  const cm = text.match(/内\s*容\s*[:：]\s*([\s\S]{1,1000})/i)
-    || text.match(/进\s*展\s*[:：]\s*([\s\S]{1,1000})/i)
-    || text.match(/\|\s*([\s\S]{1,1000})/i);
+  const cm =
+    text.match(/内\s*容\s*[:：]\s*([\s\S]{1,1000})/i) ||
+    text.match(/进\s*展\s*[:：]\s*([\s\S]{1,1000})/i) ||
+    text.match(/\|\s*([\s\S]{1,1000})/i);
   if (pm || cm) {
     const content = sanitizeText(cm?.[1] ?? "", 1000);
     if (!content || NO_PROGRESS_RE.test(content)) return { none: true };
@@ -90,9 +101,13 @@ function parseReport(raw) {
 }
 
 function buildPrompt(topic, round, transcript, p) {
-  const recent = transcript.slice(-6).map((m) =>
-    (m.kind === "error" ? "（系统）" : (m.speakerName || "某人") + "：") + sanitizeText(m.text, 180),
-  );
+  const recent = transcript
+    .slice(-6)
+    .map(
+      (m) =>
+        (m.kind === "error" ? "（系统）" : (m.speakerName || "某人") + "：") +
+        sanitizeText(m.text, 180),
+    );
   return [
     "项目群主题：" + topic,
     "当前第 " + round + " 轮，你有 1 次汇报机会。",
@@ -102,20 +117,32 @@ function buildPrompt(topic, round, transcript, p) {
     "项目：项目名",
     "内容：这次做了什么（一句话，不超过 180 字）",
     "如果这一轮没有实质进展，只输出四个字：无实质进展。不要凑字数、不要复述主题。",
-    recent.length ? "群里最近的消息（供你对齐，避免报同一件事）：\n" + recent.join("\n") : "你是本轮第一个汇报的人，直接开始。",
+    recent.length
+      ? "群里最近的消息（供你对齐，避免报同一件事）：\n" + recent.join("\n")
+      : "你是本轮第一个汇报的人，直接开始。",
     "现在请汇报：",
-  ].filter(Boolean).join("\n");
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 export function createRoundtable(opts = {}) {
-  const dir = () => (typeof opts.userDataDir === "function" ? opts.userDataDir() : opts.userDataDir) || process.cwd();
+  const dir = () =>
+    (typeof opts.userDataDir === "function" ? opts.userDataDir() : opts.userDataDir) ||
+    process.cwd();
   const storePath = () => join(dir(), STORE_FILE);
   const emit = opts.emit || (() => {});
   const onLog = opts.onLog || (() => {});
   const fetchImpl = opts.fetchImpl || ((...a) => fetch(...a));
   const root = opts.root || process.cwd();
   const waitTimeoutMs = Number(opts.waitTimeoutMs) || 5 * 60 * 1000;
-  const safeEmit = () => { try { emit(stateForUI()); } catch (e) { onLog("推送状态失败：" + e?.message); } };
+  const safeEmit = () => {
+    try {
+      emit(stateForUI());
+    } catch (e) {
+      onLog("推送状态失败：" + e?.message);
+    }
+  };
 
   let cfg = { topic: "", rounds: 2, participants: [] };
   let messages = [];
@@ -130,10 +157,23 @@ export function createRoundtable(opts = {}) {
     try {
       const d = dir();
       if (!existsSync(d)) mkdirSync(d, { recursive: true });
-      writeFileSync(storePath(), JSON.stringify({
-        version: 1, config: cfg, messages: messages.slice(-MAX_MESSAGES), stats,
-      }, null, 2), "utf8");
-    } catch (e) { onLog("存档失败：" + e?.message); }
+      writeFileSync(
+        storePath(),
+        JSON.stringify(
+          {
+            version: 1,
+            config: cfg,
+            messages: messages.slice(-MAX_MESSAGES),
+            stats,
+          },
+          null,
+          2,
+        ),
+        "utf8",
+      );
+    } catch (e) {
+      onLog("存档失败：" + e?.message);
+    }
   }
 
   function load() {
@@ -146,15 +186,18 @@ export function createRoundtable(opts = {}) {
         topic: sanitizeText(raw.topic, 500),
         rounds: clampRound(raw.rounds),
         participants: (Array.isArray(raw.participants) ? raw.participants : [])
-          .slice(0, 12).map((p) => sanitizeParticipant(p, {})),
+          .slice(0, 12)
+          .map((p) => sanitizeParticipant(p, {})),
       };
       messages = (Array.isArray(data.messages) ? data.messages : []).slice(-MAX_MESSAGES);
       stats = { ...stats, ...(data.stats || {}) };
-    } catch (e) { onLog("读取存档失败：" + e?.message); }
+    } catch (e) {
+      onLog("读取存档失败：" + e?.message);
+    }
   }
 
   function stateForUI() {
-    const hub = typeof opts.hubInfo === "function" ? (opts.hubInfo() || {}) : {};
+    const hub = typeof opts.hubInfo === "function" ? opts.hubInfo() || {} : {};
     return {
       version: 1,
       enabled,
@@ -162,9 +205,17 @@ export function createRoundtable(opts = {}) {
       topic: cfg.topic,
       rounds: cfg.rounds,
       participants: cfg.participants.map((p) => ({
-        id: p.id, name: p.name, role: p.role, hint: p.hint, adapter: p.adapter,
-        endpoint: p.endpoint, model: p.model, command: p.command, args: p.args,
-        hasKey: !!p.apiKey, hasToken: !!p.joinToken,
+        id: p.id,
+        name: p.name,
+        role: p.role,
+        hint: p.hint,
+        adapter: p.adapter,
+        endpoint: p.endpoint,
+        model: p.model,
+        command: p.command,
+        args: p.args,
+        hasKey: !!p.apiKey,
+        hasToken: !!p.joinToken,
       })),
       messages: messages.slice(-200).map((m) => ({ ...m })),
       host: { ...host },
@@ -179,9 +230,15 @@ export function createRoundtable(opts = {}) {
 
   function addMessage(m) {
     messages.push({
-      id: ID("msg"), at: Date.now(),
-      round: host.currentRound || 0, seq: messages.length + 1,
-      speakerId: "", speakerName: "系统", kind: "system", text: "", ...m,
+      id: ID("msg"),
+      at: Date.now(),
+      round: host.currentRound || 0,
+      seq: messages.length + 1,
+      speakerId: "",
+      speakerName: "系统",
+      kind: "system",
+      text: "",
+      ...m,
     });
     if (messages.length > MAX_MESSAGES) messages.splice(0, messages.length - MAX_MESSAGES);
     save();
@@ -191,7 +248,8 @@ export function createRoundtable(opts = {}) {
   function setEnabled(v) {
     enabled = !!v;
     if (!enabled) stop();
-    save(); safeEmit();
+    save();
+    safeEmit();
     return stateForUI();
   }
 
@@ -208,7 +266,8 @@ export function createRoundtable(opts = {}) {
         return next;
       });
     }
-    save(); safeEmit();
+    save();
+    safeEmit();
     return stateForUI();
   }
 
@@ -216,13 +275,19 @@ export function createRoundtable(opts = {}) {
     if (cfg.participants.length >= 12) throw new Error("圆桌最多 12 位嘉宾");
     const p = sanitizeParticipant(input, {});
     cfg.participants.push(p);
-    save(); safeEmit();
-    return { ...stateForUI().participants.find((x) => x.id === p.id), participantId: p.id, token: p.joinToken };
+    save();
+    safeEmit();
+    return {
+      ...stateForUI().participants.find((x) => x.id === p.id),
+      participantId: p.id,
+      token: p.joinToken,
+    };
   }
 
   function removeParticipant(id) {
     cfg.participants = cfg.participants.filter((p) => p.id !== String(id));
-    save(); safeEmit();
+    save();
+    safeEmit();
     return stateForUI();
   }
 
@@ -233,7 +298,9 @@ export function createRoundtable(opts = {}) {
         if (done) return;
         done = true;
         clearTimeout(timer);
-        try { signal?.removeEventListener?.("abort", onAbort); } catch {}
+        try {
+          signal?.removeEventListener?.("abort", onAbort);
+        } catch {}
         waiters.delete(id);
         resolve(value);
       };
@@ -268,8 +335,9 @@ export function createRoundtable(opts = {}) {
   /** 桥接 Agent 改自己的群名片：只允许改展示名 / 职务 / 风格，不能改 id / 令牌 / 接入方式 */
   function updateParticipantByToken(tokenOrInput, patch = {}) {
     // 兼容两种调用：updateParticipantByToken(token, patch) 与 (input)（HTTP 桥用后者）
-    const token = (tokenOrInput && typeof tokenOrInput === "object") ? tokenOrInput.token : tokenOrInput;
-    const fields = (tokenOrInput && typeof tokenOrInput === "object") ? tokenOrInput : patch;
+    const token =
+      tokenOrInput && typeof tokenOrInput === "object" ? tokenOrInput.token : tokenOrInput;
+    const fields = tokenOrInput && typeof tokenOrInput === "object" ? tokenOrInput : patch;
     const p = findParticipantByToken(token);
     if (!p) return { ok: false, error: "无效的嘉宾令牌" };
     const allowed = {};
@@ -277,12 +345,18 @@ export function createRoundtable(opts = {}) {
       if (fields[key] !== undefined) allowed[key] = fields[key];
     }
     Object.assign(p, sanitizeParticipant({ ...p, ...allowed, id: p.id, adapter: p.adapter }, p));
-    save(); safeEmit();
+    save();
+    safeEmit();
     return { ok: true, participantId: p.id, name: p.name, role: p.role, hint: p.hint };
   }
 
   function userSay(text) {
-    addMessage({ speakerId: "user", speakerName: "你", kind: "user", text: sanitizeText(text, 4000) });
+    addMessage({
+      speakerId: "user",
+      speakerName: "你",
+      kind: "user",
+      text: sanitizeText(text, 4000),
+    });
     return { ok: true };
   }
 
@@ -292,19 +366,31 @@ export function createRoundtable(opts = {}) {
     const project = sanitizeText(input.project, 80) || "未命名项目";
     const raw = sanitizeText(input.content ?? input.text, 2000);
     if (!raw) return { ok: false, error: "工作内容为空" };
-    if (NO_PROGRESS_RE.test(raw) && raw.length <= 60) return { ok: false, error: "没有实质进展，不写入群" };
+    if (NO_PROGRESS_RE.test(raw) && raw.length <= 60)
+      return { ok: false, error: "没有实质进展，不写入群" };
     stats.reports++;
     addMessage({
-      speakerId: "external:" + name, speakerName: name, kind: "report",
-      project, content: raw, text: raw, via: "external",
+      speakerId: "external:" + name,
+      speakerName: name,
+      kind: "report",
+      project,
+      content: raw,
+      text: raw,
+      via: "external",
     });
     return { ok: true };
   }
 
   function stop() {
     if (!running && !controller) return { ok: true };
-    try { controller?.abort(); } catch {}
-    for (const w of waiters.values()) { try { w.resolve(null); } catch {} }
+    try {
+      controller?.abort();
+    } catch {}
+    for (const w of waiters.values()) {
+      try {
+        w.resolve(null);
+      } catch {}
+    }
     waiters.clear();
     return { ok: true };
   }
@@ -323,17 +409,26 @@ export function createRoundtable(opts = {}) {
           safeEmit();
 
           const prompt = buildPrompt(cfg.topic, round, messages, p);
-          let text = "", error = "";
+          let text = "",
+            error = "";
           if (p.adapter === "manual" || p.adapter === "join") {
             text = await waitFor(p.id, ctl.signal);
-            if (text === null) error = ctl.signal.aborted ? "圆桌已停止" : "等待 " + p.name + " 发言超时（5 分钟），已跳过";
+            if (text === null)
+              error = ctl.signal.aborted
+                ? "圆桌已停止"
+                : "等待 " + p.name + " 发言超时（5 分钟），已跳过";
           } else {
             try {
               text = await invokeAdapter(p, prompt, {
-                signal: ctl.signal, fetch: fetchImpl, root, turn: stats.turns,
+                signal: ctl.signal,
+                fetch: fetchImpl,
+                root,
+                turn: stats.turns,
               });
               if (text && text.wait) error = "该嘉宾类型需要人工/桥接发言，已跳过";
-            } catch (e) { error = String(e?.message || e); }
+            } catch (e) {
+              error = String(e?.message || e);
+            }
           }
 
           if (ctl.signal.aborted) break;
@@ -345,17 +440,28 @@ export function createRoundtable(opts = {}) {
             const report = parseReport(text);
             if (report?.none) {
               addMessage({
-                speakerId: p.id, speakerName: p.name, kind: "skip",
+                speakerId: p.id,
+                speakerName: p.name,
+                kind: "skip",
                 text: "本轮没有实质进展，跳过（不刷屏）",
               });
             } else if (report) {
               stats.reports++;
               addMessage({
-                speakerId: p.id, speakerName: p.name, kind: "report",
-                project: report.project, content: report.content, text: report.content,
+                speakerId: p.id,
+                speakerName: p.name,
+                kind: "report",
+                project: report.project,
+                content: report.content,
+                text: report.content,
               });
             } else {
-              addMessage({ speakerId: p.id, speakerName: p.name, kind: "agent", text: sanitizeText(text, 4000) });
+              addMessage({
+                speakerId: p.id,
+                speakerName: p.name,
+                kind: "agent",
+                text: sanitizeText(text, 4000),
+              });
             }
           }
           host.waitingFor = "";
@@ -364,45 +470,69 @@ export function createRoundtable(opts = {}) {
         }
         if (round < cfg.rounds && !ctl.signal.aborted) {
           addMessage({
-            speakerId: "host", speakerName: "主持人", kind: "host",
+            speakerId: "host",
+            speakerName: "主持人",
+            kind: "host",
             text: "第 " + round + " 轮结束。下一轮请回应刚才的观点，避免重复。",
           });
         }
       }
       if (!ctl.signal.aborted) {
         const reports = messages.filter((m) => m.kind === "report");
-        const points = reports.map((m) =>
-          m.speakerName + " · " + (m.project || "未命名项目") + "：" + sanitizeText(m.text, 90),
+        const points = reports.map(
+          (m) =>
+            m.speakerName + " · " + (m.project || "未命名项目") + "：" + sanitizeText(m.text, 90),
         );
         host.summary = reports.length
           ? "本群已完成 " + reports.length + " 项工作：\n" + points.join("\n")
           : "本次没有收到实质进展汇报。";
-        addMessage({ speakerId: "host", speakerName: "群助手", kind: "host", text: "【群汇报结束】" + host.summary });
+        addMessage({
+          speakerId: "host",
+          speakerName: "群助手",
+          kind: "host",
+          text: "【群汇报结束】" + host.summary,
+        });
       }
     } catch (e) {
       onLog("圆桌运行异常：" + e?.message);
-      addMessage({ speakerId: "host", speakerName: "主持人", kind: "error", text: "圆桌中断：" + String(e?.message || e) });
+      addMessage({
+        speakerId: "host",
+        speakerName: "主持人",
+        kind: "error",
+        text: "圆桌中断：" + String(e?.message || e),
+      });
     } finally {
       running = false;
       controller = null;
       stats.finishedAt = Date.now();
       host.waitingFor = "";
       host.waitingName = "";
-      save(); safeEmit();
+      save();
+      safeEmit();
     }
   }
 
   function start(input = {}) {
     if (running) return { ok: false, error: "圆桌正在进行中" };
     if (!cfg.participants.length) return { ok: false, error: "请先添加至少一位嘉宾" };
-    if (input.topic !== undefined) cfg.topic = sanitizeText(input.topic, 500) || cfg.topic || "未命名话题";
+    if (input.topic !== undefined)
+      cfg.topic = sanitizeText(input.topic, 500) || cfg.topic || "未命名话题";
     if (input.rounds !== undefined) cfg.rounds = clampRound(input.rounds);
     if (!cfg.topic) cfg.topic = "未命名话题";
     messages = [];
     host = { currentRound: 0, waitingFor: "", waitingName: "", summary: "" };
     addMessage({
-      speakerId: "host", speakerName: "群助手", kind: "host",
-      text: "「" + cfg.topic + "」群汇报开始。共 " + cfg.rounds + " 轮，" + cfg.participants.length + " 位成员依次汇报完成的工作；没有实质进展会跳过。",
+      speakerId: "host",
+      speakerName: "群助手",
+      kind: "host",
+      text:
+        "「" +
+        cfg.topic +
+        "」群汇报开始。共 " +
+        cfg.rounds +
+        " 轮，" +
+        cfg.participants.length +
+        " 位成员依次汇报完成的工作；没有实质进展会跳过。",
     });
     running = true;
     safeEmit();
@@ -415,13 +545,15 @@ export function createRoundtable(opts = {}) {
     messages = [];
     host = { currentRound: 0, waitingFor: "", waitingName: "", summary: "" };
     stats = { turns: 0, errors: 0, startedAt: 0, finishedAt: 0 };
-    save(); safeEmit();
+    save();
+    safeEmit();
     return stateForUI();
   }
 
   function connectText(context = {}) {
-    const hub = typeof opts.hubInfo === "function" ? (opts.hubInfo() || {}) : {};
-    if (!enabled || !hub.baseUrl || !hub.token) return "圆桌协作模式未开启。请先在面板里点「开启协作」。";
+    const hub = typeof opts.hubInfo === "function" ? opts.hubInfo() || {} : {};
+    if (!enabled || !hub.baseUrl || !hub.token)
+      return "圆桌协作模式未开启。请先在面板里点「开启协作」。";
     const mcpPath = join(root, "electron", "roundtable", "mcp-server.mjs");
     const mcpEnv = { MB_RT_URL: hub.baseUrl, MB_RT_TOKEN: hub.token };
     if (context.groupId) mcpEnv.MB_RT_GROUP = String(context.groupId);
@@ -434,7 +566,8 @@ export function createRoundtable(opts = {}) {
         },
       },
     };
-    const joins = cfg.participants.filter((p) => p.joinToken)
+    const joins = cfg.participants
+      .filter((p) => p.joinToken)
       .map((p) => "  " + p.name + "：MB_RT_JOIN_TOKEN=" + p.joinToken);
     return [
       "Mini Browser · AI 工作项目群",
@@ -446,34 +579,66 @@ export function createRoundtable(opts = {}) {
       JSON.stringify(mcp, null, 2),
       "",
       "方式 B · 任意程序用 HTTP 发言：",
-      '  curl -H "X-MB-Roundtable-Token: ' + hub.token + '" ' + hub.baseUrl + '/state',
-      '  curl -H "X-MB-Roundtable-Token: ' + hub.token + '" -H "Content-Type: application/json" ' +
-        '-d \'{"name":"我的Agent","role":"观察员"}\' ' + hub.baseUrl + '/join',
-      '  curl -H "X-MB-Roundtable-Token: ' + hub.token + '" -H "Content-Type: application/json" ' +
-        '-d \'{"token":"嘉宾令牌","text":"项目：XX\\n内容：完成了什么"}\' ' + hub.baseUrl + '/say',
+      '  curl -H "X-MB-Roundtable-Token: ' + hub.token + '" ' + hub.baseUrl + "/state",
+      '  curl -H "X-MB-Roundtable-Token: ' +
+        hub.token +
+        '" -H "Content-Type: application/json" ' +
+        '-d \'{"name":"我的Agent","role":"观察员"}\' ' +
+        hub.baseUrl +
+        "/join",
+      '  curl -H "X-MB-Roundtable-Token: ' +
+        hub.token +
+        '" -H "Content-Type: application/json" ' +
+        '-d \'{"token":"嘉宾令牌","text":"项目：XX\\n内容：完成了什么"}\' ' +
+        hub.baseUrl +
+        "/say",
       "方式 B2 · 干完活随时汇报（不占用发言轮次，无需 join）：",
-      '  curl -H "X-MB-Roundtable-Token: ' + hub.token + '" -H "Content-Type: application/json" ' +
-        '-d \'{"name":"我的Agent","project":"项目名","content":"完成了什么"}\' ' + hub.baseUrl + '/report',
+      '  curl -H "X-MB-Roundtable-Token: ' +
+        hub.token +
+        '" -H "Content-Type: application/json" ' +
+        '-d \'{"name":"我的Agent","project":"项目名","content":"完成了什么"}\' ' +
+        hub.baseUrl +
+        "/report",
       context.groupId
-        ? "当前项目群：ID " + context.groupId + " · " + (context.groupName || cfg.topic || "默认项目群") +
+        ? "当前项目群：ID " +
+          context.groupId +
+          " · " +
+          (context.groupName || cfg.topic || "默认项目群") +
           "（工具调用传 group 参数，或在 MCP env 里设 MB_RT_GROUP）"
         : "",
       Array.isArray(context.groups) && context.groups.length
-        ? "已有项目群：\n" + context.groups.map((g) =>
-            "  " + g.id + " · " + g.name + (g.active ? "（当前）" : "")).join("\n")
+        ? "已有项目群：\n" +
+          context.groups
+            .map((g) => "  " + g.id + " · " + g.name + (g.active ? "（当前）" : ""))
+            .join("\n")
         : "",
       joins.length ? "已登记的桥接嘉宾令牌（只在可信界面显示）：\n" + joins.join("\n") : "",
       "",
       "入群请先调 roundtable_join（name 与 role 必填）；要改群名片用 roundtable_profile，查看全部群用 roundtable_groups。",
       "方式 C · 没有开放接口的桌面 Agent：用面板里的「人工中转」，把提示词复制过去，再把回复粘回来。",
-    ].filter((x) => x !== "").join("\n");
+    ]
+      .filter((x) => x !== "")
+      .join("\n");
   }
 
   function help() {
     return {
       name: "Mini Browser · AI 工作项目群调度内核",
       adapters: ADAPTER_TYPES.slice(),
-      endpoints: ["/health", "/state", "/transcript", "/groups", "/groups/switch", "/join", "/profile", "/say", "/report", "/start", "/stop", "/message"],
+      endpoints: [
+        "/health",
+        "/state",
+        "/transcript",
+        "/groups",
+        "/groups/switch",
+        "/join",
+        "/profile",
+        "/say",
+        "/report",
+        "/start",
+        "/stop",
+        "/message",
+      ],
       auth: "除 /health 外都要求 X-MB-Roundtable-Token；/say 与 /profile 另需 /join 返回的嘉宾令牌",
       note: "服务只监听 127.0.0.1，开启必须由人在浏览器界面点按钮。多项目群用 group 参数指定；不传则用当前群。",
     };
@@ -481,9 +646,24 @@ export function createRoundtable(opts = {}) {
 
   load();
   return {
-    stateForUI, setEnabled, setConfig, addParticipant, removeParticipant,
-    start, stop, clear, answer, answerByToken, findByToken: findParticipantByToken, updateParticipantByToken,
-    userSay, reportWork, connectText, help,
-    isEnabled: () => enabled, isRunning: () => running, save,
+    stateForUI,
+    setEnabled,
+    setConfig,
+    addParticipant,
+    removeParticipant,
+    start,
+    stop,
+    clear,
+    answer,
+    answerByToken,
+    findByToken: findParticipantByToken,
+    updateParticipantByToken,
+    userSay,
+    reportWork,
+    connectText,
+    help,
+    isEnabled: () => enabled,
+    isRunning: () => running,
+    save,
   };
 }

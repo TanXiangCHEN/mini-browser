@@ -10,23 +10,25 @@
  *
  * 不访问外网、不写用户下载目录，产物只在 .tmp/。
  */
-import { createServer } from "node:http";
-import { spawn } from "node:child_process";
-import { writeFileSync, mkdirSync, existsSync, readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { createRequire } from "node:module";
+import { createServer } from 'node:http';
+import { spawn } from 'node:child_process';
+import { writeFileSync, mkdirSync, existsSync, readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const TMP = join(ROOT, ".tmp");
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const TMP = join(ROOT, '.tmp');
 mkdirSync(TMP, { recursive: true });
 const requireCjs = createRequire(import.meta.url);
-const pure = requireCjs("../electron/grabber/content-preload.cjs");
-const BRIDGE_FILE = join(TMP, "frame-bridge-injected.js");
-writeFileSync(BRIDGE_FILE, pure.FRAME_BRIDGE_SOURCE, "utf8");
+const pure = requireCjs('../electron/grabber/content-preload.cjs');
+const BRIDGE_FILE = join(TMP, 'frame-bridge-injected.js');
+writeFileSync(BRIDGE_FILE, pure.FRAME_BRIDGE_SOURCE, 'utf8');
 
-const RUNNER = join(TMP, "frame-grab-runner.cjs");
-writeFileSync(RUNNER, `
+const RUNNER = join(TMP, 'frame-grab-runner.cjs');
+writeFileSync(
+  RUNNER,
+  `
 const { app, BrowserWindow } = require("electron");
 const { readFileSync } = require("fs");
 console.log("[BOOT]argv=" + JSON.stringify(process.argv));
@@ -82,7 +84,8 @@ app.whenReady().then(async () => {
   }
   setTimeout(() => app.exit(0), 1600);
 }).catch((e) => console.log("[BOOT]fatal=" + String((e && e.stack) || e)));
-`);
+`,
+);
 
 const frameHtml = `<!doctype html><html><head><meta charset="utf-8">
 <style>html,body{margin:0}video{display:block;width:200px;height:100px;background:#888}</style>
@@ -107,28 +110,36 @@ window.addEventListener('message', function (e) {
 </body></html>`;
 
 const servers = [];
-const listen = (handler) => new Promise((resolve) => {
-  const s = createServer(handler);
-  s.listen(0, "127.0.0.1", () => { servers.push(s); resolve(s.address().port); });
-});
-const framePort = await listen((req, res) => {
-  const isHtml = req.url.startsWith("/frame");
-  res.writeHead(200, {
-    "Content-Type": isHtml ? "text/html; charset=utf-8" : "video/mp4",
-    "Cache-Control": "no-store",
+const listen = (handler) =>
+  new Promise((resolve) => {
+    const s = createServer(handler);
+    s.listen(0, '127.0.0.1', () => {
+      servers.push(s);
+      resolve(s.address().port);
+    });
   });
-  res.end(isHtml ? frameHtml : "VIDEO-BYTES");
+const framePort = await listen((req, res) => {
+  const isHtml = req.url.startsWith('/frame');
+  res.writeHead(200, {
+    'Content-Type': isHtml ? 'text/html; charset=utf-8' : 'video/mp4',
+    'Cache-Control': 'no-store',
+  });
+  res.end(isHtml ? frameHtml : 'VIDEO-BYTES');
 });
 const mainPort = await listen((_req, res) => {
-  res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(mainHtmlFor(framePort));
 });
 
 let electronBin;
-try { const mod = await import("electron"); electronBin = mod.default ?? mod; }
-catch { electronBin = null; }
+try {
+  const mod = await import('electron');
+  electronBin = mod.default ?? mod;
+} catch {
+  electronBin = null;
+}
 if (!electronBin || !existsSync(electronBin)) {
-  console.error("[frame-e2e] 找不到 Electron 可执行文件");
+  console.error('[frame-e2e] 找不到 Electron 可执行文件');
   servers.forEach((s) => s.close());
   process.exit(1);
 }
@@ -136,51 +147,71 @@ if (!electronBin || !existsSync(electronBin)) {
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
 const child = spawn(electronBin, [RUNNER, `http://127.0.0.1:${mainPort}/`], {
-  env, stdio: ["ignore", "pipe", "pipe"],
+  env,
+  stdio: ['ignore', 'pipe', 'pipe'],
 });
-let out = "";
-child.stdout.on("data", (d) => { out += d.toString(); });
-child.stderr.on("data", (d) => { out += d.toString(); });
+let out = '';
+child.stdout.on('data', (d) => {
+  out += d.toString();
+});
+child.stderr.on('data', (d) => {
+  out += d.toString();
+});
 const timer = setTimeout(() => child.kill(), 30000);
-child.on("exit", (code) => {
+child.on('exit', (code) => {
   clearTimeout(timer);
-  const lines = out.split(/\r?\n/).filter((l) =>
-    /\[(MBRECV|INJECT|BOOT|CONSOLE|PHASE)\]/.test(l));
+  const lines = out.split(/\r?\n/).filter((l) => /\[(MBRECV|INJECT|BOOT|CONSOLE|PHASE)\]/.test(l));
   console.log(`[frame-e2e] Electron exit ${code}`);
-  for (const l of lines) console.log("  " + l.trim());
+  for (const l of lines) console.log('  ' + l.trim());
 
-  const phaseAt = lines.findIndex((l) => l.includes("[PHASE]pre-done"));
-  const preRecv = lines.slice(0, phaseAt < 0 ? 0 : phaseAt).filter((l) => l.includes("[MBRECV]"));
-  const recv = lines.slice(phaseAt < 0 ? 0 : phaseAt + 1).filter((l) => l.includes("[MBRECV]"));
-  const stateLine = lines.find((l) => l.includes("[INJECT]state="));
-  const framesLine = lines.find((l) => l.includes("[INJECT]frames="));
+  const phaseAt = lines.findIndex((l) => l.includes('[PHASE]pre-done'));
+  const preRecv = lines.slice(0, phaseAt < 0 ? 0 : phaseAt).filter((l) => l.includes('[MBRECV]'));
+  const recv = lines.slice(phaseAt < 0 ? 0 : phaseAt + 1).filter((l) => l.includes('[MBRECV]'));
+  const stateLine = lines.find((l) => l.includes('[INJECT]state='));
+  const framesLine = lines.find((l) => l.includes('[INJECT]frames='));
   const checks = [];
-  const add = (name, ok) => { checks.push({ name, ok }); console.log(`  ${ok ? "ok  " : "FAIL"}  ${name}`); };
+  const add = (name, ok) => {
+    checks.push({ name, ok });
+    console.log(`  ${ok ? 'ok  ' : 'FAIL'}  ${name}`);
+  };
 
-  add("frame 树包含主 frame 与跨域 iframe", framesLine && Number(framesLine.split("=").pop()) >= 2);
+  add('frame 树包含主 frame 与跨域 iframe', framesLine && Number(framesLine.split('=').pop()) >= 2);
   let state = null;
-  try { state = JSON.parse(stateLine.slice(stateLine.indexOf("{"))); } catch {}
-  add("桥脚本确实注入到子 frame", !!state && state.bridge === true);
-  add("子 frame video 被补上 draggable", !!state && state.draggable === "true");
-  add("未注入时拖动不产生回传（故障复现）", phaseAt >= 0 && preRecv.length === 0);
-  add("注入后回传 pending + commit 两条", recv.length === 2);
+  try {
+    state = JSON.parse(stateLine.slice(stateLine.indexOf('{')));
+  } catch {}
+  add('桥脚本确实注入到子 frame', !!state && state.bridge === true);
+  add('子 frame video 被补上 draggable', !!state && state.draggable === 'true');
+  add('未注入时拖动不产生回传（故障复现）', phaseAt >= 0 && preRecv.length === 0);
+  add('注入后回传 pending + commit 两条', recv.length === 2);
   let pending = null;
-  try { pending = JSON.parse(recv[0].slice(recv[0].indexOf("{"))); } catch {}
+  try {
+    pending = JSON.parse(recv[0].slice(recv[0].indexOf('{')));
+  } catch {}
   let payload = null;
-  try { payload = JSON.parse(recv.at(-1).slice(recv.at(-1).indexOf("{"))); } catch {}
-  add("起手阶段只回传 pending，不提前下载", !!pending && pending.phase === "pending");
-  add("松手阶段回传 commit", !!payload && payload.phase === "commit");
-  add("回传来源被识别为直接子 frame", !!payload && payload.ok === true);
-  add("回传的是 http(s) 视频直链", !!payload && payload.type === "items" &&
-    typeof payload.url === "string" && payload.url.endsWith(`127.0.0.1:${framePort}/clip.mp4`));
-  add("回传带上 iframe 地址作 Referer", !!payload &&
-    payload.frameUrl === `http://127.0.0.1:${framePort}/frame.html`);
+  try {
+    payload = JSON.parse(recv.at(-1).slice(recv.at(-1).indexOf('{')));
+  } catch {}
+  add('起手阶段只回传 pending，不提前下载', !!pending && pending.phase === 'pending');
+  add('松手阶段回传 commit', !!payload && payload.phase === 'commit');
+  add('回传来源被识别为直接子 frame', !!payload && payload.ok === true);
+  add(
+    '回传的是 http(s) 视频直链',
+    !!payload &&
+      payload.type === 'items' &&
+      typeof payload.url === 'string' &&
+      payload.url.endsWith(`127.0.0.1:${framePort}/clip.mp4`),
+  );
+  add(
+    '回传带上 iframe 地址作 Referer',
+    !!payload && payload.frameUrl === `http://127.0.0.1:${framePort}/frame.html`,
+  );
 
   const failed = checks.filter((c) => !c.ok);
-  console.log("");
+  console.log('');
   if (failed.length) {
     console.log(`[frame-e2e] 结论：FAIL（${failed.length} 项）`);
-    if (!lines.length) console.log("原始输出：\n" + out.slice(-1500));
+    if (!lines.length) console.log('原始输出：\n' + out.slice(-1500));
     process.exitCode = 1;
   } else {
     console.log(`[frame-e2e] 结论：PASS（${checks.length} 项）`);

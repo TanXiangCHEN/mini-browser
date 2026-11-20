@@ -11,83 +11,134 @@ export const AGENT_VERSION = 1;
 /** 动作字典：GET /help 原样返回，外部 AI 一次请求即可自助接入 */
 export const ACTION_SPECS = [
   {
-    action: "goto", label: "打开网页", icon: "🌐",
-    params: { url: "网址，或直接写搜索词（必填）", newTab: "是否在新标签页打开（可选）", explain: "给人看的一句话（可选，覆盖自动文案）" },
+    action: "goto",
+    label: "打开网页",
+    icon: "🌐",
+    params: {
+      url: "网址，或直接写搜索词（必填）",
+      newTab: "是否在新标签页打开（可选）",
+      explain: "给人看的一句话（可选，覆盖自动文案）",
+    },
     example: { action: "goto", url: "https://example.com" },
   },
   {
-    action: "snapshot", label: "看看页面上有什么", icon: "🔎",
+    action: "snapshot",
+    label: "看看页面上有什么",
+    icon: "🔎",
     params: { limit: "最多列几个可点元素（可选，默认 60）" },
     example: { action: "snapshot" },
     note: "返回带编号的清单，例如 [3] 按钮 登录；后续 click / type 直接用这个编号",
   },
   {
-    action: "click", label: "点击", icon: "👆",
+    action: "click",
+    label: "点击",
+    icon: "👆",
     params: { ref: "snapshot 返回的编号", text: "或按可见文字找", selector: "或用 CSS 选择器" },
     example: { action: "click", ref: 3 },
   },
   {
-    action: "type", label: "输入文字", icon: "⌨️",
+    action: "type",
+    label: "输入文字",
+    icon: "⌨️",
     params: { ref: "目标编号（也可用 text / selector）", value: "要输入的文字" },
     example: { action: "type", ref: 5, value: "你好" },
   },
   {
-    action: "press", label: "按键", icon: "↵",
+    action: "press",
+    label: "按键",
+    icon: "↵",
     params: { key: "Enter / Tab / Escape / Backspace / Space / ArrowDown / 单个字母" },
     example: { action: "press", key: "Enter" },
   },
   {
-    action: "scroll", label: "滚动页面", icon: "↕️",
+    action: "scroll",
+    label: "滚动页面",
+    icon: "↕️",
     params: { direction: "down 或 up（默认 down）", amount: "像素（默认 600）" },
     example: { action: "scroll", direction: "down" },
   },
   {
-    action: "read", label: "读页面文字", icon: "📖",
+    action: "read",
+    label: "读页面文字",
+    icon: "📖",
     params: { limit: "最多返回多少字（默认 6000）" },
     example: { action: "read" },
   },
   {
-    action: "screenshot", label: "截图", icon: "📷",
-    params: {}, example: { action: "screenshot" },
+    action: "screenshot",
+    label: "截图",
+    icon: "📷",
+    params: {},
+    example: { action: "screenshot" },
   },
   {
-    action: "wait", label: "等一下", icon: "⏳",
+    action: "wait",
+    label: "等一下",
+    icon: "⏳",
     params: { ms: "等待毫秒（默认 800，上限 10000）", selector: "或等某个 CSS 选择器出现" },
     example: { action: "wait", ms: 1000 },
   },
   {
-    action: "say", label: "播报一句话", icon: "💬",
+    action: "say",
+    label: "播报一句话",
+    icon: "💬",
     params: { text: "要告诉旁边人的话" },
     example: { action: "say", text: "我正在对比三家店的价格" },
     note: "只播报、不操作浏览器，适合解释 AI 的思路",
   },
   {
-    action: "plan", label: "列出任务清单", icon: "📋",
+    action: "plan",
+    label: "列出任务清单",
+    icon: "📋",
     params: { steps: "中文步骤数组，例如 ['打开网站','搜索商品','记下价格']" },
     example: { action: "plan", steps: ["打开网站", "搜索商品", "记下价格"] },
   },
   {
-    action: "highlight", label: "指一下某个元素", icon: "🎯",
+    action: "highlight",
+    label: "指一下某个元素",
+    icon: "🎯",
     params: { ref: "编号", text: "或文字", selector: "或 CSS 选择器" },
     example: { action: "highlight", text: "立即购买" },
   },
   {
-    action: "back", label: "返回上一页", icon: "←", params: {}, example: { action: "back" },
+    action: "back",
+    label: "返回上一页",
+    icon: "←",
+    params: {},
+    example: { action: "back" },
   },
   {
-    action: "forward", label: "前进一页", icon: "→", params: {}, example: { action: "forward" },
+    action: "forward",
+    label: "前进一页",
+    icon: "→",
+    params: {},
+    example: { action: "forward" },
   },
   {
-    action: "reload", label: "刷新页面", icon: "⟳", params: {}, example: { action: "reload" },
+    action: "reload",
+    label: "刷新页面",
+    icon: "⟳",
+    params: {},
+    example: { action: "reload" },
   },
   {
-    action: "activate", label: "切换标签页", icon: "🗂", params: { tabId: "标签 id（见 /state.tabs）" }, example: { action: "activate", tabId: "tab-1-abcd" },
+    action: "activate",
+    label: "切换标签页",
+    icon: "🗂",
+    params: { tabId: "标签 id（见 /state.tabs）" },
+    example: { action: "activate", tabId: "tab-1-abcd" },
   },
   {
-    action: "closetab", label: "关闭标签页", icon: "✕", params: { tabId: "标签 id；不传则关闭当前页" }, example: { action: "closetab" },
+    action: "closetab",
+    label: "关闭标签页",
+    icon: "✕",
+    params: { tabId: "标签 id；不传则关闭当前页" },
+    example: { action: "closetab" },
   },
   {
-    action: "eval", label: "高级：在页面里执行一段查询", icon: "🧩",
+    action: "eval",
+    label: "高级：在页面里执行一段查询",
+    icon: "🧩",
     params: { code: "JS 表达式，返回值需可序列化" },
     example: { action: "eval", code: "document.title" },
     note: "仅在 AI 驾驶模式开启且持有令牌时可用；全过程会显示在时间线里",
@@ -101,7 +152,9 @@ export function actionSpec(name) {
 }
 
 export function clip(s, n = 40) {
-  const t = String(s ?? "").replace(/\s+/g, " ").trim();
+  const t = String(s ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
   return t.length > n ? t.slice(0, n) + "…" : t;
 }
 
@@ -121,39 +174,71 @@ export function hostLabel(url) {
  */
 export function describe(name, p = {}) {
   const icon = actionSpec(name)?.icon || "🤖";
-  const target = p.ref !== undefined && p.ref !== null
-    ? "第 " + p.ref + " 项"
-    : p.text !== undefined ? "「" + clip(p.text, 20) + "」"
-      : p.selector !== undefined ? "页面元素" : "页面元素";
+  const target =
+    p.ref !== undefined && p.ref !== null
+      ? "第 " + p.ref + " 项"
+      : p.text !== undefined
+        ? "「" + clip(p.text, 20) + "」"
+        : p.selector !== undefined
+          ? "页面元素"
+          : "页面元素";
   switch (String(name || "").toLowerCase()) {
     case "goto":
     case "open":
       return { icon, title: "打开网页「" + hostLabel(p.url) + "」", detail: clip(p.url, 160) };
     case "newtab":
-      return { icon: "🗂", title: "新开一个标签页" + (p.url ? "，打开「" + hostLabel(p.url) + "」" : ""), detail: clip(p.url, 160) };
+      return {
+        icon: "🗂",
+        title: "新开一个标签页" + (p.url ? "，打开「" + hostLabel(p.url) + "」" : ""),
+        detail: clip(p.url, 160),
+      };
     case "snapshot":
-      return { icon, title: "看看这个页面上有哪些能点的地方", detail: "把按钮、链接、输入框列成一份带编号的清单" };
+      return {
+        icon,
+        title: "看看这个页面上有哪些能点的地方",
+        detail: "把按钮、链接、输入框列成一份带编号的清单",
+      };
     case "click":
       return { icon, title: "点击" + target, detail: "AI 正在代替你点页面上的这个元素" };
     case "type": {
       const v = String(p.value ?? "");
-      return { icon, title: "在" + target + "里输入「" + clip(v, 24) + "」", detail: "输入内容长度 " + v.length + " 字" };
+      return {
+        icon,
+        title: "在" + target + "里输入「" + clip(v, 24) + "」",
+        detail: "输入内容长度 " + v.length + " 字",
+      };
     }
     case "press":
       return { icon, title: "按下 " + clip(p.key || "Enter", 16) + " 键", detail: "模拟键盘操作" };
     case "scroll":
-      return { icon, title: p.direction === "up" ? "向上滚动页面" : "向下滚动页面", detail: "移动 " + (Number(p.amount) || 600) + " 像素" };
+      return {
+        icon,
+        title: p.direction === "up" ? "向上滚动页面" : "向下滚动页面",
+        detail: "移动 " + (Number(p.amount) || 600) + " 像素",
+      };
     case "read":
       return { icon, title: "阅读当前页面的文字", detail: "把页面正文取出来给 AI 看" };
     case "screenshot":
       return { icon, title: "给当前页面截一张图", detail: "截图只保存在 AI 那边，不会自动上传" };
     case "wait":
-      return { icon, title: p.selector ? "等待页面上的内容出现" : "稍等一下，让页面加载完", detail: p.selector ? clip(p.selector, 80) : (Number(p.ms) || 800) + " 毫秒" };
+      return {
+        icon,
+        title: p.selector ? "等待页面上的内容出现" : "稍等一下，让页面加载完",
+        detail: p.selector ? clip(p.selector, 80) : (Number(p.ms) || 800) + " 毫秒",
+      };
     case "say":
-      return { icon, title: clip(p.text, 60) || "AI 说了一句话", detail: "AI 主动说明它正在想什么" };
+      return {
+        icon,
+        title: clip(p.text, 60) || "AI 说了一句话",
+        detail: "AI 主动说明它正在想什么",
+      };
     case "plan": {
       const n = Array.isArray(p.steps) ? p.steps.length : 0;
-      return { icon, title: "安排了一个 " + n + " 步的任务", detail: "步骤清单会显示在浏览器里，做完一步勾一步" };
+      return {
+        icon,
+        title: "安排了一个 " + n + " 步的任务",
+        detail: "步骤清单会显示在浏览器里，做完一步勾一步",
+      };
     }
     case "highlight":
       return { icon, title: "指向" + target, detail: "在页面上把这个元素圈出来" };
@@ -178,11 +263,13 @@ export function describe(name, p = {}) {
 
 /** 常量时间比较，避免令牌被逐字节试探 */
 export function tokenEqual(a, b) {
-  const x = String(a ?? ""), y = String(b ?? "");
+  const x = String(a ?? ""),
+    y = String(b ?? "");
   if (!y || x.length !== y.length) return false;
   try {
     // Node 侧用 crypto.timingSafeEqual；页面/自检里也能跑（无 crypto 时退化为逐字符）
-    const bufA = Buffer.from(x, "utf8"), bufB = Buffer.from(y, "utf8");
+    const bufA = Buffer.from(x, "utf8"),
+      bufB = Buffer.from(y, "utf8");
     if (bufA.length !== bufB.length) return false;
     // eslint-disable-next-line no-undef
     return globalThis?.crypto?.timingSafeEqual

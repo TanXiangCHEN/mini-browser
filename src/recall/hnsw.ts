@@ -9,8 +9,8 @@
  * - 默认参数 M=16 / efConstruction=200 / efSearch=128 与 hnswlib 同级，
  *   384 维均匀随机数据（HNSW 最坏场景）recall@8 ≈ 0.98，top-1 = 1.00（实测）。
  */
-import { cosineQ8, int8Dot, quantizeVec } from "./quantize";
-import type { VectorIndex, VectorHit, VectorRecord } from "./vector";
+import { cosineQ8, int8Dot, quantizeVec } from './quantize';
+import type { VectorIndex, VectorHit, VectorRecord } from './vector';
 
 export interface HnswOptions {
   /** 每层最大连接数（layer 0 为 2M），默认 16（hnswlib 同级默认） */
@@ -174,9 +174,7 @@ export class HnswIndex {
   add(id: string, vec: Int8Array, group: string | null = null): void {
     if (this.dim < 0) this.dim = vec.length;
     else if (vec.length !== this.dim) {
-      throw new Error(
-        `HNSW 维度不匹配：期望 ${this.dim}，实际 ${vec.length}（id=${id}）`,
-      );
+      throw new Error(`HNSW 维度不匹配：期望 ${this.dim}，实际 ${vec.length}（id=${id}）`);
     }
     if (this.nodes.has(id)) this.remove(id);
     const level = this.randomLevel();
@@ -344,11 +342,7 @@ export class HnswIndex {
     return Math.sqrt(int8Dot(v, v));
   }
 
-  private greedyDescend(
-    dist: (n: HnswNode) => number,
-    ep: string,
-    layer: number,
-  ): string {
+  private greedyDescend(dist: (n: HnswNode) => number, ep: string, layer: number): string {
     let cur = this.nodes.get(ep)!;
     let curDist = dist(cur);
     let improved = true;
@@ -480,9 +474,7 @@ export class HnswVectorIndex implements VectorIndex {
 
   search(vector: readonly number[], limit: number): VectorHit[] {
     const k = Math.max(0, Math.min(limit, 8));
-    return this.index
-      .search(vector, k)
-      .map((h) => ({ id: h.id, score: h.score }));
+    return this.index.search(vector, k).map((h) => ({ id: h.id, score: h.score }));
   }
 
   knn(vector: readonly number[], k: number): VectorHit[] {

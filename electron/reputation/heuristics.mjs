@@ -11,36 +11,166 @@
  * 评分只给「线索」，是否拦截由 engine.mjs 按防护等级裁决。
  */
 const MULTI_SUFFIX = new Set([
-  "co.uk", "org.uk", "me.uk", "com.cn", "net.cn", "gov.cn", "edu.cn",
-  "com.tw", "co.jp", "com.au", "co.nz", "com.br", "co.za", "com.hk", "org.hk",
+  "co.uk",
+  "org.uk",
+  "me.uk",
+  "com.cn",
+  "net.cn",
+  "gov.cn",
+  "edu.cn",
+  "com.tw",
+  "co.jp",
+  "com.au",
+  "co.nz",
+  "com.br",
+  "co.za",
+  "com.hk",
+  "org.hk",
 ]);
 
 /** 受保护的高价值品牌（小写）。命中其一且形态可疑即视为仿冒线索。 */
 export const BRANDS = [
-  "google", "gmail", "youtube", "facebook", "fb", "instagram", "whatsapp", "messenger",
-  "paypal", "apple", "icloud", "microsoft", "msn", "live", "outlook", "office365", "azure",
-  "amazon", "aws", "prime", "netflix", "spotify", "taobao", "tmall", "alipay", "wechat",
-  "weixin", "qq", "jd", "baidu", "bilibili", "tiktok", "douyin", "xiaomi", "huawei",
-  "oppo", "vivo", "meituan", "didi", "bankofchina", "icbc", "ccb", "abchina", "boc",
-  "chinamobile", "chase", "citibank", "wellsfargo", "hsbc", "capitalone", "americanexpress",
-  "discover", "schwab", "fidelity", "vanguard", "robinhood", "dropbox", "github", "gitlab",
-  "discord", "steam", "epicgames", "origin", "ubisoft", "ea", "twitch", "reddit", "twitter",
-  "x", "linkedin", "yahoo", "ebay", "aliexpress", "shein", "temu", "wish", "binance",
-  "coinbase", "kraken", "okx", "bybit", "metamask", "trustwallet", "blockchain", "uber",
-  "airbnb", "booking", "expedia", "payoneer", "skrill", "stripe", "shopify", "walmart", "target",
+  "google",
+  "gmail",
+  "youtube",
+  "facebook",
+  "fb",
+  "instagram",
+  "whatsapp",
+  "messenger",
+  "paypal",
+  "apple",
+  "icloud",
+  "microsoft",
+  "msn",
+  "live",
+  "outlook",
+  "office365",
+  "azure",
+  "amazon",
+  "aws",
+  "prime",
+  "netflix",
+  "spotify",
+  "taobao",
+  "tmall",
+  "alipay",
+  "wechat",
+  "weixin",
+  "qq",
+  "jd",
+  "baidu",
+  "bilibili",
+  "tiktok",
+  "douyin",
+  "xiaomi",
+  "huawei",
+  "oppo",
+  "vivo",
+  "meituan",
+  "didi",
+  "bankofchina",
+  "icbc",
+  "ccb",
+  "abchina",
+  "boc",
+  "chinamobile",
+  "chase",
+  "citibank",
+  "wellsfargo",
+  "hsbc",
+  "capitalone",
+  "americanexpress",
+  "discover",
+  "schwab",
+  "fidelity",
+  "vanguard",
+  "robinhood",
+  "dropbox",
+  "github",
+  "gitlab",
+  "discord",
+  "steam",
+  "epicgames",
+  "origin",
+  "ubisoft",
+  "ea",
+  "twitch",
+  "reddit",
+  "twitter",
+  "x",
+  "linkedin",
+  "yahoo",
+  "ebay",
+  "aliexpress",
+  "shein",
+  "temu",
+  "wish",
+  "binance",
+  "coinbase",
+  "kraken",
+  "okx",
+  "bybit",
+  "metamask",
+  "trustwallet",
+  "blockchain",
+  "uber",
+  "airbnb",
+  "booking",
+  "expedia",
+  "payoneer",
+  "skrill",
+  "stripe",
+  "shopify",
+  "walmart",
+  "target",
 ];
 
 /** 常被滥用的 TLD（仅作线索，单独出现不作为拦截依据，避免误伤）。 */
 export const RISK_TLDS = new Set([
-  "tk", "ml", "ga", "cf", "gq", "xyz", "top", "click", "country", "stream", "zip", "mov",
-  "live", "rest", "icu", "su", "link", "work", "ninja", "loan", "date", "race", "buzz",
-  "cc", "ws", "nu", "st", "to", "ru", "works", "shop", "best", "vip", "pro",
+  "tk",
+  "ml",
+  "ga",
+  "cf",
+  "gq",
+  "xyz",
+  "top",
+  "click",
+  "country",
+  "stream",
+  "zip",
+  "mov",
+  "live",
+  "rest",
+  "icu",
+  "su",
+  "link",
+  "work",
+  "ninja",
+  "loan",
+  "date",
+  "race",
+  "buzz",
+  "cc",
+  "ws",
+  "nu",
+  "st",
+  "to",
+  "ru",
+  "works",
+  "shop",
+  "best",
+  "vip",
+  "pro",
 ]);
 
 /** 去掉端口、首尾点、统一小写。 */
 export function normalizeHost(host) {
   if (!host) return "";
-  return String(host).toLowerCase().replace(/^\.+|\.+$/g, "").replace(/:\d+$/, "");
+  return String(host)
+    .toLowerCase()
+    .replace(/^\.+|\.+$/g, "")
+    .replace(/:\d+$/, "");
 }
 
 /** 提取 eTLD+1（注册域名）与各级标签。 */
@@ -62,7 +192,8 @@ export function levenshtein(a, b) {
   if (a === b) return 0;
   if (!a) return b.length;
   if (!b) return a.length;
-  const m = a.length, n = b.length;
+  const m = a.length,
+    n = b.length;
   let prev = new Array(n + 1);
   let cur = new Array(n + 1);
   for (let j = 0; j <= n; j++) prev[j] = j;
@@ -72,7 +203,9 @@ export function levenshtein(a, b) {
       const cost = a[i - 1] === b[j - 1] ? 0 : 1;
       cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + cost);
     }
-    const t = prev; prev = cur; cur = t;
+    const t = prev;
+    prev = cur;
+    cur = t;
   }
   return prev[n];
 }
@@ -142,7 +275,7 @@ export function scoreHost(host) {
   const homograph = isHomograph(host);
   const riskTld = isRiskTld(host);
   let score = 0;
-  if (typosquat) score += typosquat.dist === 0 ? 85 : (typosquat.dist === 1 ? 80 : 45);
+  if (typosquat) score += typosquat.dist === 0 ? 85 : typosquat.dist === 1 ? 80 : 45;
   if (homograph) score += 70;
   if (riskTld) score += 15;
   const { etld1, suffix } = extractEtld1(host);

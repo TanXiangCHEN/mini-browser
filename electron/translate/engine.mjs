@@ -30,13 +30,13 @@ const UPSTREAM_DEFAULT = Object.freeze({
 });
 
 const DEFAULT = Object.freeze({
-  selection: true,          // 划词翻译（纯本地）
-  endpoint: "",             // 自定义端点，来源 = custom 时生效；空 = 完全离线
-  builtin: false,           // 是否启用内置端点（默认关，保持完全离线）
+  selection: true, // 划词翻译（纯本地）
+  endpoint: "", // 自定义端点，来源 = custom 时生效；空 = 完全离线
+  builtin: false, // 是否启用内置端点（默认关，保持完全离线）
   upstream: UPSTREAM_DEFAULT,
   source: "auto",
   target: "zh",
-  maxChars: 20000,          // 单页送翻总字符上限，防止整本小说被外发
+  maxChars: 20000, // 单页送翻总字符上限，防止整本小说被外发
   minLength: 2,
 });
 
@@ -45,7 +45,11 @@ export function validateEndpoint(raw) {
   const s = String(raw || "").trim();
   if (!s) return { ok: true, url: "", external: false };
   let u;
-  try { u = new URL(s); } catch { return { ok: false, error: "端点不是合法 URL" }; }
+  try {
+    u = new URL(s);
+  } catch {
+    return { ok: false, error: "端点不是合法 URL" };
+  }
   if (u.protocol === "https:") return { ok: true, url: u.toString(), external: true };
   if (u.protocol === "http:") {
     const loopback = ["127.0.0.1", "localhost", "::1", "[::1]"].includes(u.hostname);
@@ -63,7 +67,11 @@ export function parseTranslation(body, rawText) {
     const s = body.trim();
     if (!s) return "";
     if (s[0] === "{" || s[0] === "[") {
-      try { return parseTranslation(JSON.parse(s), rawText); } catch { return s.slice(0, 4000); }
+      try {
+        return parseTranslation(JSON.parse(s), rawText);
+      } catch {
+        return s.slice(0, 4000);
+      }
     }
     return s.slice(0, 4000);
   }
@@ -74,7 +82,8 @@ export function parseTranslation(body, rawText) {
     if (typeof body.result === "string") return body.result;
     const list = body.data?.translations;
     if (Array.isArray(list)) return list.map((x) => x?.translatedText || "").join("\n");
-    if (Array.isArray(body)) return body.map((x) => (typeof x === "string" ? x : x?.translatedText || "")).join("\n");
+    if (Array.isArray(body))
+      return body.map((x) => (typeof x === "string" ? x : x?.translatedText || "")).join("\n");
   }
   return "";
 }
@@ -89,13 +98,20 @@ export async function translateText(text, cfg, fetchImpl = globalThis.fetch) {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      q: String(text), source: cfg.source || "auto", target: cfg.target || "zh", format: "text",
+      q: String(text),
+      source: cfg.source || "auto",
+      target: cfg.target || "zh",
+      format: "text",
     }),
   });
   if (!res || typeof res.text !== "function") throw new Error("端点返回异常");
   const raw = await res.text();
   let parsed = raw;
-  try { parsed = JSON.parse(raw); } catch { /* 允许纯文本响应 */ }
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    /* 允许纯文本响应 */
+  }
   return parseTranslation(parsed, raw);
 }
 
@@ -175,7 +191,10 @@ export function createTranslateEngine({ dir, fetchImpl = globalThis.fetch } = {}
         ...raw,
         endpoint: validateEndpoint(raw?.endpoint).ok ? String(raw?.endpoint || "").trim() : "",
         builtin: raw?.builtin === true,
-        upstream: { ...UPSTREAM_DEFAULT, ...(raw?.upstream && typeof raw.upstream === "object" ? raw.upstream : {}) },
+        upstream: {
+          ...UPSTREAM_DEFAULT,
+          ...(raw?.upstream && typeof raw.upstream === "object" ? raw.upstream : {}),
+        },
       };
       const up = cfg.upstream;
       up.protocol = PROTOCOLS.includes(up.protocol) ? up.protocol : "libre";
@@ -186,7 +205,9 @@ export function createTranslateEngine({ dir, fetchImpl = globalThis.fetch } = {}
       if (up.url && !validateEndpoint(up.url).ok) up.url = "";
       if (!up.url) up.enabled = false;
     }
-  } catch { /* 配置损坏时回到默认，绝不因此阻断浏览 */ }
+  } catch {
+    /* 配置损坏时回到默认，绝不因此阻断浏览 */
+  }
 
   function persist() {
     writeFileSync(file, JSON.stringify(cfg, null, 2), { encoding: "utf8", mode: 0o600 });
@@ -223,13 +244,17 @@ export function createTranslateEngine({ dir, fetchImpl = globalThis.fetch } = {}
       ...cfg,
       // 对外只给「有没有密钥」，不给密钥本身
       upstream: {
-        enabled: !!up.enabled, protocol: up.protocol, url: up.url,
-        model: up.model, timeoutMs: up.timeoutMs,
-        headerName: up.headerName, headerValue: up.headerValue,
+        enabled: !!up.enabled,
+        protocol: up.protocol,
+        url: up.url,
+        model: up.model,
+        timeoutMs: up.timeoutMs,
+        headerName: up.headerName,
+        headerValue: up.headerValue,
         hasApiKey: !!up.apiKey,
       },
       builtinUrl,
-      mode: cfg.builtin ? "builtin" : (cfg.endpoint ? "custom" : "off"),
+      mode: cfg.builtin ? "builtin" : cfg.endpoint ? "custom" : "off",
       effectiveEndpoint: ep.url || "",
       upstreamExternal,
       external: !!ep.url && (!!ep.external || upstreamExternal),
@@ -240,10 +265,18 @@ export function createTranslateEngine({ dir, fetchImpl = globalThis.fetch } = {}
   }
 
   function setConfig(patch = {}) {
-    const wantBuiltin = patch.builtin !== undefined ? !!patch.builtin
-      : patch.mode !== undefined ? patch.mode === "builtin" : cfg.builtin;
+    const wantBuiltin =
+      patch.builtin !== undefined
+        ? !!patch.builtin
+        : patch.mode !== undefined
+          ? patch.mode === "builtin"
+          : cfg.builtin;
     if (wantBuiltin && !builtinUrl) {
-      return { ok: false, error: "内置端点尚未就绪，请稍后重试或改用自定义端点", config: getConfig() };
+      return {
+        ok: false,
+        error: "内置端点尚未就绪，请稍后重试或改用自定义端点",
+        config: getConfig(),
+      };
     }
     if (patch.mode !== undefined) {
       const m = String(patch.mode);
@@ -263,7 +296,8 @@ export function createTranslateEngine({ dir, fetchImpl = globalThis.fetch } = {}
       const p = patch.upstream;
       const next = { ...cfg.upstream };
       if (p.enabled !== undefined) next.enabled = !!p.enabled;
-      if (p.protocol !== undefined) next.protocol = PROTOCOLS.includes(String(p.protocol)) ? String(p.protocol) : "libre";
+      if (p.protocol !== undefined)
+        next.protocol = PROTOCOLS.includes(String(p.protocol)) ? String(p.protocol) : "libre";
       if (p.url !== undefined) {
         const rawUrl = String(p.url || "").trim();
         if (rawUrl) {
@@ -273,13 +307,15 @@ export function createTranslateEngine({ dir, fetchImpl = globalThis.fetch } = {}
         } else next.url = "";
       }
       // 空字符串 = 不改动已保存的密钥；clearApiKey 才真正清除
-      if (p.apiKey !== undefined && String(p.apiKey) !== "") next.apiKey = String(p.apiKey).slice(0, 512);
+      if (p.apiKey !== undefined && String(p.apiKey) !== "")
+        next.apiKey = String(p.apiKey).slice(0, 512);
       if (p.clearApiKey === true) next.apiKey = "";
       if (p.model !== undefined) next.model = String(p.model || "").slice(0, 120);
       if (p.headerName !== undefined) next.headerName = String(p.headerName || "").slice(0, 80);
       if (p.headerValue !== undefined) next.headerValue = String(p.headerValue || "").slice(0, 512);
       const t = Number(p.timeoutMs);
-      if (Number.isFinite(t) && t > 0) next.timeoutMs = Math.max(500, Math.min(60000, Math.floor(t)));
+      if (Number.isFinite(t) && t > 0)
+        next.timeoutMs = Math.max(500, Math.min(60000, Math.floor(t)));
       if (!next.url) next.enabled = false; // 没有上游地址就不允许开启转发
       cfg.upstream = next;
     }
@@ -294,7 +330,8 @@ export function createTranslateEngine({ dir, fetchImpl = globalThis.fetch } = {}
 
   /** 划词翻译（永远离线）。 */
   function lookupText(text) {
-    if (!cfg.selection) return { query: String(text || ""), kind: "disabled", results: [], offline: true };
+    if (!cfg.selection)
+      return { query: String(text || ""), kind: "disabled", results: [], offline: true };
     return lookup(text);
   }
 
@@ -302,12 +339,20 @@ export function createTranslateEngine({ dir, fetchImpl = globalThis.fetch } = {}
   async function translatePage(wc, opts = {}) {
     const ep = effectiveEndpoint();
     if (!ep.ok) return { ok: false, error: ep.error };
-    if (!ep.url) return { ok: false, error: "未配置翻译端点：整页翻译默认关闭（完全离线）。请在设置 → 翻译里启用内置端点或填入自建端点。" };
-    if (!wc || typeof wc.executeJavaScript !== "function") return { ok: false, error: "当前标签页不可翻译" };
+    if (!ep.url)
+      return {
+        ok: false,
+        error:
+          "未配置翻译端点：整页翻译默认关闭（完全离线）。请在设置 → 翻译里启用内置端点或填入自建端点。",
+      };
+    if (!wc || typeof wc.executeJavaScript !== "function")
+      return { ok: false, error: "当前标签页不可翻译" };
 
     const extracted = await wc.executeJavaScript(extractScript());
-    if (!extracted || !Array.isArray(extracted.items)) return { ok: false, error: "页面文本抽取失败" };
-    if (extracted.alreadyTranslated) return { ok: false, error: "该页面已翻译，请先点「还原原文」" };
+    if (!extracted || !Array.isArray(extracted.items))
+      return { ok: false, error: "页面文本抽取失败" };
+    if (extracted.alreadyTranslated)
+      return { ok: false, error: "该页面已翻译，请先点「还原原文」" };
 
     let budget = Number(opts.maxChars) || cfg.maxChars;
     const items = [];
@@ -328,7 +373,9 @@ export function createTranslateEngine({ dir, fetchImpl = globalThis.fetch } = {}
         try {
           const t = await translateText(items[i].text, { ...cfg, endpoint: ep.url }, fetchImpl);
           out[i] = t ? { id: items[i].id, text: t } : null;
-        } catch { out[i] = null; }
+        } catch {
+          out[i] = null;
+        }
       }
     };
     await Promise.all(Array.from({ length: concurrency }, worker));
@@ -349,7 +396,8 @@ export function createTranslateEngine({ dir, fetchImpl = globalThis.fetch } = {}
   }
 
   async function restorePage(wc) {
-    if (!wc || typeof wc.executeJavaScript !== "function") return { ok: false, error: "当前标签页不可用" };
+    if (!wc || typeof wc.executeJavaScript !== "function")
+      return { ok: false, error: "当前标签页不可用" };
     const r = await wc.executeJavaScript(restoreScript());
     return r || { ok: false, error: "还原失败" };
   }
@@ -382,7 +430,14 @@ export function createTranslateEngine({ dir, fetchImpl = globalThis.fetch } = {}
   }
 
   return {
-    getConfig, getPrivateConfig, setBuiltinUrl, setConfig, lookupText,
-    translatePage, restorePage, testEndpoint, validateEndpoint,
+    getConfig,
+    getPrivateConfig,
+    setBuiltinUrl,
+    setConfig,
+    lookupText,
+    translatePage,
+    restorePage,
+    testEndpoint,
+    validateEndpoint,
   };
 }

@@ -23,12 +23,23 @@ export const DEFAULT_SLOW_HOSTS = [
   "api.github.com",
   "gist.github.com",
   // 常见境外站点
-  "google.com", "www.google.com", "googleapis.com", "gstatic.com",
-  "youtube.com", "www.youtube.com", "ytimg.com", "googlevideo.com",
-  "twitter.com", "x.com", "twimg.com",
-  "wikipedia.org", "wikimedia.org",
-  "telegram.org", "t.me",
-  "reddit.com", "www.reddit.com",
+  "google.com",
+  "www.google.com",
+  "googleapis.com",
+  "gstatic.com",
+  "youtube.com",
+  "www.youtube.com",
+  "ytimg.com",
+  "googlevideo.com",
+  "twitter.com",
+  "x.com",
+  "twimg.com",
+  "wikipedia.org",
+  "wikimedia.org",
+  "telegram.org",
+  "t.me",
+  "reddit.com",
+  "www.reddit.com",
   "medium.com",
   "duckduckgo.com",
 ];
@@ -85,9 +96,7 @@ export function normalizeHosts(list) {
  */
 export function mergeHosts({ customBase = "", extras = [] } = {}) {
   const base = normalizeHosts(
-    customBase && String(customBase).trim()
-      ? String(customBase).split(",")
-      : DEFAULT_SLOW_HOSTS,
+    customBase && String(customBase).trim() ? String(customBase).split(",") : DEFAULT_SLOW_HOSTS,
   );
   const extra = normalizeHosts(
     Array.isArray(extras) ? extras.flatMap((v) => String(v).split(/[,;\s]+/)) : [],
@@ -133,15 +142,14 @@ export function parseProxyUrl(input) {
     assumedPort,
     // PAC 的 PROXY 指令是 HTTP 代理；SOCKS 代理必须用 SOCKS5/SOCKS 指令，
     // 旧实现统一写 PROXY，导致 socks5 代理下所有分流站点都连不上。
-    pacResult: scheme === "socks" || scheme === "socks4"
-      ? `SOCKS ${hostPort}`
-      : isSocks
-        ? `SOCKS5 ${hostPort}`
-        : `PROXY ${hostPort}`,
+    pacResult:
+      scheme === "socks" || scheme === "socks4"
+        ? `SOCKS ${hostPort}`
+        : isSocks
+          ? `SOCKS5 ${hostPort}`
+          : `PROXY ${hostPort}`,
     // Electron setProxy({proxyRules}) 不吃 http:// 前缀，需要 http=host:port;https=host:port
-    proxyRules: isSocks
-      ? `socks5://${hostPort}`
-      : `http=${hostPort};https=${hostPort}`,
+    proxyRules: isSocks ? `socks5://${hostPort}` : `http=${hostPort};https=${hostPort}`,
   };
 }
 
@@ -155,8 +163,10 @@ export function parseProxyUrl(input) {
  * base64 比 URL 编码更稳，脚本里的 # & 等字符不会干扰 URL 解析。
  */
 export function toPacUrl(script) {
-  return "data:application/x-ns-proxy-autoconfig;base64," +
-    Buffer.from(String(script), "utf8").toString("base64");
+  return (
+    "data:application/x-ns-proxy-autoconfig;base64," +
+    Buffer.from(String(script), "utf8").toString("base64")
+  );
 }
 
 /**

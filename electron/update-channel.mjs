@@ -73,9 +73,10 @@ export function installerCandidates(latest, manifestPath = "", env = process.env
     const abs = isAbsolute(p) ? p : resolve(p);
     if (!out.includes(abs)) out.push(abs);
   };
-  const name = String(
-    (latest && (latest.installerFile || latest.file)) || "",
-  ).replace(/^[\\/]+/, "");
+  const name = String((latest && (latest.installerFile || latest.file)) || "").replace(
+    /^[\\/]+/,
+    "",
+  );
   // 只接受纯文件名，杜绝清单用相对路径逃出 installers/ 目录（如 ..\evil.exe）
   const safeName = name && basename(name) === name ? name : "";
   if (safeName && manifestPath) {

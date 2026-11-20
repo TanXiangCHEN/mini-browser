@@ -2,18 +2,23 @@
  * 打包产物 / 回滚清单的共用工具。
  * manifest 是每个安装包的可信凭据：文件名、大小、sha256，回滚前必须校验。
  */
-import { createHash } from "node:crypto";
+import { createHash } from 'node:crypto';
 import {
-  copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, writeFileSync,
-} from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { publishDirs, installerDirs, CHANNEL_FILE } from "../electron/update-channel.mjs";
+  copyFileSync,
+  createReadStream,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { publishDirs, installerDirs, CHANNEL_FILE } from '../electron/update-channel.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const ROOT = join(HERE, "..");
-export const RELEASE = join(ROOT, "release");
-export const MANIFEST = join(RELEASE, "manifest.json");
+export const ROOT = join(HERE, '..');
+export const RELEASE = join(ROOT, 'release');
+export const MANIFEST = join(RELEASE, 'manifest.json');
 
 export function ensureRelease() {
   mkdirSync(RELEASE, { recursive: true });
@@ -22,23 +27,23 @@ export function ensureRelease() {
 /** 流式算 sha256，避免把上百 MB 的安装包整个读进内存 */
 export function sha256(file) {
   return new Promise((resolve, reject) => {
-    const hash = createHash("sha256");
+    const hash = createHash('sha256');
     const stream = createReadStream(file);
-    stream.on("data", (chunk) => hash.update(chunk));
-    stream.on("error", reject);
-    stream.on("end", () => resolve(hash.digest("hex")));
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('error', reject);
+    stream.on('end', () => resolve(hash.digest('hex')));
   });
 }
 
 export function emptyManifest() {
-  return { app: "omnibox-queryparser", current: null, entries: [] };
+  return { app: 'omnibox-queryparser', current: null, entries: [] };
 }
 
 export function readManifest() {
   ensureRelease();
   if (!existsSync(MANIFEST)) return emptyManifest();
   try {
-    const m = JSON.parse(readFileSync(MANIFEST, "utf8"));
+    const m = JSON.parse(readFileSync(MANIFEST, 'utf8'));
     if (!Array.isArray(m.entries)) return emptyManifest();
     return m;
   } catch {
@@ -49,18 +54,18 @@ export function readManifest() {
 
 export function writeManifest(manifest) {
   ensureRelease();
-  writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + "\n", "utf8");
+  writeFileSync(MANIFEST, JSON.stringify(manifest, null, 2) + '\n', 'utf8');
 }
 
 export function readPackageJson() {
-  return JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+  return JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 }
 
 export function parseArgs(argv) {
   const has = (name) => argv.includes(name);
   const value = (name, fallback) => {
     const i = argv.indexOf(name);
-    return i !== -1 && argv[i + 1] && !argv[i + 1].startsWith("--") ? argv[i + 1] : fallback;
+    return i !== -1 && argv[i + 1] && !argv[i + 1].startsWith('--') ? argv[i + 1] : fallback;
   };
   return { has, value };
 }
@@ -70,13 +75,13 @@ export function parseArgs(argv) {
  * 与版本号解耦：每次成功打包 +1，单调递增；回滚/重装不改变序号，
  * 因此「运行中的 buildSeq < latest.buildSeq」即代表有更新可用。
  */
-const BUILD_SEQ_FILE = join(RELEASE, "buildSeq.json");
+const BUILD_SEQ_FILE = join(RELEASE, 'buildSeq.json');
 
 export function readBuildSeq() {
   ensureRelease();
   if (!existsSync(BUILD_SEQ_FILE)) return 0;
   try {
-    const v = JSON.parse(readFileSync(BUILD_SEQ_FILE, "utf8"));
+    const v = JSON.parse(readFileSync(BUILD_SEQ_FILE, 'utf8'));
     return Number.isInteger(v?.seq) ? v.seq : 0;
   } catch {
     return 0;
@@ -85,7 +90,7 @@ export function readBuildSeq() {
 
 export function writeBuildSeq(seq) {
   ensureRelease();
-  writeFileSync(BUILD_SEQ_FILE, JSON.stringify({ seq }, null, 2) + "\n", "utf8");
+  writeFileSync(BUILD_SEQ_FILE, JSON.stringify({ seq }, null, 2) + '\n', 'utf8');
 }
 
 /**
@@ -108,7 +113,9 @@ export function stageInstaller(file, opts = {}) {
   for (const dir of dirs) {
     try {
       mkdirSync(dir, { recursive: true });
-    } catch { continue; }
+    } catch {
+      continue;
+    }
     for (const name of new Set([file, ...keep])) {
       const src = join(releaseDir, name);
       const dst = join(dir, name);
@@ -116,7 +123,9 @@ export function stageInstaller(file, opts = {}) {
       try {
         copyFileSync(src, dst);
         copied.push(dst);
-      } catch { /* 单通道失败不阻断打包 */ }
+      } catch {
+        /* 单通道失败不阻断打包 */
+      }
     }
   }
   return copied;
@@ -124,9 +133,11 @@ export function stageInstaller(file, opts = {}) {
 
 function sameSha(a, b) {
   try {
-    const h = (f) => createHash("sha256").update(readFileSync(f)).digest("hex");
+    const h = (f) => createHash('sha256').update(readFileSync(f)).digest('hex');
     return h(a) === h(b);
-  } catch { return false; }
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -145,18 +156,20 @@ export function writeLatest(meta, opts = {}) {
   const releaseDir = opts.releaseDir || RELEASE;
   const env = opts.env || process.env;
   ensureRelease();
-  const file = String(opts.installerFile || meta.installerFile || meta.file || "");
-  if (!file || file.includes("/") || file.includes("\\")) {
-    throw new Error("writeLatest 需要纯文件名 installerFile/file，拒绝路径：" + file);
+  const file = String(opts.installerFile || meta.installerFile || meta.file || '');
+  if (!file || file.includes('/') || file.includes('\\')) {
+    throw new Error('writeLatest 需要纯文件名 installerFile/file，拒绝路径：' + file);
   }
 
   // 1) 先把安装包落到稳定目录（保持上一版可回滚）
   const keepFiles = opts.keepFiles || [];
-  const staged = opts.skipStage ? [] : stageInstaller(file, {
-    dirs: opts.dirs || installerDirs(env),
-    keepFiles,
-    releaseDir,
-  });
+  const staged = opts.skipStage
+    ? []
+    : stageInstaller(file, {
+        dirs: opts.dirs || installerDirs(env),
+        keepFiles,
+        releaseDir,
+      });
 
   // 2) 生成相对清单：绝不写源码 release 的绝对路径
   const primaryDir = installerDirs(env)[0];
@@ -164,18 +177,18 @@ export function writeLatest(meta, opts = {}) {
     ...meta,
     file,
     installerFile: file,
-    installerPath: primaryDir ? join(primaryDir, file) : "",
+    installerPath: primaryDir ? join(primaryDir, file) : '',
   };
   delete out.installerUrl; // 本机通道不发远程 URL；远程场景由调用方显式覆盖
-  const json = JSON.stringify(out, null, 2) + "\n";
-  writeFileSync(join(releaseDir, "latest.json"), json, "utf8");
+  const json = JSON.stringify(out, null, 2) + '\n';
+  writeFileSync(join(releaseDir, 'latest.json'), json, 'utf8');
 
   const written = [];
   for (const dir of publishDirs(env)) {
     try {
       mkdirSync(dir, { recursive: true });
       const p = join(dir, CHANNEL_FILE);
-      writeFileSync(p, json, "utf8");
+      writeFileSync(p, json, 'utf8');
       written.push(p);
     } catch {
       // 单个通道写入失败不阻断打包；远程 latest.json 仍可用

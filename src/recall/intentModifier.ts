@@ -18,32 +18,32 @@
 
 /** 拉丁修饰词：整段命中才算（避免误伤 "apiserver" 这类更长词） */
 export const INTENT_MODIFIER_LATIN: ReadonlySet<string> = new Set([
-  "api",
-  "apis",
-  "doc",
-  "docs",
-  "documentation",
-  "usage",
-  "example",
-  "examples",
-  "reference",
-  "guide",
-  "guides",
-  "tutorial",
+  'api',
+  'apis',
+  'doc',
+  'docs',
+  'documentation',
+  'usage',
+  'example',
+  'examples',
+  'reference',
+  'guide',
+  'guides',
+  'tutorial',
 ]);
 
 /** 中文修饰词：段内子串命中即算（中文没有词边界） */
 export const INTENT_MODIFIER_CJK: readonly string[] = [
-  "怎么用",
-  "如何使用",
-  "怎么配置",
-  "怎么读",
-  "是什么",
-  "什么意思",
-  "用法",
-  "文档",
-  "示例",
-  "教程",
+  '怎么用',
+  '如何使用',
+  '怎么配置',
+  '怎么读',
+  '是什么',
+  '什么意思',
+  '用法',
+  '文档',
+  '示例',
+  '教程',
 ];
 
 export interface IntentModifierStrip {
@@ -57,8 +57,7 @@ export interface IntentModifierStrip {
  * 例："原理剖析讨论帖：JavaSc 到底怎么配置" 剥掉 "怎么配置" 后剩 "到底"，
  * 它不是实体的一部分，整段应当丢弃。
  */
-const CJK_FILLER_RE =
-  /^(到底|究竟|究竟如何|如何|怎样|怎么|咋|何以|呢|啊|呀|吧|吗|的|了|吗|呢)+$/u;
+const CJK_FILLER_RE = /^(到底|究竟|究竟如何|如何|怎样|怎么|咋|何以|呢|啊|呀|吧|吗|的|了|吗|呢)+$/u;
 
 /**
  * 剥离意图修饰词，返回剩余的**实体部分**。返回 null 表示「没剥掉任何东西」。
@@ -81,14 +80,14 @@ const CJK_FILLER_RE =
  *   · "Document：hidden用法"                → 保留实体 → "Document：hidden"
  */
 export function stripIntentModifierText(query: string): IntentModifierStrip | null {
-  if (typeof query !== "string" || query.trim() === "") return null;
+  if (typeof query !== 'string' || query.trim() === '') return null;
   const segments = query.split(/(\s+)/);
 
   // ---- 拉丁意图词段：按「族」分组，同族只剥最后一次出现 ----
   const familyLastIndex = new Map<string, number>();
   for (let i = 0; i < segments.length; i += 1) {
     const seg = segments[i];
-    if (seg.trim() === "") continue;
+    if (seg.trim() === '') continue;
     if (!INTENT_MODIFIER_LATIN.has(seg.toLowerCase())) continue;
     familyLastIndex.set(intentFamilyKey(seg), i);
   }
@@ -97,7 +96,7 @@ export function stripIntentModifierText(query: string): IntentModifierStrip | nu
   let removed = false;
   for (let i = 0; i < segments.length; i += 1) {
     const seg = segments[i];
-    if (seg.trim() === "") {
+    if (seg.trim() === '') {
       kept.push(seg);
       continue;
     }
@@ -115,7 +114,7 @@ export function stripIntentModifierText(query: string): IntentModifierStrip | nu
     let hit = false;
     for (const mod of INTENT_MODIFIER_CJK) {
       if (s.includes(mod)) {
-        s = s.split(mod).join(" ");
+        s = s.split(mod).join(' ');
         hit = true;
       }
     }
@@ -127,8 +126,8 @@ export function stripIntentModifierText(query: string): IntentModifierStrip | nu
     kept.push(s);
   }
   if (!removed) return null;
-  const text = kept.join("").replace(/\s+/g, " ").trim();
-  return text === "" ? null : { text };
+  const text = kept.join('').replace(/\s+/g, ' ').trim();
+  return text === '' ? null : { text };
 }
 
 /**
@@ -138,5 +137,5 @@ export function stripIntentModifierText(query: string): IntentModifierStrip | nu
  */
 function intentFamilyKey(word: string): string {
   const w = word.toLowerCase();
-  return w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w;
+  return w.length > 3 && w.endsWith('s') ? w.slice(0, -1) : w;
 }

@@ -41,7 +41,7 @@ export function gateVecCandidates<T extends { source: string; score: number }>(
 ): T[] {
   const scores: number[] = [];
   for (const c of candidates) {
-    if (c.source === "vec") scores.push(c.score);
+    if (c.source === 'vec') scores.push(c.score);
   }
   if (scores.length === 0) return [...candidates];
   scores.sort((a, b) => b - a);
@@ -51,8 +51,8 @@ export function gateVecCandidates<T extends { source: string; score: number }>(
   const margin = best - runnerUp;
   const confident = best >= VEC_QUERY_FLOOR || margin >= VEC_MARGIN_THRESHOLD;
   if (!confident) {
-    return candidates.filter((c) => c.source !== "vec");
+    return candidates.filter((c) => c.source !== 'vec');
   }
   const floor = best - VEC_RELATIVE_MARGIN;
-  return candidates.filter((c) => c.source !== "vec" || c.score >= floor);
+  return candidates.filter((c) => c.source !== 'vec' || c.score >= floor);
 }

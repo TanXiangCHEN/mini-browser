@@ -1,8 +1,4 @@
-import type {
-  RecallCandidate,
-  RecallChannel,
-  RecallSearchContext,
-} from "./types";
+import type { RecallCandidate, RecallChannel, RecallSearchContext } from './types';
 
 export interface TrieDocument {
   id: string;
@@ -31,7 +27,7 @@ function wordsOf(text: string): string[] {
     .toLowerCase()
     .split(SPLIT_RE)
     .map((w) => w.trim())
-    .filter((w) => w !== "");
+    .filter((w) => w !== '');
 }
 
 function createNode(): TrieNode {
@@ -44,13 +40,13 @@ function createNode(): TrieNode {
  */
 function looksLikeBareDomain(text: string): boolean {
   const q = text.trim().toLowerCase();
-  if (q === "" || /\s/.test(q)) return false;
-  if (q.includes("/") || q.includes(":") || q.includes("@") || q.includes("?")) {
+  if (q === '' || /\s/.test(q)) return false;
+  if (q.includes('/') || q.includes(':') || q.includes('@') || q.includes('?')) {
     return false;
   }
-  const labels = q.split(".");
+  const labels = q.split('.');
   if (labels.length < 2) return false;
-  if (labels.some((label) => label === "")) return false;
+  if (labels.some((label) => label === '')) return false;
   return /^[a-z]{2,}$/.test(labels[labels.length - 1]);
 }
 
@@ -59,7 +55,7 @@ function looksLikeBareDomain(text: string): boolean {
  * 排序：score desc → lastVisit 降序 → url 升序（保证确定性）。
  */
 export class TrieIndex implements RecallChannel {
-  readonly name = "trie" as const;
+  readonly name = 'trie' as const;
   private readonly root: TrieNode = createNode();
   private readonly entries = new Map<string, TrieEntry>();
   /** 所有入库词，供同步 exact 判定 */
@@ -67,12 +63,12 @@ export class TrieIndex implements RecallChannel {
 
   addDocuments(docs: readonly TrieDocument[]): void {
     for (const doc of docs) {
-      if (!doc || typeof doc.url !== "string") continue;
+      if (!doc || typeof doc.url !== 'string') continue;
       const words = wordsOf(`${doc.title} ${doc.url}`);
       this.entries.set(doc.id, {
         id: doc.id,
         url: doc.url,
-        title: doc.title ?? "",
+        title: doc.title ?? '',
         lastVisitMs: doc.lastVisitMs ?? 0,
         words,
       });
@@ -81,7 +77,7 @@ export class TrieIndex implements RecallChannel {
   }
 
   search(query: string, ctx: RecallSearchContext): Promise<RecallCandidate[]> {
-    if (ctx.signal.aborted || typeof query !== "string" || query.trim() === "") {
+    if (ctx.signal.aborted || typeof query !== 'string' || query.trim() === '') {
       return Promise.resolve([]);
     }
     const q = query.trim().toLowerCase();
@@ -115,7 +111,7 @@ export class TrieIndex implements RecallChannel {
       .slice(0, limit)
       .map(({ entry, score }) => ({
         id: entry.id,
-        source: "trie" as const,
+        source: 'trie' as const,
         url: entry.url,
         title: entry.title,
         score,
@@ -129,7 +125,7 @@ export class TrieIndex implements RecallChannel {
    * 全部 label 都完整命中（exact）给满分；部分命中按比例打折。
    */
   private searchDomainLabels(q: string, rawLimit: number): RecallCandidate[] {
-    const labels = q.split(".");
+    const labels = q.split('.');
     const hits = new Map<string, { matched: number; exact: boolean }>();
     for (const label of labels) {
       let node: TrieNode | undefined = this.root;
@@ -145,8 +141,7 @@ export class TrieIndex implements RecallChannel {
         const prev = hits.get(id);
         const matched = (prev?.matched ?? 0) + 1;
         const entry = this.entries.get(id);
-        const exact =
-          (prev?.exact ?? true) && (entry?.words.includes(label) ?? false);
+        const exact = (prev?.exact ?? true) && (entry?.words.includes(label) ?? false);
         hits.set(id, { matched, exact });
       }
     }
@@ -159,9 +154,7 @@ export class TrieIndex implements RecallChannel {
       const ratio = hit.matched / labels.length;
       matched.push({
         entry,
-        score: hit.exact && hit.matched === labels.length
-          ? 1
-          : Math.max(0.2, 0.85 * ratio),
+        score: hit.exact && hit.matched === labels.length ? 1 : Math.max(0.2, 0.85 * ratio),
       });
     }
     return matched
@@ -176,7 +169,7 @@ export class TrieIndex implements RecallChannel {
       .slice(0, limit)
       .map(({ entry, score }) => ({
         id: entry.id,
-        source: "trie" as const,
+        source: 'trie' as const,
         url: entry.url,
         title: entry.title,
         score,
@@ -188,12 +181,12 @@ export class TrieIndex implements RecallChannel {
    * exact 用词集合判定（查询串正好是某个入库词）。
    */
   prefixHit(text: string): { exact: boolean; prefixLen: number } | null {
-    if (typeof text !== "string") return null;
+    if (typeof text !== 'string') return null;
     const q = text.trim().toLowerCase();
-    if (q === "") return null;
+    if (q === '') return null;
 
     if (looksLikeBareDomain(q)) {
-      const labels = q.split(".");
+      const labels = q.split('.');
       let matched = 0;
       let prefixLen = 0;
       let exact = true;

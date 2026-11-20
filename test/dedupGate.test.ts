@@ -1,9 +1,5 @@
-import { describe, expect, it } from "vitest";
-import {
-  MIN_DEDUP_RECALL,
-  evaluateDedupGate,
-  type DedupBaselineFile,
-} from "../eval/dedupEval";
+import { describe, expect, it } from 'vitest';
+import { MIN_DEDUP_RECALL, evaluateDedupGate, type DedupBaselineFile } from '../eval/dedupEval';
 
 /**
  * 去重硬门禁的自测：
@@ -15,15 +11,15 @@ import {
  */
 
 const BASELINE: DedupBaselineFile = {
-  generatedAt: "2026-11-09T00:00:00.000Z",
-  corpus: { pages: 540, annotationSha256: "a".repeat(64) },
+  generatedAt: '2026-11-09T00:00:00.000Z',
+  corpus: { pages: 540, annotationSha256: 'a'.repeat(64) },
   truthPairs: 72,
   result: { tp: 70, fp: 0, fn: 2, recall: 70 / 72, precision: 1 },
   minRecall: MIN_DEDUP_RECALL,
-  note: "1 对缺 hreflang 的跨语言镜像 + 1 对同语言镜像",
+  note: '1 对缺 hreflang 的跨语言镜像 + 1 对同语言镜像',
 };
 
-const ANNOTATION = { pages: 540, digest: "a".repeat(64) };
+const ANNOTATION = { pages: 540, digest: 'a'.repeat(64) };
 const COUNTS = { tp: 70, fp: 0, fn: 2 };
 
 const CLEAN = {
@@ -36,15 +32,15 @@ const CLEAN = {
   baseline: BASELINE,
 };
 
-describe("去重硬门禁", () => {
-  it("干净结果（与基准一致 + 零误合并 + 召回达标）→ ok", () => {
+describe('去重硬门禁', () => {
+  it('干净结果（与基准一致 + 零误合并 + 召回达标）→ ok', () => {
     const decision = evaluateDedupGate(CLEAN);
     expect(decision.ok).toBe(true);
     expect(decision.failures).toEqual([]);
     expect(decision.needsRebaseline).toBe(false);
   });
 
-  it("构造 1 对误合并 → FAIL", () => {
+  it('构造 1 对误合并 → FAIL', () => {
     const decision = evaluateDedupGate({
       ...CLEAN,
       fp: 1,
@@ -52,50 +48,50 @@ describe("去重硬门禁", () => {
       counts: { tp: 70, fp: 1, fn: 2 },
     });
     expect(decision.ok).toBe(false);
-    expect(decision.failures).toContain("误合并 1 对（规则：> 0 即 FAIL，无容差）");
+    expect(decision.failures).toContain('误合并 1 对（规则：> 0 即 FAIL，无容差）');
   });
 
-  it("召回降到 94%（低于 95% 下限）→ FAIL", () => {
+  it('召回降到 94%（低于 95% 下限）→ FAIL', () => {
     const decision = evaluateDedupGate({
       ...CLEAN,
       recall: 0.94,
       counts: { tp: 68, fp: 0, fn: 4 },
     });
     expect(decision.ok).toBe(false);
-    expect(decision.failures.join("")).toContain("95%");
+    expect(decision.failures.join('')).toContain('95%');
   });
 
-  it("标注集变化 → FAIL 且提示需要重新确认基准", () => {
+  it('标注集变化 → FAIL 且提示需要重新确认基准', () => {
     const decision = evaluateDedupGate({
       ...CLEAN,
-      annotation: { pages: 541, digest: "b".repeat(64) },
+      annotation: { pages: 541, digest: 'b'.repeat(64) },
     });
     expect(decision.ok).toBe(false);
     expect(decision.needsRebaseline).toBe(true);
-    const text = decision.failures.join("");
-    expect(text).toContain("标注集已变化");
-    expect(text).toContain("需要重新确认基准");
+    const text = decision.failures.join('');
+    expect(text).toContain('标注集已变化');
+    expect(text).toContain('需要重新确认基准');
   });
 
-  it("标注集未变但 TP/FP/FN 与基准不一致 → 需要重新确认基准", () => {
+  it('标注集未变但 TP/FP/FN 与基准不一致 → 需要重新确认基准', () => {
     const decision = evaluateDedupGate({
       ...CLEAN,
       counts: { tp: 69, fp: 0, fn: 3 },
     });
     expect(decision.ok).toBe(false);
     expect(decision.needsRebaseline).toBe(true);
-    expect(decision.failures.join("")).toContain("合并结果与基准不一致");
+    expect(decision.failures.join('')).toContain('合并结果与基准不一致');
   });
 
-  it("基准文件缺失 → FAIL 并提示建立基准", () => {
+  it('基准文件缺失 → FAIL 并提示建立基准', () => {
     const decision = evaluateDedupGate({ ...CLEAN, baseline: null });
     expect(decision.ok).toBe(false);
-    expect(decision.failures.join("")).toContain("缺少去重基准文件");
+    expect(decision.failures.join('')).toContain('缺少去重基准文件');
   });
 
-  it("一致性校验失败 → FAIL（即使零误合并）", () => {
+  it('一致性校验失败 → FAIL（即使零误合并）', () => {
     const decision = evaluateDedupGate({ ...CLEAN, consistencyOk: false });
     expect(decision.ok).toBe(false);
-    expect(decision.failures.join("")).toContain("分簇不一致");
+    expect(decision.failures.join('')).toContain('分簇不一致');
   });
 });

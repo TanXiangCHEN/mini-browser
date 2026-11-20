@@ -13,16 +13,22 @@ const KEY_MAP = {
   enter: { keyCode: "Return", text: "\r" },
   return: { keyCode: "Return", text: "\r" },
   tab: { keyCode: "Tab", text: "\t" },
-  escape: { keyCode: "Escape" }, esc: { keyCode: "Escape" },
+  escape: { keyCode: "Escape" },
+  esc: { keyCode: "Escape" },
   backspace: { keyCode: "Backspace" },
   delete: { keyCode: "Delete" },
   space: { keyCode: "Space", text: " " },
-  arrowup: { keyCode: "Up" }, arrowdown: { keyCode: "Down" },
-  arrowleft: { keyCode: "Left" }, arrowright: { keyCode: "Right" },
-  home: { keyCode: "Home" }, end: { keyCode: "End" },
+  arrowup: { keyCode: "Up" },
+  arrowdown: { keyCode: "Down" },
+  arrowleft: { keyCode: "Left" },
+  arrowright: { keyCode: "Right" },
+  home: { keyCode: "Home" },
+  end: { keyCode: "End" },
 };
 
-function sleep(ms) { return new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0))); }
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0)));
+}
 
 /** 网址 / 搜索词 → 可导航 URL；协议白名单仍由主进程 canNavigate 最终把关 */
 export function normalizeAgentUrl(input) {
@@ -45,7 +51,9 @@ export function createAgentActions(deps = {}) {
   const stepDelay = Number.isFinite(Number(deps.stepDelay)) ? Number(deps.stepDelay) : 300;
 
   async function inject(wc) {
-    const has = await wc.executeJavaScript("!!(window.__mbAgent && window.__mbAgent.v === 1)").catch(() => false);
+    const has = await wc
+      .executeJavaScript("!!(window.__mbAgent && window.__mbAgent.v === 1)")
+      .catch(() => false);
     if (!has) await wc.executeJavaScript(PAGE_HELPERS_SOURCE);
   }
 
@@ -105,7 +113,8 @@ export function createAgentActions(deps = {}) {
       case "open":
       case "newtab": {
         const url = normalizeAgentUrl(p.url);
-        if (!deps.canNavigate?.(url)) throw new Error("这个地址不安全或协议不受支持：" + clip(url, 100));
+        if (!deps.canNavigate?.(url))
+          throw new Error("这个地址不安全或协议不受支持：" + clip(url, 100));
         const tabId = await deps.openInUI?.(url, !!p.newTab || action === "newtab");
         const wc = await waitForWc(tabId);
         if (!wc) throw new Error("页面没能打开，请稍后重试");
@@ -138,7 +147,8 @@ export function createAgentActions(deps = {}) {
         const r = await call(wc, "click", target);
         ctx.refine?.({
           title: "点击「" + clip(r.name, 30) + "」",
-          detail: r.tag + " · " + (typeof target === "number" ? "第 " + target + " 项" : "按名字找到"),
+          detail:
+            r.tag + " · " + (typeof target === "number" ? "第 " + target + " 项" : "按名字找到"),
         });
         await sleep(120);
         return r;
@@ -154,7 +164,9 @@ export function createAgentActions(deps = {}) {
         const shown = r.sensitive ? "••••••" : "「" + clip(value, 22) + "」";
         ctx.refine?.({
           title: "在「" + clip(r.name, 22) + "」里输入 " + shown,
-          detail: r.sensitive ? "密码内容已自动隐藏，不会显示给旁观者" : "输入了 " + value.length + " 个字",
+          detail: r.sensitive
+            ? "密码内容已自动隐藏，不会显示给旁观者"
+            : "输入了 " + value.length + " 个字",
         });
         await sleep(100);
         return r;
@@ -224,8 +236,14 @@ export function createAgentActions(deps = {}) {
         if (wc.navigationHistory?.canGoForward()) wc.navigationHistory.goForward();
         return { ok: true };
       }
-      case "reload": { needWc().reload(); return { ok: true }; }
-      case "stop": { needWc().stop(); return { ok: true }; }
+      case "reload": {
+        needWc().reload();
+        return { ok: true };
+      }
+      case "stop": {
+        needWc().stop();
+        return { ok: true };
+      }
 
       case "activate": {
         const id = String(p.tabId || "");
@@ -253,14 +271,22 @@ export function createAgentActions(deps = {}) {
         if (!code) throw new Error("eval 需要 code");
         const out = await wc.executeJavaScript(code, true);
         let safe;
-        try { safe = out === undefined ? null : JSON.parse(JSON.stringify(out)); }
-        catch { safe = String(out); }
+        try {
+          safe = out === undefined ? null : JSON.parse(JSON.stringify(out));
+        } catch {
+          safe = String(out);
+        }
         const text = typeof safe === "string" ? safe : JSON.stringify(safe);
-        return { ok: true, value: text.length > 20000 ? text.slice(0, 20000) + "…（已截断）" : text };
+        return {
+          ok: true,
+          value: text.length > 20000 ? text.slice(0, 20000) + "…（已截断）" : text,
+        };
       }
 
       default:
-        throw new Error("不认识的动作「" + clip(action, 24) + "」；可用：" + ACTION_NAMES.join(", "));
+        throw new Error(
+          "不认识的动作「" + clip(action, 24) + "」；可用：" + ACTION_NAMES.join(", "),
+        );
     }
   }
 

@@ -98,8 +98,10 @@ export function parseRules(text) {
       if (excIdx !== -1) {
         const hosts = excIdx === 0 ? ["*"] : line.slice(0, excIdx).split(",");
         const sel = safeSelector(line.slice(excIdx + 3));
-        if (sel) for (const h of hosts) if (h.trim()) push(domExceptions, h.trim().toLowerCase(), sel);
-        else skipped += 1;
+        if (sel)
+          for (const h of hosts)
+            if (h.trim()) push(domExceptions, h.trim().toLowerCase(), sel);
+            else skipped += 1;
         continue;
       }
 
@@ -145,7 +147,9 @@ export function hostOf(url) {
 }
 
 function normalizeHost(host) {
-  return String(host ?? "").toLowerCase().replace(/^\.+|\.+$/g, "");
+  return String(host ?? "")
+    .toLowerCase()
+    .replace(/^\.+|\.+$/g, "");
 }
 
 function hostMatches(host, pattern) {

@@ -17,18 +17,26 @@
  *
  * 逃生舱：build.mjs 支持 --skip-security-check；仅在明确知道为何跳过时使用。
  */
-import { existsSync, readFileSync, readdirSync, statSync, openSync, readSync, closeSync } from "node:fs";
-import { join, relative, dirname } from "node:path";
-import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { ROOT, RELEASE } from "./release-lib.mjs";
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  openSync,
+  readSync,
+  closeSync,
+} from 'node:fs';
+import { join, relative, dirname } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { ROOT, RELEASE } from './release-lib.mjs';
 
 const argv = process.argv.slice(2);
 const has = (flag) => argv.includes(flag);
-const OFFLINE = has("--offline");
-const STRICT = has("--strict");
-const GATE = has("--gate");
-const JSON_OUT = has("--json");
+const OFFLINE = has('--offline');
+const STRICT = has('--strict');
+const GATE = has('--gate');
+const JSON_OUT = has('--json');
 const NET_TIMEOUT = GATE ? 5000 : 10000;
 // GATE 模式跳过「产物状态」整段：打包前源码必然比旧产物新，比对只会产生噪音
 
@@ -36,28 +44,29 @@ const results = [];
 /** escalate=false 用于「已知取舍」类告警：--strict 也不该把它们升级成失败 */
 function rec(level, name, detail, escalate = true) {
   results.push({ level, name, detail, escalate });
-  if (!JSON_OUT && (!GATE || level === "FAIL" || level === "WARN")) {
-    const tag = { PASS: "PASS", WARN: "WARN", FAIL: "FAIL", INFO: "INFO" }[level];
-    console.log(`  [${tag}] ${name}${detail ? ` · ${detail}` : ""}`);
+  if (!JSON_OUT && (!GATE || level === 'FAIL' || level === 'WARN')) {
+    const tag = { PASS: 'PASS', WARN: 'WARN', FAIL: 'FAIL', INFO: 'INFO' }[level];
+    console.log(`  [${tag}] ${name}${detail ? ` · ${detail}` : ''}`);
   }
 }
 
 function read(rel) {
   const p = join(ROOT, rel);
-  return existsSync(p) ? readFileSync(p, "utf8") : null;
+  return existsSync(p) ? readFileSync(p, 'utf8') : null;
 }
 
 function sha16(buf) {
-  return createHash("sha256").update(buf).digest("hex").slice(0, 16);
+  return createHash('sha256').update(buf).digest('hex').slice(0, 16);
 }
 
 /** 语义版本比较：只关心 major.minor.patch，忽略预发布标签 */
 function parseSemver(v) {
-  const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(v ?? ""));
+  const m = /(\d+)\.(\d+)\.(\d+)/.exec(String(v ?? ''));
   return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
 }
 function cmpVer(a, b) {
-  const x = parseSemver(a), y = parseSemver(b);
+  const x = parseSemver(a),
+    y = parseSemver(b);
   if (!x || !y) return null;
   for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1;
   return 0;
@@ -65,16 +74,28 @@ function cmpVer(a, b) {
 
 /** 不启动 GUI 就能拿到真实内核版本：Electron 以纯 Node 身份运行时仍带 process.versions.chrome */
 function runtimeVersions() {
-  const exe = join(ROOT, "node_modules", "electron", "dist",
-    process.platform === "win32" ? "electron.exe" : "electron");
+  const exe = join(
+    ROOT,
+    'node_modules',
+    'electron',
+    'dist',
+    process.platform === 'win32' ? 'electron.exe' : 'electron',
+  );
   if (!existsSync(exe)) return null;
   try {
-    const r = spawnSync(exe, ["-p", "JSON.stringify({chrome:process.versions.chrome,electron:process.versions.electron,node:process.versions.node})"], {
-      encoding: "utf8",
-      timeout: 12000,
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
-      windowsHide: true,
-    });
+    const r = spawnSync(
+      exe,
+      [
+        '-p',
+        'JSON.stringify({chrome:process.versions.chrome,electron:process.versions.electron,node:process.versions.node})',
+      ],
+      {
+        encoding: 'utf8',
+        timeout: 12000,
+        env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+        windowsHide: true,
+      },
+    );
     if (r.status !== 0 || !r.stdout) return null;
     return JSON.parse(r.stdout.trim());
   } catch {
@@ -86,11 +107,11 @@ async function registryInfo() {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), NET_TIMEOUT);
   try {
-    const res = await fetch("https://registry.npmjs.org/electron", { signal: ctrl.signal });
+    const res = await fetch('https://registry.npmjs.org/electron', { signal: ctrl.signal });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const j = await res.json();
     const versions = Object.keys(j.versions || {});
-    return { latest: j["dist-tags"]?.latest ?? null, versions };
+    return { latest: j['dist-tags']?.latest ?? null, versions };
   } finally {
     clearTimeout(timer);
   }
@@ -102,7 +123,7 @@ function walkElectron(dir, out = []) {
     const full = join(dir, name);
     const st = statSync(full);
     if (st.isDirectory()) {
-      if (name === "_draft") continue;
+      if (name === '_draft') continue;
       walkElectron(full, out);
     } else if (/\.(mjs|cjs|js)$/.test(name)) {
       out.push(full);
@@ -116,12 +137,12 @@ function authenticodeSize(file) {
   let fd;
   try {
     const buf = Buffer.alloc(4096);
-    fd = openSync(file, "r");
+    fd = openSync(file, 'r');
     readSync(fd, buf, 0, buf.length, 0);
     closeSync(fd);
     fd = null;
     const pe = buf.readUInt32LE(0x3c);
-    if (buf.toString("latin1", pe, pe + 4) !== "PE\0\0") return null;
+    if (buf.toString('latin1', pe, pe + 4) !== 'PE\0\0') return null;
     const opt = pe + 24;
     const magic = buf.readUInt16LE(opt);
     const dd = opt + (magic === 0x20b ? 112 : 96);
@@ -129,7 +150,12 @@ function authenticodeSize(file) {
   } catch {
     return null;
   } finally {
-    if (fd !== null && fd !== undefined) try { closeSync(fd); } catch { /* 忽略 */ }
+    if (fd !== null && fd !== undefined)
+      try {
+        closeSync(fd);
+      } catch {
+        /* 忽略 */
+      }
   }
 }
 
@@ -137,85 +163,121 @@ function authenticodeSize(file) {
 // 1. 版本链路
 // ---------------------------------------------------------------------------
 function checkVersions(runtime) {
-  const pkg = JSON.parse(read("package.json") || "{}");
-  const declared = String(pkg.devDependencies?.electron ?? "").replace(/^[^\d]*/, "");
-  const installed = (read("node_modules/electron/dist/version") || "").trim();
+  const pkg = JSON.parse(read('package.json') || '{}');
+  const declared = String(pkg.devDependencies?.electron ?? '').replace(/^[^\d]*/, '');
+  const installed = (read('node_modules/electron/dist/version') || '').trim();
   const chrome = runtime?.chrome ?? null;
 
   if (!installed) {
-    rec("FAIL", "Electron 已安装版本", "读不到 node_modules/electron/dist/version");
+    rec('FAIL', 'Electron 已安装版本', '读不到 node_modules/electron/dist/version');
   } else if (!declared) {
-    rec("FAIL", "Electron 声明版本", "package.json 缺 devDependencies.electron");
-  } else if (parseSemver(declared) && parseSemver(installed) &&
-             parseSemver(declared)[0] !== parseSemver(installed)[0]) {
-    rec("FAIL", "Electron 版本主版本一致", `声明 ${declared} / 已装 ${installed}`);
+    rec('FAIL', 'Electron 声明版本', 'package.json 缺 devDependencies.electron');
+  } else if (
+    parseSemver(declared) &&
+    parseSemver(installed) &&
+    parseSemver(declared)[0] !== parseSemver(installed)[0]
+  ) {
+    rec('FAIL', 'Electron 版本主版本一致', `声明 ${declared} / 已装 ${installed}`);
   } else {
-    rec("PASS", "Electron 版本一致", `声明 ${declared} / 已装 ${installed}`);
+    rec('PASS', 'Electron 版本一致', `声明 ${declared} / 已装 ${installed}`);
   }
 
   if (runtime?.electron && parseSemver(installed) && parseSemver(runtime.electron)) {
     const c = cmpVer(installed, runtime.electron);
-    rec(c === 0 ? "PASS" : "FAIL", "已装二进制与 dist 版本一致",
-      `dist/version=${installed} / 运行时=${runtime.electron}`);
+    rec(
+      c === 0 ? 'PASS' : 'FAIL',
+      '已装二进制与 dist 版本一致',
+      `dist/version=${installed} / 运行时=${runtime.electron}`,
+    );
   }
-  rec(chrome ? "PASS" : "WARN", "Chromium 内核版本",
-    chrome ? `${chrome} · Node ${runtime.node}` : "无法读取（二进制缺失或 spawn 失败）");
+  rec(
+    chrome ? 'PASS' : 'WARN',
+    'Chromium 内核版本',
+    chrome ? `${chrome} · Node ${runtime.node}` : '无法读取（二进制缺失或 spawn 失败）',
+  );
   return { declared, installed, chrome };
 }
 
 async function checkUpstream(installed) {
   if (OFFLINE) {
-    rec("WARN", "上游版本巡检", "--offline：跳过 npm 查询", false);
+    rec('WARN', '上游版本巡检', '--offline：跳过 npm 查询', false);
     return;
   }
   let info;
   try {
     info = await registryInfo();
   } catch (e) {
-    rec("WARN", "上游版本巡检", `npm 源不可达（${e.message}），改跑 npm run security:check 手动确认`, false);
+    rec(
+      'WARN',
+      '上游版本巡检',
+      `npm 源不可达（${e.message}），改跑 npm run security:check 手动确认`,
+      false,
+    );
     return;
   }
   const { latest, versions } = info;
-  if (!latest) { rec("WARN", "上游版本巡检", "npm 返回无 dist-tags.latest"); return; }
+  if (!latest) {
+    rec('WARN', '上游版本巡检', 'npm 返回无 dist-tags.latest');
+    return;
+  }
 
   const iv = parseSemver(installed);
   // 同一条 major.minor 维护线上还有几个补丁没打
-  const line = iv ? versions.filter((v) => {
-    const p = parseSemver(v);
-    return p && p[0] === iv[0] && p[1] === iv[1] && /^\d+\.\d+\.\d+$/.test(v);
-  }).sort(cmpVer) : [];
+  const line = iv
+    ? versions
+        .filter((v) => {
+          const p = parseSemver(v);
+          return p && p[0] === iv[0] && p[1] === iv[1] && /^\d+\.\d+\.\d+$/.test(v);
+        })
+        .sort(cmpVer)
+    : [];
   const lineTop = line.at(-1) ?? null;
-  const behind = lineTop ? (parseSemver(lineTop)[2] - iv[2]) : 0;
+  const behind = lineTop ? parseSemver(lineTop)[2] - iv[2] : 0;
   const c = cmpVer(installed, latest);
 
-  if (c === null) rec("WARN", "上游版本巡检", `无法比较 ${installed} / ${latest}`);
+  if (c === null) rec('WARN', '上游版本巡检', `无法比较 ${installed} / ${latest}`);
   else if (c < 0) {
-    rec("WARN", "上游版本巡检",
-      `落后最新版：${installed} → ${latest}；当前维护线最新 ${lineTop ?? "?"}（落后 ${behind} 个补丁）`);
+    rec(
+      'WARN',
+      '上游版本巡检',
+      `落后最新版：${installed} → ${latest}；当前维护线最新 ${lineTop ?? '?'}（落后 ${behind} 个补丁）`,
+    );
   } else {
-    rec("PASS", "上游版本巡检", `已是 npm latest ${latest}；维护线最新 ${lineTop ?? "?"}`);
+    rec('PASS', '上游版本巡检', `已是 npm latest ${latest}；维护线最新 ${lineTop ?? '?'}`);
   }
-  rec("INFO", "Electron 结构性滞后", "Electron 的 Chromium 通常落后 Chrome 稳定版 1~2 代，升级 Electron 只能追平 Electron 线");
+  rec(
+    'INFO',
+    'Electron 结构性滞后',
+    'Electron 的 Chromium 通常落后 Chrome 稳定版 1~2 代，升级 Electron 只能追平 Electron 线',
+  );
 }
 
 // ---------------------------------------------------------------------------
 // 2. 打包配置 / 攻击面
 // ---------------------------------------------------------------------------
 function checkBuildConfig() {
-  const yml = read("electron-builder.yml");
-  if (!yml) { rec("FAIL", "打包配置", "electron-builder.yml 不存在"); return; }
+  const yml = read('electron-builder.yml');
+  if (!yml) {
+    rec('FAIL', '打包配置', 'electron-builder.yml 不存在');
+    return;
+  }
   // files 段里允许 # 注释与空行；一直读到下一个顶层键为止
-  const block = /^files:\s*\n([\s\S]*?)(?=^[A-Za-z]|\Z)/m.exec(yml)?.[1] ?? "";
-  const files = [...block.matchAll(/^[ \t]+-[ \t]+(.+?)\s*$/gm)]
-    .map((m) => m[1].trim().replace(/^["']|["']$/g, ""));
+  const block = /^files:\s*\n([\s\S]*?)(?=^[A-Za-z]|\Z)/m.exec(yml)?.[1] ?? '';
+  const files = [...block.matchAll(/^[ \t]+-[ \t]+(.+?)\s*$/gm)].map((m) =>
+    m[1].trim().replace(/^["']|["']$/g, ''),
+  );
 
   const hasNM = files.some((f) => /^!\*{0,2}\/?node_modules\/(?:\*\*|\*)/.test(f));
-  rec(hasNM ? "PASS" : "FAIL", "白名单排除 node_modules",
-    hasNM ? files.find((f) => /node_modules/.test(f)) : "files 缺 !node_modules/**（约 256 MB 无用依赖会进包）");
+  rec(
+    hasNM ? 'PASS' : 'FAIL',
+    '白名单排除 node_modules',
+    hasNM
+      ? files.find((f) => /node_modules/.test(f))
+      : 'files 缺 !node_modules/**（约 256 MB 无用依赖会进包）',
+  );
 
-  const dead = "!electron/adblock/content-preload.cjs";
-  rec(files.includes(dead) || yml.includes(dead) ? "PASS" : "FAIL", "白名单排除死文件",
-    dead);
+  const dead = '!electron/adblock/content-preload.cjs';
+  rec(files.includes(dead) || yml.includes(dead) ? 'PASS' : 'FAIL', '白名单排除死文件', dead);
 
   /**
    * UI 三件套必须同时在 files 与磁盘上。
@@ -224,80 +286,128 @@ function checkBuildConfig() {
    * 少了任何一个，打包版会**白屏**——而且源码模式下一切正常，只有装上才发现，
    * 属于最贵的一类错误。所以这里做成硬断言：白名单里有、磁盘上也要有。
    */
-  const uiParts = ["index.html", "app.css", "app.js"];
+  const uiParts = ['index.html', 'app.css', 'app.js'];
   const missingInYml = uiParts.filter((f) => !files.includes(f));
   const missingOnDisk = uiParts.filter((f) => !existsSync(join(ROOT, f)));
   if (missingInYml.length || missingOnDisk.length) {
-    rec("FAIL", "UI 三件套完整", [
-      missingOnDisk.length ? `磁盘缺失：${missingOnDisk.join(", ")}` : "",
-      missingInYml.length ? `files 白名单缺失：${missingInYml.join(", ")}` : "",
-    ].filter(Boolean).join(" · "));
+    rec(
+      'FAIL',
+      'UI 三件套完整',
+      [
+        missingOnDisk.length ? `磁盘缺失：${missingOnDisk.join(', ')}` : '',
+        missingInYml.length ? `files 白名单缺失：${missingInYml.join(', ')}` : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    );
   } else {
-    rec("PASS", "UI 三件套完整", "index.html + app.css + app.js 均在白名单且存在");
+    rec('PASS', 'UI 三件套完整', 'index.html + app.css + app.js 均在白名单且存在');
   }
 
   // YAML 允许行尾 # 注释，所有断言都按「值 + 可选注释」匹配
-  const ymlVal = (key) => new RegExp(`^${key}:\\s*(\\S+)`, "m").exec(yml)?.[1] ?? null;
-  rec(ymlVal("publish") === "null" ? "PASS" : "FAIL", "发布通道关闭", `publish: ${ymlVal("publish") ?? "(未声明)"}`);
-  rec(ymlVal("asar") === "false" ? "PASS" : "WARN", "asar 关闭（既有取舍）",
-    "preload 为 .cjs 散文件，保持 asar:false 以便文件级回滚", false);
-  rec(ymlVal("npmRebuild") === "false" ? "PASS" : "WARN", "原生模块重编译关闭",
-    `npmRebuild: ${ymlVal("npmRebuild")}（预期 false）`, false);
+  const ymlVal = (key) => new RegExp(`^${key}:\\s*(\\S+)`, 'm').exec(yml)?.[1] ?? null;
+  rec(
+    ymlVal('publish') === 'null' ? 'PASS' : 'FAIL',
+    '发布通道关闭',
+    `publish: ${ymlVal('publish') ?? '(未声明)'}`,
+  );
+  rec(
+    ymlVal('asar') === 'false' ? 'PASS' : 'WARN',
+    'asar 关闭（既有取舍）',
+    'preload 为 .cjs 散文件，保持 asar:false 以便文件级回滚',
+    false,
+  );
+  rec(
+    ymlVal('npmRebuild') === 'false' ? 'PASS' : 'WARN',
+    '原生模块重编译关闭',
+    `npmRebuild: ${ymlVal('npmRebuild')}（预期 false）`,
+    false,
+  );
 }
 
 /** 运行时零 npm 依赖是「可以排除 node_modules」的前提，这里把它变成硬断言 */
 function checkRuntimeImports() {
-  const main = read("electron/main.mjs");
-  if (!main) { rec("FAIL", "主进程入口", "electron/main.mjs 不存在"); return; }
+  const main = read('electron/main.mjs');
+  if (!main) {
+    rec('FAIL', '主进程入口', 'electron/main.mjs 不存在');
+    return;
+  }
 
   const bare = [...main.matchAll(/^\s*import\s[^;]*?\sfrom\s+["']([^"']+)["']/gm)]
-    .map((m) => m[1]).filter((m) => !m.startsWith("."));
-  const illegal = bare.filter((m) => m !== "electron" && !m.startsWith("node:"));
-  rec(illegal.length ? "FAIL" : "PASS", "主进程零 npm 运行依赖",
-    illegal.length ? `不允许的裸模块：${illegal.join(", ")}` : `${bare.length} 个导入全部为 electron / node:*`);
+    .map((m) => m[1])
+    .filter((m) => !m.startsWith('.'));
+  const illegal = bare.filter((m) => m !== 'electron' && !m.startsWith('node:'));
+  rec(
+    illegal.length ? 'FAIL' : 'PASS',
+    '主进程零 npm 运行依赖',
+    illegal.length
+      ? `不允许的裸模块：${illegal.join(', ')}`
+      : `${bare.length} 个导入全部为 electron / node:*`,
+  );
 
   // 递归核对所有相对 import 指向的文件确实存在，且都落在白名单 electron/**/* 内
-  let missing = [], total = 0;
-  const rootDir = join(ROOT, "electron");
+  let missing = [],
+    total = 0;
+  const rootDir = join(ROOT, 'electron');
   for (const file of walkElectron(rootDir)) {
-    const src = readFileSync(file, "utf8");
+    const src = readFileSync(file, 'utf8');
     for (const m of src.matchAll(/(?:from\s+|import\s*\(\s*)["'](\.[^"']+)["']/g)) {
       total++;
       const target = join(dirname(file), m[1]);
-      if (!existsSync(target) && !existsSync(target + ".mjs") && !existsSync(target + ".cjs")) {
+      if (!existsSync(target) && !existsSync(target + '.mjs') && !existsSync(target + '.cjs')) {
         missing.push(`${relative(ROOT, file)} → ${m[1]}`);
       }
     }
   }
-  rec(missing.length ? "FAIL" : "PASS", "相对 import 目标完整",
-    missing.length ? `缺失：${missing.slice(0, 3).join("; ")}` : `electron/ 下 ${total} 处引用全部可解析`);
+  rec(
+    missing.length ? 'FAIL' : 'PASS',
+    '相对 import 目标完整',
+    missing.length
+      ? `缺失：${missing.slice(0, 3).join('; ')}`
+      : `electron/ 下 ${total} 处引用全部可解析`,
+  );
 }
 
 function checkSandbox() {
-  const src = read("electron/main.mjs") ?? "";
+  const src = read('electron/main.mjs') ?? '';
   // 只认行首的配置项，忽略注释里提到的 "sandbox:true"
   const flags = [...src.matchAll(/^[ \t]*sandbox\s*:\s*(true|false)\s*,?\s*$/gm)].map((m) => m[1]);
-  const bad = flags.filter((f) => f !== "true").length;
-  if (!flags.length) rec("FAIL", "渲染进程沙箱", "未找到任何 sandbox 配置");
-  else rec(bad ? "FAIL" : "PASS", "渲染进程沙箱",
-    bad ? `${bad}/${flags.length} 处为 sandbox:false` : `${flags.length} 处 webPreferences 全部 sandbox:true`);
+  const bad = flags.filter((f) => f !== 'true').length;
+  if (!flags.length) rec('FAIL', '渲染进程沙箱', '未找到任何 sandbox 配置');
+  else
+    rec(
+      bad ? 'FAIL' : 'PASS',
+      '渲染进程沙箱',
+      bad
+        ? `${bad}/${flags.length} 处为 sandbox:false`
+        : `${flags.length} 处 webPreferences 全部 sandbox:true`,
+    );
 
-  const preload = read("electron/preload.cjs") ?? "";
+  const preload = read('electron/preload.cjs') ?? '';
   const requires = [...preload.matchAll(/require\(\s*["']([^"']+)["']\s*\)/g)].map((m) => m[1]);
-  const illegal = requires.filter((m) => m !== "electron" && !m.startsWith("node:"));
-  rec(illegal.length ? "FAIL" : "PASS", "UI preload 兼容 sandbox",
-    illegal.length ? `sandbox 下不可 require：${illegal.join(", ")}` : `仅 require ${requires.join(", ") || "(无)"}；process.platform 由沙箱 polyfill 提供`);
+  const illegal = requires.filter((m) => m !== 'electron' && !m.startsWith('node:'));
+  rec(
+    illegal.length ? 'FAIL' : 'PASS',
+    'UI preload 兼容 sandbox',
+    illegal.length
+      ? `sandbox 下不可 require：${illegal.join(', ')}`
+      : `仅 require ${requires.join(', ') || '(无)'}；process.platform 由沙箱 polyfill 提供`,
+  );
 }
 
 /** 升级 Electron 会换 Chromium 大版本，UA 兜底常量必须跟着改，否则指纹自相矛盾 */
 function checkUaConsistency(chrome) {
-  const major = chrome ? Number(String(chrome).split(".")[0]) : null;
-  if (!major) { rec("WARN", "UA 内核版本一致性", "拿不到 Chromium 版本，跳过"); return; }
+  const major = chrome ? Number(String(chrome).split('.')[0]) : null;
+  if (!major) {
+    rec('WARN', 'UA 内核版本一致性', '拿不到 Chromium 版本，跳过');
+    return;
+  }
 
   const targets = [
-    "electron/main.mjs", "electron/privacy/inject.cjs",
-    ...readdirSync(join(ROOT, "scripts"))
-      .filter((f) => /\.(mjs|cjs|js)$/.test(f) && f !== "check-security.mjs")
+    'electron/main.mjs',
+    'electron/privacy/inject.cjs',
+    ...readdirSync(join(ROOT, 'scripts'))
+      .filter((f) => /\.(mjs|cjs|js)$/.test(f) && f !== 'check-security.mjs')
       .map((f) => `scripts/${f}`),
   ];
   const stale = [];
@@ -306,15 +416,13 @@ function checkUaConsistency(chrome) {
     if (!src) continue;
     // 只扫**代码**：注释里写死「实测真 Chrome 157 → 157.0.8103.51」是文档说明，
     // 不是需要跟着内核升级的常量。误报会让门禁失去意义。
-    const code = src
-      .replace(/\/\*[\s\S]*?\*\//g, " ")
-      .replace(/(^|[^:])\/\/[^\n]*/g, "$1");
+    const code = src.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[^:])\/\/[^\n]*/g, '$1');
     // Chrome/131.0.0.0 字面量、chromeMajor = 130、process.versions.chrome || "131.0.0.0"
     const pats = [
-      /Chrome\/(\d{2,3})\.\d+\.\d+\.\d+/g,                        // Chrome/131.0.0.0
-      /chromeMajor\s*=\s*(\d{2,3})\b/g,                            // var chromeMajor = 130
-      /\|\|\s*["'](\d{2,3})\.\d+\.\d+\.\d+["']/g,                   // versions.chrome || "131.0.0.0"
-      /["'](\d{2,3})\.0\.0\.0["']/g,                               // 独立版本字面量
+      /Chrome\/(\d{2,3})\.\d+\.\d+\.\d+/g, // Chrome/131.0.0.0
+      /chromeMajor\s*=\s*(\d{2,3})\b/g, // var chromeMajor = 130
+      /\|\|\s*["'](\d{2,3})\.\d+\.\d+\.\d+["']/g, // versions.chrome || "131.0.0.0"
+      /["'](\d{2,3})\.0\.0\.0["']/g, // 独立版本字面量
     ];
     for (const re of pats) {
       for (const m of code.matchAll(re)) {
@@ -326,79 +434,119 @@ function checkUaConsistency(chrome) {
     }
   }
   const uniq = [...new Set(stale)];
-  rec(uniq.length ? "FAIL" : "PASS", "UA 常量与内核大版本一致",
-    uniq.length ? `仍写死旧版：${uniq.slice(0, 6).join(", ")}（应为 ${major}）` : `全部对齐 Chrome ${major}`);
+  rec(
+    uniq.length ? 'FAIL' : 'PASS',
+    'UA 常量与内核大版本一致',
+    uniq.length
+      ? `仍写死旧版：${uniq.slice(0, 6).join(', ')}（应为 ${major}）`
+      : `全部对齐 Chrome ${major}`,
+  );
 }
 
 // ---------------------------------------------------------------------------
 // 3. 产物状态（信息性，不阻断）
 // ---------------------------------------------------------------------------
 function checkArtifacts() {
-  const unpacked = join(RELEASE, "win-unpacked", "resources", "app");
-  if (!existsSync(unpacked)) { rec("INFO", "包内文件校验", "尚无 win-unpacked 产物"); return; }
+  const unpacked = join(RELEASE, 'win-unpacked', 'resources', 'app');
+  if (!existsSync(unpacked)) {
+    rec('INFO', '包内文件校验', '尚无 win-unpacked 产物');
+    return;
+  }
   const keys = [
-    "index.html", "electron/main.mjs", "electron/preload.cjs",
-    "electron/grabber/content-preload.cjs",
-    "electron/privacy/policy.mjs", "electron/privacy/engine.mjs", "electron/privacy/inject.cjs",
+    'index.html',
+    'electron/main.mjs',
+    'electron/preload.cjs',
+    'electron/grabber/content-preload.cjs',
+    'electron/privacy/policy.mjs',
+    'electron/privacy/engine.mjs',
+    'electron/privacy/inject.cjs',
   ];
-  let same = 0, diff = [], absent = [];
+  let same = 0,
+    diff = [],
+    absent = [];
   for (const rel of keys) {
-    const a = join(ROOT, rel), b = join(unpacked, rel);
-    if (!existsSync(a) || !existsSync(b)) { absent.push(rel); continue; }
+    const a = join(ROOT, rel),
+      b = join(unpacked, rel);
+    if (!existsSync(a) || !existsSync(b)) {
+      absent.push(rel);
+      continue;
+    }
     if (sha16(readFileSync(a)) === sha16(readFileSync(b))) same++;
     else diff.push(rel);
   }
-  const packedNM = existsSync(join(unpacked, "node_modules"));
-  rec(packedNM ? "WARN" : "INFO", "包内 node_modules",
-    packedNM ? "旧产物仍含 node_modules，重新打包后才会消失" : "旧产物已不含 node_modules");
+  const packedNM = existsSync(join(unpacked, 'node_modules'));
+  rec(
+    packedNM ? 'WARN' : 'INFO',
+    '包内 node_modules',
+    packedNM ? '旧产物仍含 node_modules，重新打包后才会消失' : '旧产物已不含 node_modules',
+  );
   if (diff.length || absent.length) {
-    rec("WARN", "包内文件哈希", `${same}/${keys.length} 一致；源码已变更，需重新打包后才会同步`);
+    rec('WARN', '包内文件哈希', `${same}/${keys.length} 一致；源码已变更，需重新打包后才会同步`);
   } else {
-    rec("PASS", "包内文件哈希", `${same}/${keys.length} 全部与源码一致`);
+    rec('PASS', '包内文件哈希', `${same}/${keys.length} 全部与源码一致`);
   }
 
-  const exes = readdirSync(RELEASE).filter((f) => /\.exe$/i.test(f)).map((f) => ({
-    f, t: statSync(join(RELEASE, f)).mtimeMs,
-  })).sort((a, b) => b.t - a.t);
-  if (!exes.length) { rec("INFO", "安装包签名", "release/ 下暂无 .exe"); return; }
+  const exes = readdirSync(RELEASE)
+    .filter((f) => /\.exe$/i.test(f))
+    .map((f) => ({
+      f,
+      t: statSync(join(RELEASE, f)).mtimeMs,
+    }))
+    .sort((a, b) => b.t - a.t);
+  if (!exes.length) {
+    rec('INFO', '安装包签名', 'release/ 下暂无 .exe');
+    return;
+  }
   const newest = join(RELEASE, exes[0].f);
   const sig = authenticodeSize(newest);
-  rec(sig && sig > 0 ? "PASS" : "WARN", "安装包签名",
-    sig === null ? "无法解析 PE 头" : sig > 0 ? `已签名（证书表 ${sig} B）· ${exes[0].f}` : `未签名 · ${exes[0].f}（本机自用为已知取舍；分发前需 OV 证书）`, false);
+  rec(
+    sig && sig > 0 ? 'PASS' : 'WARN',
+    '安装包签名',
+    sig === null
+      ? '无法解析 PE 头'
+      : sig > 0
+        ? `已签名（证书表 ${sig} B）· ${exes[0].f}`
+        : `未签名 · ${exes[0].f}（本机自用为已知取舍；分发前需 OV 证书）`,
+    false,
+  );
 }
 
 // ---------------------------------------------------------------------------
 
 async function main() {
   if (!JSON_OUT && !GATE) {
-    console.log("[security] P0 安全底座门禁 · 项目：Mini Browser");
-    console.log(`[security] 模式：${OFFLINE ? "离线" : "联网"}${STRICT ? " · strict" : ""} · ${new Date().toLocaleString("zh-CN")}`);
-    console.log("");
-    console.log("· 版本与上游");
+    console.log('[security] P0 安全底座门禁 · 项目：Mini Browser');
+    console.log(
+      `[security] 模式：${OFFLINE ? '离线' : '联网'}${STRICT ? ' · strict' : ''} · ${new Date().toLocaleString('zh-CN')}`,
+    );
+    console.log('');
+    console.log('· 版本与上游');
   }
   const runtime = runtimeVersions();
   const { installed } = checkVersions(runtime);
   await checkUpstream(installed);
 
-  if (!JSON_OUT && !GATE) console.log("\n· 攻击面与打包配置");
+  if (!JSON_OUT && !GATE) console.log('\n· 攻击面与打包配置');
   checkBuildConfig();
   checkRuntimeImports();
   checkSandbox();
   checkUaConsistency(runtime?.chrome);
 
-  if (!JSON_OUT && !GATE) console.log("\n· 产物状态");
+  if (!JSON_OUT && !GATE) console.log('\n· 产物状态');
   if (!GATE) checkArtifacts();
 
-  const fails = results.filter((r) => r.level === "FAIL");
-  const warns = results.filter((r) => r.level === "WARN");
-  const passes = results.filter((r) => r.level === "PASS");
+  const fails = results.filter((r) => r.level === 'FAIL');
+  const warns = results.filter((r) => r.level === 'WARN');
+  const passes = results.filter((r) => r.level === 'PASS');
   const blocked = fails.length > 0 || (STRICT && warns.some((w) => w.escalate !== false));
 
   if (JSON_OUT) {
     console.log(JSON.stringify({ ok: !blocked, results }, null, 2));
   } else {
-    console.log("");
-    console.log(`[security] ${passes.length} PASS · ${warns.length} WARN · ${fails.length} FAIL → ${blocked ? "BLOCKED" : "OK"}`);
+    console.log('');
+    console.log(
+      `[security] ${passes.length} PASS · ${warns.length} WARN · ${fails.length} FAIL → ${blocked ? 'BLOCKED' : 'OK'}`,
+    );
     if (GATE && blocked) fails.forEach((f) => console.log(`  ! ${f.name}：${f.detail}`));
   }
   if (blocked) process.exitCode = 1;

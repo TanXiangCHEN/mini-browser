@@ -26,20 +26,34 @@ export function normalizePrintOptions(raw = {}) {
 
 /** 生成默认文件名：优先用页面标题，剥掉 Windows 非法字符。 */
 export function pdfFileName(url = "", title = "", now = new Date()) {
-  const raw = String(title || "").trim() || (() => {
-    try {
-      const u = new URL(String(url));
-      return (u.hostname + (u.pathname === "/" ? "" : " " + basename(u.pathname))).replace(/\.[a-z0-9]{1,5}$/i, "");
-    } catch { return "页面"; }
-  })();
-  const safe = raw.replace(/[\\/:*?"<>|\r\n\t]/g, "_").replace(/\s+/g, " ").trim().slice(0, 60) || "页面";
+  const raw =
+    String(title || "").trim() ||
+    (() => {
+      try {
+        const u = new URL(String(url));
+        return (u.hostname + (u.pathname === "/" ? "" : " " + basename(u.pathname))).replace(
+          /\.[a-z0-9]{1,5}$/i,
+          "",
+        );
+      } catch {
+        return "页面";
+      }
+    })();
+  const safe =
+    raw
+      .replace(/[\\/:*?"<>|\r\n\t]/g, "_")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 60) || "页面";
   const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
   return `${safe}-${stamp}.pdf`;
 }
 
 /** PDF 文件头校验，防止把错误页 / 空内容当成 PDF 写盘。 */
 export function isPdf(buf) {
-  return Buffer.isBuffer(buf) && buf.length > 8 && buf.subarray(0, 5).toString("latin1") === "%PDF-";
+  return (
+    Buffer.isBuffer(buf) && buf.length > 8 && buf.subarray(0, 5).toString("latin1") === "%PDF-"
+  );
 }
 
 /** 调用 Chromium 生成 PDF。返回 { buffer, options }。 */
@@ -54,7 +68,10 @@ export async function renderPdf(wc, opts = {}) {
     preferCSSPageSize: o.preferCSS,
     margins: {
       marginType: "custom",
-      top: o.margin, bottom: o.margin, left: o.margin, right: o.margin,
+      top: o.margin,
+      bottom: o.margin,
+      left: o.margin,
+      right: o.margin,
     },
   });
   const pdf = Buffer.isBuffer(buffer) ? buffer : Buffer.from(buffer || "");

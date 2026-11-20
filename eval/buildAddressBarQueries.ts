@@ -18,24 +18,19 @@
  *   npx tsx eval/buildAddressBarQueries.ts
  *   npx tsx eval/buildAddressBarQueries.ts --limit 600
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import type { EvalQuery } from "./buildQueries";
-import {
-  INTENT_TARGETS,
-  LANGUAGE_MIX,
-  URL_BEARING_TARGET,
-  MODEL_NOTE,
-} from "./addressBarModel";
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { EvalQuery } from './buildQueries';
+import { INTENT_TARGETS, LANGUAGE_MIX, URL_BEARING_TARGET, MODEL_NOTE } from './addressBarModel';
 
 const EVAL_DIR = dirname(fileURLToPath(import.meta.url));
-const CORPUS_PATH = join(EVAL_DIR, "corpus.real.jsonl");
-const OUT_PATH = join(EVAL_DIR, "queries.addressbar.jsonl");
-const STATS_PATH = join(EVAL_DIR, "queries.addressbar.stats.json");
+const CORPUS_PATH = join(EVAL_DIR, 'corpus.real.jsonl');
+const OUT_PATH = join(EVAL_DIR, 'queries.addressbar.jsonl');
+const STATS_PATH = join(EVAL_DIR, 'queries.addressbar.stats.json');
 
 const argv = process.argv.slice(2);
-const limitIdx = argv.indexOf("--limit");
+const limitIdx = argv.indexOf('--limit');
 /** 正向查询目标总数（默认 600，与 v4 规模相近便于对照） */
 const TOTAL = Math.max(50, Number(argv[limitIdx + 1]) || 600);
 
@@ -71,14 +66,14 @@ export interface AddressBarQuery extends EvalQuery {
   anchor?: string;
 }
 
-type Intent = "urlPrefix" | "shortKeyword" | "mixedLang" | "shortNL";
+type Intent = 'urlPrefix' | 'shortKeyword' | 'mixedLang' | 'shortNL';
 
 // ---------------------------------------------------------------------------
 // 复用 v4 的文本工具
 // ---------------------------------------------------------------------------
 
 function norm(text: string): string {
-  return text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  return text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 function words(text: string): string[] {
@@ -92,24 +87,24 @@ function hostOf(url: string): string {
   try {
     return new URL(url).hostname.toLowerCase();
   } catch {
-    return "";
+    return '';
   }
 }
 
 /** 去掉站点后缀，保留标题主体（真实文本的清洗，不是生成） */
 function titleSubject(title: string): string {
   return title
-    .replace(/\s*[|–—-]\s*(MDN|Mozilla|Python documentation|docs\.python\.org)[^|–—-]*$/i, "")
+    .replace(/\s*[|–—-]\s*(MDN|Mozilla|Python documentation|docs\.python\.org)[^|–—-]*$/i, '')
     .replace(/\s*[|–—-]\s*[^|–—-]{0,30}$/u, (tail) =>
-      /\b(MDN|Mozilla|Python|docs)\b/i.test(tail) ? "" : tail,
+      /\b(MDN|Mozilla|Python|docs)\b/i.test(tail) ? '' : tail,
     )
     .trim();
 }
 
 function loadPages(): RealPage[] {
-  return readFileSync(CORPUS_PATH, "utf8")
+  return readFileSync(CORPUS_PATH, 'utf8')
     .split(/\r?\n/)
-    .filter((line) => line.trim() !== "")
+    .filter((line) => line.trim() !== '')
     .map((line) => JSON.parse(line) as RealPage);
 }
 
@@ -138,16 +133,16 @@ function isUniqueTarget(hits: readonly number[], target: number): boolean {
 // ---------------------------------------------------------------------------
 
 function mk(
-  variant: Intent | "negative",
+  variant: Intent | 'negative',
   query: string,
   lang: string,
   urlBearing: boolean,
   page: RealPage,
   derivedFrom: string,
   literalUnreachable = false,
-  anchor = "",
+  anchor = '',
 ): AddressBarQuery {
-  const positive = variant !== "negative";
+  const positive = variant !== 'negative';
   return {
     query,
     expectedUrl: positive ? page.url : null,
@@ -155,26 +150,30 @@ function mk(
     ambiguous: false,
     subset: positive ? `${variant}.${lang}` : undefined,
     derivedFrom,
-    host: positive ? hostOf(page.url) : "",
+    host: positive ? hostOf(page.url) : '',
     urlBearing,
     literalUnreachable,
-    anchor: anchor === "" ? undefined : anchor,
+    anchor: anchor === '' ? undefined : anchor,
   };
 }
 
 /** urlPrefix：完整 URL 或最短唯一前缀，导航直达（地址栏最原生形态） */
-function genUrlPrefix(page: RealPage, idx: number, hits: (q: string) => number[]): AddressBarQuery[] {
+function genUrlPrefix(
+  page: RealPage,
+  idx: number,
+  hits: (q: string) => number[],
+): AddressBarQuery[] {
   const out: AddressBarQuery[] = [];
   const u = page.url;
-  if (isUniqueTarget(hits(u), idx)) out.push(mk("urlPrefix", u, page.lang, true, page, "url:full"));
+  if (isUniqueTarget(hits(u), idx)) out.push(mk('urlPrefix', u, page.lang, true, page, 'url:full'));
   try {
     const parsed = new URL(u);
-    const segs = parsed.pathname.split("/").filter(Boolean);
+    const segs = parsed.pathname.split('/').filter(Boolean);
     for (let keep = segs.length; keep >= 1; keep -= 1) {
-      const cand = `${parsed.origin}/${segs.slice(0, keep).join("/")}`;
+      const cand = `${parsed.origin}/${segs.slice(0, keep).join('/')}`;
       if (cand.length < 20) break; // 过短 = 裸域名，多页歧义，留给已知局限
       if (isUniqueTarget(hits(cand), idx)) {
-        out.push(mk("urlPrefix", cand, page.lang, true, page, "url:prefix"));
+        out.push(mk('urlPrefix', cand, page.lang, true, page, 'url:prefix'));
         break;
       }
     }
@@ -203,7 +202,10 @@ function prefixCandidates(subject: string, maxLen: number): string[] {
   const limit = Math.min(subject.length, maxLen);
   for (let n = 4; n <= limit; n += 1) {
     // 剥掉结尾的分隔符（"CSP -" → "CSP"、"Media (CSS" → "Media"），剥后不足 4 字则放弃
-    const trimmed = subject.slice(0, n).replace(/[\s\-–—:：/、,，.()（）|]+$/u, "").trim();
+    const trimmed = subject
+      .slice(0, n)
+      .replace(/[\s\-–—:：/、,，.()（）|]+$/u, '')
+      .trim();
     if (trimmed.length < 4) continue;
     const endIdx = trimmed.length; // trimmed 前缀之后紧跟的字符位置
     if (endIdx < subject.length && !SEP_RE.test(subject[endIdx])) continue; // 必须切在分块边界
@@ -229,14 +231,14 @@ function genShortKeyword(
   for (const tok of latin) {
     if (tok.length < 3) continue;
     if (isUniqueTarget(hits(tok), idx)) {
-      out.push(mk("shortKeyword", tok, "en", false, page, "title-token"));
+      out.push(mk('shortKeyword', tok, 'en', false, page, 'title-token'));
       return out;
     }
   }
   // 2) 最短唯一标题前缀（升序试探，命中即停），封顶 12 字符
   for (const c of prefixCandidates(subject, 12)) {
     if (isUniqueTarget(hits(c), idx)) {
-      out.push(mk("shortKeyword", c, page.lang, false, page, "title-prefix"));
+      out.push(mk('shortKeyword', c, page.lang, false, page, 'title-prefix'));
       return out;
     }
   }
@@ -249,7 +251,7 @@ function genShortKeyword(
       for (let s = 0; s + len <= run.length; s += 1) {
         const c = run.slice(s, s + len);
         if (isUniqueTarget(hits(c), idx)) {
-          out.push(mk("shortKeyword", c, "zh", false, page, "cjk-phrase"));
+          out.push(mk('shortKeyword', c, 'zh', false, page, 'cjk-phrase'));
           added = true;
           break;
         }
@@ -272,19 +274,19 @@ function genMixedLang(
   idx: number,
   hits: (q: string) => number[],
 ): AddressBarQuery[] {
-  if (page.lang !== "zh") return [];
+  if (page.lang !== 'zh') return [];
   const subject = titleSubject(page.title);
   const latin = [...subject.matchAll(/[A-Za-z][A-Za-z0-9+._-]{2,}/g)]
     .map((m) => m[0])
     .sort((a, b) => b.length - a.length);
-  const suffixes = [" 怎么用", " 用法", " 是什么", " 怎么配置", " 怎么读"];
+  const suffixes = [' 怎么用', ' 用法', ' 是什么', ' 怎么配置', ' 怎么读'];
   for (const tok of latin) {
     if (tok.length < 3 || tok.length > 12) continue;
     if (!isUniqueTarget(hits(tok), idx)) continue;
     for (const suf of suffixes) {
       const c = tok + suf;
       if (c.length > MIXED_MAX_LEN) continue; // 不截断，超限就换后缀
-      return [mk("mixedLang", c, "mixed", false, page, `mixed:${tok}`, true, tok)];
+      return [mk('mixedLang', c, 'mixed', false, page, `mixed:${tok}`, true, tok)];
     }
   }
   return [];
@@ -320,13 +322,9 @@ const NL_TEMPLATES_EN: readonly NlTemplate[] = [
 /** shortNL：短自然语言问题，锚定唯一短语，总长按预算构造（不截断）。
  *  锚点（标题唯一前缀/拉丁词）字面唯一 ⇒ ground truth 唯一；NL 模板是合成文本，字面不出现在语料，
  *  故本变体主要靠语义通道召回，标 literalUnreachable。 */
-function genShortNL(
-  page: RealPage,
-  idx: number,
-  hits: (q: string) => number[],
-): AddressBarQuery[] {
+function genShortNL(page: RealPage, idx: number, hits: (q: string) => number[]): AddressBarQuery[] {
   const subject = titleSubject(page.title);
-  let anchor = "";
+  let anchor = '';
   // 升序取最短唯一前缀（词边界对齐，避免半个单词）
   for (const c of prefixCandidates(subject, 16)) {
     if (isUniqueTarget(hits(c), idx)) {
@@ -341,7 +339,7 @@ function genShortNL(
     if (latin && latin.length <= 14 && isUniqueTarget(hits(latin), idx)) anchor = latin;
   }
   if (!anchor) return [];
-  const zh = page.lang === "zh";
+  const zh = page.lang === 'zh';
   // 按预算构造而非事后截断：模板固定开销已知，选第一个总长不超限的模板。
   // （旧实现用 slice(0,20) 截整条模板，会把锚点与模板尾部都截成残词，
   //   如 "extension.lastEr usa"——那种查询真实地址栏里不存在，属于无效考场样本。）
@@ -350,50 +348,53 @@ function genShortNL(
     if (anchor.length + tpl.overhead > NL_MAX_LEN) continue;
     const c = tpl.render(anchor);
     if (c.length > NL_MAX_LEN) continue; // 双保险：模板渲染后仍不得超限
-    return [mk("shortNL", c, page.lang, false, page, "nl", true, anchor)];
+    return [mk('shortNL', c, page.lang, false, page, 'nl', true, anchor)];
   }
   return [];
 }
 
 /** 负例：与语料无字面重合的查询（含真实域名但不在本语料内，地址栏风格） */
 const NEGATIVE_DOMAINS = [
-  "github.com",
-  "stackoverflow.com",
-  "baidu.com",
-  "youtube.com",
-  "google.com",
-  "bilibili.com",
-  "zhihu.com",
-  "weibo.com",
-  "taobao.com",
-  "jd.com",
-  "wikipedia.org",
-  "reddit.com",
-  "twitter.com",
-  "facebook.com",
-  "amazon.com",
-  "openai.com",
+  'github.com',
+  'stackoverflow.com',
+  'baidu.com',
+  'youtube.com',
+  'google.com',
+  'bilibili.com',
+  'zhihu.com',
+  'weibo.com',
+  'taobao.com',
+  'jd.com',
+  'wikipedia.org',
+  'reddit.com',
+  'twitter.com',
+  'facebook.com',
+  'amazon.com',
+  'openai.com',
 ];
 
 const NEGATIVE_OFFTOPIC: readonly { query: string; derivedFrom: string }[] = [
-  { query: "今天晚饭吃什么以及周末去哪里爬山比较好", derivedFrom: "manual:off-topic" },
-  { query: "购买二手钢琴需要注意哪些搬运事项", derivedFrom: "manual:off-topic" },
-  { query: "船舶锚链保养与冬季防冻措施清单", derivedFrom: "manual:off-topic" },
-  { query: "应选择哪种型号的家用净水器滤芯", derivedFrom: "manual:off-topic" },
-  { query: "how to bake sourdough bread with a dutch oven", derivedFrom: "manual:off-topic" },
-  { query: "1998 world cup final lineups and ticket prices", derivedFrom: "manual:off-topic" },
-  { query: "knitting patterns for alpine yaks and llamas", derivedFrom: "manual:off-topic" },
-  { query: "pet grooming schedule for long haired rabbits", derivedFrom: "manual:off-topic" },
-  { query: "where to renew a passport in a small coastal town", derivedFrom: "manual:off-topic" },
-  { query: "best fertilizer schedule for indoor orchids in winter", derivedFrom: "manual:off-topic" },
-  { query: "asdkjh qwezxcv poiunm lkjhgf mnbvcx", derivedFrom: "manual:gibberish" },
-  { query: "zzq xxj vvk random gibberish tokens here", derivedFrom: "manual:gibberish" },
-  { query: "qwerty asdf zxcv poiuy lkjhg mnbv", derivedFrom: "manual:gibberish" },
-  { query: "lorem ipsum dolor sit amet consectetur garbage", derivedFrom: "manual:gibberish" },
-  { query: "bxnqwl ztvm kphrds aeiou ywxz", derivedFrom: "manual:gibberish" },
-  { query: "mnbvcxzlkjhgfdsapoiuytrewq 9981", derivedFrom: "manual:gibberish" },
-  { query: "the purple umbrella sang quietly on tuesday", derivedFrom: "manual:gibberish" },
-  { query: "grapefruit elevator maintenance logbook appendix", derivedFrom: "manual:off-topic" },
+  { query: '今天晚饭吃什么以及周末去哪里爬山比较好', derivedFrom: 'manual:off-topic' },
+  { query: '购买二手钢琴需要注意哪些搬运事项', derivedFrom: 'manual:off-topic' },
+  { query: '船舶锚链保养与冬季防冻措施清单', derivedFrom: 'manual:off-topic' },
+  { query: '应选择哪种型号的家用净水器滤芯', derivedFrom: 'manual:off-topic' },
+  { query: 'how to bake sourdough bread with a dutch oven', derivedFrom: 'manual:off-topic' },
+  { query: '1998 world cup final lineups and ticket prices', derivedFrom: 'manual:off-topic' },
+  { query: 'knitting patterns for alpine yaks and llamas', derivedFrom: 'manual:off-topic' },
+  { query: 'pet grooming schedule for long haired rabbits', derivedFrom: 'manual:off-topic' },
+  { query: 'where to renew a passport in a small coastal town', derivedFrom: 'manual:off-topic' },
+  {
+    query: 'best fertilizer schedule for indoor orchids in winter',
+    derivedFrom: 'manual:off-topic',
+  },
+  { query: 'asdkjh qwezxcv poiunm lkjhgf mnbvcx', derivedFrom: 'manual:gibberish' },
+  { query: 'zzq xxj vvk random gibberish tokens here', derivedFrom: 'manual:gibberish' },
+  { query: 'qwerty asdf zxcv poiuy lkjhg mnbv', derivedFrom: 'manual:gibberish' },
+  { query: 'lorem ipsum dolor sit amet consectetur garbage', derivedFrom: 'manual:gibberish' },
+  { query: 'bxnqwl ztvm kphrds aeiou ywxz', derivedFrom: 'manual:gibberish' },
+  { query: 'mnbvcxzlkjhgfdsapoiuytrewq 9981', derivedFrom: 'manual:gibberish' },
+  { query: 'the purple umbrella sang quietly on tuesday', derivedFrom: 'manual:gibberish' },
+  { query: 'grapefruit elevator maintenance logbook appendix', derivedFrom: 'manual:off-topic' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -405,7 +406,7 @@ function main(): void {
   const pages = loadPages();
   console.log(`真实语料 ${pages.length} 篇  ${CORPUS_PATH}`);
 
-  const haystacks = pages.map((p) => norm([p.title, p.body, p.url].join("\n")));
+  const haystacks = pages.map((p) => norm([p.title, p.body, p.url].join('\n')));
   const hits = makeHitProbe(haystacks);
 
   const byIntent: Record<Intent, AddressBarQuery[]> = {
@@ -445,14 +446,32 @@ function main(): void {
       droppedNegatives += 1;
       continue;
     }
-    negatives.push(mk("negative", d, "domain", false, { url: "", title: "", body: "", lang: "", corpusVersion: "" } as RealPage, "manual:domain"));
+    negatives.push(
+      mk(
+        'negative',
+        d,
+        'domain',
+        false,
+        { url: '', title: '', body: '', lang: '', corpusVersion: '' } as RealPage,
+        'manual:domain',
+      ),
+    );
   }
   for (const n of NEGATIVE_OFFTOPIC) {
     if (hits(n.query).length !== 0) {
       droppedNegatives += 1;
       continue;
     }
-    negatives.push(mk("negative", n.query, "offtopic", false, { url: "", title: "", body: "", lang: "", corpusVersion: "" } as RealPage, n.derivedFrom));
+    negatives.push(
+      mk(
+        'negative',
+        n.query,
+        'offtopic',
+        false,
+        { url: '', title: '', body: '', lang: '', corpusVersion: '' } as RealPage,
+        n.derivedFrom,
+      ),
+    );
   }
 
   // 全局去重（不同页可能派生出相同短查询）
@@ -470,16 +489,18 @@ function main(): void {
   }
   const positives = all.filter((x) => x.expectedUrl !== null);
 
-  writeFileSync(OUT_PATH, `${all.map((x) => JSON.stringify(x)).join("\n")}\n`, "utf8");
+  writeFileSync(OUT_PATH, `${all.map((x) => JSON.stringify(x)).join('\n')}\n`, 'utf8');
 
   // --- 分布统计（供 validateDistribution 与报告使用） ---
   const lengths = positives.map((x) => x.query.length).sort((a, b) => a - b);
   const at = (p: number): number =>
-    lengths.length === 0 ? 0 : lengths[Math.min(lengths.length - 1, Math.ceil(p * lengths.length) - 1)];
+    lengths.length === 0
+      ? 0
+      : lengths[Math.min(lengths.length - 1, Math.ceil(p * lengths.length) - 1)];
   const urlBearing = positives.filter((x) => x.urlBearing).length;
   const shortCount = positives.filter((x) => x.query.length <= 20).length;
   const langCounts = positives.reduce<Record<string, number>>((acc, x) => {
-    const lang = x.subset?.split(".").pop() ?? "?";
+    const lang = x.subset?.split('.').pop() ?? '?';
     acc[lang] = (acc[lang] ?? 0) + 1;
     return acc;
   }, {});
@@ -494,7 +515,7 @@ function main(): void {
 
   const stats = {
     generatedAt: new Date().toISOString(),
-    strategy: "C: 合成地址栏风格分布 + 真实集校验",
+    strategy: 'C: 合成地址栏风格分布 + 真实集校验',
     corpus: CORPUS_PATH,
     corpusPages: pages.length,
     queryCount: all.length,
@@ -521,15 +542,15 @@ function main(): void {
     },
     modelNote: MODEL_NOTE,
     notes: [
-      "查询文本逐字来自真实页面（标题/URL），expectedUrl 即来源页，每条正向查询过字面唯一性门禁。",
-      "分布按 eval/addressBarModel.ts 的意图占比重采样：URL 直达 / 短关键词 / 中英混排 / 短自然语言。",
-      "相比 v4（p50≈106 字符、多来自正文长片段），本集长度中位数目标 ~30、URL 占比 ~34%，更贴近地址栏。",
-      "查询仍是文档派生，不是真实地址栏日志；本集是近似考场，分布经 T2Ranking/ORCAS 校验（见 validateDistribution）。",
-      "裸域名级导航（github.com 类）多页歧义，当前 eval 要求唯一命中 1 页，故不计入评分集——已知局限。",
-      "负例含真实域名（不在本 500 页语料内），应返回零结果，是地址栏风格的合法负例。",
+      '查询文本逐字来自真实页面（标题/URL），expectedUrl 即来源页，每条正向查询过字面唯一性门禁。',
+      '分布按 eval/addressBarModel.ts 的意图占比重采样：URL 直达 / 短关键词 / 中英混排 / 短自然语言。',
+      '相比 v4（p50≈106 字符、多来自正文长片段），本集长度中位数目标 ~30、URL 占比 ~34%，更贴近地址栏。',
+      '查询仍是文档派生，不是真实地址栏日志；本集是近似考场，分布经 T2Ranking/ORCAS 校验（见 validateDistribution）。',
+      '裸域名级导航（github.com 类）多页歧义，当前 eval 要求唯一命中 1 页，故不计入评分集——已知局限。',
+      '负例含真实域名（不在本 500 页语料内），应返回零结果，是地址栏风格的合法负例。',
     ],
   };
-  writeFileSync(STATS_PATH, `${JSON.stringify(stats, null, 2)}\n`, "utf8");
+  writeFileSync(STATS_PATH, `${JSON.stringify(stats, null, 2)}\n`, 'utf8');
 
   console.log(`\n== 地址栏风格查询集 ==`);
   for (const spec of INTENT_TARGETS) {
@@ -539,7 +560,7 @@ function main(): void {
     );
   }
   console.log(
-    `negative          取 ${all.length - positives.length} 条（丢弃 ${droppedNegatives}），其中真实域名负例 ${negatives.filter((x) => x.derivedFrom === "manual:domain").length}`,
+    `negative          取 ${all.length - positives.length} 条（丢弃 ${droppedNegatives}），其中真实域名负例 ${negatives.filter((x) => x.derivedFrom === 'manual:domain').length}`,
   );
   console.log(
     `长度 p50=${stats.queryLength.p50} p90=${stats.queryLength.p90} max=${stats.queryLength.max}；URL 占比 ${(stats.urlBearing.ratio * 100).toFixed(1)}%（目标 ${(URL_BEARING_TARGET * 100).toFixed(0)}%）；≤20字符占比 ${(stats.shortQueryRatio.ratio * 100).toFixed(1)}%`,

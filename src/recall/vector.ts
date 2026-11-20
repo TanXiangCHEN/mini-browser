@@ -1,8 +1,4 @@
-import type {
-  RecallCandidate,
-  RecallChannel,
-  RecallSearchContext,
-} from "./types";
+import type { RecallCandidate, RecallChannel, RecallSearchContext } from './types';
 
 export interface VectorRecord {
   id: string;
@@ -93,7 +89,7 @@ export interface VectorDocument {
 }
 
 export class VectorChannel implements RecallChannel {
-  readonly name = "vec" as const;
+  readonly name = 'vec' as const;
   private readonly meta = new Map<string, { url: string; title: string }>();
 
   constructor(
@@ -104,9 +100,8 @@ export class VectorChannel implements RecallChannel {
   addDocuments(docs: readonly VectorDocument[]): void {
     const records: VectorRecord[] = [];
     for (const doc of docs) {
-      if (!doc || typeof doc.id !== "string") continue;
-      const embedding =
-        doc.embedding ?? this.embed(`${doc.title ?? ""} ${doc.body ?? ""}`.trim());
+      if (!doc || typeof doc.id !== 'string') continue;
+      const embedding = doc.embedding ?? this.embed(`${doc.title ?? ''} ${doc.body ?? ''}`.trim());
       this.meta.set(doc.id, { url: doc.url, title: doc.title });
       records.push({
         id: doc.id,
@@ -120,7 +115,7 @@ export class VectorChannel implements RecallChannel {
   }
 
   search(query: string, ctx: RecallSearchContext): Promise<RecallCandidate[]> {
-    if (ctx.signal.aborted || typeof query !== "string" || query.trim() === "") {
+    if (ctx.signal.aborted || typeof query !== 'string' || query.trim() === '') {
       return Promise.resolve([]);
     }
     const limit = Math.max(0, Math.min(ctx.limit, 8));
@@ -133,9 +128,9 @@ export class VectorChannel implements RecallChannel {
       const meta = this.meta.get(hit.id);
       return {
         id: hit.id,
-        source: "vec" as const,
-        url: meta?.url ?? "",
-        title: meta?.title ?? "",
+        source: 'vec' as const,
+        url: meta?.url ?? '',
+        title: meta?.title ?? '',
         score: hit.score,
       };
     });

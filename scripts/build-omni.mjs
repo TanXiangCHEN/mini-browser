@@ -9,35 +9,33 @@
  *
  * 运行：npm run build:omni（被 build 与 verify:all 自动调用）
  */
-import { build } from "esbuild";
-import { fileURLToPath } from "node:url";
-import { dirname, join } from "node:path";
-import { mkdirSync } from "node:fs";
+import { build } from 'esbuild';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { mkdirSync } from 'node:fs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const root = join(HERE, "..");
-const out = join(root, "electron", "omni", "engine.js");
+const root = join(HERE, '..');
+const out = join(root, 'electron', 'omni', 'engine.js');
 
 mkdirSync(dirname(out), { recursive: true });
 
 // 同时导出地址栏解析（queryParser）与拼音转写（pinyin），两者都是纯 TS、无原生依赖
 const entry = {
-  contents:
-    'export * from "./src/queryParser.ts";\n' +
-    'export * from "./src/pinyin.ts";\n',
+  contents: 'export * from "./src/queryParser.ts";\n' + 'export * from "./src/pinyin.ts";\n',
   resolveDir: root,
 };
 
 await build({
   stdin: entry,
   bundle: true,
-  format: "iife",
-  globalName: "MiniQuery",
-  platform: "browser",
-  target: "es2020",
+  format: 'iife',
+  globalName: 'MiniQuery',
+  platform: 'browser',
+  target: 'es2020',
   outfile: out,
-  logLevel: "warning",
-  legalComments: "none",
+  logLevel: 'warning',
+  legalComments: 'none',
 });
 
-console.log("[omni] 已生成 " + out);
+console.log('[omni] 已生成 ' + out);

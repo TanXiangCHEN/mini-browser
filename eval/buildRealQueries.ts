@@ -40,18 +40,18 @@
  *   npx tsx eval/buildRealQueries.ts
  *   npx tsx eval/buildRealQueries.ts --limit 200
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import type { EvalQuery } from "./buildQueries";
+import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { EvalQuery } from './buildQueries';
 
 const EVAL_DIR = dirname(fileURLToPath(import.meta.url));
-const CORPUS_PATH = join(EVAL_DIR, "corpus.real.jsonl");
-const OUT_PATH = join(EVAL_DIR, "queries.real.jsonl");
-const STATS_PATH = join(EVAL_DIR, "queries.real.stats.json");
+const CORPUS_PATH = join(EVAL_DIR, 'corpus.real.jsonl');
+const OUT_PATH = join(EVAL_DIR, 'queries.real.jsonl');
+const STATS_PATH = join(EVAL_DIR, 'queries.real.stats.json');
 
 const argv = process.argv.slice(2);
-const limitIdx = argv.indexOf("--limit");
+const limitIdx = argv.indexOf('--limit');
 const LIMIT = Math.max(1, Number(argv[limitIdx + 1]) || 120);
 
 interface RealPage {
@@ -82,23 +82,19 @@ interface RealQuery extends EvalQuery {
 }
 
 type Variant =
-  | "realTitle"
-  | "realTitlePrefix"
-  | "realBodyFragment"
-  | "realDescription"
-  | "realTwoSpan";
+  'realTitle' | 'realTitlePrefix' | 'realBodyFragment' | 'realDescription' | 'realTwoSpan';
 
 const VARIANTS: readonly Variant[] = [
-  "realTitle",
-  "realTitlePrefix",
-  "realBodyFragment",
-  "realDescription",
-  "realTwoSpan",
+  'realTitle',
+  'realTitlePrefix',
+  'realBodyFragment',
+  'realDescription',
+  'realTwoSpan',
 ];
 
 /** 与 buildQueries.normalizeForMatch 同口径：NFKC + 小写 + 空白折叠 */
 function norm(text: string): string {
-  return text.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  return text.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
 function words(text: string): string[] {
@@ -112,24 +108,24 @@ function hostOf(url: string): string {
   try {
     return new URL(url).hostname;
   } catch {
-    return "";
+    return '';
   }
 }
 
 /** 去掉站点后缀，保留标题主体（真实文本的清洗，不是生成） */
 function titleSubject(title: string): string {
   return title
-    .replace(/\s*[|–—-]\s*(MDN|Mozilla|Python documentation|docs\.python\.org)[^|–—-]*$/i, "")
+    .replace(/\s*[|–—-]\s*(MDN|Mozilla|Python documentation|docs\.python\.org)[^|–—-]*$/i, '')
     .replace(/\s*[|–—-]\s*[^|–—-]{0,30}$/u, (tail) =>
-      /\b(MDN|Mozilla|Python|docs)\b/i.test(tail) ? "" : tail,
+      /\b(MDN|Mozilla|Python|docs)\b/i.test(tail) ? '' : tail,
     )
     .trim();
 }
 
 function loadPages(): RealPage[] {
-  return readFileSync(CORPUS_PATH, "utf8")
+  return readFileSync(CORPUS_PATH, 'utf8')
     .split(/\r?\n/)
-    .filter((line) => line.trim() !== "")
+    .filter((line) => line.trim() !== '')
     .map((line) => JSON.parse(line) as RealPage);
 }
 
@@ -172,36 +168,39 @@ function sentencesOf(body: string): string[] {
 
 /** 与语料主题完全无关的查询：一部分是真实自然语言句子，一部分是纯乱码 */
 const NEGATIVES: readonly { query: string; derivedFrom: string }[] = [
-  { query: "今天晚饭吃什么以及周末去哪里爬山比较好", derivedFrom: "manual:off-topic" },
-  { query: "购买二手钢琴需要注意哪些搬运事项", derivedFrom: "manual:off-topic" },
-  { query: "船舶锚链保养与冬季防冻措施清单", derivedFrom: "manual:off-topic" },
-  { query: "应选择哪种型号的家用净水器滤芯", derivedFrom: "manual:off-topic" },
-  { query: "how to bake sourdough bread with a dutch oven", derivedFrom: "manual:off-topic" },
-  { query: "1998 world cup final lineups and ticket prices", derivedFrom: "manual:off-topic" },
-  { query: "knitting patterns for alpine yaks and llamas", derivedFrom: "manual:off-topic" },
-  { query: "pet grooming schedule for long haired rabbits", derivedFrom: "manual:off-topic" },
-  { query: "where to renew a passport in a small coastal town", derivedFrom: "manual:off-topic" },
-  { query: "best fertilizer schedule for indoor orchids in winter", derivedFrom: "manual:off-topic" },
-  { query: "elementary school bake sale volunteer signup sheet", derivedFrom: "manual:off-topic" },
-  { query: "how to tune a vintage carburetor on a motorcycle", derivedFrom: "manual:off-topic" },
-  { query: "asdkjh qwezxcv poiunm lkjhgf mnbvcx", derivedFrom: "manual:gibberish" },
-  { query: "zzq xxj vvk random gibberish tokens here", derivedFrom: "manual:gibberish" },
-  { query: "qwerty asdf zxcv poiuy lkjhg mnbv", derivedFrom: "manual:gibberish" },
-  { query: "lorem ipsum dolor sit amet consectetur garbage", derivedFrom: "manual:gibberish" },
-  { query: "bxnqwl ztvm kphrds aeiou ywxz", derivedFrom: "manual:gibberish" },
-  { query: "mnbvcxzlkjhgfdsapoiuytrewq 9981", derivedFrom: "manual:gibberish" },
-  { query: "qqww eerr ttyy uuii oopp aass ddff", derivedFrom: "manual:gibberish" },
-  { query: "vfr4tgbyhnujm ik9ol p0;-=]", derivedFrom: "manual:gibberish" },
-  { query: "zxasqw12 plmokn34 bvcxz56", derivedFrom: "manual:gibberish" },
-  { query: "the purple umbrella sang quietly on tuesday", derivedFrom: "manual:gibberish" },
-  { query: "grapefruit elevator maintenance logbook appendix", derivedFrom: "manual:off-topic" },
-  { query: "knitted cardigan patterns for winter festivals", derivedFrom: "manual:off-topic" },
+  { query: '今天晚饭吃什么以及周末去哪里爬山比较好', derivedFrom: 'manual:off-topic' },
+  { query: '购买二手钢琴需要注意哪些搬运事项', derivedFrom: 'manual:off-topic' },
+  { query: '船舶锚链保养与冬季防冻措施清单', derivedFrom: 'manual:off-topic' },
+  { query: '应选择哪种型号的家用净水器滤芯', derivedFrom: 'manual:off-topic' },
+  { query: 'how to bake sourdough bread with a dutch oven', derivedFrom: 'manual:off-topic' },
+  { query: '1998 world cup final lineups and ticket prices', derivedFrom: 'manual:off-topic' },
+  { query: 'knitting patterns for alpine yaks and llamas', derivedFrom: 'manual:off-topic' },
+  { query: 'pet grooming schedule for long haired rabbits', derivedFrom: 'manual:off-topic' },
+  { query: 'where to renew a passport in a small coastal town', derivedFrom: 'manual:off-topic' },
+  {
+    query: 'best fertilizer schedule for indoor orchids in winter',
+    derivedFrom: 'manual:off-topic',
+  },
+  { query: 'elementary school bake sale volunteer signup sheet', derivedFrom: 'manual:off-topic' },
+  { query: 'how to tune a vintage carburetor on a motorcycle', derivedFrom: 'manual:off-topic' },
+  { query: 'asdkjh qwezxcv poiunm lkjhgf mnbvcx', derivedFrom: 'manual:gibberish' },
+  { query: 'zzq xxj vvk random gibberish tokens here', derivedFrom: 'manual:gibberish' },
+  { query: 'qwerty asdf zxcv poiuy lkjhg mnbv', derivedFrom: 'manual:gibberish' },
+  { query: 'lorem ipsum dolor sit amet consectetur garbage', derivedFrom: 'manual:gibberish' },
+  { query: 'bxnqwl ztvm kphrds aeiou ywxz', derivedFrom: 'manual:gibberish' },
+  { query: 'mnbvcxzlkjhgfdsapoiuytrewq 9981', derivedFrom: 'manual:gibberish' },
+  { query: 'qqww eerr ttyy uuii oopp aass ddff', derivedFrom: 'manual:gibberish' },
+  { query: 'vfr4tgbyhnujm ik9ol p0;-=]', derivedFrom: 'manual:gibberish' },
+  { query: 'zxasqw12 plmokn34 bvcxz56', derivedFrom: 'manual:gibberish' },
+  { query: 'the purple umbrella sang quietly on tuesday', derivedFrom: 'manual:gibberish' },
+  { query: 'grapefruit elevator maintenance logbook appendix', derivedFrom: 'manual:off-topic' },
+  { query: 'knitted cardigan patterns for winter festivals', derivedFrom: 'manual:off-topic' },
 ];
 
 function q(
   page: RealPage,
   target: number,
-  variant: Variant | "negative",
+  variant: Variant | 'negative',
   query: string,
   derivedFrom: string,
   titleWordSet: ReadonlySet<string>,
@@ -209,13 +208,13 @@ function q(
 ): RealQuery {
   return {
     query,
-    expectedUrl: variant === "negative" ? null : page.url,
+    expectedUrl: variant === 'negative' ? null : page.url,
     variant,
     ambiguous: false,
-    subset: variant === "negative" ? undefined : `${variant}.${page.lang || "unknown"}`,
+    subset: variant === 'negative' ? undefined : `${variant}.${page.lang || 'unknown'}`,
     derivedFrom,
-    titleWordOverlap: variant === "negative" ? 0 : overlapRatio(query, titleWordSet),
-    host: variant === "negative" ? "" : hostOf(page.url),
+    titleWordOverlap: variant === 'negative' ? 0 : overlapRatio(query, titleWordSet),
+    host: variant === 'negative' ? '' : hostOf(page.url),
     ...extra,
   };
 }
@@ -226,18 +225,17 @@ function main(): void {
   console.log(`真实语料 ${pages.length} 篇  ${CORPUS_PATH}`);
 
   // 唯一性探测的语料视图：与评估实际灌库的文本一致（title + body + url）
-  const haystacks = pages.map((p) => norm([p.title, p.body, p.url].join("\n")));
+  const haystacks = pages.map((p) => norm([p.title, p.body, p.url].join('\n')));
   const hits = makeHitProbe(haystacks);
   const titleWordSets = pages.map(
     (p) => new Set(words(titleSubject(p.title)).filter((w) => w.length > 2)),
   );
 
-  const buckets = Object.fromEntries(
-    VARIANTS.map((v) => [v, [] as RealQuery[]]),
-  ) as Record<Variant, RealQuery[]>;
-  const dropped: Record<string, number> = Object.fromEntries(
-    VARIANTS.map((v) => [v, 0]),
-  );
+  const buckets = Object.fromEntries(VARIANTS.map((v) => [v, [] as RealQuery[]])) as Record<
+    Variant,
+    RealQuery[]
+  >;
+  const dropped: Record<string, number> = Object.fromEntries(VARIANTS.map((v) => [v, 0]));
   const prefixLengths: number[] = [];
 
   for (let i = 0; i < pages.length; i += 1) {
@@ -248,12 +246,12 @@ function main(): void {
     // --- realTitle：标题主体，天然唯一才保留 ---
     if (subject.length >= 10) {
       if (isUniqueTarget(hits(subject), i)) {
-        buckets.realTitle.push(q(page, i, "realTitle", subject, "title", tw));
+        buckets.realTitle.push(q(page, i, 'realTitle', subject, 'title', tw));
       } else dropped.realTitle += 1;
     } else dropped.realTitle += 1;
 
     // --- realTitlePrefix：真实标题的连续前缀，逐字加长到天然唯一 ---
-    let prefix = "";
+    let prefix = '';
     for (let n = 10; n <= Math.min(60, subject.length); n += 1) {
       const candidate = subject.slice(0, n);
       if (isUniqueTarget(hits(candidate), i)) {
@@ -264,7 +262,7 @@ function main(): void {
     if (prefix) {
       prefixLengths.push(prefix.length);
       buckets.realTitlePrefix.push(
-        q(page, i, "realTitlePrefix", prefix, "title", tw, {
+        q(page, i, 'realTitlePrefix', prefix, 'title', tw, {
           extraChars: prefix.length,
           candidateCount: 1,
           uniquenessProbe: subject,
@@ -277,12 +275,15 @@ function main(): void {
     // --- realBodyFragment：正文连续片段（从句中偏移开始、允许跨句），避开标题词 ---
     // 刻意不与 realDescription 用同一段：短句时 s.slice(0,140) 会等于整句，
     // 造成同一查询在两个变体里被算两次、扭曲变体权重。
-    let fragment = "";
+    let fragment = '';
     for (const s of sentences) {
       const at = page.body.indexOf(s);
       if (at < 0) continue;
       const start = at + Math.min(18, Math.max(1, Math.floor(s.length / 5)));
-      const window = page.body.slice(start, start + 150).replace(/\s+/g, " ").trim();
+      const window = page.body
+        .slice(start, start + 150)
+        .replace(/\s+/g, ' ')
+        .trim();
       if (window.length < 60 || window === s) continue;
       const fresh = words(window).filter((w) => !tw.has(w) && w.length > 3);
       if (fresh.length < 5) continue;
@@ -293,12 +294,12 @@ function main(): void {
     }
     if (fragment) {
       buckets.realBodyFragment.push(
-        q(page, i, "realBodyFragment", fragment, "body", tw, { candidateCount: 1 }),
+        q(page, i, 'realBodyFragment', fragment, 'body', tw, { candidateCount: 1 }),
       );
     } else dropped.realBodyFragment += 1;
 
     // --- realDescription：完整描述句（不截断），避开标题词 ---
-    let description = "";
+    let description = '';
     for (const s of sentences) {
       const fresh = words(s).filter((w) => !tw.has(w) && w.length > 3);
       if (fresh.length < 5) continue;
@@ -309,20 +310,20 @@ function main(): void {
     }
     if (description) {
       buckets.realDescription.push(
-        q(page, i, "realDescription", description, "body", tw, { candidateCount: 1 }),
+        q(page, i, 'realDescription', description, 'body', tw, { candidateCount: 1 }),
       );
     } else dropped.realDescription += 1;
 
     // --- realTwoSpan：同页两处相距较远的真实文本拼接，整体字面 0 命中 ---
-    let twoSpan = "";
+    let twoSpan = '';
     const first = sentences.find(
       (s) => s.length >= 50 && words(s).filter((w) => !tw.has(w) && w.length > 3).length >= 4,
     );
     if (first) {
       const at = page.body.indexOf(first);
       // split 时会 trim，个别句子无法在原文中定位；找不到就跳过，别从错误位置取第二段
-      const later = at < 0 ? "" : page.body.slice(at + first.length + 800);
-      const second = later === "" ? undefined : sentencesOf(later).find((s) => s.length >= 50);
+      const later = at < 0 ? '' : page.body.slice(at + first.length + 800);
+      const second = later === '' ? undefined : sentencesOf(later).find((s) => s.length >= 50);
       if (second) {
         const joined = `${first.slice(0, 90)} ${second.slice(0, 90)}`.trim();
         // 整体不允许在任何页面逐字出现，才是真正的「字面不可达」探针
@@ -331,10 +332,10 @@ function main(): void {
     }
     if (twoSpan) {
       buckets.realTwoSpan.push(
-        q(page, i, "realTwoSpan", twoSpan, "body+body", tw, {
+        q(page, i, 'realTwoSpan', twoSpan, 'body+body', tw, {
           literalUnreachable: true,
           candidateCount: 0,
-          uniquenessProbe: "同页两段真实正文拼接，整体在语料中字面 0 命中",
+          uniquenessProbe: '同页两段真实正文拼接，整体在语料中字面 0 命中',
         }),
       );
     } else dropped.realTwoSpan += 1;
@@ -363,11 +364,11 @@ function main(): void {
     negatives.push({
       query: n.query,
       expectedUrl: null,
-      variant: "negative",
+      variant: 'negative',
       ambiguous: false,
       derivedFrom: n.derivedFrom,
       titleWordOverlap: 0,
-      host: "",
+      host: '',
       candidateCount: 0,
     });
   }
@@ -386,26 +387,25 @@ function main(): void {
     all.push(item);
   }
   const positives = all.filter((x) => x.expectedUrl !== null);
-  writeFileSync(OUT_PATH, `${all.map((x) => JSON.stringify(x)).join("\n")}\n`, "utf8");
+  writeFileSync(OUT_PATH, `${all.map((x) => JSON.stringify(x)).join('\n')}\n`, 'utf8');
 
   // --- 质量报告：替代合成语料那套 sameContent / 镜像 / 归档指标 ---
   const lengths = positives.map((x) => x.query.length).sort((a, b) => a - b);
   const at = (p: number): number =>
-    lengths.length === 0 ? 0 : lengths[Math.min(lengths.length - 1, Math.ceil(p * lengths.length) - 1)];
+    lengths.length === 0
+      ? 0
+      : lengths[Math.min(lengths.length - 1, Math.ceil(p * lengths.length) - 1)];
   const byVariant: Record<string, { count: number; avgOverlap: number; avgLen: number }> = {};
   for (const variant of VARIANTS) {
     const group = all.filter((x) => x.variant === variant);
     byVariant[variant] = {
       count: group.length,
       avgOverlap:
-        group.length === 0
-          ? 0
-          : group.reduce((s, x) => s + x.titleWordOverlap, 0) / group.length,
-      avgLen:
-        group.length === 0 ? 0 : group.reduce((s, x) => s + x.query.length, 0) / group.length,
+        group.length === 0 ? 0 : group.reduce((s, x) => s + x.titleWordOverlap, 0) / group.length,
+      avgLen: group.length === 0 ? 0 : group.reduce((s, x) => s + x.query.length, 0) / group.length,
     };
   }
-  const langs = [...new Set(positives.map((x) => x.subset?.split(".").pop() ?? "?"))];
+  const langs = [...new Set(positives.map((x) => x.subset?.split('.').pop() ?? '?'))];
   const hosts = Object.entries(
     positives.reduce<Record<string, number>>((acc, x) => {
       acc[x.host] = (acc[x.host] ?? 0) + 1;
@@ -441,15 +441,15 @@ function main(): void {
     languages: langs,
     hosts,
     notes: [
-      "查询文本逐字来自真实页面（标题/正文），无模板句式、无同义词表、无 AI 改写。",
-      "expectedUrl 即查询文本所在的真实页面；每条正向查询都通过字面唯一性门禁。",
-      "realTwoSpan 是唯一字面 0 命中的变体；其余变体逐字可达，字面通道天然占优。",
-      "查询仍是文档派生，不是真实用户地址栏日志：本集解决语料分布，未解决查询分布。",
-      "向量阈值沿用 v3 标定值，未按本语料重调；语义净收益须用 --min-vec 9 消融对照量化。",
-      "与 v3 合成语料的指标跨语料不可比；审计字段不进入 runEval 的数据集指纹。",
+      '查询文本逐字来自真实页面（标题/正文），无模板句式、无同义词表、无 AI 改写。',
+      'expectedUrl 即查询文本所在的真实页面；每条正向查询都通过字面唯一性门禁。',
+      'realTwoSpan 是唯一字面 0 命中的变体；其余变体逐字可达，字面通道天然占优。',
+      '查询仍是文档派生，不是真实用户地址栏日志：本集解决语料分布，未解决查询分布。',
+      '向量阈值沿用 v3 标定值，未按本语料重调；语义净收益须用 --min-vec 9 消融对照量化。',
+      '与 v3 合成语料的指标跨语料不可比；审计字段不进入 runEval 的数据集指纹。',
     ],
   };
-  writeFileSync(STATS_PATH, `${JSON.stringify(stats, null, 2)}\n`, "utf8");
+  writeFileSync(STATS_PATH, `${JSON.stringify(stats, null, 2)}\n`, 'utf8');
 
   console.log(`\n== v4 查询集 ==`);
   for (const variant of VARIANTS) {

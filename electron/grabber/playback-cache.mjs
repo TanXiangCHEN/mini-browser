@@ -19,8 +19,14 @@
  */
 import { createHash } from "node:crypto";
 import {
-  existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, unlinkSync,
-  statSync, rmSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  writeFileSync,
+  renameSync,
+  unlinkSync,
+  statSync,
+  rmSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -45,10 +51,7 @@ export function segmentCacheKey(url) {
     const u = new URL(String(url || ""));
     if (u.protocol !== "http:" && u.protocol !== "https:") return "";
     const path = u.pathname.replace(/\/{2,}/g, "/").replace(/\/$/, "");
-    return createHash("sha256")
-      .update(`${u.host.toLowerCase()}${path}`)
-      .digest("hex")
-      .slice(0, 32);
+    return createHash("sha256").update(`${u.host.toLowerCase()}${path}`).digest("hex").slice(0, 32);
   } catch {
     return "";
   }
@@ -97,11 +100,13 @@ export function createPlaybackCache(dir, opts = {}) {
   const indexPath = join(root, "index.json");
   const maxBytes = clamp(
     Number(opts.maxBytes) > 0 ? Number(opts.maxBytes) : DEFAULT_CACHE_MAX_BYTES,
-    1024 ** 2, 64 * 1024 ** 3,
+    1024 ** 2,
+    64 * 1024 ** 3,
   );
   const ttlMs = clamp(
     Number(opts.ttlMs) > 0 ? Number(opts.ttlMs) : DEFAULT_CACHE_TTL_MS,
-    60 * 1000, 90 * 24 * 60 * 60 * 1000,
+    60 * 1000,
+    90 * 24 * 60 * 60 * 1000,
   );
   /** key -> { size, ts, host } */
   const entries = new Map();
@@ -116,13 +121,21 @@ export function createPlaybackCache(dir, opts = {}) {
     if (!existsSync(indexPath)) return;
     try {
       const data = JSON.parse(readFileSync(indexPath, "utf8"));
-      if (!data || data.version !== CACHE_VERSION || !data.entries || typeof data.entries !== "object") return;
+      if (
+        !data ||
+        data.version !== CACHE_VERSION ||
+        !data.entries ||
+        typeof data.entries !== "object"
+      )
+        return;
       for (const [key, rec] of Object.entries(data.entries)) {
         if (!KEY_RE.test(key) || !rec || !Number.isFinite(rec.size) || rec.size <= 0) continue;
         if (rec.size > MAX_SEGMENT_CACHE_BYTES) continue;
         try {
           if (statSync(fileFor(key)).size !== rec.size) continue;
-        } catch { continue; }
+        } catch {
+          continue;
+        }
         entries.set(key, {
           size: rec.size,
           ts: Number(rec.ts) > 0 ? Number(rec.ts) : Date.now(),
@@ -130,25 +143,36 @@ export function createPlaybackCache(dir, opts = {}) {
         });
         bytes += rec.size;
       }
-    } catch { /* 索引损坏：按空缓存重建，不抛给页面 */ }
+    } catch {
+      /* 索引损坏：按空缓存重建，不抛给页面 */
+    }
   }
 
   function flush() {
     try {
       mkdirSync(root, { recursive: true });
       const tmp = `${indexPath}.tmp`;
-      writeFileSync(tmp, JSON.stringify({
-        version: CACHE_VERSION,
-        updatedAt: Date.now(),
-        entries: Object.fromEntries(entries),
-      }), "utf8");
+      writeFileSync(
+        tmp,
+        JSON.stringify({
+          version: CACHE_VERSION,
+          updatedAt: Date.now(),
+          entries: Object.fromEntries(entries),
+        }),
+        "utf8",
+      );
       renameSync(tmp, indexPath);
-    } catch { /* 磁盘满 / 权限问题不应影响播放或下载 */ }
+    } catch {
+      /* 磁盘满 / 权限问题不应影响播放或下载 */
+    }
   }
 
   function scheduleFlush() {
     if (flushTimer) return;
-    flushTimer = setTimeout(() => { flushTimer = null; flush(); }, 80);
+    flushTimer = setTimeout(() => {
+      flushTimer = null;
+      flush();
+    }, 80);
     if (typeof flushTimer.unref === "function") flushTimer.unref();
   }
 
@@ -158,7 +182,11 @@ export function createPlaybackCache(dir, opts = {}) {
     entries.delete(key);
     bytes = Math.max(0, bytes - rec.size);
     counters.evicted += 1;
-    try { unlinkSync(fileFor(key)); } catch { /* 文件可能已被外部清理 */ }
+    try {
+      unlinkSync(fileFor(key));
+    } catch {
+      /* 文件可能已被外部清理 */
+    }
     scheduleFlush();
   }
 
@@ -191,7 +219,11 @@ export function createPlaybackCache(dir, opts = {}) {
       writeFileSync(tmp, buf);
       renameSync(tmp, path);
     } catch {
-      try { unlinkSync(tmp); } catch { /* 忽略 */ }
+      try {
+        unlinkSync(tmp);
+      } catch {
+        /* 忽略 */
+      }
       return false;
     }
     const old = entries.get(k);
@@ -212,7 +244,10 @@ export function createPlaybackCache(dir, opts = {}) {
   function get(key) {
     const k = String(key || "");
     const rec = entries.get(k);
-    if (!rec) { counters.misses += 1; return null; }
+    if (!rec) {
+      counters.misses += 1;
+      return null;
+    }
     try {
       const buf = readFileSync(fileFor(k));
       if (buf.length !== rec.size) throw new Error("size mismatch");
@@ -230,7 +265,11 @@ export function createPlaybackCache(dir, opts = {}) {
     const k = String(key || "");
     const rec = entries.get(k);
     if (!rec) return false;
-    try { return statSync(fileFor(k)).size === rec.size; } catch { return false; }
+    try {
+      return statSync(fileFor(k)).size === rec.size;
+    } catch {
+      return false;
+    }
   }
 
   function plan(urls) {
@@ -251,16 +290,30 @@ export function createPlaybackCache(dir, opts = {}) {
   }
 
   function clear() {
-    if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
     entries.clear();
     bytes = 0;
-    try { rmSync(segDir, { recursive: true, force: true }); } catch { /* 忽略 */ }
-    try { unlinkSync(indexPath); } catch { /* 忽略 */ }
+    try {
+      rmSync(segDir, { recursive: true, force: true });
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      unlinkSync(indexPath);
+    } catch {
+      /* 忽略 */
+    }
     flush();
   }
 
   function dispose() {
-    if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+    if (flushTimer) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
     flush();
     closed = true;
   }

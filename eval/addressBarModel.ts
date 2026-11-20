@@ -15,10 +15,10 @@
  */
 
 export type AddressBarIntent =
-  | "urlPrefix" // 完整 / 部分 URL，导航直达（地址栏最原生形态）
-  | "shortKeyword" // 短关键词 / 专有名词（API 名、函数名、技术词）
-  | "mixedLang" // 中英混排短查询（英文技术词 + 中文意图）
-  | "shortNL"; // 短自然语言问题
+  | 'urlPrefix' // 完整 / 部分 URL，导航直达（地址栏最原生形态）
+  | 'shortKeyword' // 短关键词 / 专有名词（API 名、函数名、技术词）
+  | 'mixedLang' // 中英混排短查询（英文技术词 + 中文意图）
+  | 'shortNL'; // 短自然语言问题
 
 export interface IntentTarget {
   intent: AddressBarIntent;
@@ -35,10 +35,10 @@ export interface IntentTarget {
  * 自然语言长问题占比小。该比例是假设，待 validateDistribution 校验。
  */
 export const INTENT_TARGETS: readonly IntentTarget[] = [
-  { intent: "urlPrefix", proportion: 0.34, lengthBand: [20, 110], note: "部分/完整 URL，导航直达" },
-  { intent: "shortKeyword", proportion: 0.34, lengthBand: [4, 30], note: "短关键词/专有名词" },
-  { intent: "mixedLang", proportion: 0.18, lengthBand: [6, 28], note: "中英混排短查询" },
-  { intent: "shortNL", proportion: 0.14, lengthBand: [12, 60], note: "短自然语言问题" },
+  { intent: 'urlPrefix', proportion: 0.34, lengthBand: [20, 110], note: '部分/完整 URL，导航直达' },
+  { intent: 'shortKeyword', proportion: 0.34, lengthBand: [4, 30], note: '短关键词/专有名词' },
+  { intent: 'mixedLang', proportion: 0.18, lengthBand: [6, 28], note: '中英混排短查询' },
+  { intent: 'shortNL', proportion: 0.14, lengthBand: [12, 60], note: '短自然语言问题' },
 ];
 
 /** 语言混合先验（与 INTENT_TARGETS 正交，用于按语言分配配额） */
@@ -62,7 +62,7 @@ export const URL_BEARING_TARGET = 0.34;
 export const DEVIATION_TOLERANCE = 0.3;
 
 export const MODEL_NOTE =
-  "本分布模型全部为假设先验（基于公开地址栏/搜索行为研究的一般结论），" +
-  "非本项目实测；由 eval/validateDistribution.ts 用 T2Ranking(中文)/ORCAS(英文) 校验，" +
-  "偏差超 DEVIATION_TOLERANCE 即调模型重采样。校验只能覆盖长度/语言/URL 占比等可度量维度，" +
-  "覆盖不了真实用户的真实意图分布；本集是近似考场，非真实日志。";
+  '本分布模型全部为假设先验（基于公开地址栏/搜索行为研究的一般结论），' +
+  '非本项目实测；由 eval/validateDistribution.ts 用 T2Ranking(中文)/ORCAS(英文) 校验，' +
+  '偏差超 DEVIATION_TOLERANCE 即调模型重采样。校验只能覆盖长度/语言/URL 占比等可度量维度，' +
+  '覆盖不了真实用户的真实意图分布；本集是近似考场，非真实日志。';

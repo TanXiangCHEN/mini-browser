@@ -18,17 +18,17 @@
  * 用法：
  *   npx tsx eval/diagnoseRelaxFalseRecall.ts
  */
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { PersistentIndex } from "../src/recall";
-import { canonicalUrl } from "../src/recall";
-import { ftsIndexText, stripIntentModifiers } from "../src/recall/fts";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { PersistentIndex } from '../src/recall';
+import { canonicalUrl } from '../src/recall';
+import { ftsIndexText, stripIntentModifiers } from '../src/recall/fts';
 
 const EVAL_DIR = dirname(fileURLToPath(import.meta.url));
-const CORPUS_PATH = join(EVAL_DIR, "corpus.real.jsonl");
-const QUERIES_PATH = join(EVAL_DIR, "queries.addressbar.jsonl");
+const CORPUS_PATH = join(EVAL_DIR, 'corpus.real.jsonl');
+const QUERIES_PATH = join(EVAL_DIR, 'queries.addressbar.jsonl');
 
 interface CorpusPage {
   url: string;
@@ -48,9 +48,9 @@ interface AddressBarQuery {
 }
 
 function loadJsonl<T>(path: string): T[] {
-  return readFileSync(path, "utf8")
+  return readFileSync(path, 'utf8')
     .split(/\r?\n/)
-    .filter((l) => l.trim() !== "")
+    .filter((l) => l.trim() !== '')
     .map((l) => JSON.parse(l) as T);
 }
 
@@ -67,7 +67,7 @@ function missingFromBody(query: string, body: string): string[] {
 
 async function main(): Promise<void> {
   if (!existsSync(CORPUS_PATH) || !existsSync(QUERIES_PATH)) {
-    console.error("缺少语料或查询集");
+    console.error('缺少语料或查询集');
     process.exit(1);
   }
   const pages = loadJsonl<CorpusPage>(CORPUS_PATH);
@@ -77,23 +77,21 @@ async function main(): Promise<void> {
   // ---- 词级文档频率 ----
   const df = new Map<string, number>();
   for (const p of pages) {
-    for (const t of new Set(tokensOf(`${p.title ?? ""} ${p.body ?? ""}`))) {
+    for (const t of new Set(tokensOf(`${p.title ?? ''} ${p.body ?? ''}`))) {
       df.set(t, (df.get(t) ?? 0) + 1);
     }
   }
   const total = pages.length;
 
-  const dbDir = mkdtempSync(join(tmpdir(), "omnibox-relax-"));
+  const dbDir = mkdtempSync(join(tmpdir(), 'omnibox-relax-'));
   const index = new PersistentIndex({
-    dbPath: join(dbDir, "index.db"),
+    dbPath: join(dbDir, 'index.db'),
     maxAliasesPerDoc: 3,
   });
 
   // 只看 shortNL（正例）与 mixedLang
   const targets = queries.filter(
-    (q) =>
-      q.expectedUrl !== null &&
-      (q.variant === "shortNL" || q.variant === "mixedLang"),
+    (q) => q.expectedUrl !== null && (q.variant === 'shortNL' || q.variant === 'mixedLang'),
   );
 
   try {
@@ -119,13 +117,11 @@ async function main(): Promise<void> {
       const ctx = {
         signal: new AbortController().signal,
         limit: 8,
-        locale: "zh-CN",
+        locale: 'zh-CN',
       };
       const full = await index.fts.search(q.query, ctx);
       const expectedKey = canonicalUrl(q.expectedUrl!) || q.expectedUrl!;
-      const idx = full.findIndex(
-        (c) => (canonicalUrl(c.url) || c.url) === expectedKey,
-      );
+      const idx = full.findIndex((c) => (canonicalUrl(c.url) || c.url) === expectedKey);
       const rank = idx < 0 ? 0 : idx + 1;
       if (rank === 1) continue;
 
@@ -144,8 +140,7 @@ async function main(): Promise<void> {
       );
 
       // 噪声页是不是只靠被剥掉的意图词命中
-      const winnerMissing =
-        winnerPage ? missingFromBody(q.query, winnerPage.body) : [];
+      const winnerMissing = winnerPage ? missingFromBody(q.query, winnerPage.body) : [];
       const winnerUrlHasIntent =
         strip !== null &&
         winnerPage !== undefined &&
@@ -154,21 +149,26 @@ async function main(): Promise<void> {
           : false;
 
       suspicious += 1;
-      console.log(`[${q.variant}${q.subset ? "." + q.subset : ""}] ${JSON.stringify(q.query)}`);
-      console.log(`  期望页排名：${rank === 0 ? "未进候选池" : rank}`);
+      console.log(`[${q.variant}${q.subset ? '.' + q.subset : ''}] ${JSON.stringify(q.query)}`);
+      console.log(`  期望页排名：${rank === 0 ? '未进候选池' : rank}`);
       console.log(`  Top1（噪声页）：${winner.url}`);
-      console.log(`    标题：${winnerPage?.title ?? "（不在语料里）"}`);
-      console.log(`    score=${winner.score.toFixed(4)} matchKind=${winner.matchKind ?? "-"} source=${winner.source}`);
+      console.log(`    标题：${winnerPage?.title ?? '（不在语料里）'}`);
+      console.log(
+        `    score=${winner.score.toFixed(4)} matchKind=${winner.matchKind ?? '-'} source=${winner.source}`,
+      );
       console.log(`  期望页：${expectedKey}`);
-      console.log(`    标题：${expectedPage?.title ?? "（不在语料里）"}`);
+      console.log(`    标题：${expectedPage?.title ?? '（不在语料里）'}`);
       console.log(
-        `  剥意图词后：${JSON.stringify(strip?.text ?? "-")} → 噪声页排名 ${strippedWinnerIdx < 0 ? "掉出" : strippedWinnerIdx + 1}、期望页排名 ${strippedExpectedIdx < 0 ? "掉出" : strippedExpectedIdx + 1}`,
+        `  剥意图词后：${JSON.stringify(strip?.text ?? '-')} → 噪声页排名 ${strippedWinnerIdx < 0 ? '掉出' : strippedWinnerIdx + 1}、期望页排名 ${strippedExpectedIdx < 0 ? '掉出' : strippedExpectedIdx + 1}`,
       );
       console.log(
-        `  噪声页正文里缺查询词：${winnerMissing.length > 0 ? winnerMissing.join(" ") : "（不缺）"}`,
+        `  噪声页正文里缺查询词：${winnerMissing.length > 0 ? winnerMissing.join(' ') : '（不缺）'}`,
       );
       console.log(
-        `  Top3：${full.slice(0, 3).map((c) => c.url.replace("https://developer.mozilla.org", "…")).join(" | ")}`,
+        `  Top3：${full
+          .slice(0, 3)
+          .map((c) => c.url.replace('https://developer.mozilla.org', '…'))
+          .join(' | ')}`,
       );
       console.log();
     }

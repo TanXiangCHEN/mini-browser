@@ -9,10 +9,10 @@
  *
  * 用法：npx tsx eval/calibrateVec.ts
  */
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { embedBatch, warmupEmbedder } from "../demo/embed";
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { embedBatch, warmupEmbedder } from '../demo/embed';
 
 const EVAL_DIR = dirname(fileURLToPath(import.meta.url));
 
@@ -28,10 +28,10 @@ interface QueryRow {
 }
 
 function readJsonl<T>(file: string): T[] {
-  return readFileSync(join(EVAL_DIR, file), "utf8")
+  return readFileSync(join(EVAL_DIR, file), 'utf8')
     .trim()
-    .split("\n")
-    .filter((line) => line.trim() !== "")
+    .split('\n')
+    .filter((line) => line.trim() !== '')
     .map((line) => JSON.parse(line) as T);
 }
 
@@ -68,21 +68,21 @@ function quantiles(values: number[]): Record<string, number> {
 function fmt(row: Record<string, number>): string {
   return Object.entries(row)
     .map(([k, v]) => `${k}=${v.toFixed(3)}`)
-    .join("  ");
+    .join('  ');
 }
 
-const corpus = readJsonl<CorpusRow>("corpus.jsonl");
-const queries = readJsonl<QueryRow>("queries.jsonl").filter((q) => q.expectedUrl);
+const corpus = readJsonl<CorpusRow>('corpus.jsonl');
+const queries = readJsonl<QueryRow>('queries.jsonl').filter((q) => q.expectedUrl);
 
 console.log(`语料 ${corpus.length} 篇 / 正向查询 ${queries.length} 条，开始批量编码…`);
 await warmupEmbedder();
 const t0 = Date.now();
-const docVecs = await embedBatch(
-  corpus.map((p) => `${p.title ?? ""} ${p.body ?? ""}`.trim()),
-);
+const docVecs = await embedBatch(corpus.map((p) => `${p.title ?? ''} ${p.body ?? ''}`.trim()));
 console.log(`文档向量完成：${((Date.now() - t0) / 1000).toFixed(1)}s`);
 const queryVecs = await embedBatch(queries.map((q) => q.query));
-console.log(`查询向量完成，维度=${queryVecs[0]?.length ?? 0}；总耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+console.log(
+  `查询向量完成，维度=${queryVecs[0]?.length ?? 0}；总耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s`,
+);
 
 const byUrl = new Map<string, number[]>();
 corpus.forEach((p, i) => {
@@ -120,17 +120,21 @@ for (let i = 0; i < queries.length; i += 1) {
 
 console.log(`\n相关对 pos (n=${pos.length})  ${fmt(quantiles(pos))}`);
 console.log(`不相关对 neg (n=${neg.length})  ${fmt(quantiles(neg))}`);
-console.log("\n按变体看相关对中位数（语义类查询应该明显被真模型抬起来）：");
+console.log('\n按变体看相关对中位数（语义类查询应该明显被真模型抬起来）：');
 for (const [variant, values] of [...posByVariant.entries()].sort()) {
   const q = quantiles(values);
-  console.log(`  ${variant.padEnd(16)} n=${String(values.length).padStart(4)}  p5=${q.p5.toFixed(3)}  p50=${q.p50.toFixed(3)}  p95=${q.p95.toFixed(3)}`);
+  console.log(
+    `  ${variant.padEnd(16)} n=${String(values.length).padStart(4)}  p5=${q.p5.toFixed(3)}  p50=${q.p50.toFixed(3)}  p95=${q.p95.toFixed(3)}`,
+  );
 }
 const negP99 = quantiles(neg).p99;
 console.log(`\n建议阈值起点：neg.p99 = ${negP99.toFixed(3)}`);
 for (const t of [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]) {
   const keptPos = pos.filter((s) => s >= t).length / pos.length;
   const keptNeg = neg.filter((s) => s >= t).length / neg.length;
-  console.log(`  阈值 ${t.toFixed(2)}：保留相关 ${(keptPos * 100).toFixed(1)}% / 放进噪声 ${(keptNeg * 100).toFixed(2)}%`);
+  console.log(
+    `  阈值 ${t.toFixed(2)}：保留相关 ${(keptPos * 100).toFixed(1)}% / 放进噪声 ${(keptNeg * 100).toFixed(2)}%`,
+  );
 }
 
 // 查询级置信门槛的依据：正向查询与全体文档的最高余弦。
@@ -147,9 +151,7 @@ console.log(`\n正向查询 (n=${posBest.length}) 与全体文档的最高余弦
 
 // 误召回率的关键：负例查询与「全体文档」的最大余弦。
 // 只要有一条文档过线，vec 通道就会返回非空结果，负例就可能被判误召回。
-const negatives = readJsonl<QueryRow>("queries.jsonl").filter(
-  (q) => q.variant === "negative",
-);
+const negatives = readJsonl<QueryRow>('queries.jsonl').filter((q) => q.variant === 'negative');
 if (negatives.length > 0) {
   const negQueryVecs = await embedBatch(negatives.map((q) => q.query));
   const maxScores = negQueryVecs.map((v) => {

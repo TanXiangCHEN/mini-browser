@@ -11,17 +11,17 @@
  *
  * 同时打印页面内读到的指纹，便于对照真 Chrome 与 Electron 的差异。
  */
-import { spawn } from "node:child_process";
-import http from "node:http";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { spawn } from 'node:child_process';
+import http from 'node:http';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
-const TMP = join(ROOT, ".tmp", "viggle");
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const TMP = join(ROOT, '.tmp', 'viggle');
 const CDP_PORT = 8921;
-const CHROME = "C:/Program Files/Google/Chrome/Application/chrome.exe";
-const TARGET = "https://portal.viggle.ai/";
+const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+const TARGET = 'https://portal.viggle.ai/';
 
 mkdirSync(TMP, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -129,62 +129,108 @@ async function pollUntilSolved(readState, ms = 75000) {
     if (!s) continue;
     last = s;
     if (s.tokenLen > 0) return { solved: true, state: s };
-    if (/验证失败|verification failed|failed to verify/i.test(s.text || "")) {
-      return { solved: false, reason: "页面显示验证失败", state: s };
+    if (/验证失败|verification failed|failed to verify/i.test(s.text || '')) {
+      return { solved: false, reason: '页面显示验证失败', state: s };
     }
   }
-  return { solved: false, reason: "超时未拿到 token", state: last };
+  return { solved: false, reason: '超时未拿到 token', state: last };
 }
 
 // ---------------------------------------------------------------------------
 async function runChrome() {
-  const proc = spawn(CHROME, [
-    `--remote-debugging-port=${CDP_PORT}`,
-    `--user-data-dir=${join(TMP, "chrome-profile")}`,
-    "--no-first-run", "--no-default-browser-check",
-    "--window-size=1360,900", "--window-position=0,0", "about:blank",
-  ], { stdio: "ignore" });
+  const proc = spawn(
+    CHROME,
+    [
+      `--remote-debugging-port=${CDP_PORT}`,
+      `--user-data-dir=${join(TMP, 'chrome-profile')}`,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--window-size=1360,900',
+      '--window-position=0,0',
+      'about:blank',
+    ],
+    { stdio: 'ignore' },
+  );
 
-  const getJSON = (path) => new Promise((res, rej) => {
-    http.get({ host: "127.0.0.1", port: CDP_PORT, path }, (r) => {
-      let b = ""; r.on("data", (c) => (b += c));
-      r.on("end", () => { try { res(JSON.parse(b)); } catch (e) { rej(e); } });
-    }).on("error", rej);
-  });
+  const getJSON = (path) =>
+    new Promise((res, rej) => {
+      http
+        .get({ host: '127.0.0.1', port: CDP_PORT, path }, (r) => {
+          let b = '';
+          r.on('data', (c) => (b += c));
+          r.on('end', () => {
+            try {
+              res(JSON.parse(b));
+            } catch (e) {
+              rej(e);
+            }
+          });
+        })
+        .on('error', rej);
+    });
   let ver = null;
-  for (let i = 0; i < 60; i++) { try { ver = await getJSON("/json/version"); break; } catch { await sleep(300); } }
-  const list = await getJSON("/json/list");
-  const page = list.find((t) => t.type === "page");
+  for (let i = 0; i < 60; i++) {
+    try {
+      ver = await getJSON('/json/version');
+      break;
+    } catch {
+      await sleep(300);
+    }
+  }
+  const list = await getJSON('/json/list');
+  const page = list.find((t) => t.type === 'page');
   const ws = new WebSocket(page.webSocketDebuggerUrl);
-  let id = 0; const pending = new Map(); const console_ = [];
-  const send = (method, params = {}) => new Promise((res) => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
-  ws.addEventListener("message", (ev) => {
+  let id = 0;
+  const pending = new Map();
+  const console_ = [];
+  const send = (method, params = {}) =>
+    new Promise((res) => {
+      const i = ++id;
+      pending.set(i, res);
+      ws.send(JSON.stringify({ id: i, method, params }));
+    });
+  ws.addEventListener('message', (ev) => {
     const m = JSON.parse(ev.data);
-    if (m.id && pending.has(m.id)) { pending.get(m.id)(m.result); pending.delete(m.id); }
-    if (m.method === "Runtime.consoleAPICalled") console_.push(`[${m.params.type}] ` + (m.params.args || []).map((a) => a.value ?? a.description).join(" "));
+    if (m.id && pending.has(m.id)) {
+      pending.get(m.id)(m.result);
+      pending.delete(m.id);
+    }
+    if (m.method === 'Runtime.consoleAPICalled')
+      console_.push(
+        `[${m.params.type}] ` +
+          (m.params.args || []).map((a) => a.value ?? a.description).join(' '),
+      );
   });
-  await new Promise((r) => ws.addEventListener("open", r, { once: true }));
-  await send("Runtime.enable");
-  await send("Page.enable");
-  await send("Page.navigate", { url: TARGET });
+  await new Promise((r) => ws.addEventListener('open', r, { once: true }));
+  await send('Runtime.enable');
+  await send('Page.enable');
+  await send('Page.navigate', { url: TARGET });
   await sleep(11000);
-  const click = await send("Runtime.evaluate", { expression: CLICK_LOGIN, returnByValue: true });
+  const click = await send('Runtime.evaluate', { expression: CLICK_LOGIN, returnByValue: true });
   await sleep(3500);
-  const submit = await send("Runtime.evaluate", { expression: FILL_SUBMIT, returnByValue: true });
+  const submit = await send('Runtime.evaluate', { expression: FILL_SUBMIT, returnByValue: true });
   const readState = async () => {
-    const r = await send("Runtime.evaluate", { expression: READ_STATE, returnByValue: true });
+    const r = await send('Runtime.evaluate', { expression: READ_STATE, returnByValue: true });
     const raw = r?.result?.value;
     return raw ? JSON.parse(raw) : null;
   };
   const verdict = await pollUntilSolved(readState);
-  ws.close(); proc.kill();
-  return { mode: "chrome", browser: ver.Browser, click: click?.result?.value, submit: submit?.result?.value, verdict, console: console_.slice(0, 15) };
+  ws.close();
+  proc.kill();
+  return {
+    mode: 'chrome',
+    browser: ver.Browser,
+    click: click?.result?.value,
+    submit: submit?.result?.value,
+    verdict,
+    console: console_.slice(0, 15),
+  };
 }
 
 // ---------------------------------------------------------------------------
 async function runElectron() {
-  const probe = join(TMP, "probe.cjs");
-  const out = join(TMP, "electron.json");
+  const probe = join(TMP, 'probe.cjs');
+  const out = join(TMP, 'electron.json');
   const code = `
 const { app, BrowserWindow, WebContentsView } = require("electron");
 const fs = require("node:fs");
@@ -261,45 +307,68 @@ app.whenReady().then(async () => {
   app.exit(1);
 });
 `;
-  writeFileSync(probe, code, "utf8");
-  const electronBin = join(ROOT, "node_modules", ".bin", process.platform === "win32" ? "electron.cmd" : "electron");
-  const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== "ELECTRON_RUN_AS_NODE"));
+  writeFileSync(probe, code, 'utf8');
+  const electronBin = join(
+    ROOT,
+    'node_modules',
+    '.bin',
+    process.platform === 'win32' ? 'electron.cmd' : 'electron',
+  );
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(([k]) => k !== 'ELECTRON_RUN_AS_NODE'),
+  );
   await new Promise((resolve) => {
-    const proc = spawn(electronBin, [".tmp/viggle/probe.cjs"], { cwd: ROOT, env, stdio: "ignore", shell: true });
-    const timer = setTimeout(() => { try { proc.kill(); } catch {} resolve(); }, 180000);
-    proc.on("exit", () => { clearTimeout(timer); resolve(); });
+    const proc = spawn(electronBin, ['.tmp/viggle/probe.cjs'], {
+      cwd: ROOT,
+      env,
+      stdio: 'ignore',
+      shell: true,
+    });
+    const timer = setTimeout(() => {
+      try {
+        proc.kill();
+      } catch {}
+      resolve();
+    }, 180000);
+    proc.on('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
   });
-  if (!existsSync(out)) throw new Error("Electron 探针无输出");
-  return JSON.parse(readFileSync(out, "utf8"));
+  if (!existsSync(out)) throw new Error('Electron 探针无输出');
+  return JSON.parse(readFileSync(out, 'utf8'));
 }
 
 // ---------------------------------------------------------------------------
-const modeArg = process.argv.find((a) => a.startsWith("--mode="))?.split("=")[1] || "both";
-if (modeArg === "chrome" || modeArg === "both") {
+const modeArg = process.argv.find((a) => a.startsWith('--mode='))?.split('=')[1] || 'both';
+if (modeArg === 'chrome' || modeArg === 'both') {
   const r = await runChrome();
-  writeFileSync(join(TMP, "chrome.json"), JSON.stringify(r, null, 1));
-  console.log("=== Chrome（基线）===");
-  console.log("browser :", r.browser);
-  console.log("click   :", r.click);
-  console.log("结果    :", r.verdict.solved ? "✅ 拿到 token（验证通过）" : `❌ ${r.verdict.reason}`);
-  console.log("指纹    :", JSON.stringify(r.verdict.state?.fp));
-  console.log("iframes :", JSON.stringify(r.verdict.state?.allIframes));
-  console.log("tsEls   :", JSON.stringify(r.verdict.state?.tsEls));
-  console.log("buttons :", JSON.stringify(r.verdict.state?.buttons));
-  console.log("inputs  :", JSON.stringify(r.verdict.state?.inputs));
+  writeFileSync(join(TMP, 'chrome.json'), JSON.stringify(r, null, 1));
+  console.log('=== Chrome（基线）===');
+  console.log('browser :', r.browser);
+  console.log('click   :', r.click);
+  console.log(
+    '结果    :',
+    r.verdict.solved ? '✅ 拿到 token（验证通过）' : `❌ ${r.verdict.reason}`,
+  );
+  console.log('指纹    :', JSON.stringify(r.verdict.state?.fp));
+  console.log('iframes :', JSON.stringify(r.verdict.state?.allIframes));
+  console.log('tsEls   :', JSON.stringify(r.verdict.state?.tsEls));
+  console.log('buttons :', JSON.stringify(r.verdict.state?.buttons));
+  console.log('inputs  :', JSON.stringify(r.verdict.state?.inputs));
 }
-if (modeArg === "electron" || modeArg === "both") {
+if (modeArg === 'electron' || modeArg === 'both') {
   const r = await runElectron();
-  writeFileSync(join(TMP, "electron.json"), JSON.stringify(r, null, 1));
-  console.log("=== Electron（修复后）===");
-  console.log("click   :", r.click);
-  console.log("submit  :", r.submit);
-  console.log("结果    :", r.solved ? "✅ 拿到 token（验证通过）" : `❌ ${r.reason}`);
-  console.log("指纹    :", JSON.stringify(r.state?.fp));
-  console.log("iframes :", JSON.stringify(r.state?.allIframes));
-  console.log("tsEls   :", JSON.stringify(r.state?.tsEls));
-  console.log("buttons :", JSON.stringify(r.state?.buttons));
-  console.log("inputs  :", JSON.stringify(r.state?.inputs));
-  console.log("console :", (r.console || []).slice(0, 12).join("\n          "));
-  if (r.error) console.log("error   :", r.error);
+  writeFileSync(join(TMP, 'electron.json'), JSON.stringify(r, null, 1));
+  console.log('=== Electron（修复后）===');
+  console.log('click   :', r.click);
+  console.log('submit  :', r.submit);
+  console.log('结果    :', r.solved ? '✅ 拿到 token（验证通过）' : `❌ ${r.reason}`);
+  console.log('指纹    :', JSON.stringify(r.state?.fp));
+  console.log('iframes :', JSON.stringify(r.state?.allIframes));
+  console.log('tsEls   :', JSON.stringify(r.state?.tsEls));
+  console.log('buttons :', JSON.stringify(r.state?.buttons));
+  console.log('inputs  :', JSON.stringify(r.state?.inputs));
+  console.log('console :', (r.console || []).slice(0, 12).join('\n          '));
+  if (r.error) console.log('error   :', r.error);
 }

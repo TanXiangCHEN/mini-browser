@@ -18,7 +18,11 @@ import { segmentGroupKey } from "./stream.mjs";
 export const REFRESH_MAX_AGE_MS = 5 * 60 * 1000;
 
 function parseUrl(u) {
-  try { return new URL(String(u)); } catch { return null; }
+  try {
+    return new URL(String(u));
+  } catch {
+    return null;
+  }
 }
 
 /** 精确来源键：host + 完整 pathname（不含 query，签名一般都在 query 里） */
@@ -39,14 +43,14 @@ function collect(sightings = [], opts = {}) {
   const wcId = Number.isFinite(Number(opts.wcId)) ? Number(opts.wcId) : null;
   const out = [];
   for (const raw of Array.isArray(sightings) ? sightings : []) {
-    const s = typeof raw === "string" ? { url: raw } : (raw || {});
+    const s = typeof raw === "string" ? { url: raw } : raw || {};
     const url = String(s.url || "");
     const x = parseUrl(url);
     if (!x || !httpOnly(url)) continue;
     const ts = Number(s.ts) || 0;
     // 没有时间戳的观察（例如某些测试夹具）仍可用，但必须比旧地址更新
     if (ts && now - ts > maxAge) continue;
-    if (sinceTs > 0 && ts + 1 < sinceTs) continue;   // 比原地址还旧 → 不算新
+    if (sinceTs > 0 && ts + 1 < sinceTs) continue; // 比原地址还旧 → 不算新
     if (wcId !== null && Number.isFinite(Number(s.wcId)) && Number(s.wcId) !== wcId) continue;
     out.push({ url, x, ts, key: sourceKey(url), group: segmentGroupKey(url) });
   }
@@ -77,8 +81,14 @@ export function refreshSignedUrl(url, sightings = [], opts = {}) {
   // 精确匹配（同 host + 同 path）不受此限制，仍可替换成页面刚请求过的新地址。
   const templateSince = Number(opts.sinceTs) || 0;
   const sibling = list
-    .filter((s) => s.group === group && s.key !== key && s.x.search && s.x.search !== x.search &&
-      (!templateSince || s.ts > templateSince))
+    .filter(
+      (s) =>
+        s.group === group &&
+        s.key !== key &&
+        s.x.search &&
+        s.x.search !== x.search &&
+        (!templateSince || s.ts > templateSince),
+    )
     .sort((a, b) => b.ts - a.ts)[0];
   if (sibling) {
     const next = new URL(original);
@@ -109,8 +119,9 @@ export function findFreshPlaylist(url, sightings = [], opts = {}) {
   const original = String(url || "");
   const x = parseUrl(original);
   if (!x) return "";
-  const list = collect(sightings, opts).filter((s) =>
-    /\.(?:m3u8|mpd)$/i.test(s.x.pathname) && s.url !== original);
+  const list = collect(sightings, opts).filter(
+    (s) => /\.(?:m3u8|mpd)$/i.test(s.x.pathname) && s.url !== original,
+  );
   if (!list.length) return "";
   const samePath = list.filter((s) => s.key === sourceKey(original)).sort((a, b) => b.ts - a.ts)[0];
   if (samePath) return samePath.url;

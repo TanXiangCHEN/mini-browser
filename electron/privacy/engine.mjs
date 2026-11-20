@@ -17,12 +17,29 @@ import { join } from "node:path";
 import { createRequire } from "node:module";
 import { isMainProcessRequest } from "../grabber/netguard.mjs";
 import {
-  normalizePolicy, policyWithPreset, OPTION_KEYS, LEVEL_PRESETS, LEVEL_LABELS,
-  OPTION_LABELS, DEFAULT_LEVEL, TRACKER_HOSTS, TRACKER_PATH_RES,
-  VERIFICATION_HOSTS, isVerificationHost, DEFAULT_VERIFICATION_FRIENDLY_HOSTS,
+  normalizePolicy,
+  policyWithPreset,
+  OPTION_KEYS,
+  LEVEL_PRESETS,
+  LEVEL_LABELS,
+  OPTION_LABELS,
+  DEFAULT_LEVEL,
+  TRACKER_HOSTS,
+  TRACKER_PATH_RES,
+  VERIFICATION_HOSTS,
+  isVerificationHost,
+  DEFAULT_VERIFICATION_FRIENDLY_HOSTS,
   isVerificationFriendlyHost,
-  isThirdParty, sanitizeRequestHeaders, sanitizeResponseHeaders, evaluateRequest,
-  permissionsFor, evaluateDownload, emptyStats, STAT_KEYS, STAT_LABELS, NEVER_ALLOWED,
+  isThirdParty,
+  sanitizeRequestHeaders,
+  sanitizeResponseHeaders,
+  evaluateRequest,
+  permissionsFor,
+  evaluateDownload,
+  emptyStats,
+  STAT_KEYS,
+  STAT_LABELS,
+  NEVER_ALLOWED,
   buildClientHintHeaders,
 } from "./policy.mjs";
 
@@ -74,7 +91,7 @@ function buildSessionProfile(need = {}) {
 
   const cores = pickOne(CORE_CHOICES);
   // 内存与核数稍微联动：低核配大内存不常见。仅做温和约束，不追求强相关。
-  const memPool = cores <= 4 ? [4, 8] : (cores <= 8 ? [8, 16] : [16]);
+  const memPool = cores <= 4 ? [4, 8] : cores <= 8 ? [8, 16] : [16];
   const memory = pickOne(memPool);
 
   // 任务栏占位：24..80 之间随机，且保证不到 screenHeight 的一半
@@ -87,9 +104,14 @@ function buildSessionProfile(need = {}) {
   const gpc = Math.random() < 0.35;
 
   return {
-    cores, memory, screenWidth: scrW, screenHeight: scrH,
-    availHeight: availH, devicePixelRatio: dpr,
-    doNotTrack: dnt, gpc,
+    cores,
+    memory,
+    screenWidth: scrW,
+    screenHeight: scrH,
+    availHeight: availH,
+    devicePixelRatio: dpr,
+    doNotTrack: dnt,
+    gpc,
     /** 供自检与 UI 展示：这份画像是本次会话固定的 */
     generatedAt: Date.now(),
   };
@@ -120,7 +142,17 @@ function withTimeout(promise, timeoutMs = 2000, fallback = undefined) {
   ]);
 }
 
-export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, getViews = () => [], profileNeed = () => ({}), permissionGate = null, chromeMajor = 156, chromeFull = "" }) {
+export function createPrivacyEngine({
+  ses,
+  dir,
+  fromId,
+  broadcast = () => {},
+  getViews = () => [],
+  profileNeed = () => ({}),
+  permissionGate = null,
+  chromeMajor = 156,
+  chromeFull = "",
+}) {
   /**
    * 当前绑定的会话。可以换（rebindSession）：无痕分区必须与主分区享受同一套防护，
    * 否则"隐私模式"会变成"无防护模式"——那比不给无痕窗口更糟。
@@ -131,12 +163,20 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
   const statsPath = join(dir, STATS_FILE);
 
   function readJson(path, fallback) {
-    try { return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : fallback; }
-    catch { return fallback; }
+    try {
+      return existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : fallback;
+    } catch {
+      return fallback;
+    }
   }
   function writeJson(path, value) {
-    try { writeFileSync(path, JSON.stringify(value, null, 2), "utf8"); return true; }
-    catch (err) { console.warn(`[privacy] 写入失败：${err?.message ?? err}`); return false; }
+    try {
+      writeFileSync(path, JSON.stringify(value, null, 2), "utf8");
+      return true;
+    } catch (err) {
+      console.warn(`[privacy] 写入失败：${err?.message ?? err}`);
+      return false;
+    }
   }
 
   let policy = normalizePolicy(readJson(policyPath, null));
@@ -199,28 +239,45 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
     return true;
   }
 
-  function savePolicy() { writeJson(policyPath, policy); }
+  function savePolicy() {
+    writeJson(policyPath, policy);
+  }
 
   // 统计落在内存里累加；高频拦截若每次同步写盘会拖慢网络请求，故 1.5s 合并一次，
   // 退出时由 main.mjs 调 flushStats 兜底。
   let statsSaveTimer = null;
   function saveStats() {
     if (statsSaveTimer) return;
-    statsSaveTimer = setTimeout(() => { statsSaveTimer = null; writeJson(statsPath, stats); }, 1500);
+    statsSaveTimer = setTimeout(() => {
+      statsSaveTimer = null;
+      writeJson(statsPath, stats);
+    }, 1500);
   }
   function flushStats() {
-    if (statsSaveTimer) { clearTimeout(statsSaveTimer); statsSaveTimer = null; }
+    if (statsSaveTimer) {
+      clearTimeout(statsSaveTimer);
+      statsSaveTimer = null;
+    }
     writeJson(statsPath, stats);
   }
 
   function scheduleBroadcast() {
     const now = Date.now();
-    const emit = () => { lastBroadcast = Date.now(); broadcast(getState()); };
+    const emit = () => {
+      lastBroadcast = Date.now();
+      broadcast(getState());
+    };
     if (now - lastBroadcast >= BROADCAST_MIN_GAP) {
-      if (broadcastTimer) { clearTimeout(broadcastTimer); broadcastTimer = null; }
+      if (broadcastTimer) {
+        clearTimeout(broadcastTimer);
+        broadcastTimer = null;
+      }
       emit();
     } else if (!broadcastTimer) {
-      broadcastTimer = setTimeout(() => { broadcastTimer = null; emit(); }, BROADCAST_MIN_GAP);
+      broadcastTimer = setTimeout(() => {
+        broadcastTimer = null;
+        emit();
+      }, BROADCAST_MIN_GAP);
     }
   }
 
@@ -248,7 +305,9 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
     try {
       const wc = typeof fromId === "function" ? fromId(details.webContentsId) : null;
       if (wc && !wc.isDestroyed?.()) topUrl = wc.getURL() || "";
-    } catch { /* 视图刚销毁时忽略 */ }
+    } catch {
+      /* 视图刚销毁时忽略 */
+    }
     return {
       mainProcess: false,
       topUrl,
@@ -293,7 +352,8 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
           const hdrs = { ...(details.requestHeaders || {}) };
           for (const [name, value] of Object.entries(hints)) {
             const k = Object.keys(hdrs).find((x) => x.toLowerCase() === name.toLowerCase());
-            if (k) hdrs[k] = value; else hdrs[name] = value;
+            if (k) hdrs[k] = value;
+            else hdrs[name] = value;
           }
           callback({ requestHeaders: hdrs });
           return;
@@ -311,9 +371,10 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
            */
           sendDnt: o.sendDnt && !isVerificationFriendlyHost(ctx.requestUrl),
           // 与注入脚本报出的 navigator.languages 对齐；验证友好站点保留 Chromium 原生值
-          alignLanguage: (o.antiFingerprint && !isVerificationFriendlyHost(ctx.requestUrl))
-            ? "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7"
-            : null,
+          alignLanguage:
+            o.antiFingerprint && !isVerificationFriendlyHost(ctx.requestUrl)
+              ? "zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7"
+              : null,
           // DNT / GPC 与页内 navigator.doNotTrack / globalPrivacyControl 同源：
           // 真相源是会话画像，两侧永远一致（画像决定发不发，页内就报不报）
           dntValue: sessionProfile.doNotTrack,
@@ -374,7 +435,8 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
         permissionGate.handle({ wc, permission, callback, details });
       });
       boundSes.setPermissionCheckHandler((wc, permission, origin, details) =>
-        permissionGate.check({ wc, permission, origin, details }));
+        permissionGate.check({ wc, permission, origin, details }),
+      );
       return;
     }
     boundSes.setPermissionRequestHandler((_wc, permission, callback) => {
@@ -396,8 +458,14 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
   async function clearSiteData() {
     await ses.clearStorageData({
       storages: [
-        "cookies", "localstorage", "indexdb", "websql", "filesystem",
-        "shadercache", "serviceworkers", "cachestorage",
+        "cookies",
+        "localstorage",
+        "indexdb",
+        "websql",
+        "filesystem",
+        "shadercache",
+        "serviceworkers",
+        "cachestorage",
       ],
       quotas: ["temporary", "persistent", "syncable"],
     });
@@ -474,19 +542,21 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
   function applyWebrtc(wc) {
     try {
       wc.setWebRTCIPHandlingPolicy(
-        policy.enabled && policy.options.blockWebrtcLocalIp
-          ? "disable_non_proxied_udp"
-          : "default",
+        policy.enabled && policy.options.blockWebrtcLocalIp ? "disable_non_proxied_udp" : "default",
       );
-    } catch { /* 老内核没有该方法时忽略，网络层判定仍然生效 */ }
+    } catch {
+      /* 老内核没有该方法时忽略，网络层判定仍然生效 */
+    }
   }
 
   // 多个标签几乎同时创建时会有并发的 refresh；串行化，避免 A 把 B 刚注册的脚本移除
   let injectionChain = Promise.resolve();
   function refreshInjection() {
-    injectionChain = injectionChain.then(() => doRefreshInjection()).catch((err) => {
-      console.warn(`[privacy] 注入刷新异常：${err?.message ?? err}`);
-    });
+    injectionChain = injectionChain
+      .then(() => doRefreshInjection())
+      .catch((err) => {
+        console.warn(`[privacy] 注入刷新异常：${err?.message ?? err}`);
+      });
     return injectionChain;
   }
 
@@ -502,18 +572,27 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
       const old = injectedScripts.get(id);
       if (old) {
         try {
-          if (dbg.isAttached()) await withTimeout(dbg.sendCommand("Page.removeScriptToEvaluateOnNewDocument", { identifier: old }), 1500);
-        } catch { /* 视图已卸载 */ }
+          if (dbg.isAttached())
+            await withTimeout(
+              dbg.sendCommand("Page.removeScriptToEvaluateOnNewDocument", { identifier: old }),
+              1500,
+            );
+        } catch {
+          /* 视图已卸载 */
+        }
         injectedScripts.delete(id);
       }
       if (!wantInject) continue;
       try {
         if (!dbg.isAttached()) dbg.attach("1.3");
         // ★ 关键顺序：先发「注册脚本」命令，再开 Page 域（见 injectInto 的说明）
-        const res = await withTimeout(dbg.sendCommand("Page.addScriptToEvaluateOnNewDocument", {
-          source,
-          runImmediately: false,
-        }), 5000);
+        const res = await withTimeout(
+          dbg.sendCommand("Page.addScriptToEvaluateOnNewDocument", {
+            source,
+            runImmediately: false,
+          }),
+          5000,
+        );
         if (res?.identifier) injectedScripts.set(id, res.identifier);
         await enablePageDomain(dbg);
         injectionOk = !!res?.identifier;
@@ -550,8 +629,14 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
     const old = injectedScripts.get(id);
     if (old) {
       try {
-        if (dbg.isAttached()) await withTimeout(dbg.sendCommand("Page.removeScriptToEvaluateOnNewDocument", { identifier: old }), 1500);
-      } catch { /* 视图已卸载 */ }
+        if (dbg.isAttached())
+          await withTimeout(
+            dbg.sendCommand("Page.removeScriptToEvaluateOnNewDocument", { identifier: old }),
+            1500,
+          );
+      } catch {
+        /* 视图已卸载 */
+      }
       injectedScripts.delete(id);
     }
     if (!wantInject) return false;
@@ -571,12 +656,15 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
        * 页面**第一个内联脚本**就已经读到补丁后的指纹（实测通过）。
        * 整个过程不需要任何额外导航，因此也不会与页面的 loadURL 抢导航。
        */
-      const res = await withTimeout(dbg.sendCommand("Page.addScriptToEvaluateOnNewDocument", {
-        source: sourceText(),
-        // 关键：新建标签时文档可能已经开始加载，runImmediately=true 才能保证
-        // 脚本在「当前这个文档」里也执行一次，而不是只等下一次导航。
-        runImmediately: true,
-      }), 5000);
+      const res = await withTimeout(
+        dbg.sendCommand("Page.addScriptToEvaluateOnNewDocument", {
+          source: sourceText(),
+          // 关键：新建标签时文档可能已经开始加载，runImmediately=true 才能保证
+          // 脚本在「当前这个文档」里也执行一次，而不是只等下一次导航。
+          runImmediately: true,
+        }),
+        5000,
+      );
       if (res?.identifier) injectedScripts.set(id, res.identifier);
       // Page 域只是后续 removeScript 等命令需要，开不开都不影响本次注入
       await enablePageDomain(dbg);
@@ -625,7 +713,8 @@ export function createPrivacyEngine({ ses, dir, fromId, broadcast = () => {}, ge
     const options = { ...policy.options, [key]: value };
     // 与某个预设完全一致时自动回到该预设标签，否则显示「自定义」
     const matched = Object.keys(LEVEL_PRESETS).find((lv) =>
-      OPTION_KEYS.every((k) => options[k] === LEVEL_PRESETS[lv][k]));
+      OPTION_KEYS.every((k) => options[k] === LEVEL_PRESETS[lv][k]),
+    );
     if (matched) baseLevel = matched;
     return applyChanges({ enabled: policy.enabled, options });
   }

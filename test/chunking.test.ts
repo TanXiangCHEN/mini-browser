@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { chunkBody } from "../src/recall/chunking";
+import { describe, expect, it } from 'vitest';
+import { chunkBody } from '../src/recall/chunking';
 
 function assertSlices(body: string, chunks: ReturnType<typeof chunkBody>): void {
   for (const chunk of chunks) {
@@ -12,15 +12,15 @@ function assertSlices(body: string, chunks: ReturnType<typeof chunkBody>): void 
     expect(chunks[i].start).toBeGreaterThanOrEqual(chunks[i - 1].end);
     expect(chunks[i].start).toBeGreaterThan(chunks[i - 1].start);
     const gap = body.slice(chunks[i - 1].end, chunks[i].start);
-    expect(gap.trim()).toBe("");
+    expect(gap.trim()).toBe('');
   }
 }
 
 const sentence = (i: number): string => `第${i}句用来验证分块长度与偏移是否正确。`;
 
-describe("正文分块", () => {
-  it("无标题时按段落合并，块长落在 200–300 字", () => {
-    const body = Array.from({ length: 24 }, (_, i) => sentence(i)).join("");
+describe('正文分块', () => {
+  it('无标题时按段落合并，块长落在 200–300 字', () => {
+    const body = Array.from({ length: 24 }, (_, i) => sentence(i)).join('');
     const chunks = chunkBody(body, { min: 200, max: 300 });
 
     assertSlices(body, chunks);
@@ -34,11 +34,11 @@ describe("正文分块", () => {
     }
   });
 
-  it("标题行强制开启新块，且标题本身保留在块内", () => {
-    const p1 = Array.from({ length: 10 }, (_, i) => sentence(i)).join("");
-    const p2 = Array.from({ length: 10 }, (_, i) => sentence(i + 10)).join("");
-    const heading1 = "# 第一章";
-    const heading2 = "## 第二章";
+  it('标题行强制开启新块，且标题本身保留在块内', () => {
+    const p1 = Array.from({ length: 10 }, (_, i) => sentence(i)).join('');
+    const p2 = Array.from({ length: 10 }, (_, i) => sentence(i + 10)).join('');
+    const heading1 = '# 第一章';
+    const heading2 = '## 第二章';
     const body = `${heading1}\n\n${p1}\n\n${heading2}\n\n${p2}`;
     const chunks = chunkBody(body, { min: 200, max: 300 });
 
@@ -53,8 +53,8 @@ describe("正文分块", () => {
     }
   });
 
-  it("超长无标点段落按 300 字硬切，且不重叠", () => {
-    const body = "甲".repeat(900);
+  it('超长无标点段落按 300 字硬切，且不重叠', () => {
+    const body = '甲'.repeat(900);
     const chunks = chunkBody(body, { min: 200, max: 300 });
 
     assertSlices(body, chunks);
@@ -62,8 +62,8 @@ describe("正文分块", () => {
     expect(chunks.map((c) => c.start)).toEqual([0, 300, 600]);
   });
 
-  it("超长段落优先按句末标点切分，右引号跟随前一句", () => {
-    const long = `${"乙".repeat(288)}。”` + `第${0}句补充说明。`.repeat(6);
+  it('超长段落优先按句末标点切分，右引号跟随前一句', () => {
+    const long = `${'乙'.repeat(288)}。”` + `第${0}句补充说明。`.repeat(6);
     const body = long;
     const chunks = chunkBody(body, { min: 200, max: 300 });
 
@@ -71,11 +71,11 @@ describe("正文分块", () => {
     for (const chunk of chunks) {
       expect(chunk.text.length).toBeLessThanOrEqual(300);
     }
-    expect(chunks[0].text).toContain("。”");
+    expect(chunks[0].text).toContain('。”');
   });
 
-  it("空正文 / 纯空白正文返回空数组", () => {
-    expect(chunkBody("")).toEqual([]);
-    expect(chunkBody("   \n\t\u3000 ")).toEqual([]);
+  it('空正文 / 纯空白正文返回空数组', () => {
+    expect(chunkBody('')).toEqual([]);
+    expect(chunkBody('   \n\t\u3000 ')).toEqual([]);
   });
 });

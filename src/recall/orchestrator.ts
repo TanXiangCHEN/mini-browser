@@ -4,8 +4,8 @@ import {
   type RecallChannel,
   type RecallResult,
   type RecallSource,
-} from "./types";
-import type { FilterCriteria } from "./filters";
+} from './types';
+import type { FilterCriteria } from './filters';
 
 export interface OrchestratorOptions {
   /** 总预算，默认 30ms */
@@ -32,9 +32,7 @@ export class RecallOrchestrator {
     this.budgetMs = opts.budgetMs ?? 30;
     this.defaultLimit = opts.defaultLimit ?? 8;
     this.now =
-      opts.now ??
-      (() =>
-        typeof performance !== "undefined" ? performance.now() : Date.now());
+      opts.now ?? (() => (typeof performance !== 'undefined' ? performance.now() : Date.now()));
   }
 
   get channelNames(): RecallSource[] {
@@ -61,7 +59,7 @@ export class RecallOrchestrator {
       names.push(name);
     }
 
-    if (typeof query !== "string" || query.trim() === "" || names.length === 0) {
+    if (typeof query !== 'string' || query.trim() === '' || names.length === 0) {
       return { candidates: [], timings: {}, dropped: [] };
     }
 

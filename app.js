@@ -1,4 +1,4 @@
-"use strict";
+'use strict';
 
 /* ==================== 1. 常量与配置 ==================== */
 /**
@@ -17,7 +17,9 @@ const MB_WINDOW_ID = (() => {
     const v = Number(window.omnibox && window.omnibox.windowId);
     if (!Number.isFinite(v) || v <= 1) return 0;
     return v;
-  } catch (_) { return 0; }
+  } catch (_) {
+    return 0;
+  }
 })();
 const STORAGE_KEY = MB_WINDOW_ID > 0 ? 'mini-browser.v1#w' + MB_WINDOW_ID : 'mini-browser.v1';
 
@@ -25,21 +27,21 @@ const STORAGE_KEY = MB_WINDOW_ID > 0 ? 'mini-browser.v1#w' + MB_WINDOW_ID : 'min
 // alias：地址栏前缀快捷切换，如「g 猫咪」「bd 天气」「ddg news」
 // 带 %s 的 query 会替换 %s 为编码后的关键词；否则在末尾追加。
 const SEARCH_ENGINES = {
-  bing:       { name: '必应',      query: 'https://www.bing.com/search?q=',     alias: 'b',   icon: 'B' },
-  baidu:      { name: '百度',      query: 'https://www.baidu.com/s?wd=',        alias: 'bd',  icon: '百' },
-  google:     { name: '谷歌',      query: 'https://www.google.com/search?q=',   alias: 'g',   icon: 'G' },
-  sogou:      { name: '搜狗',      query: 'https://www.sogou.com/web?query=',   alias: 'sg',  icon: '搜' },
-  duckduckgo: { name: 'DuckDuckGo', query: 'https://duckduckgo.com/?q=',         alias: 'ddg', icon: 'D' },
-  yahoo:      { name: '雅虎',      query: 'https://search.yahoo.com/search?p=',  alias: 'y',   icon: 'Y' },
-  brave:      { name: 'Brave',     query: 'https://search.brave.com/search?q=',  alias: 'br',  icon: '⚡' },
-  yandex:     { name: 'Yandex',    query: 'https://yandex.com/search/?text=',    alias: 'yx',  icon: 'Я' },
-  ecosia:     { name: 'Ecosia',    query: 'https://www.ecosia.org/search?q=',    alias: 'ec',  icon: '🌿' },
+  bing: { name: '必应', query: 'https://www.bing.com/search?q=', alias: 'b', icon: 'B' },
+  baidu: { name: '百度', query: 'https://www.baidu.com/s?wd=', alias: 'bd', icon: '百' },
+  google: { name: '谷歌', query: 'https://www.google.com/search?q=', alias: 'g', icon: 'G' },
+  sogou: { name: '搜狗', query: 'https://www.sogou.com/web?query=', alias: 'sg', icon: '搜' },
+  duckduckgo: { name: 'DuckDuckGo', query: 'https://duckduckgo.com/?q=', alias: 'ddg', icon: 'D' },
+  yahoo: { name: '雅虎', query: 'https://search.yahoo.com/search?p=', alias: 'y', icon: 'Y' },
+  brave: { name: 'Brave', query: 'https://search.brave.com/search?q=', alias: 'br', icon: '⚡' },
+  yandex: { name: 'Yandex', query: 'https://yandex.com/search/?text=', alias: 'yx', icon: 'Я' },
+  ecosia: { name: 'Ecosia', query: 'https://www.ecosia.org/search?q=', alias: 'ec', icon: '🌿' },
 };
 
 /** 合并内置 + 自定义引擎；自定义引擎按 key 覆盖内置 */
 function allEngines() {
   const out = Object.assign({}, SEARCH_ENGINES);
-  (state.settings.customEngines || []).forEach(e => {
+  (state.settings.customEngines || []).forEach((e) => {
     if (e && e.key && e.query) {
       out[e.key] = {
         name: e.name || e.key,
@@ -93,11 +95,11 @@ function engineForInput(input) {
 // 起始页默认快捷入口（用户可增删，保存在 localStorage）
 const DEFAULT_SHORTCUTS = [
   { title: '哔哩哔哩', url: 'https://www.bilibili.com' },
-  { title: '知乎',     url: 'https://www.zhihu.com' },
-  { title: '微博',     url: 'https://weibo.com' },
-  { title: 'GitHub',   url: 'https://github.com' },
-  { title: '豆瓣',     url: 'https://www.douban.com' },
-  { title: '维基百科', url: 'https://zh.wikipedia.org' }
+  { title: '知乎', url: 'https://www.zhihu.com' },
+  { title: '微博', url: 'https://weibo.com' },
+  { title: 'GitHub', url: 'https://github.com' },
+  { title: '豆瓣', url: 'https://www.douban.com' },
+  { title: '维基百科', url: 'https://zh.wikipedia.org' },
 ];
 
 // iframe 超过该时长仍未触发 load → 判定为加载失败/禁止内嵌（毫秒）
@@ -113,26 +115,31 @@ const HISTORY_LIMIT = 5000;
 
 /* ==================== 2. 状态与持久化 ==================== */
 const state = {
-  tabs: [],            // 标签页：{id, url, kind, title, hist, histIdx, ...运行时字段}
-  activeId: null,      // 当前激活标签页 id
+  tabs: [], // 标签页：{id, url, kind, title, hist, histIdx, ...运行时字段}
+  activeId: null, // 当前激活标签页 id
   settings: {
-    engine: 'bing',    // 默认搜索引擎
-    openInNew: false,  // 是否在新标签页打开链接（影响起始页/书签）
-    theme: 'dark',     // 主题：dark / light
+    engine: 'bing', // 默认搜索引擎
+    openInNew: false, // 是否在新标签页打开链接（影响起始页/书签）
+    theme: 'dark', // 主题：dark / light
     customEngines: [], // 自定义搜索引擎：[{key,name,query,alias,icon}]
-    grabberEnabled: false // 资源拷贝开关（UI 缓存；真实值以主进程 userData/grabber.json 为准）
+    grabberEnabled: false, // 资源拷贝开关（UI 缓存；真实值以主进程 userData/grabber.json 为准）
   },
-  bookmarks: [],       // 书签：[{url,title,time}]
-  history: [],         // 浏览历史：[{url,title,time}]，最新的在前
-  shortcuts: DEFAULT_SHORTCUTS.map(s => ({ ...s })), // 起始页快捷入口
-  downloads: [],       // 下载历史（已完成/失败）：[{id,filename,path,url,total,state,time}]
-  grabberItems: []     // 资源拷贝记录：[{id,filename,url,kind,host,state,path,size,downloadId,time}]
+  bookmarks: [], // 书签：[{url,title,time}]
+  history: [], // 浏览历史：[{url,title,time}]，最新的在前
+  shortcuts: DEFAULT_SHORTCUTS.map((s) => ({ ...s })), // 起始页快捷入口
+  downloads: [], // 下载历史（已完成/失败）：[{id,filename,path,url,total,state,time}]
+  grabberItems: [], // 资源拷贝记录：[{id,filename,url,kind,host,state,path,size,downloadId,time}]
 };
 
 const GRABBER_LIMIT = 60;
 const GRABBER_STATE_LABEL = {
-  starting: '准备中', progressing: '下载中', paused: '已暂停', interrupted: '已中断',
-  completed: '已保存', failed: '失败', cancelled: '已取消'
+  starting: '准备中',
+  progressing: '下载中',
+  paused: '已暂停',
+  interrupted: '已中断',
+  completed: '已保存',
+  failed: '失败',
+  cancelled: '已取消',
 };
 /** 主进程配置缓存（保存目录等）；面板打开时会再拉一次最新值 */
 let grabberConfigCache = { enabled: false, picker: true, dir: '' };
@@ -159,15 +166,18 @@ const IS_ELECTRON = !!(window.omnibox && window.omnibox.isElectron);
  * - /app?legacy=1   回退到旧的 iframe + /proxy 只读路径
  * Electron 路径完全不受影响（window.omnibox 存在时优先）。
  */
-const IS_KERNEL = !IS_ELECTRON && location.protocol.startsWith('http')
-  && new URLSearchParams(location.search).get('legacy') !== '1';
+const IS_KERNEL =
+  !IS_ELECTRON &&
+  location.protocol.startsWith('http') &&
+  new URLSearchParams(location.search).get('legacy') !== '1';
 
 if (IS_KERNEL) {
   // 遥控器脚本是异步加载的：先放一个调用桩，加载完成后由脚本消费队列
   const kernelQueue = [];
   if (!window.remoteKernel) {
     window.remoteKernel = {
-      ready: false, _q: kernelQueue,
+      ready: false,
+      _q: kernelQueue,
       navigate: (...a) => kernelQueue.push(['navigate', ...a]),
       activate: (...a) => kernelQueue.push(['activate', ...a]),
       show: (...a) => kernelQueue.push(['show', ...a]),
@@ -176,7 +186,7 @@ if (IS_KERNEL) {
       forward: (...a) => kernelQueue.push(['forward', ...a]),
       reload: (...a) => kernelQueue.push(['reload', ...a]),
       resize: (...a) => kernelQueue.push(['resize', ...a]),
-      on: (...a) => kernelQueue.push(['on', ...a])
+      on: (...a) => kernelQueue.push(['on', ...a]),
     };
   }
   const ks = document.createElement('script');
@@ -191,18 +201,22 @@ if (IS_KERNEL) {
     k.on('ready', () => toast('浏览器内核已就绪'));
     k.on('disconnected', () => toast('内核连接断开，正在重连…'));
     k.on('title', ({ tabId, title }) => {
-      const tab = state.tabs.find(t => t.id === tabId);
+      const tab = state.tabs.find((t) => t.id === tabId);
       if (!tab || !title) return;
       tab.title = title;
       tab.loading = false;
-      renderTabs(); saveState();
+      renderTabs();
+      saveState();
     });
     k.on('url', ({ tabId, url }) => {
-      const tab = state.tabs.find(t => t.id === tabId);
+      const tab = state.tabs.find((t) => t.id === tabId);
       if (!tab || !url || url === 'about:blank') return;
-      tab.url = url; tab.kind = 'page'; tab.loading = true;
+      tab.url = url;
+      tab.kind = 'page';
+      tab.loading = true;
       if (tab.id === state.activeId) syncChrome();
-      renderTabs(); saveState();
+      renderTabs();
+      saveState();
     });
     k.on('fail', ({ desc }) => {
       const tab = activeTab();
@@ -216,14 +230,17 @@ if (IS_KERNEL) {
       // 同一弹窗可能被多个内核会话重复广播 newtab：用 targetId 去重，只开一个 UI 标签
       if (targetId && claimedKernelTargets.has(targetId)) return;
       const tab = createTab({ url, kind: 'page', activate: true });
-      if (targetId) { tab.kernelTargetId = targetId; claimedKernelTargets.add(targetId); }
+      if (targetId) {
+        tab.kernelTargetId = targetId;
+        claimedKernelTargets.add(targetId);
+      }
       recordHistory(url, hostOf(url));
     });
     // 页面自己关掉弹窗（如 GitHub OAuth 弹窗 window.close）：内核回传 tabClosed，
     // 这里关掉对应的 UI 标签，避免它成孤儿、站点又反复重开弹窗。
     k.on('tabClosed', ({ targetId }) => {
       if (!targetId) return;
-      const tab = state.tabs.find(t => t.kernelTargetId === targetId);
+      const tab = state.tabs.find((t) => t.kernelTargetId === targetId);
       if (!tab) return;
       claimedKernelTargets.delete(targetId);
       // 真实 target 已由内核销毁，标记后再 closeTab 即可跳过回环调用内核 close
@@ -239,7 +256,12 @@ function stageBoundsNow() {
   const stage = document.getElementById('stage');
   if (!stage) return { x: 0, y: 0, width: 0, height: 0 };
   const r = stage.getBoundingClientRect();
-  return { x: Math.round(r.left), y: Math.round(r.top), width: Math.round(r.width), height: Math.round(r.height) };
+  return {
+    x: Math.round(r.left),
+    y: Math.round(r.top),
+    width: Math.round(r.width),
+    height: Math.round(r.height),
+  };
 }
 
 /**
@@ -267,8 +289,10 @@ function contentLayoutNow() {
   const stage = el('stage');
   if (!findBar || !stage || findBar.hidden) return { bounds: base, hidden: false };
   // 查找条底边到内容区顶边的距离（含它自身的 top 偏移），即需要让出的那一条
-  const inset = Math.max(0, Math.ceil(
-    findBar.getBoundingClientRect().bottom - stage.getBoundingClientRect().top));
+  const inset = Math.max(
+    0,
+    Math.ceil(findBar.getBoundingClientRect().bottom - stage.getBoundingClientRect().top),
+  );
   if (!inset) return { bounds: base, hidden: false };
   return {
     bounds: {
@@ -288,10 +312,22 @@ function applyContentViewLayout() {
   if (!IS_ELECTRON) return;
   const { bounds, hidden } = contentLayoutNow();
   const last = _lastSentLayout;
-  if (last && last.hidden === hidden &&
-      last.x === bounds.x && last.y === bounds.y &&
-      last.width === bounds.width && last.height === bounds.height) return;
-  _lastSentLayout = { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height, hidden };
+  if (
+    last &&
+    last.hidden === hidden &&
+    last.x === bounds.x &&
+    last.y === bounds.y &&
+    last.width === bounds.width &&
+    last.height === bounds.height
+  )
+    return;
+  _lastSentLayout = {
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    hidden,
+  };
   window.omnibox.setLayout(bounds, hidden);
 }
 
@@ -321,14 +357,14 @@ if (IS_ELECTRON) {
   }
   // 主进程 → UI 事件
   window.omnibox.onTitle(({ tabId, title }) => {
-    const tab = state.tabs.find(t => t.id === tabId);
+    const tab = state.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     tab.title = title || tab.title;
     renderTabs();
     saveState();
   });
   window.omnibox.onUrl(({ tabId, url }) => {
-    const tab = state.tabs.find(t => t.id === tabId);
+    const tab = state.tabs.find((t) => t.id === tabId);
     if (!tab || !url) return;
     tab.url = url;
     tab.kind = 'page';
@@ -358,13 +394,13 @@ if (IS_ELECTRON) {
       if (!tab) return;
       tab.audible = false;
       tab.muted = false;
-      tab.needsLoad = true;   // 激活时 syncStage 会重新走 loadTabUrl
+      tab.needsLoad = true; // 激活时 syncStage 会重新走 loadTabUrl
       tab.hibernated = true;
       renderTabs();
     });
   }
   window.omnibox.onLoading(({ tabId, loading }) => {
-    const tab = state.tabs.find(t => t.id === tabId);
+    const tab = state.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     tab.loading = !!loading;
     if (loading) {
@@ -380,7 +416,7 @@ if (IS_ELECTRON) {
     renderTabs();
   });
   window.omnibox.onFail(({ tabId, desc, url, code, explain }) => {
-    const tab = state.tabs.find(t => t.id === tabId);
+    const tab = state.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     tab.loading = false;
     tab.failReason = desc || 'load-failed';
@@ -396,7 +432,7 @@ if (IS_ELECTRON) {
   // 渲染进程崩溃：与「被站点拒绝嵌入」分开处理，并自动重载一次
   if (window.omnibox.onCrash) {
     window.omnibox.onCrash(({ tabId, reason, url, retryable }) => {
-      const tab = state.tabs.find(t => t.id === tabId);
+      const tab = state.tabs.find((t) => t.id === tabId);
       if (!tab) return;
       tab.loading = false;
       tab.failReason = 'crash';
@@ -406,7 +442,11 @@ if (IS_ELECTRON) {
       if (canRetry) {
         tab.crashRetried = true;
         toast('页面进程异常退出，正在自动重新加载一次…');
-        setTimeout(() => { try { reloadTab(tab); } catch (_) {} }, 350);
+        setTimeout(() => {
+          try {
+            reloadTab(tab);
+          } catch (_) {}
+        }, 350);
         return;
       }
       tab.crashRetried = false; // 下次导航成功后重置（见 loadTabUrl）
@@ -435,9 +475,18 @@ if (IS_ELECTRON) {
     if (!d || !d.id) return;
     if (d.phase === 'start') {
       liveDownloads.set(d.id, {
-        id: d.id, filename: d.filename, path: d.path, url: d.url,
-        received: 0, total: 0, speed: 0, state: 'progressing', startTime: Date.now(),
-        lastProgressAt: Date.now(), note: '', totalEstimated: false,
+        id: d.id,
+        filename: d.filename,
+        path: d.path,
+        url: d.url,
+        received: 0,
+        total: 0,
+        speed: 0,
+        state: 'progressing',
+        startTime: Date.now(),
+        lastProgressAt: Date.now(),
+        note: '',
+        totalEstimated: false,
         synthetic: !!d.synthetic,
       });
       if (!d.synthetic) toast('开始下载：' + d.filename);
@@ -460,7 +509,11 @@ if (IS_ELECTRON) {
       if (rec) rec.state = d.interrupted ? 'interrupted' : 'paused';
     } else if (d.phase === 'done') {
       const rec = liveDownloads.get(d.id);
-      if (rec) { rec.state = 'completed'; rec.path = d.path || rec.path; rec.received = rec.total; }
+      if (rec) {
+        rec.state = 'completed';
+        rec.path = d.path || rec.path;
+        rec.received = rec.total;
+      }
       commitDownload(d.id, d.filename, d.path, d.url, rec ? rec.total : 0, 'completed');
       // 完成后以「历史」记录为唯一展示：liveDownloads 里那条没有 note，
       // 留着会同时渲染两行，且进行中那行只会显示兜底猜测文案。
@@ -476,19 +529,30 @@ if (IS_ELECTRON) {
         if (d.note) rec.note = d.note;
         if (d.diagnosis) rec.diagnosis = d.diagnosis;
       }
-      commitDownload(d.id, d.filename, d.path, d.url, rec ? rec.total : 0,
-        cancelled ? 'cancelled' : 'failed', d.note || (rec && rec.note) || '',
-        d.diagnosis || null);
+      commitDownload(
+        d.id,
+        d.filename,
+        d.path,
+        d.url,
+        rec ? rec.total : 0,
+        cancelled ? 'cancelled' : 'failed',
+        d.note || (rec && rec.note) || '',
+        d.diagnosis || null,
+      );
       liveDownloads.delete(d.id);
       // 同上：synthetic 失败由拷贝面板提示「拷贝失败」，此处不再重复
-      if (!d.synthetic) toast(cancelled ? ('已取消：' + d.filename) : ('下载失败：' + d.filename));
+      if (!d.synthetic) toast(cancelled ? '已取消：' + d.filename : '下载失败：' + d.filename);
     }
     // 资源拷贝记录的进度同样跟随下载事件（打开 / 文件夹 / 取消都复用下载管理器）
-    const gi = state.grabberItems.find(x => x.downloadId === d.id);
+    const gi = state.grabberItems.find((x) => x.downloadId === d.id);
     if (gi) {
-      if (d.phase === 'progress') { gi.state = 'progressing'; gi.size = d.received || 0; }
-      else if (d.phase === 'done') { gi.state = 'completed'; gi.path = d.path || gi.path; }
-      else if (d.phase === 'failed') gi.state = d.state === 'cancelled' ? 'cancelled' : 'failed';
+      if (d.phase === 'progress') {
+        gi.state = 'progressing';
+        gi.size = d.received || 0;
+      } else if (d.phase === 'done') {
+        gi.state = 'completed';
+        gi.path = d.path || gi.path;
+      } else if (d.phase === 'failed') gi.state = d.state === 'cancelled' ? 'cancelled' : 'failed';
       else if (d.phase === 'paused') gi.state = d.interrupted ? 'interrupted' : 'paused';
     }
     updateDownloadBadge();
@@ -503,8 +567,9 @@ if (IS_ELECTRON) {
   // 资源拷贝：主进程发来的记录 / 开关状态 / 右键菜单提示
   window.omnibox.onGrabberItem((d) => {
     if (!d || !d.id) return;
-    const idx = state.grabberItems.findIndex(x => String(x.id) === String(d.id));
-    const cur = idx >= 0 ? state.grabberItems[idx] : { id: d.id, time: Date.now(), downloadId: null };
+    const idx = state.grabberItems.findIndex((x) => String(x.id) === String(d.id));
+    const cur =
+      idx >= 0 ? state.grabberItems[idx] : { id: d.id, time: Date.now(), downloadId: null };
     const st = d.state ?? cur.state ?? 'starting';
     const next = {
       ...cur,
@@ -519,9 +584,10 @@ if (IS_ELECTRON) {
       downloadId: d.downloadId ?? cur.downloadId ?? null,
       note: d.note || '',
       // 进度：整片拷贝（B 站清单 / 分片组）由主进程按字节或分片数上报，用来画进度条
-      percent: st === 'completed' ? 100 : (typeof d.percent === 'number' ? d.percent : (cur.percent || 0)),
-      received: typeof d.received === 'number' ? d.received : (cur.received || 0),
-      total: typeof d.total === 'number' ? d.total : (cur.total || 0)
+      percent:
+        st === 'completed' ? 100 : typeof d.percent === 'number' ? d.percent : cur.percent || 0,
+      received: typeof d.received === 'number' ? d.received : cur.received || 0,
+      total: typeof d.total === 'number' ? d.total : cur.total || 0,
     };
     if (idx >= 0) state.grabberItems[idx] = next;
     else state.grabberItems.unshift(next);
@@ -531,7 +597,11 @@ if (IS_ELECTRON) {
     scheduleGrabberRender();
     if (d.phase === 'start') toast('开始拷贝：' + next.filename);
     else if (d.phase === 'finish') {
-      toast(next.state === 'completed' ? ('已保存：' + next.filename) : ('拷贝失败：' + (d.note || next.filename)));
+      toast(
+        next.state === 'completed'
+          ? '已保存：' + next.filename
+          : '拷贝失败：' + (d.note || next.filename),
+      );
     } else if (d.phase === 'retry') toast('原地址不可用，正在尝试下一个候选…');
   });
   window.omnibox.onGrabberState((s) => {
@@ -542,7 +612,9 @@ if (IS_ELECTRON) {
     saveState();
     if (isDrawerOpen() && panelKind === 'grabber') renderGrabberPanel($('panelBody'));
   });
-  window.omnibox.onGrabberToast((s) => { if (s && s.message) toast(s.message); });
+  window.omnibox.onGrabberToast((s) => {
+    if (s && s.message) toast(s.message);
+  });
 
   // 隐私防护：拦截统计推送 + 危险下载提示（状态拉取放在 init()，避开 TDZ）
   window.omnibox.onPrivacyUpdate((s) => {
@@ -551,7 +623,9 @@ if (IS_ELECTRON) {
     updatePrivacyBadge();
     syncPrivacyPanelNumbers();
   });
-  window.omnibox.onPrivacyAlert((a) => { if (a && a.text) toast(a.text); });
+  window.omnibox.onPrivacyAlert((a) => {
+    if (a && a.text) toast(a.text);
+  });
   // 站点权限：网页请求摄像头 / 麦克风 / 通知 / 定位 / 剪贴板 / MIDI / 屏幕共享时弹提示
   if (window.omnibox.onPermissionRequest) {
     window.omnibox.onPermissionRequest((req) => enqueuePermissionPrompt(req));
@@ -568,36 +642,84 @@ if (IS_ELECTRON) {
     });
   }
   // 启动即以主进程配置为准（配置在 userData，重装 / 回滚都不丢）
-  window.omnibox.grabberGetConfig().then(cfg => {
-    if (!cfg) return;
-    state.settings.grabberEnabled = !!cfg.enabled;
-    grabberConfigCache = {
-      enabled: !!cfg.enabled,
-      picker: typeof cfg.picker === 'boolean' ? cfg.picker : true,
-      dir: cfg.dir || ''
-    };
-    saveState();
-    if (isDrawerOpen() && panelKind === 'grabber') renderGrabberPanel($('panelBody'));
-  }).catch(() => {});
+  window.omnibox
+    .grabberGetConfig()
+    .then((cfg) => {
+      if (!cfg) return;
+      state.settings.grabberEnabled = !!cfg.enabled;
+      grabberConfigCache = {
+        enabled: !!cfg.enabled,
+        picker: typeof cfg.picker === 'boolean' ? cfg.picker : true,
+        dir: cfg.dir || '',
+      };
+      saveState();
+      if (isDrawerOpen() && panelKind === 'grabber') renderGrabberPanel($('panelBody'));
+    })
+    .catch(() => {});
 
   // 页面内快捷键（视图有焦点时由主进程转发到这里）
   window.omnibox.onShortcut((action) => {
-    if (action === 'new-tab') { createTab({ activate: true }); return; }
-    if (action === 'close-tab') { if (state.activeId) closeTab(state.activeId); return; }
-    if (action === 'focus-address') { focusAddress(); return; }
-    if (action === 'find') { openFindBar(); return; }
-    if (action === 'print') { openPrintModal(); return; }
+    if (action === 'new-tab') {
+      createTab({ activate: true });
+      return;
+    }
+    if (action === 'close-tab') {
+      if (state.activeId) closeTab(state.activeId);
+      return;
+    }
+    if (action === 'focus-address') {
+      focusAddress();
+      return;
+    }
+    if (action === 'find') {
+      openFindBar();
+      return;
+    }
+    if (action === 'print') {
+      openPrintModal();
+      return;
+    }
     // 阶段 1：页面内焦点时由主进程转发的同一批快捷键
-    if (action === 'reopen-tab') { reopenClosedTab(); return; }
-    if (action === 'incognito-tab') { createIncognitoTab(); return; }
-    if (action === 'new-window') { openNewWindow(); return; }
-    if (action === 'bookmark') { toggleBookmark(); return; }
-    if (action === 'history') { openDrawer('history'); return; }
-    if (action === 'downloads') { openDrawer('downloads'); return; }
-    if (action === 'clear-data') { openDrawer('privacy'); return; }
-    if (action === 'fullscreen') { toggleFullScreen(); return; }
-    if (action === 'switch-tab-next') { switchTabBy(1); return; }
-    if (action === 'switch-tab-prev') { switchTabBy(-1); return; }
+    if (action === 'reopen-tab') {
+      reopenClosedTab();
+      return;
+    }
+    if (action === 'incognito-tab') {
+      createIncognitoTab();
+      return;
+    }
+    if (action === 'new-window') {
+      openNewWindow();
+      return;
+    }
+    if (action === 'bookmark') {
+      toggleBookmark();
+      return;
+    }
+    if (action === 'history') {
+      openDrawer('history');
+      return;
+    }
+    if (action === 'downloads') {
+      openDrawer('downloads');
+      return;
+    }
+    if (action === 'clear-data') {
+      openDrawer('privacy');
+      return;
+    }
+    if (action === 'fullscreen') {
+      toggleFullScreen();
+      return;
+    }
+    if (action === 'switch-tab-next') {
+      switchTabBy(1);
+      return;
+    }
+    if (action === 'switch-tab-prev') {
+      switchTabBy(-1);
+      return;
+    }
     if (typeof action === 'string' && action.startsWith('switch-tab:')) {
       const idx = Number(action.slice('switch-tab:'.length));
       const tab = state.tabs[idx];
@@ -605,7 +727,6 @@ if (IS_ELECTRON) {
     }
   });
 }
-
 
 let saveTimer = null;
 let tabSeq = 0;
@@ -622,9 +743,13 @@ function saveState() {
 /** 立即序列化写入（定时器 / 页面关闭时使用） */
 function persistNow() {
   const data = {
-    tabs: state.tabs.map(t => ({
-      id: t.id, url: t.url, kind: t.kind, title: t.title,
-      hist: t.hist, histIdx: t.histIdx
+    tabs: state.tabs.map((t) => ({
+      id: t.id,
+      url: t.url,
+      kind: t.kind,
+      title: t.title,
+      hist: t.hist,
+      histIdx: t.histIdx,
     })),
     activeId: state.activeId,
     settings: state.settings,
@@ -632,7 +757,7 @@ function persistNow() {
     history: state.history,
     shortcuts: state.shortcuts,
     downloads: state.downloads,
-    grabberItems: state.grabberItems
+    grabberItems: state.grabberItems,
   };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
@@ -646,7 +771,9 @@ function loadState() {
   let data = null;
   try {
     data = JSON.parse(localStorage.getItem(STORAGE_KEY) || 'null');
-  } catch (e) { data = null; }
+  } catch (e) {
+    data = null;
+  }
   if (!data || typeof data !== 'object') return false;
 
   // 设置项逐项校验，避免损坏的数据导致异常
@@ -656,12 +783,14 @@ function loadState() {
   if (s.theme === 'light' || s.theme === 'dark') state.settings.theme = s.theme;
   if (typeof s.grabberEnabled === 'boolean') state.settings.grabberEnabled = s.grabberEnabled;
   if (Array.isArray(s.customEngines)) {
-    state.settings.customEngines = s.customEngines.filter(e => e && typeof e.key === 'string' && typeof e.query === 'string');
+    state.settings.customEngines = s.customEngines.filter(
+      (e) => e && typeof e.key === 'string' && typeof e.query === 'string',
+    );
   }
 
   // 标签页
   if (Array.isArray(data.tabs)) {
-    data.tabs.forEach(t => {
+    data.tabs.forEach((t) => {
       if (!t || !t.id) return;
       const kind = t.kind === 'page' ? 'page' : 'start';
       const url = typeof t.url === 'string' ? t.url : '';
@@ -669,16 +798,20 @@ function loadState() {
         id: String(t.id),
         url,
         kind,
-        title: typeof t.title === 'string' && t.title ? t.title : (url ? hostOf(url) : '新标签页'),
-        hist: Array.isArray(t.hist) ? t.hist.filter(x => typeof x === 'string') : (url ? [url] : []),
-        histIdx: Number.isInteger(t.histIdx) ? t.histIdx : (url ? 0 : -1),
+        title: typeof t.title === 'string' && t.title ? t.title : url ? hostOf(url) : '新标签页',
+        hist: Array.isArray(t.hist)
+          ? t.hist.filter((x) => typeof x === 'string')
+          : url
+            ? [url]
+            : [],
+        histIdx: Number.isInteger(t.histIdx) ? t.histIdx : url ? 0 : -1,
         loading: false,
         suspect: false,
         failReason: '',
         fallbackHidden: false,
         navStartedAt: 0,
         timer: null,
-        needsLoad: kind === 'page' && !!url
+        needsLoad: kind === 'page' && !!url,
       });
     });
   }
@@ -686,68 +819,92 @@ function loadState() {
 
   // 书签 / 历史 / 快捷入口
   state.bookmarks = Array.isArray(data.bookmarks)
-    ? data.bookmarks.filter(b => b && typeof b.url === 'string').map(b => ({
-        url: b.url,
-        title: typeof b.title === 'string' && b.title ? b.title : hostOf(b.url),
-        time: Number(b.time) || Date.now()
-      }))
+    ? data.bookmarks
+        .filter((b) => b && typeof b.url === 'string')
+        .map((b) => ({
+          url: b.url,
+          title: typeof b.title === 'string' && b.title ? b.title : hostOf(b.url),
+          time: Number(b.time) || Date.now(),
+        }))
     : [];
 
   state.history = Array.isArray(data.history)
-    ? data.history.filter(h => h && typeof h.url === 'string').map(h => ({
-        url: h.url,
-        title: typeof h.title === 'string' && h.title ? h.title : hostOf(h.url),
-        time: Number(h.time) || Date.now()
-      })).slice(0, HISTORY_LIMIT)
+    ? data.history
+        .filter((h) => h && typeof h.url === 'string')
+        .map((h) => ({
+          url: h.url,
+          title: typeof h.title === 'string' && h.title ? h.title : hostOf(h.url),
+          time: Number(h.time) || Date.now(),
+        }))
+        .slice(0, HISTORY_LIMIT)
     : [];
 
   state.shortcuts = Array.isArray(data.shortcuts)
-    ? data.shortcuts.filter(x => x && typeof x.url === 'string' && typeof x.title === 'string')
-    : DEFAULT_SHORTCUTS.map(x => ({ ...x }));
+    ? data.shortcuts.filter((x) => x && typeof x.url === 'string' && typeof x.title === 'string')
+    : DEFAULT_SHORTCUTS.map((x) => ({ ...x }));
 
   state.downloads = Array.isArray(data.downloads)
-    ? data.downloads.filter(d => d && typeof d.id !== 'undefined' && typeof d.filename === 'string').map(d => ({
-        id: d.id, filename: d.filename, path: d.path || '', url: d.url || '',
-        total: Number(d.total) || 0, state: d.state || 'completed',
-        note: String(d.note || '').slice(0, 400), time: Number(d.time) || Date.now()
-      })).slice(0, 100)
+    ? data.downloads
+        .filter((d) => d && typeof d.id !== 'undefined' && typeof d.filename === 'string')
+        .map((d) => ({
+          id: d.id,
+          filename: d.filename,
+          path: d.path || '',
+          url: d.url || '',
+          total: Number(d.total) || 0,
+          state: d.state || 'completed',
+          note: String(d.note || '').slice(0, 400),
+          time: Number(d.time) || Date.now(),
+        }))
+        .slice(0, 100)
     : [];
 
   state.grabberItems = Array.isArray(data.grabberItems)
-    ? data.grabberItems.filter(d => d && typeof d.id !== 'undefined' && typeof d.filename === 'string').map(d => {
-        const next = {
-          id: d.id, filename: d.filename, url: d.url || '', kind: d.kind === 'video' ? 'video' : 'image',
-          host: d.host || '', pageUrl: d.pageUrl || '', state: d.state || 'completed',
-          path: d.path || '', size: Number(d.size) || 0, downloadId: d.downloadId ?? null,
-          note: d.note || '', time: Number(d.time) || Date.now()
-        };
-        // 整片拷贝没有 downloadId，任务随应用退出就没了，主进程不可能再补发 finish。
-        // 不兜底的话记录会永远停在 progressing「下载音频轨 N 个分片…」。
-        if (!next.downloadId && (next.state === 'progressing' || next.state === 'starting')) {
-          next.state = 'failed';
-          next.note = `${next.note ? next.note + ' · ' : ''}上次运行中断，请重新播放视频后再拖动一次`;
-        }
-        return next;
-      }).slice(0, GRABBER_LIMIT)
+    ? data.grabberItems
+        .filter((d) => d && typeof d.id !== 'undefined' && typeof d.filename === 'string')
+        .map((d) => {
+          const next = {
+            id: d.id,
+            filename: d.filename,
+            url: d.url || '',
+            kind: d.kind === 'video' ? 'video' : 'image',
+            host: d.host || '',
+            pageUrl: d.pageUrl || '',
+            state: d.state || 'completed',
+            path: d.path || '',
+            size: Number(d.size) || 0,
+            downloadId: d.downloadId ?? null,
+            note: d.note || '',
+            time: Number(d.time) || Date.now(),
+          };
+          // 整片拷贝没有 downloadId，任务随应用退出就没了，主进程不可能再补发 finish。
+          // 不兜底的话记录会永远停在 progressing「下载音频轨 N 个分片…」。
+          if (!next.downloadId && (next.state === 'progressing' || next.state === 'starting')) {
+            next.state = 'failed';
+            next.note = `${next.note ? next.note + ' · ' : ''}上次运行中断，请重新播放视频后再拖动一次`;
+          }
+          return next;
+        })
+        .slice(0, GRABBER_LIMIT)
     : [];
 
   return state.tabs.length > 0;
 }
 
 /* ==================== 3. 工具函数 ==================== */
-const $ = id => document.getElementById(id);
+const $ = (id) => document.getElementById(id);
 
 /* 站点图标色：低饱和暖墨色系，与引擎 12 阶色板同源。
    仅输出色相/饱和度，明度交给 CSS 变量 --avatar-l 随主题翻转。 */
 const AVATAR_HUES = [
-  [32, 20],   // 墨褐
-  [208, 24],  // 靛青
-  [18, 32],   // 赭朱
-  [96, 15],   // 苔绿
-  [300, 16],  // 淡紫
-  [190, 22],  // 冷青
-  [38, 28],   // 琥珀
-  [150, 13]   // 青绿
+  [32, 20], // 墨褐
+  [208, 24], // 靛青
+  [18, 32], // 赭朱
+  [96, 15], // 苔绿
+  [300, 16], // 淡紫
+  [190, 22], // 冷青
+  [38, 28], // 琥珀
+  [150, 13], // 青绿
 ];
 
 /** 取域名（去掉 www.），用于标题占位与头像颜色 */
@@ -767,7 +924,9 @@ function faviconUrl(url) {
     const u = new URL(url);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return '';
     return u.origin + '/favicon.ico';
-  } catch (e) { return ''; }
+  } catch (e) {
+    return '';
+  }
 }
 
 /** 由字符串稳定地映射到一个头像颜色 */
@@ -806,23 +965,33 @@ function buildFavicon(title, url, cls) {
       node.textContent = '';
       node.appendChild(img);
     };
-    img.onerror = () => { img.remove(); };
+    img.onerror = () => {
+      img.remove();
+    };
     img.src = src;
   }
   return node;
 }
 
 function escapeHtml(str) {
-  return String(str).replace(/[&<>"']/g, c => ({
-    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-  }[c]));
+  return String(str).replace(
+    /[&<>"']/g,
+    (c) =>
+      ({
+        '&': '&amp;',
+        '<': '&lt;',
+        '>': '&gt;',
+        '"': '&quot;',
+        "'": '&#39;',
+      })[c],
+  );
 }
 
 /** 格式化历史时间 */
 function formatTime(ts) {
   const d = new Date(ts);
   const now = new Date();
-  const pad = n => String(n).padStart(2, '0');
+  const pad = (n) => String(n).padStart(2, '0');
   const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
   if (d.toDateString() === now.toDateString()) return hm;
   if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}-${pad(d.getDate())} ${hm}`;
@@ -865,10 +1034,10 @@ function toast(message) {
 
 /* ==================== 4. 标签页 ==================== */
 function newTabId() {
-  return 'tab-' + (++tabSeq) + '-' + Math.random().toString(36).slice(2, 6);
+  return 'tab-' + ++tabSeq + '-' + Math.random().toString(36).slice(2, 6);
 }
 function getTab(id) {
-  return state.tabs.find(t => t.id === id) || null;
+  return state.tabs.find((t) => t.id === id) || null;
 }
 function activeTab() {
   return getTab(state.activeId);
@@ -878,7 +1047,7 @@ function activeTab() {
 function createTab(opts = {}) {
   const url = typeof opts.url === 'string' ? opts.url : '';
   const kind = opts.kind === 'page' ? 'page' : 'start';
-  const hist = Array.isArray(opts.hist) ? opts.hist.slice() : (kind === 'page' && url ? [url] : []);
+  const hist = Array.isArray(opts.hist) ? opts.hist.slice() : kind === 'page' && url ? [url] : [];
   const tab = {
     id: opts.id || newTabId(),
     // 无痕标签：主进程用纯内存分区，UI 侧据此显示标记且不写入历史
@@ -887,14 +1056,14 @@ function createTab(opts = {}) {
     kind,
     title: opts.title || (kind === 'page' && url ? hostOf(url) : '新标签页'),
     hist,
-    histIdx: Number.isInteger(opts.histIdx) ? opts.histIdx : (hist.length ? hist.length - 1 : -1),
+    histIdx: Number.isInteger(opts.histIdx) ? opts.histIdx : hist.length ? hist.length - 1 : -1,
     loading: false,
     suspect: false,
     failReason: '',
     fallbackHidden: false,
     navStartedAt: 0,
     timer: null,
-    needsLoad: kind === 'page' && !!url
+    needsLoad: kind === 'page' && !!url,
   };
   state.tabs.push(tab);
   if (opts.activate !== false) state.activeId = tab.id;
@@ -935,7 +1104,7 @@ function activateTab(id) {
 }
 
 function closeTab(id) {
-  const idx = state.tabs.findIndex(t => t.id === id);
+  const idx = state.tabs.findIndex((t) => t.id === id);
   if (idx < 0) return;
   const tab = state.tabs[idx];
   if (tab.timer) clearTimeout(tab.timer);
@@ -948,7 +1117,10 @@ function closeTab(id) {
     if (IS_KERNEL) window.remoteKernel.close(id);
   }
   const frame = frames.get(id);
-  if (frame) { frame.remove(); frames.delete(id); }
+  if (frame) {
+    frame.remove();
+    frames.delete(id);
+  }
   state.tabs.splice(idx, 1);
 
   if (state.activeId === id) {
@@ -960,7 +1132,10 @@ function closeTab(id) {
     return;
   }
   renderTabs();
-  if (state.activeId) { syncStage(); syncChrome(); }
+  if (state.activeId) {
+    syncStage();
+    syncChrome();
+  }
   saveState();
 }
 
@@ -971,19 +1146,26 @@ const tabEls = new Map();
 /** 增量重建标签栏 DOM：复用已有节点，只更新变化的属性，并按 state.tabs 顺序重排 */
 function renderTabs() {
   const strip = $('tabStrip');
-  const ids = new Set(state.tabs.map(t => t.id));
+  const ids = new Set(state.tabs.map((t) => t.id));
 
   // 1) 移除已不存在的标签节点
   for (const [id, el] of tabEls) {
-    if (!ids.has(id)) { el.root.remove(); tabEls.delete(id); }
+    if (!ids.has(id)) {
+      el.root.remove();
+      tabEls.delete(id);
+    }
   }
 
   // 2) 按 state.tabs 顺序创建/更新/重排（增量，复用已有节点）
   let prev = null;
   for (const tab of state.tabs) {
     let entry = tabEls.get(tab.id);
-    if (!entry) { entry = createTabEl(tab); tabEls.set(tab.id, entry); }
-    else { updateTabEl(entry, tab); }
+    if (!entry) {
+      entry = createTabEl(tab);
+      tabEls.set(tab.id, entry);
+    } else {
+      updateTabEl(entry, tab);
+    }
     const target = prev ? prev.root.nextElementSibling : strip.firstChild;
     if (entry.root !== target) strip.insertBefore(entry.root, target);
     prev = entry;
@@ -1038,12 +1220,18 @@ function createTabEl(tab) {
   close.className = 'tab-close';
   close.textContent = '×';
   close.title = '关闭标签页 (Ctrl+W)';
-  close.addEventListener('click', e => { e.stopPropagation(); closeTab(tab.id); });
+  close.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeTab(tab.id);
+  });
   item.appendChild(close);
 
   item.addEventListener('click', () => activateTab(tab.id));
-  item.addEventListener('auxclick', e => {
-    if (e.button === 1) { e.preventDefault(); closeTab(tab.id); }
+  item.addEventListener('auxclick', (e) => {
+    if (e.button === 1) {
+      e.preventDefault();
+      closeTab(tab.id);
+    }
   });
   // 标签右键菜单：固定 / 复制 / 静音 / 关闭其他 / 关闭右侧
   item.addEventListener('contextmenu', (e) => {
@@ -1052,8 +1240,19 @@ function createTabEl(tab) {
   });
 
   const entry = {
-    root: item, fav, title, close, audio, url: '', kind: '', text: '',
-    active: false, loading: false, audible: false, muted: false, incognito: null,
+    root: item,
+    fav,
+    title,
+    close,
+    audio,
+    url: '',
+    kind: '',
+    text: '',
+    active: false,
+    loading: false,
+    audible: false,
+    muted: false,
+    incognito: null,
   };
   updateTabEl(entry, tab);
   return entry;
@@ -1075,7 +1274,10 @@ function pushClosedTab(tab) {
 /** Ctrl+Shift+T：恢复最近关闭的标签（可连续按） */
 function reopenClosedTab() {
   const last = closedTabs.pop();
-  if (!last) { toast('没有可恢复的标签了'); return null; }
+  if (!last) {
+    toast('没有可恢复的标签了');
+    return null;
+  }
   const tab = createTab({ url: last.url, kind: 'page', activate: true });
   toast('已恢复：' + (last.title || hostOf(last.url)));
   return tab;
@@ -1085,7 +1287,10 @@ function reopenClosedTab() {
 async function toggleTabMute(id) {
   const tab = getTab(id);
   if (!tab) return;
-  if (!IS_ELECTRON) { toast('静音仅在桌面版可用'); return; }
+  if (!IS_ELECTRON) {
+    toast('静音仅在桌面版可用');
+    return;
+  }
   const next = !tab.muted;
   try {
     const r = await window.omnibox.mute(id, next);
@@ -1095,7 +1300,9 @@ async function toggleTabMute(id) {
       if (r.muted) tab.audible = true;
       renderTabs();
     }
-  } catch (_) { /* IPC 断开时静默 */ }
+  } catch (_) {
+    /* IPC 断开时静默 */
+  }
 }
 
 /** 标签右键菜单：用轻量自绘面板，避免依赖系统菜单（原生菜单会盖住 UI 层） */
@@ -1112,22 +1319,43 @@ function openTabMenu(id, x, y) {
   menu.className = 'tab-menu';
   const items = [
     { label: '重新加载', run: () => reloadTab(tab) },
-    { label: '复制标签页', run: () => { if (tab.url) createTab({ url: tab.url, kind: 'page', activate: true }); } },
-    { label: tab.muted ? '恢复声音' : '静音此标签页', run: () => toggleTabMute(id), hidden: !IS_ELECTRON || tab.kind !== 'page' },
+    {
+      label: '复制标签页',
+      run: () => {
+        if (tab.url) createTab({ url: tab.url, kind: 'page', activate: true });
+      },
+    },
+    {
+      label: tab.muted ? '恢复声音' : '静音此标签页',
+      run: () => toggleTabMute(id),
+      hidden: !IS_ELECTRON || tab.kind !== 'page',
+    },
     { sep: true },
     { label: '关闭其他标签页', run: () => closeOtherTabs(id), disabled: state.tabs.length < 2 },
-    { label: '关闭右侧标签页', run: () => closeTabsToRight(id), disabled: state.tabs.findIndex(t => t.id === id) >= state.tabs.length - 1 },
+    {
+      label: '关闭右侧标签页',
+      run: () => closeTabsToRight(id),
+      disabled: state.tabs.findIndex((t) => t.id === id) >= state.tabs.length - 1,
+    },
     { label: '关闭标签页', run: () => closeTab(id) },
   ];
   items.forEach((it) => {
     if (it.hidden) return;
-    if (it.sep) { const s = document.createElement('div'); s.className = 'tab-menu-sep'; menu.appendChild(s); return; }
+    if (it.sep) {
+      const s = document.createElement('div');
+      s.className = 'tab-menu-sep';
+      menu.appendChild(s);
+      return;
+    }
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'tab-menu-item';
     b.textContent = it.label;
     if (it.disabled) b.disabled = true;
-    b.addEventListener('click', () => { closeTabMenu(); it.run(); });
+    b.addEventListener('click', () => {
+      closeTabMenu();
+      it.run();
+    });
     menu.appendChild(b);
   });
   document.body.appendChild(menu);
@@ -1141,7 +1369,7 @@ function openTabMenu(id, x, y) {
 }
 
 function closeOtherTabs(keepId) {
-  state.tabs.filter(t => t.id !== keepId).forEach(t => closeTab(t.id));
+  state.tabs.filter((t) => t.id !== keepId).forEach((t) => closeTab(t.id));
   activateTab(keepId);
 }
 /**
@@ -1158,15 +1386,17 @@ function parseBookmarkHtml(html) {
   const out = [];
   const re = /<a\b[^>]*\bhref\s*=\s*["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let m;
-  while ((m = re.exec(String(html || ""))) !== null) {
-    const url = String(m[1] || "").trim();
-    if (!/^https?:\/\//i.test(url)) continue;   // 只收 http(s)：javascript:/file: 不该进书签
+  while ((m = re.exec(String(html || ''))) !== null) {
+    const url = String(m[1] || '').trim();
+    if (!/^https?:\/\//i.test(url)) continue; // 只收 http(s)：javascript:/file: 不该进书签
     // 标题里可能有实体与 <DT> 残留，统一清理
-    let title = String(m[2] || "")
-      .replace(/<[^>]*>/g, "")
-      .replace(/&lt;/g, "<").replace(/&gt;/g, ">")
-      .replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-      .replace(/&amp;/g, "&")
+    let title = String(m[2] || '')
+      .replace(/<[^>]*>/g, '')
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, '&')
       .trim();
     if (!title) title = hostOf(url);
     out.push({ url, title, time: Date.now() });
@@ -1176,7 +1406,7 @@ function parseBookmarkHtml(html) {
 
 /** 把解析结果并入书签（按 URL 去重，保留已有条目的收藏时间） */
 function mergeBookmarks(list) {
-  const have = new Set(state.bookmarks.map(b => b.url));
+  const have = new Set(state.bookmarks.map((b) => b.url));
   let added = 0;
   for (const b of list) {
     if (have.has(b.url)) continue;
@@ -1201,12 +1431,19 @@ function importBookmarksFromFile(kind) {
     const reader = new FileReader();
     reader.onload = () => {
       const list = parseBookmarkHtml(reader.result);
-      if (!list.length) { toast('这个文件里没有可导入的书签（需要浏览器导出的 HTML）'); return; }
+      if (!list.length) {
+        toast('这个文件里没有可导入的书签（需要浏览器导出的 HTML）');
+        return;
+      }
       const added = mergeBookmarks(list);
       saveState();
       if (isDrawerOpen() && panelKind === kind) renderPanel(kind);
       renderStartPage();
-      toast(added ? `已导入 ${added} 条书签${added < list.length ? `（跳过 ${list.length - added} 条重复）` : ''}` : '这些书签已经都在列表里了');
+      toast(
+        added
+          ? `已导入 ${added} 条书签${added < list.length ? `（跳过 ${list.length - added} 条重复）` : ''}`
+          : '这些书签已经都在列表里了',
+      );
     };
     reader.onerror = () => toast('文件读取失败');
     reader.readAsText(file, 'utf-8');
@@ -1217,7 +1454,7 @@ function importBookmarksFromFile(kind) {
 /** Ctrl+Tab 相邻切换，首尾循环 */
 function switchTabBy(delta) {
   if (state.tabs.length < 2) return;
-  const idx = state.tabs.findIndex(t => t.id === state.activeId);
+  const idx = state.tabs.findIndex((t) => t.id === state.activeId);
   if (idx < 0) return;
   const next = (idx + delta + state.tabs.length) % state.tabs.length;
   activateTab(state.tabs[next].id);
@@ -1226,25 +1463,35 @@ function switchTabBy(delta) {
 /** F11 全屏：桌面版走窗口 API（隐藏窗口边框），Web 模式请求浏览器全屏 */
 function toggleFullScreen() {
   if (IS_ELECTRON && window.omnibox && window.omnibox.toggleFullScreen) {
-    window.omnibox.toggleFullScreen().then((r) => {
-      if (r && typeof r.fullscreen === 'boolean') toast(r.fullscreen ? '已进入全屏（F11 退出）' : '已退出全屏');
-    }).catch(() => {});
+    window.omnibox
+      .toggleFullScreen()
+      .then((r) => {
+        if (r && typeof r.fullscreen === 'boolean')
+          toast(r.fullscreen ? '已进入全屏（F11 退出）' : '已退出全屏');
+      })
+      .catch(() => {});
     return;
   }
   try {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen();
-  } catch (_) { /* 浏览器拒绝时忽略 */ }
+  } catch (_) {
+    /* 浏览器拒绝时忽略 */
+  }
 }
 function closeTabsToRight(id) {
-  const idx = state.tabs.findIndex(t => t.id === id);
+  const idx = state.tabs.findIndex((t) => t.id === id);
   if (idx < 0) return;
-  state.tabs.slice(idx + 1).map(t => t.id).forEach(tid => closeTab(tid));
+  state.tabs
+    .slice(idx + 1)
+    .map((t) => t.id)
+    .forEach((tid) => closeTab(tid));
   activateTab(id);
 }
 
 /** 只更新发生变化的属性（类名切换 / 标题文本 / favicon），未变化则不触碰 DOM */
-function updateTabEl(entry, tab) {  const isPage = tab.kind === 'page';
+function updateTabEl(entry, tab) {
+  const isPage = tab.kind === 'page';
   const url = isPage ? tab.url : '';
   const text = isPage ? tab.title : '新标签页';
   const isActive = tab.id === state.activeId;
@@ -1252,7 +1499,10 @@ function updateTabEl(entry, tab) {  const isPage = tab.kind === 'page';
 
   // 无痕标记（同步 class，仅在变化时触碰 DOM）
   const isIncog = !!tab.incognito;
-  if (entry.incognito !== isIncog) { entry.root.classList.toggle('incognito', isIncog); entry.incognito = isIncog; }
+  if (entry.incognito !== isIncog) {
+    entry.root.classList.toggle('incognito', isIncog);
+    entry.incognito = isIncog;
+  }
   if (entry.active !== isActive) {
     entry.root.classList.toggle('active', isActive);
     entry.active = isActive;
@@ -1260,11 +1510,17 @@ function updateTabEl(entry, tab) {  const isPage = tab.kind === 'page';
     entry.root.setAttribute('aria-selected', isActive ? 'true' : 'false');
     entry.root.tabIndex = isActive ? 0 : -1;
   }
-  if (entry.loading !== isLoading) { entry.root.classList.toggle('loading', isLoading); entry.loading = isLoading; }
+  if (entry.loading !== isLoading) {
+    entry.root.classList.toggle('loading', isLoading);
+    entry.loading = isLoading;
+  }
   // 音频：出声才显示喇叭；静音时换图标并降低不透明度
   const audible = !!tab.audible;
   const muted = !!tab.muted;
-  if (entry.audible !== audible) { entry.root.classList.toggle('audible', audible); entry.audible = audible; }
+  if (entry.audible !== audible) {
+    entry.root.classList.toggle('audible', audible);
+    entry.audible = audible;
+  }
   if (entry.muted !== muted) {
     entry.root.classList.toggle('muted', muted);
     entry.audio.textContent = muted ? '🔇' : '🔊';
@@ -1273,7 +1529,10 @@ function updateTabEl(entry, tab) {  const isPage = tab.kind === 'page';
   }
   entry.root.title = isPage ? tab.url : '新标签页';
 
-  if (entry.text !== text) { entry.title.textContent = text; entry.text = text; }
+  if (entry.text !== text) {
+    entry.title.textContent = text;
+    entry.text = text;
+  }
 
   // favicon 仅在 url / kind 变化时重建，避免标题高频变化时重复请求网络图标
   if (entry.url !== url || entry.kind !== tab.kind) {
@@ -1297,7 +1556,9 @@ function syncStage() {
   if (IS_KERNEL) {
     $('startPage').hidden = !isStart;
     $('fallback').hidden = true;
-    frames.forEach(f => { f.style.display = 'none'; });
+    frames.forEach((f) => {
+      f.style.display = 'none';
+    });
     if (isStart) {
       window.remoteKernel.show(false);
       if (tab) renderStartPage();
@@ -1335,7 +1596,7 @@ function syncStage() {
   }
 
   frames.forEach((frame, id) => {
-    frame.style.display = (id === state.activeId && !isStart) ? 'block' : 'none';
+    frame.style.display = id === state.activeId && !isStart ? 'block' : 'none';
   });
   $('startPage').hidden = !isStart;
 
@@ -1364,7 +1625,7 @@ function syncChrome() {
   const tab = activeTab();
   const addr = $('addrInput');
   if (document.activeElement !== addr) {
-    addr.value = (tab && tab.kind === 'page') ? tab.url : '';
+    addr.value = tab && tab.kind === 'page' ? tab.url : '';
   }
   const isPage = !!(tab && tab.kind === 'page');
   $('addrScheme').textContent = isPage ? (tab.url.startsWith('https') ? '🔒' : '🌐') : '🏠';
@@ -1398,11 +1659,14 @@ function updateNavButtons() {
   $('btnForward').disabled = !isPage || tab.histIdx >= tab.hist.length - 1;
   if (IS_ELECTRON && isPage) {
     const tabId = tab.id;
-    window.omnibox.state(tabId).then(s => {
-      if (!s || state.activeId !== tabId) return;
-      $('btnBack').disabled = !s.canGoBack;
-      $('btnForward').disabled = !s.canGoForward;
-    }).catch(() => {});
+    window.omnibox
+      .state(tabId)
+      .then((s) => {
+        if (!s || state.activeId !== tabId) return;
+        $('btnBack').disabled = !s.canGoBack;
+        $('btnForward').disabled = !s.canGoForward;
+      })
+      .catch(() => {});
   }
 }
 
@@ -1415,19 +1679,30 @@ const PROXY_HOST_KEY = 'mini-browser.proxyHosts.v1';
 // 它们不走代理、直接 iframe 渲染（站点不发 XFO 时能看到正常登录页），优先级高于
 // 用户点过的「内部打开」记忆。
 const OMNI_ANTIBOT_HOSTS = new Set([
-  'zhihu.com', 'www.zhihu.com', 'm.zhihu.com', 'zhuanlan.zhihu.com',
+  'zhihu.com',
+  'www.zhihu.com',
+  'm.zhihu.com',
+  'zhuanlan.zhihu.com',
 ]);
 let proxyHosts = new Set();
 try {
   proxyHosts = new Set(JSON.parse(localStorage.getItem(PROXY_HOST_KEY) || '[]'));
-} catch (e) { proxyHosts = new Set(); }
+} catch (e) {
+  proxyHosts = new Set();
+}
 
 function saveProxyHosts() {
-  try { localStorage.setItem(PROXY_HOST_KEY, JSON.stringify([...proxyHosts])); } catch (e) {}
+  try {
+    localStorage.setItem(PROXY_HOST_KEY, JSON.stringify([...proxyHosts]));
+  } catch (e) {}
 }
 
 function hostOfUrl(u) {
-  try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ''; }
+  try {
+    return new URL(u).hostname.toLowerCase();
+  } catch (e) {
+    return '';
+  }
 }
 
 /** 标签页是否应走代理：登录墙站点强制直连，其余看用户的「内部打开」记忆 */
@@ -1439,7 +1714,7 @@ function shouldProxyUrl(url) {
 
 /** iframe 实际加载的 src：代理标签包一层 /proxy，地址栏/历史/回写仍用真实 URL */
 function frameSrcFor(url) {
-  return shouldProxyUrl(url) ? (OMNI_BASE + '/proxy?url=' + encodeURIComponent(url)) : url;
+  return shouldProxyUrl(url) ? OMNI_BASE + '/proxy?url=' + encodeURIComponent(url) : url;
 }
 
 function rememberProxyHost(url) {
@@ -1464,8 +1739,14 @@ function openViaProxy(tab) {
     toast('该站点需要登录（登录墙），已用直连方式打开；完整体验请用「在新窗口打开」');
   }
   const frame = frames.get(tab.id);
-  if (frame) { frame.remove(); frames.delete(tab.id); }
-  if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+  if (frame) {
+    frame.remove();
+    frames.delete(tab.id);
+  }
+  if (tab.timer) {
+    clearTimeout(tab.timer);
+    tab.timer = null;
+  }
   tab.loading = false;
   tab.suspect = false;
   tab.failReason = '';
@@ -1485,8 +1766,14 @@ function handleProxyMessage(e) {
   let tab = null;
   for (const t of state.tabs) {
     const f = frames.get(t.id);
-    if (f && f.contentWindow === e.source) { tab = t; break; }
-    if (t.kind === 'page' && !f && shouldProxyUrl(t.url)) { tab = t; break; }
+    if (f && f.contentWindow === e.source) {
+      tab = t;
+      break;
+    }
+    if (t.kind === 'page' && !f && shouldProxyUrl(t.url)) {
+      tab = t;
+      break;
+    }
   }
   if (!tab) return;
 
@@ -1494,23 +1781,32 @@ function handleProxyMessage(e) {
     tab.proxyError = '';
     if (d.title && d.title.trim() && d.title !== 'omnibox-proxy error') {
       tab.title = d.title.trim();
-      const entry = state.history.find(h => h.url === tab.url);
+      const entry = state.history.find((h) => h.url === tab.url);
       if (entry) entry.title = tab.title;
     }
     // 代理页真实内容到达 → 无条件清除超时/被拦误报（慢链路下内容可能晚于 8s 判定才到）
-    if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+    if (tab.timer) {
+      clearTimeout(tab.timer);
+      tab.timer = null;
+    }
     tab.loading = false;
     tab.suspect = false;
     tab.failReason = '';
     renderTabs();
-    if (tab.id === state.activeId) { hideFallback(); syncChrome(); }
+    if (tab.id === state.activeId) {
+      hideFallback();
+      syncChrome();
+    }
     saveState();
     return;
   }
   if (d.type === 'proxyError') {
     tab.proxyError = typeof d.message === 'string' ? d.message : '';
     tab.loading = false;
-    if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+    if (tab.timer) {
+      clearTimeout(tab.timer);
+      tab.timer = null;
+    }
     tab.suspect = true;
     tab.failReason = 'proxy';
     renderTabs();
@@ -1579,7 +1875,10 @@ function loadTabUrl(tab, url, opts = {}) {
 
   if (IS_KERNEL) {
     // 完整模式：交给服务端真实 Chromium，页面保留原始 origin
-    if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+    if (tab.timer) {
+      clearTimeout(tab.timer);
+      tab.timer = null;
+    }
     tab.loading = true;
     tab.suspect = false;
     tab.failReason = '';
@@ -1592,7 +1891,10 @@ function loadTabUrl(tab, url, opts = {}) {
 
   if (IS_ELECTRON) {
     // 真浏览器路径：清掉 iframe 层的加载计时（由主进程 did-start/stop-loading 驱动）
-    if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+    if (tab.timer) {
+      clearTimeout(tab.timer);
+      tab.timer = null;
+    }
     tab.loading = true;
     // 新导航：收起失败卡并恢复原生视图（若查找条还开着，保持让出那一条）
     hideFallback();
@@ -1627,7 +1929,10 @@ function onFrameLoad(tab) {
   }
 
   tab.loading = false;
-  if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+  if (tab.timer) {
+    clearTimeout(tab.timer);
+    tab.timer = null;
+  }
   const elapsed = performance.now() - tab.navStartedAt;
 
   // 同源页面可以直接读取内容，能读到就说明页面真实加载成功；
@@ -1641,11 +1946,13 @@ function onFrameLoad(tab) {
       if (t && t.trim()) {
         tab.title = t.trim();
         // 同源页面加载后可拿到真实标题，顺手更新历史条目
-        const entry = state.history.find(h => h.url === tab.url);
+        const entry = state.history.find((h) => h.url === tab.url);
         if (entry) entry.title = tab.title;
       }
     }
-  } catch (e) { /* 跨域不可读，属正常现象 */ }
+  } catch (e) {
+    /* 跨域不可读，属正常现象 */
+  }
 
   // 代理页经 sandbox 隔离后对外不可读，其真实性由服务端与 postMessage 通道保证，
   // 不参与「加载过快」误报判定（缓存命中 15ms 的代理页会被误判成被拦页）
@@ -1680,19 +1987,21 @@ function showFallback(tab, reason) {
   $('fbTitle').textContent = crashed
     ? '页面已崩溃'
     : netFail
-      ? ((tab.netExplain && tab.netExplain.title) || '页面加载失败')
+      ? (tab.netExplain && tab.netExplain.title) || '页面加载失败'
       : '这个页面可能不允许被嵌入';
   $('fbUrl').textContent = (netFail ? tab.netUrl : tab.url) || '';
   $('fbReason').textContent = crashed
     ? '这个标签的页面进程异常退出了（通常是页面本身占内存过多或触发了渲染进程崩溃）。已经自动重新加载过一次；若仍然崩溃，可以点「重新加载」再试，或换个方式打开该页面。'
     : netFail
-      ? (tab.netExplain
-          ? tab.netExplain.detail + '（错误码 ' + tab.netCode + '）'
-          : '页面加载失败：' + (tab.netDesc || '未知错误'))
+      ? tab.netExplain
+        ? tab.netExplain.detail + '（错误码 ' + tab.netCode + '）'
+        : '页面加载失败：' + (tab.netDesc || '未知错误')
       : reason === 'timeout'
         ? '等待较长时间仍未加载完成，可能是网络不可达，或该站点禁止被 iframe 嵌入。可以稍后重试，或在新窗口打开。'
         : reason === 'proxy'
-          ? '代理加载失败（' + (tab.proxyError || '原因未知') + '）。目标站点可能当前不可达或被反爬拦截；若它需要代理工具才能访问，开启代理后重新加载即可，也可以改用新窗口打开。'
+          ? '代理加载失败（' +
+            (tab.proxyError || '原因未知') +
+            '）。目标站点可能当前不可达或被反爬拦截；若它需要代理工具才能访问，开启代理后重新加载即可，也可以改用新窗口打开。'
           : antibot
             ? '该站点需要登录（登录墙）：无登录态的请求会被跳转到登录页或风控拦截，迷你浏览器内无法完整显示。建议「在新窗口打开」使用完整功能。'
             : '目标站点可能通过 X-Frame-Options 或 CSP 禁止被 iframe 嵌入。这是浏览器的安全限制，纯前端无法绕过；可尝试「内部打开（实验）」经由本机引擎代理渲染。';
@@ -1716,7 +2025,7 @@ function hideFallback() {
  */
 function recordHistory(url, title, incognito) {
   if (incognito) return;
-  state.history = state.history.filter(h => h.url !== url);
+  state.history = state.history.filter((h) => h.url !== url);
   state.history.unshift({ url, title: title || hostOf(url), time: Date.now() });
   if (state.history.length > HISTORY_LIMIT) state.history.length = HISTORY_LIMIT;
   saveState();
@@ -1764,13 +2073,15 @@ function histStep(dir) {
   const tab = activeTab();
   if (!tab || tab.kind !== 'page') return;
   if (IS_KERNEL) {
-    if (dir < 0) window.remoteKernel.back(tab.id); else window.remoteKernel.forward(tab.id);
+    if (dir < 0) window.remoteKernel.back(tab.id);
+    else window.remoteKernel.forward(tab.id);
     return;
   }
   if (IS_ELECTRON) {
     // 真浏览器语义：用 Chromium 自己的会话历史（含 302/站内跳转），
     // 而不是 UI 侧记录的那份简化栈
-    if (dir < 0) window.omnibox.back(tab.id); else window.omnibox.forward(tab.id);
+    if (dir < 0) window.omnibox.back(tab.id);
+    else window.omnibox.forward(tab.id);
     return;
   }
   const next = tab.histIdx + dir;
@@ -1783,8 +2094,12 @@ function histStep(dir) {
   saveState();
 }
 
-function goBack() { histStep(-1); }
-function goForward() { histStep(1); }
+function goBack() {
+  histStep(-1);
+}
+function goForward() {
+  histStep(1);
+}
 
 /** 刷新：重建 iframe，确保绕过缓存状态并重新触发加载判定 */
 function reloadTab(tab = activeTab()) {
@@ -1802,8 +2117,14 @@ function reloadTab(tab = activeTab()) {
     return;
   }
   const frame = frames.get(tab.id);
-  if (frame) { frame.remove(); frames.delete(tab.id); }
-  if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+  if (frame) {
+    frame.remove();
+    frames.delete(tab.id);
+  }
+  if (tab.timer) {
+    clearTimeout(tab.timer);
+    tab.timer = null;
+  }
   loadTabUrl(tab, tab.url, { push: false });
   renderTabs();
   syncStage();
@@ -1814,10 +2135,19 @@ function reloadTab(tab = activeTab()) {
 /** 主页：把当前标签页变为起始页 */
 function goHome() {
   const tab = activeTab();
-  if (!tab) { createTab({ activate: true }); return; }
-  if (tab.timer) { clearTimeout(tab.timer); tab.timer = null; }
+  if (!tab) {
+    createTab({ activate: true });
+    return;
+  }
+  if (tab.timer) {
+    clearTimeout(tab.timer);
+    tab.timer = null;
+  }
   const frame = frames.get(tab.id);
-  if (frame) { frame.remove(); frames.delete(tab.id); }
+  if (frame) {
+    frame.remove();
+    frames.delete(tab.id);
+  }
 
   tab.kind = 'start';
   tab.url = '';
@@ -1857,19 +2187,23 @@ function openUrl(url, opts = {}) {
 }
 
 function isBookmarked(url) {
-  return state.bookmarks.some(b => b.url === url);
+  return state.bookmarks.some((b) => b.url === url);
 }
 
 /** 收藏 / 取消收藏当前页面 */
 function toggleBookmark() {
   const tab = activeTab();
   if (!tab || tab.kind !== 'page' || !tab.url) return;
-  const idx = state.bookmarks.findIndex(b => b.url === tab.url);
+  const idx = state.bookmarks.findIndex((b) => b.url === tab.url);
   if (idx >= 0) {
     state.bookmarks.splice(idx, 1);
     toast('已取消收藏');
   } else {
-    state.bookmarks.unshift({ url: tab.url, title: tab.title || hostOf(tab.url), time: Date.now() });
+    state.bookmarks.unshift({
+      url: tab.url,
+      title: tab.title || hostOf(tab.url),
+      time: Date.now(),
+    });
     toast('已添加到书签');
   }
   saveState();
@@ -1886,18 +2220,29 @@ const OMNI_SYNC_KEY = 'mini-browser.omniSynced.v1';
 const OMNI_DEBOUNCE_MS = 100;
 const OMNI_TIMEOUT_MS = 1500;
 const OMNI_SOURCE_LABEL = { hot: '热门', trie: '直达', fts: '全文', vec: '语义' };
-let omniSeq = 0;        // 请求序号：只认最后一笔，防止慢的旧响应覆盖新响应
+let omniSeq = 0; // 请求序号：只认最后一笔，防止慢的旧响应覆盖新响应
 let omniTimer = null;
 let omniAbort = null;
-let omniOnline = null;  // null=未知；true/false 为引擎可达性（驱动降级）
-let omniRows = [];      // 当前下拉的扁平行：{url, title, kind}
+let omniOnline = null; // null=未知；true/false 为引擎可达性（驱动降级）
+let omniRows = []; // 当前下拉的扁平行：{url, title, kind}
 let omniSelected = 0;
 
 /** 引擎的 engineHint（!g / !bd 等）映射到本浏览器的搜索引擎表 */
 function omniEngineFor(parse) {
   const hint = parse && parse.engineHint ? String(parse.engineHint).toLowerCase() : '';
-  const keyMap = { g: 'google', google: 'google', b: 'bing', bing: 'bing', bd: 'baidu', baidu: 'baidu' };
-  return SEARCH_ENGINES[keyMap[hint] || ''] || SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
+  const keyMap = {
+    g: 'google',
+    google: 'google',
+    b: 'bing',
+    bing: 'bing',
+    bd: 'baidu',
+    baidu: 'baidu',
+  };
+  return (
+    SEARCH_ENGINES[keyMap[hint] || ''] ||
+    SEARCH_ENGINES[state.settings.engine] ||
+    SEARCH_ENGINES.bing
+  );
 }
 
 /** 输入本身像地址时给出直达 URL；搜索地址不算直达（沿用 normalizeInput 的判定） */
@@ -1914,9 +2259,12 @@ function omniDirectUrl(input) {
 function omniHighlight(text, ranges, field) {
   const s = String(text == null ? '' : text);
   const list = (ranges || [])
-    .filter(r => r && r.field === field && Number.isFinite(r.start) && Number.isFinite(r.end))
-    .map(r => ({ start: Math.max(0, Math.min(s.length, r.start)), end: Math.max(0, Math.min(s.length, r.end)) }))
-    .filter(r => r.end > r.start)
+    .filter((r) => r && r.field === field && Number.isFinite(r.start) && Number.isFinite(r.end))
+    .map((r) => ({
+      start: Math.max(0, Math.min(s.length, r.start)),
+      end: Math.max(0, Math.min(s.length, r.end)),
+    }))
+    .filter((r) => r.end > r.start)
     .sort((a, b) => a.start - b.start);
   let out = '';
   let cursor = 0;
@@ -1933,65 +2281,90 @@ function omniHighlight(text, ranges, field) {
 }
 
 /* ---- P0-1 元数据过滤 chips（维度内单选，维度间可叠加） ---- */
-  const omniFilters = { timeWindow: null, minVisits: null };
-  function omniFiltersBody() {
-    const f = {};
-    if (omniFilters.timeWindow) f.timeWindow = omniFilters.timeWindow;
-    if (omniFilters.minVisits) f.minVisits = omniFilters.minVisits;
-    return Object.keys(f).length > 0 ? f : undefined;
+const omniFilters = { timeWindow: null, minVisits: null };
+function omniFiltersBody() {
+  const f = {};
+  if (omniFilters.timeWindow) f.timeWindow = omniFilters.timeWindow;
+  if (omniFilters.minVisits) f.minVisits = omniFilters.minVisits;
+  return Object.keys(f).length > 0 ? f : undefined;
+}
+function omniFilterBarHtml() {
+  const chip = (label, attrs, on) =>
+    '<button type="button" class="sg-chip' +
+    (on ? ' on' : '') +
+    '" ' +
+    attrs +
+    '>' +
+    label +
+    '</button>';
+  return (
+    '<div class="sg-filters">' +
+    chip('7 天内', 'data-ftime="week"', omniFilters.timeWindow === 'week') +
+    chip('30 天内', 'data-ftime="month"', omniFilters.timeWindow === 'month') +
+    chip('≥3 次', 'data-fvisits="3"', omniFilters.minVisits === 3) +
+    chip('≥10 次', 'data-fvisits="10"', omniFilters.minVisits === 10) +
+    '</div>'
+  );
+}
+function omniFilterToggle(chip) {
+  const t = chip.getAttribute('data-ftime');
+  const v = chip.getAttribute('data-fvisits');
+  if (t) omniFilters.timeWindow = omniFilters.timeWindow === t ? null : t;
+  else if (v) {
+    const n = Number(v);
+    omniFilters.minVisits = omniFilters.minVisits === n ? null : n;
   }
-  function omniFilterBarHtml() {
-    const chip = (label, attrs, on) =>
-      '<button type="button" class="sg-chip' + (on ? ' on' : '') + '" ' + attrs + '>' + label + '</button>';
-    return '<div class="sg-filters">' +
-      chip('7 天内', 'data-ftime="week"', omniFilters.timeWindow === 'week') +
-      chip('30 天内', 'data-ftime="month"', omniFilters.timeWindow === 'month') +
-      chip('≥3 次', 'data-fvisits="3"', omniFilters.minVisits === 3) +
-      chip('≥10 次', 'data-fvisits="10"', omniFilters.minVisits === 10) +
-      '</div>';
-  }
-  function omniFilterToggle(chip) {
-    const t = chip.getAttribute('data-ftime');
-    const v = chip.getAttribute('data-fvisits');
-    if (t) omniFilters.timeWindow = omniFilters.timeWindow === t ? null : t;
-    else if (v) {
-      const n = Number(v);
-      omniFilters.minVisits = omniFilters.minVisits === n ? null : n;
+  const q = $('addrInput').value.trim();
+  if (!q) return;
+  if (omniOnline === false) showSuggestFor(q);
+  else omniQuery(q); // 切换后立即刷新候选
+}
+function omniFilterWire(box) {
+  const fbar = box.querySelector('.sg-filters');
+  if (!fbar) return;
+  fbar.addEventListener('click', (e) => {
+    const chip = e.target.closest('.sg-chip');
+    if (chip) {
+      e.preventDefault();
+      omniFilterToggle(chip);
     }
-    const q = $('addrInput').value.trim();
-    if (!q) return;
-    if (omniOnline === false) showSuggestFor(q); else omniQuery(q); // 切换后立即刷新候选
-  }
-  function omniFilterWire(box) {
-    const fbar = box.querySelector('.sg-filters');
-    if (!fbar) return;
-    fbar.addEventListener('click', e => {
-      const chip = e.target.closest('.sg-chip');
-      if (chip) { e.preventDefault(); omniFilterToggle(chip); }
-    });
-  }
+  });
+}
 
 function handleAddrInput(raw) {
   const q = String(raw || '').trim();
-  if (!q) { hideOmni(); return; }
-  showSuggestFor(q);              // 即时本地命中（也是引擎不可达时的最终形态）
+  if (!q) {
+    hideOmni();
+    return;
+  }
+  showSuggestFor(q); // 即时本地命中（也是引擎不可达时的最终形态）
   if (omniOnline === false) return;
   clearTimeout(omniTimer);
-  omniTimer = setTimeout(() => { omniQuery(q); }, OMNI_DEBOUNCE_MS);
+  omniTimer = setTimeout(() => {
+    omniQuery(q);
+  }, OMNI_DEBOUNCE_MS);
 }
 
 async function omniQuery(q) {
   const seq = ++omniSeq;
-  if (omniAbort) { try { omniAbort.abort(); } catch (_) {} }
+  if (omniAbort) {
+    try {
+      omniAbort.abort();
+    } catch (_) {}
+  }
   const ctrl = new AbortController();
   omniAbort = ctrl;
-  const killer = setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, OMNI_TIMEOUT_MS);
+  const killer = setTimeout(() => {
+    try {
+      ctrl.abort();
+    } catch (_) {}
+  }, OMNI_TIMEOUT_MS);
   try {
     const res = await fetch(OMNI_BASE + '/api/query', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ input: q, filters: omniFiltersBody() }),
-      signal: ctrl.signal
+      signal: ctrl.signal,
     });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
@@ -2020,27 +2393,42 @@ function omniRender(input, data) {
   if (direct) {
     rows.push({ url: direct, title: '', kind: 'direct' });
     parts.push(
-      '<button type="button" class="sg-item" data-omni="' + (rows.length - 1) + '">' +
-      favChipHtml(input, direct, 'sg-fav') +
-      '<span class="sg-main">' +
-      '<span class="sg-t">打开 <b>' + escapeHtml(input) + '</b></span>' +
-      '<span class="sg-u">' + escapeHtml(direct) + '</span>' +
-      '</span><span class="sg-kind">直达</span></button>'
+      '<button type="button" class="sg-item" data-omni="' +
+        (rows.length - 1) +
+        '">' +
+        favChipHtml(input, direct, 'sg-fav') +
+        '<span class="sg-main">' +
+        '<span class="sg-t">打开 <b>' +
+        escapeHtml(input) +
+        '</b></span>' +
+        '<span class="sg-u">' +
+        escapeHtml(direct) +
+        '</span>' +
+        '</span><span class="sg-kind">直达</span></button>',
     );
   }
 
   // 引擎候选：按 orchestrator 去重排序后的顺序渲染，高亮区间全部来自后端
   for (const c of candidates.slice(0, 8)) {
     const label = OMNI_SOURCE_LABEL[c.source] || c.source || '';
-    const aliasNote = Number.isFinite(c.moreAliases) && c.moreAliases > 0 ? ' · +' + c.moreAliases + ' 别名' : '';
+    const aliasNote =
+      Number.isFinite(c.moreAliases) && c.moreAliases > 0 ? ' · +' + c.moreAliases + ' 别名' : '';
     rows.push({ url: c.url, title: c.title || c.url, kind: 'engine' });
     parts.push(
-      '<button type="button" class="sg-item" data-omni="' + (rows.length - 1) + '">' +
-      favChipHtml(c.title || c.url, c.url, 'sg-fav') +
-      '<span class="sg-main">' +
-      '<span class="sg-t">' + omniHighlight(c.title || c.url, c.matchRanges, 'title') + '</span>' +
-      '<span class="sg-u">' + omniHighlight(c.url, c.matchRanges, 'url') + '</span>' +
-      '</span><span class="sg-kind">' + escapeHtml(label + aliasNote) + '</span></button>'
+      '<button type="button" class="sg-item" data-omni="' +
+        (rows.length - 1) +
+        '">' +
+        favChipHtml(c.title || c.url, c.url, 'sg-fav') +
+        '<span class="sg-main">' +
+        '<span class="sg-t">' +
+        omniHighlight(c.title || c.url, c.matchRanges, 'title') +
+        '</span>' +
+        '<span class="sg-u">' +
+        omniHighlight(c.url, c.matchRanges, 'url') +
+        '</span>' +
+        '</span><span class="sg-kind">' +
+        escapeHtml(label + aliasNote) +
+        '</span></button>',
     );
   }
 
@@ -2048,19 +2436,27 @@ function omniRender(input, data) {
   const engine = engineForInput(input) || omniEngineFor(data && data.parse);
   rows.push({ url: engineUrl(engine, input), title: '', kind: 'search' });
   parts.push(
-    '<button type="button" class="sg-item" data-omni="' + (rows.length - 1) + '">' +
-    '<span class="sg-fav" style="background:var(--accent)">🔍</span>' +
-    '<span class="sg-main">' +
-    '<span class="sg-t">用 ' + escapeHtml(engine.name) + ' 搜索 “' + escapeHtml(input) + '”</span>' +
-    '<span class="sg-u">' + escapeHtml(input) + '</span>' +
-    '</span><span class="sg-kind">搜索</span></button>'
+    '<button type="button" class="sg-item" data-omni="' +
+      (rows.length - 1) +
+      '">' +
+      '<span class="sg-fav" style="background:var(--accent)">🔍</span>' +
+      '<span class="sg-main">' +
+      '<span class="sg-t">用 ' +
+      escapeHtml(engine.name) +
+      ' 搜索 “' +
+      escapeHtml(input) +
+      '”</span>' +
+      '<span class="sg-u">' +
+      escapeHtml(input) +
+      '</span>' +
+      '</span><span class="sg-kind">搜索</span></button>',
   );
 
   omniRows = rows;
   omniSelected = 0;
   box.innerHTML = parts.join('') + omniFilterBarHtml();
-  box.querySelectorAll('[data-omni]').forEach(btn => {
-    btn.addEventListener('mousedown', e => e.preventDefault()); // 防止输入框先失焦
+  box.querySelectorAll('[data-omni]').forEach((btn) => {
+    btn.addEventListener('mousedown', (e) => e.preventDefault()); // 防止输入框先失焦
     btn.addEventListener('click', () => omniExecute(Number(btn.getAttribute('data-omni'))));
   });
   omniFilterWire(box);
@@ -2070,7 +2466,7 @@ function omniRender(input, data) {
 
 function omniMarkSelected() {
   const box = $('suggest');
-  box.querySelectorAll('[data-omni]').forEach(btn => {
+  box.querySelectorAll('[data-omni]').forEach((btn) => {
     btn.classList.toggle('sel', Number(btn.getAttribute('data-omni')) === omniSelected);
   });
   const sel = box.querySelector('[data-omni="' + omniSelected + '"]');
@@ -2108,8 +2504,14 @@ function omniReportVisit(url, title) {
     fetch(OMNI_BASE + '/api/visit', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url: u, title: String(title || '') })
-    }).then(r => { if (r.ok) omniOnline = true; }).catch(() => { omniOnline = false; });
+      body: JSON.stringify({ url: u, title: String(title || '') }),
+    })
+      .then((r) => {
+        if (r.ok) omniOnline = true;
+      })
+      .catch(() => {
+        omniOnline = false;
+      });
   } catch (_) {}
 }
 
@@ -2117,17 +2519,31 @@ function omniReportVisit(url, title) {
 function omniSyncOnce() {
   if (localStorage.getItem(OMNI_SYNC_KEY)) return;
   const map = new Map();
-  state.bookmarks.forEach(b => { if (b && b.url) map.set(b.url, b.title || ''); });
-  state.shortcuts.forEach(s => { if (s && s.url && !map.has(s.url)) map.set(s.url, s.title || ''); });
-  const post = ([url, title]) => fetch(OMNI_BASE + '/api/visit', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ url, title })
+  state.bookmarks.forEach((b) => {
+    if (b && b.url) map.set(b.url, b.title || '');
   });
-  const done = () => { try { localStorage.setItem(OMNI_SYNC_KEY, '1'); } catch (_) {} };
-  if (!map.size) { done(); return; }
+  state.shortcuts.forEach((s) => {
+    if (s && s.url && !map.has(s.url)) map.set(s.url, s.title || '');
+  });
+  const post = ([url, title]) =>
+    fetch(OMNI_BASE + '/api/visit', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url, title }),
+    });
+  const done = () => {
+    try {
+      localStorage.setItem(OMNI_SYNC_KEY, '1');
+    } catch (_) {}
+  };
+  if (!map.size) {
+    done();
+    return;
+  }
   Promise.all([...map.entries()].map(post))
-    .then(rs => { if (rs.every(r => r.ok)) done(); })
+    .then((rs) => {
+      if (rs.every((r) => r.ok)) done();
+    })
     .catch(() => {}); // 引擎不在就下次启动再同步，不置标志
 }
 
@@ -2142,7 +2558,11 @@ function hideSuggest() {
 const _omniPinyinCache = new Map(); // url -> {full, initials}（基于标题，懒计算）
 function omniPinyinOf(text) {
   if (!window.MiniQuery || typeof window.MiniQuery.pinyinFields !== 'function') return null;
-  try { return window.MiniQuery.pinyinFields(String(text || '')); } catch (_) { return null; }
+  try {
+    return window.MiniQuery.pinyinFields(String(text || ''));
+  } catch (_) {
+    return null;
+  }
 }
 function omniItemPinyin(it) {
   if (_omniPinyinCache.has(it.url)) return _omniPinyinCache.get(it.url);
@@ -2156,7 +2576,13 @@ function omniMark(text, q) {
   if (!q) return escapeHtml(s);
   const idx = s.toLowerCase().indexOf(q);
   if (idx < 0) return escapeHtml(s);
-  return escapeHtml(s.slice(0, idx)) + '<mark>' + escapeHtml(s.slice(idx, idx + q.length)) + '</mark>' + escapeHtml(s.slice(idx + q.length));
+  return (
+    escapeHtml(s.slice(0, idx)) +
+    '<mark>' +
+    escapeHtml(s.slice(idx, idx + q.length)) +
+    '</mark>' +
+    escapeHtml(s.slice(idx + q.length))
+  );
 }
 /** 评分：子串命中 +3；拼音全拼命中 +2；拼音首字母命中 +1。返回 0 表示无关 */
 function omniScoreItem(it, q, qf, qinit) {
@@ -2170,7 +2596,7 @@ function omniScoreItem(it, q, qf, qinit) {
     if (pf) {
       const f = (pf.full || '').replace(/\s+/g, '');
       const i = (pf.initials || '').replace(/\s+/g, '');
-      if (f && (f.includes(qf) || qf.includes(f))) score += 2;        // 拼音全拼：baidu↔百度
+      if (f && (f.includes(qf) || qf.includes(f))) score += 2; // 拼音全拼：baidu↔百度
       if (i && qinit && (i.includes(qinit) || qinit.includes(i))) score += 1; // 首字母：zh↔知乎
     }
   }
@@ -2178,14 +2604,19 @@ function omniScoreItem(it, q, qf, qinit) {
 }
 
 function showSuggestFor(query) {
-  const q = String(query || '').trim().toLowerCase();
+  const q = String(query || '')
+    .trim()
+    .toLowerCase();
   const box = $('suggest');
-  if (!q) { hideSuggest(); return; }
+  if (!q) {
+    hideSuggest();
+    return;
+  }
 
   const pool = [];
-  state.history.forEach(h => pool.push({ kind: '历史', url: h.url, title: h.title }));
-  state.bookmarks.forEach(b => pool.push({ kind: '书签', url: b.url, title: b.title }));
-  state.shortcuts.forEach(s => pool.push({ kind: '快捷', url: s.url, title: s.title }));
+  state.history.forEach((h) => pool.push({ kind: '历史', url: h.url, title: h.title }));
+  state.bookmarks.forEach((b) => pool.push({ kind: '书签', url: b.url, title: b.title }));
+  state.shortcuts.forEach((s) => pool.push({ kind: '快捷', url: s.url, title: s.title }));
 
   // 本地引擎可用时，用拼音变体扩展匹配（中文/拼音都能命中历史与书签）
   const qpy = omniPinyinOf(q);
@@ -2201,12 +2632,15 @@ function showSuggestFor(query) {
     seen.add(it.url);
     items.push({ it, score });
   }
-  if (!items.length) { hideSuggest(); return; }
+  if (!items.length) {
+    hideSuggest();
+    return;
+  }
   items.sort((a, b) => b.score - a.score);
-  const top = items.slice(0, 8).map(x => x.it);
+  const top = items.slice(0, 8).map((x) => x.it);
 
   box.innerHTML = '';
-  top.forEach(it => {
+  top.forEach((it) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'sg-item';
@@ -2225,7 +2659,7 @@ function showSuggestFor(query) {
     k.className = 'sg-kind';
     k.textContent = it.kind;
     btn.appendChild(k);
-    btn.addEventListener('mousedown', e => e.preventDefault()); // 防止输入框先失焦
+    btn.addEventListener('mousedown', (e) => e.preventDefault()); // 防止输入框先失焦
     btn.addEventListener('click', () => {
       $('addrInput').value = it.url;
       navigateActiveUrl(it.url, it.title);
@@ -2260,9 +2694,10 @@ function renderStartPage() {
   // 骨架缓存：切回起始页时若内容没变，就不整页重建 DOM、也不重跑粒子场。
   // 之前每次 syncStage 都 innerHTML + initLiquid()，是前台掉帧的主要来源之一。
   const startPageSig = JSON.stringify([
-    state.settings.engine, isDark,
-    state.shortcuts.map(s => s.url + '|' + s.title),
-    state.history.slice(0, 6).map(h => h.url + '|' + h.title),
+    state.settings.engine,
+    isDark,
+    state.shortcuts.map((s) => s.url + '|' + s.title),
+    state.history.slice(0, 6).map((h) => h.url + '|' + h.title),
   ]);
   if (page.dataset.built === '1' && page.dataset.sig === startPageSig) {
     if (window.resumeLiquid) window.resumeLiquid();
@@ -2271,16 +2706,25 @@ function renderStartPage() {
   page.dataset.built = '1';
   page.dataset.sig = startPageSig;
 
-  const shortcutsHtml = state.shortcuts.map(s => `
+  const shortcutsHtml =
+    state.shortcuts
+      .map(
+        (s) => `
     <button class="lb__site" type="button" data-url="${escapeHtml(s.url)}" title="${escapeHtml(s.url)}">
       ${favChipHtml(s.title, s.url, 'sc-icon')}
       <span class="sc-name">${escapeHtml(s.title)}</span>
       <span class="sc-del" role="button" data-del="${escapeHtml(s.url)}" title="删除快捷方式">×</span>
-    </button>`).join('') + `
+    </button>`,
+      )
+      .join('') +
+    `
     <button class="lb__site lb__site--add" type="button" id="addShortcutBtn">＋ 添加快捷方式</button>`;
 
   const recentHtml = state.history.length
-    ? `<div class="lb__recent">${state.history.slice(0, 6).map(h => `
+    ? `<div class="lb__recent">${state.history
+        .slice(0, 6)
+        .map(
+          (h) => `
         <button class="lb__rec" type="button" data-url="${escapeHtml(h.url)}" title="${escapeHtml(h.url)}">
           ${favChipHtml(h.title, h.url, 'rr-fav')}
           <span class="rr-main">
@@ -2288,7 +2732,9 @@ function renderStartPage() {
             <span class="rr-u">${escapeHtml(h.url)}</span>
           </span>
           <span class="rr-time">${formatTime(h.time)}</span>
-        </button>`).join('')}</div>`
+        </button>`,
+        )
+        .join('')}</div>`
     : `<p class="lb__empty">还没有浏览记录。在上方输入网址或搜索关键词，访问过的页面会出现在这里。</p>`;
 
   page.innerHTML = `
@@ -2380,14 +2826,14 @@ function renderStartPage() {
 
   /* ---------- 搜索 ---------- */
   const input = page.querySelector('#startInput');
-  page.querySelector('#startForm').addEventListener('submit', e => {
+  page.querySelector('#startForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const url = normalizeInput(input.value);
     if (url) navigateActiveUrl(url);
   });
 
   /* ---------- 顶栏动作 ---------- */
-  const scrollTo = sel => {
+  const scrollTo = (sel) => {
     const el = page.querySelector(sel);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
@@ -2396,7 +2842,9 @@ function renderStartPage() {
     if (input) input.focus({ preventScroll: true });
   };
 
-  page.querySelector('#lbLogo').addEventListener('click', () => page.scrollTo({ top: 0, behavior: 'smooth' }));
+  page
+    .querySelector('#lbLogo')
+    .addEventListener('click', () => page.scrollTo({ top: 0, behavior: 'smooth' }));
   page.querySelector('#lbStart').addEventListener('click', focusSearch);
   page.querySelector('#lbJumpSites').addEventListener('click', () => scrollTo('#lbSites'));
   page.querySelector('#lbTheme').addEventListener('click', () => {
@@ -2404,7 +2852,7 @@ function renderStartPage() {
   });
   page.querySelector('#lbDownloads').addEventListener('click', () => openDrawer('downloads'));
 
-  page.querySelectorAll('.lb__nav button[data-lb]').forEach(btn => {
+  page.querySelectorAll('.lb__nav button[data-lb]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const kind = btn.dataset.lb;
       if (kind === 'search') focusSearch();
@@ -2420,21 +2868,21 @@ function renderStartPage() {
   if (addBtn) addBtn.addEventListener('click', openShortcutModal);
 
   /* ---------- 快捷入口点击 / 删除 ---------- */
-  page.querySelectorAll('.lb__site[data-url]').forEach(btn => {
-    btn.addEventListener('click', e => {
+  page.querySelectorAll('.lb__site[data-url]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
       if (e.target.closest('.sc-del')) return;
       openUrl(btn.dataset.url);
     });
   });
-  page.querySelectorAll('.sc-del').forEach(btn => {
-    btn.addEventListener('click', e => {
+  page.querySelectorAll('.sc-del').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
       e.stopPropagation();
       removeShortcut(btn.dataset.del);
     });
   });
 
   /* ---------- 最近访问 ---------- */
-  page.querySelectorAll('.lb__rec[data-url]').forEach(btn => {
+  page.querySelectorAll('.lb__rec[data-url]').forEach((btn) => {
     btn.addEventListener('click', () => openUrl(btn.dataset.url));
   });
 
@@ -2442,7 +2890,7 @@ function renderStartPage() {
 }
 
 function removeShortcut(url) {
-  state.shortcuts = state.shortcuts.filter(s => s.url !== url);
+  state.shortcuts = state.shortcuts.filter((s) => s.url !== url);
   saveState();
   renderStartPage();
   toast('已删除快捷方式');
@@ -2463,10 +2911,16 @@ function openShortcutModal() {
     onSubmit(v) {
       const title = (v.title || '').trim();
       const raw = (v.url || '').trim();
-      if (!title) { toast('请填写名称'); return false; }
-      if (!raw) { toast('请填写网址'); return false; }
+      if (!title) {
+        toast('请填写名称');
+        return false;
+      }
+      if (!raw) {
+        toast('请填写网址');
+        return false;
+      }
       const url = normalizeInput(raw);
-      if (state.shortcuts.some(s => s.url === url)) {
+      if (state.shortcuts.some((s) => s.url === url)) {
         toast('该快捷方式已存在');
         return false;
       }
@@ -2475,7 +2929,7 @@ function openShortcutModal() {
       renderStartPage();
       toast('已添加快捷方式');
       return true;
-    }
+    },
   });
 }
 
@@ -2510,7 +2964,9 @@ function closeFindBar() {
     if (tab) window.omnibox.find(tab.id, '').catch(() => {});
   } else {
     // Web 模式：清除原生页内查找的高亮
-    try { window.find('', false, false, false, false, true, false); } catch (_) {}
+    try {
+      window.find('', false, false, false, false, true, false);
+    } catch (_) {}
   }
   applyContentViewLayout();
 }
@@ -2520,11 +2976,16 @@ async function runFind(text, forward = true, findNext = false) {
   findState.text = q;
   // Web 模式：内容承载在 iframe 内，走浏览器原生页内查找（窗口级，覆盖子 frame）
   if (!IS_ELECTRON) {
-    if (!q) { $('findCount').textContent = '0/0'; return; }
+    if (!q) {
+      $('findCount').textContent = '0/0';
+      return;
+    }
     try {
       const found = window.find(q, false, !forward, true, false, true, false);
       $('findCount').textContent = found ? '✓' : '✗';
-    } catch (_) { $('findCount').textContent = '✗'; }
+    } catch (_) {
+      $('findCount').textContent = '✗';
+    }
     return;
   }
   const tab = activeTab();
@@ -2563,7 +3024,8 @@ function setTheme(theme) {
   state.settings.theme = theme === 'light' ? 'light' : 'dark';
   document.documentElement.dataset.theme = state.settings.theme;
   // 单层 chrome：系统 caption buttons 的底色/符号色跟随主题
-  if (IS_ELECTRON && window.omnibox.setChromeTheme) window.omnibox.setChromeTheme(state.settings.theme);
+  if (IS_ELECTRON && window.omnibox.setChromeTheme)
+    window.omnibox.setChromeTheme(state.settings.theme);
   /* 开关的视觉状态完全由 data-theme 驱动，这里只同步无障碍语义 */
   const label = state.settings.theme === 'dark' ? '切换到浅色主题' : '切换到深色主题';
   for (const el of [$('btnTheme'), $('lbTheme')]) {
@@ -2633,7 +3095,11 @@ function renderPanel(kind) {
    */
   let rowsHtml = '';
   if (isHistory) {
-    const dayStart = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x.getTime(); };
+    const dayStart = (d) => {
+      const x = new Date(d);
+      x.setHours(0, 0, 0, 0);
+      return x.getTime();
+    };
     const today = dayStart(Date.now());
     const yesterday = today - 86400000;
     const groups = [
@@ -2683,7 +3149,10 @@ function renderPanel(kind) {
   if (importBtn) importBtn.addEventListener('click', () => importBookmarksFromFile(kind));
 
   $('clearPanel').addEventListener('click', () => {
-    if (!items.length) { toast('列表已经是空的'); return; }
+    if (!items.length) {
+      toast('列表已经是空的');
+      return;
+    }
     const tip = isHistory ? '确定清空全部浏览历史？' : '确定清空全部书签？';
     if (!confirm(tip)) return;
     if (isHistory) {
@@ -2700,7 +3169,7 @@ function renderPanel(kind) {
   });
 
   // 点击行打开页面
-  body.querySelectorAll('.dr-main').forEach(el => {
+  body.querySelectorAll('.dr-main').forEach((el) => {
     el.addEventListener('click', () => {
       const row = el.closest('.data-row');
       if (row) openUrl(row.dataset.url);
@@ -2708,18 +3177,18 @@ function renderPanel(kind) {
   });
 
   // 单条删除
-  body.querySelectorAll('.row-x').forEach(btn => {
-    btn.addEventListener('click', e => {
+  body.querySelectorAll('.row-x').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
       e.stopPropagation();
       const row = btn.closest('.data-row');
       if (!row) return;
       if (isHistory) {
-        state.history = state.history.filter(h => h.url !== row.dataset.url);
+        state.history = state.history.filter((h) => h.url !== row.dataset.url);
         saveState();
         renderPanel('history');
         renderStartPage();
       } else {
-        state.bookmarks = state.bookmarks.filter(b => b.url !== row.dataset.url);
+        state.bookmarks = state.bookmarks.filter((b) => b.url !== row.dataset.url);
         saveState();
         renderPanel('bookmarks');
         syncChrome();
@@ -2736,20 +3205,31 @@ function commitDownload(id, filename, path, url, total, dlState, note = '', diag
   // （will-download 的 cancelled / interrupted 分支、旧版本记录等），按文件名回溯拷贝记录，
   // 否则用户看到的就只有「失败 · 0 B 已下载」而完全不知道原因。
   if (!reason && bad) {
-    const match = (state.grabberItems || []).find(g =>
-      g && g.filename === filename && g.note &&
-      (g.state === 'failed' || g.state === 'cancelled'));
+    const match = (state.grabberItems || []).find(
+      (g) =>
+        g && g.filename === filename && g.note && (g.state === 'failed' || g.state === 'cancelled'),
+    );
     if (match) reason = String(match.note).slice(0, 400);
   }
   if (!reason && dlState === 'failed') {
     // 这是「没有拿到具体原因」的兜底，不能伪装成诊断结论：旧版本记录本来就
     // 没有 note，写死「多为防盗链」会让用户误以为服务器真的返回了 403。
-    reason = '未收到任何数据（0 B）：这条记录没有保存具体失败原因（多为旧版本记录）。' +
+    reason =
+      '未收到任何数据（0 B）：这条记录没有保存具体失败原因（多为旧版本记录）。' +
       '请重新播放视频、等画面开始缓冲几秒后再点虚线框重试；新版本失败会直接显示具体原因';
   }
-  state.downloads = state.downloads.filter(d => d.id !== id);
-  state.downloads.unshift({ id, filename, path, url, total, state: dlState,
-    note: reason, diagnosis: diagnosis || null, time: Date.now() });
+  state.downloads = state.downloads.filter((d) => d.id !== id);
+  state.downloads.unshift({
+    id,
+    filename,
+    path,
+    url,
+    total,
+    state: dlState,
+    note: reason,
+    diagnosis: diagnosis || null,
+    time: Date.now(),
+  });
   if (state.downloads.length > DL_HISTORY_MAX) state.downloads.length = DL_HISTORY_MAX;
   saveState();
 }
@@ -2758,7 +3238,9 @@ function commitDownload(id, filename, path, url, total, dlState, note = '', diag
 function updateDownloadBadge() {
   const badge = $('downloadBadge');
   if (!badge) return;
-  const active = [...liveDownloads.values()].filter(r => r.state === 'progressing' || r.state === 'paused' || r.state === 'interrupted').length;
+  const active = [...liveDownloads.values()].filter(
+    (r) => r.state === 'progressing' || r.state === 'paused' || r.state === 'interrupted',
+  ).length;
   badge.textContent = active > 0 ? String(active) : '';
   badge.hidden = active === 0;
 }
@@ -2772,12 +3254,17 @@ function fmtBytes(n) {
 }
 
 const DL_STATE_LABEL = {
-  progressing: '下载中', paused: '已暂停', interrupted: '已中断',
-  completed: '已完成', failed: '失败', cancelled: '已取消',
+  progressing: '下载中',
+  paused: '已暂停',
+  interrupted: '已中断',
+  completed: '已完成',
+  failed: '失败',
+  cancelled: '已取消',
 };
 
 /** 高频进度事件合并到下一帧：避免一次 IPC 一次 innerHTML 全量重建面板 */
-let downloadsRenderRaf = 0, grabberRenderRaf = 0;
+let downloadsRenderRaf = 0,
+  grabberRenderRaf = 0;
 function scheduleDownloadsRender() {
   if (downloadsRenderRaf) return;
   downloadsRenderRaf = requestAnimationFrame(() => {
@@ -2797,7 +3284,7 @@ function scheduleGrabberRender() {
 let downloadsRefreshTimer = 0;
 function scheduleDownloadsRefresh() {
   clearTimeout(downloadsRefreshTimer);
-  const active = [...liveDownloads.values()].some(r => r.state === 'progressing');
+  const active = [...liveDownloads.values()].some((r) => r.state === 'progressing');
   if (!active || !isDrawerOpen() || panelKind !== 'downloads') return;
   downloadsRefreshTimer = setTimeout(() => {
     if (isDrawerOpen() && panelKind === 'downloads') renderDownloadsPanel($('panelBody'));
@@ -2823,8 +3310,12 @@ function matchDlFilter(d, isLive) {
   if (dlFilter.state === 'completed' && st !== 'completed') return false;
   if (dlFilter.state === 'failed' && st !== 'failed') return false;
   if (dlFilter.state === 'active') {
-    const activeish = isLive || st === 'progressing' || st === 'paused' ||
-      st === 'interrupted' || st === 'cancelled';
+    const activeish =
+      isLive ||
+      st === 'progressing' ||
+      st === 'paused' ||
+      st === 'interrupted' ||
+      st === 'cancelled';
     if (!activeish) return false;
   }
   const q = dlFilter.q.trim().toLowerCase();
@@ -2841,11 +3332,12 @@ function renderDownloadsPanel(body) {
   const rowHtml = (d, isLive) => {
     // 整片拷贝的总长是按已下分片平均大小估算的，用它反推百分比会来回跳；
     // 这类任务以分片进度（percent）为准，字节数只用来显示「已下载 / 约总大小」。
-    const pct = (d.totalEstimated || d.synthetic) && typeof d.percent === 'number'
-      ? Math.max(0, Math.min(100, Math.round(d.percent)))
-      : (d.total > 0
-        ? Math.round((d.received || 0) / d.total * 100)
-        : Math.max(0, Math.min(100, Number(d.percent) || 0)));
+    const pct =
+      (d.totalEstimated || d.synthetic) && typeof d.percent === 'number'
+        ? Math.max(0, Math.min(100, Math.round(d.percent)))
+        : d.total > 0
+          ? Math.round(((d.received || 0) / d.total) * 100)
+          : Math.max(0, Math.min(100, Number(d.percent) || 0));
     const st = d.state;
     const showBar = st === 'progressing' || st === 'paused' || st === 'interrupted';
     const hasTotal = Number(d.total) > 0;
@@ -2854,10 +3346,11 @@ function renderDownloadsPanel(body) {
       : (st === 'failed' || st === 'cancelled' || st === 'interrupted') && !Number(d.received)
         ? '未产生文件'
         : `${fmtBytes(d.received || 0)} 已下载`;
-    const stalled = isLive && st === 'progressing' && d.lastProgressAt &&
-      Date.now() - d.lastProgressAt > 15000;
+    const stalled =
+      isLive && st === 'progressing' && d.lastProgressAt && Date.now() - d.lastProgressAt > 15000;
     const stallText = stalled
-      ? ` · 等待响应 ${Math.round((Date.now() - d.lastProgressAt) / 1000)}s` : '';
+      ? ` · 等待响应 ${Math.round((Date.now() - d.lastProgressAt) / 1000)}s`
+      : '';
     const noteText = (() => {
       const own = String(d.note || '');
       if (own) return `<div class="dl-note">${escapeHtml(own)}</div>`;
@@ -2885,10 +3378,13 @@ function renderDownloadsPanel(body) {
       // 别让用户对着 403 反复重播重试却不知道该何时点。
       if ([401, 403, 404, 410, 429].includes(Number(dg.status))) {
         bits.push('下一步：重新播放几秒后立刻点虚线框，点击时会自动重放最新地址');
-        bits.push('若反复过期，可把视频完整播放一遍：播放时工具会缓存分片字节，之后不必依赖签名地址也能续传');
+        bits.push(
+          '若反复过期，可把视频完整播放一遍：播放时工具会缓存分片字节，之后不必依赖签名地址也能续传',
+        );
       }
       return bits.length
-        ? `<div class="dl-note dl-diag">诊断 · ${escapeHtml(bits.join(' · '))}</div>` : '';
+        ? `<div class="dl-note dl-diag">诊断 · ${escapeHtml(bits.join(' · '))}</div>`
+        : '';
     })();
     const actions = [];
     // 整片拷贝没有 DownloadItem，暂停 / 重试不适用；但「取消」现在可用（AbortController）
@@ -2896,23 +3392,34 @@ function renderDownloadsPanel(body) {
       actions.push(`<button class="dl-act" data-act="cancel" data-id="${d.id}">取消</button>`);
     }
     if (isLive && !d.synthetic) {
-      if (st === 'progressing') actions.push(`<button class="dl-act" data-act="pause" data-id="${d.id}">暂停</button>`);
-      if (st === 'paused' || st === 'interrupted') actions.push(`<button class="dl-act" data-act="resume" data-id="${d.id}">继续</button>`);
-      if (st === 'progressing' || st === 'paused' || st === 'interrupted') actions.push(`<button class="dl-act" data-act="cancel" data-id="${d.id}">取消</button>`);
+      if (st === 'progressing')
+        actions.push(`<button class="dl-act" data-act="pause" data-id="${d.id}">暂停</button>`);
+      if (st === 'paused' || st === 'interrupted')
+        actions.push(`<button class="dl-act" data-act="resume" data-id="${d.id}">继续</button>`);
+      if (st === 'progressing' || st === 'paused' || st === 'interrupted')
+        actions.push(`<button class="dl-act" data-act="cancel" data-id="${d.id}">取消</button>`);
     } else if (!d.synthetic && (st === 'failed' || st === 'cancelled' || st === 'interrupted')) {
       actions.push(`<button class="dl-act" data-act="retry" data-id="${d.id}">重试</button>`);
     }
     if ((st === 'completed' || st === 'failed' || st === 'cancelled') && d.path) {
-      actions.push(`<button class="dl-act" data-act="open" data-path="${escapeHtml(d.path)}">打开</button>`);
-      actions.push(`<button class="dl-act" data-act="reveal" data-path="${escapeHtml(d.path)}">文件夹</button>`);
+      actions.push(
+        `<button class="dl-act" data-act="open" data-path="${escapeHtml(d.path)}">打开</button>`,
+      );
+      actions.push(
+        `<button class="dl-act" data-act="reveal" data-path="${escapeHtml(d.path)}">文件夹</button>`,
+      );
     }
     // 未下载完全的拷贝：提供「删除」——中止进行中任务 + 清理磁盘不完整文件 + 移除记录
     if (st !== 'completed') {
-      actions.push(`<button class="dl-act danger" data-act="remove" data-id="${d.id}" data-path="${escapeHtml(d.path || '')}">删除</button>`);
+      actions.push(
+        `<button class="dl-act danger" data-act="remove" data-id="${d.id}" data-path="${escapeHtml(d.path || '')}">删除</button>`,
+      );
     }
     // 已完成的「历史」记录：仅清除记录（文件是成功下载，不删）
     if (!isLive && st === 'completed') {
-      actions.push(`<button class="dl-act danger" data-act="clear" data-id="${d.id}">清除</button>`);
+      actions.push(
+        `<button class="dl-act danger" data-act="clear" data-id="${d.id}">清除</button>`,
+      );
     }
     return `
       <div class="dl-row ${st}">
@@ -2938,13 +3445,14 @@ function renderDownloadsPanel(body) {
   }
 
   // 筛选只作用于渲染，不改动 state.downloads —— 避免「筛着筛着记录被吞」的错觉
-  const shownLive = live.filter(d => matchDlFilter(d, true));
-  const shownHist = hist.filter(d => matchDlFilter(d, false));
+  const shownLive = live.filter((d) => matchDlFilter(d, true));
+  const shownHist = hist.filter((d) => matchDlFilter(d, false));
   const filtering = !!dlFilter.q.trim() || dlFilter.state !== 'all';
   const shownCount = shownLive.length + shownHist.length;
 
-  const chips = DL_FILTER_STATES.map(f =>
-    `<button class="dl-chip${dlFilter.state === f.id ? ' on' : ''}" data-filter="${f.id}" type="button">${f.label}</button>`
+  const chips = DL_FILTER_STATES.map(
+    (f) =>
+      `<button class="dl-chip${dlFilter.state === f.id ? ' on' : ''}" data-filter="${f.id}" type="button">${f.label}</button>`,
   ).join('');
 
   let html = `<div class="panel-head"><h2>下载</h2><button class="dl-bulk" id="clearIncomplete" type="button" title="删除所有未下载完全的拷贝（取消/失败/中断的残留文件）">清除未完成</button><button class="icon-btn" id="panelClose" type="button">×</button></div>`;
@@ -2952,8 +3460,10 @@ function renderDownloadsPanel(body) {
       <input class="dl-search" id="dlSearch" type="search" placeholder="搜索文件名、地址或失败原因" value="${escapeHtml(dlFilter.q)}" spellcheck="false" autocomplete="off">
       <div class="dl-chips">${chips}</div>
     </div>`;
-  if (shownLive.length) html += `<h3 class="dl-h">进行中</h3>` + shownLive.map(d => rowHtml(d, true)).join('');
-  if (shownHist.length) html += `<h3 class="dl-h">历史</h3>` + shownHist.map(d => rowHtml(d, false)).join('');
+  if (shownLive.length)
+    html += `<h3 class="dl-h">进行中</h3>` + shownLive.map((d) => rowHtml(d, true)).join('');
+  if (shownHist.length)
+    html += `<h3 class="dl-h">历史</h3>` + shownHist.map((d) => rowHtml(d, false)).join('');
   if (!shownCount) {
     // 空态要区分「没有记录」与「筛掉了」，并给一键清除筛选，别让用户以为记录丢了
     html += `<div class="empty-state"><span class="em">🔍</span><b>没有匹配的下载</b>
@@ -2973,23 +3483,32 @@ function renderDownloadsPanel(body) {
       const pos = search.selectionStart;
       renderDownloadsPanel(body);
       const again = $('dlSearch');
-      if (again) { again.focus(); try { again.setSelectionRange(pos, pos); } catch (_) {} }
+      if (again) {
+        again.focus();
+        try {
+          again.setSelectionRange(pos, pos);
+        } catch (_) {}
+      }
     });
   }
-  body.querySelectorAll('[data-filter]').forEach(btn => {
+  body.querySelectorAll('[data-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       dlFilter.state = btn.dataset.filter;
       renderDownloadsPanel(body);
     });
   });
   const reset = $('dlReset');
-  if (reset) reset.addEventListener('click', () => {
-    dlFilter.q = ''; dlFilter.state = 'all';
-    renderDownloadsPanel(body);
-  });
+  if (reset)
+    reset.addEventListener('click', () => {
+      dlFilter.q = '';
+      dlFilter.state = 'all';
+      renderDownloadsPanel(body);
+    });
 
-  body.querySelectorAll('[data-act]').forEach(btn => {
-    btn.addEventListener('click', () => dlAction(btn.dataset.act, btn.dataset.id, btn.dataset.path));
+  body.querySelectorAll('[data-act]').forEach((btn) => {
+    btn.addEventListener('click', () =>
+      dlAction(btn.dataset.act, btn.dataset.id, btn.dataset.path),
+    );
   });
   scheduleDownloadsRefresh();
 }
@@ -2998,8 +3517,12 @@ function renderDownloadsPanel(body) {
 function updateGrabberBadge() {
   const badge = $('grabberBadge');
   if (!badge) return;
-  const busy = state.grabberItems.filter(d =>
-    d.state === 'starting' || d.state === 'progressing' || d.state === 'paused' || d.state === 'interrupted'
+  const busy = state.grabberItems.filter(
+    (d) =>
+      d.state === 'starting' ||
+      d.state === 'progressing' ||
+      d.state === 'paused' ||
+      d.state === 'interrupted',
   ).length;
   badge.hidden = busy === 0;
   badge.textContent = busy > 9 ? '9+' : String(busy);
@@ -3019,26 +3542,34 @@ function renderGrabberPanel(body) {
   const dir = grabberConfigCache.dir || '（读取中…）';
   const items = state.grabberItems;
 
-  const rows = items.map(d => {
-    const st = d.state || 'starting';
-    const ok = st === 'completed';
-    const bad = st === 'failed' || st === 'cancelled';
-    const cls = ok ? 'ok' : (bad ? 'bad' : '');
-    const pct = Math.max(0, Math.min(100, Number(d.percent) || 0));
-    const busy = st === 'starting' || st === 'progressing';
-    const bar = busy && pct > 0 ? `<div class="gb-bar"><i style="width:${pct}%"></i></div>` : '';
-    const thumb = ok && d.kind === 'image' && d.path
-      // 不用内联 onerror：CSP 会拦掉它（也会静默留下破图图标）。
-      // 改为标记属性 + 面板级事件委托处理（见 renderGrabberPanel 末尾的 error 捕获）。
-      ? `<img src="${escapeHtml(fileUrlOf(d.path))}" alt="" data-gb-thumb>`
-      : '';
-    const acts = [];
-    if (ok && d.path) {
-      acts.push(`<button class="dl-act" data-gb-act="open" data-path="${escapeHtml(d.path)}">打开</button>`);
-      acts.push(`<button class="dl-act" data-gb-act="reveal" data-path="${escapeHtml(d.path)}">文件夹</button>`);
-    }
-    acts.push(`<button class="dl-act danger" data-gb-act="clear" data-id="${escapeHtml(d.id)}">清除</button>`);
-    return `<div class="gb-row">
+  const rows = items
+    .map((d) => {
+      const st = d.state || 'starting';
+      const ok = st === 'completed';
+      const bad = st === 'failed' || st === 'cancelled';
+      const cls = ok ? 'ok' : bad ? 'bad' : '';
+      const pct = Math.max(0, Math.min(100, Number(d.percent) || 0));
+      const busy = st === 'starting' || st === 'progressing';
+      const bar = busy && pct > 0 ? `<div class="gb-bar"><i style="width:${pct}%"></i></div>` : '';
+      const thumb =
+        ok && d.kind === 'image' && d.path
+          ? // 不用内联 onerror：CSP 会拦掉它（也会静默留下破图图标）。
+            // 改为标记属性 + 面板级事件委托处理（见 renderGrabberPanel 末尾的 error 捕获）。
+            `<img src="${escapeHtml(fileUrlOf(d.path))}" alt="" data-gb-thumb>`
+          : '';
+      const acts = [];
+      if (ok && d.path) {
+        acts.push(
+          `<button class="dl-act" data-gb-act="open" data-path="${escapeHtml(d.path)}">打开</button>`,
+        );
+        acts.push(
+          `<button class="dl-act" data-gb-act="reveal" data-path="${escapeHtml(d.path)}">文件夹</button>`,
+        );
+      }
+      acts.push(
+        `<button class="dl-act danger" data-gb-act="clear" data-id="${escapeHtml(d.id)}">清除</button>`,
+      );
+      return `<div class="gb-row">
       <div class="gb-thumb">${thumb}<span>${d.kind === 'video' ? '🎬' : '🖼️'}</span></div>
       <div class="gb-main">
         <div class="gb-name" title="${escapeHtml(d.url)}">${escapeHtml(d.filename)}</div>
@@ -3049,7 +3580,8 @@ function renderGrabberPanel(body) {
       </div>
       <div class="gb-actions">${acts.join('')}</div>
     </div>`;
-  }).join('');
+    })
+    .join('');
 
   body.innerHTML = `
     <div class="panel-head"><h2>资源拷贝</h2><button class="icon-btn" id="panelClose" type="button" title="关闭">×</button></div>
@@ -3096,14 +3628,28 @@ function renderGrabberPanel(body) {
     state.settings.grabberEnabled = enabled;
     grabberConfigCache.enabled = enabled;
     saveState();
-    try { await window.omnibox.grabberSetEnabled(enabled); } catch { toast('开关保存失败'); return; }
+    try {
+      await window.omnibox.grabberSetEnabled(enabled);
+    } catch {
+      toast('开关保存失败');
+      return;
+    }
     toast(enabled ? '已开启资源拷贝：把网页里的图片 / 视频拖到右下角投放区' : '已关闭资源拷贝');
   });
   $('grabberPickerToggle').addEventListener('change', async (e) => {
     const enabled = !!e.target.checked;
     grabberConfigCache.picker = enabled;
-    try { await window.omnibox.grabberSetPicker(enabled); } catch { toast('拾取模式保存失败'); return; }
-    toast(enabled ? '已开启拾取模式：直接拖动视频画面松手即拷贝' : '已关闭拾取模式：按住 Alt 拖动仍可拾取');
+    try {
+      await window.omnibox.grabberSetPicker(enabled);
+    } catch {
+      toast('拾取模式保存失败');
+      return;
+    }
+    toast(
+      enabled
+        ? '已开启拾取模式：直接拖动视频画面松手即拷贝'
+        : '已关闭拾取模式：按住 Alt 拖动仍可拾取',
+    );
   });
   $('grabberDirBtn').addEventListener('click', async () => {
     const r = await window.omnibox.grabberChooseDir().catch(() => null);
@@ -3122,13 +3668,15 @@ function renderGrabberPanel(body) {
   $('grabberDirOpen').addEventListener('click', () => {
     window.omnibox.grabberOpenDir().catch(() => toast('打开目录失败'));
   });
-  body.querySelectorAll('[data-gb-act]').forEach(btn => {
+  body.querySelectorAll('[data-gb-act]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const act = btn.dataset.gbAct;
       if (act === 'open' || act === 'reveal') {
         window.omnibox.downloadControl(act, null, { path: btn.dataset.path });
       } else if (act === 'clear') {
-        state.grabberItems = state.grabberItems.filter(d => String(d.id) !== String(btn.dataset.id));
+        state.grabberItems = state.grabberItems.filter(
+          (d) => String(d.id) !== String(btn.dataset.id),
+        );
         saveState();
         updateGrabberBadge();
         renderGrabberPanel($('panelBody'));
@@ -3138,39 +3686,48 @@ function renderGrabberPanel(body) {
 
   // 缩略图加载失败就地移除（替代原来的内联 onerror，CSP 下内联处理器会被拦）
   // 用捕获阶段监听 error（img 的 error 不冒泡）
-  body.querySelectorAll('img[data-gb-thumb]').forEach(img => {
+  body.querySelectorAll('img[data-gb-thumb]').forEach((img) => {
     img.addEventListener('error', () => img.remove(), { once: true });
   });
 
   // 面板打开时刷新主进程配置；只改文本/开关，不整面板重绘，避免打断交互
   if (IS_ELECTRON) {
-    window.omnibox.grabberGetConfig().then(cfg => {
-      if (!cfg) return;
-      grabberConfigCache = {
-      enabled: !!cfg.enabled,
-      picker: typeof cfg.picker === 'boolean' ? cfg.picker : true,
-      dir: cfg.dir || ''
-    };
-      const d = $('grabberDirText');
-      if (d) d.textContent = cfg.dir || '';
-      const t = $('grabberToggle');
-      if (t && t.checked !== !!cfg.enabled) {
-        t.checked = !!cfg.enabled;
-        state.settings.grabberEnabled = !!cfg.enabled;
-        saveState();
-      }
-      const p = $('grabberPickerToggle');
-      if (p && p.checked !== grabberConfigCache.picker) p.checked = grabberConfigCache.picker;
-    }).catch(() => {});
+    window.omnibox
+      .grabberGetConfig()
+      .then((cfg) => {
+        if (!cfg) return;
+        grabberConfigCache = {
+          enabled: !!cfg.enabled,
+          picker: typeof cfg.picker === 'boolean' ? cfg.picker : true,
+          dir: cfg.dir || '',
+        };
+        const d = $('grabberDirText');
+        if (d) d.textContent = cfg.dir || '';
+        const t = $('grabberToggle');
+        if (t && t.checked !== !!cfg.enabled) {
+          t.checked = !!cfg.enabled;
+          state.settings.grabberEnabled = !!cfg.enabled;
+          saveState();
+        }
+        const p = $('grabberPickerToggle');
+        if (p && p.checked !== grabberConfigCache.picker) p.checked = grabberConfigCache.picker;
+      })
+      .catch(() => {});
   }
 }
 
 /** 下载管理器的操作分发 */
 function dlAction(act, id, path) {
-  if (act === 'open') { window.omnibox.downloadControl('open', null, { path }); return; }
-  if (act === 'reveal') { window.omnibox.downloadControl('reveal', null, { path }); return; }
+  if (act === 'open') {
+    window.omnibox.downloadControl('open', null, { path });
+    return;
+  }
+  if (act === 'reveal') {
+    window.omnibox.downloadControl('reveal', null, { path });
+    return;
+  }
   if (act === 'clear') {
-    state.downloads = state.downloads.filter(d => String(d.id) !== String(id));
+    state.downloads = state.downloads.filter((d) => String(d.id) !== String(id));
     saveState();
     renderDownloadsPanel($('panelBody'));
     return;
@@ -3181,7 +3738,7 @@ function dlAction(act, id, path) {
     const sid = String(id);
     const dlId = sid.startsWith('grab-') ? sid : Number(sid);
     liveDownloads.delete(dlId);
-    state.downloads = state.downloads.filter(d => String(d.id) !== String(id));
+    state.downloads = state.downloads.filter((d) => String(d.id) !== String(id));
     saveState();
     renderDownloadsPanel($('panelBody'));
     toast('已删除未完成的拷贝');
@@ -3190,17 +3747,22 @@ function dlAction(act, id, path) {
   if (act === 'remove-all') {
     // 批量清除所有未下载完全的拷贝（进行中/暂停/中断/失败/已取消）
     let count = 0;
-    const liveIds = [...liveDownloads.values()].filter(r => r.state !== 'completed').map(r => r.id);
+    const liveIds = [...liveDownloads.values()]
+      .filter((r) => r.state !== 'completed')
+      .map((r) => r.id);
     for (const lid of liveIds) {
       const r = liveDownloads.get(lid);
       window.omnibox.downloadControl('remove', lid, { path: r?.path });
       count += 1;
     }
-    state.downloads.forEach(d => {
-      if (d.state !== 'completed') { window.omnibox.downloadControl('remove', d.id, { path: d.path }); count += 1; }
+    state.downloads.forEach((d) => {
+      if (d.state !== 'completed') {
+        window.omnibox.downloadControl('remove', d.id, { path: d.path });
+        count += 1;
+      }
     });
     for (const lid of liveIds) liveDownloads.delete(lid);
-    state.downloads = state.downloads.filter(d => d.state === 'completed');
+    state.downloads = state.downloads.filter((d) => d.state === 'completed');
     saveState();
     renderDownloadsPanel($('panelBody'));
     if (count) toast(`已清除 ${count} 个未完成的拷贝`);
@@ -3228,7 +3790,7 @@ function filterPanelList() {
   if (!input || !list) return;
   const q = input.value.trim().toLowerCase();
   let visible = 0;
-  list.querySelectorAll('.data-row').forEach(row => {
+  list.querySelectorAll('.data-row').forEach((row) => {
     const hit = !q || row.dataset.search.includes(q);
     row.hidden = !hit;
     if (hit) visible++;
@@ -3253,16 +3815,18 @@ async function refreshPrivacyState() {
     privacyState = await window.omnibox.privacyGet();
     updatePrivacyBadge();
     if (isDrawerOpen() && panelKind === 'privacy') renderPrivacyPanel($('panelBody'));
-  } catch { /* 主进程尚未就绪时忽略，后续状态推送会补上 */ }
+  } catch {
+    /* 主进程尚未就绪时忽略，后续状态推送会补上 */
+  }
 }
 
 /** 只显示拦截次数最多的前 4 类，避免刷屏 */
 function privacyStatLine(s) {
   const items = Object.keys(s.stats || {})
-    .filter(k => (s.stats[k] || 0) > 0)
+    .filter((k) => (s.stats[k] || 0) > 0)
     .sort((a, b) => s.stats[b] - s.stats[a])
     .slice(0, 4)
-    .map(k => `${s.statLabels[k] || k} ${s.stats[k]}`);
+    .map((k) => `${s.statLabels[k] || k} ${s.stats[k]}`);
   return items.length ? items.join(' · ') : '暂无拦截记录';
 }
 
@@ -3271,7 +3835,11 @@ function updatePrivacyBadge() {
   const btn = $('btnPrivacy');
   const s = privacyState;
   if (!badge || !btn) return;
-  if (!s) { badge.hidden = true; btn.classList.remove('accent'); return; }
+  if (!s) {
+    badge.hidden = true;
+    btn.classList.remove('accent');
+    return;
+  }
   const n = Number(s.total) || 0;
   badge.textContent = n > 99 ? '99+' : String(n);
   badge.hidden = n === 0;
@@ -3320,17 +3888,24 @@ function renderPrivacyPanel(body) {
     $('panelClose').addEventListener('click', closeDrawer);
     return;
   }
-  const levelBtns = s.levels.map(l =>
-    `<button type="button" data-privacy-level="${l.key}" class="${s.level === l.key ? 'on' : ''}">${l.label}</button>`
-  ).join('');
-  const optRows = s.optionKeys.map(k => `
+  const levelBtns = s.levels
+    .map(
+      (l) =>
+        `<button type="button" data-privacy-level="${l.key}" class="${s.level === l.key ? 'on' : ''}">${l.label}</button>`,
+    )
+    .join('');
+  const optRows = s.optionKeys
+    .map(
+      (k) => `
     <div class="set-row">
       <div class="lbl">${s.optionLabels[k] || k}<small>${privacyOptionHint(k)}</small></div>
       <label class="switch">
         <input type="checkbox" data-privacy-option="${k}" ${s.options[k] ? 'checked' : ''}>
         <span></span>
       </label>
-    </div>`).join('');
+    </div>`,
+    )
+    .join('');
 
   body.innerHTML = `
     <div class="panel-head">
@@ -3357,9 +3932,13 @@ function renderPrivacyPanel(body) {
         <button class="btn ghost" id="privacyResetStats" type="button">统计清零</button>
       </div>
       <div class="set-row">
-        <div class="lbl">注入状态<small>${!s.options.antiFingerprint
-          ? '当前档位未启用反指纹脚本，网络层防护仍然生效'
-          : (s.injected ? `主世界脚本已覆盖 ${s.injectedViews} 个标签` : '主世界脚本注入未生效，网络层防护不受影响')}</small></div>
+        <div class="lbl">注入状态<small>${
+          !s.options.antiFingerprint
+            ? '当前档位未启用反指纹脚本，网络层防护仍然生效'
+            : s.injected
+              ? `主世界脚本已覆盖 ${s.injectedViews} 个标签`
+              : '主世界脚本注入未生效，网络层防护不受影响'
+        }</small></div>
       </div>
     </div>
 
@@ -3393,7 +3972,7 @@ function renderPrivacyPanel(body) {
     renderPrivacyPanel(body);
     toast(privacyState.enabled ? '信息防护已开启' : '信息防护已暂停');
   });
-  body.querySelectorAll('[data-privacy-level]').forEach(btn => {
+  body.querySelectorAll('[data-privacy-level]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       privacyState = await window.omnibox.privacySetLevel(btn.dataset.privacyLevel);
       updatePrivacyBadge();
@@ -3401,9 +3980,12 @@ function renderPrivacyPanel(body) {
       toast('已切换到' + (privacyState.levelLabel || '') + '档，刷新页面后对已打开的站点完全生效');
     });
   });
-  body.querySelectorAll('[data-privacy-option]').forEach(input => {
+  body.querySelectorAll('[data-privacy-option]').forEach((input) => {
     input.addEventListener('change', async () => {
-      privacyState = await window.omnibox.privacySetOption(input.dataset.privacyOption, input.checked);
+      privacyState = await window.omnibox.privacySetOption(
+        input.dataset.privacyOption,
+        input.checked,
+      );
       updatePrivacyBadge();
       renderPrivacyPanel(body);
     });
@@ -3428,27 +4010,36 @@ function renderPrivacyPanel(body) {
  */
 const SETTINGS_CATS = [
   {
-    key: 'general', label: '常规',
+    key: 'general',
+    label: '常规',
     desc: '主题、默认搜索、快捷键与本地数据 —— 日常最常用的基础设置。',
     groups: ['外观', '浏览', '快捷键', '数据'],
   },
   {
-    key: 'security', label: '隐私安全',
+    key: 'security',
+    label: '隐私安全',
     desc: '广告过滤、本地信誉判定与加密保险库。判定与凭据都只留在本机，不上传。',
     groups: ['去广告', '安全', '站点权限', '密码保险库'],
   },
   {
-    key: 'tools', label: '效率工具',
+    key: 'tools',
+    label: '效率工具',
     desc: '网络诊断、截图、打印 PDF 与翻译。整页翻译默认完全离线。',
     groups: ['工具', '打印 / PDF', '翻译'],
   },
   {
-    key: 'network', label: '网络与更新',
+    key: 'network',
+    label: '网络与更新',
     desc: '代理分流配置与自动更新通道。',
     groups: ['网络', '更新'],
   },
 ];
-const SETTINGS_ALL = { key: 'all', label: '全部', desc: '一页查看全部设置项，配合上方搜索框定位更快。', groups: [] };
+const SETTINGS_ALL = {
+  key: 'all',
+  label: '全部',
+  desc: '一页查看全部设置项，配合上方搜索框定位更快。',
+  groups: [],
+};
 const SETTINGS_TABS = SETTINGS_CATS.concat([SETTINGS_ALL]);
 const settingsUi = { cat: 'general', query: '', collapsed: Object.create(null) };
 
@@ -3480,7 +4071,8 @@ function setupSettingsNav(body) {
   host.appendChild(other);
   sections.other = other;
 
-  Array.prototype.slice.call(body.children)
+  Array.prototype.slice
+    .call(body.children)
     .filter((el) => el.classList && el.classList.contains('set-group'))
     .forEach((group) => {
       const title = settingsGroupTitle(group);
@@ -3503,10 +4095,12 @@ function setupSettingsNav(body) {
       sections[cat ? cat.key : 'other'].appendChild(group);
     });
 
-  catsEl.innerHTML = SETTINGS_TABS.map((c) =>
-    `<button type="button" class="set-cat-btn" data-cat="${c.key}">${escapeHtml(c.label)}` +
-    (c.key === 'network' ? '<span class="set-dot" data-dot="network" hidden></span>' : '') +
-    '</button>').join('');
+  catsEl.innerHTML = SETTINGS_TABS.map(
+    (c) =>
+      `<button type="button" class="set-cat-btn" data-cat="${c.key}">${escapeHtml(c.label)}` +
+      (c.key === 'network' ? '<span class="set-dot" data-dot="network" hidden></span>' : '') +
+      '</button>',
+  ).join('');
   catsEl.querySelectorAll('[data-cat]').forEach((btn) => {
     btn.addEventListener('click', () => {
       settingsUi.cat = btn.dataset.cat;
@@ -3541,13 +4135,15 @@ function applySettingsNav() {
   const cur = SETTINGS_TABS.find((c) => c.key === settingsUi.cat) || SETTINGS_TABS[0];
 
   const catsEl = $('settingsCats');
-  if (catsEl) catsEl.querySelectorAll('[data-cat]').forEach((b) => {
-    b.classList.toggle('on', b.dataset.cat === cur.key);
-  });
+  if (catsEl)
+    catsEl.querySelectorAll('[data-cat]').forEach((b) => {
+      b.classList.toggle('on', b.dataset.cat === cur.key);
+    });
   const descEl = $('settingsDesc');
-  if (descEl) descEl.textContent = searching
-    ? `正在搜索「${settingsUi.query}」· 跨全部分类查找，按分组聚合结果。`
-    : cur.desc;
+  if (descEl)
+    descEl.textContent = searching
+      ? `正在搜索「${settingsUi.query}」· 跨全部分类查找，按分组聚合结果。`
+      : cur.desc;
 
   let shownGroups = 0;
   let shownItems = 0;
@@ -3559,26 +4155,39 @@ function applySettingsNav() {
       const titleHit = title.toLowerCase().includes(q);
       let groupHit = false;
       items.forEach((item) => {
-        const match = !searching || titleHit || String(item.textContent || '').toLowerCase().includes(q);
+        const match =
+          !searching ||
+          titleHit ||
+          String(item.textContent || '')
+            .toLowerCase()
+            .includes(q);
         item.classList.toggle('search-hidden', !match);
-        if (match) { groupHit = true; shownItems += 1; }
+        if (match) {
+          groupHit = true;
+          shownItems += 1;
+        }
       });
       if (!items.length && titleHit) groupHit = true;
       group.classList.toggle('search-hidden', searching && !groupHit);
       // 搜索时强制展开，避免命中项被折叠状态藏起来
       group.classList.toggle('collapsed', !searching && !!settingsUi.collapsed[title]);
-      if (searching && groupHit) { sectionHasHit = true; shownGroups += 1; }
+      if (searching && groupHit) {
+        sectionHasHit = true;
+        shownGroups += 1;
+      }
     });
     const otherOK = sec.dataset.cat === 'other' && (cur.key === 'all' || searching);
-    sec.hidden = searching ? !sectionHasHit
+    sec.hidden = searching
+      ? !sectionHasHit
       : !(cur.key === 'all' || sec.dataset.cat === cur.key || otherOK);
     if (!sec.hidden && !searching) shownGroups += sec.querySelectorAll('.set-group').length;
   });
 
   const countEl = $('settingsCount');
-  if (countEl) countEl.textContent = searching
-    ? `${shownGroups} 组 · ${shownItems} 项`
-    : `${host.querySelectorAll('.set-group').length} 个分组`;
+  if (countEl)
+    countEl.textContent = searching
+      ? `${shownGroups} 组 · ${shownItems} 项`
+      : `${host.querySelectorAll('.set-group').length} 个分组`;
   const emptyEl = $('settingsEmpty');
   if (emptyEl) emptyEl.hidden = !(searching && shownGroups === 0);
 }
@@ -3590,10 +4199,12 @@ function syncUpdateDot(show) {
 }
 
 function renderSettingsPanel(body) {
-  const engineOptions = Object.keys(allEngines()).map(key => {
-    const e = allEngines()[key];
-    return `<option value="${key}" ${state.settings.engine === key ? 'selected' : ''}>${e.name}${e.custom ? '（自定义）' : ''}</option>`;
-  }).join('');
+  const engineOptions = Object.keys(allEngines())
+    .map((key) => {
+      const e = allEngines()[key];
+      return `<option value="${key}" ${state.settings.engine === key ? 'selected' : ''}>${e.name}${e.custom ? '（自定义）' : ''}</option>`;
+    })
+    .join('');
 
   body.innerHTML = `
     <div class="panel-head">
@@ -3949,16 +4560,16 @@ function renderSettingsPanel(body) {
 
   $('panelClose').addEventListener('click', closeDrawer);
 
-  body.querySelectorAll('[data-theme-set]').forEach(btn => {
+  body.querySelectorAll('[data-theme-set]').forEach((btn) => {
     btn.addEventListener('click', () => {
       setTheme(btn.dataset.themeSet);
-      body.querySelectorAll('[data-theme-set]').forEach(b => {
+      body.querySelectorAll('[data-theme-set]').forEach((b) => {
         b.classList.toggle('on', b.dataset.themeSet === state.settings.theme);
       });
     });
   });
 
-  $('engineSelect').addEventListener('change', e => {
+  $('engineSelect').addEventListener('change', (e) => {
     if (!allEngines()[e.target.value]) return;
     state.settings.engine = e.target.value;
     saveState();
@@ -3970,17 +4581,26 @@ function renderSettingsPanel(body) {
   const ceList = $('customEngineList');
   const renderCeList = () => {
     const list = state.settings.customEngines || [];
-    if (!list.length) { ceList.innerHTML = '<span class="ce-empty">还没有自定义引擎</span>'; return; }
-    ceList.innerHTML = list.map(e => `
+    if (!list.length) {
+      ceList.innerHTML = '<span class="ce-empty">还没有自定义引擎</span>';
+      return;
+    }
+    ceList.innerHTML = list
+      .map(
+        (e) => `
       <div class="ce-item" data-key="${escapeHtml(e.key)}">
         <span class="ce-name">${escapeHtml(e.name || e.key)}${e.alias ? ' · ' + escapeHtml(e.alias) : ''}</span>
         <span class="ce-q" title="${escapeHtml(e.query)}">${escapeHtml(e.query)}</span>
         <button class="ce-del" type="button" data-del="${escapeHtml(e.key)}" title="删除">×</button>
-      </div>`).join('');
-    ceList.querySelectorAll('[data-del]').forEach(btn => {
+      </div>`,
+      )
+      .join('');
+    ceList.querySelectorAll('[data-del]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const key = btn.dataset.del;
-        state.settings.customEngines = (state.settings.customEngines || []).filter(x => x.key !== key);
+        state.settings.customEngines = (state.settings.customEngines || []).filter(
+          (x) => x.key !== key,
+        );
         if (state.settings.engine === key) state.settings.engine = 'bing';
         saveState();
         renderSettingsPanel(body); // 重渲染以同步下拉与列表
@@ -3990,26 +4610,48 @@ function renderSettingsPanel(body) {
   };
   renderCeList();
 
-  $('customEngineForm').addEventListener('submit', e => {
+  $('customEngineForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const name = $('ceName').value.trim();
     const query = $('ceQuery').value.trim();
     const alias = $('ceAlias').value.trim().toLowerCase();
-    if (!name || !query) { toast('请填写名称和搜索地址'); return; }
-    if (!/^https?:\/\//i.test(query) || !query.includes('%s')) { toast('搜索地址需以 http(s):// 开头且包含 %s'); return; }
-    if (alias && !/^[a-z0-9-]+$/i.test(alias)) { toast('别名只能含字母数字与连字符'); return; }
-    const key = 'c_' + (alias || name).toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '') || ('c_' + Date.now());
-    if (allEngines()[key] && !(state.settings.customEngines || []).some(x => x.key === key)) {
-      toast('该别名/名称已存在，请换一个'); return;
+    if (!name || !query) {
+      toast('请填写名称和搜索地址');
+      return;
     }
-    if (alias && aliasMap()[alias] && !(state.settings.customEngines || []).some(x => x.alias === alias)) {
+    if (!/^https?:\/\//i.test(query) || !query.includes('%s')) {
+      toast('搜索地址需以 http(s):// 开头且包含 %s');
+      return;
+    }
+    if (alias && !/^[a-z0-9-]+$/i.test(alias)) {
+      toast('别名只能含字母数字与连字符');
+      return;
+    }
+    const key =
+      'c_' +
+        (alias || name)
+          .toLowerCase()
+          .replace(/[^a-z0-9-]+/g, '-')
+          .replace(/^-+|-+$/g, '') || 'c_' + Date.now();
+    if (allEngines()[key] && !(state.settings.customEngines || []).some((x) => x.key === key)) {
+      toast('该别名/名称已存在，请换一个');
+      return;
+    }
+    if (
+      alias &&
+      aliasMap()[alias] &&
+      !(state.settings.customEngines || []).some((x) => x.alias === alias)
+    ) {
       // 仅当别名与已有冲突时提示（内置或自定义）
-      toast('别名 ' + alias + ' 已被占用'); return;
+      toast('别名 ' + alias + ' 已被占用');
+      return;
     }
     state.settings.customEngines = state.settings.customEngines || [];
     state.settings.customEngines.push({ key, name, query, alias });
     saveState();
-    $('ceName').value = ''; $('ceQuery').value = ''; $('ceAlias').value = '';
+    $('ceName').value = '';
+    $('ceQuery').value = '';
+    $('ceAlias').value = '';
     renderSettingsPanel(body);
     toast('已添加自定义引擎：' + name);
   });
@@ -4019,18 +4661,30 @@ function renderSettingsPanel(body) {
   const proxyState = $('proxyState');
   const proxyHosts = $('proxyHosts');
   const proxySplit = $('proxySplit');
-  const parseHostsText = (text) => String(text || '').split(/[\s,;，；]+/).map(s => s.trim()).filter(Boolean);
-  const proxyLabel = (p) => (p.effective
-    ? (p.proxyUrl ? '手动：' + p.effective : '环境变量：' + p.effective)
-    : '系统代理') + (p.effective && p.hostCount ? ' · 分流 ' + p.hostCount + ' 域' : '');
+  const parseHostsText = (text) =>
+    String(text || '')
+      .split(/[\s,;，；]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+  const proxyLabel = (p) =>
+    (p.effective
+      ? p.proxyUrl
+        ? '手动：' + p.effective
+        : '环境变量：' + p.effective
+      : '系统代理') + (p.effective && p.hostCount ? ' · 分流 ' + p.hostCount + ' 域' : '');
 
   if (IS_ELECTRON && proxyInput) {
-    window.omnibox.getProxy().then(p => {
-      proxyInput.value = p.proxyUrl || p.envProxy || '';
-      if (proxyHosts) proxyHosts.value = (p.extraHosts || []).join('\n');
-      if (proxySplit && typeof p.split === 'boolean') proxySplit.checked = p.split;
-      proxyState.textContent = proxyLabel(p);
-    }).catch(() => { proxyState.textContent = '读取失败'; });
+    window.omnibox
+      .getProxy()
+      .then((p) => {
+        proxyInput.value = p.proxyUrl || p.envProxy || '';
+        if (proxyHosts) proxyHosts.value = (p.extraHosts || []).join('\n');
+        if (proxySplit && typeof p.split === 'boolean') proxySplit.checked = p.split;
+        proxyState.textContent = proxyLabel(p);
+      })
+      .catch(() => {
+        proxyState.textContent = '读取失败';
+      });
 
     /** withHosts=true 时把域名清单一起提交并重建 PAC；否则只改代理地址，保留已存域名 */
     const saveProxy = async (withHosts) => {
@@ -4042,12 +4696,18 @@ function renderSettingsPanel(body) {
         return null;
       }
       const r = await window.omnibox.setProxy(v, opts).catch(() => null);
-      proxyState.textContent = r && r.ok
-        ? (v ? '已生效：' + v : '已切回系统代理') + (r.hostCount && v ? ' · 分流 ' + r.hostCount + ' 域' : '')
-        : '设置失败' + (r && r.error ? '：' + r.error : '');
-      toast(r && r.ok
-        ? (withHosts ? '代理与分流域名已更新（重新加载页面生效）' : '代理已更新（重新加载页面生效）')
-        : '代理设置失败');
+      proxyState.textContent =
+        r && r.ok
+          ? (v ? '已生效：' + v : '已切回系统代理') +
+            (r.hostCount && v ? ' · 分流 ' + r.hostCount + ' 域' : '')
+          : '设置失败' + (r && r.error ? '：' + r.error : '');
+      toast(
+        r && r.ok
+          ? withHosts
+            ? '代理与分流域名已更新（重新加载页面生效）'
+            : '代理已更新（重新加载页面生效）'
+          : '代理设置失败',
+      );
       return r;
     };
 
@@ -4055,7 +4715,9 @@ function renderSettingsPanel(body) {
     if ($('proxyHostsSave')) $('proxyHostsSave').addEventListener('click', () => saveProxy(true));
     $('proxyClear').addEventListener('click', async () => {
       proxyInput.value = '';
-      const r = await window.omnibox.setProxy('', { split: proxySplit ? proxySplit.checked : true }).catch(() => null);
+      const r = await window.omnibox
+        .setProxy('', { split: proxySplit ? proxySplit.checked : true })
+        .catch(() => null);
       proxyState.textContent = r && r.ok ? '已切回系统代理' : '清除失败';
       toast('已切回系统代理');
     });
@@ -4072,19 +4734,25 @@ function renderSettingsPanel(body) {
   // ---- 去广告设置（仅 Electron 模式：会话级请求拦截 + 内容视图注入） ----
   const abToggle = $('adblockToggle');
   const abHost = () => {
-    const tab = (state.tabs || []).find(t => t.id === state.activeId);
+    const tab = (state.tabs || []).find((t) => t.id === state.activeId);
     try {
       return tab && /^https?:\/\//i.test(tab.url || '') ? new URL(tab.url).hostname : '';
-    } catch { return ''; }
+    } catch {
+      return '';
+    }
   };
   if (IS_ELECTRON && abToggle && window.omnibox.adblockGet) {
     const abRefresh = async () => {
       const s = await window.omnibox.adblockGet().catch(() => null);
-      if (!s) { $('adblockState').textContent = '读取失败'; return; }
+      if (!s) {
+        $('adblockState').textContent = '读取失败';
+        return;
+      }
       abToggle.checked = s.enabled;
       $('adblockState').textContent = s.enabled ? '已开启 · 打开任意网站自动生效' : '已全局关闭';
       const st = s.stats;
-      $('adblockStats').textContent = `URL 规则 ${st.url} 条 · DOM 规则 ${st.cssGlobal + st.cssByHost} 条 · 累计拦截 ${s.totalBlocked} 次 · v${s.version}`;
+      $('adblockStats').textContent =
+        `URL 规则 ${st.url} 条 · DOM 规则 ${st.cssGlobal + st.cssByHost} 条 · 累计拦截 ${s.totalBlocked} 次 · v${s.version}`;
       $('adblockCustom').value = s.customRules || '';
       $('adblockSource').value = s.sourceUrl || '';
       const host = abHost();
@@ -4092,7 +4760,7 @@ function renderSettingsPanel(body) {
         $('adblockSiteHint').textContent = '打开一个网页后可单独关闭该站点过滤';
         $('adblockSiteBtn').disabled = true;
       } else {
-        const safe = s.safeHosts.some(p => host === p || host.endsWith('.' + p));
+        const safe = s.safeHosts.some((p) => host === p || host.endsWith('.' + p));
         const off = safe || s.sitesDisabled.includes(host);
         $('adblockSiteBtn').disabled = safe;
         $('adblockSiteBtn').dataset.off = off ? '1' : '0';
@@ -4111,10 +4779,15 @@ function renderSettingsPanel(body) {
     });
     $('adblockSiteBtn').addEventListener('click', async () => {
       const host = abHost();
-      if (!host) { toast('先打开一个网页'); return; }
+      if (!host) {
+        toast('先打开一个网页');
+        return;
+      }
       const off = $('adblockSiteBtn').dataset.off === '1';
       await window.omnibox.adblockSetSite(host, off).catch(() => null);
-      toast(off ? `已开启 ${host} 的过滤（重新加载生效）` : `已关闭 ${host} 的过滤（重新加载生效）`);
+      toast(
+        off ? `已开启 ${host} 的过滤（重新加载生效）` : `已关闭 ${host} 的过滤（重新加载生效）`,
+      );
       abRefresh();
     });
     $('adblockHitsBtn').addEventListener('click', async () => {
@@ -4124,12 +4797,18 @@ function renderSettingsPanel(body) {
     });
     $('adblockRollbackBtn').addEventListener('click', async () => {
       const r = await window.omnibox.adblockRollback().catch(() => null);
-      toast(r && r.ok ? '已回退到上一版规则' : '回退失败：' + (r && r.error ? r.error : '无上一版'));
+      toast(
+        r && r.ok ? '已回退到上一版规则' : '回退失败：' + (r && r.error ? r.error : '无上一版'),
+      );
       abRefresh();
     });
     $('adblockCustomSave').addEventListener('click', async () => {
       const r = await window.omnibox.adblockSetCustom($('adblockCustom').value).catch(() => null);
-      toast(r && r.ok ? '自定义规则已保存（重新加载页面生效）' : '保存失败：' + (r && r.error ? r.error : ''));
+      toast(
+        r && r.ok
+          ? '自定义规则已保存（重新加载页面生效）'
+          : '保存失败：' + (r && r.error ? r.error : ''),
+      );
       abRefresh();
     });
     $('adblockResetBtn').addEventListener('click', async () => {
@@ -4141,18 +4820,33 @@ function renderSettingsPanel(body) {
       const src = $('adblockSource').value.trim();
       await window.omnibox.adblockSetSource(src).catch(() => null);
       const r = await window.omnibox.adblockUpdate().catch(() => null);
-      toast(r && r.ok ? `规则已更新到 v${r.version}` : '更新失败：' + (r && r.error ? r.error : '未配置规则源'));
+      toast(
+        r && r.ok
+          ? `规则已更新到 v${r.version}`
+          : '更新失败：' + (r && r.error ? r.error : '未配置规则源'),
+      );
       abRefresh();
     });
   } else if (abToggle) {
     abToggle.disabled = true;
-    ['adblockSiteBtn', 'adblockHitsBtn', 'adblockRollbackBtn', 'adblockCustomSave', 'adblockResetBtn', 'adblockUpdateBtn', 'adblockCustom', 'adblockSource']
-      .forEach(id => { const el = $(id); if (el) el.disabled = true; });
+    [
+      'adblockSiteBtn',
+      'adblockHitsBtn',
+      'adblockRollbackBtn',
+      'adblockCustomSave',
+      'adblockResetBtn',
+      'adblockUpdateBtn',
+      'adblockCustom',
+      'adblockSource',
+    ].forEach((id) => {
+      const el = $(id);
+      if (el) el.disabled = true;
+    });
     $('adblockState').textContent = '仅 Electron 模式可用';
     $('adblockStats').textContent = 'Web 模式无会话级请求拦截能力';
   }
 
-  $('openNewToggle').addEventListener('change', e => {
+  $('openNewToggle').addEventListener('change', (e) => {
     state.settings.openInNew = e.target.checked;
     saveState();
     toast(e.target.checked ? '链接将在新标签页打开' : '链接将在当前标签页打开');
@@ -4160,7 +4854,7 @@ function renderSettingsPanel(body) {
 
   $('resetShortcuts').addEventListener('click', () => {
     if (!confirm('恢复为默认快捷入口？当前自定义的快捷方式会被覆盖。')) return;
-    state.shortcuts = DEFAULT_SHORTCUTS.map(s => ({ ...s }));
+    state.shortcuts = DEFAULT_SHORTCUTS.map((s) => ({ ...s }));
     saveState();
     toast('已恢复默认快捷入口');
     if (!$('startPage').hidden) renderStartPage();
@@ -4173,39 +4867,64 @@ function renderSettingsPanel(body) {
     if (toolDiagnose) toolDiagnose.disabled = true;
     if (toolScreenshot) toolScreenshot.disabled = true;
   } else {
-    if (toolDiagnose) toolDiagnose.addEventListener('click', async () => {
-      const tab = activeTab();
-      const url = tab && tab.url;
-      if (!url || !/^https?:\/\//i.test(url)) { toast('当前没有可诊断的网页'); return; }
-      const r = await window.omnibox.diagnose(url).catch(() => null);
-      if (!r) { toast('诊断失败'); return; }
-      const lines = [
-        `域名：${r.host || '(未知)'}`,
-        `代理模式：${r.proxyMode === 'manual' ? '手动' : '系统'}${r.proxyRules ? '（' + r.proxyRules + '）' : ''}`,
-        r.viaProxy === null ? '走代理判定：由系统代理决定' : (r.viaProxy ? '结论：该域名会走代理' : '结论：该域名直连'),
-        `分流清单：${r.hostCount || 0} 个域名`,
-        '',
-        r.hint || '',
-      ];
-      openModal({
-        title: '网络诊断 · ' + (r.host || ''),
-        okText: '关闭',
-        bodyHTML: '<pre style="white-space:pre-wrap;font:12.5px/1.6 monospace;margin:0;color:var(--text)">' + escapeHtml(lines.join('\n')) + '</pre>',
+    if (toolDiagnose)
+      toolDiagnose.addEventListener('click', async () => {
+        const tab = activeTab();
+        const url = tab && tab.url;
+        if (!url || !/^https?:\/\//i.test(url)) {
+          toast('当前没有可诊断的网页');
+          return;
+        }
+        const r = await window.omnibox.diagnose(url).catch(() => null);
+        if (!r) {
+          toast('诊断失败');
+          return;
+        }
+        const lines = [
+          `域名：${r.host || '(未知)'}`,
+          `代理模式：${r.proxyMode === 'manual' ? '手动' : '系统'}${r.proxyRules ? '（' + r.proxyRules + '）' : ''}`,
+          r.viaProxy === null
+            ? '走代理判定：由系统代理决定'
+            : r.viaProxy
+              ? '结论：该域名会走代理'
+              : '结论：该域名直连',
+          `分流清单：${r.hostCount || 0} 个域名`,
+          '',
+          r.hint || '',
+        ];
+        openModal({
+          title: '网络诊断 · ' + (r.host || ''),
+          okText: '关闭',
+          bodyHTML:
+            '<pre style="white-space:pre-wrap;font:12.5px/1.6 monospace;margin:0;color:var(--text)">' +
+            escapeHtml(lines.join('\n')) +
+            '</pre>',
+        });
       });
-    });
-    if (toolScreenshot) toolScreenshot.addEventListener('click', async () => {
-      const tab = activeTab();
-      if (!tab || tab.kind !== 'page') { toast('当前没有可截图的网页'); return; }
-      const dataUrl = await window.omnibox.screenshot(tab.id).catch(() => null);
-      if (!dataUrl) { toast('截图失败'); return; }
-      openModal({
-        title: '截图当前页',
-        okText: '关闭',
-        bodyHTML:
-          '<img src="' + dataUrl + '" style="max-width:100%;border-radius:8px;display:block">' +
-          '<div style="margin-top:8px"><a class="btn" download="minibrowser-screenshot.png" href="' + dataUrl + '">下载 PNG</a></div>',
+    if (toolScreenshot)
+      toolScreenshot.addEventListener('click', async () => {
+        const tab = activeTab();
+        if (!tab || tab.kind !== 'page') {
+          toast('当前没有可截图的网页');
+          return;
+        }
+        const dataUrl = await window.omnibox.screenshot(tab.id).catch(() => null);
+        if (!dataUrl) {
+          toast('截图失败');
+          return;
+        }
+        openModal({
+          title: '截图当前页',
+          okText: '关闭',
+          bodyHTML:
+            '<img src="' +
+            dataUrl +
+            '" style="max-width:100%;border-radius:8px;display:block">' +
+            '<div style="margin-top:8px"><a class="btn" download="minibrowser-screenshot.png" href="' +
+            dataUrl +
+            '">下载 PNG</a></div>',
+        });
       });
-    });
   }
 
   // ---- 本地信誉防护（P0-4）：等级切换 / 拦截统计 / 误报放行 / 自维护名单 ----
@@ -4222,32 +4941,61 @@ function renderSettingsPanel(body) {
   if (!IS_ELECTRON || !window.omnibox.reputationGet) {
     if (repState) repState.textContent = '仅 Electron 模式可用';
     if (repStats) repStats.textContent = 'Web 模式无会话级拦截能力';
-    repLevelBtns.forEach(b => { b.disabled = true; });
-    [repCheckBtn, repImportBtn, repResetBtn].forEach(b => { if (b) b.disabled = true; });
+    repLevelBtns.forEach((b) => {
+      b.disabled = true;
+    });
+    [repCheckBtn, repImportBtn, repResetBtn].forEach((b) => {
+      if (b) b.disabled = true;
+    });
   } else {
     const repRefresh = async () => {
       const s = await window.omnibox.reputationGet().catch(() => null);
-      if (!s) { if (repState) repState.textContent = '读取失败'; return; }
-      repLevelBtns.forEach(b => b.classList.toggle('on', b.dataset.repLevel === s.level));
-      const lv = (s.levels || []).find(l => l.key === s.level);
+      if (!s) {
+        if (repState) repState.textContent = '读取失败';
+        return;
+      }
+      repLevelBtns.forEach((b) => b.classList.toggle('on', b.dataset.repLevel === s.level));
+      const lv = (s.levels || []).find((l) => l.key === s.level);
       if (repState) {
-        repState.textContent = (lv ? lv.label : s.level) + '档 · 内置名单 ' + (s.listCount || 0) +
-          ' 条 · 自维护 ' + (s.customCount || 0) + ' 条';
+        repState.textContent =
+          (lv ? lv.label : s.level) +
+          '档 · 内置名单 ' +
+          (s.listCount || 0) +
+          ' 条 · 自维护 ' +
+          (s.customCount || 0) +
+          ' 条';
       }
       if (repStats) {
         const st = s.stats || {};
-        repStats.textContent = '累计拦截 ' + (s.total || 0) + ' 次 · 钓鱼 ' + (st.phishing || 0) +
-          ' · 恶意软件 ' + (st.malware || 0) + ' · 诈骗 ' + (st.scam || 0) +
-          ' · 疑似仿冒 ' + (st.suspicious || 0);
+        repStats.textContent =
+          '累计拦截 ' +
+          (s.total || 0) +
+          ' 次 · 钓鱼 ' +
+          (st.phishing || 0) +
+          ' · 恶意软件 ' +
+          (st.malware || 0) +
+          ' · 诈骗 ' +
+          (st.scam || 0) +
+          ' · 疑似仿冒 ' +
+          (st.suspicious || 0);
       }
       if (repAllowList) {
         const allow = s.allow || [];
         repAllowList.innerHTML = allow.length
-          ? allow.map(h => '<div class="ce-item" data-host="' + escapeHtml(h) + '"><span class="ce-name">' +
-              escapeHtml(h) + '</span><button class="ce-del" type="button" data-del="' +
-              escapeHtml(h) + '" title="移除">×</button></div>').join('')
+          ? allow
+              .map(
+                (h) =>
+                  '<div class="ce-item" data-host="' +
+                  escapeHtml(h) +
+                  '"><span class="ce-name">' +
+                  escapeHtml(h) +
+                  '</span><button class="ce-del" type="button" data-del="' +
+                  escapeHtml(h) +
+                  '" title="移除">×</button></div>',
+              )
+              .join('')
           : '<span class="ce-empty">暂无放行域名</span>';
-        repAllowList.querySelectorAll('[data-del]').forEach(btn => {
+        repAllowList.querySelectorAll('[data-del]').forEach((btn) => {
           btn.addEventListener('click', async () => {
             await window.omnibox.reputationRemoveAllow(btn.dataset.del).catch(() => null);
             toast('已移除放行：' + btn.dataset.del);
@@ -4258,12 +5006,22 @@ function renderSettingsPanel(body) {
       if (repCustomList) {
         const custom = s.custom || [];
         repCustomList.innerHTML = custom.length
-          ? custom.map(c => '<div class="ce-item" data-host="' + escapeHtml(c.host) + '"><span class="ce-name">' +
-              escapeHtml(c.host) + '</span><span class="ce-q">' + escapeHtml(c.cat) +
-              '</span><button class="ce-del" type="button" data-del="' + escapeHtml(c.host) +
-              '" title="移除">×</button></div>').join('')
+          ? custom
+              .map(
+                (c) =>
+                  '<div class="ce-item" data-host="' +
+                  escapeHtml(c.host) +
+                  '"><span class="ce-name">' +
+                  escapeHtml(c.host) +
+                  '</span><span class="ce-q">' +
+                  escapeHtml(c.cat) +
+                  '</span><button class="ce-del" type="button" data-del="' +
+                  escapeHtml(c.host) +
+                  '" title="移除">×</button></div>',
+              )
+              .join('')
           : '<span class="ce-empty">还没有自维护条目</span>';
-        repCustomList.querySelectorAll('[data-del]').forEach(btn => {
+        repCustomList.querySelectorAll('[data-del]').forEach((btn) => {
           btn.addEventListener('click', async () => {
             await window.omnibox.reputationRemoveCustom(btn.dataset.del).catch(() => null);
             toast('已移除条目：' + btn.dataset.del);
@@ -4274,56 +5032,79 @@ function renderSettingsPanel(body) {
     };
     repRefresh();
 
-    repLevelBtns.forEach(btn => {
+    repLevelBtns.forEach((btn) => {
       btn.addEventListener('click', async () => {
         const r = await window.omnibox.reputationSetLevel(btn.dataset.repLevel).catch(() => null);
-        if (!r) { toast('切换失败'); return; }
-        const lv = (r.levels || []).find(l => l.key === r.level);
+        if (!r) {
+          toast('切换失败');
+          return;
+        }
+        const lv = (r.levels || []).find((l) => l.key === r.level);
         toast('本地信誉防护已切换到「' + (lv ? lv.label : r.level) + '」档');
         repRefresh();
       });
     });
 
-    if (repCheckBtn) repCheckBtn.addEventListener('click', async () => {
-      const tab = activeTab();
-      const url = tab && tab.url;
-      if (!url || !/^https?:\/\//i.test(url)) { toast('当前没有可检测的网页'); return; }
-      const r = await window.omnibox.reputationCheck(url).catch(() => null);
-      if (!r) { toast('检测失败'); return; }
-      const catLabel = (r.categoryLabels && r.categoryLabels[r.category]) || r.category;
-      const lines = [
-        '网址：' + url,
-        '主机：' + (r.host || '(未知)'),
-        r.blocked ? '结论：判定为风险（' + catLabel + '）'
-                  : (r.allowed ? '结论：命中放行名单，已放行' : '结论：未发现风险'),
-        r.reason ? '依据：' + r.reason : '',
-        '',
-        '本地离线判定，不会发起任何网络查询。',
-      ];
-      openModal({
-        title: '本地信誉检测',
-        okText: '关闭',
-        bodyHTML: '<pre style="white-space:pre-wrap;font:12.5px/1.6 monospace;margin:0;color:var(--text)">' +
-          escapeHtml(lines.join('\n')) + '</pre>',
+    if (repCheckBtn)
+      repCheckBtn.addEventListener('click', async () => {
+        const tab = activeTab();
+        const url = tab && tab.url;
+        if (!url || !/^https?:\/\//i.test(url)) {
+          toast('当前没有可检测的网页');
+          return;
+        }
+        const r = await window.omnibox.reputationCheck(url).catch(() => null);
+        if (!r) {
+          toast('检测失败');
+          return;
+        }
+        const catLabel = (r.categoryLabels && r.categoryLabels[r.category]) || r.category;
+        const lines = [
+          '网址：' + url,
+          '主机：' + (r.host || '(未知)'),
+          r.blocked
+            ? '结论：判定为风险（' + catLabel + '）'
+            : r.allowed
+              ? '结论：命中放行名单，已放行'
+              : '结论：未发现风险',
+          r.reason ? '依据：' + r.reason : '',
+          '',
+          '本地离线判定，不会发起任何网络查询。',
+        ];
+        openModal({
+          title: '本地信誉检测',
+          okText: '关闭',
+          bodyHTML:
+            '<pre style="white-space:pre-wrap;font:12.5px/1.6 monospace;margin:0;color:var(--text)">' +
+            escapeHtml(lines.join('\n')) +
+            '</pre>',
+        });
       });
-    });
 
-    if (repImportBtn) repImportBtn.addEventListener('click', async () => {
-      const text = repCustomInput ? repCustomInput.value : '';
-      if (!text.trim()) { toast('请先填写要导入的域名'); return; }
-      const r = await window.omnibox.reputationImport(text).catch(() => null);
-      if (!r) { toast('导入失败'); return; }
-      if (repCustomInput) repCustomInput.value = '';
-      toast('已导入 ' + r.added + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条无效行' : ''));
-      repRefresh();
-    });
+    if (repImportBtn)
+      repImportBtn.addEventListener('click', async () => {
+        const text = repCustomInput ? repCustomInput.value : '';
+        if (!text.trim()) {
+          toast('请先填写要导入的域名');
+          return;
+        }
+        const r = await window.omnibox.reputationImport(text).catch(() => null);
+        if (!r) {
+          toast('导入失败');
+          return;
+        }
+        if (repCustomInput) repCustomInput.value = '';
+        toast('已导入 ' + r.added + ' 条' + (r.skipped ? '，跳过 ' + r.skipped + ' 条无效行' : ''));
+        repRefresh();
+      });
 
-    if (repResetBtn) repResetBtn.addEventListener('click', async () => {
-      if (!confirm('恢复默认？放行名单与自维护条目将被清空，防护等级回到「标准」。')) return;
-      const r = await window.omnibox.reputationReset().catch(() => null);
-      toast(r ? '已恢复默认' : '恢复失败');
-      repRefresh();
-    });
+    if (repResetBtn)
+      repResetBtn.addEventListener('click', async () => {
+        if (!confirm('恢复默认？放行名单与自维护条目将被清空，防护等级回到「标准」。')) return;
+        const r = await window.omnibox.reputationReset().catch(() => null);
+        toast(r ? '已恢复默认' : '恢复失败');
+        repRefresh();
+      });
   }
 
   // ---- 自动更新闭环（P0-3）：检查更新 / 立即更新 / 面板角标 ----
@@ -4334,7 +5115,13 @@ function renderSettingsPanel(body) {
   const updateCheckBtn = $('updateCheck');
   const updateApplyBtn = $('updateApply');
 
-  const fmtBuild = (m) => 'build #' + (m && m.buildSeq || 0) + ' · v' + (m && m.version || '?') + ' · ' + String((m && m.builtAt) || '').slice(0, 10);
+  const fmtBuild = (m) =>
+    'build #' +
+    ((m && m.buildSeq) || 0) +
+    ' · v' +
+    ((m && m.version) || '?') +
+    ' · ' +
+    String((m && m.builtAt) || '').slice(0, 10);
   const refreshUpdateUI = (info) => {
     if (!info) return;
     updateCurrent.textContent = fmtBuild(info.current || { buildSeq: 0 });
@@ -4348,8 +5135,11 @@ function renderSettingsPanel(body) {
     if (info.updateAvailable && info.latest) {
       updateBadge.hidden = false;
       syncUpdateDot(true);
-      const sizeMB = info.latest.size ? ' · ' + (info.latest.size / 1048576).toFixed(1) + ' MB' : '';
-      updateStatus.textContent = '有更新：build #' + info.latest.buildSeq + ' · v' + info.latest.version + sizeMB;
+      const sizeMB = info.latest.size
+        ? ' · ' + (info.latest.size / 1048576).toFixed(1) + ' MB'
+        : '';
+      updateStatus.textContent =
+        '有更新：build #' + info.latest.buildSeq + ' · v' + info.latest.version + sizeMB;
       updateApplyBtn.hidden = false;
     } else {
       updateBadge.hidden = true;
@@ -4363,37 +5153,65 @@ function renderSettingsPanel(body) {
     if (updateCheckBtn) updateCheckBtn.disabled = true;
     if (updateApplyBtn) updateApplyBtn.disabled = true;
     if (updateSource) updateSource.disabled = true;
-    const ss = $('updateSourceSave'); if (ss) ss.disabled = true;
+    const ss = $('updateSourceSave');
+    if (ss) ss.disabled = true;
     updateStatus.textContent = '仅 Electron 模式可用';
   } else {
     // 打开面板即填充当前 build + 更新源，并自动检查一次（闭环：打开设置就能看到角标）
-    window.omnibox.appMeta().then((m) => {
-      if (!m) return;
-      updateCurrent.textContent = fmtBuild(m);
-      const b = $('settingsBuild');
-      if (b) b.textContent = 'build #' + (m.buildSeq || 0);
-    }).catch(() => {});
-    window.omnibox.getUpdateSource().then((u) => { if (updateSource) updateSource.value = u; }).catch(() => {});
-    window.omnibox.checkUpdate().then(refreshUpdateUI).catch(() => {});
+    window.omnibox
+      .appMeta()
+      .then((m) => {
+        if (!m) return;
+        updateCurrent.textContent = fmtBuild(m);
+        const b = $('settingsBuild');
+        if (b) b.textContent = 'build #' + (m.buildSeq || 0);
+      })
+      .catch(() => {});
+    window.omnibox
+      .getUpdateSource()
+      .then((u) => {
+        if (updateSource) updateSource.value = u;
+      })
+      .catch(() => {});
+    window.omnibox
+      .checkUpdate()
+      .then(refreshUpdateUI)
+      .catch(() => {});
 
-    if (updateCheckBtn) updateCheckBtn.addEventListener('click', async () => {
-      updateStatus.textContent = '检查中…';
-      const info = await window.omnibox.checkUpdate().catch((e) => ({ error: (e && e.message) || '检查失败' }));
-      refreshUpdateUI(info);
-    });
-    if (updateApplyBtn) updateApplyBtn.addEventListener('click', async () => {
-      if (!confirm('立即升级到最新构建？应用将关闭并静默重装，规则与设置会保留。')) return;
-      updateStatus.textContent = '正在后台升级，应用即将重启…';
-      const r = await window.omnibox.applyUpdate().catch((e) => ({ error: (e && e.message) || '升级失败' }));
-      if (r && r.error) { updateStatus.textContent = '升级失败：' + r.error; updateApplyBtn.hidden = false; }
-    });
+    if (updateCheckBtn)
+      updateCheckBtn.addEventListener('click', async () => {
+        updateStatus.textContent = '检查中…';
+        const info = await window.omnibox
+          .checkUpdate()
+          .catch((e) => ({ error: (e && e.message) || '检查失败' }));
+        refreshUpdateUI(info);
+      });
+    if (updateApplyBtn)
+      updateApplyBtn.addEventListener('click', async () => {
+        if (!confirm('立即升级到最新构建？应用将关闭并静默重装，规则与设置会保留。')) return;
+        updateStatus.textContent = '正在后台升级，应用即将重启…';
+        const r = await window.omnibox
+          .applyUpdate()
+          .catch((e) => ({ error: (e && e.message) || '升级失败' }));
+        if (r && r.error) {
+          updateStatus.textContent = '升级失败：' + r.error;
+          updateApplyBtn.hidden = false;
+        }
+      });
     const updateSourceSave = $('updateSourceSave');
-    if (updateSourceSave) updateSourceSave.addEventListener('click', async () => {
-      const u = (updateSource && updateSource.value || '').trim();
-      const saved = await window.omnibox.setUpdateSource(u).catch(() => null);
-      toast(saved ? '更新源已保存' : '更新源保存失败');
-      if (saved) { updateSource.value = saved; window.omnibox.checkUpdate().then(refreshUpdateUI).catch(() => {}); }
-    });
+    if (updateSourceSave)
+      updateSourceSave.addEventListener('click', async () => {
+        const u = ((updateSource && updateSource.value) || '').trim();
+        const saved = await window.omnibox.setUpdateSource(u).catch(() => null);
+        toast(saved ? '更新源已保存' : '更新源保存失败');
+        if (saved) {
+          updateSource.value = saved;
+          window.omnibox
+            .checkUpdate()
+            .then(refreshUpdateUI)
+            .catch(() => {});
+        }
+      });
   }
 
   // ---- P1 日常可用项：密码保险库 / 打印 PDF / 页面翻译 ----
@@ -4453,10 +5271,15 @@ function renderPermissionPrompt(req) {
   $('permWhat').textContent = '请求使用 ' + (req.label || req.permission || '权限');
   $('permDetail').textContent = req.detail || '';
 
-  root.onclick = (e) => { if (e.target === root) respondPermissionPrompt('deny'); };
+  root.onclick = (e) => {
+    if (e.target === root) respondPermissionPrompt('deny');
+  };
   $('permAllow').addEventListener('click', () => respondPermissionPrompt('allow'));
   $('permDeny').addEventListener('click', () => respondPermissionPrompt('deny'));
-  setTimeout(() => { const btn = $('permAllow'); if (btn) btn.focus(); }, 30);
+  setTimeout(() => {
+    const btn = $('permAllow');
+    if (btn) btn.focus();
+  }, 30);
 }
 
 /** 回传选择并显示下一条；Esc / 点遮罩也走这里（按拒绝处理） */
@@ -4482,7 +5305,10 @@ function respondPermissionPrompt(decision) {
 /** 请求已作废（超时等）：只收起匹配的那条，队列里的照常继续 */
 function cancelPermissionPrompt(id) {
   const at = permissionQueue.findIndex((r) => r.id === id);
-  if (at >= 0) { permissionQueue.splice(at, 1); return; }
+  if (at >= 0) {
+    permissionQueue.splice(at, 1);
+    return;
+  }
   if (!permissionPromptActive || permissionPromptActive.id !== id) return;
   permissionPromptActive = null;
   const root = $('modalRoot');
@@ -4524,7 +5350,7 @@ function openModal(opts) {
 
   const submit = () => {
     const values = {};
-    form.querySelectorAll('input,select,textarea').forEach(i => {
+    form.querySelectorAll('input,select,textarea').forEach((i) => {
       if (i.name) values[i.name] = i.value;
     });
     if (opts.onSubmit && opts.onSubmit(values) === false) return;
@@ -4533,8 +5359,13 @@ function openModal(opts) {
 
   card.querySelector('[data-cancel]').addEventListener('click', close);
   card.querySelector('[data-ok]').addEventListener('click', submit);
-  form.addEventListener('submit', e => { e.preventDefault(); submit(); });
-  root.addEventListener('click', e => { if (e.target === root) close(); });
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    submit();
+  });
+  root.addEventListener('click', (e) => {
+    if (e.target === root) close();
+  });
 
   setTimeout(() => {
     const first = form.querySelector('input,select,textarea');
@@ -4544,7 +5375,10 @@ function openModal(opts) {
 
 function closeModal() {
   // 权限提示被 Esc / 外部逻辑关掉时按拒绝回传，避免主进程干等到超时
-  if (permissionPromptActive) { respondPermissionPrompt('deny'); return; }
+  if (permissionPromptActive) {
+    respondPermissionPrompt('deny');
+    return;
+  }
   const root = $('modalRoot');
   root.hidden = true;
   root.innerHTML = '';
@@ -4556,38 +5390,71 @@ const P1_PRINT_KEY = 'mini-browser.p1.print.v1';
 
 function getPrintPrefs() {
   const base = { pageSize: 'A4', landscape: false, background: true };
-  try { return Object.assign(base, JSON.parse(localStorage.getItem(P1_PRINT_KEY) || '{}')); }
-  catch { return base; }
+  try {
+    return Object.assign(base, JSON.parse(localStorage.getItem(P1_PRINT_KEY) || '{}'));
+  } catch {
+    return base;
+  }
 }
 function setPrintPrefs(patch) {
-  try { localStorage.setItem(P1_PRINT_KEY, JSON.stringify(Object.assign(getPrintPrefs(), patch))); } catch {}
+  try {
+    localStorage.setItem(P1_PRINT_KEY, JSON.stringify(Object.assign(getPrintPrefs(), patch)));
+  } catch {}
 }
 function p1Toast(r, okText) {
-  if (!r) { toast('操作失败'); return; }
-  toast(r.ok ? (okText || '已完成') : ('未成功：' + (r.error || '未知原因')));
+  if (!r) {
+    toast('操作失败');
+    return;
+  }
+  toast(r.ok ? okText || '已完成' : '未成功：' + (r.error || '未知原因'));
 }
-const p1InputStyle = 'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:13px;box-sizing:border-box';
+const p1InputStyle =
+  'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:13px;box-sizing:border-box';
 
 /** 工具栏 🔑：建立 / 解锁 / 列出当前站点可填充的账号。 */
 async function openVaultModal() {
-  if (!IS_ELECTRON) { toast('密码保险库仅桌面版可用'); return; }
+  if (!IS_ELECTRON) {
+    toast('密码保险库仅桌面版可用');
+    return;
+  }
   const st = await window.omnibox.vaultGet().catch(() => null);
-  if (!st) { toast('保险库不可用'); return; }
+  if (!st) {
+    toast('保险库不可用');
+    return;
+  }
 
   if (!st.exists) {
     openModal({
       title: '建立密码保险库',
       okText: '建立',
-      bodyHTML: '<p style="margin:0 0 12px;font-size:12.5px;line-height:1.6;opacity:.8">主密码只用于在本机派生加密密钥，不上传、不保存、也无法找回。请务必记住——忘记后只能删除保险库重建。</p>' +
-        '<label style="display:block;margin-bottom:8px;font-size:12px">主密码（至少 8 位）<input type="password" name="m1" autocomplete="new-password" style="' + p1InputStyle + '"></label>' +
-        '<label style="display:block;font-size:12px">再输入一次<input type="password" name="m2" autocomplete="new-password" style="' + p1InputStyle + '"></label>',
+      bodyHTML:
+        '<p style="margin:0 0 12px;font-size:12.5px;line-height:1.6;opacity:.8">主密码只用于在本机派生加密密钥，不上传、不保存、也无法找回。请务必记住——忘记后只能删除保险库重建。</p>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">主密码（至少 8 位）<input type="password" name="m1" autocomplete="new-password" style="' +
+        p1InputStyle +
+        '"></label>' +
+        '<label style="display:block;font-size:12px">再输入一次<input type="password" name="m2" autocomplete="new-password" style="' +
+        p1InputStyle +
+        '"></label>',
       onSubmit: (v) => {
-        if (!v.m1 || v.m1.length < 8) { toast('主密码至少 8 位'); return false; }
-        if (v.m1 !== v.m2) { toast('两次输入不一致'); return false; }
-        window.omnibox.vaultSetup(v.m1).then((r) => {
-          toast(r && r.ok ? '保险库已建立，可以录入登录了' : '建立失败：' + ((r && r.error) || '未知'));
-          if (r && r.ok) openDrawer('settings');
-        }).catch(() => toast('建立失败'));
+        if (!v.m1 || v.m1.length < 8) {
+          toast('主密码至少 8 位');
+          return false;
+        }
+        if (v.m1 !== v.m2) {
+          toast('两次输入不一致');
+          return false;
+        }
+        window.omnibox
+          .vaultSetup(v.m1)
+          .then((r) => {
+            toast(
+              r && r.ok
+                ? '保险库已建立，可以录入登录了'
+                : '建立失败：' + ((r && r.error) || '未知'),
+            );
+            if (r && r.ok) openDrawer('settings');
+          })
+          .catch(() => toast('建立失败'));
       },
     });
     return;
@@ -4597,15 +5464,29 @@ async function openVaultModal() {
     openModal({
       title: '解锁密码保险库',
       okText: '解锁',
-      bodyHTML: '<p style="margin:0 0 12px;font-size:12.5px;opacity:.8">已保存 ' + (st.count || 0) + ' 条登录。解锁后密钥只驻留内存。</p>' +
-        '<label style="display:block;font-size:12px">主密码<input type="password" name="master" autocomplete="current-password" style="' + p1InputStyle + '"></label>',
+      bodyHTML:
+        '<p style="margin:0 0 12px;font-size:12.5px;opacity:.8">已保存 ' +
+        (st.count || 0) +
+        ' 条登录。解锁后密钥只驻留内存。</p>' +
+        '<label style="display:block;font-size:12px">主密码<input type="password" name="master" autocomplete="current-password" style="' +
+        p1InputStyle +
+        '"></label>',
       onSubmit: (v) => {
-        if (!v.master) { toast('请输入主密码'); return false; }
-        window.omnibox.vaultUnlock(v.master).then((r) => {
-          if (!r || !r.ok) { toast('解锁失败：' + ((r && r.error) || '主密码不正确')); return; }
-          toast('已解锁');
-          setTimeout(openVaultModal, 120);
-        }).catch(() => toast('解锁失败'));
+        if (!v.master) {
+          toast('请输入主密码');
+          return false;
+        }
+        window.omnibox
+          .vaultUnlock(v.master)
+          .then((r) => {
+            if (!r || !r.ok) {
+              toast('解锁失败：' + ((r && r.error) || '主密码不正确'));
+              return;
+            }
+            toast('已解锁');
+            setTimeout(openVaultModal, 120);
+          })
+          .catch(() => toast('解锁失败'));
       },
     });
     return;
@@ -4616,66 +5497,125 @@ async function openVaultModal() {
   openModal({
     title: '密码保险库 · ' + (cur.site || '当前页面'),
     okText: '关闭',
-    bodyHTML: '<p style="margin:0 0 10px;font-size:12.5px;opacity:.8">已解锁 · 共 ' + (st.count || 0) + ' 条。点击账号即可填充到当前页；站点不一致会被拒绝。</p>' +
+    bodyHTML:
+      '<p style="margin:0 0 10px;font-size:12.5px;opacity:.8">已解锁 · 共 ' +
+      (st.count || 0) +
+      ' 条。点击账号即可填充到当前页；站点不一致会被拒绝。</p>' +
       '<div id="p1VaultFillList"></div>',
   });
   const box = document.getElementById('p1VaultFillList');
   if (box) {
     if (!list || !list.length) {
-      box.innerHTML = '<div style="font-size:12.5px;opacity:.7;padding:10px 0">当前站点没有保存的登录。可在「设置 → 密码保险库」里新增。</div>';
+      box.innerHTML =
+        '<div style="font-size:12.5px;opacity:.7;padding:10px 0">当前站点没有保存的登录。可在「设置 → 密码保险库」里新增。</div>';
     } else {
       list.forEach((e) => {
         const b = document.createElement('button');
-        b.type = 'button'; b.className = 'btn';
+        b.type = 'button';
+        b.className = 'btn';
         b.style.cssText = 'display:block;width:100%;text-align:left;margin-bottom:6px';
         b.textContent = (e.username || '(无用户名)') + ' · ' + e.site;
         b.addEventListener('click', async () => {
           const r = await window.omnibox.vaultFill(e.id).catch(() => null);
-          p1Toast(r, r && r.ok ? '已填充：' + ((r && r.filled || []).join('+') || '密码') : '');
+          p1Toast(r, r && r.ok ? '已填充：' + (((r && r.filled) || []).join('+') || '密码') : '');
           if (r && r.ok) closeModal();
         });
         box.appendChild(b);
       });
     }
     const manage = document.createElement('button');
-    manage.type = 'button'; manage.className = 'btn ghost';
+    manage.type = 'button';
+    manage.className = 'btn ghost';
     manage.textContent = '管理全部登录 / 锁定';
-    manage.addEventListener('click', () => { closeModal(); openDrawer('settings'); });
+    manage.addEventListener('click', () => {
+      closeModal();
+      openDrawer('settings');
+    });
     box.appendChild(manage);
   }
 }
 
 /** 工具栏 🖨 / Ctrl+P：另存为 PDF 或调系统打印。 */
 async function openPrintModal() {
-  if (!IS_ELECTRON) { toast('打印功能仅桌面版可用'); return; }
+  if (!IS_ELECTRON) {
+    toast('打印功能仅桌面版可用');
+    return;
+  }
   const p = getPrintPrefs();
   openModal({
     title: '打印 / 另存为 PDF',
     okText: '保存为 PDF',
-    bodyHTML: '<p style="margin:0 0 12px;font-size:12.5px;opacity:.8">用 Chromium 自身排版生成，保留网页布局；不经过任何外部服务。</p>' +
-      '<label style="display:block;margin-bottom:8px;font-size:12px">纸张<select name="pageSize" style="' + p1InputStyle + '">' +
-      ['A4', 'Letter', 'A3', 'A5', 'Legal'].map(s => '<option value="' + s + '"' + (p.pageSize === s ? ' selected' : '') + '>' + s + '</option>').join('') + '</select></label>' +
-      '<label style="display:block;margin-bottom:8px;font-size:12px">方向<select name="orientation" style="' + p1InputStyle + '">' +
-      '<option value="portrait"' + (p.landscape ? '' : ' selected') + '>纵向</option><option value="landscape"' + (p.landscape ? ' selected' : '') + '>横向</option></select></label>' +
-      '<label style="display:block;font-size:12px">背景图形<select name="background" style="' + p1InputStyle + '">' +
-      '<option value="on"' + (p.background ? ' selected' : '') + '>打印背景色与图片</option><option value="off"' + (p.background ? '' : ' selected') + '>不打印（省墨）</option></select></label>',
+    bodyHTML:
+      '<p style="margin:0 0 12px;font-size:12.5px;opacity:.8">用 Chromium 自身排版生成，保留网页布局；不经过任何外部服务。</p>' +
+      '<label style="display:block;margin-bottom:8px;font-size:12px">纸张<select name="pageSize" style="' +
+      p1InputStyle +
+      '">' +
+      ['A4', 'Letter', 'A3', 'A5', 'Legal']
+        .map(
+          (s) =>
+            '<option value="' +
+            s +
+            '"' +
+            (p.pageSize === s ? ' selected' : '') +
+            '>' +
+            s +
+            '</option>',
+        )
+        .join('') +
+      '</select></label>' +
+      '<label style="display:block;margin-bottom:8px;font-size:12px">方向<select name="orientation" style="' +
+      p1InputStyle +
+      '">' +
+      '<option value="portrait"' +
+      (p.landscape ? '' : ' selected') +
+      '>纵向</option><option value="landscape"' +
+      (p.landscape ? ' selected' : '') +
+      '>横向</option></select></label>' +
+      '<label style="display:block;font-size:12px">背景图形<select name="background" style="' +
+      p1InputStyle +
+      '">' +
+      '<option value="on"' +
+      (p.background ? ' selected' : '') +
+      '>打印背景色与图片</option><option value="off"' +
+      (p.background ? '' : ' selected') +
+      '>不打印（省墨）</option></select></label>',
     onSubmit: (v) => {
       const opts = {
-        pageSize: v.pageSize, landscape: v.orientation === 'landscape',
-        background: v.background !== 'off', margin: 0.4,
+        pageSize: v.pageSize,
+        landscape: v.orientation === 'landscape',
+        background: v.background !== 'off',
+        margin: 0.4,
       };
       setPrintPrefs(opts);
-      window.omnibox.printPdf(opts).then((r) => {
-        if (!r) { toast('打印失败'); return; }
-        if (r.canceled) return;
-        toast(r.ok ? '已保存 PDF：' + String(r.path || '').split(/[\\/]/).pop() + ' · ' + ((r.size || 0) / 1024).toFixed(0) + ' KB' : '保存失败：' + r.error);
-      }).catch(() => toast('打印失败'));
+      window.omnibox
+        .printPdf(opts)
+        .then((r) => {
+          if (!r) {
+            toast('打印失败');
+            return;
+          }
+          if (r.canceled) return;
+          toast(
+            r.ok
+              ? '已保存 PDF：' +
+                  String(r.path || '')
+                    .split(/[\\/]/)
+                    .pop() +
+                  ' · ' +
+                  ((r.size || 0) / 1024).toFixed(0) +
+                  ' KB'
+              : '保存失败：' + r.error,
+          );
+        })
+        .catch(() => toast('打印失败'));
     },
   });
   const foot = document.querySelector('#modalRoot .modal-foot');
   if (foot) {
     const sys = document.createElement('button');
-    sys.type = 'button'; sys.className = 'btn'; sys.textContent = '系统打印…';
+    sys.type = 'button';
+    sys.className = 'btn';
+    sys.textContent = '系统打印…';
     sys.addEventListener('click', () => {
       const cur = getPrintPrefs();
       window.omnibox.printDialog({ background: cur.background }).catch(() => {});
@@ -4687,21 +5627,33 @@ async function openPrintModal() {
 
 /** 工具栏「译」：整页翻译 / 还原；未配置端点时只说明离线划词。 */
 async function openTranslateModal() {
-  if (!IS_ELECTRON) { toast('页面翻译仅桌面版可用'); return; }
+  if (!IS_ELECTRON) {
+    toast('页面翻译仅桌面版可用');
+    return;
+  }
   const cfg = await window.omnibox.translateGet().catch(() => null);
-  if (!cfg) { toast('翻译配置读取失败'); return; }
+  if (!cfg) {
+    toast('翻译配置读取失败');
+    return;
+  }
   if (!cfg.pageTranslateEnabled) {
     openModal({
       title: '页面翻译',
       okText: '知道了',
-      bodyHTML: '<p style="margin:0 0 10px;font-size:13px;line-height:1.7">当前是<b>完全离线</b>模式：选中网页文字即可看到本地词典释义，不联网、不上报任何内容。</p>' +
+      bodyHTML:
+        '<p style="margin:0 0 10px;font-size:13px;line-height:1.7">当前是<b>完全离线</b>模式：选中网页文字即可看到本地词典释义，不联网、不上报任何内容。</p>' +
         '<p style="margin:0;font-size:12.5px;line-height:1.7;opacity:.8">整页机器翻译需要你自己的翻译服务。到「设置 → 翻译」填入端点后才会启用；留空则永远不会把页面文本发出去。</p>',
     });
     const box = document.querySelector('#modalRoot .modal-body');
     if (box) {
       const go = document.createElement('button');
-      go.type = 'button'; go.className = 'btn'; go.textContent = '打开翻译设置';
-      go.addEventListener('click', () => { closeModal(); openDrawer('settings'); });
+      go.type = 'button';
+      go.className = 'btn';
+      go.textContent = '打开翻译设置';
+      go.addEventListener('click', () => {
+        closeModal();
+        openDrawer('settings');
+      });
       box.appendChild(go);
     }
     return;
@@ -4709,22 +5661,42 @@ async function openTranslateModal() {
   openModal({
     title: '翻译当前页',
     okText: '翻译当前页',
-    bodyHTML: '<p style="margin:0 0 10px;font-size:12.5px;line-height:1.7">端点：<b>' + escapeHtml(cfg.endpoint) + '</b>（' + (cfg.external ? '外部 https 地址' : '本机回环地址') + '）</p>' +
+    bodyHTML:
+      '<p style="margin:0 0 10px;font-size:12.5px;line-height:1.7">端点：<b>' +
+      escapeHtml(cfg.endpoint) +
+      '</b>（' +
+      (cfg.external ? '外部 https 地址' : '本机回环地址') +
+      '）</p>' +
       '<p style="margin:0;font-size:12.5px;line-height:1.7;opacity:.8">会把本页可见文本发往上述地址。原文保存在页面内存里，点「还原原文」即可恢复；刷新页面也会自动丢失译文。</p>',
     onSubmit: () => {
       toast('正在翻译…');
-      window.omnibox.translatePage({}).then((r) => {
-        if (!r) { toast('翻译失败'); return; }
-        toast(r.ok ? '已翻译 ' + r.applied + ' 处' + (r.skipped ? '（跳过 ' + r.skipped + ' 处）' : '') : '翻译未完成：' + r.error);
-      }).catch(() => toast('翻译失败'));
+      window.omnibox
+        .translatePage({})
+        .then((r) => {
+          if (!r) {
+            toast('翻译失败');
+            return;
+          }
+          toast(
+            r.ok
+              ? '已翻译 ' + r.applied + ' 处' + (r.skipped ? '（跳过 ' + r.skipped + ' 处）' : '')
+              : '翻译未完成：' + r.error,
+          );
+        })
+        .catch(() => toast('翻译失败'));
     },
   });
   const foot = document.querySelector('#modalRoot .modal-foot');
   if (foot) {
     const restore = document.createElement('button');
-    restore.type = 'button'; restore.className = 'btn'; restore.textContent = '还原原文';
+    restore.type = 'button';
+    restore.className = 'btn';
+    restore.textContent = '还原原文';
     restore.addEventListener('click', () => {
-      window.omnibox.translateRestore().then((r) => toast(r && r.ok ? '已还原原文' : (r && r.error) || '无可还原译文')).catch(() => {});
+      window.omnibox
+        .translateRestore()
+        .then((r) => toast(r && r.ok ? '已还原原文' : (r && r.error) || '无可还原译文'))
+        .catch(() => {});
       closeModal();
     });
     foot.insertBefore(restore, foot.firstChild);
@@ -4733,18 +5705,52 @@ async function openTranslateModal() {
 
 /** 设置面板里三个 P1 分组的全部接线（每次重渲染重新绑定）。 */
 function wireP1Settings(body) {
-  const ids = ['vaultToggle', 'vaultAutoLock', 'vaultAdd', 'vaultDestroy', 'printOpen', 'printPageSize',
-    'printOrientation', 'printBgOn', 'printBgOff', 'transSelOn', 'transSelOff', 'translateEndpoint',
-    'translateEndpointSave', 'translatePageBtn', 'translateRestoreBtn',
-    'transModeOff', 'transModeBuiltin', 'transModeCustom', 'translateBuiltinCopy', 'translateBuiltinUrl',
-    'transUpstreamOff', 'transUpstreamOn', 'transUpstreamProtocol', 'transUpstreamUrl',
-    'transUpstreamKey', 'transUpstreamModel', 'transUpstreamSave', 'transUpstreamClearKey',
-    'translateTestBtn'];
+  const ids = [
+    'vaultToggle',
+    'vaultAutoLock',
+    'vaultAdd',
+    'vaultDestroy',
+    'printOpen',
+    'printPageSize',
+    'printOrientation',
+    'printBgOn',
+    'printBgOff',
+    'transSelOn',
+    'transSelOff',
+    'translateEndpoint',
+    'translateEndpointSave',
+    'translatePageBtn',
+    'translateRestoreBtn',
+    'transModeOff',
+    'transModeBuiltin',
+    'transModeCustom',
+    'translateBuiltinCopy',
+    'translateBuiltinUrl',
+    'transUpstreamOff',
+    'transUpstreamOn',
+    'transUpstreamProtocol',
+    'transUpstreamUrl',
+    'transUpstreamKey',
+    'transUpstreamModel',
+    'transUpstreamSave',
+    'transUpstreamClearKey',
+    'translateTestBtn',
+  ];
   if (!IS_ELECTRON || !window.omnibox.vaultGet) {
-    ids.forEach((id) => { const el = $(id); if (el) el.disabled = true; });
-    ['vaultState', 'translateState', 'translatePageState', 'translateBuiltinState',
-      'translateUpstreamState', 'translateTestState'].forEach((id) => {
-      const el = $(id); if (el) el.textContent = '仅桌面版可用';
+    ids.forEach((id) => {
+      const el = $(id);
+      if (el) el.disabled = true;
+    });
+    [
+      'vaultState',
+      'translateState',
+      'translatePageState',
+      'translateBuiltinState',
+      'translateUpstreamState',
+      'translateTestState',
+    ].forEach((id) => {
+      const el = $(id);
+      if (el) el.textContent = '仅桌面版可用';
     });
     return;
   }
@@ -4752,19 +5758,40 @@ function wireP1Settings(body) {
   // --- 保险库 ---
   const refreshVault = async () => {
     const st = await window.omnibox.vaultGet().catch(() => null);
-    const stateEl = $('vaultState'); const listEl = $('vaultList'); const toggle = $('vaultToggle');
+    const stateEl = $('vaultState');
+    const listEl = $('vaultList');
+    const toggle = $('vaultToggle');
     if (!st || !stateEl) return;
-    stateEl.textContent = !st.exists ? '尚未建立 · 点右侧「建立保险库」' :
-      st.locked ? '已锁定 · ' + (st.count || 0) + ' 条登录' : '已解锁 · ' + (st.count || 0) + ' 条登录 · ' + (st.sites || []).length + ' 个站点';
+    stateEl.textContent = !st.exists
+      ? '尚未建立 · 点右侧「建立保险库」'
+      : st.locked
+        ? '已锁定 · ' + (st.count || 0) + ' 条登录'
+        : '已解锁 · ' + (st.count || 0) + ' 条登录 · ' + (st.sites || []).length + ' 个站点';
     if (toggle) toggle.textContent = !st.exists ? '建立保险库' : st.locked ? '解锁' : '锁定';
-    const sel = $('vaultAutoLock'); if (sel) sel.value = String(st.autoLockMs);
+    const sel = $('vaultAutoLock');
+    if (sel) sel.value = String(st.autoLockMs);
     if (!listEl) return;
-    if (st.locked) { listEl.innerHTML = '<span class="ce-empty">解锁后可查看与管理</span>'; return; }
+    if (st.locked) {
+      listEl.innerHTML = '<span class="ce-empty">解锁后可查看与管理</span>';
+      return;
+    }
     const list = await window.omnibox.vaultList().catch(() => []);
-    listEl.innerHTML = (list || []).length ? list.map((e) =>
-      '<div class="ce-item" data-id="' + escapeHtml(e.id) + '"><span class="ce-name">' + escapeHtml(e.username || '(无用户名)') +
-      ' · ' + escapeHtml(e.site) + '</span><button class="ce-del" type="button" data-del="' + escapeHtml(e.id) +
-      '" title="删除">×</button></div>').join('') : '<span class="ce-empty">还没有保存的登录</span>';
+    listEl.innerHTML = (list || []).length
+      ? list
+          .map(
+            (e) =>
+              '<div class="ce-item" data-id="' +
+              escapeHtml(e.id) +
+              '"><span class="ce-name">' +
+              escapeHtml(e.username || '(无用户名)') +
+              ' · ' +
+              escapeHtml(e.site) +
+              '</span><button class="ce-del" type="button" data-del="' +
+              escapeHtml(e.id) +
+              '" title="删除">×</button></div>',
+          )
+          .join('')
+      : '<span class="ce-empty">还没有保存的登录</span>';
     listEl.querySelectorAll('[data-del]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         if (!confirm('删除这条登录凭据？')) return;
@@ -4774,206 +5801,357 @@ function wireP1Settings(body) {
     });
   };
   const toggle = $('vaultToggle');
-  if (toggle) toggle.addEventListener('click', async () => {
-    const st = await window.omnibox.vaultGet();
-    if (!st.exists || st.locked) { openVaultModal(); return; }
-    await window.omnibox.vaultLock();
-    toast('已锁定，内存密钥已丢弃');
-    refreshVault();
-  });
-  const autoLock = $('vaultAutoLock');
-  if (autoLock) autoLock.addEventListener('change', async () => {
-    await window.omnibox.vaultSetAutoLock(Number(autoLock.value));
-    toast('自动锁定时间已保存');
-  });
-  const addBtn = $('vaultAdd');
-  if (addBtn) addBtn.addEventListener('click', async () => {
-    const st = await window.omnibox.vaultGet();
-    if (!st.exists || st.locked) { toast('请先建立并解锁保险库'); openVaultModal(); return; }
-    const cur = await window.omnibox.vaultCurrent().catch(() => ({ url: '' }));
-    openModal({
-      title: '新增登录',
-      okText: '保存',
-      bodyHTML: '<label style="display:block;margin-bottom:8px;font-size:12px">网址（决定填充到哪个站点）<input name="url" type="url" value="' + escapeHtml(cur.url || 'https://') + '" style="' + p1InputStyle + '"></label>' +
-        '<label style="display:block;margin-bottom:8px;font-size:12px">用户名 / 邮箱<input name="username" style="' + p1InputStyle + '"></label>' +
-        '<label style="display:block;margin-bottom:8px;font-size:12px">密码<input name="password" type="text" style="' + p1InputStyle + '"></label>' +
-        '<label style="display:block;font-size:12px">备注（可选）<input name="note" style="' + p1InputStyle + '"></label>',
-      onSubmit: (v) => {
-        if (!v.url || !v.password) { toast('网址与密码不能为空'); return false; }
-        window.omnibox.vaultAdd(v).then((r) => {
-          toast(r && r.ok ? '已加密保存' : '保存失败：' + ((r && r.error) || '未知'));
-          if (r && r.ok) refreshVault();
-        }).catch(() => toast('保存失败'));
-      },
+  if (toggle)
+    toggle.addEventListener('click', async () => {
+      const st = await window.omnibox.vaultGet();
+      if (!st.exists || st.locked) {
+        openVaultModal();
+        return;
+      }
+      await window.omnibox.vaultLock();
+      toast('已锁定，内存密钥已丢弃');
+      refreshVault();
     });
-    const box = document.querySelector('#modalRoot .modal-body');
-    if (box) {
-      const gen = document.createElement('button');
-      gen.type = 'button'; gen.className = 'btn'; gen.textContent = '生成强密码并填入';
-      gen.addEventListener('click', async () => {
-        const r = await window.omnibox.vaultGenerate(20).catch(() => null);
-        const input = box.querySelector('[name="password"]');
-        if (r && r.password && input) { input.value = r.password; toast('已生成 20 位强密码'); }
+  const autoLock = $('vaultAutoLock');
+  if (autoLock)
+    autoLock.addEventListener('change', async () => {
+      await window.omnibox.vaultSetAutoLock(Number(autoLock.value));
+      toast('自动锁定时间已保存');
+    });
+  const addBtn = $('vaultAdd');
+  if (addBtn)
+    addBtn.addEventListener('click', async () => {
+      const st = await window.omnibox.vaultGet();
+      if (!st.exists || st.locked) {
+        toast('请先建立并解锁保险库');
+        openVaultModal();
+        return;
+      }
+      const cur = await window.omnibox.vaultCurrent().catch(() => ({ url: '' }));
+      openModal({
+        title: '新增登录',
+        okText: '保存',
+        bodyHTML:
+          '<label style="display:block;margin-bottom:8px;font-size:12px">网址（决定填充到哪个站点）<input name="url" type="url" value="' +
+          escapeHtml(cur.url || 'https://') +
+          '" style="' +
+          p1InputStyle +
+          '"></label>' +
+          '<label style="display:block;margin-bottom:8px;font-size:12px">用户名 / 邮箱<input name="username" style="' +
+          p1InputStyle +
+          '"></label>' +
+          '<label style="display:block;margin-bottom:8px;font-size:12px">密码<input name="password" type="text" style="' +
+          p1InputStyle +
+          '"></label>' +
+          '<label style="display:block;font-size:12px">备注（可选）<input name="note" style="' +
+          p1InputStyle +
+          '"></label>',
+        onSubmit: (v) => {
+          if (!v.url || !v.password) {
+            toast('网址与密码不能为空');
+            return false;
+          }
+          window.omnibox
+            .vaultAdd(v)
+            .then((r) => {
+              toast(r && r.ok ? '已加密保存' : '保存失败：' + ((r && r.error) || '未知'));
+              if (r && r.ok) refreshVault();
+            })
+            .catch(() => toast('保存失败'));
+        },
       });
-      box.appendChild(gen);
-    }
-  });
+      const box = document.querySelector('#modalRoot .modal-body');
+      if (box) {
+        const gen = document.createElement('button');
+        gen.type = 'button';
+        gen.className = 'btn';
+        gen.textContent = '生成强密码并填入';
+        gen.addEventListener('click', async () => {
+          const r = await window.omnibox.vaultGenerate(20).catch(() => null);
+          const input = box.querySelector('[name="password"]');
+          if (r && r.password && input) {
+            input.value = r.password;
+            toast('已生成 20 位强密码');
+          }
+        });
+        box.appendChild(gen);
+      }
+    });
   const destroyBtn = $('vaultDestroy');
-  if (destroyBtn) destroyBtn.addEventListener('click', async () => {
-    if (!confirm('删除整个密码保险库？所有已保存登录将不可恢复，此操作不可撤销。')) return;
-    await window.omnibox.vaultDestroy();
-    toast('保险库已删除'); refreshVault();
-  });
+  if (destroyBtn)
+    destroyBtn.addEventListener('click', async () => {
+      if (!confirm('删除整个密码保险库？所有已保存登录将不可恢复，此操作不可撤销。')) return;
+      await window.omnibox.vaultDestroy();
+      toast('保险库已删除');
+      refreshVault();
+    });
   refreshVault();
 
   // --- 打印默认值 ---
   const syncPrint = (p) => {
-    const size = $('printPageSize'), orient = $('printOrientation');
+    const size = $('printPageSize'),
+      orient = $('printOrientation');
     if (size) size.value = p.pageSize;
     if (orient) orient.value = p.landscape ? 'landscape' : 'portrait';
-    body.querySelectorAll('[data-print-bg]').forEach(b => b.classList.toggle('on', (b.dataset.printBg === 'on') === !!p.background));
+    body
+      .querySelectorAll('[data-print-bg]')
+      .forEach((b) => b.classList.toggle('on', (b.dataset.printBg === 'on') === !!p.background));
     const row = $('printBackgroundRow');
-    if (row) row.textContent = p.background ? '默认打印背景色与图片。' : '默认不打印背景色与图片（省墨）。';
+    if (row)
+      row.textContent = p.background
+        ? '默认打印背景色与图片。'
+        : '默认不打印背景色与图片（省墨）。';
   };
   syncPrint(getPrintPrefs());
-  const sizeSel = $('printPageSize'), orientSel = $('printOrientation');
-  if (sizeSel) sizeSel.addEventListener('change', () => { setPrintPrefs({ pageSize: sizeSel.value }); syncPrint(getPrintPrefs()); });
-  if (orientSel) orientSel.addEventListener('change', () => { setPrintPrefs({ landscape: orientSel.value === 'landscape' }); syncPrint(getPrintPrefs()); });
-  body.querySelectorAll('[data-print-bg]').forEach(b => b.addEventListener('click', () => {
-    setPrintPrefs({ background: b.dataset.printBg === 'on' }); syncPrint(getPrintPrefs());
-  }));
+  const sizeSel = $('printPageSize'),
+    orientSel = $('printOrientation');
+  if (sizeSel)
+    sizeSel.addEventListener('change', () => {
+      setPrintPrefs({ pageSize: sizeSel.value });
+      syncPrint(getPrintPrefs());
+    });
+  if (orientSel)
+    orientSel.addEventListener('change', () => {
+      setPrintPrefs({ landscape: orientSel.value === 'landscape' });
+      syncPrint(getPrintPrefs());
+    });
+  body.querySelectorAll('[data-print-bg]').forEach((b) =>
+    b.addEventListener('click', () => {
+      setPrintPrefs({ background: b.dataset.printBg === 'on' });
+      syncPrint(getPrintPrefs());
+    }),
+  );
   const printOpen = $('printOpen');
   if (printOpen) printOpen.addEventListener('click', openPrintModal);
 
   // --- 翻译 ---
   const collectUpstreamForm = () => ({
-    protocol: (($('transUpstreamProtocol') && $('transUpstreamProtocol').value) || 'libre'),
+    protocol: ($('transUpstreamProtocol') && $('transUpstreamProtocol').value) || 'libre',
     url: (($('transUpstreamUrl') && $('transUpstreamUrl').value) || '').trim(),
     model: (($('transUpstreamModel') && $('transUpstreamModel').value) || '').trim(),
     apiKey: (($('transUpstreamKey') && $('transUpstreamKey').value) || '').trim(),
   });
   const syncTranslate = (cfg) => {
     if (!cfg) return;
-    const input = $('translateEndpoint'); if (input) input.value = cfg.endpoint || '';
-    body.querySelectorAll('[data-translate-selection]').forEach(b =>
-      b.classList.toggle('on', (b.dataset.translateSelection === 'on') === !!cfg.selection));
-    const mode = cfg.mode || (cfg.builtin ? 'builtin' : (cfg.endpoint ? 'custom' : 'off'));
-    body.querySelectorAll('[data-translate-mode]').forEach(b =>
-      b.classList.toggle('on', b.dataset.translateMode === mode));
+    const input = $('translateEndpoint');
+    if (input) input.value = cfg.endpoint || '';
+    body
+      .querySelectorAll('[data-translate-selection]')
+      .forEach((b) =>
+        b.classList.toggle('on', (b.dataset.translateSelection === 'on') === !!cfg.selection),
+      );
+    const mode = cfg.mode || (cfg.builtin ? 'builtin' : cfg.endpoint ? 'custom' : 'off');
+    body
+      .querySelectorAll('[data-translate-mode]')
+      .forEach((b) => b.classList.toggle('on', b.dataset.translateMode === mode));
     const builtin = $('translateBuiltinUrl');
     if (builtin) builtin.value = cfg.builtinUrl || '（未就绪）';
     const bs = $('translateBuiltinState');
-    if (bs) bs.textContent = cfg.builtinUrl
-      ? '仅本机可访问 · 每次启动更换 token · 复制后外部脚本可直接 POST（GET /help 看协议）'
-      : '内置端点未就绪（不影响自定义端点）';
+    if (bs)
+      bs.textContent = cfg.builtinUrl
+        ? '仅本机可访问 · 每次启动更换 token · 复制后外部脚本可直接 POST（GET /help 看协议）'
+        : '内置端点未就绪（不影响自定义端点）';
 
     const up = cfg.upstream || {};
-    body.querySelectorAll('[data-upstream]').forEach(b =>
-      b.classList.toggle('on', (b.dataset.upstream === 'on') === !!up.enabled));
-    const setV = (id, v) => { const el = $(id); if (el) el.value = v || ''; };
+    body
+      .querySelectorAll('[data-upstream]')
+      .forEach((b) => b.classList.toggle('on', (b.dataset.upstream === 'on') === !!up.enabled));
+    const setV = (id, v) => {
+      const el = $(id);
+      if (el) el.value = v || '';
+    };
     setV('transUpstreamProtocol', up.protocol || 'libre');
     setV('transUpstreamUrl', up.url);
     setV('transUpstreamModel', up.model);
     const key = $('transUpstreamKey');
     if (key) {
       key.value = '';
-      key.placeholder = up.hasApiKey ? '已保存密钥（留空 = 不改动）' : 'API Key（可选；留空 = 不使用）';
+      key.placeholder = up.hasApiKey
+        ? '已保存密钥（留空 = 不改动）'
+        : 'API Key（可选；留空 = 不使用）';
     }
     const us = $('translateUpstreamState');
-    if (us) us.textContent = up.enabled && up.url
-      ? '已启用 · ' + (cfg.upstreamExternal ? '外部 https 上游（页面文本会发往你的服务）' : '本机回环上游（不出公网）') + ' · ' + (up.protocol === 'openai' ? 'OpenAI 兼容' : 'LibreTranslate 风格')
-      : '关闭 · 内置端点使用完全离线词典（零网络请求；长句仅做词汇级替换）';
+    if (us)
+      us.textContent =
+        up.enabled && up.url
+          ? '已启用 · ' +
+            (cfg.upstreamExternal
+              ? '外部 https 上游（页面文本会发往你的服务）'
+              : '本机回环上游（不出公网）') +
+            ' · ' +
+            (up.protocol === 'openai' ? 'OpenAI 兼容' : 'LibreTranslate 风格')
+          : '关闭 · 内置端点使用完全离线词典（零网络请求；长句仅做词汇级替换）';
 
     const st = $('translateState');
-    if (st) st.textContent = !cfg.pageTranslateEnabled
-      ? '完全离线 · 仅划词翻译（内置词典，零网络请求）'
-      : mode === 'builtin'
-        ? '内置端点 · ' + (up.enabled && up.url ? '转发自建上游' : '完全离线词典') + ' · ' + (cfg.external ? '文本会发往你配置的服务' : '文本不出本机') + ' · 目标 ' + cfg.target
-        : '自定义端点 · ' + (cfg.external ? '外部 https（页面文本会外发）' : '本机回环（不外发到公网）') + ' · 目标 ' + cfg.target;
-    const btn = $('translatePageBtn'); if (btn) btn.disabled = !cfg.pageTranslateEnabled;
-    const restore = $('translateRestoreBtn'); if (restore) restore.disabled = !cfg.pageTranslateEnabled;
-    const testBtn = $('translateTestBtn'); if (testBtn) testBtn.disabled = !cfg.pageTranslateEnabled;
+    if (st)
+      st.textContent = !cfg.pageTranslateEnabled
+        ? '完全离线 · 仅划词翻译（内置词典，零网络请求）'
+        : mode === 'builtin'
+          ? '内置端点 · ' +
+            (up.enabled && up.url ? '转发自建上游' : '完全离线词典') +
+            ' · ' +
+            (cfg.external ? '文本会发往你配置的服务' : '文本不出本机') +
+            ' · 目标 ' +
+            cfg.target
+          : '自定义端点 · ' +
+            (cfg.external ? '外部 https（页面文本会外发）' : '本机回环（不外发到公网）') +
+            ' · 目标 ' +
+            cfg.target;
+    const btn = $('translatePageBtn');
+    if (btn) btn.disabled = !cfg.pageTranslateEnabled;
+    const restore = $('translateRestoreBtn');
+    if (restore) restore.disabled = !cfg.pageTranslateEnabled;
+    const testBtn = $('translateTestBtn');
+    if (testBtn) testBtn.disabled = !cfg.pageTranslateEnabled;
   };
-  window.omnibox.translateGet().then(syncTranslate).catch(() => {});
-  body.querySelectorAll('[data-translate-selection]').forEach(b => b.addEventListener('click', async () => {
-    const r = await window.omnibox.translateSet({ selection: b.dataset.translateSelection === 'on' }).catch(() => null);
-    syncTranslate(r && r.config);
-    toast('划词翻译已' + (b.dataset.translateSelection === 'on' ? '开启' : '关闭'));
-  }));
-  body.querySelectorAll('[data-translate-mode]').forEach(b => b.addEventListener('click', async () => {
-    const m = b.dataset.translateMode;
-    const r = await window.omnibox.translateSet({ mode: m }).catch(() => null);
-    if (!r || !r.ok) { toast('切换失败：' + ((r && r.error) || '端点未就绪')); return; }
-    syncTranslate(r.config);
-    toast(m === 'off' ? '已恢复完全离线（整页翻译不外发）' : m === 'builtin' ? '已启用内置端点' : '已切换到自定义端点');
-  }));
+  window.omnibox
+    .translateGet()
+    .then(syncTranslate)
+    .catch(() => {});
+  body.querySelectorAll('[data-translate-selection]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const r = await window.omnibox
+        .translateSet({ selection: b.dataset.translateSelection === 'on' })
+        .catch(() => null);
+      syncTranslate(r && r.config);
+      toast('划词翻译已' + (b.dataset.translateSelection === 'on' ? '开启' : '关闭'));
+    }),
+  );
+  body.querySelectorAll('[data-translate-mode]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const m = b.dataset.translateMode;
+      const r = await window.omnibox.translateSet({ mode: m }).catch(() => null);
+      if (!r || !r.ok) {
+        toast('切换失败：' + ((r && r.error) || '端点未就绪'));
+        return;
+      }
+      syncTranslate(r.config);
+      toast(
+        m === 'off'
+          ? '已恢复完全离线（整页翻译不外发）'
+          : m === 'builtin'
+            ? '已启用内置端点'
+            : '已切换到自定义端点',
+      );
+    }),
+  );
   const builtinCopy = $('translateBuiltinCopy');
-  if (builtinCopy) builtinCopy.addEventListener('click', async () => {
-    const v = ($('translateBuiltinUrl') && $('translateBuiltinUrl').value) || '';
-    if (v.indexOf('http') !== 0) { toast('内置端点未就绪'); return; }
-    try { await navigator.clipboard.writeText(v); toast('已复制内置端点地址（含 token）'); }
-    catch { toast('复制失败，请手动选中输入框复制'); }
-  });
-  body.querySelectorAll('[data-upstream]').forEach(b => b.addEventListener('click', async () => {
-    const on = b.dataset.upstream === 'on';
-    const patch = { enabled: on };
-    if (on) {
-      Object.assign(patch, collectUpstreamForm());
-      if (!patch.url) { toast('请先填写上游地址，再开启转发'); return; }
-    }
-    const r = await window.omnibox.translateSet({ upstream: patch }).catch(() => null);
-    if (!r || !r.ok) { toast('保存失败：' + ((r && r.error) || '上游地址不合法')); return; }
-    syncTranslate(r.config);
-    toast(on ? '已开启上游转发' : '已恢复离线词典');
-  }));
+  if (builtinCopy)
+    builtinCopy.addEventListener('click', async () => {
+      const v = ($('translateBuiltinUrl') && $('translateBuiltinUrl').value) || '';
+      if (v.indexOf('http') !== 0) {
+        toast('内置端点未就绪');
+        return;
+      }
+      try {
+        await navigator.clipboard.writeText(v);
+        toast('已复制内置端点地址（含 token）');
+      } catch {
+        toast('复制失败，请手动选中输入框复制');
+      }
+    });
+  body.querySelectorAll('[data-upstream]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      const on = b.dataset.upstream === 'on';
+      const patch = { enabled: on };
+      if (on) {
+        Object.assign(patch, collectUpstreamForm());
+        if (!patch.url) {
+          toast('请先填写上游地址，再开启转发');
+          return;
+        }
+      }
+      const r = await window.omnibox.translateSet({ upstream: patch }).catch(() => null);
+      if (!r || !r.ok) {
+        toast('保存失败：' + ((r && r.error) || '上游地址不合法'));
+        return;
+      }
+      syncTranslate(r.config);
+      toast(on ? '已开启上游转发' : '已恢复离线词典');
+    }),
+  );
   const upSave = $('transUpstreamSave');
-  if (upSave) upSave.addEventListener('click', async () => {
-    const r = await window.omnibox.translateSet({ upstream: collectUpstreamForm() }).catch(() => null);
-    if (!r || !r.ok) { toast('保存失败：' + ((r && r.error) || '上游地址不合法')); return; }
-    syncTranslate(r.config);
-    toast('上游配置已保存');
-  });
+  if (upSave)
+    upSave.addEventListener('click', async () => {
+      const r = await window.omnibox
+        .translateSet({ upstream: collectUpstreamForm() })
+        .catch(() => null);
+      if (!r || !r.ok) {
+        toast('保存失败：' + ((r && r.error) || '上游地址不合法'));
+        return;
+      }
+      syncTranslate(r.config);
+      toast('上游配置已保存');
+    });
   const upClear = $('transUpstreamClearKey');
-  if (upClear) upClear.addEventListener('click', async () => {
-    const r = await window.omnibox.translateSet({ upstream: { clearApiKey: true } }).catch(() => null);
-    syncTranslate(r && r.config);
-    toast('已清除保存的密钥');
-  });
+  if (upClear)
+    upClear.addEventListener('click', async () => {
+      const r = await window.omnibox
+        .translateSet({ upstream: { clearApiKey: true } })
+        .catch(() => null);
+      syncTranslate(r && r.config);
+      toast('已清除保存的密钥');
+    });
   const epSave = $('translateEndpointSave');
-  if (epSave) epSave.addEventListener('click', async () => {
-    const ep = ($('translateEndpoint') && $('translateEndpoint').value || '').trim();
-    const r = await window.omnibox.translateSet({ endpoint: ep, mode: ep ? 'custom' : 'off' }).catch(() => null);
-    if (!r || !r.ok) { toast('保存失败：' + ((r && r.error) || '端点不合法')); return; }
-    syncTranslate(r.config);
-    toast(ep ? '端点已保存，已切换到自定义来源' : '已恢复完全离线模式');
-  });
+  if (epSave)
+    epSave.addEventListener('click', async () => {
+      const ep = (($('translateEndpoint') && $('translateEndpoint').value) || '').trim();
+      const r = await window.omnibox
+        .translateSet({ endpoint: ep, mode: ep ? 'custom' : 'off' })
+        .catch(() => null);
+      if (!r || !r.ok) {
+        toast('保存失败：' + ((r && r.error) || '端点不合法'));
+        return;
+      }
+      syncTranslate(r.config);
+      toast(ep ? '端点已保存，已切换到自定义来源' : '已恢复完全离线模式');
+    });
   const testBtn = $('translateTestBtn');
-  if (testBtn) testBtn.addEventListener('click', async () => {
-    const ts = $('translateTestState'); if (ts) ts.textContent = '测试中…（只发送固定短句）';
-    const r = await window.omnibox.translateTest().catch(() => null);
-    if (ts) ts.textContent = r && r.ok
-      ? '已连通 · ' + (r.mode === 'builtin' ? '内置端点' : '自定义端点') + ' · ' + r.latencyMs + 'ms · 示例：' + r.sample + (r.external ? ' · 译文由外部服务产生' : ' · 未外发')
-      : '测试失败：' + ((r && r.error) || '端点不可达');
-  });
+  if (testBtn)
+    testBtn.addEventListener('click', async () => {
+      const ts = $('translateTestState');
+      if (ts) ts.textContent = '测试中…（只发送固定短句）';
+      const r = await window.omnibox.translateTest().catch(() => null);
+      if (ts)
+        ts.textContent =
+          r && r.ok
+            ? '已连通 · ' +
+              (r.mode === 'builtin' ? '内置端点' : '自定义端点') +
+              ' · ' +
+              r.latencyMs +
+              'ms · 示例：' +
+              r.sample +
+              (r.external ? ' · 译文由外部服务产生' : ' · 未外发')
+            : '测试失败：' + ((r && r.error) || '端点不可达');
+    });
   const transPage = $('translatePageBtn');
-  if (transPage) transPage.addEventListener('click', async () => {
-    const st = $('translatePageState'); if (st) st.textContent = '翻译中…';
-    const r = await window.omnibox.translatePage({}).catch(() => null);
-    if (st) st.textContent = r && r.ok ? '已翻译 ' + r.applied + ' 处' + (r.skipped ? '（跳过 ' + r.skipped + ' 处）' : '') : '未翻译：' + ((r && r.error) || '失败');
-  });
+  if (transPage)
+    transPage.addEventListener('click', async () => {
+      const st = $('translatePageState');
+      if (st) st.textContent = '翻译中…';
+      const r = await window.omnibox.translatePage({}).catch(() => null);
+      if (st)
+        st.textContent =
+          r && r.ok
+            ? '已翻译 ' + r.applied + ' 处' + (r.skipped ? '（跳过 ' + r.skipped + ' 处）' : '')
+            : '未翻译：' + ((r && r.error) || '失败');
+    });
   const transRestore = $('translateRestoreBtn');
-  if (transRestore) transRestore.addEventListener('click', async () => {
-    const r = await window.omnibox.translateRestore().catch(() => null);
-    const st = $('translatePageState');
-    if (st) st.textContent = r && r.ok ? '已还原原文' : (r && r.error) || '还原失败';
-  });
+  if (transRestore)
+    transRestore.addEventListener('click', async () => {
+      const r = await window.omnibox.translateRestore().catch(() => null);
+      const st = $('translatePageState');
+      if (st) st.textContent = r && r.ok ? '已还原原文' : (r && r.error) || '还原失败';
+    });
 }
 
 /* ==================== 8. 事件绑定 ==================== */
 function clearDropMarks() {
-  $('tabStrip').querySelectorAll('.tab').forEach(el => {
-    el.classList.remove('drop-left', 'drop-right');
-  });
+  $('tabStrip')
+    .querySelectorAll('.tab')
+    .forEach((el) => {
+      el.classList.remove('drop-left', 'drop-right');
+    });
 }
 
 /**
@@ -4994,27 +6172,43 @@ function bindFileDropGuard() {
   const hasFiles = (e) => {
     const dt = e.dataTransfer;
     if (!dt) return false;
-    try { return Array.from(dt.types || []).includes('Files'); } catch (_) { return false; }
+    try {
+      return Array.from(dt.types || []).includes('Files');
+    } catch (_) {
+      return false;
+    }
   };
 
   // dragover 必须 preventDefault，否则浏览器不会派发 drop，且会执行默认「打开文件」行为
-  window.addEventListener('dragover', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    try { e.dataTransfer.dropEffect = 'none'; } catch (_) {}
-  }, false);
+  window.addEventListener(
+    'dragover',
+    (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      try {
+        e.dataTransfer.dropEffect = 'none';
+      } catch (_) {}
+    },
+    false,
+  );
 
-  window.addEventListener('drop', (e) => {
-    if (!hasFiles(e)) return;
-    e.preventDefault();
-    e.stopPropagation();
-    const files = Array.from(e.dataTransfer.files || []);
-    if (!files.length) return;
-    const name = files[0] && files[0].name ? String(files[0].name) : '文件';
-    toast(files.length > 1
-      ? `已阻止把 ${files.length} 个本地文件拖入浏览器窗口`
-      : `已阻止把本地文件「${name}」拖入浏览器窗口`);
-  }, false);
+  window.addEventListener(
+    'drop',
+    (e) => {
+      if (!hasFiles(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const files = Array.from(e.dataTransfer.files || []);
+      if (!files.length) return;
+      const name = files[0] && files[0].name ? String(files[0].name) : '文件';
+      toast(
+        files.length > 1
+          ? `已阻止把 ${files.length} 个本地文件拖入浏览器窗口`
+          : `已阻止把本地文件「${name}」拖入浏览器窗口`,
+      );
+    },
+    false,
+  );
 }
 
 /** 标签栏拖动排序（HTML5 拖拽，桌面端适用） */
@@ -5030,7 +6224,7 @@ function bindTabDrag() {
   strip.addEventListener('keydown', (e) => {
     const item = e.target.closest && e.target.closest('.tab');
     if (!item) return;
-    const ids = state.tabs.map(t => t.id);
+    const ids = state.tabs.map((t) => t.id);
     const idx = ids.indexOf(item.dataset.id);
     if (idx < 0) return;
     let next = -1;
@@ -5055,24 +6249,26 @@ function bindTabDrag() {
     }
   });
 
-  strip.addEventListener('dragstart', e => {
+  strip.addEventListener('dragstart', (e) => {
     const item = e.target.closest('.tab');
     if (!item) return;
     dragTabId = item.dataset.id;
     item.classList.add('dragging');
     if (e.dataTransfer) {
       e.dataTransfer.effectAllowed = 'move';
-      try { e.dataTransfer.setData('text/plain', dragTabId); } catch (err) {}
+      try {
+        e.dataTransfer.setData('text/plain', dragTabId);
+      } catch (err) {}
     }
   });
 
   strip.addEventListener('dragend', () => {
     clearDropMarks();
-    strip.querySelectorAll('.tab.dragging').forEach(el => el.classList.remove('dragging'));
+    strip.querySelectorAll('.tab.dragging').forEach((el) => el.classList.remove('dragging'));
     dragTabId = null;
   });
 
-  strip.addEventListener('dragover', e => {
+  strip.addEventListener('dragover', (e) => {
     if (!dragTabId) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
@@ -5083,7 +6279,7 @@ function bindTabDrag() {
     item.classList.add(e.clientX < rect.left + rect.width / 2 ? 'drop-left' : 'drop-right');
   });
 
-  strip.addEventListener('drop', e => {
+  strip.addEventListener('drop', (e) => {
     if (!dragTabId) return;
     e.preventDefault();
     const target = e.target.closest('.tab');
@@ -5092,9 +6288,12 @@ function bindTabDrag() {
       dragTabId = null;
       return;
     }
-    const from = state.tabs.findIndex(t => t.id === dragTabId);
-    let to = state.tabs.findIndex(t => t.id === target.dataset.id);
-    if (from < 0 || to < 0) { dragTabId = null; return; }
+    const from = state.tabs.findIndex((t) => t.id === dragTabId);
+    let to = state.tabs.findIndex((t) => t.id === target.dataset.id);
+    if (from < 0 || to < 0) {
+      dragTabId = null;
+      return;
+    }
 
     const rect = target.getBoundingClientRect();
     const before = e.clientX < rect.left + rect.width / 2;
@@ -5132,7 +6331,10 @@ function bindEvents() {
   // 在新窗口打开当前页（登录墙站点的一键切出）
   $('btnPopout').addEventListener('click', () => {
     const tab = activeTab();
-    if (!tab || tab.kind !== 'page' || !tab.url) { toast('当前没有可打开的网页'); return; }
+    if (!tab || tab.kind !== 'page' || !tab.url) {
+      toast('当前没有可打开的网页');
+      return;
+    }
     if (IS_ELECTRON) {
       // 真浏览器：复制到内部新标签，无需切出到系统浏览器
       createTab({ url: tab.url, kind: 'page', activate: true });
@@ -5147,7 +6349,10 @@ function bindEvents() {
   // 右侧面板入口
   $('btnBookmarks').addEventListener('click', () => openDrawer('bookmarks'));
   $('btnGrabber').addEventListener('click', async () => {
-    if (!IS_ELECTRON) { toast('资源拷贝仅桌面版可用：请用 Mini Browser 应用打开'); return; }
+    if (!IS_ELECTRON) {
+      toast('资源拷贝仅桌面版可用：请用 Mini Browser 应用打开');
+      return;
+    }
     // 点工具即进入拷贝模式，省掉「先开开关」这一步；面板里仍可随时关闭
     if (!state.settings.grabberEnabled) {
       try {
@@ -5156,14 +6361,19 @@ function bindEvents() {
         grabberConfigCache.enabled = state.settings.grabberEnabled;
         saveState();
         toast('已开启资源拷贝：关闭此面板后，把图片 / 视频拖到网页右下角投放区');
-      } catch { toast('开启失败，请在面板里手动打开开关'); }
+      } catch {
+        toast('开启失败，请在面板里手动打开开关');
+      }
     }
     openDrawer('grabber');
   });
   $('btnDownloads').addEventListener('click', () => openDrawer('downloads'));
   $('btnHistory').addEventListener('click', () => openDrawer('history'));
   $('btnPrivacy').addEventListener('click', () => {
-    if (!IS_ELECTRON) { toast('信息防护仅桌面版可用：请用 Mini Browser 应用打开'); return; }
+    if (!IS_ELECTRON) {
+      toast('信息防护仅桌面版可用：请用 Mini Browser 应用打开');
+      return;
+    }
     openDrawer('privacy');
     refreshPrivacyState();
   });
@@ -5174,14 +6384,14 @@ function bindEvents() {
   $('backdrop').addEventListener('click', closeDrawer);
 
   // 地址栏
-  $('addrForm').addEventListener('submit', e => {
+  $('addrForm').addEventListener('submit', (e) => {
     e.preventDefault();
     submitAddress();
   });
 
   // 页面内查找条
-  $('findInput').addEventListener('input', e => runFind(e.target.value, true, false));
-  $('findInput').addEventListener('keydown', e => {
+  $('findInput').addEventListener('input', (e) => runFind(e.target.value, true, false));
+  $('findInput').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
       runFind(e.target.value, !e.shiftKey, true);
@@ -5198,15 +6408,30 @@ function bindEvents() {
   addr.addEventListener('focus', () => addr.select());
   addr.addEventListener('input', () => handleAddrInput(addr.value));
   addr.addEventListener('blur', () => setTimeout(hideOmni, 120));
-  addr.addEventListener('keydown', e => {
+  addr.addEventListener('keydown', (e) => {
     if (e.isComposing || e.keyCode === 229) return; // 中文输入法组词中的按键交给输入法
-    if (e.key === 'Escape') { hideOmni(); addr.blur(); return; }
+    if (e.key === 'Escape') {
+      hideOmni();
+      addr.blur();
+      return;
+    }
     const suggestOpen = !$('suggest').hidden;
-    if (suggestOpen && e.key === 'ArrowDown') { e.preventDefault(); omniMove(1); return; }
-    if (suggestOpen && e.key === 'ArrowUp') { e.preventDefault(); omniMove(-1); return; }
+    if (suggestOpen && e.key === 'ArrowDown') {
+      e.preventDefault();
+      omniMove(1);
+      return;
+    }
+    if (suggestOpen && e.key === 'ArrowUp') {
+      e.preventDefault();
+      omniMove(-1);
+      return;
+    }
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (suggestOpen && omniRows.length) { omniExecute(omniSelected); return; }
+      if (suggestOpen && omniRows.length) {
+        omniExecute(omniSelected);
+        return;
+      }
       submitAddress(); // 无候选（引擎离线/无命中/联想已关闭）→ 原有直达/搜索判定
     }
   });
@@ -5232,38 +6457,99 @@ function bindEvents() {
   });
 
   // 全局快捷键
-  document.addEventListener('keydown', e => {
+  document.addEventListener('keydown', (e) => {
     const mod = e.ctrlKey || e.metaKey;
     const key = (e.key || '').toLowerCase();
 
     if (e.key === 'Escape') {
-      if (tabMenuEl) { closeTabMenu(); return; }
-      if (!$('modalRoot').hidden) { closeModal(); return; }
-      if (isDrawerOpen()) { closeDrawer(); return; }
+      if (tabMenuEl) {
+        closeTabMenu();
+        return;
+      }
+      if (!$('modalRoot').hidden) {
+        closeModal();
+        return;
+      }
+      if (isDrawerOpen()) {
+        closeDrawer();
+        return;
+      }
       hideOmni();
       return;
     }
 
     if (mod && !e.altKey && !e.shiftKey) {
-      if (key === 't') { e.preventDefault(); createTab({ activate: true }); return; }
-      if (key === 'w') { e.preventDefault(); if (state.activeId) closeTab(state.activeId); return; }
-      if (key === 'l') { e.preventDefault(); focusAddress(); return; }
-      if (key === 'r') { e.preventDefault(); reloadTab(); return; }
-      if (key === 'f') { e.preventDefault(); openFindBar(); return; }
-      if (key === 'p') { e.preventDefault(); openPrintModal(); return; }
+      if (key === 't') {
+        e.preventDefault();
+        createTab({ activate: true });
+        return;
+      }
+      if (key === 'w') {
+        e.preventDefault();
+        if (state.activeId) closeTab(state.activeId);
+        return;
+      }
+      if (key === 'l') {
+        e.preventDefault();
+        focusAddress();
+        return;
+      }
+      if (key === 'r') {
+        e.preventDefault();
+        reloadTab();
+        return;
+      }
+      if (key === 'f') {
+        e.preventDefault();
+        openFindBar();
+        return;
+      }
+      if (key === 'p') {
+        e.preventDefault();
+        openPrintModal();
+        return;
+      }
       // --- 阶段 1 补全：日常最高频的几个 ---
-      if (key === 'd') { e.preventDefault(); toggleBookmark(); return; }        // 收藏当前页
-      if (key === 'h') { e.preventDefault(); openDrawer('history'); return; }    // 历史
-      if (key === 'j') { e.preventDefault(); openDrawer('downloads'); return; }  // 下载
+      if (key === 'd') {
+        e.preventDefault();
+        toggleBookmark();
+        return;
+      } // 收藏当前页
+      if (key === 'h') {
+        e.preventDefault();
+        openDrawer('history');
+        return;
+      } // 历史
+      if (key === 'j') {
+        e.preventDefault();
+        openDrawer('downloads');
+        return;
+      } // 下载
       // Ctrl+Tab / Ctrl+Shift+Tab：相邻切换（含首尾循环）
-      if (e.key === 'Tab') { e.preventDefault(); switchTabBy(e.shiftKey ? -1 : 1); return; }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        switchTabBy(e.shiftKey ? -1 : 1);
+        return;
+      }
     }
     // Ctrl+Shift+T：恢复最近关闭的标签
-    if (mod && e.shiftKey && !e.altKey && key === 't') { e.preventDefault(); reopenClosedTab(); return; }
+    if (mod && e.shiftKey && !e.altKey && key === 't') {
+      e.preventDefault();
+      reopenClosedTab();
+      return;
+    }
     // Ctrl+Shift+N：新建无痕标签
-    if (mod && e.shiftKey && !e.altKey && key === 'n') { e.preventDefault(); createIncognitoTab(); return; }
+    if (mod && e.shiftKey && !e.altKey && key === 'n') {
+      e.preventDefault();
+      createIncognitoTab();
+      return;
+    }
     // Ctrl+N：新建窗口（独立标签表与独立的逐窗口存储键）
-    if (mod && !e.shiftKey && !e.altKey && key === 'n') { e.preventDefault(); openNewWindow(); return; }
+    if (mod && !e.shiftKey && !e.altKey && key === 'n') {
+      e.preventDefault();
+      openNewWindow();
+      return;
+    }
     // Ctrl+Shift+Delete：清空站点数据（隐私面板入口）
     if (mod && e.shiftKey && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) {
       e.preventDefault();
@@ -5277,8 +6563,14 @@ function bindEvents() {
       return;
     }
 
-    if (e.altKey && e.key === 'ArrowLeft') { e.preventDefault(); goBack(); }
-    if (e.altKey && e.key === 'ArrowRight') { e.preventDefault(); goForward(); }
+    if (e.altKey && e.key === 'ArrowLeft') {
+      e.preventDefault();
+      goBack();
+    }
+    if (e.altKey && e.key === 'ArrowRight') {
+      e.preventDefault();
+      goForward();
+    }
   });
 
   // 离开页面前同步保存一次
@@ -5294,9 +6586,13 @@ function bindEvents() {
   bindFileDropGuard(); // 拖入本地文件：拦住「导航到 file://」这条 preload 继承路径
 
   // 点击别处 / 滚动时收起标签右键菜单（捕获阶段，避免被业务控件阻止冒泡）
-  document.addEventListener('mousedown', (e) => {
-    if (tabMenuEl && !tabMenuEl.contains(e.target)) closeTabMenu();
-  }, true);
+  document.addEventListener(
+    'mousedown',
+    (e) => {
+      if (tabMenuEl && !tabMenuEl.contains(e.target)) closeTabMenu();
+    },
+    true,
+  );
   window.addEventListener('blur', closeTabMenu);
   window.addEventListener('resize', closeTabMenu);
 }
@@ -5311,7 +6607,6 @@ function bindEvents() {
  */
 let agentStateCache = { enabled: false, paused: false, steps: [], plan: [], stats: {} };
 
-
 /** 供主进程调用：在当前标签或新标签打开地址，返回标签 id */
 function agentOpenUrl(url, newTab) {
   try {
@@ -5319,7 +6614,9 @@ function agentOpenUrl(url, newTab) {
     if (newTab) openUrl(u, { newTab: true });
     else navigateActiveUrl(u);
     return String((activeTab() && activeTab().id) || '');
-  } catch (e) { return ''; }
+  } catch (e) {
+    return '';
+  }
 }
 /** 供主进程调用：切换 / 关闭标签 */
 function agentActivateTab(id) {
@@ -5340,31 +6637,48 @@ function renderAgentBar(s) {
   const on = !!(s && s.enabled);
   agentStateCache = s || agentStateCache;
   bar.hidden = !on;
-  const btn = $('btnAgent'), badge = $('agentBadge');
+  const btn = $('btnAgent'),
+    badge = $('agentBadge');
   if (btn) btn.classList.toggle('ag-on', on);
   if (badge) badge.hidden = !on;
-  if (!on) { syncStageBounds(); return; }
+  if (!on) {
+    syncStageBounds();
+    return;
+  }
 
   const cur = s.current;
   const running = !!(cur && cur.status === 'running');
   const dot = $('agentDot');
   if (dot) dot.className = 'ag-dot' + (s.paused ? ' paused' : running ? '' : ' idle');
   const modeText = $('agentModeText');
-  if (modeText) modeText.textContent = s.paused ? '你已接管' : running ? 'AI 正在操作' : 'AI 驾驶中';
+  if (modeText)
+    modeText.textContent = s.paused ? '你已接管' : running ? 'AI 正在操作' : 'AI 驾驶中';
   const title = $('agentTitle');
   if (title) {
-    title.textContent = s.paused ? 'AI 已暂停，现在由你操作浏览器'
-      : cur ? (running ? '第 ' + cur.seq + ' 步 · ' + cur.title : '✓ ' + cur.title)
+    title.textContent = s.paused
+      ? 'AI 已暂停，现在由你操作浏览器'
+      : cur
+        ? running
+          ? '第 ' + cur.seq + ' 步 · ' + cur.title
+          : '✓ ' + cur.title
         : '等待外部 AI 的指令…';
   }
   const sub = $('agentSub');
   if (sub) {
-    sub.textContent = s.paused ? '点「交还 AI」让外部 AI 继续；模式仍开着'
-      : cur ? ((cur.detail || cur.summary || '这一步已记进时间线') + ' · 点「查看全部」可回看')
+    sub.textContent = s.paused
+      ? '点「交还 AI」让外部 AI 继续；模式仍开着'
+      : cur
+        ? (cur.detail || cur.summary || '这一步已记进时间线') + ' · 点「查看全部」可回看'
         : '外部 AI 的每一步都会显示在这里；点「我来接管」可随时自己操作';
   }
   const stat = $('agentStat');
-  if (stat) stat.textContent = (s.stats?.total || 0) + ' 步 · ' + (s.stats?.ok || 0) + ' 项完成' + (s.stats?.failed ? ' · ' + s.stats.failed + ' 项失败' : '');
+  if (stat)
+    stat.textContent =
+      (s.stats?.total || 0) +
+      ' 步 · ' +
+      (s.stats?.ok || 0) +
+      ' 项完成' +
+      (s.stats?.failed ? ' · ' + s.stats.failed + ' 项失败' : '');
   const pause = $('agentPause');
   if (pause) {
     pause.textContent = s.paused ? '交还 AI' : '我来接管';
@@ -5375,7 +6689,11 @@ function renderAgentBar(s) {
 }
 
 function agentTime(ts) {
-  try { return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false }); } catch (e) { return ''; }
+  try {
+    return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false });
+  } catch (e) {
+    return '';
+  }
 }
 
 /** 抽屉：连接信息 + 任务清单 + 完整时间线 */
@@ -5384,93 +6702,199 @@ function renderAgentPanel(body) {
   const on = !!s.enabled;
   // 令牌不再下发到渲染层（preload 会跟随导航生效，见 electron/main.mjs 的 will-navigate 锁）。
   // 面板只提示「已隐藏」，需要完整值时用「复制接入信息」一次性拿到并写入剪贴板。
-  const shownToken = on ? (s.hasToken ? '已隐藏（点「复制接入信息」获取）' : '（未开启）') : '（未开启）';
+  const shownToken = on
+    ? s.hasToken
+      ? '已隐藏（点「复制接入信息」获取）'
+      : '（未开启）'
+    : '（未开启）';
   const base = String(s.baseUrl || 'http://127.0.0.1:17860');
   const plan = Array.isArray(s.plan) ? s.plan : [];
   const steps = (Array.isArray(s.steps) ? s.steps : []).slice().reverse();
   const esc = (v) => escapeHtml(String(v == null ? '' : v));
 
   const planHtml = plan.length
-    ? '<ul class="ag-plan">' + plan.map((p, i) =>
-        '<li class="' + (p.done ? 'done' : '') + '"><span class="ag-tick">✓</span><span class="ag-plan-text">' +
-        (i + 1) + '. ' + esc(p.text) + '</span></li>').join('') + '</ul>'
+    ? '<ul class="ag-plan">' +
+      plan
+        .map(
+          (p, i) =>
+            '<li class="' +
+            (p.done ? 'done' : '') +
+            '"><span class="ag-tick">✓</span><span class="ag-plan-text">' +
+            (i + 1) +
+            '. ' +
+            esc(p.text) +
+            '</span></li>',
+        )
+        .join('') +
+      '</ul>'
     : '<div class="ag-empty">外部 AI 还没提交任务清单。<br>它可以发 {"action":"plan","steps":["打开网站","记下价格"]} 来列计划。</div>';
 
   const stepsHtml = steps.length
-    ? '<div class="ag-timeline">' + steps.map(st =>
-        '<div class="ag-step ' + esc(st.status) + '">' +
-          '<div class="ag-step-idx">' + (st.status === 'done' ? '✓' : st.status === 'error' ? '!' : esc(st.seq)) + '</div>' +
-          '<div class="ag-step-body">' +
-            '<div class="ag-step-title">' + esc(st.icon || '🤖') + ' ' + esc(st.title) + '</div>' +
-            ((st.detail || st.summary || st.error) ? '<div class="ag-step-detail">' + esc(st.error || st.summary || st.detail) + '</div>' : '') +
-            '<div class="ag-step-meta"><span>' + esc(agentTime(st.at)) + '</span>' +
-              (st.ms ? '<span>耗时 ' + esc(st.ms) + ' ms</span>' : '<span>进行中</span>') +
-              '<span>' + esc(st.status === 'done' ? '已完成' : st.status === 'error' ? '没成功' : '正在做') + '</span>' +
-              '<span>指令 ' + esc(st.action) + '</span></div>' +
-          '</div></div>').join('') + '</div>'
+    ? '<div class="ag-timeline">' +
+      steps
+        .map(
+          (st) =>
+            '<div class="ag-step ' +
+            esc(st.status) +
+            '">' +
+            '<div class="ag-step-idx">' +
+            (st.status === 'done' ? '✓' : st.status === 'error' ? '!' : esc(st.seq)) +
+            '</div>' +
+            '<div class="ag-step-body">' +
+            '<div class="ag-step-title">' +
+            esc(st.icon || '🤖') +
+            ' ' +
+            esc(st.title) +
+            '</div>' +
+            (st.detail || st.summary || st.error
+              ? '<div class="ag-step-detail">' + esc(st.error || st.summary || st.detail) + '</div>'
+              : '') +
+            '<div class="ag-step-meta"><span>' +
+            esc(agentTime(st.at)) +
+            '</span>' +
+            (st.ms ? '<span>耗时 ' + esc(st.ms) + ' ms</span>' : '<span>进行中</span>') +
+            '<span>' +
+            esc(st.status === 'done' ? '已完成' : st.status === 'error' ? '没成功' : '正在做') +
+            '</span>' +
+            '<span>指令 ' +
+            esc(st.action) +
+            '</span></div>' +
+            '</div></div>',
+        )
+        .join('') +
+      '</div>'
     : '<div class="ag-empty">还没有动作。<br>开启模式后，外部 AI 做的每一件事都会用中文记在这里。</div>';
 
   body.innerHTML =
     '<div class="panel-head"><h2>AI 在做什么</h2><button class="icon-btn" id="panelClose" type="button" title="关闭">×</button></div>' +
-    '<div class="ag-sec"><h3>当前状态 <span class="ag-count">' + (on ? (s.paused ? '已由你接管' : '运行中') : '未开启') + '</span></h3>' +
-      '<div class="ag-card">' +
-        (on
-          ? '本机控制服务：<strong>' + esc(base) + '</strong><br>令牌：<strong>' + esc(shownToken) + '</strong>' +
-            '<br>已完成 <strong>' + esc(s.stats?.ok || 0) + '</strong> 步 · 失败 <strong>' + esc(s.stats?.failed || 0) + '</strong> 步' +
-            ' · 共收到 <strong>' + esc(s.stats?.requests || 0) + '</strong> 个请求'
-          : '模式未开启。点工具栏的 🤖 按钮后，外部 AI 才能通过本机服务操控浏览器。') +
-        '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">' +
-          '<button class="ag-btn primary" id="agentCopyConnect" type="button">复制接入信息</button>' +
-          '<button class="ag-btn" id="agentShowHelp" type="button">动作字典</button>' +
-          '<button class="ag-btn warn" id="agentClearLog" type="button">清空记录</button>' +
-        '</div>' +
-      '</div></div>' +
+    '<div class="ag-sec"><h3>当前状态 <span class="ag-count">' +
+    (on ? (s.paused ? '已由你接管' : '运行中') : '未开启') +
+    '</span></h3>' +
+    '<div class="ag-card">' +
+    (on
+      ? '本机控制服务：<strong>' +
+        esc(base) +
+        '</strong><br>令牌：<strong>' +
+        esc(shownToken) +
+        '</strong>' +
+        '<br>已完成 <strong>' +
+        esc(s.stats?.ok || 0) +
+        '</strong> 步 · 失败 <strong>' +
+        esc(s.stats?.failed || 0) +
+        '</strong> 步' +
+        ' · 共收到 <strong>' +
+        esc(s.stats?.requests || 0) +
+        '</strong> 个请求'
+      : '模式未开启。点工具栏的 🤖 按钮后，外部 AI 才能通过本机服务操控浏览器。') +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">' +
+    '<button class="ag-btn primary" id="agentCopyConnect" type="button">复制接入信息</button>' +
+    '<button class="ag-btn" id="agentShowHelp" type="button">动作字典</button>' +
+    '<button class="ag-btn warn" id="agentClearLog" type="button">清空记录</button>' +
+    '</div>' +
+    '</div></div>' +
     '<div class="ag-sec"><h3>怎么让外部 AI 接进来</h3>' +
-      '<div class="ag-card">把下面任意一条发给外部 AI（命令行 / 桌面智能体 / 脚本都行），' +
-        '它不需要懂浏览器内部实现，一条命令就能操作：<span class="ag-code">' +
-        esc('node electron/agent/cli.mjs state') + '\n' +
-        esc('node electron/agent/cli.mjs goto https://example.com') + '\n' +
-        esc('node electron/agent/cli.mjs snap      # 看页面上能点什么（带编号）') + '\n' +
-        esc('node electron/agent/cli.mjs click 3   # 点第 3 项') + '\n' +
-        esc('node electron/agent/cli.mjs read      # 读页面文字') + '\n' +
-        esc('node electron/agent/cli.mjs help      # 全部动作') +
-        '</span>其它语言直接发 HTTP：<span class="ag-code">' +
-        esc('curl -H "X-MB-Agent-Token: ' + (s.hasToken ? '<已隐藏>' : '你的令牌') + '" ' + base + '/help') + '\n' +
-        esc('curl -H "X-MB-Agent-Token: ' + (s.hasToken ? '<已隐藏>' : '你的令牌') + '" ' + base + '/snapshot') + '\n' +
-        esc('POST /act  {"action":"click","ref":3}') +
-        '</span><div id="agentHelpBox"></div></div></div>' +
-    (plan.length ? '<div class="ag-sec"><h3>任务清单 <span class="ag-count">' + plan.filter(p => p.done).length + ' / ' + plan.length + ' 已完成</span></h3>' + planHtml + '</div>' : '') +
-    '<div class="ag-sec"><h3>动作时间线 <span class="ag-count">最近 ' + steps.length + ' 步，最新在最上面</span></h3>' + stepsHtml + '</div>' +
+    '<div class="ag-card">把下面任意一条发给外部 AI（命令行 / 桌面智能体 / 脚本都行），' +
+    '它不需要懂浏览器内部实现，一条命令就能操作：<span class="ag-code">' +
+    esc('node electron/agent/cli.mjs state') +
+    '\n' +
+    esc('node electron/agent/cli.mjs goto https://example.com') +
+    '\n' +
+    esc('node electron/agent/cli.mjs snap      # 看页面上能点什么（带编号）') +
+    '\n' +
+    esc('node electron/agent/cli.mjs click 3   # 点第 3 项') +
+    '\n' +
+    esc('node electron/agent/cli.mjs read      # 读页面文字') +
+    '\n' +
+    esc('node electron/agent/cli.mjs help      # 全部动作') +
+    '</span>其它语言直接发 HTTP：<span class="ag-code">' +
+    esc(
+      'curl -H "X-MB-Agent-Token: ' +
+        (s.hasToken ? '<已隐藏>' : '你的令牌') +
+        '" ' +
+        base +
+        '/help',
+    ) +
+    '\n' +
+    esc(
+      'curl -H "X-MB-Agent-Token: ' +
+        (s.hasToken ? '<已隐藏>' : '你的令牌') +
+        '" ' +
+        base +
+        '/snapshot',
+    ) +
+    '\n' +
+    esc('POST /act  {"action":"click","ref":3}') +
+    '</span><div id="agentHelpBox"></div></div></div>' +
+    (plan.length
+      ? '<div class="ag-sec"><h3>任务清单 <span class="ag-count">' +
+        plan.filter((p) => p.done).length +
+        ' / ' +
+        plan.length +
+        ' 已完成</span></h3>' +
+        planHtml +
+        '</div>'
+      : '') +
+    '<div class="ag-sec"><h3>动作时间线 <span class="ag-count">最近 ' +
+    steps.length +
+    ' 步，最新在最上面</span></h3>' +
+    stepsHtml +
+    '</div>' +
     '<div class="ag-safety">安全说明：服务只监听本机 127.0.0.1，开启必须由你点按钮；每次开启都会换一个新令牌，' +
-      '关闭或退出浏览器后立即停止监听。点顶栏「我来接管」可随时暂停 AI，所有动作都会留在这条时间线里。' +
-      '<br>连接信息文件：' + esc(s.infoPath || '（未开启）') + '</div>';
+    '关闭或退出浏览器后立即停止监听。点顶栏「我来接管」可随时暂停 AI，所有动作都会留在这条时间线里。' +
+    '<br>连接信息文件：' +
+    esc(s.infoPath || '（未开启）') +
+    '</div>';
 
   const closeBtn = body.querySelector('#panelClose');
   if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
   const copy = body.querySelector('#agentCopyConnect');
-  if (copy) copy.addEventListener('click', async () => {
-    try { await window.omnibox.agentCopyConnect(); toast('接入信息已复制，发给外部 AI 即可'); }
-    catch (e) { toast('复制失败：' + (e?.message || e)); }
-  });
+  if (copy)
+    copy.addEventListener('click', async () => {
+      try {
+        await window.omnibox.agentCopyConnect();
+        toast('接入信息已复制，发给外部 AI 即可');
+      } catch (e) {
+        toast('复制失败：' + (e?.message || e));
+      }
+    });
   const clearLog = body.querySelector('#agentClearLog');
-  if (clearLog) clearLog.addEventListener('click', async () => {
-    try { agentStateCache = await window.omnibox.agentClear(); renderAgentBar(agentStateCache); renderAgentPanel(body); toast('时间线已清空'); }
-    catch (e) { toast('清空失败'); }
-  });
+  if (clearLog)
+    clearLog.addEventListener('click', async () => {
+      try {
+        agentStateCache = await window.omnibox.agentClear();
+        renderAgentBar(agentStateCache);
+        renderAgentPanel(body);
+        toast('时间线已清空');
+      } catch (e) {
+        toast('清空失败');
+      }
+    });
   const showHelp = body.querySelector('#agentShowHelp');
-  if (showHelp) showHelp.addEventListener('click', async () => {
-    const box = body.querySelector('#agentHelpBox');
-    if (!box) return;
-    if (box.dataset.open === '1') { box.innerHTML = ''; box.dataset.open = ''; return; }
-    box.innerHTML = '<div class="ag-empty">正在读取动作字典…</div>';
-    try {
-      const h = await window.omnibox.agentHelp();
-      const rows = (h.actions || []).map(a => esc(a.icon + ' ' + a.action.padEnd(12, ' ') + ' ' + a.label)).join('\n');
-      box.innerHTML = '<span class="ag-code">' + rows + '</span>' +
-        '<div style="font-size:11px;color:var(--muted)">完整参数与示例见 GET /help；外部 AI 一次请求就能自助接入。</div>';
-      box.dataset.open = '1';
-    } catch (e) { box.innerHTML = '<div class="ag-empty">读取失败：' + esc(e?.message || e) + '</div>'; }
-  });
+  if (showHelp)
+    showHelp.addEventListener('click', async () => {
+      const box = body.querySelector('#agentHelpBox');
+      if (!box) return;
+      if (box.dataset.open === '1') {
+        box.innerHTML = '';
+        box.dataset.open = '';
+        return;
+      }
+      box.innerHTML = '<div class="ag-empty">正在读取动作字典…</div>';
+      try {
+        const h = await window.omnibox.agentHelp();
+        const rows = (h.actions || [])
+          .map((a) => esc(a.icon + ' ' + a.action.padEnd(12, ' ') + ' ' + a.label))
+          .join('\n');
+        box.innerHTML =
+          '<span class="ag-code">' +
+          rows +
+          '</span>' +
+          '<div style="font-size:11px;color:var(--muted)">完整参数与示例见 GET /help；外部 AI 一次请求就能自助接入。</div>';
+        box.dataset.open = '1';
+      } catch (e) {
+        box.innerHTML = '<div class="ag-empty">读取失败：' + esc(e?.message || e) + '</div>';
+      }
+    });
 }
 
 async function toggleAgentMode() {
@@ -5483,15 +6907,19 @@ async function toggleAgentMode() {
     const s = await window.omnibox.agentSetEnabled(!on);
     agentStateCache = s;
     renderAgentBar(s);
-    if (!on) { toast('AI 驾驶模式已开启 · 本机控制服务已启动'); openDrawer('agent'); }
-    else toast('AI 驾驶模式已关闭 · 服务已停止');
-  } catch (e) { toast('切换失败：' + (e?.message || e)); }
+    if (!on) {
+      toast('AI 驾驶模式已开启 · 本机控制服务已启动');
+      openDrawer('agent');
+    } else toast('AI 驾驶模式已关闭 · 服务已停止');
+  } catch (e) {
+    toast('切换失败：' + (e?.message || e));
+  }
 }
 
 function initAgentUI() {
   const btn = $('btnAgent');
   if (!IS_ELECTRON || !window.omnibox || !window.omnibox.agentState) {
-    if (btn) btn.hidden = true;   // Web 模式没有主进程控制桥，直接隐藏入口
+    if (btn) btn.hidden = true; // Web 模式没有主进程控制桥，直接隐藏入口
     return;
   }
   btn.addEventListener('click', toggleAgentMode);
@@ -5500,13 +6928,19 @@ function initAgentUI() {
     const paused = !(agentStateCache && agentStateCache.paused);
     try {
       const s = await window.omnibox.agentSetPaused(paused);
-      agentStateCache = s; renderAgentBar(s);
+      agentStateCache = s;
+      renderAgentBar(s);
       toast(paused ? '已暂停 AI，浏览器由你操作' : '已交还控制权，AI 可以继续');
-    } catch (e) { toast('操作失败：' + (e?.message || e)); }
+    } catch (e) {
+      toast('操作失败：' + (e?.message || e));
+    }
   });
   $('agentOff').addEventListener('click', toggleAgentMode);
   window.omnibox.onAgentState((s) => renderAgentBar(s));
-  window.omnibox.agentState().then((s) => renderAgentBar(s)).catch(() => {});
+  window.omnibox
+    .agentState()
+    .then((s) => renderAgentBar(s))
+    .catch(() => {});
 }
 
 /* ==================== 8.6 多 AI 圆桌（本地模型 / CLI / 桌面 Agent 协作） ====================
@@ -5518,14 +6952,14 @@ let roundtableStateCache = null;
 let rtLastBubbleCount = 0;
 let rtChatStickBottom = true;
 let rtLastTypingKey = '';
-let rtExpandedIds = new Set();       // 长文已展开的消息索引，状态推送重建 DOM 后仍保持
-let rtFailedText = '';               // 发送失败时保留的原文，供「重试」使用
-let rtActiveTab = 'chat';            // 双标签：chat（消息优先）/ settings（配置）
-let rtSafetyOpen = false;            // 安全说明折叠面板是否展开（重建 DOM 后保持）
-let rtCreatingGroup = false;         // 群聊栏的「新建项目群」输入框是否展开
-let rtMembersOpen = false;           // 微信式群成员面板是否展开
-let rtEditingMemberId = '';          // 正在编辑群名片的成员 id
-const RT_COLLAPSE_AT = 120;          // 超过此字数折叠，避免长汇报撑爆可视区
+let rtExpandedIds = new Set(); // 长文已展开的消息索引，状态推送重建 DOM 后仍保持
+let rtFailedText = ''; // 发送失败时保留的原文，供「重试」使用
+let rtActiveTab = 'chat'; // 双标签：chat（消息优先）/ settings（配置）
+let rtSafetyOpen = false; // 安全说明折叠面板是否展开（重建 DOM 后保持）
+let rtCreatingGroup = false; // 群聊栏的「新建项目群」输入框是否展开
+let rtMembersOpen = false; // 微信式群成员面板是否展开
+let rtEditingMemberId = ''; // 正在编辑群名片的成员 id
+const RT_COLLAPSE_AT = 120; // 超过此字数折叠，避免长汇报撑爆可视区
 
 /** 头像确定性分色：按名字 hash 取固定色相，同一名字永远同色，扫读时一眼分清是谁 */
 const RT_AVATAR_HUES = [210, 160, 30, 280, 350, 100];
@@ -5537,43 +6971,91 @@ function rtAvatarHue(name) {
 }
 
 const RT_ADAPTER_NAMES = {
-  mock: '模拟嘉宾', 'openai-http': 'OpenAI 兼容端点', 'ollama-http': 'Ollama 本地模型',
-  cli: '命令行智能体', manual: '人工中转', join: 'MCP / HTTP 桥接',
+  mock: '模拟嘉宾',
+  'openai-http': 'OpenAI 兼容端点',
+  'ollama-http': 'Ollama 本地模型',
+  cli: '命令行智能体',
+  manual: '人工中转',
+  join: 'MCP / HTTP 桥接',
 };
 const RT_PRESETS = {
   mock: { name: '模拟嘉宾', role: '零配置演示', adapter: 'mock' },
-  ollama: { name: '本地模型', role: '本地推理', adapter: 'ollama-http', endpoint: 'http://127.0.0.1:11434', model: 'qwen2.5:7b' },
-  openai: { name: '兼容模型', role: '本地推理', adapter: 'openai-http', endpoint: 'http://127.0.0.1:1234/v1', model: 'local-model' },
-  cli: { name: '命令行智能体', role: '命令行执行', adapter: 'cli', command: 'rea', args: ['-p', '{prompt}'] },
+  ollama: {
+    name: '本地模型',
+    role: '本地推理',
+    adapter: 'ollama-http',
+    endpoint: 'http://127.0.0.1:11434',
+    model: 'qwen2.5:7b',
+  },
+  openai: {
+    name: '兼容模型',
+    role: '本地推理',
+    adapter: 'openai-http',
+    endpoint: 'http://127.0.0.1:1234/v1',
+    model: 'local-model',
+  },
+  cli: {
+    name: '命令行智能体',
+    role: '命令行执行',
+    adapter: 'cli',
+    command: 'rea',
+    args: ['-p', '{prompt}'],
+  },
   join: { name: '桌面 Agent', role: 'MCP / HTTP 接入', adapter: 'join' },
   manual: { name: '人工中转', role: '复制粘贴接入', adapter: 'manual' },
 };
 const RT_PRESET_LABELS = {
-  mock: '模拟嘉宾', ollama: 'Ollama 模型', openai: 'OpenAI 兼容端点',
-  cli: '命令行智能体', join: 'MCP / HTTP 桥接', manual: '人工中转',
+  mock: '模拟嘉宾',
+  ollama: 'Ollama 模型',
+  openai: 'OpenAI 兼容端点',
+  cli: '命令行智能体',
+  join: 'MCP / HTTP 桥接',
+  manual: '人工中转',
 };
 
-function rtEsc(v) { return escapeHtml(String(v == null ? '' : v)); }
+function rtEsc(v) {
+  return escapeHtml(String(v == null ? '' : v));
+}
 /** 兼容旧状态：没有 groups 字段时按单群兜底，避免升级过程中面板空白 */
 function rtGroups() {
   const s = roundtableStateCache || {};
   if (Array.isArray(s.groups) && s.groups.length) return s.groups;
-  return [{
-    id: s.activeGroupId || 'default', name: s.groupName || s.topic || '默认项目群',
-    active: true, memberCount: (s.participants || []).length, lastMessage: '', running: !!s.running,
-  }];
+  return [
+    {
+      id: s.activeGroupId || 'default',
+      name: s.groupName || s.topic || '默认项目群',
+      active: true,
+      memberCount: (s.participants || []).length,
+      lastMessage: '',
+      running: !!s.running,
+    },
+  ];
 }
 function rtGroupId() {
   return (roundtableStateCache && roundtableStateCache.activeGroupId) || rtGroups()[0].id;
 }
 /** 所有写操作都带 group：不传则由主进程落到当前群 */
-function rtWithGroup(extra) { return { ...(extra || {}), group: rtGroupId() }; }
-function rtOn() { return !!(roundtableStateCache && roundtableStateCache.enabled); }
-function rtAdapterName(a) { return RT_ADAPTER_NAMES[a] || String(a || '未知'); }
-function rtTime(ts) { try { return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false }); } catch (e) { return ''; } }
+function rtWithGroup(extra) {
+  return { ...(extra || {}), group: rtGroupId() };
+}
+function rtOn() {
+  return !!(roundtableStateCache && roundtableStateCache.enabled);
+}
+function rtAdapterName(a) {
+  return RT_ADAPTER_NAMES[a] || String(a || '未知');
+}
+function rtTime(ts) {
+  try {
+    return new Date(ts).toLocaleTimeString('zh-CN', { hour12: false });
+  } catch (e) {
+    return '';
+  }
+}
 
 function rtGroupSignature(s) {
-  return rtGroups().map(g => g.id + ':' + g.name + ':' + (g.memberCount || 0) + ':' + (g.active ? '1' : '0')).join('|');
+  return rtGroups()
+    .map((g) => g.id + ':' + g.name + ':' + (g.memberCount || 0) + ':' + (g.active ? '1' : '0'))
+    .join('|');
 }
 
 function setRoundtableState(s) {
@@ -5589,7 +7071,8 @@ function setRoundtableState(s) {
 
 function renderRoundtableBar(s) {
   const on = !!(s && s.enabled);
-  const btn = $('btnRoundtable'), badge = $('roundtableBadge');
+  const btn = $('btnRoundtable'),
+    badge = $('roundtableBadge');
   if (btn) btn.classList.toggle('rt-on', on);
   if (badge) badge.hidden = !on;
   if (isDrawerOpen() && panelKind === 'roundtable') updateRoundtableLive();
@@ -5600,62 +7083,138 @@ async function rtApply(patch) {
     const s = await window.omnibox.roundtableConfig(rtWithGroup(patch));
     if (s) setRoundtableState(s);
     return s;
-  } catch (e) { toast('配置失败：' + (e?.message || e)); return null; }
+  } catch (e) {
+    toast('配置失败：' + (e?.message || e));
+    return null;
+  }
 }
 
 function rtGuestCard(p) {
   const a = p.adapter || 'mock';
   const http = a === 'openai-http' || a === 'ollama-http';
-  const opts = Object.keys(RT_ADAPTER_NAMES).map(k =>
-    '<option value="' + k + '"' + (k === a ? ' selected' : '') + '>' + rtEsc(RT_ADAPTER_NAMES[k]) + '</option>').join('');
+  const opts = Object.keys(RT_ADAPTER_NAMES)
+    .map(
+      (k) =>
+        '<option value="' +
+        k +
+        '"' +
+        (k === a ? ' selected' : '') +
+        '>' +
+        rtEsc(RT_ADAPTER_NAMES[k]) +
+        '</option>',
+    )
+    .join('');
   let detail = '';
   if (http) {
-    detail = '<label class="rt-label">端点<input class="rt-input" data-field="endpoint" value="' + rtEsc(p.endpoint) + '" placeholder="http://127.0.0.1:11434"></label>' +
-      '<label class="rt-label">模型<input class="rt-input" data-field="model" value="' + rtEsc(p.model) + '" placeholder="qwen2.5:7b"></label>' +
-      '<label class="rt-label">API Key（可选）<input class="rt-input" type="password" data-field="apiKey" value="" placeholder="' + (p.hasKey ? '已配置，留空不改' : '本地服务通常不需要') + '"></label>';
+    detail =
+      '<label class="rt-label">端点<input class="rt-input" data-field="endpoint" value="' +
+      rtEsc(p.endpoint) +
+      '" placeholder="http://127.0.0.1:11434"></label>' +
+      '<label class="rt-label">模型<input class="rt-input" data-field="model" value="' +
+      rtEsc(p.model) +
+      '" placeholder="qwen2.5:7b"></label>' +
+      '<label class="rt-label">API Key（可选）<input class="rt-input" type="password" data-field="apiKey" value="" placeholder="' +
+      (p.hasKey ? '已配置，留空不改' : '本地服务通常不需要') +
+      '"></label>';
   } else if (a === 'cli') {
-    detail = '<label class="rt-label">命令<input class="rt-input" data-field="command" value="' + rtEsc(p.command) + '" placeholder="rea / codex / opencode"></label>' +
-      '<label class="rt-label">参数（空格分隔，{prompt} 为问题占位）<input class="rt-input" data-field="args" value="' + rtEsc((p.args || []).join(' ')) + '" placeholder="-p {prompt}"></label>';
+    detail =
+      '<label class="rt-label">命令<input class="rt-input" data-field="command" value="' +
+      rtEsc(p.command) +
+      '" placeholder="rea / codex / opencode"></label>' +
+      '<label class="rt-label">参数（空格分隔，{prompt} 为问题占位）<input class="rt-input" data-field="args" value="' +
+      rtEsc((p.args || []).join(' ')) +
+      '" placeholder="-p {prompt}"></label>';
   } else if (a === 'join') {
-    detail = '<div class="rt-hint">' + (p.hasToken ? '接入令牌已生成 · 点「复制接入信息」可发给桌面 Agent' : '尚未生成令牌') + '</div>';
+    detail =
+      '<div class="rt-hint">' +
+      (p.hasToken ? '接入令牌已生成 · 点「复制接入信息」可发给桌面 Agent' : '尚未生成令牌') +
+      '</div>';
   } else if (a === 'manual') {
-    detail = '<div class="rt-hint">轮到这位嘉宾时，面板会给出提示词；复制给桌面 Agent，再把回复粘回来。</div>';
+    detail =
+      '<div class="rt-hint">轮到这位嘉宾时，面板会给出提示词；复制给桌面 Agent，再把回复粘回来。</div>';
   }
-  return '<div class="rt-guest" data-rt-guest="' + rtEsc(p.id) + '">' +
-    '<div class="rt-guest-head"><span class="rt-index">' + rtEsc(p.adapter || a) + '</span>' +
-      '<strong>' + rtEsc(p.name) + '</strong><span class="rt-kind">' + rtEsc(rtAdapterName(a)) + '</span>' +
-      '<button class="rt-remove" data-rt-remove="' + rtEsc(p.id) + '" type="button" title="移除嘉宾">×</button></div>' +
-    '<label class="rt-label">名字<input class="rt-input" data-field="name" value="' + rtEsc(p.name) + '"></label>' +
-    '<label class="rt-label">身份<input class="rt-input" data-field="role" value="' + rtEsc(p.role) + '" placeholder="例如：质疑者"></label>' +
-    '<label class="rt-label">发言风格（可选）<input class="rt-input" data-field="hint" value="' + rtEsc(p.hint) + '" placeholder="例如：先反问再下结论"></label>' +
-    '<label class="rt-label">接入方式<select class="rt-input" data-field="adapter">' + opts + '</select></label>' +
-    detail + '</div>';
+  return (
+    '<div class="rt-guest" data-rt-guest="' +
+    rtEsc(p.id) +
+    '">' +
+    '<div class="rt-guest-head"><span class="rt-index">' +
+    rtEsc(p.adapter || a) +
+    '</span>' +
+    '<strong>' +
+    rtEsc(p.name) +
+    '</strong><span class="rt-kind">' +
+    rtEsc(rtAdapterName(a)) +
+    '</span>' +
+    '<button class="rt-remove" data-rt-remove="' +
+    rtEsc(p.id) +
+    '" type="button" title="移除嘉宾">×</button></div>' +
+    '<label class="rt-label">名字<input class="rt-input" data-field="name" value="' +
+    rtEsc(p.name) +
+    '"></label>' +
+    '<label class="rt-label">身份<input class="rt-input" data-field="role" value="' +
+    rtEsc(p.role) +
+    '" placeholder="例如：质疑者"></label>' +
+    '<label class="rt-label">发言风格（可选）<input class="rt-input" data-field="hint" value="' +
+    rtEsc(p.hint) +
+    '" placeholder="例如：先反问再下结论"></label>' +
+    '<label class="rt-label">接入方式<select class="rt-input" data-field="adapter">' +
+    opts +
+    '</select></label>' +
+    detail +
+    '</div>'
+  );
 }
 
 /** 空状态：图形标记 + 标题 + 引导文案 + 可选行动按钮（三级空状态统一入口） */
 function rtEmptyState(title, desc, actionHtml) {
-  return '<div class="rt-empty"><span class="rt-empty-mark" aria-hidden="true"></span>' +
-    '<strong>' + rtEsc(title) + '</strong><span>' + rtEsc(desc) + '</span>' + (actionHtml || '') + '</div>';
+  return (
+    '<div class="rt-empty"><span class="rt-empty-mark" aria-hidden="true"></span>' +
+    '<strong>' +
+    rtEsc(title) +
+    '</strong><span>' +
+    rtEsc(desc) +
+    '</span>' +
+    (actionHtml || '') +
+    '</div>'
+  );
 }
 
 /** 项目群横排切换栏：微信式群列表在窄抽屉里压成可横滑的群标签，＋ 新建工作项目群 */
 function rtGroupRailHtml() {
-  const chips = rtGroups().map(g =>
-    '<button class="rt-group-chip' + (g.active ? ' active' : '') + '" data-rt-group="' + rtEsc(g.id) + '"' +
-    ' type="button" aria-pressed="' + (g.active ? 'true' : 'false') + '" title="' + rtEsc(g.lastMessage || g.name) + '">' +
-      '<span class="rt-chip-name">' + rtEsc(g.name) + '</span>' +
-      '<span class="rt-chip-meta">' + (g.memberCount || 0) + '</span>' +
-    '</button>').join('');
+  const chips = rtGroups()
+    .map(
+      (g) =>
+        '<button class="rt-group-chip' +
+        (g.active ? ' active' : '') +
+        '" data-rt-group="' +
+        rtEsc(g.id) +
+        '"' +
+        ' type="button" aria-pressed="' +
+        (g.active ? 'true' : 'false') +
+        '" title="' +
+        rtEsc(g.lastMessage || g.name) +
+        '">' +
+        '<span class="rt-chip-name">' +
+        rtEsc(g.name) +
+        '</span>' +
+        '<span class="rt-chip-meta">' +
+        (g.memberCount || 0) +
+        '</span>' +
+        '</button>',
+    )
+    .join('');
   const form = rtCreatingGroup
     ? '<div class="rt-group-form">' +
-        '<input class="rt-input" id="rtNewGroupName" placeholder="新群名称，如：毕设论文协作" aria-label="新项目群名称">' +
-        '<button class="ag-btn primary" data-rt-group-create type="button">创建</button>' +
-        '<button class="ag-btn" data-rt-group-create-cancel type="button">取消</button>' +
+      '<input class="rt-input" id="rtNewGroupName" placeholder="新群名称，如：毕设论文协作" aria-label="新项目群名称">' +
+      '<button class="ag-btn primary" data-rt-group-create type="button">创建</button>' +
+      '<button class="ag-btn" data-rt-group-create-cancel type="button">取消</button>' +
       '</div>'
     : '';
-  return chips +
+  return (
+    chips +
     '<button class="rt-group-add" data-rt-group-new type="button" aria-label="新建项目群" title="新建项目群">＋</button>' +
-    form;
+    form
+  );
 }
 
 function renderGroupRail(body) {
@@ -5667,7 +7226,7 @@ function renderGroupRail(body) {
 function syncGroupRail(body) {
   const groups = rtGroups();
   for (const btn of body.querySelectorAll('[data-rt-group]')) {
-    const g = groups.find(x => x.id === btn.dataset.rtGroup);
+    const g = groups.find((x) => x.id === btn.dataset.rtGroup);
     btn.classList.toggle('active', !!(g && g.active));
     btn.setAttribute('aria-pressed', g && g.active ? 'true' : 'false');
     const meta = btn.querySelector('.rt-chip-meta');
@@ -5678,35 +7237,90 @@ function syncGroupRail(body) {
 /** 微信式群成员：头像 + 名称 + 职务 + 接入方式，点编辑改自己的群名片 */
 function rtMembersHtml(s) {
   const members = s.participants || [];
-  const rows = members.length ? members.map(p => {
-    const hue = rtAvatarHue(p.name);
-    const av = '<div class="rt-avatar" aria-hidden="true" style="--rt-h:' + hue + '">' +
-      rtEsc(String(p.name || '?').trim().slice(0, 1).toUpperCase()) + '</div>';
-    if (rtEditingMemberId === p.id) {
-      return '<div class="rt-member-row editing" data-rt-member="' + rtEsc(p.id) + '">' +
-        '<div class="rt-member-fields">' +
-          '<label class="rt-label">名称<input class="rt-input" data-member-field="name" value="' + rtEsc(p.name) + '"></label>' +
-          '<label class="rt-label">职务<input class="rt-input" data-member-field="role" value="' + rtEsc(p.role) + '" placeholder="例如：代码审查"></label>' +
-          '<label class="rt-label">风格（可选）<input class="rt-input" data-member-field="hint" value="' + rtEsc(p.hint) + '" placeholder="例如：先给结论再列依据"></label>' +
-        '</div>' +
-        '<div class="rt-member-edit-actions">' +
-          '<button class="ag-btn primary" data-rt-member-save="' + rtEsc(p.id) + '" type="button">保存名片</button>' +
-          '<button class="ag-btn" data-rt-member-cancel type="button">取消</button>' +
-        '</div></div>';
-    }
-    return '<div class="rt-member-row" data-rt-member="' + rtEsc(p.id) + '">' + av +
-      '<div class="rt-member-info"><strong>' + rtEsc(p.name) + '</strong>' +
-        '<span>' + rtEsc(p.role || '未填职务') + '</span>' +
-        '<small>' + rtEsc(rtAdapterName(p.adapter)) + '</small></div>' +
-      '<button class="rt-member-edit" data-rt-member-edit="' + rtEsc(p.id) + '" type="button" aria-label="编辑 ' + rtEsc(p.name) + ' 的群名片">编辑</button>' +
-      '</div>';
-  }).join('') : rtEmptyState('群里还没有成员', '从下面选一位本地 Agent 入群，入群时填好名称和职务', '');
-  return '<div class="rt-members-head"><strong>群成员 · <span id="rtMemberCount">' + members.length + '</span></strong>' +
+  const rows = members.length
+    ? members
+        .map((p) => {
+          const hue = rtAvatarHue(p.name);
+          const av =
+            '<div class="rt-avatar" aria-hidden="true" style="--rt-h:' +
+            hue +
+            '">' +
+            rtEsc(
+              String(p.name || '?')
+                .trim()
+                .slice(0, 1)
+                .toUpperCase(),
+            ) +
+            '</div>';
+          if (rtEditingMemberId === p.id) {
+            return (
+              '<div class="rt-member-row editing" data-rt-member="' +
+              rtEsc(p.id) +
+              '">' +
+              '<div class="rt-member-fields">' +
+              '<label class="rt-label">名称<input class="rt-input" data-member-field="name" value="' +
+              rtEsc(p.name) +
+              '"></label>' +
+              '<label class="rt-label">职务<input class="rt-input" data-member-field="role" value="' +
+              rtEsc(p.role) +
+              '" placeholder="例如：代码审查"></label>' +
+              '<label class="rt-label">风格（可选）<input class="rt-input" data-member-field="hint" value="' +
+              rtEsc(p.hint) +
+              '" placeholder="例如：先给结论再列依据"></label>' +
+              '</div>' +
+              '<div class="rt-member-edit-actions">' +
+              '<button class="ag-btn primary" data-rt-member-save="' +
+              rtEsc(p.id) +
+              '" type="button">保存名片</button>' +
+              '<button class="ag-btn" data-rt-member-cancel type="button">取消</button>' +
+              '</div></div>'
+            );
+          }
+          return (
+            '<div class="rt-member-row" data-rt-member="' +
+            rtEsc(p.id) +
+            '">' +
+            av +
+            '<div class="rt-member-info"><strong>' +
+            rtEsc(p.name) +
+            '</strong>' +
+            '<span>' +
+            rtEsc(p.role || '未填职务') +
+            '</span>' +
+            '<small>' +
+            rtEsc(rtAdapterName(p.adapter)) +
+            '</small></div>' +
+            '<button class="rt-member-edit" data-rt-member-edit="' +
+            rtEsc(p.id) +
+            '" type="button" aria-label="编辑 ' +
+            rtEsc(p.name) +
+            ' 的群名片">编辑</button>' +
+            '</div>'
+          );
+        })
+        .join('')
+    : rtEmptyState('群里还没有成员', '从下面选一位本地 Agent 入群，入群时填好名称和职务', '');
+  return (
+    '<div class="rt-members-head"><strong>群成员 · <span id="rtMemberCount">' +
+    members.length +
+    '</span></strong>' +
     '<button class="rt-member-close" data-rt-member-close type="button" aria-label="收起群成员">×</button></div>' +
-    '<div class="rt-member-list">' + rows + '</div>' +
-    '<div class="rt-members-add"><span>添加成员</span><div class="rt-presets">' + Object.keys(RT_PRESETS).map(k =>
-      '<button class="ag-btn" data-rt-preset="' + k + '" type="button">＋ ' + rtEsc(RT_PRESET_LABELS[k] || RT_PRESETS[k].name || k) + '</button>').join('') +
-    '</div></div>';
+    '<div class="rt-member-list">' +
+    rows +
+    '</div>' +
+    '<div class="rt-members-add"><span>添加成员</span><div class="rt-presets">' +
+    Object.keys(RT_PRESETS)
+      .map(
+        (k) =>
+          '<button class="ag-btn" data-rt-preset="' +
+          k +
+          '" type="button">＋ ' +
+          rtEsc(RT_PRESET_LABELS[k] || RT_PRESETS[k].name || k) +
+          '</button>',
+      )
+      .join('') +
+    '</div></div>'
+  );
 }
 
 function renderMembersPanel(body) {
@@ -5721,69 +7335,125 @@ function renderMembersPanel(body) {
 /** 切换「群消息 / 群设置」标签：只切显隐，不重建 DOM，避免输入框丢焦点 */
 function rtSwitchTab(body, tab) {
   rtActiveTab = tab === 'settings' ? 'settings' : 'chat';
-  body.querySelectorAll('[data-rt-tab]').forEach(b => {
+  body.querySelectorAll('[data-rt-tab]').forEach((b) => {
     const on = b.dataset.rtTab === rtActiveTab;
     b.classList.toggle('active', on);
     b.setAttribute('aria-selected', on ? 'true' : 'false');
   });
-  body.querySelectorAll('[data-rt-pane]').forEach(p => { p.hidden = p.dataset.rtPane !== rtActiveTab; });
+  body.querySelectorAll('[data-rt-pane]').forEach((p) => {
+    p.hidden = p.dataset.rtPane !== rtActiveTab;
+  });
 }
 
 function renderRoundtablePanel(body) {
-  const s = roundtableStateCache || { participants: [], messages: [], topic: '', rounds: 2, host: {} };
+  const s = roundtableStateCache || {
+    participants: [],
+    messages: [],
+    topic: '',
+    rounds: 2,
+    host: {},
+  };
   const rounds = String(s.rounds || 2);
   body.classList.add('rt-panel-body');
   body.innerHTML =
     '<div class="panel-head"><h2>AI 工作项目群 <span class="rt-group-sub" id="rtGroupSub"></span></h2><button class="icon-btn" id="panelClose" type="button" title="关闭">×</button></div>' +
     '<div class="rt-tabs" role="tablist" aria-label="项目群视图">' +
-      '<button class="rt-tab' + (rtActiveTab === 'chat' ? ' active' : '') + '" data-rt-tab="chat" type="button" role="tab" aria-selected="' + (rtActiveTab === 'chat') + '">群消息</button>' +
-      '<button class="rt-tab' + (rtActiveTab === 'settings' ? ' active' : '') + '" data-rt-tab="settings" type="button" role="tab" aria-selected="' + (rtActiveTab === 'settings') + '">群设置</button>' +
+    '<button class="rt-tab' +
+    (rtActiveTab === 'chat' ? ' active' : '') +
+    '" data-rt-tab="chat" type="button" role="tab" aria-selected="' +
+    (rtActiveTab === 'chat') +
+    '">群消息</button>' +
+    '<button class="rt-tab' +
+    (rtActiveTab === 'settings' ? ' active' : '') +
+    '" data-rt-tab="settings" type="button" role="tab" aria-selected="' +
+    (rtActiveTab === 'settings') +
+    '">群设置</button>' +
     '</div>' +
     '<div class="rt-panes">' +
-      '<div class="rt-pane" data-rt-pane="chat"' + (rtActiveTab === 'chat' ? '' : ' hidden') + ' role="tabpanel">' +
-        '<div class="rt-groups" id="rtGroupList" aria-label="工作项目群列表"></div>' +
-        '<div class="rt-statusbar" id="rtStatusBar"></div>' +
-        '<div id="rtWait"></div>' +
-        '<div class="rt-members" id="rtMembers" hidden aria-label="群成员列表"></div>' +
-        '<div class="rt-chat-sec"><h3>群消息 <span class="ag-count" id="rtMsgCount"></span></h3>' +
-          '<div class="rt-chat" id="rtChat"><div class="rt-chat-msgs" id="rtTranscript" role="log" aria-live="polite" aria-relevant="additions" aria-label="群消息记录"></div></div>' +
-          '<div class="rt-send-error" id="rtSendError" role="alert" hidden></div>' +
-          '<div class="rt-composer"><textarea class="rt-compose-input" id="rtComposeInput" rows="1" placeholder="说点什么… (Ctrl+Enter 发送)" aria-label="群消息输入框"></textarea>' +
-            '<button class="ag-btn primary" id="rtComposeSend" type="button">发送</button></div>' +
-        '</div>' +
-      '</div>' +
-      '<div class="rt-pane" data-rt-pane="settings"' + (rtActiveTab === 'settings' ? '' : ' hidden') + ' role="tabpanel">' +
-        '<div class="ag-sec"><h3>协作状态 <span class="ag-count" id="rtStatusText"></span></h3><div class="ag-card" id="rtStatusCard"></div></div>' +
-        '<div class="ag-sec"><h3>群设置 <span class="ag-count">名称 / 主题 / 轮数</span></h3><div class="ag-card">' +
-          '<label class="rt-label">群名称<input class="rt-input" id="rtGroupName" value="' + rtEsc(s.groupName || (rtGroups().find(g => g.active) || {}).name || '默认项目群') + '"></label>' +
-          '<label class="rt-label">群主题<input class="rt-input" id="rtTopic" value="' + rtEsc(s.topic) + '" placeholder="例如：本地多 AI 如何协作"></label>' +
-          '<label class="rt-label">轮数<select class="rt-input" id="rtRounds">' +
-            [1, 2, 3, 4, 5].map(n => '<option value="' + n + '"' + (String(n) === rounds ? ' selected' : '') + '>' + n + ' 轮</option>').join('') +
-          '</select></label>' +
-          '<div class="rt-actions"><button class="ag-btn primary" id="rtStart" type="button">开始汇报</button>' +
-            '<button class="ag-btn" id="rtStop" type="button">停止</button>' +
-            '<button class="ag-btn warn" id="rtClear" type="button">清空记录</button>' +
-            '<button class="ag-btn warn" id="rtGroupDelete" type="button" title="删除当前项目群（不可恢复）">删除本群</button></div>' +
-        '</div></div>' +
-        '<div class="ag-sec"><h3>群成员 <span class="ag-count" id="rtGuestCount"></span></h3><div id="rtGuests"></div>' +
-          '<div class="rt-presets">' + Object.keys(RT_PRESETS).map(k =>
-            '<button class="ag-btn" data-rt-preset="' + k + '" type="button">＋ ' + rtEsc(RT_PRESET_LABELS[k] || RT_PRESETS[k].name || k) + '</button>').join('') +
-          '</div></div>' +
-        '<div class="rt-safety">' +
-          '<button class="rt-safety-toggle" id="rtSafetyToggle" type="button" aria-expanded="' + rtSafetyOpen + '" aria-controls="rtSafetyBody">' +
-            '<span class="rt-safety-ico" aria-hidden="true">ⓘ</span><span>安全说明</span>' +
-            '<span class="rt-safety-caret" aria-hidden="true">' + (rtSafetyOpen ? '▾' : '▸') + '</span>' +
-          '</button>' +
-          '<div class="rt-safety-body" id="rtSafetyBody"' + (rtSafetyOpen ? '' : ' hidden') + '>协作桥只监听 127.0.0.1，每次开启都换新令牌；' +
-            'API Key 与嘉宾令牌不会显示在页面状态里，只能通过「复制接入信息」一次性拿到。模型端点限制为本机地址；命令行智能体不使用 shell。' +
-            '点「关闭协作」或退出浏览器都会立即停服。</div>' +
-        '</div>' +
-      '</div>' +
+    '<div class="rt-pane" data-rt-pane="chat"' +
+    (rtActiveTab === 'chat' ? '' : ' hidden') +
+    ' role="tabpanel">' +
+    '<div class="rt-groups" id="rtGroupList" aria-label="工作项目群列表"></div>' +
+    '<div class="rt-statusbar" id="rtStatusBar"></div>' +
+    '<div id="rtWait"></div>' +
+    '<div class="rt-members" id="rtMembers" hidden aria-label="群成员列表"></div>' +
+    '<div class="rt-chat-sec"><h3>群消息 <span class="ag-count" id="rtMsgCount"></span></h3>' +
+    '<div class="rt-chat" id="rtChat"><div class="rt-chat-msgs" id="rtTranscript" role="log" aria-live="polite" aria-relevant="additions" aria-label="群消息记录"></div></div>' +
+    '<div class="rt-send-error" id="rtSendError" role="alert" hidden></div>' +
+    '<div class="rt-composer"><textarea class="rt-compose-input" id="rtComposeInput" rows="1" placeholder="说点什么… (Ctrl+Enter 发送)" aria-label="群消息输入框"></textarea>' +
+    '<button class="ag-btn primary" id="rtComposeSend" type="button">发送</button></div>' +
+    '</div>' +
+    '</div>' +
+    '<div class="rt-pane" data-rt-pane="settings"' +
+    (rtActiveTab === 'settings' ? '' : ' hidden') +
+    ' role="tabpanel">' +
+    '<div class="ag-sec"><h3>协作状态 <span class="ag-count" id="rtStatusText"></span></h3><div class="ag-card" id="rtStatusCard"></div></div>' +
+    '<div class="ag-sec"><h3>群设置 <span class="ag-count">名称 / 主题 / 轮数</span></h3><div class="ag-card">' +
+    '<label class="rt-label">群名称<input class="rt-input" id="rtGroupName" value="' +
+    rtEsc(s.groupName || (rtGroups().find((g) => g.active) || {}).name || '默认项目群') +
+    '"></label>' +
+    '<label class="rt-label">群主题<input class="rt-input" id="rtTopic" value="' +
+    rtEsc(s.topic) +
+    '" placeholder="例如：本地多 AI 如何协作"></label>' +
+    '<label class="rt-label">轮数<select class="rt-input" id="rtRounds">' +
+    [1, 2, 3, 4, 5]
+      .map(
+        (n) =>
+          '<option value="' +
+          n +
+          '"' +
+          (String(n) === rounds ? ' selected' : '') +
+          '>' +
+          n +
+          ' 轮</option>',
+      )
+      .join('') +
+    '</select></label>' +
+    '<div class="rt-actions"><button class="ag-btn primary" id="rtStart" type="button">开始汇报</button>' +
+    '<button class="ag-btn" id="rtStop" type="button">停止</button>' +
+    '<button class="ag-btn warn" id="rtClear" type="button">清空记录</button>' +
+    '<button class="ag-btn warn" id="rtGroupDelete" type="button" title="删除当前项目群（不可恢复）">删除本群</button></div>' +
+    '</div></div>' +
+    '<div class="ag-sec"><h3>群成员 <span class="ag-count" id="rtGuestCount"></span></h3><div id="rtGuests"></div>' +
+    '<div class="rt-presets">' +
+    Object.keys(RT_PRESETS)
+      .map(
+        (k) =>
+          '<button class="ag-btn" data-rt-preset="' +
+          k +
+          '" type="button">＋ ' +
+          rtEsc(RT_PRESET_LABELS[k] || RT_PRESETS[k].name || k) +
+          '</button>',
+      )
+      .join('') +
+    '</div></div>' +
+    '<div class="rt-safety">' +
+    '<button class="rt-safety-toggle" id="rtSafetyToggle" type="button" aria-expanded="' +
+    rtSafetyOpen +
+    '" aria-controls="rtSafetyBody">' +
+    '<span class="rt-safety-ico" aria-hidden="true">ⓘ</span><span>安全说明</span>' +
+    '<span class="rt-safety-caret" aria-hidden="true">' +
+    (rtSafetyOpen ? '▾' : '▸') +
+    '</span>' +
+    '</button>' +
+    '<div class="rt-safety-body" id="rtSafetyBody"' +
+    (rtSafetyOpen ? '' : ' hidden') +
+    '>协作桥只监听 127.0.0.1，每次开启都换新令牌；' +
+    'API Key 与嘉宾令牌不会显示在页面状态里，只能通过「复制接入信息」一次性拿到。模型端点限制为本机地址；命令行智能体不使用 shell。' +
+    '点「关闭协作」或退出浏览器都会立即停服。</div>' +
+    '</div>' +
+    '</div>' +
     '</div>';
 
   const guests = body.querySelector('#rtGuests');
-  if (guests) guests.innerHTML = (s.participants || []).map(rtGuestCard).join('') ||
-    rtEmptyState('还没有成员', '添加一位 Agent，群就能开始协作', '<button class="ag-btn primary" data-rt-quick="mock" type="button">＋ 添加模拟嘉宾</button>');
+  if (guests)
+    guests.innerHTML =
+      (s.participants || []).map(rtGuestCard).join('') ||
+      rtEmptyState(
+        '还没有成员',
+        '添加一位 Agent，群就能开始协作',
+        '<button class="ag-btn primary" data-rt-quick="mock" type="button">＋ 添加模拟嘉宾</button>',
+      );
   renderGroupRail(body);
   renderMembersPanel(body);
   bindRoundtableActions(body);
@@ -5807,26 +7477,45 @@ function updateRoundtableLive() {
     if (!rtOn()) label = '协作未开启';
     else if (!s.running) label = '协作已开启 · 待开始';
     else label = '第 ' + (s.host?.currentRound || 1) + ' 轮 · ' + (s.host?.waitingName || '进行中');
-    bar.innerHTML = '<span class="rt-bar-dot ' + dot + '" aria-hidden="true"></span>' +
-      '<span class="rt-bar-label">' + esc(label) + '</span>' +
-      '<span class="rt-bar-count">' + members + ' 位成员</span>' +
-      '<button class="rt-bar-members" data-rt-members-toggle type="button" aria-expanded="' + rtMembersOpen + '">' +
-        (rtMembersOpen ? '收起成员' : '成员') + '</button>' +
+    bar.innerHTML =
+      '<span class="rt-bar-dot ' +
+      dot +
+      '" aria-hidden="true"></span>' +
+      '<span class="rt-bar-label">' +
+      esc(label) +
+      '</span>' +
+      '<span class="rt-bar-count">' +
+      members +
+      ' 位成员</span>' +
+      '<button class="rt-bar-members" data-rt-members-toggle type="button" aria-expanded="' +
+      rtMembersOpen +
+      '">' +
+      (rtMembersOpen ? '收起成员' : '成员') +
+      '</button>' +
       '<button class="rt-bar-set" data-rt-goto="settings" type="button" aria-label="打开群设置">设置</button>';
   }
   syncGroupRail(body);
 
   const statusText = body.querySelector('#rtStatusText');
-  if (statusText) statusText.textContent = s.running
-    ? ('第 ' + (s.host?.currentRound || 1) + ' 轮 · ' + (s.host?.waitingName || '进行中'))
-    : (rtOn() ? '已开启 · 待开始' : '未开启');
+  if (statusText)
+    statusText.textContent = s.running
+      ? '第 ' + (s.host?.currentRound || 1) + ' 轮 · ' + (s.host?.waitingName || '进行中')
+      : rtOn()
+        ? '已开启 · 待开始'
+        : '未开启';
 
   const card = body.querySelector('#rtStatusCard');
   if (card) {
     const hub = s.hub || {};
     card.innerHTML = rtOn()
-      ? '本机协作桥：<strong>' + esc(hub.baseUrl || '启动中…') + '</strong><br>令牌：<strong>已隐藏（复制接入信息可取）</strong>' +
-        '<br>嘉宾 <strong>' + (s.participants || []).length + '</strong> 位 · 已发言 <strong>' + (s.stats?.turns || 0) + '</strong> 次' +
+      ? '本机协作桥：<strong>' +
+        esc(hub.baseUrl || '启动中…') +
+        '</strong><br>令牌：<strong>已隐藏（复制接入信息可取）</strong>' +
+        '<br>嘉宾 <strong>' +
+        (s.participants || []).length +
+        '</strong> 位 · 已发言 <strong>' +
+        (s.stats?.turns || 0) +
+        '</strong> 次' +
         (s.stats?.errors ? ' · 失败 <strong>' + s.stats.errors + '</strong> 次' : '') +
         '<div class="rt-actions"><button class="ag-btn" data-rt-act="toggle" type="button">关闭协作</button>' +
         '<button class="ag-btn primary" data-rt-act="copy" type="button">复制接入信息</button></div>'
@@ -5849,12 +7538,19 @@ function updateRoundtableLive() {
   const start = body.querySelector('#rtStart');
   if (start) {
     start.disabled = !!s.running || members === 0;
-    start.title = members === 0 ? '先在下方添加至少一位成员' : (s.running ? '汇报进行中' : '开始本轮汇报');
+    start.title =
+      members === 0 ? '先在下方添加至少一位成员' : s.running ? '汇报进行中' : '开始本轮汇报';
   }
   const stop = body.querySelector('#rtStop');
-  if (stop) { stop.disabled = !s.running; stop.title = s.running ? '停止当前汇报' : '当前没有进行中的汇报'; }
+  if (stop) {
+    stop.disabled = !s.running;
+    stop.title = s.running ? '停止当前汇报' : '当前没有进行中的汇报';
+  }
   const clear = body.querySelector('#rtClear');
-  if (clear) { clear.disabled = msgCount === 0; clear.title = msgCount === 0 ? '暂无记录可清空' : '清空全部记录'; }
+  if (clear) {
+    clear.disabled = msgCount === 0;
+    clear.title = msgCount === 0 ? '暂无记录可清空' : '清空全部记录';
+  }
 
   const wait = body.querySelector('#rtWait');
   if (wait) {
@@ -5862,15 +7558,27 @@ function updateRoundtableLive() {
       // 等待区并入状态条：空闲时不占独立区块，直接清空
       wait.innerHTML = '';
     } else {
-      const p = (s.participants || []).find(x => x.id === wid);
+      const p = (s.participants || []).find((x) => x.id === wid);
       const name = p?.name || s.host?.waitingName || '嘉宾';
       if (p?.adapter === 'manual') {
-        wait.innerHTML = '<div class="rt-wait-card">轮到 <strong>' + esc(name) + '</strong> 发言。把下面的话复制给这位桌面 Agent，再把回复粘回来。' +
-          '<div class="rt-hint">当前主题：' + esc(s.topic) + ' · 第 ' + (s.host?.currentRound || 1) + ' 轮 · 前面 ' + Math.max(0, (s.messages || []).length - 1) + ' 条记录</div>' +
+        wait.innerHTML =
+          '<div class="rt-wait-card">轮到 <strong>' +
+          esc(name) +
+          '</strong> 发言。把下面的话复制给这位桌面 Agent，再把回复粘回来。' +
+          '<div class="rt-hint">当前主题：' +
+          esc(s.topic) +
+          ' · 第 ' +
+          (s.host?.currentRound || 1) +
+          ' 轮 · 前面 ' +
+          Math.max(0, (s.messages || []).length - 1) +
+          ' 条记录</div>' +
           '<textarea class="rt-reply" id="rtReply" placeholder="把对方的回复粘贴到这里…"></textarea>' +
           '<div class="rt-actions"><button class="ag-btn primary" data-rt-act="answer" type="button">提交回复</button></div></div>';
       } else {
-        wait.innerHTML = '<div class="rt-wait-card">正在等待 <strong>' + esc(name) + '</strong> 通过 MCP / HTTP 桥发言…' +
+        wait.innerHTML =
+          '<div class="rt-wait-card">正在等待 <strong>' +
+          esc(name) +
+          '</strong> 通过 MCP / HTTP 桥发言…' +
           '<div class="rt-hint">接入方法见「复制接入信息」。Agent 调用 roundtable_say 或 POST /say 后会自动继续。</div>' +
           '<div class="rt-actions"><button class="ag-btn" data-rt-act="copy" type="button">复制接入信息</button></div></div>';
       }
@@ -5882,23 +7590,42 @@ function updateRoundtableLive() {
     const msgs = (s.messages || []).slice();
     // 打字指示器：正在等待某位成员时，在消息流底部显示其头像 + 脉冲点，消除"卡住了吗"的疑虑
     const wid = s.running && s.host?.waitingFor;
-    let typingHtml = '', typingKey = '';
+    let typingHtml = '',
+      typingKey = '';
     if (wid) {
-      const p = (s.participants || []).find(x => x.id === wid);
+      const p = (s.participants || []).find((x) => x.id === wid);
       const tn = p?.name || s.host?.waitingName || '嘉宾';
       typingKey = wid;
-      typingHtml = '<div class="rt-typing" role="status" aria-busy="true" aria-label="' + esc(tn) + ' 正在输入">' +
-        '<div class="rt-avatar" aria-hidden="true" style="--rt-h:' + rtAvatarHue(tn) + '">' + esc(String(tn).trim().slice(0, 1).toUpperCase()) + '</div>' +
+      typingHtml =
+        '<div class="rt-typing" role="status" aria-busy="true" aria-label="' +
+        esc(tn) +
+        ' 正在输入">' +
+        '<div class="rt-avatar" aria-hidden="true" style="--rt-h:' +
+        rtAvatarHue(tn) +
+        '">' +
+        esc(String(tn).trim().slice(0, 1).toUpperCase()) +
+        '</div>' +
         '<div class="rt-typing-bubble" aria-hidden="true"><span></span><span></span><span></span></div>' +
-        '<span class="rt-typing-label">' + esc(tn) + ' 正在输入…</span></div>';
+        '<span class="rt-typing-label">' +
+        esc(tn) +
+        ' 正在输入…</span></div>';
     }
-    tr.innerHTML = (msgs.length ? msgs.map((m, i) => rtChatBubble(m, i)).join('')
-      : rtEmptyState('群里还没有消息', '点「开始汇报」后，成员的完成成果会像群聊一样出现在这里；也可以直接在下面发言。',
-        members === 0 ? '<button class="ag-btn" data-rt-goto="settings" type="button">去群设置添加成员</button>' : '')
-      ) + typingHtml;
+    tr.innerHTML =
+      (msgs.length
+        ? msgs.map((m, i) => rtChatBubble(m, i)).join('')
+        : rtEmptyState(
+            '群里还没有消息',
+            '点「开始汇报」后，成员的完成成果会像群聊一样出现在这里；也可以直接在下面发言。',
+            members === 0
+              ? '<button class="ag-btn" data-rt-goto="settings" type="button">去群设置添加成员</button>'
+              : '',
+          )) + typingHtml;
     // 新消息滚动到底部（微信式）：只在内容变化时滚，避免用户翻历史被打断
     const chat = body.querySelector('#rtChat');
-    if (chat && (msgs.length !== rtLastBubbleCount || typingKey !== rtLastTypingKey || rtChatStickBottom)) {
+    if (
+      chat &&
+      (msgs.length !== rtLastBubbleCount || typingKey !== rtLastTypingKey || rtChatStickBottom)
+    ) {
       chat.scrollTop = chat.scrollHeight;
     }
     rtLastBubbleCount = msgs.length;
@@ -5913,58 +7640,128 @@ function updateRoundtableLive() {
 function rtChatBubble(m, idx) {
   const esc = rtEsc;
   const kind = m.kind || 'agent';
-  const avatar = (name) => esc(String(name || '?').trim().slice(0, 1).toUpperCase());
+  const avatar = (name) =>
+    esc(
+      String(name || '?')
+        .trim()
+        .slice(0, 1)
+        .toUpperCase(),
+    );
   const time = esc(rtTime(m.at));
 
   if (kind === 'host' || kind === 'system' || kind === 'error' || kind === 'skip') {
-    return '<div class="rt-bubble-sys ' + esc(kind) + '" role="status"><span>' + esc(m.text) + '</span></div>';
+    return (
+      '<div class="rt-bubble-sys ' +
+      esc(kind) +
+      '" role="status"><span>' +
+      esc(m.text) +
+      '</span></div>'
+    );
   }
 
   // 长文折叠：超过阈值默认收起 4 行，展开状态按消息索引记在 rtExpandedIds 里
-  const raw = String(kind === 'report' ? (m.content || m.text || '') : (m.text || ''));
+  const raw = String(kind === 'report' ? m.content || m.text || '' : m.text || '');
   const isLong = raw.length > RT_COLLAPSE_AT;
   const expanded = rtExpandedIds.has(idx);
-  const textHtml = isLong && !expanded
-    ? '<div class="rt-long collapsed">' + esc(raw) + '</div>' +
-      '<button class="rt-expand" data-rt-expand="' + idx + '" type="button" aria-expanded="false">展开全文（' + raw.length + ' 字）</button>'
-    : isLong
-      ? '<div class="rt-long">' + esc(raw) + '</div>' +
-        '<button class="rt-expand" data-rt-expand="' + idx + '" type="button" aria-expanded="true">收起</button>'
-      : esc(raw);
-  const copyBtn = '<button class="rt-copy" data-rt-copy="' + idx + '" type="button" aria-label="复制这条消息" title="复制消息">复制</button>';
+  const textHtml =
+    isLong && !expanded
+      ? '<div class="rt-long collapsed">' +
+        esc(raw) +
+        '</div>' +
+        '<button class="rt-expand" data-rt-expand="' +
+        idx +
+        '" type="button" aria-expanded="false">展开全文（' +
+        raw.length +
+        ' 字）</button>'
+      : isLong
+        ? '<div class="rt-long">' +
+          esc(raw) +
+          '</div>' +
+          '<button class="rt-expand" data-rt-expand="' +
+          idx +
+          '" type="button" aria-expanded="true">收起</button>'
+        : esc(raw);
+  const copyBtn =
+    '<button class="rt-copy" data-rt-copy="' +
+    idx +
+    '" type="button" aria-label="复制这条消息" title="复制消息">复制</button>';
 
   if (kind === 'user') {
-    return '<div class="rt-bubble-row right" role="group" aria-label="你，消息，' + time + '">' +
-      '<div class="rt-bubble-main"><div class="rt-bubble-meta"><span class="rt-bubble-name">' + esc(m.speakerName) + '</span>' +
-      '<span class="rt-bubble-time">' + time + '</span>' + copyBtn + '</div>' +
-      '<div class="rt-bubble me">' + textHtml + '</div></div>' +
-      '<div class="rt-avatar me" aria-hidden="true">我</div></div>';
+    return (
+      '<div class="rt-bubble-row right" role="group" aria-label="你，消息，' +
+      time +
+      '">' +
+      '<div class="rt-bubble-main"><div class="rt-bubble-meta"><span class="rt-bubble-name">' +
+      esc(m.speakerName) +
+      '</span>' +
+      '<span class="rt-bubble-time">' +
+      time +
+      '</span>' +
+      copyBtn +
+      '</div>' +
+      '<div class="rt-bubble me">' +
+      textHtml +
+      '</div></div>' +
+      '<div class="rt-avatar me" aria-hidden="true">我</div></div>'
+    );
   }
   // agent / report / 外部汇报：左侧带头像（按名字确定性分色；外部汇报虚线头像 + 标签）
   const isReport = kind === 'report';
   const isExternal = m.via === 'external';
   const via = isExternal ? '<span class="rt-bubble-tag external">外部汇报</span>' : '';
   const body = isReport
-    ? '<div class="rt-report-card"><div class="rt-report-proj">' + esc(m.project || '未命名项目') + '</div>' +
-      '<div class="rt-report-content">' + textHtml + '</div></div>'
+    ? '<div class="rt-report-card"><div class="rt-report-proj">' +
+      esc(m.project || '未命名项目') +
+      '</div>' +
+      '<div class="rt-report-content">' +
+      textHtml +
+      '</div></div>'
     : '<div class="rt-bubble">' + textHtml + '</div>';
-  const av = '<div class="rt-avatar' + (isExternal ? ' external' : '') + '" aria-hidden="true" style="--rt-h:' +
-    rtAvatarHue(m.speakerName) + '">' + avatar(m.speakerName) + '</div>';
-  return '<div class="rt-bubble-row left" role="group" aria-label="' + esc(m.speakerName) + '，' +
-    (isReport ? '工作汇报' : '消息') + '，' + time + '">' + av +
-    '<div class="rt-bubble-main"><div class="rt-bubble-meta"><span class="rt-bubble-name">' + esc(m.speakerName) + '</span>' + via +
-      '<span class="rt-bubble-time">' + time + '</span>' + copyBtn + '</div>' + body + '</div></div>';
+  const av =
+    '<div class="rt-avatar' +
+    (isExternal ? ' external' : '') +
+    '" aria-hidden="true" style="--rt-h:' +
+    rtAvatarHue(m.speakerName) +
+    '">' +
+    avatar(m.speakerName) +
+    '</div>';
+  return (
+    '<div class="rt-bubble-row left" role="group" aria-label="' +
+    esc(m.speakerName) +
+    '，' +
+    (isReport ? '工作汇报' : '消息') +
+    '，' +
+    time +
+    '">' +
+    av +
+    '<div class="rt-bubble-main"><div class="rt-bubble-meta"><span class="rt-bubble-name">' +
+    esc(m.speakerName) +
+    '</span>' +
+    via +
+    '<span class="rt-bubble-time">' +
+    time +
+    '</span>' +
+    copyBtn +
+    '</div>' +
+    body +
+    '</div></div>'
+  );
 }
 
 /** 添加一个预设成员（群成员按钮与空状态快捷按钮共用） */
 async function addRtPreset(body, key) {
   try {
     const r = await window.omnibox.roundtableAdd(rtWithGroup(RT_PRESETS[key] || {}));
-    if (r && r.error) { toast('添加失败：' + r.error); return; }
+    if (r && r.error) {
+      toast('添加失败：' + r.error);
+      return;
+    }
     setRoundtableState(await window.omnibox.roundtableState());
     renderRoundtablePanel(body);
     toast('成员已添加 · 记得在群成员里填好名称和职务');
-  } catch (e) { toast('添加失败：' + (e?.message || e)); }
+  } catch (e) {
+    toast('添加失败：' + (e?.message || e));
+  }
 }
 
 function bindRoundtableActions(body) {
@@ -5972,14 +7769,17 @@ function bindRoundtableActions(body) {
   if (close) close.onclick = closeDrawer;
 
   // 双标签切换 + 状态条「设置」跳转 + 空状态行动按钮
-  body.querySelectorAll('[data-rt-tab]').forEach(t => {
+  body.querySelectorAll('[data-rt-tab]').forEach((t) => {
     t.onclick = () => rtSwitchTab(body, t.dataset.rtTab);
   });
   // 统一事件委托：面板重建后仍然有效；先摘旧监听，避免多次 bind 叠加
   if (body._rtClickHandler) body.removeEventListener('click', body._rtClickHandler);
   body._rtClickHandler = async (e) => {
     const go = e.target.closest('[data-rt-goto]');
-    if (go) { rtSwitchTab(body, go.dataset.rtGoto); return; }
+    if (go) {
+      rtSwitchTab(body, go.dataset.rtGoto);
+      return;
+    }
 
     const newGroup = e.target.closest('[data-rt-group-new]');
     if (newGroup) {
@@ -5990,20 +7790,35 @@ function bindRoundtableActions(body) {
       return;
     }
     const cancelCreate = e.target.closest('[data-rt-group-create-cancel]');
-    if (cancelCreate) { rtCreatingGroup = false; renderGroupRail(body); return; }
+    if (cancelCreate) {
+      rtCreatingGroup = false;
+      renderGroupRail(body);
+      return;
+    }
     const createGroup = e.target.closest('[data-rt-group-create]');
     if (createGroup) {
       const name = (body.querySelector('#rtNewGroupName')?.value || '').trim();
-      if (!name) { toast('请填写群名称'); return; }
+      if (!name) {
+        toast('请填写群名称');
+        return;
+      }
       try {
         const r = await window.omnibox.roundtableGroupNew({ name, topic: name });
-        if (r && r.ok === false) { toast(r.error || '创建失败'); return; }
-        rtCreatingGroup = false; rtExpandedIds.clear(); rtFailedText = '';
-        rtMembersOpen = false; rtEditingMemberId = '';
+        if (r && r.ok === false) {
+          toast(r.error || '创建失败');
+          return;
+        }
+        rtCreatingGroup = false;
+        rtExpandedIds.clear();
+        rtFailedText = '';
+        rtMembersOpen = false;
+        rtEditingMemberId = '';
         setRoundtableState(await window.omnibox.roundtableState());
         renderRoundtablePanel(body);
         toast('项目群已创建，可以邀请本地 Agent 入群了');
-      } catch (err) { toast('创建失败：' + (err?.message || err)); }
+      } catch (err) {
+        toast('创建失败：' + (err?.message || err));
+      }
       return;
     }
     const groupBtn = e.target.closest('[data-rt-group]');
@@ -6012,12 +7827,19 @@ function bindRoundtableActions(body) {
       if (id === rtGroupId()) return;
       try {
         const r = await window.omnibox.roundtableGroupSwitch({ groupId: id });
-        if (r && r.ok === false) { toast(r.error || '切换失败'); return; }
-        rtExpandedIds.clear(); rtFailedText = '';
-        rtMembersOpen = false; rtEditingMemberId = '';
+        if (r && r.ok === false) {
+          toast(r.error || '切换失败');
+          return;
+        }
+        rtExpandedIds.clear();
+        rtFailedText = '';
+        rtMembersOpen = false;
+        rtEditingMemberId = '';
         setRoundtableState(await window.omnibox.roundtableState());
         renderRoundtablePanel(body);
-      } catch (err) { toast('切换失败：' + (err?.message || err)); }
+      } catch (err) {
+        toast('切换失败：' + (err?.message || err));
+      }
       return;
     }
 
@@ -6030,19 +7852,33 @@ function bindRoundtableActions(body) {
       return;
     }
     if (e.target.closest('[data-rt-member-close]')) {
-      rtMembersOpen = false; rtEditingMemberId = '';
-      renderMembersPanel(body); updateRoundtableLive(); return;
+      rtMembersOpen = false;
+      rtEditingMemberId = '';
+      renderMembersPanel(body);
+      updateRoundtableLive();
+      return;
     }
     const memberEdit = e.target.closest('[data-rt-member-edit]');
-    if (memberEdit) { rtEditingMemberId = memberEdit.dataset.rtMemberEdit; renderMembersPanel(body); return; }
-    if (e.target.closest('[data-rt-member-cancel]')) { rtEditingMemberId = ''; renderMembersPanel(body); return; }
+    if (memberEdit) {
+      rtEditingMemberId = memberEdit.dataset.rtMemberEdit;
+      renderMembersPanel(body);
+      return;
+    }
+    if (e.target.closest('[data-rt-member-cancel]')) {
+      rtEditingMemberId = '';
+      renderMembersPanel(body);
+      return;
+    }
     const memberSave = e.target.closest('[data-rt-member-save]');
     if (memberSave) {
       const row = memberSave.closest('[data-rt-member]');
       const patch = {};
-      row?.querySelectorAll('[data-member-field]').forEach(input => { patch[input.dataset.memberField] = input.value; });
-      const next = (roundtableStateCache?.participants || []).map(p =>
-        p.id === memberSave.dataset.rtMemberSave ? { ...p, ...patch } : p);
+      row?.querySelectorAll('[data-member-field]').forEach((input) => {
+        patch[input.dataset.memberField] = input.value;
+      });
+      const next = (roundtableStateCache?.participants || []).map((p) =>
+        p.id === memberSave.dataset.rtMemberSave ? { ...p, ...patch } : p,
+      );
       if (await rtApply({ participants: next })) {
         rtEditingMemberId = '';
         setRoundtableState(await window.omnibox.roundtableState());
@@ -6053,9 +7889,15 @@ function bindRoundtableActions(body) {
     }
 
     const quick = e.target.closest('[data-rt-quick]');
-    if (quick) { void addRtPreset(body, quick.dataset.rtQuick); return; }
+    if (quick) {
+      void addRtPreset(body, quick.dataset.rtQuick);
+      return;
+    }
     const preset = e.target.closest('[data-rt-preset]');
-    if (preset) { void addRtPreset(body, preset.dataset.rtPreset); return; }
+    if (preset) {
+      void addRtPreset(body, preset.dataset.rtPreset);
+      return;
+    }
     const safety = e.target.closest('#rtSafetyToggle');
     if (safety) {
       rtSafetyOpen = !rtSafetyOpen;
@@ -6074,13 +7916,22 @@ function bindRoundtableActions(body) {
   const failBar = body.querySelector('#rtSendError');
   const hideFail = () => {
     rtFailedText = '';
-    if (failBar) { failBar.hidden = true; failBar.innerHTML = ''; }
+    if (failBar) {
+      failBar.hidden = true;
+      failBar.innerHTML = '';
+    }
   };
   const showFail = (reason, text) => {
     rtFailedText = text;
-    if (!failBar) { toast('发送失败：' + reason); return; }
+    if (!failBar) {
+      toast('发送失败：' + reason);
+      return;
+    }
     failBar.hidden = false;
-    failBar.innerHTML = '<span class="rt-fail-text">发送失败：' + rtEsc(reason) + '</span>' +
+    failBar.innerHTML =
+      '<span class="rt-fail-text">发送失败：' +
+      rtEsc(reason) +
+      '</span>' +
       '<button class="ag-btn" data-rt-retry type="button">重试</button>' +
       '<button class="ag-btn" data-rt-discard type="button">丢弃</button>';
   };
@@ -6090,25 +7941,42 @@ function bindRoundtableActions(body) {
     if (!text) return;
     try {
       const r = await window.omnibox.roundtableUserSay(rtWithGroup({ text }));
-      if (r && r.ok === false) { showFail(r.error || '发送失败', text); return; }
+      if (r && r.ok === false) {
+        showFail(r.error || '发送失败', text);
+        return;
+      }
       compose.value = '';
       hideFail();
       rtChatStickBottom = true;
       setRoundtableState(await window.omnibox.roundtableState());
       updateRoundtableLive();
-    } catch (e) { showFail(e?.message || String(e), text); }
+    } catch (e) {
+      showFail(e?.message || String(e), text);
+    }
   };
-  if (sendBtn) sendBtn.onclick = () => { void sendCompose(); };
+  if (sendBtn)
+    sendBtn.onclick = () => {
+      void sendCompose();
+    };
   if (compose) {
     compose.onkeydown = (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void sendCompose(); }
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        void sendCompose();
+      }
     };
-    compose.oninput = () => { if (rtFailedText) hideFail(); };
+    compose.oninput = () => {
+      if (rtFailedText) hideFail();
+    };
   }
-  if (failBar) failBar.onclick = (e) => {
-    if (e.target.closest('[data-rt-retry]')) void sendCompose(rtFailedText);
-    else if (e.target.closest('[data-rt-discard]')) { if (compose) compose.value = ''; hideFail(); }
-  };
+  if (failBar)
+    failBar.onclick = (e) => {
+      if (e.target.closest('[data-rt-retry]')) void sendCompose(rtFailedText);
+      else if (e.target.closest('[data-rt-discard]')) {
+        if (compose) compose.value = '';
+        hideFail();
+      }
+    };
   const chat = body.querySelector('#rtChat');
   if (chat) {
     chat.onscroll = () => {
@@ -6119,7 +7987,8 @@ function bindRoundtableActions(body) {
       const exp = e.target.closest('[data-rt-expand]');
       if (exp) {
         const k = Number(exp.dataset.rtExpand);
-        if (rtExpandedIds.has(k)) rtExpandedIds.delete(k); else rtExpandedIds.add(k);
+        if (rtExpandedIds.has(k)) rtExpandedIds.delete(k);
+        else rtExpandedIds.add(k);
         updateRoundtableLive();
         return;
       }
@@ -6127,95 +7996,162 @@ function bindRoundtableActions(body) {
       if (!cp) return;
       const m = (roundtableStateCache?.messages || [])[Number(cp.dataset.rtCopy)];
       if (!m) return;
-      const text = m.kind === 'report'
-        ? ('项目：' + (m.project || '') + '\n内容：' + (m.content || m.text || ''))
-        : String(m.text || '');
-      try { await navigator.clipboard.writeText(text); toast('已复制消息'); }
-      catch { toast('复制失败，请手动选中文本'); }
+      const text =
+        m.kind === 'report'
+          ? '项目：' + (m.project || '') + '\n内容：' + (m.content || m.text || '')
+          : String(m.text || '');
+      try {
+        await navigator.clipboard.writeText(text);
+        toast('已复制消息');
+      } catch {
+        toast('复制失败，请手动选中文本');
+      }
     };
   }
 
   const groupName = body.querySelector('#rtGroupName');
-  if (groupName) groupName.onchange = async () => {
-    if (!groupName.value.trim()) { toast('群名称不能为空'); return; }
-    try {
-      const r = await window.omnibox.roundtableGroupRename(rtWithGroup({ name: groupName.value }));
-      if (r && r.ok === false) toast(r.error || '改名失败');
-      else { setRoundtableState(await window.omnibox.roundtableState()); renderRoundtablePanel(body); toast('群名称已更新'); }
-    } catch (e) { toast('改名失败：' + (e?.message || e)); }
-  };
+  if (groupName)
+    groupName.onchange = async () => {
+      if (!groupName.value.trim()) {
+        toast('群名称不能为空');
+        return;
+      }
+      try {
+        const r = await window.omnibox.roundtableGroupRename(
+          rtWithGroup({ name: groupName.value }),
+        );
+        if (r && r.ok === false) toast(r.error || '改名失败');
+        else {
+          setRoundtableState(await window.omnibox.roundtableState());
+          renderRoundtablePanel(body);
+          toast('群名称已更新');
+        }
+      } catch (e) {
+        toast('改名失败：' + (e?.message || e));
+      }
+    };
   const groupDelete = body.querySelector('#rtGroupDelete');
   if (groupDelete) {
     groupDelete.disabled = rtGroups().length <= 1;
     groupDelete.title = groupDelete.disabled ? '至少保留一个项目群' : '删除当前项目群（不可恢复）';
     groupDelete.onclick = async () => {
-      const g = rtGroups().find(x => x.active) || rtGroups()[0];
-      if (!window.confirm('确定删除项目群「' + (g?.name || '当前群') + '」吗？群内消息与成员配置将一并移除，不可恢复。')) return;
+      const g = rtGroups().find((x) => x.active) || rtGroups()[0];
+      if (
+        !window.confirm(
+          '确定删除项目群「' +
+            (g?.name || '当前群') +
+            '」吗？群内消息与成员配置将一并移除，不可恢复。',
+        )
+      )
+        return;
       try {
         const r = await window.omnibox.roundtableGroupRemove(rtWithGroup({}));
         if (r && r.ok === false) toast(r.error || '删除失败');
         else {
-          rtExpandedIds.clear(); rtFailedText = ''; rtEditingMemberId = ''; rtMembersOpen = false;
+          rtExpandedIds.clear();
+          rtFailedText = '';
+          rtEditingMemberId = '';
+          rtMembersOpen = false;
           setRoundtableState(await window.omnibox.roundtableState());
-          renderRoundtablePanel(body); toast('项目群已删除');
+          renderRoundtablePanel(body);
+          toast('项目群已删除');
         }
-      } catch (e) { toast('删除失败：' + (e?.message || e)); }
+      } catch (e) {
+        toast('删除失败：' + (e?.message || e));
+      }
     };
   }
   const topic = body.querySelector('#rtTopic');
-  if (topic) topic.onchange = () => { void rtApply({ topic: topic.value }); };
+  if (topic)
+    topic.onchange = () => {
+      void rtApply({ topic: topic.value });
+    };
   const rounds = body.querySelector('#rtRounds');
 
   const start = body.querySelector('#rtStart');
-  if (start) start.onclick = async () => {
-    const t = body.querySelector('#rtTopic')?.value || '';
-    const r = Number(body.querySelector('#rtRounds')?.value) || 2;
-    await rtApply({ topic: t, rounds: r });
-    try {
-      const out = await window.omnibox.roundtableStart(rtWithGroup({ topic: t, rounds: r }));
-      if (out && out.ok === false) toast(out.error || '启动失败');
-      else toast('汇报已开始');
-    } catch (e) { toast('启动失败：' + (e?.message || e)); }
-  };
+  if (start)
+    start.onclick = async () => {
+      const t = body.querySelector('#rtTopic')?.value || '';
+      const r = Number(body.querySelector('#rtRounds')?.value) || 2;
+      await rtApply({ topic: t, rounds: r });
+      try {
+        const out = await window.omnibox.roundtableStart(rtWithGroup({ topic: t, rounds: r }));
+        if (out && out.ok === false) toast(out.error || '启动失败');
+        else toast('汇报已开始');
+      } catch (e) {
+        toast('启动失败：' + (e?.message || e));
+      }
+    };
   const stop = body.querySelector('#rtStop');
-  if (stop) stop.onclick = async () => {
-    try { await window.omnibox.roundtableStop(rtWithGroup({})); toast('已停止（正在进行的发言会被中断）'); }
-    catch (e) { toast('停止失败：' + (e?.message || e)); }
-  };
+  if (stop)
+    stop.onclick = async () => {
+      try {
+        await window.omnibox.roundtableStop(rtWithGroup({}));
+        toast('已停止（正在进行的发言会被中断）');
+      } catch (e) {
+        toast('停止失败：' + (e?.message || e));
+      }
+    };
   const clear = body.querySelector('#rtClear');
-  if (clear) clear.onclick = async () => {
-    try { setRoundtableState(await window.omnibox.roundtableClear(rtWithGroup({}))); rtExpandedIds.clear(); rtFailedText = ''; renderRoundtablePanel(body); toast('记录已清空'); }
-    catch (e) { toast('清空失败：' + (e?.message || e)); }
-  };
+  if (clear)
+    clear.onclick = async () => {
+      try {
+        setRoundtableState(await window.omnibox.roundtableClear(rtWithGroup({})));
+        rtExpandedIds.clear();
+        rtFailedText = '';
+        renderRoundtablePanel(body);
+        toast('记录已清空');
+      } catch (e) {
+        toast('清空失败：' + (e?.message || e));
+      }
+    };
 
   const statusCard = body.querySelector('#rtStatusCard');
-  if (statusCard) statusCard.onclick = async (e) => {
-    const el = e.target.closest('[data-rt-act]');
-    if (!el) return;
-    const act = el.dataset.rtAct;
-    if (act === 'toggle') {
-      try {
-        const s = await window.omnibox.roundtableSetEnabled(!rtOn());
-        setRoundtableState(s); renderRoundtablePanel(body);
-        toast(rtOn() ? '协作已开启 · 本机桥已启动' : '协作已关闭 · 本机桥已停止');
-      } catch (err) { toast('切换失败：' + (err?.message || err)); }
-    } else if (act === 'copy') {
-      try { await window.omnibox.roundtableCopyConnect(); toast('接入信息已复制，发给桌面 Agent 即可'); }
-      catch (err) { toast('复制失败：' + (err?.message || err)); }
-    }
-  };
+  if (statusCard)
+    statusCard.onclick = async (e) => {
+      const el = e.target.closest('[data-rt-act]');
+      if (!el) return;
+      const act = el.dataset.rtAct;
+      if (act === 'toggle') {
+        try {
+          const s = await window.omnibox.roundtableSetEnabled(!rtOn());
+          setRoundtableState(s);
+          renderRoundtablePanel(body);
+          toast(rtOn() ? '协作已开启 · 本机桥已启动' : '协作已关闭 · 本机桥已停止');
+        } catch (err) {
+          toast('切换失败：' + (err?.message || err));
+        }
+      } else if (act === 'copy') {
+        try {
+          await window.omnibox.roundtableCopyConnect();
+          toast('接入信息已复制，发给桌面 Agent 即可');
+        } catch (err) {
+          toast('复制失败：' + (err?.message || err));
+        }
+      }
+    };
 
   const wait = body.querySelector('#rtWait');
-  if (wait) wait.onclick = async (e) => {
-    const el = e.target.closest('[data-rt-act="answer"]');
-    if (!el) return;
-    const text = wait.querySelector('#rtReply')?.value || '';
-    try {
-      const r = await window.omnibox.roundtableAnswer(roundtableStateCache?.host?.waitingFor, text, rtGroupId());
-      if (r && r.ok === false) toast(r.error || '提交失败');
-      else { toast('已提交，汇报继续'); updateRoundtableLive(); }
-    } catch (err) { toast('提交失败：' + (err?.message || err)); }
-  };
+  if (wait)
+    wait.onclick = async (e) => {
+      const el = e.target.closest('[data-rt-act="answer"]');
+      if (!el) return;
+      const text = wait.querySelector('#rtReply')?.value || '';
+      try {
+        const r = await window.omnibox.roundtableAnswer(
+          roundtableStateCache?.host?.waitingFor,
+          text,
+          rtGroupId(),
+        );
+        if (r && r.ok === false) toast(r.error || '提交失败');
+        else {
+          toast('已提交，汇报继续');
+          updateRoundtableLive();
+        }
+      } catch (err) {
+        toast('提交失败：' + (err?.message || err));
+      }
+    };
 
   const guests = body.querySelector('#rtGuests');
   if (guests) {
@@ -6226,7 +8162,9 @@ function bindRoundtableActions(body) {
         await window.omnibox.roundtableRemove(rtWithGroup({ id: btn.dataset.rtRemove }));
         setRoundtableState(await window.omnibox.roundtableState());
         renderRoundtablePanel(body);
-      } catch (err) { toast('移除失败：' + (err?.message || err)); }
+      } catch (err) {
+        toast('移除失败：' + (err?.message || err));
+      }
     };
     guests.onchange = async (e) => {
       const input = e.target.closest('[data-field]');
@@ -6235,10 +8173,13 @@ function bindRoundtableActions(body) {
       const id = card.dataset.rtGuest;
       const field = input.dataset.field;
       if (field === 'apiKey' && !input.value) return;
-      const patch = field === 'args'
-        ? { args: input.value.trim().split(/\s+/).filter(Boolean) }
-        : { [field]: input.value };
-      const next = (roundtableStateCache?.participants || []).map(p => p.id === id ? { ...p, ...patch } : p);
+      const patch =
+        field === 'args'
+          ? { args: input.value.trim().split(/\s+/).filter(Boolean) }
+          : { [field]: input.value };
+      const next = (roundtableStateCache?.participants || []).map((p) =>
+        p.id === id ? { ...p, ...patch } : p,
+      );
       if (await rtApply({ participants: next })) renderRoundtablePanel(body);
     };
   }
@@ -6249,12 +8190,15 @@ function bindRoundtableActions(body) {
 function initRoundtableUI() {
   const btn = $('btnRoundtable');
   if (!IS_ELECTRON || !window.omnibox || !window.omnibox.roundtableState) {
-    if (btn) btn.hidden = true;   // Web 模式没有主进程调度内核，隐藏入口
+    if (btn) btn.hidden = true; // Web 模式没有主进程调度内核，隐藏入口
     return;
   }
   btn.addEventListener('click', () => openDrawer('roundtable'));
   window.omnibox.onRoundtableState((s) => setRoundtableState(s));
-  window.omnibox.roundtableState().then(setRoundtableState).catch(() => {});
+  window.omnibox
+    .roundtableState()
+    .then(setRoundtableState)
+    .catch(() => {});
 }
 
 /* ==================== 9. 启动 ==================== */
@@ -6271,15 +8215,21 @@ const BOOKMARK_SEED_KEY = 'mini-browser.bookmarkSeed.v1';
 
 function seedDefaultBookmarks() {
   let stamped = null;
-  try { stamped = localStorage.getItem(BOOKMARK_SEED_KEY); } catch (_) {}
+  try {
+    stamped = localStorage.getItem(BOOKMARK_SEED_KEY);
+  } catch (_) {}
   if (stamped === '1') return; // 已灌过，不再动用户书签
-  const have = new Set(state.bookmarks.map(b => b.url));
+  const have = new Set(state.bookmarks.map((b) => b.url));
   let added = 0;
   // 倒序 unshift，保持 DEFAULT_BOOKMARKS 的书写顺序在书签列表顶部
   for (let i = DEFAULT_BOOKMARKS.length - 1; i >= 0; i--) {
     const b = DEFAULT_BOOKMARKS[i];
     if (b && b.url && !have.has(b.url)) {
-      state.bookmarks.unshift({ url: b.url, title: b.title || hostOf(b.url), time: b.time || Date.now() });
+      state.bookmarks.unshift({
+        url: b.url,
+        title: b.title || hostOf(b.url),
+        time: b.time || Date.now(),
+      });
       have.add(b.url);
       added++;
     }
@@ -6288,7 +8238,9 @@ function seedDefaultBookmarks() {
     saveState();
     if (isDrawerOpen() && panelKind === 'bookmarks') renderPanel('bookmarks');
   }
-  try { localStorage.setItem(BOOKMARK_SEED_KEY, '1'); } catch (_) {}
+  try {
+    localStorage.setItem(BOOKMARK_SEED_KEY, '1');
+  } catch (_) {}
 }
 
 /**
@@ -6299,20 +8251,32 @@ function seedDefaultBookmarks() {
 async function initPerfProbe() {
   if (!window.omnibox?.perfEnabled) return;
   let on = false;
-  try { on = await window.omnibox.perfEnabled(); } catch (_) { return; }
+  try {
+    on = await window.omnibox.perfEnabled();
+  } catch (_) {
+    return;
+  }
   if (!on) return;
 
   const pct = (arr, p) => {
     const s = arr.slice().sort((a, b) => a - b);
     return s.length ? s[Math.floor((s.length - 1) * p)] : 0;
   };
-  let last = performance.now(), since = last;
-  let frames = [], longTasks = 0, longTaskMs = 0;
+  let last = performance.now(),
+    since = last;
+  let frames = [],
+    longTasks = 0,
+    longTaskMs = 0;
   try {
-    new PerformanceObserver(list => {
-      for (const e of list.getEntries()) { longTasks += 1; longTaskMs += e.duration; }
+    new PerformanceObserver((list) => {
+      for (const e of list.getEntries()) {
+        longTasks += 1;
+        longTaskMs += e.duration;
+      }
     }).observe({ type: 'longtask', buffered: false });
-  } catch (_) { /* 内核不支持 longtask 时只统计帧间隔 */ }
+  } catch (_) {
+    /* 内核不支持 longtask 时只统计帧间隔 */
+  }
 
   const tick = (t) => {
     frames.push(t - last);
@@ -6324,11 +8288,17 @@ async function initPerfProbe() {
           p50: Math.round(pct(frames, 0.5) * 10) / 10,
           p95: Math.round(pct(frames, 0.95) * 10) / 10,
           max: Math.round(Math.max(...frames) * 10) / 10,
-          over50: frames.filter(d => d > 50).length,
-          longTasks, longTaskMs: Math.round(longTaskMs),
+          over50: frames.filter((d) => d > 50).length,
+          longTasks,
+          longTaskMs: Math.round(longTaskMs),
         });
-      } catch (_) { /* IPC 断开就停止上报，不影响页面 */ }
-      frames = []; since = t; longTasks = 0; longTaskMs = 0;
+      } catch (_) {
+        /* IPC 断开就停止上报，不影响页面 */
+      }
+      frames = [];
+      since = t;
+      longTasks = 0;
+      longTaskMs = 0;
     }
     requestAnimationFrame(tick);
   };
@@ -6346,9 +8316,12 @@ function init() {
   if (!IS_ELECTRON && $('privacyBadge')) $('privacyBadge').hidden = true;
 
   // 校验恢复的标签数据，避免脏数据导致异常
-  state.tabs.forEach(t => {
+  state.tabs.forEach((t) => {
     if (t.kind === 'page' && !t.url) t.kind = 'start';
-    if (t.kind === 'page' && t.hist.length === 0) { t.hist = [t.url]; t.histIdx = 0; }
+    if (t.kind === 'page' && t.hist.length === 0) {
+      t.hist = [t.url];
+      t.histIdx = 0;
+    }
     if (t.hist.length && t.histIdx < 0) t.histIdx = t.hist.length - 1;
     if (t.histIdx >= t.hist.length) t.histIdx = t.hist.length - 1;
   });
@@ -6363,7 +8336,7 @@ function init() {
     // 首次打开：一个起始页
     createTab({ activate: true });
   } else {
-    if (!state.tabs.some(t => t.id === state.activeId)) state.activeId = state.tabs[0].id;
+    if (!state.tabs.some((t) => t.id === state.activeId)) state.activeId = state.tabs[0].id;
     renderTabs();
     syncStage();
     syncChrome();
@@ -6379,9 +8352,10 @@ function renderSitePermissionRows(rows) {
   if (!rows || !rows.length) {
     const empty = document.createElement('div');
     empty.className = 'ce-empty';
-    empty.textContent = (window.omnibox && window.omnibox.permissionList)
-      ? '还没有记住任何站点权限'
-      : '仅桌面模式支持站点权限';
+    empty.textContent =
+      window.omnibox && window.omnibox.permissionList
+        ? '还没有记住任何站点权限'
+        : '仅桌面模式支持站点权限';
     list.appendChild(empty);
     return;
   }
@@ -6423,12 +8397,13 @@ function wireSitePermissions(body) {
   const refresh = $('sitePermRefresh');
   if (refresh) refresh.addEventListener('click', refreshSitePermissionRows);
   const clear = $('sitePermClear');
-  if (clear) clear.addEventListener('click', async () => {
-    if (!window.omnibox || !window.omnibox.permissionClearAll) return;
-    const res = await window.omnibox.permissionClearAll().catch(() => null);
-    renderSitePermissionRows((res && res.rows) || []);
-    toast(res && res.ok ? '已清除全部站点权限' : '清除失败');
-  });
+  if (clear)
+    clear.addEventListener('click', async () => {
+      if (!window.omnibox || !window.omnibox.permissionClearAll) return;
+      const res = await window.omnibox.permissionClearAll().catch(() => null);
+      renderSitePermissionRows((res && res.rows) || []);
+      toast(res && res.ok ? '已清除全部站点权限' : '清除失败');
+    });
   refreshSitePermissionRows();
 }
 

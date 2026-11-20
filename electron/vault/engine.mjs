@@ -13,9 +13,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import {
-  randomBytes, randomInt, createCipheriv, createDecipheriv, scryptSync,
-} from "node:crypto";
+import { randomBytes, randomInt, createCipheriv, createDecipheriv, scryptSync } from "node:crypto";
 import { extractEtld1, normalizeHost } from "../reputation/heuristics.mjs";
 
 const FILE = "vault.json";
@@ -34,7 +32,11 @@ export function siteOf(urlOrHost) {
   let host = String(urlOrHost || "").trim();
   if (!host) return "";
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(host)) {
-    try { host = new URL(host).hostname; } catch { return ""; }
+    try {
+      host = new URL(host).hostname;
+    } catch {
+      return "";
+    }
   }
   if (host.startsWith("data:") || host.startsWith("about:")) return "";
   const h = normalizeHost(host);
@@ -72,7 +74,11 @@ function seal(key, plainText) {
   const iv = randomBytes(12);
   const c = createCipheriv("aes-256-gcm", key, iv);
   const data = Buffer.concat([c.update(plainText, "utf8"), c.final()]);
-  return { iv: iv.toString("hex"), tag: c.getAuthTag().toString("hex"), data: data.toString("hex") };
+  return {
+    iv: iv.toString("hex"),
+    tag: c.getAuthTag().toString("hex"),
+    data: data.toString("hex"),
+  };
 }
 
 function unseal(key, box) {
@@ -86,7 +92,10 @@ function unseal(key, box) {
  * 用原型上的原生 setter 赋值再派发 input/change，React / Vue 受控输入也能感知。
  */
 export function buildFillScript(entry) {
-  const payload = JSON.stringify({ username: String(entry?.username || ""), password: String(entry?.password || "") });
+  const payload = JSON.stringify({
+    username: String(entry?.username || ""),
+    password: String(entry?.password || ""),
+  });
   return `(() => {
   const cred = ${payload};
   const set = (el, val) => {
@@ -135,7 +144,9 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
       const raw = JSON.parse(readFileSync(file, "utf8"));
       if (raw?.v !== 1 || !raw.kdf?.salt || !raw.verifier || !raw.payload) return null;
       return raw;
-    } catch { return null; }
+    } catch {
+      return null;
+    }
   }
 
   function writeDisk(keyToUse) {
@@ -187,11 +198,17 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
     const salt = randomBytes(16).toString("hex");
     key = derive(master, salt);
     // 先落一次盘把 salt 固定下来，再用同一密钥写正式内容
-    writeFileSync(file, JSON.stringify({
-      v: 1, kdf: { salt, ...KDF },
-      verifier: seal(key, MAGIC), payload: seal(key, "[]"),
-      meta: { autoLockMs, updatedAt: new Date().toISOString(), count: 0 },
-    }), { encoding: "utf8", mode: 0o600 });
+    writeFileSync(
+      file,
+      JSON.stringify({
+        v: 1,
+        kdf: { salt, ...KDF },
+        verifier: seal(key, MAGIC),
+        payload: seal(key, "[]"),
+        meta: { autoLockMs, updatedAt: new Date().toISOString(), count: 0 },
+      }),
+      { encoding: "utf8", mode: 0o600 },
+    );
     entries = [];
     lastActivity = now();
     return { ok: true, state: getState() };
@@ -231,8 +248,13 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
       .slice()
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
       .map((e) => ({
-        id: e.id, site: e.site, url: e.url, username: e.username,
-        note: e.note, createdAt: e.createdAt, updatedAt: e.updatedAt,
+        id: e.id,
+        site: e.site,
+        url: e.url,
+        username: e.username,
+        note: e.note,
+        createdAt: e.createdAt,
+        updatedAt: e.updatedAt,
         password: "",
       }));
   }
@@ -288,7 +310,11 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
 
   function destroy() {
     lock();
-    try { rmSync(file, { force: true }); } catch { /* 忽略 */ }
+    try {
+      rmSync(file, { force: true });
+    } catch {
+      /* 忽略 */
+    }
     return { ok: true, state: getState() };
   }
 
@@ -316,15 +342,31 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
     try {
       const verdict = reputation?.check?.(url);
       if (verdict?.blocked) {
-        return { ok: false, error: `本地信誉判定 ${site} 有风险，已拒绝自动填充（${verdict.reason || verdict.category}）` };
+        return {
+          ok: false,
+          error: `本地信誉判定 ${site} 有风险，已拒绝自动填充（${verdict.reason || verdict.category}）`,
+        };
       }
-    } catch { /* 信誉引擎不可用时不影响正常填充 */ }
+    } catch {
+      /* 信誉引擎不可用时不影响正常填充 */
+    }
     return { ok: true, script: buildFillScript(entry), site };
   }
 
   return {
-    getState, setup, unlock, lock, setAutoLock,
-    listForUI, add, update, remove, destroy, matches, fillVerdict,
-    siteOf, generatePassword,
+    getState,
+    setup,
+    unlock,
+    lock,
+    setAutoLock,
+    listForUI,
+    add,
+    update,
+    remove,
+    destroy,
+    matches,
+    fillVerdict,
+    siteOf,
+    generatePassword,
   };
 }

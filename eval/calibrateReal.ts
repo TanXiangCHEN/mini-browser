@@ -10,13 +10,13 @@
  *
  * 只读：不改动任何语料、查询集或基线文件。
  */
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { embedBatch, warmupEmbedder } from "../demo/embed";
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { embedBatch, warmupEmbedder } from '../demo/embed';
 
 const EVAL_DIR = dirname(fileURLToPath(import.meta.url));
-const CORPUS_PATH = join(EVAL_DIR, "corpus.real.jsonl");
+const CORPUS_PATH = join(EVAL_DIR, 'corpus.real.jsonl');
 
 interface RealPage {
   url: string;
@@ -33,9 +33,9 @@ interface Stats {
 }
 
 function loadPages(): RealPage[] {
-  return readFileSync(CORPUS_PATH, "utf8")
+  return readFileSync(CORPUS_PATH, 'utf8')
     .split(/\r?\n/)
-    .filter((line) => line.trim() !== "")
+    .filter((line) => line.trim() !== '')
     .map((line) => JSON.parse(line) as RealPage);
 }
 
@@ -86,7 +86,10 @@ function semanticQuery(page: RealPage): string | null {
     .map((s) => s.trim())
     .filter((s) => s.length >= 45 && s.length <= 240);
   for (const sentence of sentences) {
-    const words = sentence.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    const words = sentence
+      .toLowerCase()
+      .split(/[^\p{L}\p{N}]+/u)
+      .filter(Boolean);
     const fresh = words.filter((w) => !titleWords.has(w) && w.length > 3);
     if (fresh.length >= 5) return sentence.slice(0, 180);
   }
@@ -95,22 +98,22 @@ function semanticQuery(page: RealPage): string | null {
 
 /** 与语料主题无关的查询：乱码 + 真实但完全跨领域的自然语言句子 */
 const NEGATIVES: readonly string[] = [
-  "asdkjh qwezxcv poiunm lkjhgf mnbvcx",
-  "zzq xxj vvk random gibberish tokens here",
-  "qwerty asdf zxcv poiuy lkjhg mnbv",
-  "lorem ipsum dolor sit amet consectetur garbage",
-  "今天晚饭吃什么以及周末去哪里爬山比较好",
-  "购买二手钢琴需要注意哪些搬运事项",
-  "船舶锚链保养与冬季防冻措施清单",
-  "应选择哪种型号的家用净水器滤芯",
-  "how to bake sourdough bread with a dutch oven",
-  "1998 world cup final lineups and ticket prices",
-  "knitting patterns for alpine yaks and llamas",
-  "pet grooming schedule for long haired rabbits",
-  "where to renew a passport in a small coastal town",
-  "best fertilizer schedule for indoor orchids in winter",
-  "elementary school bake sale volunteer signup sheet",
-  "how to tune a vintage carburetor on a motorcycle",
+  'asdkjh qwezxcv poiunm lkjhgf mnbvcx',
+  'zzq xxj vvk random gibberish tokens here',
+  'qwerty asdf zxcv poiuy lkjhg mnbv',
+  'lorem ipsum dolor sit amet consectetur garbage',
+  '今天晚饭吃什么以及周末去哪里爬山比较好',
+  '购买二手钢琴需要注意哪些搬运事项',
+  '船舶锚链保养与冬季防冻措施清单',
+  '应选择哪种型号的家用净水器滤芯',
+  'how to bake sourdough bread with a dutch oven',
+  '1998 world cup final lineups and ticket prices',
+  'knitting patterns for alpine yaks and llamas',
+  'pet grooming schedule for long haired rabbits',
+  'where to renew a passport in a small coastal town',
+  'best fertilizer schedule for indoor orchids in winter',
+  'elementary school bake sale volunteer signup sheet',
+  'how to tune a vintage carburetor on a motorcycle',
 ];
 
 async function main(): Promise<void> {
@@ -167,20 +170,24 @@ async function main(): Promise<void> {
   const posFloor = quantiles(bestCos).p5;
   const negCeil = quantiles(negMax).p95;
 
-  console.log("\n== 真实网页语料（v4）向量分布 ==");
+  console.log('\n== 真实网页语料（v4）向量分布 ==');
   console.log(`相关 query-doc 余弦      (n=${related.length})  ${fmt(quantiles(related))}`);
   console.log(`随机不相关对余弦         (n=${unrelated.length})  ${fmt(quantiles(unrelated))}`);
   console.log(`正向查询 best 余弦       (n=${bestCos.length})  ${fmt(quantiles(bestCos))}`);
   console.log(`正向查询 top1 领先幅度    (n=${margins.length})  ${fmt(quantiles(margins))}`);
   console.log(`负例查询与全体最高余弦   (n=${negMax.length})  ${fmt(quantiles(negMax))}`);
-  console.log(`\n纯向量语义检索：Top-1 = ${(top1 * 100).toFixed(1)}%   Top-10 = ${(top10 * 100).toFixed(1)}%`);
-  console.log(`\n判别窗口：正向 best 余弦 p5=${posFloor.toFixed(3)}  vs  负例最高余弦 p95=${negCeil.toFixed(3)}`);
+  console.log(
+    `\n纯向量语义检索：Top-1 = ${(top1 * 100).toFixed(1)}%   Top-10 = ${(top10 * 100).toFixed(1)}%`,
+  );
+  console.log(
+    `\n判别窗口：正向 best 余弦 p5=${posFloor.toFixed(3)}  vs  负例最高余弦 p95=${negCeil.toFixed(3)}`,
+  );
   if (posFloor > negCeil) {
-    console.log("结论：存在干净的硬阈值窗口（负例 p95 < 正向 p5），语义空间未塌缩。");
+    console.log('结论：存在干净的硬阈值窗口（负例 p95 < 正向 p5），语义空间未塌缩。');
   } else {
-    console.log("结论：硬阈值窗口未完全打开，仍需领先幅度门控或在真实语料上重标定阈值。");
+    console.log('结论：硬阈值窗口未完全打开，仍需领先幅度门控或在真实语料上重标定阈值。');
   }
-  console.log("对照：v3 合成语料的负例最高余弦 p50 = 0.397，正负例分布严重重叠。");
+  console.log('对照：v3 合成语料的负例最高余弦 p50 = 0.397，正负例分布严重重叠。');
 }
 
 main().catch((err) => {

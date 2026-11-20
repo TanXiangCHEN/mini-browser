@@ -5,7 +5,15 @@
  * backups/。这样即使新版本的配置不兼容，也能用 npm run rollback:config 还原。
  * 规则文本本身另有 adblock-rules.prev.txt（设置面板「回退规则」），互不影响。
  */
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 
 export const SETTINGS_NAME = "adblock.json";
@@ -21,10 +29,16 @@ function writeJson(file, data) {
 }
 
 function prune(dir) {
-  const files = readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
+  const files = readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .sort();
   while (files.length > MAX_BACKUPS) {
     const old = files.shift();
-    try { rmSync(join(dir, old), { force: true }); } catch { /* 忽略 */ }
+    try {
+      rmSync(join(dir, old), { force: true });
+    } catch {
+      /* 忽略 */
+    }
   }
 }
 
@@ -60,7 +74,11 @@ export function listBackups(dir) {
     .map((f) => {
       const file = join(backups, f);
       let version = "unknown";
-      try { version = readJson(file).lastAppVersion || "unknown"; } catch { /* 忽略 */ }
+      try {
+        version = readJson(file).lastAppVersion || "unknown";
+      } catch {
+        /* 忽略 */
+      }
       const st = statSync(file);
       return { file: f, size: st.size, mtime: st.mtime.toISOString(), version, valid: true };
     })
@@ -71,7 +89,8 @@ export function listBackups(dir) {
 export function inspectBackup(dir, requested) {
   const backups = resolve(join(dir, BACKUP_DIR_NAME));
   const target = resolve(join(backups, basename(String(requested || ""))));
-  if (!target.startsWith(backups + sep)) throw new Error("路径越界：只允许恢复 backups 目录内的文件");
+  if (!target.startsWith(backups + sep))
+    throw new Error("路径越界：只允许恢复 backups 目录内的文件");
   if (!existsSync(target)) throw new Error(`备份不存在：${basename(target)}`);
   let data;
   try {

@@ -12,16 +12,16 @@
  * 安全边界：只做「插一条 style」和「给匹配节点加隐藏属性」，不改写页面脚本、
  * 不读取表单内容、不向外发送任何数据。规则由主进程按 host 下发。
  */
-const { ipcRenderer } = require("electron");
+const { ipcRenderer } = require('electron');
 
 (function initAdblock() {
-  const STYLE_ID = "omnibox-adblock-style";
+  const STYLE_ID = 'omnibox-adblock-style';
 
   function fetchPayload() {
     try {
-      return ipcRenderer.sendSync("adblock:inject-payload", { url: location.href });
+      return ipcRenderer.sendSync('adblock:inject-payload', { url: location.href });
     } catch {
-      return { enabled: false, css: "", selectors: [] };
+      return { enabled: false, css: '', selectors: [] };
     }
   }
 
@@ -30,38 +30,59 @@ const { ipcRenderer } = require("electron");
   if (!payload || !payload.enabled) return;
 
   const selectors = Array.isArray(payload.selectors) ? [...payload.selectors] : [];
-  const style = document.createElement("style");
+  const style = document.createElement('style');
   style.id = STYLE_ID;
-  style.textContent = payload.css || "";
+  style.textContent = payload.css || '';
 
   function attachStyle() {
     if (style.parentNode) return;
     const parent = document.head || document.documentElement;
     if (parent) parent.appendChild(style);
   }
-  try { attachStyle(); } catch { /* DOMContentLoaded 时重试 */ }
-
-  const stat = { hidden: 0, removed: 0, selectors: selectors.length, host: payload.host || "" };
   try {
-    Object.defineProperty(window, "__OMNIBOX_ADBLOCK__", {
-      value: stat, configurable: true, writable: false,
+    attachStyle();
+  } catch {
+    /* DOMContentLoaded 时重试 */
+  }
+
+  const stat = { hidden: 0, removed: 0, selectors: selectors.length, host: payload.host || '' };
+  try {
+    Object.defineProperty(window, '__OMNIBOX_ADBLOCK__', {
+      value: stat,
+      configurable: true,
+      writable: false,
     });
-  } catch { /* 页面自定义了同名变量时忽略 */ }
+  } catch {
+    /* 页面自定义了同名变量时忽略 */
+  }
 
   /** 遍历已知选择器，标记命中节点；iframe 额外移除 src 阻止后台加载 */
   function sweep() {
     if (!selectors.length || !document.body) return;
     for (const sel of selectors) {
       let nodes;
-      try { nodes = document.querySelectorAll(sel); } catch { continue; }
+      try {
+        nodes = document.querySelectorAll(sel);
+      } catch {
+        continue;
+      }
       for (const el of nodes) {
-        if (el.hasAttribute("data-omnibox-adblock")) continue;
-        el.setAttribute("data-omnibox-adblock", "1");
+        if (el.hasAttribute('data-omnibox-adblock')) continue;
+        el.setAttribute('data-omnibox-adblock', '1');
         stat.hidden += 1;
-        if (el.tagName === "IFRAME") {
-          try { el.removeAttribute("src"); stat.removed += 1; } catch { /* 忽略 */ }
+        if (el.tagName === 'IFRAME') {
+          try {
+            el.removeAttribute('src');
+            stat.removed += 1;
+          } catch {
+            /* 忽略 */
+          }
         } else {
-          try { el.style.setProperty("display", "none", "important"); } catch { /* 忽略 */ }
+          try {
+            el.style.setProperty('display', 'none', 'important');
+          } catch {
+            /* 忽略 */
+          }
         }
       }
     }
@@ -71,36 +92,54 @@ const { ipcRenderer } = require("electron");
       style.dataset.hidden = String(stat.hidden);
       style.dataset.removed = String(stat.removed);
       style.dataset.selectors = String(selectors.length);
-      style.dataset.host = stat.host || "";
-    } catch { /* 忽略 */ }
+      style.dataset.host = stat.host || '';
+    } catch {
+      /* 忽略 */
+    }
   }
 
   // 动态插入的广告：MutationObserver 节流到 120ms，避免无限滚动页吃满 CPU
   let timer = null;
   const schedule = () => {
     if (timer) return;
-    timer = setTimeout(() => { timer = null; sweep(); }, 120);
+    timer = setTimeout(() => {
+      timer = null;
+      sweep();
+    }, 120);
   };
 
-  document.addEventListener("DOMContentLoaded", () => {
-    // 此刻 location 一定是最终 URL，按域名规则再取一次并覆盖样式
-    try {
-      const fresh = fetchPayload();
-      if (fresh && fresh.enabled) {
-        style.textContent = fresh.css || "";
-        selectors.length = 0;
-        selectors.push(...(Array.isArray(fresh.selectors) ? fresh.selectors : []));
-        stat.selectors = selectors.length;
-        stat.host = fresh.host || stat.host;
+  document.addEventListener(
+    'DOMContentLoaded',
+    () => {
+      // 此刻 location 一定是最终 URL，按域名规则再取一次并覆盖样式
+      try {
+        const fresh = fetchPayload();
+        if (fresh && fresh.enabled) {
+          style.textContent = fresh.css || '';
+          selectors.length = 0;
+          selectors.push(...(Array.isArray(fresh.selectors) ? fresh.selectors : []));
+          stat.selectors = selectors.length;
+          stat.host = fresh.host || stat.host;
+        }
+      } catch {
+        /* 沿用 document_start 的 payload */
       }
-    } catch { /* 沿用 document_start 的 payload */ }
 
-    try { attachStyle(); } catch { /* 忽略 */ }
-    sweep();
-    try {
-      new MutationObserver(schedule).observe(document.documentElement, {
-        childList: true, subtree: true,
-      });
-    } catch { /* 忽略 */ }
-  }, { once: true });
+      try {
+        attachStyle();
+      } catch {
+        /* 忽略 */
+      }
+      sweep();
+      try {
+        new MutationObserver(schedule).observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+        });
+      } catch {
+        /* 忽略 */
+      }
+    },
+    { once: true },
+  );
 })();

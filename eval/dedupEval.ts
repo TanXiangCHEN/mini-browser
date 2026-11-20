@@ -29,23 +29,17 @@
  * - 标注集（语料行数 / 指纹）与 eval/dedupBaseline.json 不一致 → FAIL 并提示重新确认基准；
  * - 标注集未变但 TP/FP/FN 与基准不一致 → FAIL 并提示重新确认基准。
  */
-import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
-import { CORPUS_VERSION, buildCorpusPages, type CorpusPage } from "./buildCorpus";
-import { ftsIndexText } from "../src/recall/fts";
-import { mirrorKeyOf } from "../src/recall/mirrorUrl";
-import { PersistentStore } from "../src/recall/persistentStore";
-import { simhash64, simhashDistance } from "../src/recall/simhash";
-import { canonicalUrl } from "../src/recall/types";
+import { createHash } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { CORPUS_VERSION, buildCorpusPages, type CorpusPage } from './buildCorpus';
+import { ftsIndexText } from '../src/recall/fts';
+import { mirrorKeyOf } from '../src/recall/mirrorUrl';
+import { PersistentStore } from '../src/recall/persistentStore';
+import { simhash64, simhashDistance } from '../src/recall/simhash';
+import { canonicalUrl } from '../src/recall/types';
 
 const NOW = Date.UTC(2026, 0, 1);
 
@@ -114,16 +108,16 @@ function pageLangGroup(page: CorpusPage): string {
   const urls = new Set<string>([canonicalUrl(page.url) || page.url]);
   for (const alt of page.hreflang) {
     const href = alt.href.trim();
-    if (href !== "") urls.add(canonicalUrl(href) || href);
+    if (href !== '') urls.add(canonicalUrl(href) || href);
   }
-  if (urls.size <= 1) return "";
+  if (urls.size <= 1) return '';
   return [...urls].sort()[0];
 }
 
 /** 真实落盘索引的内容组：hreflang 组键优先，否则退回 docId（正文仍是各存各的） */
 function storeClusters(pages: readonly CorpusPage[]): string[] {
-  const dir = mkdtempSync(join(tmpdir(), "dedup-eval-"));
-  const store = new PersistentStore(join(dir, "dedup.db"), { now: () => NOW });
+  const dir = mkdtempSync(join(tmpdir(), 'dedup-eval-'));
+  const store = new PersistentStore(join(dir, 'dedup.db'), { now: () => NOW });
   try {
     store.upsert(
       pages.map((p, i) => ({
@@ -142,8 +136,8 @@ function storeClusters(pages: readonly CorpusPage[]): string[] {
     store.flush();
     return pages.map((p) => {
       const view = store.debugGetDocument(p.url);
-      if (!view) return "<missing>";
-      return view.langGroup !== "" ? `g:${view.langGroup}` : `d:${view.docId}`;
+      if (!view) return '<missing>';
+      return view.langGroup !== '' ? `g:${view.langGroup}` : `d:${view.docId}`;
     });
   } finally {
     store.close();
@@ -152,10 +146,7 @@ function storeClusters(pages: readonly CorpusPage[]): string[] {
 }
 
 /** 把同一 hreflang 内容组的页面归到同一个簇（只归组，不合并正文） */
-function unionByLangGroup(
-  pages: readonly CorpusPage[],
-  clusters: readonly number[],
-): number[] {
+function unionByLangGroup(pages: readonly CorpusPage[], clusters: readonly number[]): number[] {
   const groupOf = pages.map(pageLangGroup);
   const parent = clusters.map((_, i) => i);
   const find = (x: number): number => {
@@ -175,7 +166,7 @@ function unionByLangGroup(
   const groupFirst = new Map<string, number>();
   pages.forEach((_, i) => {
     const g = groupOf[i];
-    if (g === "") return;
+    if (g === '') return;
     const first = groupFirst.get(g);
     if (first === undefined) groupFirst.set(g, i);
     else unite(first, i);
@@ -212,21 +203,21 @@ function tokenDf(pages: readonly CorpusPage[]): Map<string, number> {
 }
 
 function hashOf(page: CorpusPage, df?: Map<string, number>, maxDf?: number): string | null {
-  if (page.body.trim() === "") return null;
+  if (page.body.trim() === '') return null;
   if (!df || maxDf === undefined) return simhash64(page.body);
   const kept = ftsIndexText(page.body)
     .split(/\s+/)
     .filter((t) => (df.get(t) ?? 0) <= maxDf);
   if (kept.length === 0) return null;
-  return simhash64(kept.join(" "));
+  return simhash64(kept.join(' '));
 }
 
 /** 与 PersistentStore.sameLangOnly 同口径：任一语言未知则允许合并 */
 function sameLang(a: string, b: string): boolean {
-  const cut = (s: string): string => (s.trim().toLowerCase().split(/[-_]/)[0] ?? "");
+  const cut = (s: string): string => s.trim().toLowerCase().split(/[-_]/)[0] ?? '';
   const la = cut(a);
   const lb = cut(b);
-  if (la === "" || lb === "") return true;
+  if (la === '' || lb === '') return true;
   return la === lb;
 }
 
@@ -239,15 +230,15 @@ function simulate(pages: readonly CorpusPage[], cfg: DedupConfig): number[] {
 
   for (let i = 0; i < pages.length; i += 1) {
     const hash = hashOf(pages[i], df, cfg.maxDf);
-    const mirrorKey = mirrorKeyOf(pages[i].url) ?? "";
+    const mirrorKey = mirrorKeyOf(pages[i].url) ?? '';
     let best: SimDoc | null = null;
 
     // 1) URL 结构镜像优先（与存储层 findMirror 一致，不依赖正文相似度）
-    if (mirrorKey !== "") {
+    if (mirrorKey !== '') {
       for (const doc of docs) {
         if (!doc.mirrorKeys.has(mirrorKey)) continue;
         if (!sameLang(doc.lang, pages[i].lang)) continue;
-        if (doc.body.trim() === "" && pages[i].body.trim() !== "") continue;
+        if (doc.body.trim() === '' && pages[i].body.trim() !== '') continue;
         if (!best || doc.visits > best.visits) best = doc;
       }
     }
@@ -278,17 +269,17 @@ function simulate(pages: readonly CorpusPage[], cfg: DedupConfig): number[] {
 
     if (best) {
       best.visits += 1;
-      if (mirrorKey !== "") best.mirrorKeys.add(mirrorKey);
+      if (mirrorKey !== '') best.mirrorKeys.add(mirrorKey);
       clusters.push(best.cluster);
     } else {
       docs.push({
         cluster: docs.length,
-        hash: hash ?? "",
+        hash: hash ?? '',
         titleIndex: i,
         body: pages[i].body,
         visits: 1,
         lang: pages[i].lang,
-        mirrorKeys: new Set(mirrorKey === "" ? [] : [mirrorKey]),
+        mirrorKeys: new Set(mirrorKey === '' ? [] : [mirrorKey]),
       });
       clusters.push(docs.length - 1);
     }
@@ -296,7 +287,10 @@ function simulate(pages: readonly CorpusPage[], cfg: DedupConfig): number[] {
   return clusters.map((c) => c);
 }
 
-function pairStats(pages: readonly CorpusPage[], clusters: readonly (string | number)[]): PairStats {
+function pairStats(
+  pages: readonly CorpusPage[],
+  clusters: readonly (string | number)[],
+): PairStats {
   const truth = truthPairSet(pages);
   const byCluster = new Map<string, number[]>();
   clusters.forEach((c, i) => {
@@ -335,10 +329,10 @@ function relation(i: number, j: number, pages: readonly CorpusPage[]): string {
   const sameSubj = a.subject === b.subject;
   const sameCat = a.category === b.category;
   const sameLang = a.lang === b.lang;
-  if (sameSubj && sameCat) return "同主题·同类目";
-  if (sameSubj) return sameLang ? "同主题·跨类目·同语言" : "同主题·跨类目·跨语言";
-  if (sameCat) return sameLang ? "跨主题·同类目·同语言" : "跨主题·同类目·跨语言";
-  return sameLang ? "跨主题·跨类目·同语言" : "跨主题·跨类目·跨语言";
+  if (sameSubj && sameCat) return '同主题·同类目';
+  if (sameSubj) return sameLang ? '同主题·跨类目·同语言' : '同主题·跨类目·跨语言';
+  if (sameCat) return sameLang ? '跨主题·同类目·同语言' : '跨主题·同类目·跨语言';
+  return sameLang ? '跨主题·跨类目·同语言' : '跨主题·跨类目·跨语言';
 }
 
 function printStats(name: string, s: PairStats): void {
@@ -355,7 +349,7 @@ function printStats(name: string, s: PairStats): void {
 /** 去重基准文件：把「期望的标注集与结果」落盘，避免每次按新分母静默重算 */
 export const DEDUP_BASELINE_PATH = join(
   dirname(fileURLToPath(import.meta.url)),
-  "dedupBaseline.json",
+  'dedupBaseline.json',
 );
 
 /**
@@ -390,14 +384,14 @@ export function annotationDigest(pages: readonly CorpusPage[]): string {
     .map((p) =>
       [
         p.url,
-        p.sameContent ?? "",
+        p.sameContent ?? '',
         p.lang,
         p.kind,
-        p.hreflang.map((h) => `${h.hreflang}:${h.href}`).join(","),
-      ].join("\u0001"),
+        p.hreflang.map((h) => `${h.hreflang}:${h.href}`).join(','),
+      ].join('\u0001'),
     )
-    .join("\u0002");
-  return createHash("sha256").update(text).digest("hex");
+    .join('\u0002');
+  return createHash('sha256').update(text).digest('hex');
 }
 
 export interface DedupGateInput {
@@ -431,7 +425,7 @@ export function evaluateDedupGate(input: DedupGateInput): DedupGateDecision {
 
   if (input.baseline === null) {
     failures.push(
-      "缺少去重基准文件 eval/dedupBaseline.json（运行 npm run eval:dedup -- --update-baseline 建立基准）",
+      '缺少去重基准文件 eval/dedupBaseline.json（运行 npm run eval:dedup -- --update-baseline 建立基准）',
     );
   }
   if (input.baseline && input.annotation) {
@@ -446,11 +440,7 @@ export function evaluateDedupGate(input: DedupGateInput): DedupGateDecision {
       );
     } else if (input.counts) {
       const c = input.counts;
-      if (
-        b.result.tp !== c.tp ||
-        b.result.fp !== c.fp ||
-        b.result.fn !== c.fn
-      ) {
+      if (b.result.tp !== c.tp || b.result.fp !== c.fp || b.result.fn !== c.fn) {
         needsRebaseline = true;
         failures.push(
           `合并结果与基准不一致（基准 TP/FP/FN = ${b.result.tp}/${b.result.fp}/${b.result.fn}，本次 = ${c.tp}/${c.fp}/${c.fn}）：如为预期变化，请运行 npm run eval:dedup -- --update-baseline 重新确认基准`,
@@ -468,16 +458,13 @@ export function evaluateDedupGate(input: DedupGateInput): DedupGateDecision {
     );
   }
   if (!input.consistencyOk) {
-    failures.push("模拟器与真实存储分簇不一致（测量与实现已脱节）");
+    failures.push('模拟器与真实存储分簇不一致（测量与实现已脱节）');
   }
   return { ok: failures.length === 0, failures, needsRebaseline };
 }
 
 /** 两组分簇标签是否等价（同一划分，标签本身可以不同） */
-function samePartition(
-  a: readonly (string | number)[],
-  b: readonly (string | number)[],
-): boolean {
+function samePartition(a: readonly (string | number)[], b: readonly (string | number)[]): boolean {
   if (a.length !== b.length) return false;
   const forward = new Map<string, string>();
   const backward = new Map<string, string>();
@@ -498,7 +485,7 @@ function samePartition(
 function loadDedupBaseline(): DedupBaselineFile | null {
   if (!existsSync(DEDUP_BASELINE_PATH)) return null;
   try {
-    return JSON.parse(readFileSync(DEDUP_BASELINE_PATH, "utf8")) as DedupBaselineFile;
+    return JSON.parse(readFileSync(DEDUP_BASELINE_PATH, 'utf8')) as DedupBaselineFile;
   } catch {
     return null;
   }
@@ -506,17 +493,17 @@ function loadDedupBaseline(): DedupBaselineFile | null {
 
 function main(): void {
   const argv = process.argv.slice(2);
-  const detail = argv.includes("--detail");
-  const updateBaseline = argv.includes("--update-baseline");
+  const detail = argv.includes('--detail');
+  const updateBaseline = argv.includes('--update-baseline');
   // 归档页是同一主题的「过时版本」，不是同内容重复；纳入会污染去重 TP/FP 口径
-  const pages = buildCorpusPages().filter((p) => p.kind !== "archive");
+  const pages = buildCorpusPages().filter((p) => p.kind !== 'archive');
   const truth = truthPairSet(pages);
   const nonDupPairs = (pages.length * (pages.length - 1)) / 2 - truth.size;
   /** 本次标注集身份：与基准比对，变化时显式提示重新确认 */
   const annotation = { pages: pages.length, digest: annotationDigest(pages) };
   let baseline = loadDedupBaseline();
 
-  console.log("== 标注集 ==");
+  console.log('== 标注集 ==');
   console.log(`语料版本        ${CORPUS_VERSION}`);
   console.log(`语料            ${pages.length} 篇（已排除 archive：过时版本不是同内容重复）`);
   console.log(`真重复对        ${truth.size}`);
@@ -525,7 +512,7 @@ function main(): void {
   // 1) 当前策略（真实落盘索引：物理合并 + hreflang 内容组）
   const clusters = storeClusters(pages);
   const current = pairStats(pages, clusters);
-  printStats("当前策略（真实落盘索引：d≤3 + 标题J≥0.8 + URL镜像 + hreflang 内容组）", current);
+  printStats('当前策略（真实落盘索引：d≤3 + 标题J≥0.8 + URL镜像 + hreflang 内容组）', current);
 
   // 1.1) 基准：钉住标注集与期望结果，语料变化时必须显式重新确认
   if (updateBaseline) {
@@ -544,11 +531,7 @@ function main(): void {
       minRecall: MIN_DEDUP_RECALL,
       note: `同 sameContent 组内两两为真重复；URL 结构镜像（站点前缀 / 跟踪参数）归并后 ${current.truthPairs} 对全部可达`,
     };
-    writeFileSync(
-      DEDUP_BASELINE_PATH,
-      `${JSON.stringify(file, null, 2)}\n`,
-      "utf8",
-    );
+    writeFileSync(DEDUP_BASELINE_PATH, `${JSON.stringify(file, null, 2)}\n`, 'utf8');
     baseline = file;
     console.log(`\n已写入去重基准：${DEDUP_BASELINE_PATH}`);
   }
@@ -577,34 +560,32 @@ function main(): void {
         const rel = relation(list[a], list[b], pages);
         fpByRelation.set(rel, (fpByRelation.get(rel) ?? 0) + 1);
         if (fpExamples.length < 3 && list.length >= 2) {
-          fpExamples.push(
-            `  - [${rel}] ${pages[list[a]].url} ↔ ${pages[list[b]].url}`,
-          );
+          fpExamples.push(`  - [${rel}] ${pages[list[a]].url} ↔ ${pages[list[b]].url}`);
         }
       }
     }
   }
   console.log(`\n误合并簇         ${badClusters.length} 个（每簇 ≥2 篇）`);
-  console.log("误合并对的构成：");
+  console.log('误合并对的构成：');
   for (const [rel, n] of [...fpByRelation.entries()].sort((a, b) => b[1] - a[1])) {
     console.log(`  ${rel.padEnd(24)} ${n} 对`);
   }
   if (fpExamples.length > 0) {
-    console.log("示例：");
+    console.log('示例：');
     for (const line of fpExamples) console.log(line);
   }
 
   // 2) 真重复对的 hash 距离与合并结果
-  console.log("\n真重复对明细：");
+  console.log('\n真重复对明细：');
   const merged = new Map<string, string>();
   for (const key of truth) {
-    const [a, b] = key.split("-").map(Number);
-    merged.set(key, clusters[a] === clusters[b] ? "合并" : "未合并");
+    const [a, b] = key.split('-').map(Number);
+    merged.set(key, clusters[a] === clusters[b] ? '合并' : '未合并');
   }
   let crossLangPairs = 0;
   let crossLangMerged = 0;
   for (const key of truth) {
-    const [a, b] = key.split("-").map(Number);
+    const [a, b] = key.split('-').map(Number);
     if (pages[a].lang === pages[b].lang) continue;
     crossLangPairs += 1;
     if (clusters[a] === clusters[b]) crossLangMerged += 1;
@@ -614,21 +595,21 @@ function main(): void {
   let maxUnmerged = 0;
   const fnByKind = new Map<string, number>();
   for (const key of [...truth].sort()) {
-    const [a, b] = key.split("-").map(Number);
+    const [a, b] = key.split('-').map(Number);
     const ha = hashOf(pages[a]);
     const hb = hashOf(pages[b]);
     const dist = ha && hb ? simhashDistance(ha, hb) : 64;
     const state = merged.get(key);
-    if (state === "合并") maxMerged = Math.max(maxMerged, dist);
+    if (state === '合并') maxMerged = Math.max(maxMerged, dist);
     else {
       minUnmerged = Math.min(minUnmerged, dist);
       maxUnmerged = Math.max(maxUnmerged, dist);
       const kind =
         pages[a].lang !== pages[b].lang
-          ? "多语言版本（含跨语言镜像）"
-          : [pages[a].kind, pages[b].kind].includes("mirror")
-            ? "同语言镜像"
-            : "同语言兄弟页";
+          ? '多语言版本（含跨语言镜像）'
+          : [pages[a].kind, pages[b].kind].includes('mirror')
+            ? '同语言镜像'
+            : '同语言兄弟页';
       fnByKind.set(kind, (fnByKind.get(kind) ?? 0) + 1);
     }
     if (detail) {
@@ -638,8 +619,10 @@ function main(): void {
     }
   }
   console.log(`  合并对的最大距离 = ${maxMerged}`);
-  console.log(`  未合并对的最小距离 = ${minUnmerged === Number.POSITIVE_INFINITY ? "n/a" : minUnmerged}`);
-  console.log("漏合并构成：");
+  console.log(
+    `  未合并对的最小距离 = ${minUnmerged === Number.POSITIVE_INFINITY ? 'n/a' : minUnmerged}`,
+  );
+  console.log('漏合并构成：');
   for (const [kind, n] of fnByKind) console.log(`  ${kind.padEnd(12)} ${n} 对`);
   console.log(
     `跨语言真重复对  ${crossLangPairs} 对，已归入同一内容组 ${crossLangMerged} 对（正文各自独立存储）`,
@@ -647,22 +630,22 @@ function main(): void {
 
   // 3) 候选策略网格（模拟器）
   const configs: DedupConfig[] = [
-    { label: "d≤3（无标题判据 = 修复前）", maxDistance: 3 },
-    { label: "d≤3 + 标题J≥0.8（修复后，正文一致豁免）", maxDistance: 3, titleMinJaccard: 0.8 },
-    { label: "d≤2", maxDistance: 2 },
-    { label: "d≤1", maxDistance: 1 },
-    { label: "d≤0", maxDistance: 0 },
-    { label: "d≤3 + 标题J≥0.6", maxDistance: 3, titleMinJaccard: 0.6 },
-    { label: "d≤3 + DF≤120", maxDistance: 3, maxDf: 120 },
-    { label: "d≤3 + DF≤60", maxDistance: 3, maxDf: 60 },
-    { label: "d≤3 + DF≤30", maxDistance: 3, maxDf: 30 },
-    { label: "d≤2 + 标题J≥0.8", maxDistance: 2, titleMinJaccard: 0.8 },
+    { label: 'd≤3（无标题判据 = 修复前）', maxDistance: 3 },
+    { label: 'd≤3 + 标题J≥0.8（修复后，正文一致豁免）', maxDistance: 3, titleMinJaccard: 0.8 },
+    { label: 'd≤2', maxDistance: 2 },
+    { label: 'd≤1', maxDistance: 1 },
+    { label: 'd≤0', maxDistance: 0 },
+    { label: 'd≤3 + 标题J≥0.6', maxDistance: 3, titleMinJaccard: 0.6 },
+    { label: 'd≤3 + DF≤120', maxDistance: 3, maxDf: 120 },
+    { label: 'd≤3 + DF≤60', maxDistance: 3, maxDf: 60 },
+    { label: 'd≤3 + DF≤30', maxDistance: 3, maxDf: 30 },
+    { label: 'd≤2 + 标题J≥0.8', maxDistance: 2, titleMinJaccard: 0.8 },
   ];
 
-  console.log("\n== 候选策略（同一标注集） ==");
-  console.log("策略".padEnd(30) + "TP / FP / FN".padEnd(18) + "精确率   召回率");
+  console.log('\n== 候选策略（同一标注集） ==');
+  console.log('策略'.padEnd(30) + 'TP / FP / FN'.padEnd(18) + '精确率   召回率');
   const implemented: DedupConfig = {
-    label: "d≤3 + 标题J≥0.8（修复后，正文一致豁免）",
+    label: 'd≤3 + 标题J≥0.8（修复后，正文一致豁免）',
     maxDistance: 3,
     titleMinJaccard: 0.8,
   };
@@ -685,8 +668,8 @@ function main(): void {
   }
   console.log(
     consistencyOk
-      ? "一致性校验：模拟器与真实存储在修复后参数下分簇完全一致"
-      : "一致性校验：模拟器与真实存储分簇不一致（判 FAIL）",
+      ? '一致性校验：模拟器与真实存储在修复后参数下分簇完全一致'
+      : '一致性校验：模拟器与真实存储分簇不一致（判 FAIL）',
   );
 
   // 4) 基准与硬门禁判定
@@ -699,10 +682,10 @@ function main(): void {
     counts: { tp: current.tp, fp: current.fp, fn: current.fn },
     baseline,
   });
-  console.log("\n== 基准（钉住的期望值） ==");
+  console.log('\n== 基准（钉住的期望值） ==');
   if (baseline) {
     console.log(`基准生成时间    ${baseline.generatedAt}`);
-    console.log(`基准语料版本    ${baseline.corpusVersion ?? "（旧基准未记录）"}`);
+    console.log(`基准语料版本    ${baseline.corpusVersion ?? '（旧基准未记录）'}`);
     console.log(
       `基准语料 / 真重复对 ${baseline.corpus.pages} 篇 / ${baseline.truthPairs} 对（指纹 ${baseline.corpus.annotationSha256.slice(0, 12)}）`,
     );
@@ -715,38 +698,32 @@ function main(): void {
     const same =
       baseline.corpus.pages === annotation.pages &&
       baseline.corpus.annotationSha256 === annotation.digest;
-    console.log(
-      `标注集校验      ${same ? "与基准一致" : "已变化（需重新确认基准）"}`,
-    );
+    console.log(`标注集校验      ${same ? '与基准一致' : '已变化（需重新确认基准）'}`);
   } else {
-    console.log(
-      "未找到 eval/dedupBaseline.json：首次运行请加 --update-baseline 建立基准",
-    );
+    console.log('未找到 eval/dedupBaseline.json：首次运行请加 --update-baseline 建立基准');
   }
-  console.log("\n== 门禁判定 ==");
+  console.log('\n== 门禁判定 ==');
   console.log(
-    `误合并对数      ${current.fp} 对（门禁：> 0 即 FAIL，无容差）  ${current.fp > 0 ? "FAIL" : "ok"}`,
+    `误合并对数      ${current.fp} 对（门禁：> 0 即 FAIL，无容差）  ${current.fp > 0 ? 'FAIL' : 'ok'}`,
   );
   console.log(
     `精确率          ${(current.precision * 100).toFixed(2)}%（不单独设阈值；FP=0 已等价于 100%）`,
   );
   console.log(
-    `真重复召回率    ${(current.recall * 100).toFixed(2)}%（门禁：≥ ${(MIN_DEDUP_RECALL * 100).toFixed(0)}%）  ${current.recall >= MIN_DEDUP_RECALL ? "ok" : "FAIL"}`,
+    `真重复召回率    ${(current.recall * 100).toFixed(2)}%（门禁：≥ ${(MIN_DEDUP_RECALL * 100).toFixed(0)}%）  ${current.recall >= MIN_DEDUP_RECALL ? 'ok' : 'FAIL'}`,
   );
   console.log(
     `  跨语言对      ${crossLangMerged} / ${crossLangPairs} 已归入同一内容组（正文各自独立存储）`,
   );
-  console.log(`一致性校验      ${consistencyOk ? "ok" : "FAIL（测量与实现已脱节）"}`);
+  console.log(`一致性校验      ${consistencyOk ? 'ok' : 'FAIL（测量与实现已脱节）'}`);
   if (gate.ok) {
-    console.log("结论            PASS");
+    console.log('结论            PASS');
   } else {
-    console.log("结论            FAIL");
+    console.log('结论            FAIL');
     for (const failure of gate.failures) console.log(`  - ${failure}`);
   }
   if (gate.needsRebaseline) {
-    console.log(
-      "提示            标注集或合并结果已变化，需要重新确认基准后才能继续使用本门禁",
-    );
+    console.log('提示            标注集或合并结果已变化，需要重新确认基准后才能继续使用本门禁');
   }
   process.exitCode = gate.ok ? 0 : 1;
 }

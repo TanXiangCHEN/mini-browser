@@ -22,9 +22,8 @@ export function summarize(values) {
     return { n: 0, min: 0, max: 0, mean: 0, sigma: 0, p50: 0, p95: 0, p99: 0 };
   }
   const mean = arr.reduce((a, b) => a + b, 0) / arr.length;
-  const variance = arr.length > 1
-    ? arr.reduce((a, b) => a + (b - mean) ** 2, 0) / (arr.length - 1)
-    : 0;
+  const variance =
+    arr.length > 1 ? arr.reduce((a, b) => a + (b - mean) ** 2, 0) / (arr.length - 1) : 0;
   return {
     n: arr.length,
     min: Math.min(...arr),
@@ -71,7 +70,9 @@ export function parseJsonl(text) {
     try {
       const v = JSON.parse(line);
       if (v && typeof v === "object") out.push(v);
-    } catch { /* 半行，忽略 */ }
+    } catch {
+      /* 半行，忽略 */
+    }
   }
   return out;
 }

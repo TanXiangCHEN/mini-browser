@@ -50,7 +50,11 @@ const NAV_SCRIPT = `(() => {
 })()`;
 
 function safeHost(url) {
-  try { return new URL(String(url || "")).host || ""; } catch { return ""; }
+  try {
+    return new URL(String(url || "")).host || "";
+  } catch {
+    return "";
+  }
 }
 
 /**
@@ -61,7 +65,13 @@ function safeHost(url) {
  * @param {() => number} [opts.now]
  * @param {function} [opts.execute] 可注入的 executeJavaScript（测试用）
  */
-export function createPerfCollector({ userDataDir, env = process.env, label, now = Date.now, execute } = {}) {
+export function createPerfCollector({
+  userDataDir,
+  env = process.env,
+  label,
+  now = Date.now,
+  execute,
+} = {}) {
   const enabled = perfEnabled(env);
   const runLabel = label || env?.[PERF_LABEL_ENV] || "run";
   const pending = new Map(); // tabId -> { t0, url }
@@ -121,7 +131,11 @@ export function createPerfCollector({ userDataDir, env = process.env, label, now
       detail = { ok: false, error: String(err?.message ?? err) };
     }
     write("nav.jsonl", {
-      ts: now(), tabId, url, host: safeHost(url), wall,
+      ts: now(),
+      tabId,
+      url,
+      host: safeHost(url),
+      wall,
       ttfb: detail?.ttfb || 0,
       dcl: detail?.dcl || 0,
       load: detail?.load || 0,

@@ -66,7 +66,9 @@ export function classifyStreamFailure(err, info = {}) {
   const contentType = String(err?.contentType || "").toLowerCase();
   const stage = String(err?.stage || info.stage || "整片拷贝").slice(0, 40);
   const keyStage = /密钥/.test(stage);
-  const host = String(info.host || "").replace(/[\r\n]/g, "").slice(0, 80);
+  const host = String(info.host || "")
+    .replace(/[\r\n]/g, "")
+    .slice(0, 80);
   const where = host ? `（${host}）` : "";
 
   let code = "unknown";
@@ -77,23 +79,28 @@ export function classifyStreamFailure(err, info = {}) {
   if (keyStage && (status === 401 || status === 403 || status === 404 || status === 410)) {
     // 密钥接口比分片地址更容易过期：单独说明，别让用户以为是「防盗链挡了视频」。
     code = status === 404 || status === 410 ? "expired" : "blocked";
-    note = `清单里的 HLS 解密密钥取不到${where}（HTTP ${status}）：${raw.slice(0, 160)}。` +
+    note =
+      `清单里的 HLS 解密密钥取不到${where}（HTTP ${status}）：${raw.slice(0, 160)}。` +
       "密钥通常带来源页校验或时效签名，没有密钥就无法还原加密分片。";
-    hint = "保持播放页不刷新、不跳转，重新播放视频 3~5 秒后立即点虚线框重试，让站点重新下发清单与密钥。";
+    hint =
+      "保持播放页不刷新、不跳转，重新播放视频 3~5 秒后立即点虚线框重试，让站点重新下发清单与密钥。";
   } else if (keyStage && /密钥|16 字节/.test(raw)) {
     code = "notmedia";
-    note = `HLS 解密密钥不可用${where}：${raw.slice(0, 200)}。` +
+    note =
+      `HLS 解密密钥不可用${where}：${raw.slice(0, 200)}。` +
       "为避免把密文写成打不开的 .mp4，本次没有落盘。";
     hint = "重新播放视频后重试；若站点使用了非标准密钥格式，请改用支持该协议的外部工具。";
     retryable = false;
   } else if (status === 401 || status === 403) {
     code = "blocked";
-    note = `站点拒绝了视频分片请求${where}（HTTP ${status}：防盗链 / 签名校验未通过）。` +
+    note =
+      `站点拒绝了视频分片请求${where}（HTTP ${status}：防盗链 / 签名校验未通过）。` +
       "这通常是因为地址已过期，或请求头里的来源页与当前播放页不一致。";
     hint = REFRESH_HINT;
   } else if (status === 404 || status === 410) {
     code = "expired";
-    note = `视频分片地址已失效${where}（HTTP ${status}：签名过期 / 文件已清理）。` +
+    note =
+      `视频分片地址已失效${where}（HTTP ${status}：签名过期 / 文件已清理）。` +
       "候选列表里保留的是之前播放时嗅探到的地址，不能隔几分钟再用。";
     hint = REFRESH_HINT;
   } else if (status === 429) {
@@ -109,12 +116,16 @@ export function classifyStreamFailure(err, info = {}) {
     note = `${raw.slice(0, 220)}`;
     hint = "本工具不解密加密内容，请改用 yt-dlp / ffmpeg 等支持密钥的工具。";
     retryable = false;
-  } else if (/只有图片|非视频地址|不是视频分片|不是视频数据|拼接结果|返回的是|网页|错误页/.test(raw)
-    || /text\/html|application\/json/i.test(contentType)) {
+  } else if (
+    /只有图片|非视频地址|不是视频分片|不是视频数据|拼接结果|返回的是|网页|错误页/.test(raw) ||
+    /text\/html|application\/json/i.test(contentType)
+  ) {
     code = "notmedia";
-    note = `服务器返回的不是可拼接的视频分片${where}：${raw.slice(0, 220)}。` +
+    note =
+      `服务器返回的不是可拼接的视频分片${where}：${raw.slice(0, 220)}。` +
       "为避免生成打不开的 .mp4，本次没有落盘任何文件（0 B）。";
-    hint = "先让视频真正播放并缓冲几秒，再点虚线框选带 TS / fMP4 标注的分片组；" +
+    hint =
+      "先让视频真正播放并缓冲几秒，再点虚线框选带 TS / fMP4 标注的分片组；" +
       "若站点用图片序列播放或内容已加密，本工具无法转成视频。";
     retryable = false;
   } else if (/空响应|ERR_EMPTY_RESPONSE|没有返回任何数据|服务器未返回任何数据/.test(raw)) {
