@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "vitest run --pool=vmForks",
+    "test": "vitest run --pool=vmForks && node --test android-bridge/android-crashfix-regression.test.mjs android-bridge/android-layout.test.mjs android-bridge/android-mainthread-regression.test.mjs android-bridge/android-performance.test.mjs android-bridge/android-plugin-registration.test.mjs android-bridge/diagnostics.test.mjs android-bridge/media-copy.test.mjs android-bridge/native-bridge-regression.test.mjs android-bridge/nav-param-alignment.test.mjs android-bridge/omnibox-shim.test.mjs android-stage0/MiniBrowser-Android/tests/fixture.test.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -47,6 +47,7 @@
     "relay:e2e": "node scripts/check-media-relay-e2e.mjs",
     "long:check": "node scripts/check-long-stream.mjs",
     "grabber:e2e": "node scripts/verify-grabber.mjs",
+    "grabber:real": "node scripts/verify-real-product-video.mjs",
     "frame:test": "node scripts/check-frame-bridge.mjs",
     "frame:e2e": "node scripts/verify-frame-grab.mjs",
     "frame:drag": "node scripts/verify-cross-frame-drag.mjs",
@@ -85,7 +86,21 @@
     "build:check": "node scripts/build.mjs --dry-run",
     "rollback": "node scripts/rollback.mjs",
     "rollback:config": "node scripts/rollback-config.mjs",
-    "clienthints:check": "node scripts/check-client-hints.mjs"
+    "clienthints:check": "node scripts/check-client-hints.mjs",
+    "bridge:check": "node scripts/check-android-bridge.mjs",
+    "android:shim:test": "node --test android-bridge/android-crashfix-regression.test.mjs android-bridge/android-layout.test.mjs android-bridge/android-mainthread-regression.test.mjs android-bridge/android-performance.test.mjs android-bridge/android-plugin-registration.test.mjs android-bridge/diagnostics.test.mjs android-bridge/media-copy.test.mjs android-bridge/native-bridge-regression.test.mjs android-bridge/nav-param-alignment.test.mjs android-bridge/omnibox-shim.test.mjs android-stage0/MiniBrowser-Android/tests/fixture.test.mjs",
+    "android:shim:build": "node android-bridge/build-shim.mjs",
+    "android:params:check": "node --test android-bridge/nav-param-alignment.test.mjs",
+    "android:perf:test": "node --test android-bridge/android-performance.test.mjs",
+    "roundtable:long": "node scripts/check-roundtable-long.mjs",
+    "desktop:notepad": "node scripts/check-desktop-notepad.mjs",
+    "desktop:uia": "node scripts/check-desktop-uia.mjs",
+    "desktop:explorer": "node scripts/check-desktop-explorer.mjs",
+    "desktop:explorer:cn": "node scripts/check-desktop-explorer-cn.mjs",
+    "desktop:controller": "node scripts/check-desktop-controller.mjs",
+    "installed:check": "node scripts/check-installed-package.mjs",
+    "installed:desktop": "node scripts/check-installed-desktop.mjs",
+    "r02:migration": "node scripts/check-r02-migration.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

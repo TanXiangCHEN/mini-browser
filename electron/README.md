@@ -1,6 +1,6 @@
 # Electron 真浏览器模式
 
-iframe 换成 `WebContentsView`（真 Chromium 视图），任意网站可正常打开、登录、交互。
+iframe 换成 `WebContentsView`（独立 Chromium 视图）；网站能否打开仍取决于网址、DNS、网络环境和站点策略。
 
 ## 启动
 
@@ -13,9 +13,13 @@ npm run app:check  # 自检：启动→加载站点→打印结论后退出
 首次启动会自动拉起本地检索引擎（`demo/server.ts`，端口 4321）。
 若只想纯浏览不要引擎：设置环境变量 `OMNIBOX_NO_ENGINE=1`。
 
-### 代理配置（最重要）
+### 网络故障与代理配置
 
-**图形界面配置**（推荐）：右上角 ⚙ 设置 → 网络 → 填代理地址 → 保存，立即生效，无需重启。
+**先排查网址和 DNS**：遇到 `-105`（`ERR_NAME_NOT_RESOLVED`）时，先核对完整域名，再用系统浏览器、其他设备或手机流量交叉测试。Windows 可执行 `nslookup 完整域名` 和 `nslookup 完整域名 223.5.5.5` 对比结果。
+如果公共 DNS 也返回 `NXDOMAIN`，说明该域名当前不存在，需更换有效网址或由网站方修复 DNS；清缓存、改代码或配置代理都不能恢复它。`-137` 则表示 DNS 解析过程失败，不等同于域名一定不存在。
+只有确认网站需要特定网络出口、且已有合规代理环境时，才配置下面的代理；不要把所有网络错误都归因于“代理未开”。
+
+**图形界面配置**：右上角 ⚙ 设置 → 网络 → 填代理地址 → 保存，立即生效，无需重启。
 
 **命令行配置**：
 
@@ -3212,10 +3216,16 @@ release/latest.json 一字未动）。`update:check` 全绿并对旧清单给出
 
 1. 打开 🗣 面板 → 点「开启协作」：主进程启动只监听 `127.0.0.1` 的桥（默认 17861），
    每次开启生成新令牌；关闭或退出浏览器立即停服并清空令牌。
+   **端口自动发现**：17861 被别的实例占住时不再直接失败，而是退回系统分配的空闲端口，
+   实际端口写进 `roundtable-hub.json` 与「复制接入信息」，状态卡会说明「默认端口被占用」。
+   外部 Agent 不要写死端口；MCP 侧连不上原地址时会重读连接信息文件、自动改连新端口。
 2. 用「＋ 模拟嘉宾」先跑一遍零配置演示，确认汇报链路通了。
 3. 按实际环境添加成员：Ollama / OpenAI 兼容端点 / 命令行智能体 / MCP 桥接 / 人工中转。
 4. 填群主题和轮数（1–5），点「开始群汇报」。每位成员轮流汇报自己**真正完成或推进**的工作，
    群助手负责开场、换轮、收尾归纳。没有实质进展的成员会被跳过，不刷屏。
+5. 命令行智能体需要自己的 Key（如 `ANTHROPIC_API_KEY`）时，在成员卡的
+   「额外环境变量」里写变量名：内核只给子进程基础变量（PATH / HOME / TEMP 等），
+   白名单里的才会额外继承，`NODE_OPTIONS` 这类能改变启动行为的键会被忽略。
 
 成员的汇报严格按两行格式输出并被内核解析成卡片：
 
@@ -3252,7 +3262,7 @@ release/latest.json 一字未动）。`update:check` 全绿并对旧清单给出
     "mini-browser-roundtable": {
       "command": "node",
       "args": ["<项目目录>/electron/roundtable/mcp-server.mjs"],
-      "env": { "MB_RT_URL": "http://127.0.0.1:17861", "MB_RT_TOKEN": "<连接令牌>", "MB_RT_GROUP": "grp-xxx" }
+      "env": { "MB_RT_URL": "http://127.0.0.1:17861", "MB_RT_TOKEN": "<发言令牌>", "MB_RT_ADMIN_TOKEN": "<管理令牌>", "MB_RT_GROUP": "grp-xxx" }
     }
   }
 }
@@ -3269,9 +3279,12 @@ Agent 可调用：
 | `roundtable_message` | 以用户身份插话 |
 | `roundtable_transcript` / `roundtable_state` | 读消息与状态 |
 | `roundtable_start` / `roundtable_stop` | 开始 / 停止群汇报 |
+| `roundtable_pause` / `roundtable_resume` | 暂停并保存断点 / 从断点继续（重启后也可续跑） |
+| `roundtable_tasks` / `roundtable_task` | 任务看板与认领 / 完工 / 验收（`create`/`claim`/`complete`/`accept`/`reject`）；汇报带 `taskId` 自动完工 |
 
-所有读写群的工具都接受可选 `group` 参数（项目群 ID），不传则用 `MB_RT_GROUP` 或当前群。
-UI 里群聊区顶部是横排项目群切换栏，状态条的「成员」按钮打开微信式群成员列表，可直接编辑成员名称和职务。
+所有读写群的工具都接受可选 `group` 参数（项目群 ID），不传则用 `MB_RT_GROUP` 或当前群。MCP 握手后会自动订阅 `notifications/message`，轮到某嘉宾时直接收到通知，不必轮询 `/state`。
+UI 里群聊区顶部是横排项目群切换栏，状态条的「成员」按钮打开微信式群成员列表，可直接编辑成员名称和职务；「任务看板」标签可建任务、认领、验收，汇报卡片会显示任务 ID、状态与产物。
+模型侧支持给嘉宾配置备用路由（`routes`）：按角色识别推理 / 代码 / 审阅等能力偏好，端点探测失败会冷却 30 秒并自动降级；提示词用轻量全文召回早期结论，不再只读最近 6 条。
 
 不支持 MCP 但能发 HTTP 的程序，直接 `POST /groups`（建群）、`POST /join`、`POST /profile`（改名片）、`POST /report`、`POST /say` 即可。
 `POST /report` 的 body：`{"name":"我的Agent","role":"写作","project":"项目名","content":"完成了什么","group":"grp-xxx"}`，
@@ -3282,8 +3295,471 @@ UI 里群聊区顶部是横排项目群切换栏，状态条的「成员」按�
 
 - 渲染层 CSP 的 `connect-src` 不允许直连模型端点，所有外部请求必须由主进程代理。
 - API Key、桥令牌、嘉宾令牌都不进入 UI 状态快照；只能通过可信 IPC 的「复制接入信息」一次性取得。
-- 桥服务校验 Host 头（防 DNS rebinding）、请求体上限 256KB、令牌除 `/health` 外全量校验。
-- 项目群清单落在用户数据目录 `roundtable-groups.json`，各群消息与配置在 `rt-groups/<群ID>/roundtable.json`（旧单群存档自动迁移为「默认项目群」），桥信息在 `roundtable-hub.json`；关闭后令牌清空。
+- 桥服务校验 Host 头（防 DNS rebinding）、请求体上限 256KB、令牌除 `/health` 外全量校验；令牌分管理 / 发言 / 只读三级，管理操作需要 `MB_RT_ADMIN_TOKEN`。
+- 项目群清单落在用户数据目录 `roundtable-groups.json`，各群消息与配置在 `rt-groups/<群ID>/roundtable.db`（SQLite + WAL；旧单群 `roundtable.json` 自动迁移为「默认项目群」），桥信息在 `roundtable-hub.json`；关闭后令牌清空。
+- 令牌与 API Key 不再明文落盘：配置文件只写 `vault:<id>` 引用，密文在用户数据目录的 `secrets.vault`（0600）。Windows 用 DPAPI（CurrentUser）加密，其他平台用本机用户上下文派生的 AES-256-GCM；旧存档首次打开自动迁移。
+- 命令行嘉宾的子进程环境默认收窄到基础变量白名单，额外变量必须在成员卡里逐个声明；`NODE_OPTIONS` / `LD_PRELOAD` 这类能改变启动行为的键即使写了也不生效。
 
-**验证**：`npm run roundtable:check`（内核 + 汇报解析 + 桥 + MCP 握手）、`npm run agent:check`、
+**验证**：`npm run roundtable:check`（内核 + 汇报解析 + 桥 + MCP 握手 + SSE 通知 + 流式增量 + 断点续跑 + 任务状态机 + 历史召回 + 模型路由降级 + 密钥保险库 + 端口回退 / MCP 换端口重连 / 环境变量白名单清洗）、`npm run roundtable:e2e`、`npm run roundtable:long`（多 Agent 并发长稳压测：并发入群 / 幂等重试 / 暂停恢复 × 轮次 / SSE 长连 / 停桥重开 / 资源边界）、`npm run agent:check`、
 `npm run security:check`、`npm run app:check`（含项目群面板真实渲染断言）均为通过状态。
+
+---
+
+## 修复：整片拷贝每个请求都被 Chromium 取消（2026-11-22 16:30 · v0.1.37）
+
+### 现象
+
+安装版启动后日志里每个媒体请求都是同一套：
+
+```
+Cancelling request to https://cdnawsgoogle.456311.xyz/.../pl.m3u8
+with invalid referrer https://www.rerege.tattoo/porn2c/video/1257182/
+[grabber] Chromium 层拦截/超时，改走 Node https（≤15000ms）：net::ERR_BLOCKED_BY_CLIENT
+```
+
+清单与 240 个分片的 Chromium 通道 **100% 被取消**，每次都白跑一次才回落 Node https。
+
+### 根因
+
+`net/url_request/url_request.cc` 里 Chromium 会**按 referrer policy 重算**「应该是什么 Referer」，
+和实际传进去的值一比，不一致就判 policy 违规直接取消请求（`ERR_BLOCKED_BY_CLIENT`）：
+
+```cpp
+GURL referrer_url(referrer_);
+if (referrer_url != URLRequestJob::ComputeReferrerForPolicy(policy, referrer_url, url(), ...)) {
+  if (!network_delegate()->CancelURLRequestWithPolicyViolatingReferrerHeader(...)) { referrer_.clear(); }
+  else { referrer_.clear(); RestartWithJob(std::make_unique(this, ERR_BLOCKED_BY_CLIENT)); return; }
+}
+```
+
+实测矩阵（`scripts/../.tmp/probe-referrer2.mjs`）确认重算规则：
+
+| Referer | 结果 |
+|---|---|
+| 不带 | ✅ 200 |
+| 同源 + 路径 | ✅ 200（原样发出） |
+| 跨源 http + 仅 origin | ✅ 200 |
+| 跨源 http + 路径 / query | ❌ ERR_BLOCKED_BY_CLIENT |
+| 跨源 https + 仅 origin | ❌ ERR_BLOCKED_BY_CLIENT（https→http 降级） |
+| 跨源 https + 路径 | ❌ ERR_BLOCKED_BY_CLIENT |
+
+即：**同源 → 保留完整 Referer；跨源 → 只保留 origin（path/query 全丢）；https 页面 → http 目标 → 降级不带**。
+原实现一律传「整页 URL」，跨源时必然对不上 → 每个请求在发出前就被取消。
+
+### 修复
+
+- `electron/grabber/netguard.mjs`：新增纯函数 `refererForChromium(pageUrl, targetUrl)`，按上表产出与 Chromium 重算结果一致的 Referer。
+- `electron/main.mjs` `fetchSessionBuffer()`：拆成**两套请求头**——
+  - `headers`（发 Chromium）：用 `refererForChromium` 归一化后的 Referer；
+  - `nodeHeaders`（发 Node https）：保留**完整页面 URL** Referer + Origin（防盗链严格按整页校验时只有它能过）。
+  - Chromium 返回 **HTTP 403** 时换 Node 通道再试一次（`shouldFallbackToNode` 本来不兜底 HTTP 错误）。
+- `electron/grabber/selftest.mjs`：新增 `refererForChromium` 用例（49 项）。
+- 新增 `scripts/verify-real-product-video.mjs`（`npm run grabber:real`）：真实站点端到端验证，
+  复刻生产链路（生产同款 `parseHls` / `classifyMediaBuffer` / `ffmpegRemuxArgs` / `refererForChromium`）；
+  `OMNIBOX_APP_DIR` 可指向已安装版代码目录，用同一脚本验证装出来的包。
+
+### 验证
+
+真实站点全量 240 片（安装版代码跑同一脚本）：
+
+- 240/240 分片下载成功，字节分类全为 `ts`，**Chromium 失败回落 Node 0 次**（修复前每个分片都白失败一次）
+- 125.04 MB TS → ffmpeg `-c copy` 直接成功 → **116.17 MB MP4，时长 00:31:55.56**（240 × 8s = 32:00，吻合）
+- 视频 H.264 High 720x404@30fps，音频 AAC 44.1kHz 立体声
+
+门禁：`grabber` 自检 49/49、`stream:check` 24/24、`verify-grabber.mjs` E2E 全绿（含 P2e 伪装 TS 整片落盘）、
+`vitest` 405/405、`verify:all` 28/41（与上一轮基线一致，未引入新失败；剩余 13 项为改动前就存在的陈旧断言）。
+
+### 经验
+
+- Chromium 不是「什么 Referer 都收」：跨站抓媒体时给 Chromium 的 Referer 必须先归一化到 origin，
+  给 Node https 的才用完整 URL——**两套 Referer 各司其职**。
+- 遇到「每个请求都 ERR_BLOCKED_BY_CLIENT」时先看 Chromium 原始 stderr（`network_service_network_delegate.cc`），
+  不要只看自己代码里的兜底日志——后者会把「策略违规」误读成「被去广告拦截」。
+
+---
+
+## 修复：整片拷贝「0 B 已下载 · 等待响应 89s」——视频加载加速（2026-11-22 晚）
+
+### 症状
+
+用户在 ja7play 的商品视频页点「整片拷贝」，下载面板里的任务一直停在：
+
+```
+0 B 已下载 · 等待响应 89s
+```
+
+数分钟没有任何进展，取消按钮也不响应。截图即用户反馈。
+
+### 排查过程（三层根因，逐层剥开）
+
+**第一层：Referer 已被上一轮修好**（见上文 v0.1.37）。本轮从「请求能发出但拿不到字节」继续查。
+
+**第二层：同一个分片，两条通道速度差 100 倍**
+
+对同一分片分别实测两条通道（`hhls.jfly.xyz`）：
+
+| 通道 | 单片耗时 |
+|---|---|
+| Chromium `ses.fetch` | 4 – 48 ms |
+| Node https | 0.9 – 42 s（最慢 110 s） |
+
+原来的写法是**串行**的：「等 Chromium 超时(20s) → 再走 Node(≤15s)」，单片最坏 35 s，
+240 片就是几十分钟 —— 与截图里的「等待响应 89s」完全吻合。
+
+改成**双通道竞速**（hedged request）：Chromium 优先，hedge 延迟内没结果就并行拉起 Node，谁先成功用谁。
+单片耗时从 max(20s, 15s) 降到 ≈ 快通道的耗时。
+
+**第三层：并发是唯一有效提速手段，但固定值两头不讨好**
+
+实测并发阶梯（同一批 12 片）：
+
+| 并发 | 成功 | 每片中位 | 12 片总耗时 |
+|---|---|---|---|
+| 1 | 12/12 | 1935 ms | 26 491 ms |
+| 2 | 12/12 | 9 ms | 58 ms |
+| 3 | 12/12 | 13 ms | 48 ms |
+| 6 | 12/12 | 22 ms | 46 ms |
+
+- 并发 1 → 2 快了 **456 倍**（跨太平洋单连接被 CDN 限速，多连接把 RTT 摊平）
+- 但并发 6 跑全量 103 片时，**Chromium 网络服务直接崩溃**：
+  `Network service crashed or was terminated, restarting service` → 崩溃瞬间所有在途请求一起 `net::ERR_FAILED`
+
+固定 1 太慢、固定 6 会崩服务 → 必须**自适应**。
+
+**第四层：崩溃的真正原因不是并发，是 CDN 速率限制**
+
+进一步的探针（`.tmp/probe-jfly-h2.mjs` / `h2b` / `h2c` / `h2d` / `cool`）排除了三个假设：
+
+| 假设 | 验证方法 | 结论 |
+|---|---|---|
+| HTTP/2 长连接被回收 | `--disable-http2` | ❌ 禁用后仍在第 15 片挂起 271 s |
+| Referer 取值不对 | origin / 整页各测 | ❌ 两者都挂 |
+| keep-alive 复用半死 socket | `keepAlive: true/false` | ❌ 两者都挂 |
+| **CDN 边缘对本机 IP 限流** | 冷却 150 s 后重测 | ✅ **确认** |
+
+决定性证据：**同一 host 前 14 片 4-6 ms，第 15 片起挂起 271 秒**；
+冷却 150 s 后第 0 片仍需 6.9 s、其余全部超时 —— 典型「配额被打满 → 挂起」形态。
+
+### 修复
+
+**① 双通道竞速 + 按 host 门控竞速**（`electron/grabber/netguard.mjs`）
+
+- `raceWithHedge({ chromium, node, hedgeMs, retryOnChromiumError })`：Chromium 优先，
+  hedge 延迟内没结果就并行拉起 Node；Chromium 明确失败（拦截 / 连接重置 / 超时）立刻换通道；
+  HTTP 4xx/5xx 是确定性答案，**不换通道**（换也是同样结果，别白发请求）。
+- **通道可信度**（`noteChromiumFailure` / `chromiumLooksUnreliable`）：
+  默认**不**竞速（健康站点不额外增加一倍请求量），等某个 host 真被 Chromium 坑过才给它开竞速。
+- **通道熔断**（`chromiumCircuitOpen`）：同一 host 连续失败 3 次 → 冷却期内**根本不发起 Chromium 请求**
+  （Chromium 通道是惰性启动的 `startChromium` 工厂，熔断分支里一条都不发）。
+
+**② 每 host 自适应并发闸门**（`createHostGate`）
+
+纯函数实现，AIMD + 速率节流 + 退避熔断：
+
+- **并发额度**：起点 2（实测最优）→ 连续成功 4 片 +1（上限 4）→ 传输层失败折半（下限 2）。
+  每 host 一条独立额度，不同 CDN 互不影响。
+- **速率节流**：该 host 一旦失败，就在请求之间插入间隔（300ms → 600ms → …，上限 2 s）。
+  **CDN 限流的正解是少发请求，不是多发** —— 换通道照样被限。
+- **退避熔断**：连续失败 3 片 → 整体暂停该 host 20 s；连续熔断则冷却时间指数增长（20 → 40 → 80 s）。
+- **半开试探**：冷却结束后**只放 1 个请求**出去试探，成功才全面恢复，失败则重新熔断。
+  这一步是「惊群」与「雪崩」的分界线：冷却一到就放开 6 路并发 → 6 个请求同时打过去 →
+  CDN 再次限流 → 再次熔断，**永远出不来**（实测分片 15 之后全灭）。
+
+**③ 硬超时兜底**（`withHardTimeout`）
+
+实测发现两个「超时形同虚设」的独立缺陷：
+
+- **Chromium 通道**：`ses.fetch` 的 AbortSignal 只在网络服务还活着时才立刻生效。
+  实测设 20 s 超时，请求却到 **271 s** 才以 `ERR_FAILED` 结束 —— 那段时间网络服务本身已卡死 / 崩溃重启，
+  根本处理不了取消。于是界面一直停在「0 B 已下载 · 等待响应 Ns」。
+- **Node 通道**：`req.setTimeout` 设的是 socket 的「无数据活动」计时器，连接一旦收到任何字节
+  （TLS keepalive / HTTP/2 PING / 中间设备探测包）计时器就被重置 —— 实测设 12 s 实际 **42 s** 才触发。
+
+两处都改成「自己计时，到点强杀 / 强拒」，与底层是否配合无关。
+
+**④ HTTP/2 故障纳入通道级故障**
+
+`shouldFallbackToNode` 的正则里 `ERR_FAILED` **不是** `ERR_HTTP2_PING_FAILED` 的子串，
+光靠 `ERR_FAILED` 匹配不到这类故障 → 既不切 Node 通道、也不计入熔断，
+结果就是整片拷贝反复卡在同一批分片上。已显式补上 `ERR_HTTP2_` / `ERR_SSL_PROTOCOL_ERROR`。
+
+**⑤ 播放期镜像不参与竞速**
+
+镜像（边播边缓存）是后台锦上添花，与播放器的请求叠加会**加倍**打到 CDN 上
+（被限流时更糟），因此镜像请求走 `noRace: true`，只发一条 Chromium 请求。
+
+**⑥ 限流退避时给用户明确提示**
+
+`onWait` 回调把「该 CDN 触发了限流，已暂停请求 Ns 后自动重试」送到下载面板，
+而不是让界面静默干等。
+
+### 验证
+
+- `grabber` 自检 **66/66**（48 → 53 → 59 → 62 → 64 → 66）
+- `stream:check` **37/37**（24 → 28 → 31 → 35 → 37）
+- `download:check` 回到基线 3 项（改动前就存在的陈旧断言，非本次引入）
+- `verify-grabber.mjs` E2E 全绿（含 P2e 伪装 TS 整片落盘、P2d 停滞看门狗）
+- `verify:all` **28/41**，与上一轮基线一致，未引入新失败
+- 真实站点 rerege（健康 CDN）：**240/240 片、20.0 s、116.17 MB MP4、时长 00:31:55.56**，
+  闸门自动从 limit 2 爬到 limit 4、0 失败
+- 真实站点 ja7play（`hhls.jfly.xyz`，Cloudflare LAX 边缘）：**受限于本机 IP 已被探测打进限流黑洞**，
+  无法在本轮给出全量通过的结论；但退避 / 熔断 / 半开机制**已在实测中生效**
+  （日志可见「⏸ 触发限流，暂停 30s 后重试」与失败片清单）
+
+### 经验
+
+- **同一个 CDN 上「并发 1 比并发 2 慢 456 倍」不是错觉**：跨太平洋单连接会被 CDN 限速，
+  多连接才能把 RTT 摊平。固定并发 1 是最差解。
+- **「前 N 片正常、之后全挂」几乎总是速率限制**，不是协议问题、不是 Referer、不是连接复用。
+  验证方法：冷却一段时间后重测，看延迟是否回落。
+- **换通道解决不了 CDN 限流**（限流是 host 级的），唯一正解是**少发请求 + 退避**，
+  而且冷却结束必须**半开**（只放 1 个试探），否则惊群会把它锁死在死循环里。
+- **超时必须自己计时**：Chromium 的 abort 和 Node 的 socket idle 计时器都会「失效」，
+  底层是否配合取消信号不能作为超时保障。
+
+### 收尾：音频轨也接入退避提示（v0.1.39）
+
+v0.1.38 只给**视频轨**的 `forEachSegment` 接了 `onWait`，音频轨在撞上同一 CDN 限流时
+仍会静默干等（界面表现为「已下载 N MB」但长时间不动）。v0.1.39 给音频轨补上同样的
+`onWait` 回调，并新增局部 `audioDone` 计数，让退避提示也能带上准确的进度百分比。
+
+同时确认了「**先在页面里播放视频，再点整片拷贝**」这条使用路径确实成立：
+- 播放期镜像（`mirrorMediaSegment`）并发固定为 **2**——正好落在实测出的该 CDN 最优点
+  （并发 1 = 1935 ms/片，并发 2 = 9 ms/片，并发 6 = 被限流打崩）；
+- 整片拷贝时 `forEachSegment` 先查本地缓存（`cache.get`），**命中就完全不发网络请求**
+  （`main.mjs` 分片循环里 `if (hit) { buf = hit; ... }` 分支），
+  因此签名过期 / 站点下线也仍能把已看过的部分补齐落盘。
+
+## 修复：硬超时没换通道——Node 兜底一次都没派上用场（2026-11-22 晚 · v0.1.40）
+
+### 触发方式
+
+v0.1.39 打包后重跑 ja7play（`hhls.jfly.xyz`）全量 103 片验证，日志里出现**只有 Chromium
+在硬扛**的形态：
+
+```
+✗ 分片 67 失败：Chromium 通道超时（20000ms）
+⏸ hhls.jfly.xyz 触发限流，暂停 13s 后重试（分片 68 · 第 1 次尝试失败：Chromium 通道超时（20000ms））
+```
+
+注意：**从头到尾没有一条日志是 Node 兜底成功的**。而 rerege 那次验证里
+「Node 兜底 24」是正常出现的。也就是说：这条链路上 Node 通道**整个失效了**。
+
+### 根因
+
+`withHardTimeout` 抛出的错误文案是**中文**的：
+
+```js
+reject(new Error(`${label}超时（${ms}ms）`))   // → "Chromium 通道超时（20000ms）"
+```
+
+而 `shouldFallbackToNode` 的正则是**英文**的：
+
+```js
+/...|timeout|aborted|operation was aborted/i
+```
+
+中文「超时」既不等于 `timeout` 也不等于 `aborted` → 判定为「不值得换通道」→
+`raceWithHedge` 直接 `throw first.e`，**正在并发跑的 Node 请求被白白丢弃**。
+
+讽刺的是：`withHardTimeout` 本身就是上一轮为了治「超时形同虚设」加的，
+结果它引入的新错误文案，把刚修好的换通道能力又打穿了——修一层、坏一层，
+而且只有跑到真实站点才暴露。
+
+同一条链路上 `scripts/verify-real-product-video.mjs` 还自己写了一份
+`/ERR_|timeout|aborted/i` 正则，同样漏判中文超时，导致**验证脚本比生产更悲观**。
+
+### 修复
+
+1. `withHardTimeout` 抛错时打显式标记 `err.hardTimeout = true`（+ `err.timeoutMs`）——
+   判定层不再依赖文案匹配；
+2. `shouldFallbackToNode` 优先看标记，同时把中文「超时」也加进正则（双保险，
+   防止别处再抛裸的中文超时）；
+3. `verify-real-product-video.mjs` 改为**直接复用**生产的 `shouldFallbackToNode`，
+   不再自己写正则——验证脚本与生产行为必须一致。
+
+### 验证
+
+- `grabber` 自检 **68/68**（66 → 68）：新增「硬超时也能换 Node 通道」、
+  「硬超时确实触发换通道：Chromium 硬超时后由 Node 接手」两项回归锁；
+- `stream:check` **39/39**（37 → 39）：新增「硬超时必须能换通道：中文「超时」不能漏判」、
+  「验证脚本复用生产的换通道判定」两项；
+- `verify-grabber.mjs` E2E 全绿；
+- `verify:all` 仍为 **28/41**，失败项列表与基线一致；
+- **安装版代码**跑 rerege 真实站点：**240/240 片、19.3 s、116.17 MB MP4、时长 00:31:55.56**，
+  闸门自动从 limit 2 爬到 limit 4、0 失败；
+- **决定性验证**（`.tmp/probe-hardtimeout-fallback.mjs`）：把 Chromium 通道替换成
+  「永不返回的 Promise」模拟 CDN 挂起，Node 通道**依然成功接手**并取回
+  **87,044 B 真实数据**（`winner.from=node`，耗时 7012 ms）。
+  修复前这必然失败——Node 请求会被直接丢弃。
+
+### 踩坑：应用「启动即退出 code=0」
+
+不是应用坏了，是**环境变量**问题：
+
+- 本会话 shell 里 **`ELECTRON_RUN_AS_NODE=1`** —— 打包版 Electron 会把应用当成
+  Node 脚本执行，跑完 `main.mjs` 就退出。启动必须 `env -u ELECTRON_RUN_AS_NODE`。
+  同理，「`bad option: --enable-logging`」是 Node 的参数校验报错，
+  不是应用拒绝命令行参数。
+- shell 里还有 `HTTPS_PROXY=http://127.0.0.1:56044`，
+  用 PowerShell `Start-Process -RedirectStandardOutput` 会报
+  「已添加项。字典中的关键字:"HTTPS_PROXY"」→ 先清掉代理环境变量再启动。
+
+### 经验
+
+- **正则判定错误信息是隐患**：错误文案一旦本地化（中文「超时」），
+  基于英文文案的正则立刻失效，而且**静默失效**——不会报错，只是少了一条退路。
+  结构性错误的判定应该用**显式标记**（`err.hardTimeout`），文案只当兜底。
+- **「A 修好了 B」必须实测**：v0.1.38 的硬超时在自检里是绿的，
+  但它和 `shouldFallbackToNode` 的交互从没被端到端验证过，
+  直到真实站点全量跑才暴露。门禁要覆盖**交互**，不只是单个函数。
+- **验证脚本不要自己重写判定逻辑**：同一套语义写两遍，迟早会漂移。
+  验证脚本应当**import 生产代码**，这样验证结论才对得上线上表现。
+
+## 修复：ja7play 上「双通道竞速」是负优化（2026-11-22 深夜 · v0.1.41）
+
+### 起因
+
+v0.1.40 之后重跑 ja7play，日志里依然是满屏「Chromium 通道超时（20000ms）」，
+且**从头到尾没有一条 Node 兜底成功的记录**。看起来像是 Node 通道彻底失效。
+
+### 实测推翻了直觉
+
+用探针把两个通道分开跑（同一批分片、交替请求）：
+
+```
+#0 Chromium OK  186496 B · 23ms      #0 Node ERR 下载超时（20000ms）
+#1 Chromium OK  601036 B · 5ms       #1 Node ERR 下载超时（20000ms）
+#2 Chromium OK  719100 B · 6ms       #2 Node ERR 下载超时（20000ms）
+...
+Chromium 6/6 · Node 0/6
+```
+
+**Chromium 通道 6/6 全部成功、5-23ms；Node 通道 0/6 全部超时。**
+也就是说：在这条 CDN 上，**Chromium 才是快通道，Node 才是拖后腿的那个**。
+
+### 排除掉的错误假设
+
+- **不是 Origin 头的问题**：生产 Node 通道比探针多发一个 `Origin`，
+  一开始怀疑是它。交替测「有/无 Origin」：有 1/5 成功、无 2/5 成功 —— 差异在噪声内。
+  再测一遍又变成「有 Origin 成功、无 Origin 超时」。**结论：与 Origin 无关。**
+- **不是协议问题**：HTTP/1.1、HTTP/2、浏览器式 `Accept-Encoding` 全部能成功。
+- **不是 UA 问题**：换 Node 默认 UA（`node`）必然失败，但带真实 UA 就正常——
+  说明 CDN 确实在看 UA，只是真实 UA 本来就该有。
+
+### 真正的原因：CDN 边缘节点黑洞
+
+- 成功时 **2-7 秒**返回（`cf-ray` 在 `AMS` / `LAX` 之间跳），失败时**一律硬超时、
+  拿不到任何响应头**（不是 4xx/5xx、不是连接重置，就是纯挂死）。
+- **Chromium 6/6 而 Node 0/6** 的差别在于：Chromium 有 HTTP/2 连接复用和自身重试，
+  Node 每次都是全新连接（`keepAlive: false`），撞上坏边缘节点的概率高得多。
+
+### 三个修复
+
+1. **两端都失败时合并报告错误**（`bothChannelsFailed`）
+   —— 原实现只抛 Chromium 的错误，让排查方向被误导到「Chromium 网络服务坏了」，
+   而实际上两个通道都在失败。现在会同时报出 Node 侧的失败原因。
+   实测日志立即变成可读的：
+   `Chromium 通道超时（20000ms）（Node 通道同样失败：下载超时（20000ms））`
+2. **Node 通道快速失败时换连接重试**（`nodeHttpsBufferWithRetry` + `isEdgeBlackhole`）
+   —— 但**只对快速失败**（连接重置 / socket 半死 / DNS 抖动）重试。
+   实测：满超时重试对成功率**毫无提升**（不重试 4/8、带重试 4/8），
+   反而把耗时从 8s 拉到 16s、在真·限流时加倍请求量 —— 所以满超时交给上层退避。
+3. **hedge 延迟按 Chromium 速度画像自适应**（`noteChromiumLatency` / `chromiumHedgeMs`）
+   —— 这是**最关键的一条**。固定 1200ms 的 hedge 延迟意味着每个分片都会拉起
+   一个 Node 请求，**CDN 请求量直接翻倍**——而这正是把站点打进限流的元凶。
+   现在记录每个 host 上 Chromium 的典型响应时长：快（≤300ms）就把延迟放大到 8s，
+   让 Chromium 独自完成；慢（≥1s）就缩短到 300ms，早点叫 Node 兜底。
+
+### 第四个修复：累积型限流需要「速率」维度，不能只有「并发」维度
+
+自适应闸门原本只有两条调节：
+- **并发额度**（AIMD）：管「同时能开几个」
+- **失败后的节流**：只在失败之后才生效
+
+但实测那条 CDN 的限流是**累积型**的：**前 20 片飞快（5-23ms），之后突然全挂**。
+也就是说「连续成功」**不代表**可以加速 —— 真正的变量是**请求速率**。
+原实现里 `noteSuccess` 会把节流间隔归零，等于「越成功越快」，正好加速撞墙。
+
+补了两条：
+- `baseIntervalMs`：**健康状态也保持**一个保底请求间隔（不再「越成功越快」）；
+- 加档门槛对**失败过的 host 翻倍**（`growAfter * 2`），
+  并且加档后主动把间隔拉回保底值 —— 「并发 ↑ + 间隔 0」= 速率飙升 = 更快撞墙。
+
+### 第五个修复：Chromium 通道自己也要能重试（决定性的一条）
+
+纯 Chromium 单通道跑 103 片时，**分片 21/22/23 报 `net::ERR_CONNECTION_RESET`** ——
+连接被 CDN 主动掐断。这是**快速失败**，重发一次通常就好（换条新连接）。
+没有重试，这几片会被直接判失败，整片拷贝就缺了这几段。
+
+而原先只有 **Node 通道**有重试（`nodeHttpsBufferWithRetry`），
+**Chromium 通道没有** —— 最需要重试的那条通道反而没有。
+
+修法：
+- `fetchSessionBuffer` 的 Chromium 通道加 `chromiumRetries`（默认 2 次），
+  只对 `isEdgeBlackhole` 判定的**快速失败**重试（满超时仍然不重试，那是限流信号）；
+- 顺带修了一个**判定漏洞**：`isEdgeBlackhole` 原本只匹配 Node 的 `ECONNRESET`，
+  而 Chromium 报的是 `net::ERR_CONNECTION_RESET`（**有下划线**）——
+  两种写法都补齐了（含 `ERR_CONNECTION_CLOSED` / `ERR_HTTP2_PING_FAILED` / `ERR_EMPTY_RESPONSE`）。
+
+### 决定性验证：ja7play 全量 103 片首次通过
+
+**安装版 v0.1.41** 跑真实站点（`scripts/verify-real-product-video.mjs`）：
+
+```
+[3/6] 并发 6 下载分片（Chromium 优先 + Node 竞速 + 自适应闸门）
+      40/103 · 39%  →  60/103 · 58%  →  80/103 · 78%  →  100/103 · 97%  →  103/103 · 100%
+      完成 103/103 · 耗时 0.5s · 字节分类=[["ts",103]]
+      通道统计：Chromium 命中 104 · Node 兜底 0（其中竞速抢先 0）
+      闸门统计：[{"host":"hhls.jfly.xyz","limit":4,"success":103,"failure":0}]
+[6/6] 校验产物
+      out.mp4 · 78.61 MB · Duration: 00:17:42.08 · 600x336 · 24 fps
+✅ 整片拷贝链路验证通过（103 个分片 → 完整 MP4）
+```
+
+**rerege（另一条 CDN，安装版同款）**：
+
+```
+完成 240/240 · 耗时 22.0s · 字节分类=[["ts",240]]
+通道统计：Chromium 命中 241 · Node 兜底 5（其中竞速抢先 1）
+out.mp4 · 116.17 MB · Duration: 00:31:55.56
+✅ 整片拷贝链路验证通过（240 个分片 → 完整 MP4）
+```
+
+在此之前，ja7play 的每一次全量尝试都失败（限流 + 通道级超时）。
+两个关键差异：
+1. **不再拉起 Node 帮手**（Chromium 单通道）—— Node 兜底从 24 次降到 0~5 次；
+2. **快速失败能重试**（`ERR_CONNECTION_RESET` 换连接重发）。
+
+### 其它实测数据（供后续调参参考）
+
+| 场景 | Chromium 通道 | Node 通道 |
+| --- | --- | --- |
+| jfly 连续 15 片（300ms 间隔） | **15/15**，每片 5-6ms | 8/15，成功的要 6-10 秒 |
+| jfly 并发 2（20 片） | **20/20**，中位 10ms | — |
+| jfly 并发 3（20 片） | **20/20**，中位 13ms，总耗时 90ms | — |
+| jfly 并发 6（20 片） | **20/20**，中位 24ms，总耗时 84ms | — |
+
+→ **在 jfly 上 Chromium 是又快又稳的主通道**，Node 通道又慢又不可靠。
+→ 之前观察到的「限流」其实是**双通道竞速把请求量翻倍**造成的，
+  以及并发时 Chromium 的 HTTP/2 连接被 CDN 掐断（`ERR_CONNECTION_RESET` / `ERR_HTTP2_PING_FAILED`）。
+
+### 验证
+
+- `grabber` 自检 **77/77**（68 → 70 → 74 → 75 → 77）
+- `stream:check` **39/39**；`verify-grabber.mjs` E2E 全绿
+- `verify:all` 仍为 **28/41**，失败项与基线一致
+
+### 经验（可复用）
+
+- **「A 通道失败」不等于「B 通道能救」**：竞速是双刃剑。当 A 通道又快又稳时，
+  竞速纯属加倍负载。**必须实测两个通道各自的成功率**再决定要不要竞速。
+- **CDN 边缘节点黑洞的特征**：同一个 URL、同一时刻，时好时坏；
+  坏的时候**连响应头都没有**（纯挂死），不是 4xx 也不是连接重置。
+  这时候重试没用（换个连接还是可能撞到同一片坏节点），但 **Chromium 那种带
+  连接复用的客户端天然免疫**（它会复用已验证的好连接）。
+- **「日志里只看到一个通道的错」要立刻怀疑是报错归因问题**，而不是那个通道真有问题。
+  合并两端错误是低成本高回报的改动。
+- **本地化文案会静默打断基于英文文案的判定**。这已经是本项目第二次栽在
+  「错误文案 → 正则判定」这条链上（第一次是中文「超时」匹配不到 `timeout`）。
+  结构性判定必须用**显式标记**。

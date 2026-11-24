@@ -61,6 +61,15 @@ function has(s, needle) {
   if (!s.includes(needle)) throw new Error('缺少标记：' + needle);
   return true;
 }
+function hasRe(s, re) {
+  if (!re.test(s)) throw new Error('缺少标记（正则）：' + re);
+  return true;
+}
+/** 通道必须真的注册为 IPC handler：兼容 ipcMain.handle 直连与 registerUiHandler 包装（内部仍是 ipcMain.handle） */
+function hasIpcRegistration(s, channel) {
+  const ch = channel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return hasRe(s, new RegExp(`(?:ipcMain\\.handle|registerUiHandler)\\(\\s*(['"])${ch}\\1`));
+}
 function relExists(p) {
   return existsSync(join(ROOT, p));
 }
@@ -148,17 +157,16 @@ function staticChecks() {
   });
   check('verify:all 已纳入两项', () => {
     const s = read('scripts/verify-all.mjs');
-    return has(s, '"agent:check"') && has(s, '"agent:e2e"');
+    return hasRe(s, /name:\s*(['"])agent:check\1/) && hasRe(s, /name:\s*(['"])agent:e2e\1/);
   });
   check('主进程接线：桥 / IPC / HUD 注入 / 退出停服', () => {
     const s = read('electron/main.mjs');
     has(s, 'from "./agent/bridge.mjs"');
     has(s, 'from "./agent/actions.mjs"');
     has(s, 'from "./agent/hud.mjs"');
-    has(s, 'ipcMain.handle("agent:state"');
-    has(s, 'ipcMain.handle("agent:set-enabled"');
-    has(s, 'ipcMain.handle("agent:set-paused"');
-    has(s, 'ipcMain.handle("agent:copy-connect"');
+    // 四个通道必须都注册为 IPC handler；set-enabled 走 registerUiHandler 包装，set-paused 为换行写法
+    for (const ch of ['agent:state', 'agent:set-enabled', 'agent:set-paused', 'agent:copy-connect'])
+      hasIpcRegistration(s, ch);
     has(s, 'sendToUI("omnibox:agent-state"');
     has(s, 'if (agent?.isEnabled()) void injectAgentHud(wc, agent.hudState());');
     has(s, 'agent.stop(); // 关闭本机控制端口并清空令牌');
@@ -192,7 +200,7 @@ function staticChecks() {
       'onAgentState',
     ])
       has(s, k + ':');
-    return has(s, 'on("omnibox:agent-state", h)');
+    return hasRe(s, /on\(\s*(['"])omnibox:agent-state\1\s*,\s*h\s*\)/);
   });
   check('脚本字符串可解析且自包含', () => {
     new Function(HUD_SOURCE); // eslint-disable-line no-new-func

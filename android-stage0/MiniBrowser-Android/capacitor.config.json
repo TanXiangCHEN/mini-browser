@@ -1,0 +1,10 @@
+{
+  "appId": "app.minibrowser.stage0",
+  "appName": "Mini Browser Stage 0",
+  "webDir": "www",
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": "debug"
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Mini Browser Stage 0</string>
+    <string name="title_activity_main">Mini Browser Stage 0</string>
+    <string name="package_name">app.minibrowser.stage0</string>
+    <string name="custom_url_scheme">app.minibrowser.stage0</string>
+</resources>

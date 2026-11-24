@@ -20,10 +20,52 @@ const HTTP_TIMEOUT_MS = 90_000;
 const CLI_TIMEOUT_MS = 120_000;
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]", "0.0.0.0"]);
 
+/** 子进程默认只继承必要环境变量，不把主进程里的密钥整包交给本地 Agent */
+const ENV_ALLOWLIST = [
+  "PATH",
+  "SystemRoot",
+  "TEMP",
+  "TMP",
+  "HOME",
+  "USERPROFILE",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "COMSPEC",
+  "SHELL",
+  "LANG",
+  "LC_ALL",
+  "TERM",
+  "TZ",
+  "NODE_PATH",
+  "XDG_CONFIG_HOME",
+  "XDG_DATA_HOME",
+  "XDG_CACHE_HOME",
+  "SSH_AUTH_SOCK",
+];
+
+/** 只有配置里显式列出的额外变量才会被传递（大小写不敏感） */
+export function childEnv(extraAllowlist = []) {
+  const allowed = new Set(
+    [...ENV_ALLOWLIST, ...extraAllowlist].map((key) => String(key).toUpperCase()),
+  );
+  const env = {};
+  for (const [key, value] of Object.entries(process.env)) {
+    if (allowed.has(key.toUpperCase()) && value !== undefined) env[key] = value;
+  }
+  return env;
+}
+
 export function sanitizeText(value, limit = MAX_TEXT) {
   return String(value ?? "")
     .replace(/\0/g, "")
     .trim()
+    .slice(0, limit);
+}
+
+/** 增量文本不能 trim：换行是「项目 / 内容」汇报格式的边界，删掉会把两行粘成一行 */
+function cleanDelta(value, limit = 2000) {
+  return String(value ?? "")
+    .replace(/\0/g, "")
     .slice(0, limit);
 }
 
@@ -54,6 +96,21 @@ async function readBody(res, limit = 4096) {
   }
 }
 
+/** 从 OpenAI / Ollama 的流式（或整块）响应里取文本增量 */
+function deltaOf(json, isOllama) {
+  if (!json || typeof json !== "object") return "";
+  if (isOllama)
+    return String(
+      json.message?.content ?? json.response ?? json.choices?.[0]?.delta?.content ?? "",
+    );
+  return String(
+    json.choices?.[0]?.delta?.content ??
+      json.choices?.[0]?.message?.content ??
+      json.message?.content ??
+      "",
+  );
+}
+
 async function httpAdapter(p, prompt, ctx) {
   const system = [
     "你是一个圆桌讨论的嘉宾。",
@@ -70,8 +127,13 @@ async function httpAdapter(p, prompt, ctx) {
     { role: "user", content: prompt },
   ];
   const body = isOllama
-    ? { model: p.model || "qwen2.5:7b", stream: false, messages, options: { temperature: 0.7 } }
-    : { model: p.model || "local-model", temperature: 0.7, messages };
+    ? { model: p.model || "qwen2.5:7b", stream: true, messages, options: { temperature: 0.7 } }
+    : {
+        model: p.model || "local-model",
+        temperature: 0.7,
+        stream: true,
+        messages,
+      };
   const headers = { "Content-Type": "application/json" };
   if (p.apiKey) headers.Authorization = "Bearer " + p.apiKey;
 
@@ -92,16 +154,62 @@ async function httpAdapter(p, prompt, ctx) {
     throw new Error(
       "模型服务返回 HTTP " + res.status + "：" + sanitizeText(await readBody(res), 160),
     );
-  let json;
-  try {
-    json = await res.json();
-  } catch {
-    throw new Error("模型服务返回的不是合法 JSON");
+
+  // 本地端点可能忽略 stream 直接返回 JSON；两条路径都兼容。
+  let full = "";
+  const push = (delta) => {
+    if (!delta) return;
+    const clean = cleanDelta(delta);
+    if (!clean) return;
+    full = cleanDelta(full + clean, MAX_TEXT);
+    ctx.onDelta?.(clean);
+  };
+
+  if (res.body && typeof res.body.getReader === "function") {
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        let nl;
+        while ((nl = buffer.indexOf("\n")) >= 0) {
+          const line = buffer.slice(0, nl).trim();
+          buffer = buffer.slice(nl + 1);
+          if (!line) continue;
+          const raw = line.startsWith("data:") ? line.slice(5).trim() : line;
+          if (!raw || raw === "[DONE]") continue;
+          try {
+            push(deltaOf(JSON.parse(raw), isOllama));
+          } catch {
+            /* 忽略非 JSON 行（例如 SSE 的 event: / id:） */
+          }
+        }
+      }
+    } catch (e) {
+      if (ctx.signal?.aborted || e?.name === "AbortError") throw new Error("已停止");
+      throw e;
+    }
   }
-  const text =
-    json?.choices?.[0]?.message?.content ?? json?.message?.content ?? json?.response ?? "";
-  if (!sanitizeText(text)) throw new Error("模型返回了空内容");
-  return sanitizeText(text);
+
+  if (!full) {
+    // 没有拿到底层流（或端点忽略 stream），回退到整块 JSON
+    let tail = "";
+    try {
+      tail = await res.text();
+    } catch {
+      /* 已消费流时无可整块读取，保持空 */
+    }
+    try {
+      push(deltaOf(JSON.parse(tail), isOllama));
+    } catch {
+      throw new Error("模型服务返回的不是合法 JSON");
+    }
+  }
+  if (!sanitizeText(full)) throw new Error("模型返回了空内容");
+  return sanitizeText(full);
 }
 
 async function cliAdapter(p, prompt, ctx) {
@@ -118,7 +226,7 @@ async function cliAdapter(p, prompt, ctx) {
     try {
       child = spawn(command, args, {
         cwd: p.cwd || ctx.root || process.cwd(),
-        env: { ...process.env },
+        env: childEnv(p.envAllowlist),
         stdio: ["ignore", "pipe", "pipe"],
         windowsHide: true,
         shell: false,
@@ -155,7 +263,10 @@ async function cliAdapter(p, prompt, ctx) {
     child.stdout?.setEncoding?.("utf8");
     child.stderr?.setEncoding?.("utf8");
     child.stdout?.on("data", (d) => {
-      if (out.length < MAX_TEXT) out += String(d);
+      const chunk = String(d);
+      if (out.length < MAX_TEXT) out += chunk;
+      const delta = cleanDelta(chunk);
+      if (delta) ctx.onDelta?.(delta);
     });
     child.stderr?.on("data", (d) => {
       if (err.length < MAX_TEXT) err += String(d);
@@ -204,7 +315,7 @@ function mockAdapter(p, prompt, ctx) {
 
 /**
  * 发一次言。manual / join 由调度层接管等待，不走这里。
- * ctx: { signal, fetch, root, turn }
+ * ctx: { signal, fetch, root, turn, onDelta? } —— onDelta 收到增量文本，仅用于 UI 打字机。
  */
 export async function invokeAdapter(p, prompt, ctx) {
   switch (p.adapter) {
@@ -213,8 +324,11 @@ export async function invokeAdapter(p, prompt, ctx) {
       return httpAdapter(p, prompt, ctx);
     case "cli":
       return cliAdapter(p, prompt, ctx);
-    case "mock":
-      return mockAdapter(p, prompt, ctx);
+    case "mock": {
+      const text = mockAdapter(p, prompt, ctx);
+      ctx.onDelta?.(text);
+      return text;
+    }
     case "manual":
     case "join":
       return { wait: true };

@@ -1,0 +1,61 @@
+=== Mini Browser 真机诊断报告 ===
+生成时间: 2026-11-22T03:38:47.136Z
+面板构建: 0.1.6-layoutfix
+门面构建: 0.1.6-layoutfix
+
+--- 1. 应用 / WebView 环境（原生） ---
+appVersion: 0.1.6-layoutfix
+appVersionCode: 7
+webviewPackage: com.google.android.webview
+webviewVersion: 120.0.6099.144
+webviewVersionCode: undefined
+androidSdk: 33
+network: WIFI
+online: true
+ua: Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36
+injectionMode: document-start
+mixedContentMode: 2
+pageLoading: false
+activeUrl: about:blank
+lastCrash: (无)
+
+--- 2. JS 门面 / 桥（主 WebView） ---
+isElectron: true
+windowId: 1
+bridgeReady: true
+bridgeSource: nativePromise
+capPresent: true
+capNativePromise: true
+capAddListener: true
+nativePluginHeaders: null
+methodCount: 29
+eventsSubscribed: true
+pending: 0
+listenerCounts: {"onFail":2,"onLoading":2,"onTitle":2,"onUrl":2,"onAudio":1,"onHibernated":1,"onCrash":1,"onOpenTab":1,"onDownload":1,"onGrabberItem":1,"onGrabberState":1,"onGrabberToast":1,"onPrivacyUpdate":1,"onPrivacyAlert":1,"onPermissionRequest":1,"onPermissionCancel":1,"onVaultHint":1,"onShortcut":1,"onAgentState":1,"onRoundtableState":1}
+href: http://127.0.0.1:8892/
+
+--- 3. 原生导航事件缓冲（内容 WebView 真相） ---
+10:00:01.100 loadUrl https://www.baidu.com
+10:00:03.400 ERROR code=-1 ERROR_IO https://www.baidu.com
+
+--- 4. 网络探测 A：主 WebView Image（img-src https:） ---
+(未执行)
+
+--- 5. 网络探测 B：原生 HttpURLConnection ---
+https://www.baidu.com: HTTP_200 321ms 
+
+--- 6. 内容 WebView 导航测试 ---
+(未执行)
+
+--- 7. JS 事件时间线 ---
+11:38:43.986 [diag] 诊断面板已安装 0.1.6-layoutfix
+11:38:44.030 [refresh] 读取原生诊断…
+11:38:44.030 [native] WebView=120.0.6099.144 网络=WIFI 缓冲事件=2
+11:38:46.474 [loading] loading=true url=https://www.baidu.com
+11:38:46.475 [loading] loading=false url=https://www.baidu.com
+11:38:46.488 [FAIL] code=-1 desc=ERROR_IO url=https://www.baidu.com
+11:38:46.802 [refresh] 读取原生诊断…
+11:38:46.818 [native] WebView=120.0.6099.144 网络=WIFI 缓冲事件=2
+11:38:46.827 [probe-native] https://www.baidu.com -> HTTP_200 321ms 
+
+说明：若失败文案没有本报告的构建号，说明手机运行的不是本诊断版。

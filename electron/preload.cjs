@@ -203,6 +203,10 @@ contextBridge.exposeInMainWorld('omnibox', {
   roundtableProfile: (input) => ipcRenderer.invoke('roundtable:profile', input || {}),
   roundtableStart: (opts) => ipcRenderer.invoke('roundtable:start', opts || {}),
   roundtableStop: () => ipcRenderer.invoke('roundtable:stop'),
+  roundtablePause: (input) => ipcRenderer.invoke('roundtable:pause', input || {}),
+  roundtableResume: (input) => ipcRenderer.invoke('roundtable:resume', input || {}),
+  roundtableTasks: (input) => ipcRenderer.invoke('roundtable:tasks', input || {}),
+  roundtableTask: (input) => ipcRenderer.invoke('roundtable:task', input || {}),
   roundtableClear: () => ipcRenderer.invoke('roundtable:clear'),
   roundtableAnswer: (id, text, group) =>
     ipcRenderer.invoke('roundtable:answer', { id, text, group }),
@@ -214,6 +218,15 @@ contextBridge.exposeInMainWorld('omnibox', {
   roundtableConnectText: () => ipcRenderer.invoke('roundtable:connect-text'),
   roundtableCopyConnect: () => ipcRenderer.invoke('roundtable:copy-connect'),
   onRoundtableState: (h) => on('omnibox:roundtable-state', h),
+
+  // --- D0-04 桌面操作受控控制面：默认关闭，急停/审计/状态 ---
+  desktopState: () => ipcRenderer.invoke('desktop:state'),
+  desktopEnable: (enabled) => ipcRenderer.invoke('desktop:enable', { enabled: !!enabled }),
+  desktopRun: (task) => ipcRenderer.invoke('desktop:run', task || {}),
+  desktopStop: (reason) => ipcRenderer.invoke('desktop:stop', { reason }),
+  desktopResume: () => ipcRenderer.invoke('desktop:resume'),
+  desktopAudit: (limit) => ipcRenderer.invoke('desktop:audit', { limit }),
+  onDesktopState: (h) => on('omnibox:desktop-state', h),
 
   // --- 性能采样：仅 OMNIBOX_PERF=1 时采集，普通启动零开销 ---
   perfEnabled: () => ipcRenderer.invoke('perf:enabled'),

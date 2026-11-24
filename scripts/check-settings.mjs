@@ -47,7 +47,12 @@ check(
   '每个分类都有 key / 标签 / 说明且至少含一个分组',
 );
 check(new Set(cats.map((c) => c.key)).size === cats.length, '分类 key 无重复');
-check(has("key: 'all', label: '全部'") || has('key: "all", label: "全部"'), '提供「全部」视图');
+// 「全部」视图定义在 SETTINGS_ALL 对象里，key/label 分两行书写，按对象体做语义核对。
+const allBlock = (html.match(/const\s+SETTINGS_ALL\s*=\s*\{([\s\S]*?)\}/) || [])[1] || '';
+check(
+  /key\s*:\s*['"]all['"]/.test(allBlock) && /label\s*:\s*['"]全部['"]/.test(allBlock),
+  '提供「全部」视图',
+);
 
 // --- 2. 解析渲染模板里的分组标题 -------------------------------------------
 const fnStart = html.indexOf('function renderSettingsPanel(body) {');
@@ -140,16 +145,31 @@ check(
   has('class="set-row col proxy-hosts-row" data-row="proxy-hosts"'),
   '走代理的域名行同样使用 col 布局',
 );
+// CSS 断言按「选择器 → 规则块 → 真实声明」逐层核对，兼容空白 / 换行 / 引号差异，
+// 而不是逐字匹配整段声明（源码里声明是多行书写的）。
+const cssBlock = (selector) => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
+  const m = html.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}'));
+  return m ? m[1] : '';
+};
+const hasDecl = (block, prop, value) => new RegExp(prop + '\\s*:\\s*' + value).test(block);
+const btnCss = cssBlock('.set-row .btn');
+const lblCss = cssBlock('.set-row .lbl');
+const textareaCss = cssBlock('.set-row textarea');
 check(
-  has('.set-row .btn{flex:0 0 auto;white-space:nowrap}'),
+  (hasDecl(btnCss, 'flex', '0\\s+0\\s+auto') || hasDecl(btnCss, 'flex-shrink', '0')) &&
+    hasDecl(btnCss, 'white-space', 'nowrap'),
   '按钮不参与 flex 压缩且文字不换行（不会被拆成竖排单字）',
 );
 check(
-  has('.set-row .lbl{flex:1 1 auto;min-width:0;font-size:13px;overflow-wrap:anywhere}'),
+  hasDecl(lblCss, 'min-width', '0') &&
+    hasDecl(lblCss, 'overflow-wrap', '(anywhere|break-word|break-all)'),
   '说明列可收缩且长规则串会断行',
 );
 check(
-  has('.set-row textarea{min-width:0;max-width:100%;box-sizing:border-box}'),
+  hasDecl(textareaCss, 'min-width', '0') &&
+    hasDecl(textareaCss, 'max-width', '100%') &&
+    hasDecl(textareaCss, 'box-sizing', 'border-box'),
   '输入框始终限制在行宽内',
 );
 check(

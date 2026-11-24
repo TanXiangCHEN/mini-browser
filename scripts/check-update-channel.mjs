@@ -49,6 +49,10 @@ const has = (src, needle) => {
   if (!src.includes(needle)) throw new Error(`缺少标记：${needle}`);
   return true;
 };
+const hasRe = (src, re) => {
+  if (!re.test(src)) throw new Error(`缺少标记（正则）：${re}`);
+  return true;
+};
 const eq = (a, b, what) => {
   if (a !== b) throw new Error(`${what}：期望 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}`);
   return true;
@@ -121,11 +125,15 @@ check('hasSourceAbsoluteInstaller 能识别历史绝对 installerPath', () => {
 check('release-lib.writeLatest 生成相对清单 + 复制稳定副本，且支持完全隔离注入', () => {
   return (
     has(libSrc, 'installerFile: file') &&
-    has(libSrc, 'installerPath: primaryDir ? join(primaryDir, file) : ""') &&
+    // installerPath 兜底指向稳定目录 primaryDir，无稳定目录时回落为空串（单双引号皆可）
+    hasRe(libSrc, /installerPath:\s*primaryDir\s*\?\s*join\(primaryDir,\s*file\)\s*:\s*(['"])\1/) &&
     has(libSrc, 'export function stageInstaller') &&
     has(libSrc, 'const releaseDir = opts.releaseDir || RELEASE') &&
     has(libSrc, 'const env = opts.env || process.env') &&
-    has(libSrc, 'writeFileSync(join(releaseDir, "latest.json"), json, "utf8")') &&
+    hasRe(
+      libSrc,
+      /writeFileSync\(join\(releaseDir,\s*(['"])latest\.json\1\),\s*json,\s*(['"])utf8\2\)/,
+    ) &&
     has(libSrc, 'publishDirs(env)') &&
     has(libSrc, 'copyFileSync(src, dst)')
   );
@@ -133,7 +141,7 @@ check('release-lib.writeLatest 生成相对清单 + 复制稳定副本，且支�
 
 check('build.mjs 不再把 release 绝对路径写进清单，且保留上一版', () => {
   return (
-    has(buildSrc, 'const published = writeLatest({') &&
+    hasRe(buildSrc, /const\s+published\s*=\s*writeLatest\(\s*\{/) &&
     has(buildSrc, 'keepFiles: prevFile ? [prevFile] : []') &&
     !buildSrc.includes('installerPath: join(RELEASE, finalName)')
   );

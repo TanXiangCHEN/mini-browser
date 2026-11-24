@@ -102,13 +102,20 @@ check('真实故障样本：6 条图片+清单+字幕会被 groupSegmentUrls 聚
 // --- 二、候选生成层：假组不进候选，并把剔除数量回给 UI --------------------------
 check(
   'stream.mjs 定义并导出 hasUsableMediaSegment',
+  // 2026-11-22：hasUsableMediaSegment 改用严格判据 isStrictlyMediaSegmentUrl——
+  // 图片类扩展名需要字节复核才能定性，候选阶段一律不算「确定可用」，
+  // 否则真图片序列组会重新冒进候选、顶着「★ 完整视频（推荐）」。
   () =>
     has(streamSrc, 'export function hasUsableMediaSegment(urls)') &&
-    has(streamSrc, 'return isMediaSegmentUrl(u)'),
+    has(streamSrc, 'return isStrictlyMediaSegmentUrl(u)'),
 );
 
-check('主进程导入 hasUsableMediaSegment', () =>
-  has(mainSrc, 'isMediaSegmentUrl, hasUsableMediaSegment,'),
+check(
+  '主进程导入 hasUsableMediaSegment',
+  () =>
+    has(mainSrc, 'isMediaSegmentUrl,') &&
+    has(mainSrc, 'hasUsableMediaSegment,') &&
+    has(mainSrc, 'isVideoContentType,'),
 );
 
 check(
@@ -127,17 +134,29 @@ check(
 
 check(
   '剔除数量随候选一并返回给 UI',
+  // 候选 handler 走 registerUiHandler（不是裸 ipcMain.handle），且注册语句跨行书写。
   () =>
     has(mainSrc, 'const skippedGroups = rawGroups.length - usableGroups.length') &&
     has(mainSrc, 'skippedGroups,') &&
-    has(mainSrc, 'ipcMain.handle("grabber:stream-candidates"'),
+    /(?:registerUiHandler|ipcMain\.handle)\(\s*["']grabber:stream-candidates["']/.test(mainSrc),
 );
 
 check(
   'startStreamGrab 仍保留 onlyMediaSegments 兜底（不依赖单一防线）',
   () =>
-    has(mainSrc, 'onlyMediaSegments(group.urls') &&
+    has(mainSrc, 'group.urls.map((url) => ({ url, init: "" }))') &&
     has(mainSrc, '该${what}只有图片 / 清单 / 字幕等非视频地址'),
+);
+
+check(
+  '剔除为空时按字节复核首片，伪装成图片的 TS 分片照样放行',
+  // 真实故障（2026-11-22 · rerege.tattoo）：站点把 MPEG-TS 分片伪装成 .jpg，
+  // 清单 240 条全是 i0.jpg…i239.jpg。只看扩展名会整批误杀成「只有图片」。
+  () =>
+    has(mainSrc, 'const onlyMediaSegments = async (list, what) =>') &&
+    has(mainSrc, 'const needsProbe = list.some((s) => isDisguisedSegmentCandidate(') &&
+    has(mainSrc, 'bodyKind = classifyMediaBuffer(buffer);') &&
+    has(mainSrc, 'bodyKind === "ts"'),
 );
 
 check(
@@ -156,22 +175,32 @@ check(
 check('有候选时也提示已忽略的非视频分组', () => has(preloadSrc, '已忽略 ${skipped} 个非视频分组'));
 
 // --- 四、失败原因：写入、回溯、渲染三层都要有 ------------------------------------
+// 从所有 omnibox:download 事件里取出 failed 分支的载荷对象（字段是多行书写的）。
+const dlSendBlocks = Array.from(
+  mainSrc.matchAll(/sendToUI\(\s*["']omnibox:download["']\s*,\s*\{([\s\S]*?)\}\s*\)/g),
+).map((m) => m[1]);
+const failedSend = dlSendBlocks.find((b) => /phase\s*:\s*["']failed["']/.test(b)) || '';
 check(
   'will-download 失败分支带 note，不再只发 state',
   () =>
-    has(
-      mainSrc,
-      'phase: "failed", id, filename, path: item.getSavePath(), state, note: failNote',
-    ) &&
+    /phase\s*:\s*["']failed["']/.test(failedSend) &&
+    /\bid\b/.test(failedSend) &&
+    /\bfilename\b/.test(failedSend) &&
+    /path\s*:\s*item\.getSavePath\(\)/.test(failedSend) &&
+    /\bstate\b/.test(failedSend) &&
+    /note\s*:\s*failNote/.test(failedSend) &&
     has(mainSrc, '服务器未返回任何数据（0 B）') &&
     has(mainSrc, '防盗链 / 签名过期 / 站点主动中断'),
 );
 
+// failNote 的三元表达式跨行：条件判断 + 取消 / 中断两路文案都要在。
+const failNoteBlock = (mainSrc.match(/const\s+failNote\s*=[\s\S]*?;/) || [''])[0];
 check(
   '取消与中断有各自的说明',
   () =>
+    /state\s*===\s*["']cancelled["']/.test(failNoteBlock) &&
     has(mainSrc, '下载被取消：未收到任何数据') &&
-    has(mainSrc, 'const failNote = state === "cancelled"'),
+    has(mainSrc, '服务器未返回任何数据（0 B）'),
 );
 
 check(

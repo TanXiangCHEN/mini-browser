@@ -51,6 +51,11 @@ function has(src, needle, label = '源码') {
   if (!src.includes(needle)) throw new Error(`${label} 缺少：${needle}`);
   return true;
 }
+// 语义化匹配：容忍单双引号、换行与缩进差异，只校验符号 / 字段 / 行为标记本身。
+function hasPattern(src, re, label = '源码') {
+  if (!re.test(src)) throw new Error(`${label} 未匹配模式：${re}`);
+  return true;
+}
 
 console.log('[diag] 整片拷贝失败原因与地址新鲜度自检');
 
@@ -211,7 +216,11 @@ check(
   'startStreamGrab 失败时用 classifyStreamFailure 生成中文原因',
   () =>
     has(mainSrc, 'const diag = classifyStreamFailure(err, {') &&
-    has(mainSrc, 'cancelled ? "已取消本次整片拷贝" : diag.note'),
+    hasPattern(
+      mainSrc,
+      /cancelled\s*\?\s*['"]已取消本次整片拷贝['"]\s*:\s*diag\.note/,
+      '取消分支回落诊断原因',
+    ),
 );
 
 check(
@@ -229,7 +238,7 @@ check(
     has(mainSrc, 'const freshness = describeFreshness(latestTs, now)') &&
     has(mainSrc, 'freshness,') &&
     has(mainSrc, 'staleMs: STREAM_STALE_MS') &&
-    has(mainSrc, 'ageSec: age.seconds, stale: age.stale'),
+    hasPattern(mainSrc, /ageSec:\s*age\.seconds,\s*stale:\s*age\.stale/, '分组年龄字段'),
 );
 
 // --- 四、UI：旧记录不再冒充诊断，新失败显示真实原因 ------------------------------
@@ -237,7 +246,7 @@ check(
   'commitDownload 保存 diagnosis',
   () =>
     has(appSrc, 'd.diagnosis || null') &&
-    has(appSrc, 'diagnosis: diagnosis || null, time: Date.now()'),
+    hasPattern(appSrc, /diagnosis:\s*diagnosis \|\| null,\s*time:\s*Date\.now\(\)/, '落库字段'),
 );
 
 check(
@@ -270,7 +279,7 @@ check(
     has(appSrc, '${diagText}'),
 );
 
-check('诊断标签有样式定义', () => has(cssSrc, '.dl-diag{'));
+check('诊断标签有样式定义', () => hasPattern(cssSrc, /\.dl-diag\s*\{/, 'app.css'));
 
 check(
   '候选面板提示地址过期，并支持点击时重放 / 一键刷新',
@@ -278,16 +287,22 @@ check(
     has(preloadSrc, 'freshness && freshness.stale') &&
     has(preloadSrc, '点击时会自动用最新地址重放') &&
     has(preloadSrc, '重新播放几秒后立刻重试') &&
-    has(preloadSrc, 'const fresh = await ipcRenderer.invoke("grabber:stream-candidates")') &&
+    hasPattern(
+      preloadSrc,
+      /const fresh = await ipcRenderer\.invoke\(['"]grabber:stream-candidates['"]\)/,
+      '点击时重取候选',
+    ) &&
     has(preloadSrc, 'byKey(extra.groupKey)') &&
     has(preloadSrc, '↻ 刷新候选（重新读取最新地址）') &&
-    has(preloadSrc, 'g.stale ? " · 地址较旧" : ""'),
+    hasPattern(preloadSrc, /g\.stale\s*\?\s*['"] · 地址较旧['"]\s*:\s*['"]['"]/, '分组过期标记'),
 );
 
 // --- 五、自检本身接入门禁 --------------------------------------------------------
 check(
   'package.json 暴露 diag:check 并纳入 verify:all',
-  () => has(pkgSrc, '"diag:check"') && has(verifySrc, '{ name: "diag:check"'),
+  () =>
+    has(pkgSrc, '"diag:check"') &&
+    hasPattern(verifySrc, /\{\s*name:\s*['"]diag:check['"]/, 'verify-all 步骤'),
 );
 
 console.log('');

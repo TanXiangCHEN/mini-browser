@@ -39,6 +39,7 @@ export function createRoundtableGroups(opts = {}) {
   const onLog = opts.onLog || (() => {});
   const emit = opts.emit || (() => {});
   const engines = new Map();
+  const listeners = new Set();
   let registry = { version: 2, activeGroupId: "", groups: [] };
   let enabled = false;
 
@@ -49,7 +50,10 @@ export function createRoundtableGroups(opts = {}) {
   function save() {
     try {
       if (!existsSync(dir())) mkdirSync(dir(), { recursive: true });
-      writeFileSync(registryPath(), JSON.stringify(registry, null, 2) + "\n", "utf8");
+      writeFileSync(registryPath(), JSON.stringify(registry, null, 2) + "\n", {
+        encoding: "utf8",
+        mode: 0o600,
+      });
     } catch (e) {
       onLog("项目群清单存档失败：" + e?.message);
     }
@@ -164,6 +168,16 @@ export function createRoundtableGroups(opts = {}) {
         save();
         emit(stateForUI());
       },
+      emitEvent: (event) => {
+        const enriched = { ...event, groupId: group.id, groupName: group.name };
+        for (const listener of listeners) {
+          try {
+            listener(enriched);
+          } catch (e) {
+            onLog("推送项目群事件失败：" + e?.message);
+          }
+        }
+      },
       onLog,
     });
     engines.set(group.id, e);
@@ -248,9 +262,33 @@ export function createRoundtableGroups(opts = {}) {
     return e.stop();
   }
 
+  function pause(input = {}) {
+    const e = resolveGroup(input);
+    return { ...e.pause(), groupId: groupIdOf(e) };
+  }
+
+  function resume(input = {}) {
+    const e = resolveGroup(input);
+    return { ...e.resume(), groupId: groupIdOf(e) };
+  }
+
   function stopAll() {
     for (const e of engines.values()) e.stop();
     return { ok: true };
+  }
+
+  function closeAll() {
+    for (const e of engines.values()) {
+      e.stop();
+      e.close?.();
+    }
+    engines.clear();
+  }
+
+  /** 订阅所有项目群的协作事件；返回取消订阅函数 */
+  function subscribe(listener) {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
   }
 
   function clear(input = {}) {
@@ -269,6 +307,15 @@ export function createRoundtableGroups(opts = {}) {
     const e = resolveGroup(input);
     const result = e.reportWork(stripGroup(input));
     return { ...result, groupId: groupIdOf(e) };
+  }
+
+  function taskList(input = {}) {
+    return resolveGroup(input).taskList();
+  }
+
+  function taskAction(input = {}) {
+    const e = resolveGroup(input);
+    return { ...e.taskAction(stripGroup(input)), groupId: groupIdOf(e) };
   }
 
   function createGroup(input = {}) {
@@ -323,7 +370,9 @@ export function createRoundtableGroups(opts = {}) {
     const id = typeof input === "string" ? input : input?.groupId || input?.group;
     if (registry.groups.length <= 1) throw new Error("至少保留一个项目群");
     if (!registry.groups.some((g) => g.id === id)) throw new Error("项目群不存在：" + id);
-    engines.get(id)?.stop();
+    const removed = engines.get(id);
+    removed?.stop();
+    removed?.close?.();
     engines.delete(id);
     registry.groups = registry.groups.filter((g) => g.id !== id);
     if (registry.activeGroupId === id) registry.activeGroupId = registry.groups[0].id;
@@ -367,11 +416,17 @@ export function createRoundtableGroups(opts = {}) {
     updateParticipantByToken,
     start,
     stop,
+    pause,
+    resume,
     stopAll,
+    closeAll,
+    subscribe,
     clear,
     answer,
     userSay,
     reportWork,
+    taskList,
+    taskAction,
     createGroup,
     switchGroup,
     renameGroup,

@@ -25269,9 +25269,7 @@ var MiniQuery = (() => {
         return { directives: [], rest: input.slice(i), restStart: i };
       }
       return {
-        directives: [
-          { type, value: commandValue, start: i, end: input.trimEnd().length }
-        ],
+        directives: [{ type, value: commandValue, start: i, end: input.trimEnd().length }],
         rest: "",
         restStart: input.length
       };

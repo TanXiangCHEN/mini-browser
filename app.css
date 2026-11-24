@@ -3439,6 +3439,90 @@ html[data-theme='dark'] .rt-avatar:not(.me) {
   white-space: pre-wrap;
   word-break: break-word;
 }
+.rt-report-task {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 6px;
+  font-size: 10px;
+  color: var(--muted);
+}
+.rt-report-task code,
+.rt-task-id {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 10px;
+  color: var(--muted);
+}
+.rt-report-artifact {
+  word-break: break-all;
+}
+.rt-task-card {
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--accent);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  background: var(--elev);
+}
+.rt-task-card.status-done {
+  border-left-color: var(--accent-2);
+}
+.rt-task-card.status-accepted {
+  border-left-color: var(--ok, var(--accent));
+  opacity: 0.72;
+}
+.rt-task-card.status-rejected {
+  border-left-color: var(--danger, var(--warn));
+}
+.rt-task-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.rt-task-status {
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.rt-task-status.status-done,
+.rt-task-status.status-claimed {
+  color: var(--accent-2);
+  background: color-mix(in srgb, var(--accent-2) 14%, transparent);
+}
+.rt-task-status.status-conflict,
+.rt-task-status.status-rejected {
+  color: #d14343;
+  background: color-mix(in srgb, #d14343 12%, transparent);
+}
+.rt-task-time {
+  margin-left: auto;
+  font-size: 10px;
+  color: var(--muted);
+}
+.rt-task-title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  word-break: break-word;
+}
+.rt-task-meta {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 4px;
+  word-break: break-all;
+}
+.rt-task-note {
+  font-size: 11px;
+  color: var(--text);
+  line-height: 1.5;
+  margin-top: 6px;
+  white-space: pre-wrap;
+}
 .rt-bubble-sys {
   align-self: center;
   max-width: 90%;
@@ -3486,6 +3570,30 @@ html[data-theme='dark'] .rt-avatar:not(.me) {
 .rt-typing-label {
   font-size: 10px;
   color: var(--muted);
+}
+/* 本地模型流式回复：增量文字直接出现在气泡里，末尾光标指示仍在生成 */
+.rt-stream-bubble {
+  align-items: flex-start;
+  max-width: min(420px, 70%);
+}
+.rt-stream-bubble .rt-stream-text {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  border-radius: 0;
+  background: none;
+  color: var(--text);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  animation: none;
+}
+.rt-stream-bubble .rt-stream-text::after {
+  content: '▍';
+  margin-left: 2px;
+  color: var(--accent);
+  animation: rt-typing-pulse 1s infinite ease-in-out;
 }
 @keyframes rt-typing-pulse {
   0%,
@@ -4177,4 +4285,97 @@ select:focus-visible,
 /* 地址栏在无痕标签激活时也给一条边，避免"忘了自己在无痕里" */
 body.incognito-active .addr-input {
   box-shadow: inset 0 0 0 1px rgba(122, 162, 247, 0.45);
+}
+
+/* ===== D0-04 桌面操作受控控制面（开发者演示） ===== */
+.badge.ds-live {
+  background: var(--danger);
+  color: #fff;
+  font-size: 9px;
+  min-width: 14px;
+  height: 14px;
+  border-radius: 8px;
+  line-height: 14px;
+  text-align: center;
+}
+.ds-notice {
+  color: var(--subtle-fg, var(--fg));
+  opacity: 0.75;
+  font-size: 12px;
+  line-height: 1.6;
+  margin: 6px 0 12px;
+}
+.ds-status {
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--chip);
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+.ds-current b,
+.ds-idle {
+  font-weight: 600;
+}
+.ds-idle {
+  opacity: 0.8;
+}
+.ds-halt {
+  margin-top: 6px;
+  color: var(--danger);
+  font-weight: 600;
+}
+.ds-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 14px;
+}
+.ds-actions button,
+.ds-audit-head button {
+  border: 1px solid var(--border-strong);
+  background: var(--elev);
+  color: var(--fg);
+  border-radius: 6px;
+  padding: 6px 12px;
+  cursor: pointer;
+  font-size: 12px;
+}
+.ds-actions button:hover:not(:disabled),
+.ds-audit-head button:hover {
+  border-color: var(--accent);
+}
+.ds-actions button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+#dsStop {
+  color: var(--danger);
+}
+.ds-audit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 6px 0;
+  font-size: 13px;
+}
+.ds-audit {
+  font-size: 11px;
+  line-height: 1.7;
+  max-height: 260px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.ds-audit-row {
+  display: grid;
+  grid-template-columns: 1.4fr 0.8fr 0.8fr 1fr 0.6fr;
+  gap: 6px;
+  border-bottom: 1px solid var(--border);
+  padding: 2px 0;
+  word-break: break-all;
+}
+.ds-audit-row:last-child {
+  border-bottom: none;
 }

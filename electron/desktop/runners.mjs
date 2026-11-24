@@ -1,0 +1,100 @@
+/**
+ * D0-04 真实执行器接线：把 D0-01/02 已验证的闭环挂到受控控制器。
+ *
+ * 安全边界：
+ * - 复用 uia-client 的 G-02 允许清单与 Windows 绑定修复，不在主进程另开权限口子。
+ * - 每个 runner 自建 UIA client，并注册 onAbort → client.close()，使急停能 kill 桥子进程。
+ * - notepad.roundtrip 只接受来自受控 UI 的「隔离临时文件」目标，不接受任意路径。
+ * - 这里**没有 shell:run**（D0-03：未产品化，PowerShell 仅作 UIA 承载）。
+ */
+
+import { createUiaClient, APP_ALLOWLIST } from "./uia-client.mjs";
+import { listItems } from "./explorer.mjs";
+import { notepadRoundTripStandalone } from "./notepad.mjs";
+
+const ALLOW_CLASSES = new Set(Object.values(APP_ALLOWLIST).map((v) => v.className));
+
+function checkAbort(ctx) {
+  if (ctx.signal?.aborted) throw new Error("已急停，动作中断");
+}
+
+export function registerRealRunners(controller, opts = {}) {
+  const onLog = typeof opts.onLog === "function" ? opts.onLog : () => {};
+
+  // 只读：枚举并过滤到允许清单内的窗口。绝不回传标题正文给 UI——只回传类名与数量。
+  controller.registerRunner("windows.snapshot", async (task, ctx) => {
+    const client = createUiaClient({ onLog });
+    ctx.onAbort(() => {
+      void client.close();
+    });
+    try {
+      checkAbort(ctx);
+      const { windows = [] } = await client.windows();
+      const allowed = windows.filter((w) => ALLOW_CLASSES.has(w.className));
+      const byClass = {};
+      for (const w of allowed) byClass[w.className] = (byClass[w.className] || 0) + 1;
+      ctx.audit("snapshot", { result: "ok" });
+      return { total: allowed.length, byClass };
+    } finally {
+      checkAbort(ctx);
+      await client.close();
+    }
+  });
+
+  // 只读：列出某个资源管理器窗口的项目名。目标窗口必须类名匹配（G-02 双绑定）。
+  controller.registerRunner("explorer.list", async (task, ctx) => {
+    const client = createUiaClient({ onLog });
+    ctx.onAbort(() => {
+      void client.close();
+    });
+    try {
+      checkAbort(ctx);
+      const window = task.window || { className: APP_ALLOWLIST.explorer.className };
+      if (window.className !== APP_ALLOWLIST.explorer.className) {
+        throw new Error("目标窗口必须是资源管理器（CabinetWClass）");
+      }
+      if (window.hwnd !== undefined) {
+        if (!Number.isSafeInteger(Number(window.hwnd)) || Number(window.hwnd) <= 0) {
+          throw new Error("hwnd 非法");
+        }
+      }
+      const snap = await listItems(client, { window });
+      ctx.audit("list", { result: "ok" });
+      // 项目名可能含正文，不返回明细给通用 UI 审计通道；只回数量与体积。
+      return { count: snap.count, declaredCount: snap.declaredCount ?? null };
+    } finally {
+      await client.close();
+    }
+  });
+
+  // 写操作：记事本七步闭环。目标必须是隔离临时文件路径（由 UI 侧受控传入），
+  // 且必须在调用前已由 UI 打开；这里只做 UIA 读写回读，不开任意路径。
+  controller.registerRunner("notepad.roundtrip", async (task, ctx) => {
+    const client = createUiaClient({ onLog });
+    ctx.onAbort(() => {
+      void client.close();
+    });
+    try {
+      checkAbort(ctx);
+      const text = String(task.text ?? "");
+      const titlePart = String(task.titlePart || "");
+      if (!titlePart) throw new Error("缺少目标窗口标题片段（titlePart），拒绝操作未指定窗口");
+      const result = await notepadRoundTripStandalone({
+        client,
+        text,
+        titlePart,
+        settleMs: Number(task.settleMs) || 500,
+        onLog,
+      });
+      checkAbort(ctx);
+      ctx.audit("roundtrip", { result: "ok" });
+      return {
+        steps: (result?.steps || []).map((s) => ({ name: s.name, ok: s.ok })),
+      };
+    } finally {
+      await client.close();
+    }
+  });
+
+  return controller;
+}

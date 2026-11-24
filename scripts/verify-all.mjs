@@ -55,6 +55,12 @@ const STEPS = [
   { name: 'agent:check', label: 'AI 驾驶模式接线与桥', slow: false },
   { name: 'roundtable:check', label: '多 AI 圆桌调度内核与桥', slow: false },
   { name: 'roundtable:e2e', label: '多 AI 协作全链路端到端', slow: false },
+  { name: 'roundtable:long', label: '多 Agent 并发长稳压测', slow: true },
+  { name: 'desktop:uia', label: '桌面执行层 UIA 协议与安全边界', slow: false },
+  // 会真的开关记事本窗口，放在 fast 之外避免打断本机操作
+  { name: 'desktop:notepad', label: '桌面执行层记事本闭环（真实窗口）', slow: true },
+  // 会真的开资源管理器、建目录、拷文件，同样放到 fast 之外
+  { name: 'desktop:explorer', label: '桌面执行层资源管理器闭环（真实窗口）', slow: true },
   { name: 'agent:e2e', label: 'AI 驾驶模式真实浏览器', slow: true },
   { name: 'perf:check', label: '性能埋点与 P0 优化', slow: false },
   { name: 'perf:e2e', label: '性能链路真实浏览器', slow: true },

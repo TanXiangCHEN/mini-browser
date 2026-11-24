@@ -623,7 +623,11 @@ check('服务端：只听回环、token 校验、不记录正文', () => {
   assert.ok(s.includes('tokenEquals(supplied, token)'));
 });
 check('IPC / preload / UI 三处接线齐全', () => {
-  assert.ok(read('electron/p1/register.mjs').includes('ipcMain.handle("translate:test"'));
+  // translate:test 是换行/列表式注册，按「通道名确实注册成 ipcMain handler」断言，兼容单双引号
+  assert.ok(
+    /ipcMain\.handle\(\s*(['"])translate:test\1/.test(read('electron/p1/register.mjs')),
+    'translate:test 未注册为 IPC handler',
+  );
   assert.ok(read('electron/preload.cjs').includes('translateTest:'));
   const ui = readUiSource(ROOT); // 拆分后 = index.html + app.css + app.js
   for (const k of [

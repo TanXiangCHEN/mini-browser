@@ -111,15 +111,16 @@ export function classifyStreamFailure(err, info = {}) {
     code = "server";
     note = `视频服务器返回 HTTP ${status}${where}，属于服务端故障。`;
     hint = "稍后重试；若一直如此，换个清晰度或换一个 CDN 节点再播放几秒。";
-  } else if (/AES-128|DRM|加密/.test(raw)) {
-    code = "encrypted";
-    note = `${raw.slice(0, 220)}`;
-    hint = "本工具不解密加密内容，请改用 yt-dlp / ffmpeg 等支持密钥的工具。";
-    retryable = false;
   } else if (
     /只有图片|非视频地址|不是视频分片|不是视频数据|拼接结果|返回的是|网页|错误页/.test(raw) ||
     /text\/html|application\/json/i.test(contentType)
   ) {
+    // 顺序要紧：这条必须排在「加密」之前。
+    // 真实故障（2026-11-22）：「只有图片 / 清单 / 字幕」那条错误文案尾部带了
+    // 「（DRM / 未知加密内容不解密）」这句免责说明，被下面 /AES-128|DRM|加密/ 抢先匹配，
+    // 诊断面板显示成「加密内容」，把用户引向「本工具不解密，去用 yt-dlp」的错误方向。
+    // 真正的加密失败（"该 HLS 使用了未知的加密方式" / "SAMPLE-AES / DRM 加密"）不含
+    // 这些词，仍会落到下面的 encrypted 分支。
     code = "notmedia";
     note =
       `服务器返回的不是可拼接的视频分片${where}：${raw.slice(0, 220)}。` +
@@ -127,6 +128,11 @@ export function classifyStreamFailure(err, info = {}) {
     hint =
       "先让视频真正播放并缓冲几秒，再点虚线框选带 TS / fMP4 标注的分片组；" +
       "若站点用图片序列播放或内容已加密，本工具无法转成视频。";
+    retryable = false;
+  } else if (/AES-128|DRM|加密/.test(raw)) {
+    code = "encrypted";
+    note = `${raw.slice(0, 220)}`;
+    hint = "本工具不解密加密内容，请改用 yt-dlp / ffmpeg 等支持密钥的工具。";
     retryable = false;
   } else if (/空响应|ERR_EMPTY_RESPONSE|没有返回任何数据|服务器未返回任何数据/.test(raw)) {
     code = "empty";

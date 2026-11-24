@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createServer } from "node:http";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const requireCjs = createRequire(join(HERE, "content-preload.cjs"));
@@ -16,8 +17,26 @@ const g = requireCjs("./content-preload.cjs");
 const s = await import("./stream.mjs");
 
 let passed = 0;
+/** 异步用例的待办队列：全部跑完后才打印结论 */
+const pending = [];
 function check(name, fn) {
-  fn();
+  const r = fn();
+  // 异步用例（返回 Promise）要等它跑完再计数，否则断言失败会被漏掉。
+  if (r && typeof r.then === "function") {
+    pending.push(
+      r.then(
+        () => {
+          passed += 1;
+          console.log(`  ok  ${name}`);
+        },
+        (e) => {
+          console.error(`  FAIL ${name} · ${e?.message ?? e}`);
+          throw e;
+        },
+      ),
+    );
+    return;
+  }
   passed += 1;
   console.log(`  ok  ${name}`);
 }
@@ -104,6 +123,23 @@ check("媒体类型判定", () => {
   assert.equal(g.looksLikeVideo("https://x.com/a.mp4?token=1"), true);
   assert.equal(g.isPlaylist("https://x.com/a.m3u8?token=1"), true);
   assert.equal(g.looksLikeVideo("https://x.com/a.m3u8"), false);
+});
+
+check("isVideoContentType：无扩展名视频靠响应头识别（抖音 / YouTube）", () => {
+  // 抖音 /video/tos/... 与 YouTube /videoplayback 路径无扩展名，只能靠 Content-Type
+  assert.equal(s.isVideoContentType("video/mp4"), true);
+  assert.equal(s.isVideoContentType("video/mp4; codecs=avc1"), true);
+  assert.equal(s.isVideoContentType("VIDEO/WEBM"), true);
+  assert.equal(s.isVideoContentType("video/mp2t"), true);
+  assert.equal(s.isVideoContentType("application/vnd.apple.mpegurl"), true);
+  assert.equal(s.isVideoContentType("application/dash+xml"), true);
+  // 明确排除项，避免往候选里塞垃圾
+  assert.equal(s.isVideoContentType("application/octet-stream"), false);
+  assert.equal(s.isVideoContentType("audio/mp4"), false);
+  assert.equal(s.isVideoContentType("text/html"), false);
+  assert.equal(s.isVideoContentType("application/json"), false);
+  assert.equal(s.isVideoContentType(""), false);
+  assert.equal(s.isVideoContentType(undefined), false);
 });
 
 console.log("[grabber] 流媒体整片（stream.mjs）自检");
@@ -256,9 +292,26 @@ check("清单 / 图片序列不能混进分片组，也不能当视频字节落�
   assert.equal(s.isMediaFile(pl), true, "清单仍要能被嗅探到（候选列表要展示它）");
   assert.equal(s.isSegmentUrl(pl), false, "但清单绝不能被当成可拼接的分片");
   assert.equal(s.isMediaSegmentUrl(pl), false);
-  assert.equal(s.isMediaSegmentUrl("https://cdn.test/hls/frame00305.jpg"), false);
+  // 图片类扩展名现在改为「待字节复核」：真实站点会把 MPEG-TS 分片伪装成 .jpg，
+  // 只看扩展名会把它们整批误杀。是否可用交由 classifyMediaBuffer 用字节定性。
+  assert.equal(s.isMediaSegmentUrl("https://cdn.test/hls/frame00305.jpg"), true);
+  // 严格判据（候选面板过滤假分片组用）仍然拒绝图片类扩展名，
+  // 否则真图片序列组会顶着「★ 完整视频（推荐）」出现。
+  assert.equal(s.isStrictlyMediaSegmentUrl("https://cdn.test/hls/frame00305.jpg"), false);
+  assert.equal(s.isStrictlyMediaSegmentUrl("https://cdn.test/hls/seg1.ts"), true);
   assert.equal(s.isMediaSegmentUrl("https://cdn.test/hls/seg1.ts"), true);
   assert.equal(s.isMediaSegmentUrl("https://cdn.test/dash/seg-12.m4s"), true);
+  // 字幕 / 清单 / 网页 / 样式没有伪装动机，两个判据都直接排除。
+  for (const bad of [
+    "https://cdn.test/hls/a.vtt",
+    "https://cdn.test/hls/a.srt",
+    "https://cdn.test/hls/a.m3u8",
+    "https://cdn.test/hls/a.html",
+    "https://cdn.test/hls/a.json",
+  ]) {
+    assert.equal(s.isMediaSegmentUrl(bad), false, bad);
+    assert.equal(s.isStrictlyMediaSegmentUrl(bad), false, bad);
+  }
   const playlists = Array.from({ length: 11 }, (_, i) => `https://cdn.test/hls/q${i}/index.m3u8`);
   assert.equal(s.groupSegmentUrls(playlists).length, 0, "11 份清单不能聚成候选分片组");
 
@@ -283,6 +336,36 @@ check("清单 / 图片序列不能混进分片组，也不能当视频字节落�
     true,
     "无法识别的私有封装 / 本地 fixture 文本仍放行，避免误伤",
   );
+});
+
+check("伪装成 .jpg 的 MPEG-TS 分片要按字节放行（rerege.tattoo 商品视频）", () => {
+  // 真实故障（2026-11-22）：站点把 TS 分片伪装成 .jpg——
+  // 清单 240 条全是 i0.jpg…i239.jpg，但每个文件都是标准 TS：
+  // 188 字节包、0x47 同步字节、含 H.264 视频 + AAC 音频。
+  // 只按扩展名判断会整批误杀，用户看到「该 HLS 清单只有图片 / 清单 / 字幕（共 240 条）」。
+  const disguised = "https://cdnawsgoogle.456311.xyz/f3b15344879af740c802b64e36997aa3/i0.jpg";
+  assert.equal(s.isMediaSegmentUrl(disguised), true, "伪装分片不能被扩展名直接否决");
+  assert.equal(s.isDisguisedSegmentCandidate(disguised), true, "应被标记为待字节复核");
+  assert.equal(s.isDisguisedSegmentCandidate("https://x.com/a.ts"), false);
+
+  // 字节定性：188 字节对齐 + 首尾同步字节 → ts
+  const realTs = Buffer.alloc(188 * 4);
+  for (let p = 0; p < realTs.length; p += 188) {
+    realTs[p] = 0x47;
+    realTs[p + 188] = 0x47;
+  }
+  assert.equal(realTs.length % 188, 0);
+  assert.equal(s.classifyMediaBuffer(realTs), "ts", "伪装分片的字节必须识别为 ts");
+  assert.equal(s.isSafeMediaBuffer(realTs), true, "TS 字节允许落盘");
+  assert.equal(s.detectSegmentKind(realTs, disguised), "ts", "输出扩展名应是 ts 而不是 jpg");
+
+  // 真图片仍然是图片：字节复核会把它拦下，不会污染成品
+  const realJpeg = Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]),
+    Buffer.alloc(200),
+  ]);
+  assert.equal(s.classifyMediaBuffer(realJpeg), "image");
+  assert.equal(s.isSafeMediaBuffer(realJpeg), false, "真图片绝不能当视频字节落盘");
 });
 
 check("ffmpeg 清单 / 合并命令与输出文件名", () => {
@@ -900,7 +983,25 @@ check("CAPTURE_PROTOCOL 常量一致", () => {
 // ---------------------------------------------------------------------------
 // 网络层判定（netguard）：B 站媒体被 Chromium 拦时换 Node https 的依据
 // ---------------------------------------------------------------------------
-import { isMainProcessRequest, shouldFallbackToNode, progressNote } from "./netguard.mjs";
+import {
+  isMainProcessRequest,
+  shouldFallbackToNode,
+  progressNote,
+  refererForChromium,
+  raceWithHedge,
+  noteChromiumFailure,
+  noteChromiumSuccess,
+  chromiumLooksUnreliable,
+  chromiumCircuitOpen,
+  resetChannelTrust,
+  createHostGate,
+  withHardTimeout,
+  isEdgeBlackhole,
+  nodeHttpsBufferWithRetry,
+  noteChromiumLatency,
+  chromiumMedianLatency,
+  chromiumHedgeMs,
+} from "./netguard.mjs";
 
 check("isMainProcessRequest：undefined / null / 负数 / 0 都算主进程请求", () => {
   assert.equal(isMainProcessRequest(undefined), true);
@@ -923,4 +1024,518 @@ check("progressNote：有总长给百分比，无总长只给已下载量", () =
   assert.match(progressNote(1048576, 0), /已下载 1\.0 MB/);
 });
 
+check("refererForChromium：跨源只留 origin、同源留完整 URL、https→http 降级不带", () => {
+  const page = "https://www.rerege.tattoo/porn2c/video/1257182/";
+  // 跨源（CDN 域名不同）→ 只留 origin，否则 Chromium 判 policy 违规直接取消请求
+  assert.equal(
+    refererForChromium(page, "https://cdnawsgoogle.456311.xyz/xxx/pl.m3u8"),
+    "https://www.rerege.tattoo",
+  );
+  // 同源 → 完整 URL（Chromium 同源时也保留 path + query）
+  assert.equal(
+    refererForChromium(page, "https://www.rerege.tattoo/porn2c/video/1257182/other"),
+    page,
+  );
+  // https 页面 → http 目标：降级，Chromium 重算结果为空，带任何 Referer 都会被取消
+  assert.equal(refererForChromium(page, "http://www.rerege.tattoo/x"), "");
+  // 目标地址不合法 / 页面地址不合法
+  assert.equal(refererForChromium(page, "not-a-url"), page);
+  assert.equal(refererForChromium("", "https://example.com/"), "");
+  assert.equal(refererForChromium(undefined, undefined), "");
+});
+
+check("raceWithHedge：Chromium 命中就用它，且不会再发 Node 请求", async () => {
+  let nodeCalls = 0;
+  const r = await raceWithHedge({
+    chromium: Promise.resolve("chromium-ok"),
+    node: async () => {
+      nodeCalls += 1;
+      return "node-ok";
+    },
+    hedgeMs: 50,
+  });
+  assert.equal(r.v, "chromium-ok");
+  assert.equal(r.from, "chromium");
+  await new Promise((res) => setTimeout(res, 120));
+  assert.equal(nodeCalls, 0, "Chromium 已经出结果时不该再拉起 Node");
+});
+
+check("raceWithHedge：Chromium 明确失败立刻换 Node，不等 hedge 延迟", async () => {
+  let nodeCalls = 0;
+  const t0 = Date.now();
+  const r = await raceWithHedge({
+    chromium: Promise.reject(new Error("net::ERR_BLOCKED_BY_CLIENT")),
+    node: async () => {
+      nodeCalls += 1;
+      return "node-ok";
+    },
+    hedgeMs: 5000,
+    retryOnChromiumError: (e) => shouldFallbackToNode(e),
+  });
+  assert.equal(r.v, "node-ok");
+  assert.equal(r.from, "node");
+  assert.equal(nodeCalls, 1);
+  assert.ok(Date.now() - t0 < 1000, "不该等满 hedge 延迟");
+});
+
+check("raceWithHedge：Chromium 挂起时并行拉起 Node，谁先成功用谁", async () => {
+  const r = await raceWithHedge({
+    chromium: new Promise(() => {}), // 永远不返回（模拟 CDN 挂起）
+    node: async () => "node-ok",
+    hedgeMs: 30,
+  });
+  assert.equal(r.v, "node-ok");
+  assert.equal(r.from, "node");
+});
+
+check("raceWithHedge：确定性 HTTP 错误不换通道，保留原始错误", async () => {
+  let nodeCalls = 0;
+  let thrown = null;
+  try {
+    await raceWithHedge({
+      chromium: Promise.reject(new Error("HTTP 404")),
+      node: async () => {
+        nodeCalls += 1;
+        return "node-ok";
+      },
+      hedgeMs: 20,
+      retryOnChromiumError: (e) => shouldFallbackToNode(e),
+    });
+  } catch (e) {
+    thrown = e;
+  }
+  assert.ok(thrown, "应抛出错误");
+  assert.match(String(thrown.message), /HTTP 404/);
+  assert.equal(nodeCalls, 0, "404 是确定性答案，不该白白发 Node 请求");
+});
+
+// --- 硬超时必须能换通道（2026-11-22 晚，hhls.jfly.xyz 全量验证时暴露）----------
+// 真实故障：withHardTimeout 抛的是中文「Chromium 通道超时（20000ms）」，
+// 而 shouldFallbackToNode 的正则只认英文 timeout → 硬超时**不换通道**，
+// 结果 Chromium 单通道扛 20s、Node 一次都没派上用场，整片拷贝被拖死。
+check("硬超时也能换 Node 通道（中文「超时」必须被识别为通道级故障）", async () => {
+  const err = await withHardTimeout(new Promise(() => {}), 30, "Chromium 通道").then(
+    () => null,
+    (e) => e,
+  );
+  assert.ok(err, "应超时");
+  assert.equal(err.hardTimeout, true, "硬超时错误必须带 hardTimeout 标记");
+  assert.match(String(err.message), /超时/);
+  assert.equal(shouldFallbackToNode(err), true, "硬超时必须判定为「值得换通道」");
+  // 不带标记、只有中文文案时也要认（防止别处再抛裸的中文超时）
+  assert.equal(shouldFallbackToNode(new Error("Chromium 通道超时（20000ms）")), true);
+});
+
+check("硬超时确实触发换通道：Chromium 硬超时后由 Node 接手", async () => {
+  let nodeCalls = 0;
+  const chromiumTask = withHardTimeout(new Promise(() => {}), 40, "Chromium 通道");
+  chromiumTask.catch(() => {});
+  const r = await raceWithHedge({
+    chromium: chromiumTask,
+    node: async () => {
+      nodeCalls += 1;
+      return "node-ok";
+    },
+    hedgeMs: 5000, // 保证不会靠 hedge 触发，必须靠「硬超时 → 换通道」这条路
+    retryOnChromiumError: (e) => shouldFallbackToNode(e),
+  });
+  assert.equal(r.v, "node-ok");
+  assert.equal(r.from, "node");
+  assert.equal(nodeCalls, 1, "硬超时后 Node 通道必须被拉起一次");
+});
+
+check("两个通道都失败时合并报告错误（别只报 Chromium 一家）", async () => {
+  // 实测（hhls.jfly.xyz 限流期间）：原实现只抛 Chromium 的错误，
+  // 日志里满屏「Chromium 通道超时（20000ms）」，看起来像 Node 压根没参与，
+  // 会把排查方向误导到「Chromium 网络服务坏了」。
+  let thrown = null;
+  try {
+    await raceWithHedge({
+      chromium: Promise.reject(new Error("Chromium 通道超时（20000ms）")),
+      node: async () => {
+        throw new Error("硬超时 15000ms");
+      },
+      hedgeMs: 10,
+      retryOnChromiumError: (e) => shouldFallbackToNode(e),
+    });
+  } catch (e) {
+    thrown = e;
+  }
+  assert.ok(thrown, "应抛出错误");
+  assert.match(String(thrown.message), /Chromium 通道超时/, "要保留 Chromium 原始文案");
+  assert.match(String(thrown.message), /Node 通道同样失败/, "要带上 Node 侧的失败原因");
+});
+
+check("确定性 HTTP 错误仍原样透传（不合并、不换通道）", async () => {
+  let thrown = null;
+  try {
+    await raceWithHedge({
+      chromium: Promise.reject(new Error("HTTP 404")),
+      node: async () => {
+        throw new Error("不该被调用");
+      },
+      hedgeMs: 10,
+      retryOnChromiumError: (e) => shouldFallbackToNode(e),
+    });
+  } catch (e) {
+    thrown = e;
+  }
+  assert.ok(thrown);
+  assert.equal(String(thrown.message), "HTTP 404", "4xx 必须原样透传，不能被合并改写");
+});
+
+// --- CDN 边缘节点黑洞（实测 2026-11-22 晚，hhls.jfly.xyz）--------------------
+// 同一 CDN 上：成功 2-7 秒返回，失败一律硬超时、拿不到任何响应头。
+// 交替测「有/无 Origin」：1/5 vs 2/5 —— 与 Origin 无关，是被路由到坏边缘节点。
+// Chromium 6/6 成功而 Node 0/6：Chromium 有 HTTP/2 连接复用与自身重试，
+// Node 每次都是全新连接，撞坏节点的概率高得多。
+check("边缘黑洞识别：快速失败算、满超时不算、确定性错误不算", () => {
+  // 快速失败（连接层问题）→ 换连接有意义
+  assert.equal(isEdgeBlackhole(new Error("read ECONNRESET")), true);
+  assert.equal(isEdgeBlackhole(new Error("socket hang up")), true);
+  assert.equal(isEdgeBlackhole(new Error("connect EAI_AGAIN")), true);
+  // Chromium 的错误码是 ERR_XXX（下划线），Node 的是 EXXX（无下划线）—— 两种都要覆盖
+  assert.equal(isEdgeBlackhole(new Error("net::ERR_CONNECTION_RESET")), true, "Chromium 连接重置");
+  assert.equal(isEdgeBlackhole(new Error("net::ERR_CONNECTION_CLOSED")), true);
+  assert.equal(isEdgeBlackhole(new Error("net::ERR_HTTP2_PING_FAILED")), true, "HTTP/2 连接被回收，换连接重试");
+  assert.equal(isEdgeBlackhole(new Error("net::ERR_EMPTY_RESPONSE")), true);
+  // 满超时 → 是限流信号，不该重试（否则请求量翻倍、更限流）
+  assert.equal(isEdgeBlackhole(new Error("下载超时（15000ms）")), false, "满超时是限流信号，交给退避处理");
+  assert.equal(isEdgeBlackhole(new Error("硬超时 30000ms")), false);
+  assert.equal(isEdgeBlackhole(new Error("ETIMEDOUT")), false);
+  // 确定性错误
+  assert.equal(isEdgeBlackhole(new Error("HTTP 404")), false, "4xx 是确定性答案，重试没用");
+  assert.equal(isEdgeBlackhole(new Error("HTTP 403")), false);
+  assert.equal(isEdgeBlackhole(new Error("空响应")), false);
+  assert.equal(isEdgeBlackhole(new Error("下载已取消")), false);
+  assert.equal(isEdgeBlackhole(new Error("地址不合法")), false);
+  assert.equal(isEdgeBlackhole(new Error("net::ERR_FAILED")), false, "ERR_FAILED 含义太宽泛，不自动重试");
+  assert.equal(isEdgeBlackhole(null), false);
+});
+
+// --- hedge 延迟按 Chromium 速度画像自适应（2026-11-22 晚实测）------------------
+// 背景：hhls.jfly.xyz 上 Chromium 只要 5-23ms，Node 要 2-7 秒甚至挂死。
+// 固定 1200ms 的 hedge 延迟会让每个分片都拉起一个 Node 请求，
+// CDN 请求量直接翻倍 —— 这正是把站点打进限流的元凶。
+check("速度画像：记录 Chromium 延迟并算出中位数", () => {
+  resetChannelTrust();
+  assert.equal(chromiumMedianLatency("fast.test"), -1, "没样本时返回 -1");
+  noteChromiumLatency("fast.test", 10);
+  noteChromiumLatency("fast.test", 20);
+  noteChromiumLatency("fast.test", 30);
+  assert.equal(chromiumMedianLatency("fast.test"), 20);
+  // 慢样本（>3s，多半是限流期）不进画像，否则会把均值拉高
+  noteChromiumLatency("fast.test", 9000);
+  assert.equal(chromiumMedianLatency("fast.test"), 20, "慢样本不该污染画像");
+});
+
+check("hedge 自适应：Chromium 很快时放大延迟（少拉 Node），很慢时缩小延迟", () => {
+  resetChannelTrust();
+  // 没有样本 → 用「慢」那一档（宁等多等 Chromium，也别一开始就双倍请求量）
+  assert.equal(chromiumHedgeMs("unknown.test", 1200, 8000, 300), 300);
+  // Chromium 很快（5-23ms）→ 放大延迟，让它独自完成
+  for (let i = 0; i < 5; i++) noteChromiumLatency("fast.test", 12);
+  assert.equal(chromiumHedgeMs("fast.test", 1200, 8000, 300), 8000);
+  // Chromium 慢（>1s）→ 缩小延迟，早点叫 Node 兜底
+  for (let i = 0; i < 5; i++) noteChromiumLatency("slow.test", 2000);
+  assert.equal(chromiumHedgeMs("slow.test", 1200, 8000, 300), 300);
+  // 中间地带 → 用默认值
+  for (let i = 0; i < 5; i++) noteChromiumLatency("mid.test", 600);
+  assert.equal(chromiumHedgeMs("mid.test", 1200, 8000, 300), 1200);
+  resetChannelTrust();
+});
+
+check("边缘黑洞重试：快速失败时确实再试一次（连接重置场景）", async () => {
+  // 用一个「接受连接后立刻断开」的本地端口模拟连接被重置：
+  // 请求会快速失败（ECONNRESET）→ 触发 isEdgeBlackhole → 换连接重试。
+  const srv = createServer((_req, _res) => {
+    _req.socket.destroy(); // 立刻断链 → 客户端侧 ECONNRESET
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const port = srv.address().port;
+  const url = `http://127.0.0.1:${port}/seg.ts`;
+  let retried = 0;
+  let thrown = null;
+  try {
+    await nodeHttpsBufferWithRetry(url, {}, { timeoutMs: 2000, retries: 1, onRetry: () => { retried += 1; } });
+  } catch (e) {
+    thrown = e;
+  }
+  await new Promise((r) => srv.close(r));
+  assert.equal(retried, 1, "连接重置必须触发一次重试");
+  assert.ok(thrown, "两次都失败时要把错误抛出来");
+});
+
+check("边缘黑洞重试：满超时（限流信号）不重试", async () => {
+  // 满超时意味着 CDN 正在限流 —— 这时重试只会加倍请求量、让限流更严重。
+  // 实测：不重试 4/8、带重试 4/8，成功率没提升但耗时从 8s 涨到 16s。
+  const srv = createServer((_req, _res) => {
+    // 故意不响应：制造挂死 → 硬超时
+  });
+  await new Promise((r) => srv.listen(0, "127.0.0.1", r));
+  const port = srv.address().port;
+  const url = `http://127.0.0.1:${port}/seg.ts`;
+  let retried = 0;
+  const t0 = Date.now();
+  await nodeHttpsBufferWithRetry(url, {}, { timeoutMs: 300, retries: 1, onRetry: () => { retried += 1; } }).catch(() => {});
+  const elapsed = Date.now() - t0;
+  await new Promise((r) => srv.close(r));
+  assert.equal(retried, 0, "满超时不该重试（交给上层退避熔断）");
+  assert.ok(elapsed < 2500, `不该等两轮超时，实际 ${elapsed}ms`);
+});
+
+check("边缘黑洞重试：确定性错误不重试（一次就放弃）", async () => {
+  let retried = 0;
+  const err = new Error("HTTP 404");
+  if (isEdgeBlackhole(err)) retried += 1;
+  assert.equal(retried, 0, "确定性错误不该重试");
+
+  let retried2 = 0;
+  const err2 = new Error("下载已取消");
+  if (isEdgeBlackhole(err2)) retried2 += 1;
+  assert.equal(retried2, 0, "用户取消不该重试");
+});
+
+check("保底间隔：baseIntervalMs 让健康状态也保持请求速率上限", async () => {
+  // 实测（hhls.jfly.xyz）：限流是累积型的 —— 前 20 片飞快，之后配额打满。
+  // 「连续成功」不代表可以加速，真正的变量是请求速率。
+  // 所以 baseIntervalMs 要在**没有失败**的时候也生效。
+  const gate = createHostGate({ min: 2, max: 4, initial: 2, growAfter: 4, baseIntervalMs: 120 });
+  const t0 = Date.now();
+  await gate.acquire("c.test");
+  gate.release("c.test");
+  await gate.acquire("c.test"); // 第二次：应被保底间隔挡住
+  const elapsed = Date.now() - t0;
+  gate.release("c.test");
+  assert.ok(elapsed >= 100, `第二次取名额应等保底间隔，实际 ${elapsed}ms`);
+});
+
+check("加档后不加速：失败过的 host 加档门槛翻倍（累积型限流的教训）", () => {
+  const gate = createHostGate({ min: 2, max: 4, initial: 2, growAfter: 4 });
+  // 全新 host：连续 4 次成功就加档
+  for (let i = 0; i < 4; i++) gate.noteSuccess("new.test");
+  assert.equal(gate.limitOf("new.test"), 3);
+  // 失败过的 host：门槛翻倍（8 次），加档更保守
+  const gate2 = createHostGate({ min: 2, max: 4, initial: 2, growAfter: 4 });
+  gate2.noteFailure("old.test");
+  for (let i = 0; i < 4; i++) gate2.noteSuccess("old.test");
+  assert.equal(gate2.limitOf("old.test"), 2, "失败过的 host 不该这么快就加档");
+  for (let i = 0; i < 4; i++) gate2.noteSuccess("old.test");
+  assert.equal(gate2.limitOf("old.test"), 3, "连续成功够多后仍应加档");
+});
+
+check("边缘黑洞重试：真实实现里不可解析的地址不重试", async () => {
+  let retried = 0;
+  await nodeHttpsBufferWithRetry(
+    "not-a-url",
+    {},
+    { retries: 1, onRetry: () => { retried += 1; } },
+  ).catch(() => {});
+  assert.equal(retried, 0, "地址不合法属于确定性错误，不该重试");
+});
+
+// --- 通道可信度与熔断（2026-11-22 实测：Chromium 网络服务高并发崩溃）----------
+check("通道可信度：失败一次就标记为不可靠，成功一次清掉连续失败计数", () => {
+  resetChannelTrust();
+  assert.equal(chromiumLooksUnreliable("cdn.test"), false);
+  noteChromiumFailure("cdn.test");
+  assert.equal(chromiumLooksUnreliable("cdn.test"), true);
+  // 成功一次 → 连续失败清零，但「历史上出过问题」仍为真（继续开竞速兜底）
+  noteChromiumSuccess("cdn.test");
+  assert.equal(chromiumLooksUnreliable("cdn.test"), true);
+  resetChannelTrust();
+  assert.equal(chromiumLooksUnreliable("cdn.test"), false);
+});
+
+check("熔断：连续失败 3 次打开熔断，冷却结束后自动关闭", () => {
+  resetChannelTrust();
+  const host = "crash.test";
+  noteChromiumFailure(host);
+  noteChromiumFailure(host);
+  assert.equal(chromiumCircuitOpen(host), false, "还没到阈值不该熔断");
+  noteChromiumFailure(host);
+  assert.equal(chromiumCircuitOpen(host), true, "连续 3 次失败应熔断");
+  // 冷却结束后自动恢复（用未来时刻模拟冷却已过）
+  assert.equal(chromiumCircuitOpen(host, Date.now() + 60000), false);
+  resetChannelTrust();
+});
+
+// --- 自适应并发闸门（AIMD）----------------------------------------------------
+check("自适应闸门：起点 2，连续成功 4 片加一档，上限封顶", () => {
+  const gate = createHostGate({ min: 2, max: 4, initial: 2, growAfter: 4 });
+  assert.equal(gate.limitOf("a.test"), 2);
+  for (let i = 0; i < 3; i++) gate.noteSuccess("a.test");
+  assert.equal(gate.limitOf("a.test"), 2, "还没到 growAfter 不该加档");
+  gate.noteSuccess("a.test");
+  assert.equal(gate.limitOf("a.test"), 3, "连续成功 4 次应加一档");
+  for (let i = 0; i < 8; i++) gate.noteSuccess("a.test");
+  assert.equal(gate.limitOf("a.test"), 4, "不该超过上限");
+});
+
+check("自适应闸门：传输层失败折半，但不低于下限 2", () => {
+  const gate = createHostGate({ min: 2, max: 4, initial: 4, growAfter: 4 });
+  gate.noteFailure("b.test");
+  assert.equal(gate.limitOf("b.test"), 2);
+  gate.noteFailure("b.test");
+  assert.equal(gate.limitOf("b.test"), 2, "不该低于下限（并发 1 会慢 400 倍）");
+});
+
+check("自适应闸门：每个 host 一条独立额度，互不影响", () => {
+  const gate = createHostGate({ min: 2, max: 4, initial: 2, growAfter: 4 });
+  for (let i = 0; i < 4; i++) gate.noteSuccess("good.test");
+  assert.equal(gate.limitOf("good.test"), 3);
+  assert.equal(gate.limitOf("bad.test"), 2, "别的 host 不该被牵连");
+  gate.noteFailure("bad.test");
+  assert.equal(gate.limitOf("bad.test"), 2);
+  assert.equal(gate.limitOf("good.test"), 3);
+});
+
+check("自适应闸门：失败后该 host 自动降速，成功后恢复满速", async () => {
+  const gate = createHostGate({ min: 2, max: 4, initial: 2, growAfter: 4 });
+  gate.noteFailure("s.test");
+  const s1 = gate.stats().find((x) => x.host === "s.test");
+  assert.ok(s1.intervalMs > 0, "失败后应插入请求间隔（CDN 限流的正解是少发请求）");
+  gate.noteFailure("s.test");
+  const s2 = gate.stats().find((x) => x.host === "s.test");
+  assert.ok(s2.intervalMs >= s1.intervalMs, "连续失败应进一步降速");
+  gate.noteSuccess("s.test");
+  const s3 = gate.stats().find((x) => x.host === "s.test");
+  assert.equal(s3.intervalMs, 0, "恢复成功后应解除限速");
+});
+
+check("自适应闸门：连续失败到阈值触发整体熔断（host 级暂停，不是换通道）", async () => {
+  const gate = createHostGate({
+    min: 2,
+    max: 4,
+    initial: 2,
+    growAfter: 4,
+    tripCount: 3,
+    cooldownMs: 1000,
+  });
+  gate.noteFailure("t.test");
+  gate.noteFailure("t.test");
+  assert.equal(gate.isTripped("t.test"), false, "还没到阈值不该熔断");
+  gate.noteFailure("t.test");
+  assert.equal(gate.isTripped("t.test"), true, "连续 3 次失败应熔断该 host");
+  // 熔断期间 acquire 必须等冷却结束 —— 这正是 CDN 限流时的正解：
+  // 期间一个请求都不发，而不是换个通道继续撞墙。
+  const t0 = Date.now();
+  await gate.acquire("t.test");
+  const waited = Date.now() - t0;
+  assert.ok(waited >= 900, `熔断期应等待冷却，实际只等了 ${waited}ms`);
+  assert.equal(gate.isTripped("t.test"), false, "冷却后应自动恢复");
+});
+
+check("熔断冷却后进入半开：只放 1 个请求试探，其余排队（防惊群）", async () => {
+  // 真实故障：冷却一到就放开 6 路并发 → 6 个请求同时打过去 → CDN 再次限流
+  // → 再次熔断，永远出不来（实测分片 15 之后全灭）。
+  const gate = createHostGate({
+    min: 2,
+    max: 4,
+    initial: 2,
+    growAfter: 4,
+    tripCount: 3,
+    cooldownMs: 300,
+  });
+  gate.noteFailure("h.test");
+  gate.noteFailure("h.test");
+  gate.noteFailure("h.test");
+  assert.equal(gate.isTripped("h.test"), true);
+  let admitted = 0;
+  const waiters = [];
+  for (let i = 0; i < 5; i++) {
+    waiters.push(
+      gate.acquire("h.test").then(() => {
+        admitted += 1;
+        // 模拟「这一片下载完了，归还名额」
+        setTimeout(() => gate.release("h.test"), 5);
+      }),
+    );
+  }
+  // 等冷却结束（300ms）+ 半开放行
+  await new Promise((r) => setTimeout(r, 500));
+  assert.equal(admitted, 1, `半开期只应放 1 个请求试探，实际放了 ${admitted} 个`);
+  // 试探成功 → 全面恢复，其余等待者应被放行
+  gate.noteSuccess("h.test");
+  await Promise.all(waiters);
+  assert.equal(admitted, 5, "试探成功后其余等待者都应被放行");
+  assert.equal(gate.limitOf("h.test"), 2, "恢复后并发额度回到起点");
+});
+
+check("半开试探失败 → 重新熔断且冷却时间翻倍", async () => {
+  const gate = createHostGate({
+    min: 2,
+    max: 4,
+    initial: 2,
+    growAfter: 4,
+    tripCount: 3,
+    cooldownMs: 300,
+  });
+  gate.noteFailure("r.test");
+  gate.noteFailure("r.test");
+  gate.noteFailure("r.test");
+  await new Promise((r) => setTimeout(r, 400)); // 等冷却结束进入半开
+  const p = gate.acquire("r.test");
+  await new Promise((r) => setTimeout(r, 30));
+  gate.noteFailure("r.test"); // 试探失败
+  assert.equal(gate.isTripped("r.test"), true, "试探失败应重新熔断");
+  const s = gate.stats().find((x) => x.host === "r.test");
+  assert.ok(s.trippedInMs > 300, `冷却时间应翻倍，实际剩 ${s.trippedInMs}ms`);
+  await p.catch(() => {});
+});
+
+check("自适应闸门：额度用满后排队，归还名额时立刻放行等待者", async () => {
+  const gate = createHostGate({ min: 2, max: 2, initial: 2, growAfter: 4 });
+  let acquired = 0;
+  const p1 = gate.acquire("q.test").then(() => acquired++);
+  const p2 = gate.acquire("q.test").then(() => acquired++);
+  // acquire 是 async（内部要等熔断冷却 / 节流间隔），给几个微任务让它跑完
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(acquired, 2, "额度 2 时应放行 2 个");
+  let third = false;
+  const p3 = gate.acquire("q.test").then(() => {
+    third = true;
+  });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(third, false, "第 3 个必须排队");
+  gate.release("q.test");
+  await Promise.all([p1, p2, p3]);
+  assert.equal(third, true, "归还名额后应立刻放行等待者");
+});
+
+// --- 硬超时（不依赖底层是否响应取消信号）--------------------------------------
+check("withHardTimeout：任务按时完成就正常返回", async () => {
+  const r = await withHardTimeout(Promise.resolve("ok"), 1000, "测试");
+  assert.equal(r, "ok");
+});
+
+check("withHardTimeout：任务挂死时到点必定 reject（不靠 abort）", async () => {
+  // 真实故障：Chromium 网络服务卡死后，abort 收到后 251 秒才生效，
+  // 界面会一直停在「0 B 已下载 · 等待响应 Ns」。硬超时必须自己兜底。
+  const t0 = Date.now();
+  let thrown = null;
+  try {
+    await withHardTimeout(new Promise(() => {}), 120, "测试通道");
+  } catch (e) {
+    thrown = e;
+  }
+  const ms = Date.now() - t0;
+  assert.ok(thrown, "挂死的任务必须被硬超时拒绝");
+  assert.match(String(thrown.message), /测试通道超时/);
+  assert.ok(ms < 1500, `应在超时后立刻返回，实际 ${ms}ms`);
+});
+
+check("withHardTimeout：超时后底层任务迟到的失败不产生 unhandled rejection", async () => {
+  const seen = [];
+  const onUnhandled = (e) => seen.push(e);
+  process.on("unhandledRejection", onUnhandled);
+  const late = new Promise((_, reject) => setTimeout(() => reject(new Error("迟到的失败")), 200));
+  await withHardTimeout(late, 50, "测试").catch(() => {});
+  await new Promise((r) => setTimeout(r, 300));
+  process.off("unhandledRejection", onUnhandled);
+  assert.equal(seen.length, 0, "迟到失败不该冒泡成 unhandledRejection");
+});
+
+// 异步用例全部跑完再出结论（任一失败会让本模块 reject → 退出码非 0）
+await Promise.all(pending);
 console.log(`[grabber] 结论：PASS（${passed} 项）`);

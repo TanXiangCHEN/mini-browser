@@ -242,11 +242,15 @@ const preload = read('electron/preload.cjs');
 const verify = read('scripts/verify-all.mjs');
 
 check('接线：主进程创建采集器并注册 perf IPC', () => {
-  assert.ok(main.includes('from "./perf/collector.mjs"'));
-  assert.ok(main.includes('ipcMain.handle("perf:enabled"'));
-  assert.ok(main.includes('ipcMain.on("perf:frame"'));
-  assert.ok(main.includes('perf.beginNav('));
-  assert.ok(main.includes('perf.attach('));
+  assert.ok(/from\s*(['"])\.\/perf\/collector\.mjs\1/.test(main), '缺少 perf 采集器导入');
+  // perf:enabled 经 registerUiHandler 包装注册（内部仍是 ipcMain.handle），兼容单双引号
+  assert.ok(
+    /(?:ipcMain\.handle|registerUiHandler)\(\s*(['"])perf:enabled\1/.test(main),
+    'perf:enabled 未注册为 IPC handler',
+  );
+  assert.ok(/ipcMain\.on\(\s*(['"])perf:frame\1/.test(main), 'perf:frame 未注册');
+  assert.ok(/perf\.beginNav\(/.test(main), '未调用 perf.beginNav');
+  assert.ok(/perf\.attach\(/.test(main), '未调用 perf.attach');
 });
 
 check('接线：preload 暴露 perfEnabled / perfFrame，UI 有帧探针', () => {
@@ -279,7 +283,7 @@ check('P0-C：后台节流按标签可控，保留一键回退', () => {
 });
 
 check('接线：perf:check 纳入 verify:all', () => {
-  assert.ok(verify.includes('name: "perf:check"'));
+  assert.ok(/name:\s*(['"])perf:check\1/.test(verify), 'verify:all 未纳入 perf:check');
 });
 
 console.log('');

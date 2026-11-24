@@ -19,8 +19,10 @@ import * as s from '../electron/grabber/stream.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const mainSrc = readFileSync(join(ROOT, 'electron/main.mjs'), 'utf8');
 const streamSrc = readFileSync(join(ROOT, 'electron/grabber/stream.mjs'), 'utf8');
+const netguardSrc = readFileSync(join(ROOT, 'electron/grabber/netguard.mjs'), 'utf8');
 const selftestSrc = readFileSync(join(ROOT, 'electron/grabber/selftest.mjs'), 'utf8');
 const e2eSrc = readFileSync(join(ROOT, 'scripts/verify-grabber.mjs'), 'utf8');
+const verifySrc = readFileSync(join(ROOT, 'scripts/verify-real-product-video.mjs'), 'utf8');
 
 let pass = 0;
 const failures = [];
@@ -81,8 +83,13 @@ check('真实分片组仍能正常聚合与排序', () => {
 });
 check(
   '图片 / 字幕 / 清单条目在下载前被剔除',
+  // 2026-11-22：图片类扩展名改为「待字节复核」——真实站点会把 MPEG-TS 分片伪装成
+  // .jpg（rerege.tattoo 商品视频：240 条 i0.jpg…i239.jpg 实为 TS 分片），
+  // 只看扩展名会整批误杀。字幕 / 清单仍然直接剔除；
+  // 图片类则由严格判据（候选过滤）+ 字节复核（下载阶段）两道防线兜住。
   () =>
-    s.isMediaSegmentUrl('https://cdn.test/hls/frame00305.jpg') === false &&
+    s.isMediaSegmentUrl('https://cdn.test/hls/frame00305.jpg') === true &&
+    s.isStrictlyMediaSegmentUrl('https://cdn.test/hls/frame00305.jpg') === false &&
     s.isMediaSegmentUrl('https://cdn.test/hls/sub.vtt') === false &&
     s.isMediaSegmentUrl(playlistWithQuery) === false &&
     s.isMediaSegmentUrl('https://cdn.test/hls/seg1.ts') === true &&
@@ -166,9 +173,23 @@ check('候选列表不把清单组分片组展示给用户', () =>
   has(mainSrc, '.filter((g) => !g.urls.some((u) => isPlaylistUrl(u)))'),
 );
 check('分片组与清单解析都过滤非视频条目', () => {
-  has(mainSrc, 'const onlyMediaSegments = (list, what) =>');
+  // 2026-11-22：onlyMediaSegments 改成 async —— 剔空时需要下载首片做字节复核，
+  // 才能区分「真图片序列」与「伪装成 .jpg 的 TS 分片」。
+  has(mainSrc, 'const onlyMediaSegments = async (list, what) =>');
   const calls = (mainSrc.match(/onlyMediaSegments\(/g) || []).length;
   if (calls < 3) throw new Error(`onlyMediaSegments 调用不足：${calls}`);
+  const awaited = (mainSrc.match(/await onlyMediaSegments\(/g) || []).length;
+  if (awaited < 3) throw new Error(`await onlyMediaSegments 调用不足：${awaited}`);
+  return true;
+});
+check('伪装成图片的分片按字节复核后放行（不只看扩展名）', () => {
+  // 真实故障（2026-11-22 · rerege.tattoo）：清单 240 条全是 i0.jpg…i239.jpg，
+  // 但每个文件都是标准 MPEG-TS。只看扩展名会整批误杀。
+  has(mainSrc, 'const needsProbe = list.some((s) => isDisguisedSegmentCandidate(');
+  has(mainSrc, 'bodyKind = classifyMediaBuffer(buffer);');
+  has(mainSrc, 'bodyKind === "ts"');
+  has(streamSrc, 'export function isStrictlyMediaSegmentUrl(u)');
+  has(streamSrc, 'export function isDisguisedSegmentCandidate(u)');
   return true;
 });
 check(
@@ -188,7 +209,8 @@ check('写盘前最后一道闸：不安全的字节绝不保存成视频文件'
 // --- 四、回归层：真实 Electron E2E 与纯函数自检都覆盖本次故障 ------------------
 check(
   'fixture 提供图片序列清单',
-  () => has(e2eSrc, '"/hls/images.m3u8"') && has(e2eSrc, 'frame001.jpg'),
+  // fixture 里是单引号 '/hls/images.m3u8'，原来写双引号导致这一项长期误报（陈旧断言）。
+  () => has(e2eSrc, "'/hls/images.m3u8'") && has(e2eSrc, "frame001.jpg"),
 );
 check(
   'E2E 覆盖「清单伪装的分片组」不落盘',
@@ -208,6 +230,105 @@ check(
     !mainSrc.includes('JSON.stringify(state.grabberItems[0]'),
 );
 check('纯函数自检含清单 / 图片序列用例', () => has(selftestSrc, '清单 / 图片序列不能混进分片组'));
+
+// --- 六、请求头与通道（2026-11-22 实测根因，务必守住）------------------------
+check('Chromium 通道不发 Origin 头（带 Origin 会 ERR_FAILED）', () => {
+  // 实测：cdnawsgoogle.456311.xyz 带 Origin → net::ERR_FAILED；去掉 → HTTP 200。
+  // Origin 只留给 Node 通道。
+  const chromiumBlock = mainSrc.slice(
+    mainSrc.indexOf('const headers = { "User-Agent"'),
+    mainSrc.indexOf('const timeoutMs ='),
+  );
+  return !chromiumBlock.includes('headers.Origin');
+});
+check('Node 通道保留完整页面 URL Referer（防盗链严格按整页校验）', () =>
+  has(mainSrc, 'nodeHeaders.Referer = livePage;') && has(mainSrc, 'nodeHeaders.Origin ='),
+);
+check('Chromium 通道的 Referer 按 referrer policy 归一化', () =>
+  has(mainSrc, 'const chromiumReferer = refererForChromium(livePage, url);'),
+);
+check('分片并发提速：全局 6 路 + 同 host 自适应额度', () =>
+  has(mainSrc, 'Number(opts.concurrency) || 6') &&
+  has(mainSrc, 'Number(opts.perHostConcurrency) || 4') &&
+  has(mainSrc, 'const gate = createHostGate({'),
+);
+check('同 host 并发走 AIMD 自适应闸门（起点 2、成功加档、失败折半）', () => {
+  // 实测（hhls.jfly.xyz）：并发 1 每片 1935ms，并发 2 每片 9ms（差 456 倍），
+  // 并发 6 跑全量会把 Chromium 网络服务打崩 → 固定值两头不讨好，必须自适应。
+  has(mainSrc, 'gate.noteSuccess(hostKey);');
+  has(mainSrc, 'gate.noteFailure(hostKey);');
+  has(mainSrc, 'await gate.acquire(hostKey);');
+  has(mainSrc, 'gate.release(hostKey);');
+  return true;
+});
+check('Chromium 通道熔断：连续失败后只走 Node，不再打崩网络服务', () => {
+  has(mainSrc, 'chromiumCircuitOpen(hostKey)');
+  has(mainSrc, 'const circuitOpen = chromiumCircuitOpen(hostKey);');
+  has(mainSrc, 'circuitOpen');
+  has(netguardSrc, 'export function chromiumCircuitOpen(host');
+  has(netguardSrc, 'export function noteChromiumSuccess(host');
+  return true;
+});
+check('熔断期不发起 Chromium 请求（惰性启动）', () => {
+  // 关键：熔断的意义就是「不再拿已崩的网络服务去撞同一堵墙」，
+  // 所以 Chromium 请求必须惰性启动，熔断分支里一条都不能发。
+  has(mainSrc, 'const startChromium = () =>');
+  has(mainSrc, 'chromium: startChromium,');
+  return true;
+});
+check('硬超时兜底：Chromium 通道不依赖 abort 自己到点返回', () => {
+  // 实测：Chromium 网络服务卡死时 abort 收到后 251 秒才生效，
+  // 界面会一直停在「0 B 已下载 · 等待响应 Ns」。
+  has(mainSrc, 'withHardTimeout(');
+  has(netguardSrc, 'export function withHardTimeout(task, timeoutMs');
+  return true;
+});
+check('Node 通道用独立硬超时 + 每次新连接（不复用被回收的 socket）', () => {
+  // 实测：req.setTimeout 是 socket idle 计时器，收到任何字节就被重置 ——
+  // 设 12s 实际 42s 才触发；且 keep-alive 池里的半死 socket 会永远挂着。
+  has(netguardSrc, 'const hardTimer = setTimeout(() => {');
+  has(netguardSrc, 'keepAlive: false');
+  return true;
+});
+check('HTTP/2 故障也算通道级故障（会切通道 + 计入熔断）', () => {
+  // ERR_FAILED 不是 ERR_HTTP2_PING_FAILED 的子串，光靠 ERR_FAILED 匹配不到。
+  has(netguardSrc, 'ERR_HTTP2_');
+  return true;
+});
+check('硬超时必须能换通道：中文「超时」不能漏判', () => {
+  // 真实故障（2026-11-22 晚，hhls.jfly.xyz 全量 103 片验证时暴露）：
+  // withHardTimeout 抛的是中文「Chromium 通道超时（20000ms）」，
+  // 而 shouldFallbackToNode 原先只认英文 timeout → 硬超时**不换通道**，
+  // Node 兜底一次都没派上用场，整片拷贝被 Chromium 单通道拖死。
+  has(netguardSrc, 'err.hardTimeout = true');
+  has(netguardSrc, 'err.hardTimeout === true');
+  has(netguardSrc, '超时');
+  return true;
+});
+check('验证脚本复用生产的换通道判定（不自己写一份正则）', () => {
+  // 原先 verify-real-product-video.mjs 自己写了 /ERR_|timeout|aborted/i，
+  // 同样漏判中文「超时」，会让验证结论比生产更悲观。
+  has(verifySrc, 'shouldFallbackToNode');
+  return true;
+});
+check('CDN 限流的对策是「少发 + 退避」，不是换通道', () => {
+  // 实测（hhls.jfly.xyz）：前 14 片 4-6ms，第 15 片起挂起 271 秒 —— CDN 边缘
+  // 速率配额被打满。此时换通道照样被限，唯一正解是整体熔断该 host 退避。
+  has(netguardSrc, 'tripCount');
+  has(netguardSrc, 'cooldownMs');
+  has(netguardSrc, 'st.intervalMs');
+  return true;
+});
+check('播放期镜像不参与双通道竞速（避免与播放器叠加打爆 CDN）', () => {
+  has(mainSrc, 'noRace: true,');
+  has(mainSrc, 'opts.noRace');
+  return true;
+});
+check('限流退避时给用户明确提示（不静默干等）', () => {
+  has(mainSrc, 'const onWait = typeof opts.onWait === "function"');
+  has(mainSrc, 'onWait?.(');
+  return true;
+});
 
 // --- 五、诊断：若用户那次的坏文件还在，确认它确实会被新逻辑拦下 ----------------
 check('真实故障样本（若仍存在）会被判定为清单且拒绝写盘', () => {

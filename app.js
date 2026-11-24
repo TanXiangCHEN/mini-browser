@@ -3114,6 +3114,11 @@ function renderPanel(kind) {
     return;
   }
 
+  if (kind === 'desktop') {
+    renderDesktopPanel(body);
+    return;
+  }
+
   if (kind === 'settings') {
     renderSettingsPanel(body);
     return;
@@ -7016,7 +7021,7 @@ let rtChatStickBottom = true;
 let rtLastTypingKey = '';
 let rtExpandedIds = new Set(); // 长文已展开的消息索引，状态推送重建 DOM 后仍保持
 let rtFailedText = ''; // 发送失败时保留的原文，供「重试」使用
-let rtActiveTab = 'chat'; // 双标签：chat（消息优先）/ settings（配置）
+let rtActiveTab = 'chat'; // 三标签：chat（消息）/ settings（配置）/ tasks（任务看板）
 let rtSafetyOpen = false; // 安全说明折叠面板是否展开（重建 DOM 后保持）
 let rtCreatingGroup = false; // 群聊栏的「新建项目群」输入框是否展开
 let rtMembersOpen = false; // 微信式群成员面板是否展开
@@ -7177,7 +7182,27 @@ function rtGuestCard(p) {
       '" placeholder="qwen2.5:7b"></label>' +
       '<label class="rt-label">API Key（可选）<input class="rt-input" type="password" data-field="apiKey" value="" placeholder="' +
       (p.hasKey ? '已配置，留空不改' : '本地服务通常不需要') +
-      '"></label>';
+      '"></label>' +
+      '<label class="rt-label">备用模型路由（可选，JSON 数组）<textarea class="rt-input" rows="2" data-field="routes" placeholder=\'[{"adapter":"openai-http","endpoint":"http://127.0.0.1:1235/v1","model":"qwen2.5:0.5b","capability":"fast"}]\'>' +
+      rtEsc(
+        JSON.stringify(
+          (p.routing || [])
+            .filter((r) => r.label !== '主端点')
+            .map((r) => ({
+              adapter: r.adapter,
+              endpoint: r.endpoint,
+              model: r.model,
+              capability: r.capability,
+              label: r.label,
+            })),
+        ),
+      ) +
+      '</textarea></label>' +
+      '<div class="rt-hint">识别能力：' +
+      rtEsc(p.capability || 'general') +
+      ' · 主端点健康：' +
+      ((p.routing || [])[0]?.healthy ? '是' : '冷却中') +
+      '</div>';
   } else if (a === 'cli') {
     detail =
       '<label class="rt-label">命令<input class="rt-input" data-field="command" value="' +
@@ -7185,7 +7210,13 @@ function rtGuestCard(p) {
       '" placeholder="rea / codex / opencode"></label>' +
       '<label class="rt-label">参数（空格分隔，{prompt} 为问题占位）<input class="rt-input" data-field="args" value="' +
       rtEsc((p.args || []).join(' ')) +
-      '" placeholder="-p {prompt}"></label>';
+      '" placeholder="-p {prompt}"></label>' +
+      '<label class="rt-label">额外环境变量（空格或逗号分隔）<input class="rt-input" data-field="envAllowlist" value="' +
+      rtEsc((p.envAllowlist || []).join(' ')) +
+      '" placeholder="例如：ANTHROPIC_API_KEY OPENAI_BASE_URL"></label>' +
+      '<div class="rt-hint">子进程只继承系统基础变量（PATH / HOME / TEMP 等）。' +
+      '要让它读到你自己的 Key 或代理设置，必须在这里显式列出变量名；' +
+      'NODE_OPTIONS 这类能改变启动行为的变量会被忽略。</div>';
   } else if (a === 'join') {
     detail =
       '<div class="rt-hint">' +
@@ -7394,9 +7425,9 @@ function renderMembersPanel(body) {
   if (chatSec) chatSec.hidden = rtMembersOpen;
 }
 
-/** 切换「群消息 / 群设置」标签：只切显隐，不重建 DOM，避免输入框丢焦点 */
+/** 切换「群消息 / 群设置 / 任务看板」标签：只切显隐，不重建 DOM，避免输入框丢焦点 */
 function rtSwitchTab(body, tab) {
-  rtActiveTab = tab === 'settings' ? 'settings' : 'chat';
+  rtActiveTab = tab === 'settings' || tab === 'tasks' ? tab : 'chat';
   body.querySelectorAll('[data-rt-tab]').forEach((b) => {
     const on = b.dataset.rtTab === rtActiveTab;
     b.classList.toggle('active', on);
@@ -7430,6 +7461,11 @@ function renderRoundtablePanel(body) {
     '" data-rt-tab="settings" type="button" role="tab" aria-selected="' +
     (rtActiveTab === 'settings') +
     '">群设置</button>' +
+    '<button class="rt-tab' +
+    (rtActiveTab === 'tasks' ? ' active' : '') +
+    '" data-rt-tab="tasks" type="button" role="tab" aria-selected="' +
+    (rtActiveTab === 'tasks') +
+    '">任务看板</button>' +
     '</div>' +
     '<div class="rt-panes">' +
     '<div class="rt-pane" data-rt-pane="chat"' +
@@ -7472,6 +7508,8 @@ function renderRoundtablePanel(body) {
       .join('') +
     '</select></label>' +
     '<div class="rt-actions"><button class="ag-btn primary" id="rtStart" type="button">开始汇报</button>' +
+    '<button class="ag-btn" id="rtPause" type="button">暂停</button>' +
+    '<button class="ag-btn" id="rtResume" type="button">继续</button>' +
     '<button class="ag-btn" id="rtStop" type="button">停止</button>' +
     '<button class="ag-btn warn" id="rtClear" type="button">清空记录</button>' +
     '<button class="ag-btn warn" id="rtGroupDelete" type="button" title="删除当前项目群（不可恢复）">删除本群</button></div>' +
@@ -7503,6 +7541,18 @@ function renderRoundtablePanel(body) {
     '>协作桥只监听 127.0.0.1，每次开启都换新令牌；' +
     'API Key 与嘉宾令牌不会显示在页面状态里，只能通过「复制接入信息」一次性拿到。模型端点限制为本机地址；命令行智能体不使用 shell。' +
     '点「关闭协作」或退出浏览器都会立即停服。</div>' +
+    '</div>' +
+    '</div>' +
+    '<div class="rt-pane" data-rt-pane="tasks"' +
+    (rtActiveTab === 'tasks' ? '' : ' hidden') +
+    ' role="tabpanel">' +
+    '<div class="ag-sec"><h3>新建任务 <span class="ag-count">建好后让 Agent 认领</span></h3><div class="ag-card">' +
+    '<label class="rt-label">任务标题<input class="rt-input" id="rtTaskTitle" placeholder="例如：修复安装包静默参数" maxlength="120"></label>' +
+    '<label class="rt-label">所属项目<input class="rt-input" id="rtTaskProject" placeholder="可选" maxlength="80"></label>' +
+    '<div class="rt-actions"><button class="ag-btn primary" id="rtTaskCreate" type="button">创建任务</button></div>' +
+    '</div></div>' +
+    '<div class="ag-sec"><h3>任务列表 <span class="ag-count" id="rtTaskCount"></span></h3>' +
+    '<div id="rtTaskBoard"></div></div>' +
     '</div>' +
     '</div>' +
     '</div>';
@@ -7537,7 +7587,8 @@ function updateRoundtableLive() {
     const dot = rtOn() ? (s.running ? 'on' : 'idle') : 'off';
     let label;
     if (!rtOn()) label = '协作未开启';
-    else if (!s.running) label = '协作已开启 · 待开始';
+    else if (!s.running) label = s.resumable ? '有未完成断点 · 点「继续」' : '协作已开启 · 待开始';
+    else if (s.paused) label = '已暂停 · 第 ' + (s.host?.currentRound || 1) + ' 轮';
     else label = '第 ' + (s.host?.currentRound || 1) + ' 轮 · ' + (s.host?.waitingName || '进行中');
     bar.innerHTML =
       '<span class="rt-bar-dot ' +
@@ -7558,21 +7609,51 @@ function updateRoundtableLive() {
   }
   syncGroupRail(body);
 
+  const taskBoard = body.querySelector('#rtTaskBoard');
+  if (taskBoard) {
+    const list = (s.tasks || []).slice().reverse();
+    const taskCount = body.querySelector('#rtTaskCount');
+    if (taskCount) {
+      const open = list.filter((t) => t.status === 'open' || t.status === 'claimed').length;
+      const done = list.filter((t) => t.status === 'done').length;
+      taskCount.textContent = list.length
+        ? '待办 ' + open + ' · 待验收 ' + done + ' · 共 ' + list.length
+        : '暂无任务';
+    }
+    taskBoard.innerHTML = list.length
+      ? list.map(rtTaskCard).join('')
+      : rtEmptyState('还没有任务', '在这里建任务，Agent 认领后完成后会自动进入待验收。', '');
+  }
+
   const statusText = body.querySelector('#rtStatusText');
   if (statusText)
     statusText.textContent = s.running
-      ? '第 ' + (s.host?.currentRound || 1) + ' 轮 · ' + (s.host?.waitingName || '进行中')
-      : rtOn()
-        ? '已开启 · 待开始'
-        : '未开启';
+      ? s.paused
+        ? '已暂停 · 第 ' + (s.host?.currentRound || 1) + ' 轮'
+        : '第 ' + (s.host?.currentRound || 1) + ' 轮 · ' + (s.host?.waitingName || '进行中')
+      : s.resumable
+        ? '有断点可继续'
+        : rtOn()
+          ? '已开启 · 待开始'
+          : '未开启';
 
   const card = body.querySelector('#rtStatusCard');
   if (card) {
     const hub = s.hub || {};
+    const portNote =
+      hub.portFallback && hub.defaultPort
+        ? '<br><span class="rt-hint">默认端口 ' +
+          esc(hub.defaultPort) +
+          ' 已被占用，本次改用 ' +
+          esc(hub.port) +
+          '；外部 Agent 会自动从连接信息文件读到新端口。</span>'
+        : '';
     card.innerHTML = rtOn()
       ? '本机协作桥：<strong>' +
         esc(hub.baseUrl || '启动中…') +
-        '</strong><br>令牌：<strong>已隐藏（复制接入信息可取）</strong>' +
+        '</strong>' +
+        portNote +
+        '<br>令牌：<strong>已隐藏（复制接入信息可取）</strong>' +
         '<br>嘉宾 <strong>' +
         (s.participants || []).length +
         '</strong> 位 · 已发言 <strong>' +
@@ -7601,12 +7682,28 @@ function updateRoundtableLive() {
   if (start) {
     start.disabled = !!s.running || members === 0;
     start.title =
-      members === 0 ? '先在下方添加至少一位成员' : s.running ? '汇报进行中' : '开始本轮汇报';
+      members === 0
+        ? '先在下方添加至少一位成员'
+        : s.running
+          ? '汇报进行中'
+          : s.resumable
+            ? '重新开始会清除已有断点'
+            : '开始本轮汇报';
+  }
+  const pause = body.querySelector('#rtPause');
+  if (pause) {
+    pause.disabled = !s.running || !!s.paused;
+    pause.title = pause.disabled ? '当前没有可暂停的汇报' : '保存断点并暂停';
+  }
+  const resume = body.querySelector('#rtResume');
+  if (resume) {
+    resume.disabled = !(s.paused || s.resumable);
+    resume.title = resume.disabled ? '没有可恢复的断点' : '从断点继续汇报';
   }
   const stop = body.querySelector('#rtStop');
   if (stop) {
     stop.disabled = !s.running;
-    stop.title = s.running ? '停止当前汇报' : '当前没有进行中的汇报';
+    stop.title = s.running ? '停止当前汇报（断点会被清除）' : '当前没有进行中的汇报';
   }
   const clear = body.querySelector('#rtClear');
   if (clear) {
@@ -7650,11 +7747,33 @@ function updateRoundtableLive() {
   const tr = body.querySelector('#rtTranscript');
   if (tr) {
     const msgs = (s.messages || []).slice();
-    // 打字指示器：正在等待某位成员时，在消息流底部显示其头像 + 脉冲点，消除"卡住了吗"的疑虑
+    // 打字指示器：本地模型流式输出时直接显示增量文本；人工/桥接等待时显示脉冲点
     const wid = s.running && s.host?.waitingFor;
+    const stream = s.running && s.host?.streaming;
     let typingHtml = '',
       typingKey = '';
-    if (wid) {
+    if (stream) {
+      const tn = stream.name || '嘉宾';
+      const streamText = String(stream.text || '');
+      typingKey = 'stream:' + stream.participantId + ':' + streamText.length;
+      typingHtml =
+        '<div class="rt-typing" role="status" aria-live="polite" aria-busy="true" aria-label="' +
+        esc(tn) +
+        ' 正在回复">' +
+        '<div class="rt-avatar" aria-hidden="true" style="--rt-h:' +
+        rtAvatarHue(tn) +
+        '">' +
+        esc(String(tn).trim().slice(0, 1).toUpperCase()) +
+        '</div>' +
+        '<div class="rt-typing-bubble rt-stream-bubble">' +
+        (streamText
+          ? '<span class="rt-stream-text">' + esc(streamText) + '</span>'
+          : '<span></span><span></span><span></span>') +
+        '</div>' +
+        '<span class="rt-typing-label">' +
+        esc(tn) +
+        ' 正在回复…</span></div>';
+    } else if (wid) {
       const p = (s.participants || []).find((x) => x.id === wid);
       const tn = p?.name || s.host?.waitingName || '嘉宾';
       typingKey = wid;
@@ -7696,6 +7815,57 @@ function updateRoundtableLive() {
 
   const sub = body.querySelector('#rtGroupSub');
   if (sub) sub.textContent = (s.groupName || '默认项目群') + ' · ' + members + ' 位成员';
+}
+
+const RT_TASK_STATUS = {
+  open: ['待认领', 'open'],
+  claimed: ['进行中', 'claimed'],
+  done: ['待验收', 'done'],
+  accepted: ['已验收', 'accepted'],
+  rejected: ['已驳回', 'rejected'],
+};
+
+/** 任务看板卡片：认领 / 完工 / 验收都在这里完成，状态由内核状态机裁决 */
+function rtTaskCard(t) {
+  const esc = rtEsc;
+  const status = RT_TASK_STATUS[t.status] || RT_TASK_STATUS.open;
+  const action =
+    t.status === 'open'
+      ? '<button class="ag-btn" data-rt-task-act="claim" data-rt-task-id="' +
+        esc(t.id) +
+        '" type="button">认领</button>'
+      : t.status === 'claimed'
+        ? '<button class="ag-btn" data-rt-task-act="complete" data-rt-task-id="' +
+          esc(t.id) +
+          '" type="button">标记完工</button>'
+        : t.status === 'done'
+          ? '<button class="ag-btn primary" data-rt-task-act="accept" data-rt-task-id="' +
+            esc(t.id) +
+            '" type="button">验收</button>' +
+            '<button class="ag-btn warn" data-rt-task-act="reject" data-rt-task-id="' +
+            esc(t.id) +
+            '" type="button">驳回</button>'
+          : '';
+  return (
+    '<div class="rt-task-card status-' +
+    esc(status[1]) +
+    '"><div class="rt-task-head"><span class="rt-task-status">' +
+    esc(status[0]) +
+    '</span><code class="rt-task-id">' +
+    esc(t.id) +
+    '</code><span class="rt-task-time">' +
+    esc(rtTime(t.updatedAt || t.createdAt)) +
+    '</span></div>' +
+    '<div class="rt-task-title">' +
+    esc(t.title) +
+    '</div>' +
+    (t.project ? '<div class="rt-task-meta">项目：' + esc(t.project) + '</div>' : '') +
+    (t.owner ? '<div class="rt-task-meta">负责人：' + esc(t.owner) + '</div>' : '') +
+    (t.artifact ? '<div class="rt-task-meta">产物：' + esc(t.artifact) + '</div>' : '') +
+    (t.note ? '<div class="rt-task-note">' + esc(t.note) + '</div>' : '') +
+    (action ? '<div class="rt-actions">' + action + '</div>' : '') +
+    '</div>'
+  );
 }
 
 /** 微信式气泡：AI/外部在左带头像，用户在右，主持人/系统/跳过居中灰条 */
@@ -7771,10 +7941,23 @@ function rtChatBubble(m, idx) {
   const isReport = kind === 'report';
   const isExternal = m.via === 'external';
   const via = isExternal ? '<span class="rt-bubble-tag external">外部汇报</span>' : '';
+  const taskBadge = m.taskId
+    ? '<div class="rt-report-task">' +
+      '<span class="rt-task-status status-' +
+      esc(m.taskStatus || (m.taskConflict ? 'conflict' : 'done')) +
+      '">' +
+      esc(m.taskConflict ? '归属冲突' : m.taskStatus === 'done' ? '任务完工' : '关联任务') +
+      '</span><code>' +
+      esc(m.taskId) +
+      '</code>' +
+      (m.artifact ? '<span class="rt-report-artifact">产物：' + esc(m.artifact) + '</span>' : '') +
+      '</div>'
+    : '';
   const body = isReport
     ? '<div class="rt-report-card"><div class="rt-report-proj">' +
       esc(m.project || '未命名项目') +
       '</div>' +
+      taskBadge +
       '<div class="rt-report-content">' +
       textHtml +
       '</div></div>'
@@ -7834,9 +8017,54 @@ function bindRoundtableActions(body) {
   body.querySelectorAll('[data-rt-tab]').forEach((t) => {
     t.onclick = () => rtSwitchTab(body, t.dataset.rtTab);
   });
+  const taskCreate = body.querySelector('#rtTaskCreate');
+  if (taskCreate)
+    taskCreate.onclick = async () => {
+      const title = (body.querySelector('#rtTaskTitle')?.value || '').trim();
+      const project = (body.querySelector('#rtTaskProject')?.value || '').trim();
+      if (!title) {
+        toast('先填写任务标题');
+        return;
+      }
+      try {
+        const r = await window.omnibox.roundtableTask(
+          rtWithGroup({ action: 'create', title, project, name: '本机用户' }),
+        );
+        if (r && r.error) {
+          toast('创建失败：' + r.error);
+          return;
+        }
+        body.querySelector('#rtTaskTitle').value = '';
+        toast(r && r.duplicate ? '已有相同任务' : '任务已创建');
+        setRoundtableState(await window.omnibox.roundtableState());
+      } catch (e) {
+        toast('创建失败：' + (e?.message || e));
+      }
+    };
   // 统一事件委托：面板重建后仍然有效；先摘旧监听，避免多次 bind 叠加
   if (body._rtClickHandler) body.removeEventListener('click', body._rtClickHandler);
   body._rtClickHandler = async (e) => {
+    const taskBtn = e.target.closest('[data-rt-task-act]');
+    if (taskBtn) {
+      const action = taskBtn.dataset.rtTaskAct;
+      const taskId = taskBtn.dataset.rtTaskId;
+      try {
+        const r = await window.omnibox.roundtableTask(
+          rtWithGroup({ action, taskId, name: '本机用户' }),
+        );
+        if (r && r.error) toast('操作失败：' + r.error);
+        else
+          toast(
+            '任务已' +
+              ({ claim: '认领', complete: '标记完工', accept: '验收', reject: '驳回' }[action] ||
+                '更新'),
+          );
+        setRoundtableState(await window.omnibox.roundtableState());
+      } catch (err) {
+        toast('操作失败：' + (err?.message || err));
+      }
+      return;
+    }
     const go = e.target.closest('[data-rt-goto]');
     if (go) {
       rtSwitchTab(body, go.dataset.rtGoto);
@@ -8154,6 +8382,28 @@ function bindRoundtableActions(body) {
         toast('停止失败：' + (e?.message || e));
       }
     };
+  const pause = body.querySelector('#rtPause');
+  if (pause)
+    pause.onclick = async () => {
+      try {
+        const out = await window.omnibox.roundtablePause(rtWithGroup({}));
+        if (out && out.ok === false) toast(out.error || '暂停失败');
+        else toast('已暂停，进度已保存');
+      } catch (e) {
+        toast('暂停失败：' + (e?.message || e));
+      }
+    };
+  const resume = body.querySelector('#rtResume');
+  if (resume)
+    resume.onclick = async () => {
+      try {
+        const out = await window.omnibox.roundtableResume(rtWithGroup({}));
+        if (out && out.ok === false) toast(out.error || '恢复失败');
+        else toast('已从断点继续');
+      } catch (e) {
+        toast('恢复失败：' + (e?.message || e));
+      }
+    };
   const clear = body.querySelector('#rtClear');
   if (clear)
     clear.onclick = async () => {
@@ -8235,10 +8485,33 @@ function bindRoundtableActions(body) {
       const id = card.dataset.rtGuest;
       const field = input.dataset.field;
       if (field === 'apiKey' && !input.value) return;
-      const patch =
-        field === 'args'
-          ? { args: input.value.trim().split(/\s+/).filter(Boolean) }
-          : { [field]: input.value };
+      let patch;
+      if (field === 'routes') {
+        let parsed;
+        try {
+          parsed = JSON.parse(input.value.trim() || '[]');
+        } catch {
+          toast('备用路由不是合法 JSON');
+          return;
+        }
+        if (!Array.isArray(parsed)) {
+          toast('备用路由必须是 JSON 数组');
+          return;
+        }
+        patch = { routes: parsed };
+      } else {
+        patch =
+          field === 'args'
+            ? { args: input.value.trim().split(/\s+/).filter(Boolean) }
+            : field === 'envAllowlist'
+              ? {
+                  envAllowlist: input.value
+                    .split(/[\s,]+/)
+                    .map((k) => k.trim())
+                    .filter(Boolean),
+                }
+              : { [field]: input.value };
+      }
       const next = (roundtableStateCache?.participants || []).map((p) =>
         p.id === id ? { ...p, ...patch } : p,
       );
@@ -8247,6 +8520,107 @@ function bindRoundtableActions(body) {
   }
 
   // 预设按钮已由上面的 body 事件委托统一处理（含动态渲染的群成员面板）
+}
+
+/* ==================== D0-04 桌面操作受控控制面 ==================== */
+let desktopState = null;
+
+function setDesktopState(s) {
+  desktopState = s || null;
+  const badge = $('desktopBadge');
+  if (badge) badge.hidden = !(s && (s.enabled || s.halted));
+  if (isDrawerOpen() && panelKind === 'desktop') renderDesktopPanel($('panelBody'));
+}
+
+/** 最小控制面：正在操作哪个应用/目标、停止、查看结果。不过滤正文——审计只回传脱敏字段。 */
+function renderDesktopPanel(body) {
+  const s = desktopState;
+  const head = `<div class="panel-head"><h2>桌面操作 · 开发者演示</h2><button class="icon-btn" id="panelClose" type="button">×</button></div>`;
+  const notice = `<p class="ds-notice">默认关闭。仅受控的记事本／资源管理器闭环可用；无任意命令执行。每步写审计，敏感正文不落盘。</p>`;
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.desktopState || !s) {
+    body.innerHTML =
+      head +
+      notice +
+      `<div class="empty-state"><span class="em">🖥</span><b>${IS_ELECTRON ? '正在读取桌面控制面状态…' : '桌面版专属能力'}</b><span>${IS_ELECTRON ? '若长时间停留，请重启应用。' : '请用 Mini Browser 桌面版打开。'}</span></div>`;
+    const c = $('panelClose');
+    if (c) c.addEventListener('click', closeDrawer);
+    return;
+  }
+  const cur = s.current
+    ? `<div class="ds-current"><b>正在操作：</b>${escapeHtml(s.current.app || '—')} · ${escapeHtml(s.current.action || '—')} · ${escapeHtml(String(s.current.startedAt || ''))}</div>`
+    : `<div class="ds-idle">当前空闲 · 队列 ${s.queueLength || 0}</div>`;
+  const halt = s.halted ? `<div class="ds-halt">⛔ 已急停（新动作被拒，需恢复）</div>` : '';
+  body.innerHTML =
+    head +
+    notice +
+    `<div class="ds-status">${cur}${halt}</div>` +
+    `<div class="set-row"><div class="lbl">桌面操作开关<small>默认关闭；开启后才可提交动作</small></div>` +
+    `<label class="switch"><input type="checkbox" id="dsEnable" ${s.enabled ? 'checked' : ''}><span></span></label></div>` +
+    `<div class="ds-actions">` +
+    `<button type="button" id="dsSnapshot" ${s.enabled && !s.halted ? '' : 'disabled'}>读取窗口快照</button>` +
+    `<button type="button" id="dsStop" ${s.halted ? 'disabled' : ''}>⛔ 急停</button>` +
+    `<button type="button" id="dsResume" ${s.halted ? '' : 'disabled'}>恢复</button>` +
+    `</div>` +
+    `<div class="ds-audit-head"><b>最近审计</b><button type="button" id="dsRefresh">刷新</button></div>` +
+    `<div class="ds-audit" id="dsAuditList">加载中…</div>`;
+  $('panelClose').addEventListener('click', closeDrawer);
+  $('dsEnable').addEventListener('change', async (e) => {
+    setDesktopState(await window.omnibox.desktopEnable(e.target.checked));
+  });
+  $('dsSnapshot').addEventListener('click', async () => {
+    setDesktopState(await window.omnibox.desktopRun({ action: 'windows.snapshot' }));
+  });
+  $('dsStop').addEventListener('click', async () => {
+    setDesktopState(await window.omnibox.desktopStop('面板急停'));
+  });
+  $('dsResume').addEventListener('click', async () => {
+    setDesktopState(await window.omnibox.desktopResume());
+  });
+  $('dsRefresh').addEventListener('click', loadDesktopAudit);
+  loadDesktopAudit();
+}
+
+async function loadDesktopAudit() {
+  const el = $('dsAuditList');
+  if (!el || !window.omnibox?.desktopAudit) return;
+  try {
+    const r = await window.omnibox.desktopAudit(50);
+    const entries = (r && r.entries) || [];
+    if (!entries.length) {
+      el.textContent = '（暂无审计记录）';
+      return;
+    }
+    el.innerHTML = entries
+      .slice()
+      .reverse()
+      .map(
+        (e) =>
+          `<div class="ds-audit-row"><span>${escapeHtml(
+            String(e.ts || '')
+              .replace('T', ' ')
+              .slice(0, 19),
+          )}</span>` +
+          `<span>${escapeHtml(e.step || '')}</span><span>${escapeHtml(e.app || '—')}</span>` +
+          `<span>${escapeHtml(e.action || '—')}</span><span>${escapeHtml(e.result || '')}</span></div>`,
+      )
+      .join('');
+  } catch (e) {
+    el.textContent = '审计读取失败：' + (e?.message || e);
+  }
+}
+
+function initDesktopUI() {
+  const btn = $('btnDesktop');
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.desktopState) {
+    if (btn) btn.hidden = true;
+    return;
+  }
+  btn.addEventListener('click', () => openDrawer('desktop'));
+  window.omnibox.onDesktopState((s) => setDesktopState(s));
+  window.omnibox
+    .desktopState()
+    .then(setDesktopState)
+    .catch(() => {});
 }
 
 function initRoundtableUI() {
@@ -8392,6 +8766,7 @@ function init() {
   bindEvents();
   initAgentUI();
   initRoundtableUI();
+  initDesktopUI();
   initPerfProbe();
 
   if (!state.tabs.length) {

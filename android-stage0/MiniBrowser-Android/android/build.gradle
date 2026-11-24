@@ -1,0 +1,43 @@
+// Top-level build file where you can add configuration options common to all sub-projects/modules.
+
+buildscript {
+    
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        classpath 'com.android.tools.build:gradle:8.7.2'
+        classpath 'com.google.gms:google-services:4.4.2'
+
+        // NOTE: Do not place your application dependencies here; they belong
+        // in the individual module build.gradle files
+    }
+}
+
+apply from: "variables.gradle"
+
+allprojects {
+    repositories {
+        // Reachable mirrors first; official repositories remain as fallbacks.
+        maven { url 'https://maven.aliyun.com/repository/google' }
+        maven { url 'https://maven.aliyun.com/repository/central' }
+        maven { url 'https://mirrors.huaweicloud.com/repository/maven' }
+        google()
+        mavenCentral()
+    }
+}
+
+// Capacitor modules otherwise fall back to their own Build Tools default.
+subprojects { project ->
+    project.plugins.withId('com.android.application') {
+        project.android.buildToolsVersion = rootProject.ext.buildToolsVersion
+    }
+    project.plugins.withId('com.android.library') {
+        project.android.buildToolsVersion = rootProject.ext.buildToolsVersion
+    }
+}
+
+task clean(type: Delete) {
+    delete rootProject.buildDir
+}

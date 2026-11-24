@@ -27,6 +27,33 @@ export function isHttpUrl(u) {
   return typeof u === "string" && /^https?:\/\//i.test(u);
 }
 
+/**
+ * 响应 Content-Type 是否是一个视频体（用于无扩展名地址嗅探）。
+ *
+ * 真实故障（2026-11-21 抖音）：抖音 / YouTube / 很多 CDN 的媒体 URL 路径不带
+ * .mp4/.m4s 扩展名（形如 /video/tos/xxx、/videoplayback、/aweme/v1/play/），
+ * 仅靠 URL 路径判定的 maybeRecordMedia 会整批漏掉，导致候选面板显示
+ * 「未检测到视频地址」。响应头里的 Content-Type 才是可靠信号。
+ *
+ * 只认视频与 HLS/DASH 清单；audio/* 刻意不算（音频轨由分片组聚合处理，
+ * 单独列出来只会污染候选列表）。application/octet-stream 一律不算——
+ * 它也可能是字体、下载文件或 API 二进制，误报会往候选里塞垃圾。
+ */
+export function isVideoContentType(contentType) {
+  const ct = String(contentType || "")
+    .split(";")[0]
+    .trim()
+    .toLowerCase();
+  if (!ct) return false;
+  if (ct.startsWith("video/")) return true;
+  return (
+    ct === "application/vnd.apple.mpegurl" ||
+    ct === "application/mpegurl" ||
+    ct === "application/x-mpegurl" ||
+    ct === "application/dash+xml"
+  );
+}
+
 export function isPlaylistUrl(u) {
   return /\.(?:m3u8|mpd)(?:[?#]|$)/i.test(String(u || ""));
 }
@@ -61,13 +88,61 @@ export function isSegmentUrl(u) {
   return isMediaFile(u) || /\/(?:seg|segment|chunk|part|fr)[-_/]?\d+(?:[?#._-]|$)/i.test(s);
 }
 
-/** 清单解析出来的条目是否是可拼接的视频分片（图片序列 / 字幕 / 网页都不算） */
+/**
+ * 清单解析出来的条目是否是可拼接的视频分片（图片序列 / 字幕 / 网页都不算）
+ *
+ * 真实故障（2026-11-22 · rerege.tattoo 商品视频）：
+ * 站点把 **MPEG-TS 分片伪装成 `.jpg`**——清单里 240 条分片全是 `i0.jpg … i239.jpg`，
+ * 但每个文件的字节都是标准 TS（188 字节包同步字节 0x47，长度整除 188，含 H.264 + AAC）。
+ * 只按扩展名判断会把它们整批当成图片剔掉，用户看到「该 HLS 清单只有图片 / 清单 / 字幕」。
+ *
+ * 扩展名只是表象，**字节才是唯一可靠真相**，所以这里不靠 URL 单方面否定：
+ * 图片类扩展名（jpg/png/webp…）改为「待验证」，由调用方下载首片后用
+ * `classifyMediaBuffer` 复核；确认是 TS / fMP4 的照样放行。
+ * 字幕 / 清单 / 网页 / 样式这些扩展名没有伪装成视频分片的动机，继续直接排除。
+ */
 const NON_MEDIA_SEGMENT_EXT =
-  /\.(?:jpe?g|png|gif|webp|avif|bmp|svg|html?|json|js|css|txt|xml|vtt|srt|ass|m3u8|mpd)$/i;
+  /\.(?:html?|json|js|css|txt|xml|vtt|srt|ass|m3u8|mpd)$/i;
+/** 图片类扩展名：可能是真图片，也可能是被伪装成图片的 TS / fMP4 分片，需要字节复核 */
+const IMAGE_LIKE_SEGMENT_EXT = /\.(?:jpe?g|png|gif|webp|avif|bmp|svg)$/i;
+
+/**
+ * 该扩展名是否「疑似伪装」——即：路径像图片，但内容可能是视频分片。
+ * 判定为 true 的条目在下载阶段由 `classifyMediaBuffer` 决定去留。
+ */
+export function isDisguisedSegmentCandidate(u) {
+  const s = pathOnly(u);
+  if (!isHttpUrl(u) || !s) return false;
+  return IMAGE_LIKE_SEGMENT_EXT.test(s);
+}
+
+/**
+ * 清单解析出来的条目是否是可拼接的视频分片。
+ *
+ * - 字幕 / 清单 / 网页 / 样式类扩展名：直接排除（没有伪装动机）。
+ * - 图片类扩展名：不排除，交给字节复核（伪装成 .jpg 的 TS 分片要能进来）。
+ * - 其余（视频扩展名 / 无扩展名）：放行。
+ */
 export function isMediaSegmentUrl(u) {
   const s = pathOnly(u);
   if (!isHttpUrl(u) || !s) return false;
   if (NON_MEDIA_SEGMENT_EXT.test(s)) return false;
+  return true;
+}
+
+/**
+ * 严格判据：地址**确定**是可拼接的视频分片（不依赖字节复核）。
+ *
+ * 与 `isMediaSegmentUrl` 的差别：图片类扩展名（.jpg/.png/…）在这里算「不确定」，
+ * 不算可用。候选面板用它过滤「假分片组」——如果把图片序列组放进来，它会顶着
+ * 「★ 完整视频（推荐）」出现，用户点了才在下载阶段被探测拦下，白等一轮。
+ * 伪装成图片的 TS 分片走的是**清单**路径，不经过候选分组，因此不受影响。
+ */
+export function isStrictlyMediaSegmentUrl(u) {
+  const s = pathOnly(u);
+  if (!isHttpUrl(u) || !s) return false;
+  if (NON_MEDIA_SEGMENT_EXT.test(s)) return false;
+  if (IMAGE_LIKE_SEGMENT_EXT.test(s)) return false;
   return true;
 }
 
@@ -79,12 +154,14 @@ export function isMediaSegmentUrl(u) {
  * 候选面板把它标成「★ 完整视频（推荐）」，用户点「整片拷贝」后才会被
  * `onlyMediaSegments` 剔空并报错——白等一轮，而且原因藏在别的面板里。
  * 在候选生成阶段就剔掉这种组，用户根本不会选到它。
+ *
+ * 注意这里用严格判据：图片类扩展名需要字节复核才能定性，候选阶段一律不算可用。
  */
 export function hasUsableMediaSegment(urls) {
   const list = Array.isArray(urls) ? urls : [];
   return list.some((raw) => {
     const u = typeof raw === "string" ? raw : String(raw?.url || "");
-    return isMediaSegmentUrl(u);
+    return isStrictlyMediaSegmentUrl(u);
   });
 }
 
@@ -461,6 +538,23 @@ export function ffmpegConcatArgs(listPath, outPath) {
     "+faststart",
     outPath,
   ];
+}
+
+/**
+ * 单轨 TS / fMP4 转封装成 mp4。
+ *
+ * `reencodeAudio=true` 时音频重新编码：用于修 **ADTS 边界错位**。
+ * 真实故障（2026-11-22 · rerege.tattoo 商品视频）：站点把 TS 分片伪装成 .jpg，
+ * 而分片切点落在 AAC 音频帧中间，直接 `-c copy` 会报
+ * 「Error parsing ADTS frame header」，转封装失败。重新编码音频能重建帧边界，
+ * 视频轨仍走 copy（画质无损、速度快）。
+ */
+export function ffmpegRemuxArgs(inPath, outPath, reencodeAudio = false) {
+  const args = ["-y", "-i", inPath];
+  if (reencodeAudio) args.push("-c:v", "copy", "-c:a", "aac");
+  else args.push("-c", "copy");
+  args.push("-movflags", "+faststart", outPath);
+  return args;
 }
 
 /** 视频轨 + 音频轨（B 站 DASH 分离）合成单个 mp4 */

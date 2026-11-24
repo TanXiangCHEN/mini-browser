@@ -46,6 +46,11 @@ function has(src, needle) {
   if (!src.includes(needle)) throw new Error(`缺少标记：${needle}`);
   return true;
 }
+// 静态接线断言用语义正则：兼容引号风格与 Prettier 的换行/缩进重排。
+function hasRe(src, re, label) {
+  if (!re.test(src)) throw new Error(`缺少语义标记：${label}`);
+  return true;
+}
 const eq = (a, b, what) => {
   if (a !== b) throw new Error(`${what}：期望 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}`);
   return true;
@@ -192,14 +197,21 @@ check(
     has(mainSrc, './grabber/freshness.mjs') &&
     has(mainSrc, 'function livePageUrl(ctx = {})') &&
     has(mainSrc, 'const livePage = livePageUrl(ctx)') &&
-    has(mainSrc, 'headers.Referer = livePage'),
+    // 现按通道分流：Chromium 走 refererForChromium 重算，Node 通道直接用实时页面 URL。
+    has(mainSrc, 'refererForChromium(livePage, url)') &&
+    has(mainSrc, 'headers.Referer = chromiumReferer') &&
+    has(mainSrc, 'nodeHeaders.Referer = livePage'),
 );
 
 check(
   '候选分组记录最早观察时间与来源 key',
   () =>
     has(mainSrc, 'const observedTs = observed.length ? Math.min(...observed) : 0') &&
-    has(mainSrc, 'urls: g.urls, kind: g.kind, ts: now, key: g.key, wcId, observedTs') &&
+    hasRe(
+      mainSrc,
+      /urls:\s*g\.urls,\s*kind:\s*g\.kind,\s*ts:\s*now,\s*key:\s*g\.key,\s*wcId,\s*observedTs/,
+      '候选组对象含 urls/kind/ts/key/wcId/observedTs',
+    ) &&
     has(mainSrc, 'observedTs: tsByUrl.get(s.url) || 0'),
 );
 
@@ -208,9 +220,10 @@ check(
   () =>
     has(mainSrc, 'refreshGroup(group)') &&
     has(mainSrc, 'refreshGroup(audioGroup)') &&
-    has(
+    hasRe(
       mainSrc,
-      'g.urls = r.urls.filter((u) => { if (seen.has(u)) return false; seen.add(u); return true; })',
+      /g\.urls\s*=\s*r\.urls\.filter\(\(u\)\s*=>\s*\{\s*if \(seen\.has\(u\)\) return false;\s*seen\.add\(u\);\s*return true;\s*\}\);/,
+      '重放结果按 seen 去重后写回 g.urls',
     ),
 );
 
@@ -234,7 +247,11 @@ check(
 check(
   '点击时重取候选、按 key 修正 id，并提供一键刷新',
   () =>
-    has(preloadSrc, 'const fresh = await ipcRenderer.invoke("grabber:stream-candidates")') &&
+    hasRe(
+      preloadSrc,
+      /const fresh = await ipcRenderer\.invoke\(\s*['"]grabber:stream-candidates['"]\s*\)/,
+      '点击时 invoke 重新读取 stream-candidates',
+    ) &&
     has(preloadSrc, 'byKey(extra.groupKey)') &&
     has(preloadSrc, 'groupKey: g.key') &&
     has(preloadSrc, 'observedTs: c.observedTs || 0') &&
@@ -253,14 +270,16 @@ check(
   '真实浏览器 E2E 覆盖旧 token 403 / 新 token 200',
   () =>
     has(e2eSrc, 'OMNIBOX_GRABBER_E2E_ROTATE') &&
-    has(e2eSrc, 'if (path.startsWith("/rotate/"))') &&
-    has(e2eSrc, 'token !== "new"') &&
+    hasRe(e2eSrc, /path\.startsWith\(\s*['"]\/rotate\/['"]\s*\)/, '/rotate/ 路由分支') &&
+    hasRe(e2eSrc, /token\s*!==\s*['"]new['"]/, '仅新 token 放行') &&
     has(mainSrc, 'P3 签名地址重放'),
 );
 
 check(
   'package.json 暴露 fresh:check 并纳入 verify:all',
-  () => has(pkgSrc, '"fresh:check"') && has(verifySrc, '{ name: "fresh:check"'),
+  () =>
+    has(pkgSrc, '"fresh:check"') &&
+    hasRe(verifySrc, /\{\s*name:\s*['"]fresh:check['"]/, 'verify-all 纳入 fresh:check'),
 );
 
 // --- 三、本地 HTTP token 轮换 ------------------------------------------------

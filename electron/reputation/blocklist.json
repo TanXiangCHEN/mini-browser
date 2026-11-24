@@ -1,6 +1,6 @@
 {
   "version": "2026.11.14",
-  "updatedAt": "2026-11-20T08:00:37.041Z",
+  "updatedAt": "2026-11-24T08:10:30.091Z",
   "count": 38,
   "note": "主机名以 sha256 存储，不含明文域名；由 scripts/build-reputation.mjs 从 seeds.json 生成。",
   "entries": [

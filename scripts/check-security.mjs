@@ -345,16 +345,25 @@ function checkRuntimeImports() {
     return;
   }
 
-  const bare = [...main.matchAll(/^\s*import\s[^;]*?\sfrom\s+["']([^"']+)["']/gm)]
-    .map((m) => m[1])
-    .filter((m) => !m.startsWith('.'));
-  const illegal = bare.filter((m) => m !== 'electron' && !m.startsWith('node:'));
+  const ROOT_DIR = join(ROOT, 'electron');
+  const bareFiles = [];
+  const bareSet = new Set();
+  for (const file of walkElectron(ROOT_DIR)) {
+    const src = readFileSync(file, 'utf8');
+    for (const m of src.matchAll(/^\s*import\s[^;]*?\sfrom\s+["']([^"']+)["']/gm)) {
+      const spec = m[1];
+      if (spec.startsWith('.') || spec === 'electron' || spec.startsWith('node:')) continue;
+      bareSet.add(spec);
+      bareFiles.push(relative(ROOT, file) + ' → ' + spec);
+    }
+  }
+  const illegal = [...bareSet];
   rec(
     illegal.length ? 'FAIL' : 'PASS',
     '主进程零 npm 运行依赖',
     illegal.length
-      ? `不允许的裸模块：${illegal.join(', ')}`
-      : `${bare.length} 个导入全部为 electron / node:*`,
+      ? `不允许的裸模块（安装包不含 node_modules）：${bareFiles.join('; ')}`
+      : 'electron/ 下全部导入均为 electron / node:* / 相对路径',
   );
 
   // 递归核对所有相对 import 指向的文件确实存在，且都落在白名单 electron/**/* 内

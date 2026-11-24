@@ -56,6 +56,8 @@ import {
   isSegmentUrl,
   isMediaFile,
   isMediaSegmentUrl,
+  isDisguisedSegmentCandidate,
+  isVideoContentType,
   hasUsableMediaSegment,
   classifyMediaBuffer,
   isSafeMediaBuffer,
@@ -66,6 +68,7 @@ import {
   concatListText,
   ffmpegConcatArgs,
   ffmpegMuxArgs,
+  ffmpegRemuxArgs,
   safeStreamName,
 } from "./grabber/stream.mjs";
 import {
@@ -81,6 +84,18 @@ import {
   shouldFallbackToNode,
   progressNote,
   nodeHttpsBuffer,
+  nodeHttpsBufferWithRetry,
+  isEdgeBlackhole,
+  refererForChromium,
+  raceWithHedge,
+  noteChromiumFailure,
+  noteChromiumSuccess,
+  noteChromiumLatency,
+  chromiumHedgeMs,
+  chromiumLooksUnreliable,
+  chromiumCircuitOpen,
+  createHostGate,
+  withHardTimeout,
 } from "./grabber/netguard.mjs";
 import {
   classifyStreamFailure,
@@ -127,6 +142,9 @@ import { createTranslateServer, newEndpointToken } from "./translate/server.mjs"
 import { createAgentBridge } from "./agent/bridge.mjs";
 import { createRoundtableGroups } from "./roundtable/groups.mjs";
 import { createRoundtableHub } from "./roundtable/hub.mjs";
+// D0-04 桌面操作受控控制面：审计 + 可验证急停 + 动作白名单；默认关闭，仅可信 UI 可开启。
+import { createDesktopController } from "./desktop/controller.mjs";
+import { registerRealRunners } from "./desktop/runners.mjs";
 import { isWithinDir } from "./download-cleanup.mjs";
 import { createPerfCollector } from "./perf/collector.mjs";
 import { createAgentActions } from "./agent/actions.mjs";
@@ -378,6 +396,9 @@ function mirrorMediaSegment(url, wcId = -1) {
         {
           timeoutMs: PLAYBACK_MIRROR_TIMEOUT_MS,
           stage: "边播边缓存",
+          // 镜像不参与双通道竞速：它只是后台锦上添花，跟播放器的请求叠加会
+          // 加倍打到 CDN 上（实测被限流的 CDN 会因此更慢）。
+          noRace: true,
         },
       );
       // 只缓存原始网络字节：加密流留给 forEachSegment 的 decrypt 处理。
@@ -833,8 +854,67 @@ function maybeRecordMedia(details) {
   } catch {
     /* 忽略 */
   }
-  mediaSightings.push({ url, host, ts: Date.now(), wcId: details.webContentsId ?? -1, type });
+  pushMediaSighting({ url, host, type, wcId: details.webContentsId ?? -1 });
+}
+
+/**
+ * 写入一条媒体观察：同一 webContents 内对同一 URL 去重并刷新时间戳。
+ * 去重很关键——抖音分片会重复请求、签名刷新会产生多条同 URL 记录，
+ * 不去重会让候选列表出现十几条一模一样的项。
+ */
+function pushMediaSighting({ url, host, type, wcId, contentType = "" }) {
+  const now = Date.now();
+  const hit = mediaSightings.find((s) => s.url === url && s.wcId === wcId);
+  if (hit) {
+    hit.ts = now;
+    if (contentType) hit.contentType = contentType;
+    return;
+  }
+  mediaSightings.push({ url, host, ts: now, wcId, type, contentType });
   if (mediaSightings.length > 240) mediaSightings.splice(0, 60);
+}
+
+/**
+ * 响应到达后按 Content-Type 补记「无扩展名」的视频地址（抖音 / YouTube / 通用 CDN）。
+ *
+ * 为什么需要它：maybeRecordMedia 只认 URL 路径里的扩展名或分片序号。抖音视频地址
+ * 形如 https://v26-web.douyinvod.com/xxxx/video/tos/...?a=xxx，路径里没有 .mp4，
+ * 于是被整批漏掉，候选面板只剩一句「未检测到视频地址」。而这些响应的
+ * Content-Type 是 video/mp4 或 application/vnd.apple.mpegurl，是可靠得多的信号。
+ *
+ * 挂在既有的 onCompleted 监听里（Electron 每事件只允许一个 listener；
+ * onHeadersReceived / onBeforeSendHeaders 已被隐私引擎独占，不能另起监听）。
+ * onCompleted 的 details 含 responseHeaders / statusCode / resourceType
+ * （已对照 electron.d.ts 确认）。只记 2xx，跳过主进程自发请求防止自激。
+ */
+function recordMediaByResponse(details) {
+  if (isMainProcessRequest(details?.webContentsId)) return;
+  const status = Number(details?.statusCode) || 0;
+  if (status < 200 || status >= 300) return;
+  const url = String(details?.url || "");
+  if (!isHttpUrl(url)) return;
+  const headers = details?.responseHeaders || {};
+  let contentType = "";
+  for (const [k, v] of Object.entries(headers)) {
+    if (String(k).toLowerCase() === "content-type") {
+      contentType = String(Array.isArray(v) ? v[0] : v || "");
+      break;
+    }
+  }
+  if (!isVideoContentType(contentType)) return;
+  let host = "";
+  try {
+    host = new URL(url).host;
+  } catch {
+    return;
+  }
+  pushMediaSighting({
+    url,
+    host,
+    type: String(details?.resourceType || "media"),
+    wcId: details.webContentsId ?? -1,
+    contentType,
+  });
 }
 
 /**
@@ -902,8 +982,16 @@ function streamCandidatesFor(wcId) {
   for (const s of ordered) {
     if (seen.has(s.url)) continue;
     seen.add(s.url);
-    const playlist = isPlaylistUrl(s.url);
-    const direct = /\.(?:mp4|webm|mov|m4v|mkv|avi|flv|ogv)(?:[?#]|$)/i.test(s.url);
+    const ct = String(s.contentType || "").toLowerCase();
+    // 无扩展名视频（抖音 /video/tos/...、YouTube /videoplayback）：URL 路径判定不了，
+    // 但响应 Content-Type 是可靠的视频/清单信号。ctPlaylist 覆盖不带 .m3u8 后缀的清单。
+    const ctPlaylist = /mpegurl|dash\+xml/.test(ct);
+    const playlist = isPlaylistUrl(s.url) || ctPlaylist;
+    const extDirect = /\.(?:mp4|webm|mov|m4v|mkv|avi|flv|ogv)(?:[?#]|$)/i.test(s.url);
+    // 只有「确认是视频体、且不是分片」才算无扩展名直链：分片仍交给下面的分组统一表达，
+    // 否则抖音一串 fMP4 分片会被逐条列出来，刷屏且单个分片不是完整视频。
+    const ctVideo = isVideoContentType(ct) && !ctPlaylist && !isSegmentUrl(s.url);
+    const direct = extDirect || ctVideo;
     // 裸分片（*.ts / *.m4s / init.mp4）由下面的「分片组」统一表达：
     // 逐条列出来只会让用户面对十几行名字几乎相同的选项，且单个分片不是完整视频。
     // 以前把 .m4s/.ts 也算「清单」，点它还会走进清单解析并失败。
@@ -1214,6 +1302,31 @@ const STREAM_STALL_MS =
     ? Math.max(1000, Math.floor(Number(process.env.OMNIBOX_STREAM_STALL_MS)))
     : 120 * 1000;
 /**
+ * 双通道竞速的「并行启动」延迟：Chromium 通道超过这个时间还没结果，
+ * 就并行拉起 Node https（CDN 边缘节点不稳时 Chromium 偶尔会挂住）。
+ *
+ * 实测（2026-11-22，hhls.jfly.xyz / cdnawsgoogle.456311.xyz）：
+ *   Chromium 命中时单片 4-48ms；Node https 要 0.9-42s。
+ *   串行「等 Chromium 超时(20s) → 再走 Node」单片最坏 35s，
+ *   竞速后 ≈ Node 的时间（1-10s）。1.2s 足够区分「Chromium 挂了」和「Chromium 慢但正常」。
+ */
+const STREAM_HEDGE_MS =
+  Number(process.env.OMNIBOX_STREAM_HEDGE_MS) > 0
+    ? Math.max(0, Math.floor(Number(process.env.OMNIBOX_STREAM_HEDGE_MS)))
+    : 1200;
+/**
+ * 「Chromium 明显更快」时的 hedge 延迟（毫秒）。
+ *
+ * 实测（2026-11-22 晚，hhls.jfly.xyz）：Chromium 通道在这个 CDN 上 5-23ms 返回，
+ * Node 通道要 2-7 秒甚至挂死。此时用 1200ms 的默认延迟，每个分片都会拉起
+ * 一个 Node 请求 —— CDN 请求量直接翻倍，这正是把站点打进限流的元凶。
+ * 所以按「速度画像」放大延迟，让 Chromium 独自完成。
+ */
+const STREAM_HEDGE_SLOW_MS =
+  Number(process.env.OMNIBOX_STREAM_HEDGE_SLOW_MS) > 0
+    ? Math.max(0, Math.floor(Number(process.env.OMNIBOX_STREAM_HEDGE_SLOW_MS)))
+    : 8000;
+/**
  * 内存拼接阈值：旧实现把全部分片 Buffer 存进数组再 concat，1000+ 分片会把主进程撑爆，
  * 所以以前直接拒绝「分片过多」。超过此值改走磁盘分段流式拼接（每片落盘即释放）。
  * 环境变量只用于端到端验证把阈值调小，让 3 片 fixture 也覆盖大分片路径。
@@ -1306,6 +1419,11 @@ function runFfmpeg(bin, args, timeoutMs = 120000, signal) {
  * CDN 节点会挂起直到超时）。但 Chromium 网络栈对个别媒体 CDN 会直接返回
  * ERR_BLOCKED_BY_CLIENT（见 nodeHttpsBuffer 注释），此时自动换 Node https
  * 重试一次，并把字节进度回传给调用方。
+ *
+ * Referer 有两套（关键，详见 netguard.mjs 的 refererForChromium 注释）：
+ *   发给 Chromium 的必须与 Chromium 自己按 referrer policy 重算的值一致，
+ *   否则请求在发出前就被取消（"Cancelling request to ... with invalid referrer ..."）；
+ *   发给 Node https 的用完整页面 URL，防盗链严格按整页校验时只有它能过。
  */
 /**
  * 手动合并多个 AbortSignal：任一触发即整体 abort。
@@ -1345,11 +1463,22 @@ async function fetchSessionBuffer(url, ctx = {}, opts = {}) {
   if (!isHttpUrl(url)) throw new Error("只允许 http(s) 地址");
   const ses = session.fromPartition("persist:main");
   const livePage = livePageUrl(ctx);
+  // 两套 Referer 各司其职：
+  //   headers     —— 发给 Chromium。必须与 Chromium 自己按 referrer policy 重算的值一致，
+  //                  否则请求在发出之前就被取消（ERR_BLOCKED_BY_CLIENT / "invalid referrer"）。
+  //   nodeHeaders —— 发给 Node https。Node 不做 policy 校验，继续用完整页面 URL：
+  //                  防盗链严格按整页 URL 校验时，只有完整 URL 能过。
   const headers = { "User-Agent": ses.getUserAgent(), Accept: "*/*" };
+  const nodeHeaders = { ...headers };
   if (livePage) {
-    headers.Referer = livePage;
+    const chromiumReferer = refererForChromium(livePage, url);
+    if (chromiumReferer) headers.Referer = chromiumReferer;
+    nodeHeaders.Referer = livePage;
     try {
-      headers.Origin = new URL(livePage).origin;
+      // Origin 只给 Node 通道：Chromium 的 ses.fetch 手动带 Origin 头会直接
+      // net::ERR_FAILED（实测 cdnawsgoogle.456311.xyz：带 Origin → 失败，
+      // 去掉 → HTTP 200）。CDN 本来也不校验 Origin，没必要为它牺牲整条快通道。
+      nodeHeaders.Origin = new URL(livePage).origin;
     } catch {
       /* 忽略 */
     }
@@ -1357,69 +1486,196 @@ async function fetchSessionBuffer(url, ctx = {}, opts = {}) {
   try {
     const cookies = await ses.cookies.get({ url });
     const jar = cookies.map((c) => `${c.name}=${c.value}`).join("; ");
-    if (jar) headers.Cookie = jar;
+    if (jar) {
+      headers.Cookie = jar;
+      nodeHeaders.Cookie = jar;
+    }
   } catch {
     /* 忽略 */
   }
   const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : 60000;
   const onProgress = typeof opts.onProgress === "function" ? opts.onProgress : null;
   // onProgress 统一上报「增量字节」：session.fetch 只在完成后给一次总长，
-  // Node https 回退会按 200ms 给累计值，不换算成增量会重复计数。
+  // Node https 通道会按 200ms 给累计值，不换算成增量会重复计数。
+  // 双通道竞速时两个通道可能同时在途：只发布「当前生效通道」的字节，
+  // 通道切换时先把上一个通道发布出去的字节退回来，避免进度虚高。
+  let activeChannel = "";
   let reported = 0;
-  const report = (received) => {
+  const publish = (channel, received) => {
     const n = Number(received) || 0;
-    const delta = Math.max(0, n - reported);
+    if (activeChannel && activeChannel !== channel) {
+      if (reported > 0 && onProgress) onProgress(-reported); // 换通道：退回上一通道已发布的字节
+      reported = 0;
+    }
+    activeChannel = channel;
+    const delta = n - reported;
     reported = n;
     if (delta > 0 && onProgress) onProgress(delta);
   };
   // 内部超时控制器：无论外部 signal 是否存在，单分片请求都必须在 timeoutMs 内结束。
   // 用 combineSignals 把「内部超时」和「整体取消」合并，挂起的请求一定会被 abort，
-  // 不会再无限期卡住；再叠一层硬超时竞速，即使 ses.fetch 不响应 abort 也能及时抛出。
+  // 不会再无限期卡住。
   const local = new AbortController();
   const localTimer = setTimeout(() => local.abort(), timeoutMs);
   const combined = combineSignals(opts.signal, local.signal);
-  const fetchPromise = ses.fetch(url, { headers, redirect: "follow", signal: combined });
-  fetchPromise.catch(() => {}); // 吸收竞速胜出后的迟到 abort 拒绝，避免未处理 rejection
-  const hardGuard = new Promise((_, reject) =>
-    setTimeout(() => reject(new Error("下载超时")), timeoutMs + 500),
-  );
+  // Node 通道单独一个取消器：Chromium 赢了就把 Node 那条路掐掉，别白耗带宽。
+  const nodeAbort = new AbortController();
+  const nodeSignal = combineSignals(opts.signal, nodeAbort.signal);
+  const nodeTimeout = Math.min(timeoutMs, 15000);
+
+  // Chromium 通道：优先走它（命中时只要几毫秒）。
+  const hostKey = hostOf(url);
+  // 熔断：这个 host 的 Chromium 通道连续失败过（实测：Chromium 网络服务
+  // 在高并发跨洋连接下直接崩溃，崩溃瞬间所有在途请求一起 ERR_FAILED）。
+  // 熔断期内根本不发起 Chromium 请求 —— 只走 Node https，慢但稳，
+  // 不再拿已经崩过一次的网络服务去撞同一堵墙。
+  const circuitOpen = chromiumCircuitOpen(hostKey);
+  // 惰性启动：熔断期不会被调用，因此熔断时一条 Chromium 请求都不会发出。
+  // 注意：Chromium 的失败在这里就地记账，不依赖外层 catch —— 竞速时 Node 抢先
+  // 赢了的话外层根本看不到 Chromium 的错误，可靠度统计就会漏记。
+  // 硬超时：不依赖 abort。实测 Chromium 网络服务卡死时，abort 收到后 251 秒
+  // 才生效（ERR_FAILED），界面会一直停在「0 B 已下载 · 等待响应 Ns」。
+  //
+  // 快速失败重试（实测 2026-11-22 深夜，纯 Chromium 单通道跑 hhls.jfly.xyz 103 片）：
+  //   分片 21/22/23 报 net::ERR_CONNECTION_RESET —— 连接被 CDN 主动掐断。
+  //   这是**快速失败**（不是超时），重发一次通常就好了：
+  //   CDN 掐你一条连接，换条新的再连一次通常就正常了。
+  //   没有重试的话，这几片会直接被判失败，整片拷贝就缺了这几段。
+  const chromiumRetries = Math.max(0, Number(opts.chromiumRetries ?? 2)) | 0;
+  const startChromium = () =>
+    withHardTimeout(
+      (async () => {
+        const startedAt = Date.now();
+        let lastErr = null;
+        for (let attempt = 0; attempt <= chromiumRetries; attempt++) {
+          try {
+            const res = await ses.fetch(url, { headers, redirect: "follow", signal: combined });
+            if (!res.ok) {
+              // 带上结构化状态码：上层 classifyStreamFailure 才能区分「403 防盗链」
+              // 与「404 签名过期」，而不是只丢一句干巴巴的 HTTP 403 给用户。
+              const err = new Error(`HTTP ${res.status}`);
+              err.status = res.status;
+              err.stage = String(opts.stage || "媒体请求");
+              err.contentType = res.headers.get("content-type") || "";
+              // 403 防盗链：Chromium 通道带的是 policy 归一化后的 Referer（跨源只剩 origin），
+              // 站点若按整页 URL 校验防盗链就会 403 —— 换 Node 通道用完整 Referer 再试一次。
+              if (res.status === 403 && livePage) {
+                const retried = await nodeHttpsBufferWithRetry(url, nodeHeaders, {
+                  timeoutMs: nodeTimeout,
+                  signal: nodeSignal,
+                  retries: 1,
+                  onProgress: (received) => publish("node", received),
+                }).catch(() => null);
+                if (retried) {
+                  publish("node", retried.buffer.length);
+                  return retried;
+                }
+              }
+              throw err;
+            }
+            const buffer = Buffer.from(await res.arrayBuffer());
+            if (!buffer.length) throw new Error("空响应");
+            publish("chromium", buffer.length);
+            noteChromiumSuccess(hostKey);
+            // 记下这条 host 上 Chromium 通道的速度画像：
+            //   实测 hhls.jfly.xyz：Chromium 只要 5-23ms，Node 要 2-7 秒甚至挂死。
+            //   知道它快，就能把 hedge 延迟放大、让 Chromium 独自完成，
+            //   不再白白拉起 Node 把 CDN 请求量翻倍（那正是打进限流的元凶）。
+            noteChromiumLatency(hostKey, Date.now() - startedAt);
+            return { buffer, contentType: res.headers.get("content-type") || "" };
+          } catch (err) {
+            lastErr = err;
+            // 只有「快速失败」才重试：连接被重置 / socket 半死 / DNS 抖动。
+            // 满超时是限流信号，重试只会加倍请求量、更限流 —— 交给上层退避。
+            const worthRetry = attempt < chromiumRetries && isEdgeBlackhole(err);
+            if (!worthRetry) {
+              // 通道级故障（被拦 / 连接重置 / 挂起超时）记一笔：这个 host 之后开启
+              // Node 竞速兜底；连续 3 次还会触发熔断，暂时只走 Node 通道。
+              if (shouldFallbackToNode(err)) noteChromiumFailure(hostKey);
+              throw err;
+            }
+            console.warn(
+              `[grabber] Chromium 通道快速失败，重试第 ${attempt + 1} 次 · ${shortUrl(url)} · ${String(err?.message || err).slice(0, 60)}`,
+            );
+          }
+        }
+        throw lastErr;
+      })(),
+      timeoutMs,
+      "Chromium 通道",
+    );
+
+  // Node 通道：Chromium 挂起时并行拉起（竞速），谁先成功用谁。
+  // 带一次「换连接重试」：实测 hhls.jfly.xyz 这类 CDN 有边缘节点黑洞 ——
+  // 请求被路由到坏节点就纯挂死（拿不到任何响应头），换个连接（重新走 DNS/路由）
+  // 常常就命中好节点了。不重试等于把一半成功率的请求直接判死刑。
+  const nodeTask = () =>
+    nodeHttpsBufferWithRetry(url, nodeHeaders, {
+      timeoutMs: nodeTimeout,
+      signal: nodeSignal,
+      retries: 1,
+      onRetry: (n, err) => {
+        console.warn(
+          `[grabber] Node 通道挂死，换连接重试（第 ${n} 次）· ${shortUrl(url)} · ${String(err?.message || err).slice(0, 60)}`,
+        );
+      },
+      onProgress: (received) => publish("node", received),
+    });
+
   try {
     if (opts.signal?.aborted) throw new Error("下载已取消");
-    const res = await Promise.race([fetchPromise, hardGuard]).finally(() =>
-      clearTimeout(localTimer),
-    );
-    if (!res.ok) {
-      // 带上结构化状态码：上层 classifyStreamFailure 才能区分「403 防盗链」
-      // 与「404 签名过期」，而不是只丢一句干巴巴的 HTTP 403 给用户。
-      const err = new Error(`HTTP ${res.status}`);
-      err.status = res.status;
-      err.stage = String(opts.stage || "媒体请求");
-      err.contentType = res.headers.get("content-type") || "";
-      throw err;
+    // 竞速延迟按 host 的通道可信度决定：
+    //   健康 host → 用默认延迟（基本不触发，健康站点不额外增加一倍请求量）；
+    //   被坑过的 host → 缩短延迟，尽快让 Node 兜底顶上。
+    // 再叠加「速度画像」：实测 hhls.jfly.xyz 上 Chromium 只要 5-23ms，
+    //   而 Node 要 2-7 秒甚至挂死 —— 这时把延迟放大到 8s，让 Chromium 独自完成，
+    //   别每个请求都拉一个 Node 帮手把 CDN 请求量翻倍（那正是打进限流的元凶）。
+    const unreliable = chromiumLooksUnreliable(hostKey);
+    const hedgeMs = unreliable
+      ? Math.min(STREAM_HEDGE_MS, 300)
+      : chromiumHedgeMs(hostKey, STREAM_HEDGE_MS, STREAM_HEDGE_SLOW_MS, 300);
+    // 三种走法：
+    //   circuitOpen → 只走 Node（Chromium 通道已知会崩，不再浪费一次崩溃尝试）
+    //   opts.noRace → 只走 Chromium、不并行拉 Node。后台镜像任务用它：
+    //     镜像本来就是「有就存、没有也无所谓」的锦上添花，跟播放器的请求叠在
+    //     一起只会加倍 CDN 流量（被限流时更糟），不该再翻一倍。
+    //   其它        → 双通道竞速，谁先成功用谁
+    let winner;
+    if (circuitOpen) {
+      winner = { ok: true, v: await nodeTask(), from: "node" };
+    } else if (opts.noRace) {
+      winner = { ok: true, v: await startChromium(), from: "chromium" };
+    } else {
+      winner = await raceWithHedge({
+        chromium: startChromium,
+        node: nodeTask,
+        hedgeMs,
+        // HTTP 4xx/5xx 是确定性答案，换通道也是同样结果，别白发请求；
+        // 只有拦截 / 连接重置 / 超时这类「通道问题」才值得换一条路再试。
+        retryOnChromiumError: (e) => shouldFallbackToNode(e),
+      });
     }
-    const buffer = Buffer.from(await res.arrayBuffer());
-    if (!buffer.length) throw new Error("空响应");
-    report(buffer.length);
-    return { buffer, contentType: res.headers.get("content-type") || "" };
+    // Node 赢了：Chromium 那条路还挂着，立刻掐掉，别让它继续耗连接。
+    if (winner.from === "node") {
+      if (!circuitOpen) {
+        console.warn(
+          `[grabber] Chromium 通道偏慢，Node https 抢先返回（≤${nodeTimeout}ms）· ${shortUrl(url)}`,
+        );
+      }
+      local.abort();
+    } else {
+      nodeAbort.abort();
+    }
+    return winner.v;
   } catch (err) {
-    clearTimeout(localTimer);
     if (opts.signal?.aborted) throw new Error("下载已取消");
-    // Chromium 层被拦截、连接重置、或请求挂起超时：都换 Node https 兜底通道再试一次。
-    // 超时也换通道是「CDN 挂起连接」场景（实测 B 站部分节点）下让整片拷贝成功的关键，
-    // Node 通道用独立 TLS 指纹与连接池，往往能拿到 Chromium 拿不到的字节。
-    if (!shouldFallbackToNode(err)) throw err;
-    const nodeTimeout = Math.min(timeoutMs, 15000);
-    console.warn(
-      `[grabber] Chromium 层拦截/超时，改走 Node https（≤${nodeTimeout}ms）：${err?.message ?? err} · ${shortUrl(url)}`,
-    );
-    return nodeHttpsBuffer(url, headers, {
-      timeoutMs: nodeTimeout,
-      signal: opts.signal,
-      onProgress: (received) => report(received),
-    }).catch((e) => {
-      e.stage = String(opts.stage || "媒体请求");
-      throw e;
-    });
+    // 通道级故障（被拦 / 连接重置 / 挂起）记一笔：这个 host 之后开启 Node 竞速兜底，
+    // 连续失败还会触发熔断（暂时只走 Node，别再拿崩掉的网络服务去撞）。
+    if (shouldFallbackToNode(err)) noteChromiumFailure(hostKey);
+    if (err?.stage === undefined) err.stage = String(opts.stage || "媒体请求");
+    throw err;
+  } finally {
+    clearTimeout(localTimer);
   }
 }
 
@@ -1453,11 +1709,18 @@ function sameHost(a, b) {
 }
 
 /**
- * 分片并发下载（默认 2 路），失败按退避重试 3 次，保持顺序。
- * B 站 CDN 对 4 路并发 + 非浏览器请求容易限流，减速比加速更有效。
+ * 分片并发下载（全局默认 6 路；同一 host 用自适应额度），失败按退避重试 3 次，保持顺序。
+ *
+ * 并发度为什么是「自适应」而不是固定值（实测 2026-11-22，hhls.jfly.xyz / Cloudflare LAX）：
+ *   并发 1 → 每片中位 1935ms，12 片总耗时 26.5s（跨太平洋单连接被 CDN 限速）
+ *   并发 2 → 每片中位 9ms，12 片总耗时 58ms（多连接把 RTT 摊平，快 456 倍）
+ *   并发 6 → 每片中位 22ms，但跑全量 103 片时把 Chromium 网络服务打崩
+ *   → 固定值两头不讨好：低了慢得离谱，高了直接崩服务。
+ *   所以：每个 host 一条独立额度，起点 2（实测最优点），连续成功加一档、
+ *   传输层失败折半。健康 host 自动爬到满速，出问题的 host 立刻退回安全档。
  */
 async function forEachSegment(urls, ctx, onBuffer, onStep, opts = {}) {
-  const limit = Math.max(1, Math.min(Number(opts.concurrency) || 2, urls.length));
+  const limit = Math.max(1, Math.min(Number(opts.concurrency) || 6, urls.length));
   const attempts = Math.max(1, Number(opts.attempts) || 3);
   const timeoutMs = Number(opts.timeoutMs) || STREAM_SEGMENT_TIMEOUT_MS;
   const signal = opts.signal;
@@ -1468,123 +1731,161 @@ async function forEachSegment(urls, ctx, onBuffer, onStep, opts = {}) {
   // 播放期缓存：命中即跳过网络；下载的原始字节回写，供断点续传 / 下次拷贝复用。
   const cache = opts.cache || null;
   const cacheStats = opts.cacheStats || null;
+  // 退避提示：CDN 限流时如实告诉用户「在等什么」，别让界面干停在「0 B 已下载」
+  const onWait = typeof opts.onWait === "function" ? opts.onWait : null;
   let next = 0;
   let done = 0;
   let totalBytes = 0; // 全局已成功累计字节：只在分片成功后提交，绝不回滚，避免并发 worker 互相覆盖
+  // 同 host 自适应并发闸门（AIMD）：每 host 一条独立额度，互不影响。
+  // 另外自带速率节流与退避熔断 —— CDN 边缘限流是 host 级 phenomenon，
+  // 换通道照样被限，唯一正解是「少发请求 + 退避」。
+  const gate = createHostGate({
+    min: 2, // 起点不能是 1：跨太平洋单连接会被 CDN 限速到 400 倍慢
+    max: Math.max(2, Number(opts.perHostConcurrency) || 4),
+    initial: 2,
+    growAfter: 4, // 连续成功 4 片加一档，别一上来就冲到顶把网络服务打崩
+    // 保底请求间隔：CDN 的限流常常是**累积型**的（前 20 片飞快、之后配额打满），
+    // 「连续成功」不代表可以加速 —— 真正的变量是请求速率。
+    // 所以即使一切正常也保持一个小间隔，别把速率顶满。
+    baseIntervalMs: Math.max(0, Number(opts.baseIntervalMs) || 0),
+    minIntervalMs: 0, // 健康时不限速；失败后由 noteFailure 自动加间隔
+    tripCount: 3, // 连续失败 3 片 → 整体熔断该 host
+    cooldownMs: 20000, // 熔断冷却基数；连续熔断会指数增长（20s → 40s → 80s …）
+  });
   const worker = async () => {
     while (next < urls.length) {
       if (signal?.aborted) throw new Error("下载已取消");
       const i = next++;
-      const ckey = cache ? segmentCacheKey(urls[i]) : "";
-      let lastErr = null;
-      let segBytes = 0; // 当前分片自己的累计字节（重试时清 0，不污染全局）
-      for (let attempt = 0; attempt < attempts; attempt++) {
-        if (signal?.aborted) throw new Error("下载已取消");
-        segBytes = 0; // 重试要回滚本片已上报的字节，避免进度虚高
-        try {
-          let buf;
-          const hit = ckey ? cache.get(ckey) : null;
-          if (hit) {
-            // 命中本地缓存：完全不发网络请求，签名过期 / 站点下线也能继续。
-            // 仍要走 decrypt 与下面的内容防线，绝不因为「是缓存」就跳过校验。
-            buf = hit;
-            segBytes = buf.length;
-            onBytes?.(totalBytes + segBytes);
-            if (cacheStats) cacheStats.hits += 1;
-          } else {
-            buf = (
-              await fetchSessionBuffer(urls[i], ctx, {
-                timeoutMs,
-                signal,
-                stage: "分片下载",
-                onProgress: (delta) => {
-                  segBytes += delta;
-                  onBytes?.(totalBytes + segBytes);
-                },
-              })
-            ).buffer;
-            // 回写解密前的原始网络字节：AES 密文分片同样可复用；中途失败后
-            // 重试只下缺失片，不必从头再来。缓存写失败不影响本次下载。
-            if (
-              ckey &&
-              buf.length &&
-              buf.length <= MAX_SEGMENT_CACHE_BYTES &&
-              cacheBodyAllowed(classifyMediaBuffer(buf))
-            ) {
-              try {
-                cache.put(ckey, buf, { host: hostOf(urls[i]) });
-              } catch {
-                /* 忽略 */
+      const hostKey = hostOf(urls[i]) || "";
+      await gate.acquire(hostKey);
+      try {
+        const ckey = cache ? segmentCacheKey(urls[i]) : "";
+        let lastErr = null;
+        let segBytes = 0; // 当前分片自己的累计字节（重试时清 0，不污染全局）
+        for (let attempt = 0; attempt < attempts; attempt++) {
+          if (signal?.aborted) throw new Error("下载已取消");
+          segBytes = 0; // 重试要回滚本片已上报的字节，避免进度虚高
+          try {
+            let buf;
+            const hit = ckey ? cache.get(ckey) : null;
+            if (hit) {
+              // 命中本地缓存：完全不发网络请求，签名过期 / 站点下线也能继续。
+              // 仍要走 decrypt 与下面的内容防线，绝不因为「是缓存」就跳过校验。
+              buf = hit;
+              segBytes = buf.length;
+              onBytes?.(totalBytes + segBytes);
+              if (cacheStats) cacheStats.hits += 1;
+            } else {
+              buf = (
+                await fetchSessionBuffer(urls[i], ctx, {
+                  timeoutMs,
+                  signal,
+                  stage: "分片下载",
+                  onProgress: (delta) => {
+                    segBytes += delta;
+                    onBytes?.(totalBytes + segBytes);
+                  },
+                })
+              ).buffer;
+              // 回写解密前的原始网络字节：AES 密文分片同样可复用；中途失败后
+              // 重试只下缺失片，不必从头再来。缓存写失败不影响本次下载。
+              if (
+                ckey &&
+                buf.length &&
+                buf.length <= MAX_SEGMENT_CACHE_BYTES &&
+                cacheBodyAllowed(classifyMediaBuffer(buf))
+              ) {
+                try {
+                  cache.put(ckey, buf, { host: hostOf(urls[i]) });
+                } catch {
+                  /* 忽略 */
+                }
               }
             }
-          }
-          if (decrypt) {
-            try {
-              buf = decrypt(buf, urls[i]);
-            } catch (e) {
-              // 密钥错 / 长度不对：重试同一个 URL 也只会拿到同样的密文，直接判失败。
+            if (decrypt) {
+              try {
+                buf = decrypt(buf, urls[i]);
+              } catch (e) {
+                // 密钥错 / 长度不对：重试同一个 URL 也只会拿到同样的密文，直接判失败。
+                const err = new Error(
+                  `第 ${i + 1}/${urls.length} 个分片解密失败：${String(e?.message || e)}`,
+                );
+                err.nonRetryable = true;
+                err.stage = "AES-128 解密";
+                throw err;
+              }
+            }
+            // 内容防线：CDN 返回清单 / 错误页 / 图片时，绝不能把它当分片拼进成品。
+            // 真实故障样本：11 个 m3u8 清单被拼成一个 269 KB 的「.mp4」，播放器报 0xC00D36C4。
+            const bodyKind = classifyMediaBuffer(buf);
+            if (!isSafeMediaBuffer(buf)) {
               const err = new Error(
-                `第 ${i + 1}/${urls.length} 个分片解密失败：${String(e?.message || e)}`,
+                `第 ${i + 1}/${urls.length} 个分片返回的是${mediaBodyLabel(bodyKind)}（${bodyKind}），` +
+                  "不是视频分片；已停止，请重新播放视频后选择真实的视频分片候选",
               );
               err.nonRetryable = true;
-              err.stage = "AES-128 解密";
               throw err;
             }
-          }
-          // 内容防线：CDN 返回清单 / 错误页 / 图片时，绝不能把它当分片拼进成品。
-          // 真实故障样本：11 个 m3u8 清单被拼成一个 269 KB 的「.mp4」，播放器报 0xC00D36C4。
-          const bodyKind = classifyMediaBuffer(buf);
-          if (!isSafeMediaBuffer(buf)) {
-            const err = new Error(
-              `第 ${i + 1}/${urls.length} 个分片返回的是${mediaBodyLabel(bodyKind)}（${bodyKind}），` +
-                "不是视频分片；已停止，请重新播放视频后选择真实的视频分片候选",
-            );
-            err.nonRetryable = true;
-            throw err;
-          }
-          if (totalBytes + segBytes > maxBytes) {
-            const err = new Error(
-              `分片累计超过 ${Math.round(maxBytes / 1024 ** 3)} GiB 上限，已停止；请用外部工具下载超大视频`,
-            );
-            err.nonRetryable = true;
-            throw err;
-          }
-          try {
-            onBuffer?.(i, buf, totalBytes + segBytes);
-          } catch (e) {
-            const err = new Error(`第 ${i + 1} 个分片写入磁盘失败：${e?.message ?? e}`);
-            err.nonRetryable = true;
-            throw err;
-          }
-          lastErr = null;
-          break;
-        } catch (err) {
-          lastErr = err;
-          if (signal?.aborted) throw err;
-          if (err?.nonRetryable) break; // 同一 URL 重试也只会拿到同样的非媒体响应
-          if (attempt + 1 < attempts) {
-            await new Promise((r) => setTimeout(r, 200 * (attempt + 1) ** 2));
+            if (totalBytes + segBytes > maxBytes) {
+              const err = new Error(
+                `分片累计超过 ${Math.round(maxBytes / 1024 ** 3)} GiB 上限，已停止；请用外部工具下载超大视频`,
+              );
+              err.nonRetryable = true;
+              throw err;
+            }
+            try {
+              onBuffer?.(i, buf, totalBytes + segBytes);
+            } catch (e) {
+              const err = new Error(`第 ${i + 1} 个分片写入磁盘失败：${e?.message ?? e}`);
+              err.nonRetryable = true;
+              throw err;
+            }
+            lastErr = null;
+            break;
+          } catch (err) {
+            lastErr = err;
+            if (signal?.aborted) throw err;
+            if (err?.nonRetryable) break; // 同一 URL 重试也只会拿到同样的非媒体响应
+            // 传输层失败 → 该 host 的并发额度折半（内容问题不算，不惩罚并发）。
+            if (shouldFallbackToNode(err)) gate.noteFailure(hostKey);
+            if (attempt + 1 < attempts) {
+              // 退避时长跟着闸门的节流间隔走：CDN 限流时固定 200/800ms 的退避
+              // 远远不够，等于继续往限流上撞。gate 会随失败次数自动拉长间隔。
+              const g = gate.stats().find((x) => x.host === (hostOf(urls[i]) || "").toLowerCase());
+              const backoff = Math.max(200 * (attempt + 1) ** 2, g?.intervalMs || 0);
+              // 熔断期要等冷却：如实告诉用户在等什么，别让界面停在「0 B 已下载」
+              if (g?.tripped) {
+                onWait?.(
+                  `该 CDN 触发了限流，已暂停请求 ${Math.round(g.trippedInMs / 1000)}s 后自动重试`,
+                );
+              }
+              await new Promise((r) => setTimeout(r, backoff));
+            }
           }
         }
+        if (lastErr) {
+          if (lastErr.nonRetryable) throw lastErr;
+          // 失败地址只留 host/文件名：整条带 token 的签名 URL 既刷屏又会泄漏到日志。
+          console.warn(
+            `[grabber] 分片 ${i + 1}/${urls.length} 下载失败：${lastErr.message} · ${shortUrl(urls[i])}`,
+          );
+          const err = new Error(
+            `第 ${i + 1}/${urls.length} 个分片下载失败：${lastErr.message} · 失败地址：${shortUrl(urls[i])}` +
+              ` · 重试 ${attempts} 次后放弃（签名地址可能已过期，请重新播放视频后再试）`,
+          );
+          err.status = Number(lastErr.status) || 0;
+          err.contentType = String(lastErr.contentType || "");
+          err.stage = "分片下载";
+          throw err;
+        }
+        totalBytes += segBytes; // 提交本片字节（只增不减，并发 worker 互不干扰）
+        done += 1;
+        // 本片成功 → 该 host 的并发额度加一档（连续成功够多才加）。
+        gate.noteSuccess(hostKey);
+        onStep?.(done, urls.length, totalBytes);
+      } finally {
+        gate.release(hostKey);
       }
-      if (lastErr) {
-        if (lastErr.nonRetryable) throw lastErr;
-        // 失败地址只留 host/文件名：整条带 token 的签名 URL 既刷屏又会泄漏到日志。
-        console.warn(
-          `[grabber] 分片 ${i + 1}/${urls.length} 下载失败：${lastErr.message} · ${shortUrl(urls[i])}`,
-        );
-        const err = new Error(
-          `第 ${i + 1}/${urls.length} 个分片下载失败：${lastErr.message} · 失败地址：${shortUrl(urls[i])}` +
-            ` · 重试 ${attempts} 次后放弃（签名地址可能已过期，请重新播放视频后再试）`,
-        );
-        err.status = Number(lastErr.status) || 0;
-        err.contentType = String(lastErr.contentType || "");
-        err.stage = "分片下载";
-        throw err;
-      }
-      totalBytes += segBytes; // 提交本片字节（只增不减，并发 worker 互不干扰）
-      done += 1;
-      onStep?.(done, urls.length, totalBytes);
     }
   };
   await Promise.all(Array.from({ length: limit }, worker));
@@ -1699,6 +2000,9 @@ async function assembleLargeStream({
         decrypt,
         cache,
         cacheStats,
+        // 限流退避时如实告诉用户「在等什么」，别让界面干停在「0 B 已下载」
+        onWait: (note) =>
+          progress(2 + 60 * (videoDone / Math.max(1, n)), note, videoBytes, 0, false, true),
         onBytes: (b) => {
           if (typeof onBytes === "function") onBytes(b);
           videoProgress(videoDone, b);
@@ -1708,6 +2012,7 @@ async function assembleLargeStream({
 
     const audioPaths = new Array(an);
     if (an) {
+      let audioDone = 0;
       await forEachSegment(
         audioUrls,
         ctx,
@@ -1716,7 +2021,8 @@ async function assembleLargeStream({
           writeFileSync(p, buf);
           audioPaths[i] = p;
         },
-        (done, _total, bytes) =>
+        (done, _total, bytes) => {
+          audioDone = done;
           progress(
             62 + 30 * (done / an),
             `长视频 · 音频轨 ${done}/${an} 片 · ${progressNote(videoBytes + bytes, 0)}`,
@@ -1724,13 +2030,17 @@ async function assembleLargeStream({
             0,
             false,
             true,
-          ),
+          );
+        },
         {
           signal,
           maxBytes: STREAM_MAX_TOTAL_BYTES,
           decrypt,
           cache,
           cacheStats,
+          // 音频轨同样可能撞上 CDN 限流，退避时也如实提示
+          onWait: (note) =>
+            progress(62 + 30 * (audioDone / Math.max(1, an)), note, videoBytes, 0, false, true),
           onBytes: (b) => {
             if (typeof onBytes === "function") onBytes(b);
           },
@@ -1836,18 +2146,80 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
     refreshLabel(refreshedCount) +
     cacheLabel(cacheStats);
 
+  // 统一抛「只有图片 / 清单 / 字幕」这类非视频地址的错，附上可操作的下一步。
+  const throwOnlyNonMedia = (what, count, hint = "") => {
+    throw new Error(
+      `该${what}只有图片 / 清单 / 字幕等非视频地址（共 ${count} 条）${hint}，` +
+        "本工具只支持 TS / fMP4 视频分片；请重新播放视频、等画面开始缓冲几秒后再点虚线框，" +
+        "并选带 TS / fMP4 标注的分片组（DRM / 未知加密内容不解密）",
+    );
+  };
+
   // 清单 / 嗅探分组里常混有图片序列、字幕、子清单：它们不是可拼接的视频分片，
   // 一律在下载前剔除；剔完为空就明确报错，而不是把文本拼成「.mp4」。
-  const onlyMediaSegments = (list, what) => {
+  //
+  // 但「扩展名」不能当唯一依据：真实故障（2026-11-22 · rerege.tattoo 商品视频）
+  // 里，站点把 **MPEG-TS 分片伪装成 `.jpg`**——清单 240 条全是 i0.jpg…i239.jpg，
+  // 但每个文件都是标准 TS（188 字节包、0x47 同步字节、含 H.264 + AAC）。
+  // 只看扩展名会把它们整批当成图片剔掉，用户只看到「只有图片 / 清单 / 字幕」。
+  //
+  // 所以这里改成两层：
+  //   1) URL 层先剔掉字幕 / 清单 / 网页 / 样式（没有伪装动机）；
+  //   2) 剔完为空时，**下载第一片用字节说话**——是 TS / fMP4 就放行整组，
+  //      确认是图片才报错。字节是唯一可靠真相，扩展名只是表象。
+  const onlyMediaSegments = async (list, what) => {
     const usable = list.filter((s) => isMediaSegmentUrl(s.url || s));
-    if (!usable.length && list.length) {
-      throw new Error(
-        `该${what}只有图片 / 清单 / 字幕等非视频地址（共 ${list.length} 条），` +
-          "本工具只支持 TS / fMP4 视频分片；请重新播放视频、等画面开始缓冲几秒后再点虚线框，" +
-          "并选带 TS / fMP4 标注的分片组（DRM / 未知加密内容不解密）",
-      );
+    if (!usable.length && !list.length) return usable;
+
+    // 这一组里如果有「扩展名是图片、但内容可能是视频分片」的条目（伪装成 .jpg 的 TS），
+    // 就必须下载首片用字节定性：真图片序列要拦住（否则拼出打不开的文件），
+    // 伪装成图片的 TS 要放行（否则误杀真实视频）。
+    // 注意：判定「需要复核」不能只看 usable 是否为空——放宽扩展名后 usable 永远非空。
+    const needsProbe = list.some((s) => isDisguisedSegmentCandidate(String(s.url || s)));
+    if (!needsProbe) {
+      if (!usable.length && list.length) throwOnlyNonMedia(what, list.length, "");
+      return usable;
     }
-    return usable;
+
+    const probeUrl = String(list[0]?.url || list[0] || "");
+    if (isHttpUrl(probeUrl)) {
+      let bodyKind = "";
+      let probeCt = "";
+      try {
+        const { buffer, contentType } = await fetchSessionBuffer(probeUrl, ctx, {
+          signal,
+          stage: "清单解析",
+          timeoutMs: STREAM_SEGMENT_TIMEOUT_MS,
+        });
+        bodyKind = classifyMediaBuffer(buffer);
+        probeCt = String(contentType || "")
+          .split(";")[0]
+          .trim()
+          .toLowerCase();
+        // 判据优先级：**字节 > 响应头**。
+        // 真实样本（rerege.tattoo 商品视频）：站点把 TS 分片伪装成 .jpg，
+        // Content-Type 同样写 image/jpeg —— 所以响应头不能单独用来否定，
+        // 必须看字节（TS 的 188 字节包 + 0x47 同步字节）。
+        // 反过来，真图片序列字节是 JPEG 魔数（FF D8 FF）→ classifyMediaBuffer 判 image → 拦下。
+        // 只有「字节认不出来（unknown）」时才轮到响应头：image/* 视为图片，其余视为可能是私有封装。
+        const ctSaysImage = probeCt.startsWith("image/");
+        const looksVideo =
+          bodyKind === "ts" ||
+          bodyKind === "fmp4" ||
+          bodyKind === "webm" ||
+          (bodyKind === "unknown" && !ctSaysImage);
+        if (looksVideo) {
+          // 首片确认是视频：整组放行（后续每片还会各自过一次字节校验）。
+          return list;
+        }
+      } catch (e) {
+        // 探测失败不改变结论：仍然按「非视频地址」报错，把原始原因带给用户。
+        const hint = e?.message ? `（探测首片失败：${String(e.message).slice(0, 120)}）` : "";
+        throwOnlyNonMedia(what, list.length, hint);
+      }
+    }
+
+    throwOnlyNonMedia(what, list.length, "");
   };
 
   /**
@@ -1881,7 +2253,7 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
   if (group) {
     // 无清单站点（B 站 DASH / MSE）：直接用页面实际请求过的分片序列
     sourceUrl = group.urls[0];
-    segments = onlyMediaSegments(
+    segments = await onlyMediaSegments(
       group.urls.map((url) => ({ url, init: "" })),
       "分片组",
     );
@@ -1933,7 +2305,7 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
       const rep = [...parsed.representations].sort((a, b) => b.bandwidth - a.bandwidth)[0];
       if (!rep || !rep.segments.length)
         throw new Error("该 MPD 没有可展开的分片，请选嗅探到的分片组");
-      segments = onlyMediaSegments(rep.segments, "MPD");
+      segments = await onlyMediaSegments(rep.segments, "MPD");
     } else {
       let parsed = parseHls(text, sourceUrl);
       if (parsed.kind === "master") {
@@ -1949,7 +2321,7 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
       if (parsed.encrypted && !parsed.aes128) {
         throw new Error("该 HLS 使用了未知的加密方式，本工具不解密，请用 yt-dlp / ffmpeg");
       }
-      segments = onlyMediaSegments(parsed.segments, "HLS 清单");
+      segments = await onlyMediaSegments(parsed.segments, "HLS 清单");
       aesPlan = aesSegmentPlan(segments);
       // 加密的 fMP4 初始化段（EXT-X-MAP）也需单独解密；本轮只支持标准 TS 分片，
       // 直接说明边界，避免把「明文 init + 密文分片」拼成打不开的文件。
@@ -2185,15 +2557,28 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
         outExt = "mp4";
         note = `${urls.length} 个分片 · ffmpeg 合并音视频`;
       } else {
-        const outPath = join(tmpDir, `remux.${ext}`);
-        await runFfmpeg(
-          ffmpeg,
-          ["-y", "-i", vPath, "-c", "copy", "-movflags", "+faststart", outPath],
-          120000,
-          signal,
-        );
-        outBuf = readFileSync(outPath);
-        note = `${urls.length} 个分片 · ffmpeg 转封装`;
+        // 转封装统一产出 mp4：TS 容器虽然也能播，但绝大多数播放器 / 编辑器对 mp4 更友好，
+        // 而且 mp4 能把音视频轨对齐（TS 分片边界处的 AAC 帧在 mp4 里才被正确重建）。
+        const outPath = join(tmpDir, "remux.mp4");
+        try {
+          await runFfmpeg(ffmpeg, ffmpegRemuxArgs(vPath, outPath, false), 120000, signal);
+          outBuf = readFileSync(outPath);
+          outExt = "mp4";
+          note = `${urls.length} 个分片 · ffmpeg 转封装`;
+        } catch (remuxErr) {
+          // ADTS 边界错位：分片切点落在 AAC 帧中间时，直接 copy 会失败。
+          // 真实故障（2026-11-22 · rerege.tattoo）：站点把 TS 分片伪装成 .jpg，
+          // 每个分片都从音频帧中间开始，copy 必然报「Error parsing ADTS frame header」。
+          // 退一步重编音频（视频仍 copy，画质无损），通常就能拿到完整成品。
+          const detail = String(remuxErr?.message || remuxErr);
+          if (!/ADTS|bitstream filters|Invalid data found/i.test(detail)) throw remuxErr;
+          console.warn(`[grabber] 转封装 copy 失败，改用音频重编码：${detail.slice(-200)}`);
+          const retryPath = join(tmpDir, "remux2.mp4");
+          await runFfmpeg(ffmpeg, ffmpegRemuxArgs(vPath, retryPath, true), 300000, signal);
+          outBuf = readFileSync(retryPath);
+          outExt = "mp4";
+          note = `${urls.length} 个分片 · ffmpeg 转封装（音频重编码，修正分片边界）`;
+        }
       }
     } else if (audioRaw) {
       note = `${urls.length} 个分片 · 字节拼接（未装 ffmpeg，音频轨未合并）`;
@@ -2245,10 +2630,10 @@ function biliHttp() {
       } catch (err) {
         // 媒体 CDN 可能被 Chromium 层直接拦掉，换 Node https 兜底
         if (!shouldFallbackToNode(err)) throw err;
-        const { buffer } = await nodeHttpsBuffer(
+        const { buffer } = await nodeHttpsBufferWithRetry(
           url,
           { "User-Agent": ses.getUserAgent(), Accept: "*/*", ...headers },
-          { timeoutMs: 180000, onProgress: opts.onProgress },
+          { timeoutMs: 180000, retries: 1, onProgress: opts.onProgress },
         );
         return buffer;
       }
@@ -3986,7 +4371,7 @@ registerUiHandler(
           (proxyMode === "manual" ? "当前代理：" + effective + "。" : "") +
           (notInList
             ? `当前是智能分流，而 ${host} 不在分流清单中，请求会直连。可在「设置 → 网络 → 走代理的域名」加入该域名（子域自动生效），或关闭智能分流让全部站点都走代理。`
-            : "若目标站点在系统浏览器可开而这里打不开，多半是代理工具为 TUN 模式或未继承到系统代理；可在设置面板填写代理地址后重新加载。"),
+            : "先在系统浏览器和其他设备或网络下交叉测试同一网址，并核对完整域名。若只有本应用失败，再检查系统代理、DNS 与安全软件；若为 -105/-137，优先排查域名和 DNS，不要直接假定需要代理。"),
       };
     } catch {
       return { verdict: "invalid-url" };
@@ -3998,22 +4383,28 @@ registerUiHandler(
 /** Chromium 网络错误码 → 中文可读原因（用于失败提示） */
 function explainNetError(code, desc) {
   const map = {
-    "-2": ["连接失败", "域名解析不出来或网络不通"],
+    "-2": ["连接失败", "Chromium 返回通用失败，需结合原始错误描述继续判断"],
     "-3": ["加载被中止", "通常是用户主动停止或页面跳转"],
-    "-6": ["文件未找到", "DNS 查询不到该域名（可能被污染）"],
-    "-7": ["连接超时", "TCP 能连但 TLS 握手超时，常见于网络层阻断或需要代理"],
-    "-21": ["网络连接中断", "连接被中途切断"],
+    "-6": ["文件未找到", "请求的文件或目录不存在，不是 DNS 错误；请检查本地文件路径或资源地址"],
+    "-7": ["操作超时", "可能发生在连接或 TLS 等阶段；先交叉测试其他网站和网络"],
+    "-21": ["网络连接已变化", "例如切换了 Wi-Fi、VPN 或代理，请重新加载"],
     "-100": ["连接被关闭", "服务器或中间设备主动断开"],
-    "-101": ["连接被重置", "常见的网络层阻断特征（RST）"],
+    "-101": ["连接被重置", "连接被对端或中间设备重置，可稍后重试或更换网络交叉测试"],
     "-102": ["连接被拒绝", "目标端口无服务或防火墙拦截"],
-    "-105": ["域名解析失败", "DNS 无法解析该域名"],
-    "-106": ["网络不可达", "本机没有可用出口"],
-    "-109": ["地址不可达", "路由层面不通"],
-    "-118": ["连接超时", "TCP 建立阶段就超时（线路不通或需代理）"],
-    "-137": ["域名解析失败", "名称解析服务异常"],
-    "-200": ["证书不合法", "证书链校验失败"],
-    "-201": ["证书已过期", "站点证书过期"],
-    "-202": ["证书与域名不匹配", "证书签发对象不是该站点"],
+    "-105": [
+      "域名解析失败",
+      "DNS 未返回可用地址。先核对完整网址，并用其他设备或网络交叉测试；若公共 DNS 也返回 NXDOMAIN，需更换有效网址或由网站方修复 DNS，代理无法恢复不存在的域名",
+    ],
+    "-106": ["网络连接已断开", "本机网络连接已断开，请检查网络后重试"],
+    "-109": ["地址不可达", "没有到目标地址的可用路由"],
+    "-118": ["连接超时", "连接建立阶段超时；请检查目标服务、本地网络及代理配置"],
+    "-137": [
+      "域名解析服务失败",
+      "DNS 解析过程失败；可更换 DNS、检查网络或稍后重试，不等同于域名一定不存在",
+    ],
+    "-200": ["证书域名不匹配", "证书对应的域名与当前网址不一致，不应忽略警告继续访问"],
+    "-201": ["证书日期无效", "证书尚未生效或已过期，也请核对本机日期和时间"],
+    "-202": ["证书颁发机构不受信任", "证书链不受信任，不应忽略警告继续访问"],
     "-501": ["不安全响应", "HTTPS 页面返回了不安全内容"],
   };
   const hit = map[String(code)];
@@ -4484,6 +4875,22 @@ ipcMain.handle(
   rtUiHandler((opts) => roundtable.stop(opts)),
 );
 ipcMain.handle(
+  "roundtable:pause",
+  rtUiHandler((opts) => roundtable.pause(opts)),
+);
+ipcMain.handle(
+  "roundtable:resume",
+  rtUiHandler((opts) => roundtable.resume(opts)),
+);
+ipcMain.handle(
+  "roundtable:tasks",
+  rtUiHandler((opts) => roundtable.taskList(opts || {})),
+);
+ipcMain.handle(
+  "roundtable:task",
+  rtUiHandler((input) => roundtable.taskAction(input || {})),
+);
+ipcMain.handle(
   "roundtable:clear",
   rtUiHandler((opts) => roundtable.clear(opts)),
 );
@@ -4503,6 +4910,62 @@ ipcMain.handle("roundtable:copy-connect", (e) => {
   clipboard.writeText(roundtable.connectText());
   return true;
 });
+
+// ── D0-04 桌面操作受控控制面 ──────────────────────────────────────────
+// 默认关闭；只有可信 UI 能 enable。审计落 userData/desktop/desktop-audit.jsonl，
+// 不含正文/令牌；急停立即截断队列并 close UIA 桥。无 shell:run（D0-03 撤下表述）。
+const desktopController = createDesktopController({
+  dir: join(app.getPath("userData"), "desktop"),
+  onLog: (m) => console.warn("[desktop] " + m),
+  onResult: () => pushDesktopState(),
+});
+registerRealRunners(desktopController, { onLog: (m) => console.warn("[desktop] " + m) });
+function pushDesktopState() {
+  sendToUI("omnibox:desktop-state", desktopController.snapshot());
+}
+
+registerUiHandler("desktop:state", () => desktopController.snapshot(), { deny: DENY_OBJ });
+registerUiHandler(
+  "desktop:enable",
+  ({ enabled } = {}) => {
+    const s = desktopController.setEnabled(enabled);
+    pushDesktopState();
+    return s;
+  },
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "desktop:run",
+  (task) => {
+    const r = desktopController.run(task);
+    pushDesktopState();
+    return r;
+  },
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "desktop:stop",
+  ({ reason } = {}) => {
+    const s = desktopController.stop(reason || "UI 急停");
+    pushDesktopState();
+    return s;
+  },
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "desktop:resume",
+  () => {
+    const s = desktopController.resume();
+    pushDesktopState();
+    return s;
+  },
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "desktop:audit",
+  ({ limit } = {}) => ({ ok: true, entries: desktopController.readAuditFile(limit) }),
+  { deny: DENY_OBJ },
+);
 
 // P1 日常可用项：本地密码保险库 / 打印 PDF / 页面翻译
 const p1 = registerP1({
@@ -4823,6 +5286,12 @@ function configureSession(partition = "persist:main") {
         queuePlaybackMirror(details);
       } catch {
         /* 镜像失败绝不影响页面 */
+      }
+      try {
+        // 无扩展名视频（抖音 / YouTube）按响应 Content-Type 补记，补上 URL 路径规则的盲区
+        recordMediaByResponse(details);
+      } catch {
+        /* 嗅探失败绝不影响页面 */
       }
     });
   } catch (err) {
@@ -5583,6 +6052,29 @@ async function grabberE2E(wc) {
       throw new Error(`未落盘期望内容 ${JSON.stringify(expected)}；目录=[${dump}]`);
     }
 
+    /**
+     * 等一个落盘文件出现，且**字节**与期望完全一致。
+     * 用于二进制内容（如伪装成 .jpg 的 TS 分片拼接结果）——UTF-8 字符串比对会失真。
+     */
+    async function waitForBytes(before, expectedBuf, timeoutMs = 15000) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        for (const name of readdirSync(outDir)) {
+          if (before.has(name)) continue;
+          const p = join(outDir, name);
+          try {
+            const buf = readFileSync(p);
+            if (buf.length === expectedBuf.length && buf.equals(expectedBuf)) return p;
+          } catch {
+            /* 写入中 */
+          }
+        }
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      const dump = readdirSync(outDir).join(", ");
+      throw new Error(`未落盘期望字节内容（${expectedBuf.length} B）；目录=[${dump}]`);
+    }
+
     async function dragAndVerify(id, expectedSource, expected, label) {
       const before = new Set(readdirSync(outDir));
       const sourceId = await resolveDragSource(id, expectedSource);
@@ -5783,6 +6275,27 @@ async function grabberE2E(wc) {
     if (!groupStart.ok) throw new Error("分片组整片拷贝未启动：" + groupStart.error);
     const groupPath = await waitForContent(beforeGroup, expectGroup);
     log(`P2 分片组整片：${basename(groupPath)} · ${group.count} 片（含 init）· 内容一致`);
+
+    // ---- P2b：无扩展名视频（抖音形态）靠 Content-Type 进入候选 -------------------------
+    // 真实故障：抖音 /video/tos/... 路径没有 .mp4，纯 URL 规则漏掉，面板显示
+    // 「未检测到视频地址」。这里验证带 contentType 的观察能被识别成直链候选。
+    const ctBase = mediaSightings.length;
+    const douyinUrl = "https://v26-web.douyinvod.com/abc/video/tos/xyz?a=tok";
+    mediaSightings.push({
+      url: douyinUrl,
+      host: "v26-web.douyinvod.com",
+      ts: Date.now(),
+      wcId: wc.id,
+      type: "media",
+      contentType: "video/mp4",
+    });
+    const ctFound = streamCandidatesFor(wc.id);
+    const ctItem = ctFound.items.find((c) => c.url === douyinUrl);
+    if (!ctItem || ctItem.playlist) {
+      throw new Error("无扩展名视频候选识别失败：" + JSON.stringify(ctFound.items));
+    }
+    log(`P2b 无扩展名视频（抖音形态）：Content-Type=video/mp4 → 已列入直链候选`);
+    mediaSightings.splice(ctBase); // 只移除本用例塞入的观察，不污染后续
 
     // ---- P3：签名地址重放（播放时记旧 token，点击前页面用新 token 重新请求）----------
     // 真实故障形态：候选面板开着，用户几分钟后才点；此时旧签名已 403。
@@ -6012,6 +6525,26 @@ async function grabberE2E(wc) {
 
     // 图片序列清单：解析出 2 个 .jpg，必须在下载前被剔除并明确报错
     await assertRejectedNoFile("图片序列清单", { url: plB }, /该HLS 清单只有/);
+
+    // ---- P2e：伪装成 .jpg 的 MPEG-TS 分片清单，必须能整片拷出来 --------------------
+    // 真实故障（2026-11-22 · rerege.tattoo 商品视频）：清单分片全叫 i0.jpg…i239.jpg，
+    // Content-Type 也是 image/jpeg，但字节是标准 TS。只看扩展名会整批误杀成
+    // 「只有图片 / 清单 / 字幕」，用户永远拷不出这个视频。
+    const disguisedExpect = String(process.env.OMNIBOX_GRABBER_E2E_DISGUISED || "");
+    if (disguisedExpect) {
+      const beforeDis = new Set(readdirSync(outDir));
+      const disStart = startStreamGrab(wc, {
+        url: new URL("/hls/disguised.m3u8", fixtureUrl).href,
+        pageUrl: fixtureUrl,
+        pageTitle: "Grabber E2E 伪装TS",
+      });
+      if (!disStart.ok) throw new Error("伪装 TS 整片拷贝未启动：" + disStart.error);
+      // 期望内容用 base64 传：TS 是二进制，文本通道会失真。
+      const disPath = await waitForBytes(beforeDis, Buffer.from(disguisedExpect, "base64"));
+      log(
+        `P2e 伪装成 .jpg 的 TS 分片：${basename(disPath)} · ${statSync(disPath).size} B · 整片落盘成功`,
+      );
+    }
 
     // 失败诊断：分片取不到时，错误信息必须带上 host / 文件名与重试次数，
     // 否则用户又只能看到「第 2/12 个分片下…」这种半句话。
@@ -6752,7 +7285,10 @@ async function selfTest() {
             { id: 'grp-a', name: '论文协作群', active: true, memberCount: 1, lastMessage: '自检汇报' },
             { id: 'grp-b', name: '安装包回归群', active: false, memberCount: 0, lastMessage: '' },
           ],
-          participants: [{ id: 'probe-1', name: '规划Agent', role: '拆任务', adapter: 'mock' }],
+          participants: [
+            { id: 'probe-1', name: '规划Agent', role: '拆任务', adapter: 'mock' },
+            { id: 'probe-3', name: '命令嘉宾', role: '命令行执行', adapter: 'cli', command: 'rea', args: ['-p', '{prompt}'], envAllowlist: ['ANTHROPIC_API_KEY'] },
+          ],
           messages: [
             { speakerId: 'probe-1', speakerName: '规划Agent', kind: 'report', project: '自检项目', content: '自检内容', via: 'external', at: Date.now() },
             { speakerId: 'probe-2', speakerName: '长文Agent', kind: 'report', project: '长文项目', content: '长'.repeat(140), at: Date.now() },
@@ -6812,6 +7348,34 @@ async function selfTest() {
       if (memberEdit) memberEdit.click();
       await new Promise((r) => setTimeout(r, 30));
       const memberEditor = !!(membersPanel && membersPanel.querySelector('.rt-member-row.editing [data-member-field="role"]'));
+
+      // P4：CLI 嘉宾卡才有环境变量白名单入口，且要带出已配置的键；mock 嘉宾不该有。
+      // 嘉宾卡属于群设置面板，需按真实路径重渲染一次（状态推送不会重建嘉宾卡）。
+      if (panel && typeof renderRoundtablePanel === 'function') renderRoundtablePanel(panel);
+      await new Promise((r) => setTimeout(r, 40));
+      const guestCards = panel ? [...panel.querySelectorAll('[data-rt-guest]')] : [];
+      const cliCard = guestCards.find((c) => c.querySelector('[data-field="adapter"]')?.value === 'cli');
+      const mockCard = guestCards.find((c) => c.querySelector('[data-field="adapter"]')?.value === 'mock');
+      const cliEnvInput = cliCard && cliCard.querySelector('[data-field="envAllowlist"]');
+      const envAllowlistUi = !!(cliEnvInput && cliEnvInput.value.includes('ANTHROPIC_API_KEY'));
+      const envAllowlistScoped = !(mockCard && mockCard.querySelector('[data-field="envAllowlist"]'));
+      const envAllowlistHint = !!(cliCard && /NODE_OPTIONS/.test(cliCard.innerText));
+
+      // P4：端口被占后退回临时端口，状态卡要把实际端口和回退原因显示出来
+      // 状态卡在「群设置」页，需先切到该页 innerText 才会包含其文本
+      if (panel && typeof setRoundtableState === 'function') {
+        setRoundtableState({
+          enabled: true, running: false,
+          participants: [], messages: [], tasks: [],
+          hub: { baseUrl: 'http://127.0.0.1:54321', port: 54321, defaultPort: 17861, portFallback: true },
+          host: {}, stats: {},
+        });
+        const backToSettings = panel.querySelector('[data-rt-tab="settings"]');
+        if (backToSettings) backToSettings.click();
+        await new Promise((r) => setTimeout(r, 60));
+      }
+      const portFallbackUi = !!(panel && /17861/.test(panel.innerText) && /54321/.test(panel.innerText));
+
       const out = {
         btn: !!btn, hasApi,
         open: !!(panel && panel.innerText.includes('AI 工作项目群')),
@@ -6822,6 +7386,7 @@ async function selfTest() {
         tabs, statusBar, chatDefault, settingsShown, presetLabelsFull, startDisabled, stopEnabled,
         safetyCollapsed, safetyExpanded,
         groupChips, groupAdd, groupNameField, membersShown, memberRole, memberEditor,
+        envAllowlistUi, envAllowlistScoped, envAllowlistHint, portFallbackUi,
       };
       closeDrawer();
       return JSON.stringify(out);
@@ -6844,7 +7409,7 @@ async function selfTest() {
       rtUi.fold &&
       rtUi.failBar &&
       rtUi.ariaSource &&
-      rtUi.tabs === 2 &&
+      rtUi.tabs === 3 &&
       rtUi.statusBar &&
       rtUi.chatDefault &&
       rtUi.settingsShown &&
@@ -6858,7 +7423,11 @@ async function selfTest() {
       rtUi.groupNameField &&
       rtUi.membersShown &&
       rtUi.memberRole &&
-      rtUi.memberEditor
+      rtUi.memberEditor &&
+      rtUi.envAllowlistUi &&
+      rtUi.envAllowlistScoped &&
+      rtUi.envAllowlistHint &&
+      rtUi.portFallbackUi
     )
       log("圆桌面板渲染：OK");
     else log("圆桌面板渲染：异常");
@@ -8006,7 +8575,7 @@ app.on("before-quit", () => {
   privacy?.flushStats();
   privacy?.markClearOnQuit(); // 只写标记，实际清空在下次启动、首个页面加载前完成
   agent.stop(); // 关闭本机控制端口并清空令牌，避免退出后残留可访问服务
-  roundtable?.stopAll?.();
+  roundtable?.closeAll?.();
   if (roundtableHub) void roundtableHub.stop();
   if (translateEndpoint) {
     try {

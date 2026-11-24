@@ -46,6 +46,11 @@ function has(src, needle) {
   if (!src.includes(needle)) throw new Error(`缺少标记：${needle}`);
   return true;
 }
+// 静态接线断言用语义正则：兼容引号风格与 Prettier 的换行/缩进重排。
+function hasRe(src, re, label) {
+  if (!re.test(src)) throw new Error(`缺少语义标记：${label}`);
+  return true;
+}
 const eq = (a, b, what) => {
   if (a !== b) throw new Error(`${what}：期望 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}`);
   return true;
@@ -318,9 +323,25 @@ check(
 check(
   '小片数 / 长视频 / 音频轨三条路径都透传缓存',
   () =>
-    has(mainSrc, 'decrypt, aesLabel: aesLabel(), cache, cacheStats,') &&
-    eq((mainSrc.match(/signal, decrypt, cache, cacheStats,/g) || []).length, 2, '两条内存路径') &&
-    has(mainSrc, 'signal, maxBytes: STREAM_MAX_TOTAL_BYTES, decrypt, cache, cacheStats,'),
+    hasRe(
+      mainSrc,
+      /decrypt,\s*aesLabel:\s*aesLabel\(\),\s*cache,\s*cacheStats,/,
+      '分片组派发透传 aesLabel 与 cache',
+    ) &&
+    eq(
+      (mainSrc.match(/signal,\s*decrypt,\s*cache,\s*cacheStats,/g) || []).length,
+      2,
+      '两条内存路径',
+    ) &&
+    eq(
+      (
+        mainSrc.match(
+          /signal,\s*maxBytes:\s*STREAM_MAX_TOTAL_BYTES,\s*decrypt,\s*cache,\s*cacheStats,/g,
+        ) || []
+      ).length,
+      2,
+      '长视频视频轨与音频轨',
+    ),
 );
 
 check(
@@ -336,9 +357,10 @@ check(
 check(
   '候选列表回传每组已缓存片数与本机缓存统计',
   () =>
-    has(
+    hasRe(
       mainSrc,
-      'cached: cachePlan.cached.length, cacheTotal: cachePlan.total, cacheComplete: cachePlan.complete,',
+      /cached:\s*cachePlan\.cached\.length,\s*cacheTotal:\s*cachePlan\.total,\s*cacheComplete:\s*cachePlan\.complete,/,
+      '候选组回传 cached/cacheTotal/cacheComplete',
     ) && has(mainSrc, 'cache: getPlaybackCache().stats(),'),
 );
 
@@ -363,7 +385,7 @@ check(
   () =>
     has(e2eSrc, 'OMNIBOX_GRABBER_E2E_CACHE') &&
     has(e2eSrc, 'OMNIBOX_CACHE_DIR') &&
-    has(e2eSrc, 'path.startsWith("/cache/")') &&
+    hasRe(e2eSrc, /path\.startsWith\(\s*['"]\/cache\/['"]\s*\)/, '/cache/ 路由分支') &&
     has(mainSrc, 'P4 签名全部过期仍可保存') &&
     has(mainSrc, 'P4 断点续传') &&
     has(mainSrc, 'cache.stats().hits - hitsBefore < 2'),
@@ -382,7 +404,7 @@ check(
   'package.json 暴露 cache:check 并纳入 verify:all',
   () =>
     has(pkgSrc, '"cache:check": "node scripts/check-playback-cache.mjs"') &&
-    has(verifySrc, '"cache:check"'),
+    hasRe(verifySrc, /['"]cache:check['"]/, 'verify-all 纳入 cache:check'),
 );
 
 rmSync(work, { recursive: true, force: true });

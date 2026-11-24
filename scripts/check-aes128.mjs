@@ -51,6 +51,11 @@ function has(src, needle, label = '源码') {
   if (!src.includes(needle)) throw new Error(`${label} 缺少：${needle}`);
   return true;
 }
+// 语义化匹配：容忍单双引号、换行与缩进差异，只校验符号 / 字段 / 行为标记本身。
+function hasPattern(src, re, label = '源码') {
+  if (!re.test(src)) throw new Error(`${label} 未匹配模式：${re}`);
+  return true;
+}
 
 const KEY = Buffer.alloc(AES128_KEY_BYTES, 0x5a);
 const IV_TEXT = '0x00000000000000000000000000000007';
@@ -291,7 +296,7 @@ check(
 check(
   'parseHls 保留 method / sequence 并区分 aes128 与 drm',
   () =>
-    has(streamSrc, 'method: keyMethod, sequence: seqCounter++') &&
+    hasPattern(streamSrc, /method:\s*keyMethod,\s*sequence:\s*seqCounter\+\+/, '分片字段') &&
     has(streamSrc, 'aes128: methods.some((m) => m === "AES-128")') &&
     has(streamSrc, 'drm: methods.some((m) => m !== "AES-128")') &&
     has(streamSrc, '#EXT-X-MEDIA-SEQUENCE'),
@@ -331,13 +336,29 @@ check('解密发生在内容防线之前，密文不会被当成视频落盘', (
   );
 });
 
-check(
-  '小片数 / 长视频 / 音频轨三条路径都带上 decrypt',
-  () =>
-    (mainSrc.match(/signal, decrypt,/g) || []).length >= 2 &&
-    has(mainSrc, 'signal, maxBytes: STREAM_MAX_TOTAL_BYTES, decrypt,') &&
-    has(mainSrc, 'decrypt, aesLabel: aesLabel()'),
-);
+check('小片数 / 长视频 / 音频轨三条路径都带上 decrypt', () => {
+  // 源码把参数对象逐行排版，旧断言要求同一行字面量，&& 又在首项就短路，
+  // 于是「返回 false」却说不清哪条路径丢了 decrypt。这里逐路径校验行为标记。
+  const longStart = mainSrc.indexOf('async function assembleLargeStream(');
+  const longEnd = mainSrc.indexOf('async function assembleStream(', longStart);
+  const smallStart = mainSrc.indexOf('const videoBuffers = await downloadSegments(');
+  if (longStart < 0 || longEnd < 0 || smallStart < 0) {
+    throw new Error('找不到 assembleLargeStream / assembleStream / downloadSegments 路径边界');
+  }
+  // 长视频入口：decrypt 随 aesLabel 一起透传给分段函数。
+  hasPattern(mainSrc, /decrypt,\s*aesLabel: aesLabel\(\)/, '长视频入口');
+  // 长视频：视频轨 + 音频轨两条 forEachSegment 都带 decrypt。
+  const longLoops = (
+    mainSrc
+      .slice(longStart, longEnd)
+      .match(/signal,\s*maxBytes: STREAM_MAX_TOTAL_BYTES,\s*decrypt,/g) || []
+  ).length;
+  if (longLoops < 2) throw new Error(`长视频路径仅 ${longLoops} 条分段调用带 decrypt`);
+  // 小片数：视频轨 + 音频轨两条 downloadSegments 都带 decrypt。
+  const smallLoops = (mainSrc.slice(smallStart).match(/signal,\s*decrypt,/g) || []).length;
+  if (smallLoops < 2) throw new Error(`小片数路径仅 ${smallLoops} 条分段调用带 decrypt`);
+  return true;
+});
 
 check(
   '解密失败按不可重试处理，给出分片号与原因',
@@ -362,7 +383,7 @@ check(
   () =>
     has(e2eSrc, 'const HLS_AES = [') &&
     has(e2eSrc, 'METHOD=AES-128,URI="aes.key"') &&
-    has(e2eSrc, '"/hls/aes.key"') &&
+    hasPattern(e2eSrc, /['"]\/hls\/aes\.key['"]/, '密钥路由') &&
     has(e2eSrc, 'AES_CIPHERS[2]') &&
     has(e2eSrc, 'OMNIBOX_GRABBER_E2E_AES: AES_MERGED'),
 );
@@ -382,7 +403,9 @@ check(
 
 check(
   'package.json 暴露 crypto:check 并纳入 verify:all',
-  () => has(pkgSrc, '"crypto:check"') && has(verifySrc, '{ name: "crypto:check"'),
+  () =>
+    has(pkgSrc, '"crypto:check"') &&
+    hasPattern(verifySrc, /\{\s*name:\s*['"]crypto:check['"]/, 'verify-all 步骤'),
 );
 
 console.log('');

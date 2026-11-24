@@ -1,0 +1,21 @@
+{
+  "name": "minibrowser-android",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Mini Browser Android stage-0 engineering fixture; original Electron frontend not bundled.",
+  "scripts": {
+    "sync": "cap sync android",
+    "open": "cap open android",
+    "test:fixture": "node --test tests/fixture.test.mjs"
+  },
+  "dependencies": {
+    "@capacitor/android": "7.6.10",
+    "@capacitor/core": "7.6.10"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "7.6.10"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}

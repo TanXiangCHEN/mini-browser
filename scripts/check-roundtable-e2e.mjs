@@ -46,9 +46,10 @@ async function main() {
   console.log('[roundtable:e2e] 开始端到端验收');
   const dir = mkdtempSync(join(tmpdir(), 'rt-e2e-'));
   let hub;
+  let rt;
   try {
     // ① 启动内核 + 回环桥（模拟用户在面板点「开启协作」）
-    const rt = createRoundtableGroups({
+    rt = createRoundtableGroups({
       userDataDir: () => dir,
       emit: () => {},
       onLog: () => {},
@@ -209,6 +210,7 @@ async function main() {
     process.exitCode = 1;
   } finally {
     if (hub) await hub.stop();
+    rt?.closeAll?.();
     try {
       rmSync(dir, { recursive: true, force: true });
     } catch {

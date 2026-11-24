@@ -60,8 +60,24 @@ check('fetchSessionBuffer 同时接受单请求超时与任务取消信号', () 
   return true;
 });
 check('字节上报换算成增量，避免 Node 回退重复计数', () => {
-  has(mainSrc, 'const delta = Math.max(0, n - reported)');
-  has(mainSrc, 'onProgress: (received) => report(received)');
+  // 双通道竞速（raceWithHedge）后有两个通道可能同时在途：
+  //   publish(channel, received) 只发布「当前生效通道」的字节，
+  //   换通道时先把上一通道已发布的字节用负增量退回来（onProgress(-reported)），
+  //   再发布新通道的字节 —— 否则进度会虚高。
+  has(mainSrc, 'const publish = (channel, received) => {');
+  has(mainSrc, 'if (reported > 0 && onProgress) onProgress(-reported);');
+  has(mainSrc, 'const delta = n - reported;');
+  has(mainSrc, 'onProgress: (received) => publish("node", received)');
+  return true;
+});
+check('分片下载走双通道竞速：Chromium 优先，挂起时并行拉起 Node', () => {
+  // 注意：Chromium 通道是惰性启动的（startChromium 工厂）——
+  // 熔断期一条 Chromium 请求都不发，只走 Node。
+  has(mainSrc, 'const startChromium = () =>');
+  has(mainSrc, 'chromium: startChromium,');
+  has(mainSrc, 'hedgeMs,');
+  has(mainSrc, 'retryOnChromiumError: (e) => shouldFallbackToNode(e),');
+  has(mainSrc, 'if (winner.from === "node") {');
   return true;
 });
 check('分片重试回滚已上报字节，取消时立即停止', () => {
@@ -94,7 +110,10 @@ check('download:cancel 支持整片任务（grab- 前缀）', () => {
 });
 check('Node https 回退通道可被取消信号打断', () => {
   has(guardSrc, 'const signal = opts.signal');
-  has(guardSrc, 'signal.addEventListener("abort", () => req.destroy(new Error("下载已取消"))');
+  has(guardSrc, '"abort",');
+  has(guardSrc, 'req.destroy(new Error("下载已取消"))');
+  // 取消时必须同时清掉硬超时定时器，否则定时器会一直挂着到超时
+  has(guardSrc, 'clearHard();');
   return true;
 });
 check('下载面板显示真实 MB 与「约」估算总量', () => {

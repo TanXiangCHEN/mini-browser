@@ -28,6 +28,34 @@ const GROUP_MERGED = 'DASH-SEG-0\nDASH-SEG-1\nDASH-SEG-2\n';
 const ROTATE_MERGED = 'ROTATE-SEG-1\nROTATE-SEG-2\nROTATE-SEG-3\n';
 /** 播放期缓存 P4：签名全部过期后仍应靠本机缓存落盘，逐字节一致 */
 const CACHE_MERGED = 'CACHE-SEG-1\nCACHE-SEG-2\nCACHE-SEG-3\n';
+/**
+ * 伪装成 .jpg 的 MPEG-TS 分片（2026-11-22 · rerege.tattoo 商品视频）：
+ * 清单里全是 i0.jpg…i2.jpg，Content-Type 也写 image/jpeg，
+ * 但字节是标准 TS（188 字节包、0x47 同步字节）。
+ * 这里用最小 TS 结构复现：b[0]=0x47 且 b[188]=0x47 就能让 classifyMediaBuffer 判 ts。
+ */
+const TS_DISGUISED_LEN = 376;
+const tsDisguised = (tag) => {
+  const b = Buffer.alloc(TS_DISGUISED_LEN);
+  b[0] = 0x47;
+  b[188] = 0x47;
+  b.write(tag, 4, 'latin1');
+  return b;
+};
+const DISGUISED_MERGED = Buffer.concat([
+  tsDisguised('DISG-SEG-1\n'),
+  tsDisguised('DISG-SEG-2\n'),
+]);
+const HLS_DISGUISED = [
+  '#EXTM3U',
+  '#EXT-X-VERSION:3',
+  '#EXT-X-TARGETDURATION:2',
+  '#EXTINF:2,',
+  'g0.jpg',
+  '#EXTINF:2,',
+  'g1.jpg',
+  '#EXT-X-ENDLIST',
+].join('\n');
 const HLS_PLAYLIST = [
   '#EXTM3U',
   '#EXT-X-VERSION:3',
@@ -139,6 +167,10 @@ const PAGES = {
   '/hls/images.m3u8': ['application/vnd.apple.mpegurl', HLS_IMAGES],
   '/hls/frame001.jpg': ['image/jpeg', 'IMAGE-FRAME-1'],
   '/hls/frame002.jpg': ['image/jpeg', 'IMAGE-FRAME-2'],
+  // 伪装成图片的 TS 分片：扩展名 .jpg + Content-Type image/jpeg，字节却是 TS。
+  '/hls/disguised.m3u8': ['application/vnd.apple.mpegurl', HLS_DISGUISED],
+  '/hls/g0.jpg': ['image/jpeg', tsDisguised('DISG-SEG-1\n')],
+  '/hls/g1.jpg': ['image/jpeg', tsDisguised('DISG-SEG-2\n')],
   '/hls/enc1.ts': ['video/mp2t', 'ENCRYPTED-SEG\n'],
   '/dash/init.mp4': ['video/mp4', 'DASH-SEG-0\n'],
   '/dash/seg-1.m4s': ['video/iso.segment', 'DASH-SEG-1\n'],
@@ -237,6 +269,8 @@ server.listen(0, '127.0.0.1', async () => {
     OMNIBOX_GRABBER_E2E_AES: AES_MERGED,
     OMNIBOX_GRABBER_E2E_ROTATE: ROTATE_MERGED,
     OMNIBOX_GRABBER_E2E_CACHE: CACHE_MERGED,
+    // 伪装成 .jpg 的 TS 分片：期望内容是二进制，用 base64 传给主进程做字节比对。
+    OMNIBOX_GRABBER_E2E_DISGUISED: DISGUISED_MERGED.toString('base64'),
     // 播放期缓存用本次运行的独立目录，避免上一轮 E2E 残留造成假阳性
     OMNIBOX_CACHE_DIR: join(outDir, 'cache'),
     // 固定走纯字节拼接路径，让落盘内容可逐字节预测；ffmpeg 命令由纯函数自检覆盖

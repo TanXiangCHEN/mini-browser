@@ -39,6 +39,11 @@ function has(s, needle) {
   if (!s.includes(needle)) throw new Error(`缺少标记：${needle}`);
   return true;
 }
+// 源码里 JS 字符串可能是单引号或双引号、语句会换行；用语义正则兼容引号 / 空白 / 换行
+function hasRe(s, re, label) {
+  if (!re.test(s)) throw new Error(`语义未匹配：${label}（${re}）`);
+  return true;
+}
 
 console.log('[frame] 跨域 iframe 桥接自检');
 
@@ -63,13 +68,21 @@ check('preload 有子 frame 接收器与来源校验', () => {
   return true;
 });
 check('preload 保留子 frame 的 Referer', () => {
-  has(preloadSrc, 'saveItems(items, "video", d.frameUrl)');
-  has(preloadSrc, 'pageUrl: isHttpUrl(String(pageUrl || ""))');
+  hasRe(
+    preloadSrc,
+    /saveItems\(\s*items\s*,\s*['"]video['"]\s*,\s*d\.frameUrl\s*\)/,
+    '子 frame 地址作为 Referer 传入 saveItems',
+  );
+  hasRe(
+    preloadSrc,
+    /pageUrl:\s*isHttpUrl\(String\(pageUrl\s*\|\|\s*['"]{2}\)\)\s*\?\s*String\(pageUrl\)\s*:\s*location\.href/,
+    'pageUrl 只接受 http(s)，否则回退当前页面',
+  );
   return true;
 });
 check('preload 动态插入 iframe 会请求补注入', () => {
-  has(preloadSrc, 'n.tagName === "IFRAME"');
-  has(preloadSrc, 'requestFrameInject();   // 初始 iframe');
+  hasRe(preloadSrc, /n\.tagName\s*===\s*['"]IFRAME['"]/, 'MutationObserver 识别新增 iframe');
+  hasRe(preloadSrc, /requestFrameInject\(\);\s*\/\/\s*初始 iframe/, '初始 iframe 也触发补注入');
   return true;
 });
 check('主进程有递归 frame 注入与触发点', () => {
@@ -89,7 +102,11 @@ check('没有误开会让渲染进程崩溃的 nodeIntegrationInSubFrames', () =
   return !/nodeIntegrationInSubFrames/.test(block);
 });
 check('桥脚本不碰敏感数据、只放行 http(s)', () => {
-  has(pure.FRAME_BRIDGE_SOURCE, 'u.protocol === "http:"');
+  hasRe(
+    pure.FRAME_BRIDGE_SOURCE,
+    /u\.protocol\s*===\s*['"]http:['"]\s*\|\|\s*u\.protocol\s*===\s*['"]https:['"]/,
+    '只接受 http / https 两种协议',
+  );
   return !/localStorage\.|document\.cookie|password|fetch\(/.test(pure.FRAME_BRIDGE_SOURCE);
 });
 
@@ -321,14 +338,17 @@ check('dragstart 把载荷写入自定义 MIME（供主 frame drop 同步读取�
 });
 check('桥脚本的 pointercancel 不再清空 gesture', () => {
   const src = pure.FRAME_BRIDGE_SOURCE;
-  const from = src.indexOf('addEventListener("pointercancel"');
-  if (from < 0) return false;
-  return !src.slice(from, from + 220).includes('gesture = null');
+  const hit = /addEventListener\(\s*['"]pointercancel['"]\s*,/.exec(src);
+  if (!hit) return false;
+  // 只看这个监听器自己的函数体，不把相邻的 pointerup / dragend 算进来
+  const next = src.indexOf('addEventListener(', hit.index + 1);
+  const body = src.slice(hit.index, next < 0 ? hit.index + 300 : next);
+  return /gesture\.cancelled\s*=\s*true/.test(body) && !/gesture\s*=\s*null/.test(body);
 });
 check('主 frame 有多通道消费：drop 载荷 / pending 兜底 / 松手消费', () => {
   has(preloadSrc, 'readFrameDropPayload');
   has(preloadSrc, 'FRAME_DND_MIME');
-  has(preloadSrc, 'd.phase === "pending"');
+  hasRe(preloadSrc, /d\.phase\s*===\s*['"]pending['"]/, 'pending 阶段只缓存不保存');
   has(preloadSrc, 'framePending.at < FRAME_PENDING_MS');
   has(preloadSrc, 'consumeFramePayload');
   has(preloadSrc, 'inDock(e)');
@@ -354,8 +374,12 @@ check('拖动失败时自动铺出整片候选，不再只留一句报错', () =
 });
 check('虚线框可点击：拖动被吞时仍能手动打开整片拷贝入口', () => {
   has(preloadSrc, 'data-drop');
-  has(preloadSrc, 'shadow.querySelector("[data-drop]")');
-  has(preloadSrc, 'dropZone.addEventListener("click"');
+  hasRe(
+    preloadSrc,
+    /shadow\.querySelector\(\s*['"]\[data-drop\]['"]\s*\)/,
+    '从 shadow DOM 取出虚线框',
+  );
+  hasRe(preloadSrc, /dropZone\.addEventListener\(\s*['"]click['"]\s*,/, '虚线框绑定 click');
   has(preloadSrc, 'void showStreamCandidates()');
   has(preloadSrc, 'cursor:pointer');
   return true;

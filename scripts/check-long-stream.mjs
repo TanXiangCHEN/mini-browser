@@ -34,19 +34,23 @@ function has(src, needle) {
   if (!src.includes(needle)) throw new Error(`缺少标记：${needle}`);
   return true;
 }
+// 源码经格式化后会换行、且 JS 字符串可能用单引号；用语义正则兼容引号 / 空白 / 换行
+function hasRe(src, re, label) {
+  if (!re.test(src)) throw new Error(`语义未匹配：${label}（${re}）`);
+  return true;
+}
 
 console.log('[long] 长视频磁盘分段拷贝自检');
 
 // --- 一、阈值：1098 片不再被拒绝，也不会走内存拼接 --------------------------------
 check('不再有 `> 800 直接拒绝`', () => !mainSrc.includes('if (urls.length > 800) throw'));
-check('内存拼接阈值 800 可由环境变量覆盖（供 E2E）', () => {
-  has(
+check('内存拼接阈值 800 可由环境变量覆盖（供 E2E）', () =>
+  hasRe(
     mainSrc,
-    'const STREAM_INLINE_MAX_SEGMENTS = Number(process.env.OMNIBOX_STREAM_INLINE_MAX) > 0',
-  );
-  has(mainSrc, ': 800;');
-  return true;
-});
+    /const STREAM_INLINE_MAX_SEGMENTS\s*=\s*Number\(process\.env\.OMNIBOX_STREAM_INLINE_MAX\)\s*>\s*0\s*\?[^;]*?:\s*800\s*;/,
+    '阈值由 OMNIBOX_STREAM_INLINE_MAX 驱动且默认 800 片',
+  ),
+);
 check(
   '硬上限 6000 片 + 4 GiB 磁盘保护',
   () =>
@@ -84,7 +88,11 @@ check(
   '小片数仍走原内存 concat 路径',
   () =>
     has(mainSrc, 'async function downloadSegments(urls, ctx, onStep, opts = {})') &&
-    has(mainSrc, 'await forEachSegment(urls, ctx, (i, buf) => { out[i] = buf; }, onStep, opts);'),
+    hasRe(
+      mainSrc,
+      /await forEachSegment\(\s*urls\s*,\s*ctx\s*,\s*\(i\s*,\s*buf\)\s*=>\s*\{\s*out\[i\]\s*=\s*buf\s*;\s*\}\s*,\s*onStep\s*,\s*opts\s*,?\s*\)/,
+      'downloadSegments 把每片 Buffer 收集进 out[i] 后 concat',
+    ),
 );
 check(
   '大路径每片单独写盘，不把全部分片留在内存',
@@ -115,7 +123,11 @@ check(
   '音频轨同样走磁盘分段',
   () =>
     has(mainSrc, 'const audioPaths = new Array(an)') &&
-    has(mainSrc, 'await forEachSegment(audioUrls, ctx'),
+    hasRe(
+      mainSrc,
+      /await forEachSegment\(\s*audioUrls\s*,\s*ctx\s*,/,
+      '音频轨交给同一个 forEachSegment 逐片落盘',
+    ),
 );
 check(
   '大文件只读头部做安全校验，不整块读进内存',
@@ -142,7 +154,7 @@ check(
   '长视频按片数放宽总超时，短任务仍 4 分钟',
   () =>
     has(mainSrc, 'const armTimer = (ms) =>') &&
-    has(mainSrc, 'onSegmentCount: (n) => armTimer(') &&
+    hasRe(mainSrc, /onSegmentCount:\s*\(n\)\s*=>\s*armTimer\(/, '解析出片数后重挂总超时') &&
     has(mainSrc, 'Math.min(30 * 60 * 1000, n * 1500)'),
 );
 check(
@@ -152,8 +164,11 @@ check(
 check(
   '取消信号贯通大路径的下载与 ffmpeg',
   () =>
-    has(mainSrc, 'signal, maxBytes: STREAM_MAX_TOTAL_BYTES') &&
-    has(mainSrc, 'ffmpegConcatArgs(vList, vOut), 300000, signal'),
+    hasRe(
+      mainSrc,
+      /signal\s*,\s*maxBytes:\s*STREAM_MAX_TOTAL_BYTES\b/,
+      '大路径下载同时收到 signal 与 4 GiB 保护',
+    ) && has(mainSrc, 'ffmpegConcatArgs(vList, vOut), 300000, signal'),
 );
 check(
   '进度显示已下载 MB / 估算总量与「长视频」说明',
@@ -170,7 +185,8 @@ check(
 check(
   'E2E 把阈值降到 2，让 3 片 fixture 走磁盘分段路径',
   () =>
-    has(e2eSrc, 'OMNIBOX_STREAM_INLINE_MAX: "2"') && has(e2eSrc, 'OMNIBOX_GRABBER_NO_FFMPEG: "1"'),
+    hasRe(e2eSrc, /OMNIBOX_STREAM_INLINE_MAX:\s*['"]2['"]/, 'E2E 阈值降为 2') &&
+    hasRe(e2eSrc, /OMNIBOX_GRABBER_NO_FFMPEG:\s*['"]1['"]/, 'E2E 固定纯字节拼接'),
 );
 check(
   'E2E 仍逐字节比对 HLS / DASH 拼接结果',
@@ -181,11 +197,12 @@ check(
 );
 
 // --- 五、停滞看门狗：长视频首字节前卡死 / 中途断流，不会永远停在 0 B ----------------
-check(
-  '停滞看门狗常量存在且窗口合理（默认 120s，可经环境变量缩短）',
-  () =>
-    /const STREAM_STALL_MS = Number\(process\.env\.OMNIBOX_STREAM_STALL_MS\)/.test(mainSrc) &&
-    has(mainSrc, '120 * 1000'),
+check('停滞看门狗常量存在且窗口合理（默认 120s，可经环境变量缩短）', () =>
+  hasRe(
+    mainSrc,
+    /const STREAM_STALL_MS\s*=\s*Number\(process\.env\.OMNIBOX_STREAM_STALL_MS\)\s*>\s*0[\s\S]{0,200}?:\s*120\s*\*\s*1000\s*;/,
+    'STREAM_STALL_MS 由环境变量覆盖且默认 120s',
+  ),
 );
 check(
   '每个整片任务挂停滞定时器，收到字节即重置',
@@ -210,8 +227,12 @@ check(
 check(
   '停滞看门狗的挂起 fixture 与 E2E 触发',
   () =>
-    has(e2eSrc, 'if (path === "/hls/hang.m3u8") return;') &&
-    has(e2eSrc, 'OMNIBOX_STREAM_STALL_MS: "6000"') &&
+    hasRe(
+      e2eSrc,
+      /if\s*\(\s*path\s*===\s*['"]\/hls\/hang\.m3u8['"]\s*\)\s*return\s*;/,
+      '挂起 fixture 故意不结束响应',
+    ) &&
+    hasRe(e2eSrc, /OMNIBOX_STREAM_STALL_MS:\s*['"]6000['"]/, 'E2E 把看门狗窗口缩到 6s') &&
     has(mainSrc, 'P2d 停滞看门狗'),
 );
 

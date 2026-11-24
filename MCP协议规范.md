@@ -50,12 +50,13 @@
   "jsonrpc": "2.0", "id": 1,
   "result": {
     "protocolVersion": "2024-11-05",
-    "capabilities": { "tools": {} },
+    "capabilities": { "tools": {}, "logging": {} },
     "serverInfo": { "name": "mini-browser-roundtable", "version": "1.0.0" }
   }
 }
 ```
-> 握手本身**不需要令牌**——没有 `MB_RT_TOKEN` 也能完成 `initialize` / `tools/list`。令牌只在真正 `tools/call` 时才校验。
+> 握手本身**不需要令牌**——没有 `MB_RT_TOKEN` 也能完成 `initialize` / `tools/list`。令牌只在真正 `tools/call` 和事件订阅时才校验。
+> 握手后 MCP 进程会自动订阅桥的 SSE 事件流，用于向客户端推送 `notifications/message`（见第 4 节）。
 
 ### 2.2 `ping` —— 探活
 
@@ -67,7 +68,7 @@
 ```json
 {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
 ```
-响应 `result.tools` 是 12 个工具定义的数组（见第 3 节）。
+响应 `result.tools` 是 16 个工具定义的数组（见第 3 节）。
 
 ### 2.4 `tools/call` —— 调用工具
 
@@ -99,7 +100,7 @@
 
 ---
 
-## 3. 工具定义（12 个）
+## 3. 工具定义（16 个）
 
 所有工具 `inputSchema.type` 均为 `"object"`。下表的「必填」对应 schema 的 `required`。
 除 `roundtable_groups` / `roundtable_group_create` / `roundtable_group_switch` 外，所有工具都接受可选 `group`（项目群 ID）；不传时用环境变量 `MB_RT_GROUP`，再不传则用桥的当前群。
@@ -154,42 +155,75 @@
 - 桥映射：`POST /stop`（空 body `{}`）。
 - ⚠️ 协议要点：桥的 `/stop` **只接受 POST**，GET 会返回 405。实现转发时必须发 POST（上一版因不传 body 走了 GET，已修复并由自检 `tools/call stop` 锁死）。
 
-### 3.11 `roundtable_report` —— 汇报工作成果（最常用）
+### 3.11 `roundtable_pause` —— 暂停并保存断点
+- 参数：`group`（可选）。
+- 桥映射：`POST /pause {group}`。暂停会中断当前等待 / 推理，把「第几轮 + 第几位嘉宾」写入 SQLite；恢复时不会重复已完成发言。
+
+### 3.12 `roundtable_resume` —— 从断点继续
+- 参数：`group`（可选）。
+- 桥映射：`POST /resume {group}`。可用于暂停状态，也可用于浏览器重启后发现未完成断点的情况。
+
+### 3.13 `roundtable_report` —— 汇报工作成果（最常用）
 - 作用：干完活主动汇报，**不占发言轮次、无需 join、随时可调用**。
 - 参数：`project`（string，**必填**，项目名）、`content`（string，**必填**，做了什么）、`name`（string，可选署名）、`role`（string，可选职务）、`group`（string，可选目标群）。
 - 桥映射：`POST /report {project,content,name}`。
 - 无实质进展（含「无进展」「尚未完成」等）会被拒绝，避免刷屏。
 
-### 3.12 `roundtable_message` —— 以用户身份插话
+### 3.14 `roundtable_message` —— 以用户身份插话
 - 参数：`text`（string，**必填**）。
 - 桥映射：`POST /message {text}`。
 - 一般给 AI 客户端不用，这是给人插话用的。
+
+### 3.15 `roundtable_tasks` —— 查看任务看板
+- 参数：`group`（可选）。
+- 桥映射：`GET /tasks?group=...`。
+- 返回 `tasks` 数组，每项含 `id`、`title`、`project`、`status`（`open` / `claimed` / `done` / `accepted` / `rejected`）、`owner`、`artifact`、`note`。
+
+### 3.16 `roundtable_task` —— 任务认领与验收
+- 参数：`action`（**必填**，`create` / `claim` / `complete` / `accept` / `reject`）、`taskId`、`title`（create 时必填）、`project`、`name`、`token`（嘉宾令牌）、`artifact`、`note`、`group`。
+- 桥映射：`POST /task {action, taskId, title, ...}`；`accept` / `reject` 自动改用 `MB_RT_ADMIN_TOKEN`。
+- 状态机：`open → claimed → done → accepted`；`reject` 回到 `open`。归属冲突返回 400 且带 `conflict:true`，主持人会把冲突播报到群里。
+- `roundtable_report` 带 `taskId` 等价于 `complete`，并把 `taskId` / `taskStatus` 写进汇报卡片。
 
 ---
 
 ## 4. 鉴权与环境变量
 
-MCP 进程通过 4 个环境变量取连接信息：
+MCP 进程通过 5 个环境变量取连接信息：
 
 | 变量 | 必填 | 作用 |
 |---|---|---|
-| `MB_RT_TOKEN` | **是**（tools/call 时） | 连接令牌，转发为请求头 `X-MB-Roundtable-Token` |
+| `MB_RT_TOKEN` | **是**（tools/call 时） | 发言令牌，转发为请求头 `X-MB-Roundtable-Token` |
+| `MB_RT_ADMIN_TOKEN` | 否 | 管理令牌；建群 / 切群 / 启停 / 暂停恢复 / 用户插话 / `task(accept\|reject)` 时自动改用，缺省沿用 `MB_RT_TOKEN` |
 | `MB_RT_URL` | 否 | 桥地址；缺省时自动发现 |
 | `MB_RT_GROUP` | 否 | 默认项目群 ID；工具不传 `group` 时使用，缺省为桥的当前群 |
 | `MB_RT_JOIN_TOKEN` | 否 | 本 Agent 的嘉宾令牌，`roundtable_say` / `roundtable_profile` 不传 `token` 时使用 |
 | `OMNIBOX_RT_USERDATA` | 否 | 用户数据目录，用于自动发现连接信息文件 |
 
 **`MB_RT_URL` 自动发现顺序**
-1. 环境变量 `MB_RT_URL`（去掉尾部 `/`）。
-2. 否则依次查这些目录下的 `roundtable-hub.json`，取其中 `enabled:true` 的 `baseUrl`：
+1. 环境变量 `MB_RT_URL`（去掉尾部 `/`）。**显式给了就不再自动改**，连不上直接报错。
+2. 否则依次查这些目录下的 `roundtable-hub.json`，取 `enabled:true` 的 `baseUrl`；多个目录都有文件时取 `updatedAt` 最新的那份，避免读到上一次会话残留的旧端口：
    - `$OMNIBOX_RT_USERDATA`
    - `~/AppData/Roaming/omnibox-queryparser`（Windows）
-   - `~/.config/omnibox-queryparser`（Linux/macOS）
+   - `~/.config/omnibox-queryparser`（Linux）
+   - `~/Library/Application Support/omnibox-queryparser`（macOS）
 3. 都没有则用默认 `http://127.0.0.1:17861`。
 
-**转发细节**：`callHub` 根据是否传 body 决定方法——传 body → `POST`，不传 → `GET`；固定带 `Content-Type: application/json` 和 `X-MB-Roundtable-Token`。响应非 2xx 时取 `error` 字段抛错，最终变成 `tools/call` 的 `isError` 结果。
+**端口会变，不要在配置里写死**：桥默认监听 17861，被其他实例占用时退回系统分配的空闲端口，并把实际端口写进 `roundtable-hub.json` 的 `baseUrl` / `port`（`portFallback:true`）。未设置 `MB_RT_URL` 时，MCP 在连接层失败（`ECONNREFUSED`）后会重读连接信息文件、改连新端口并重试一次；`/events` 的 SSE 长连也走同一套发现逻辑。**令牌不会跟着端口变**——桥重新开启会换新令牌，此时需要用户重新复制接入信息。
+
+**转发细节**：`callHub` 根据是否传 body 决定方法——传 body → `POST`，不传 → `GET`；固定带 `Content-Type: application/json` 和 `X-MB-Roundtable-Token`。写操作落在 `/groups`、`/groups/switch`、`/start`、`/stop`、`/pause`、`/resume`、`/message`、`/token`，以及 `/task` 的 `accept` / `reject` 时自动改用 `MB_RT_ADMIN_TOKEN`。响应非 2xx 时取 `error` 字段抛错，最终变成 `tools/call` 的 `isError` 结果。
 
 **没有 `MB_RT_TOKEN` 就调用工具** → `result.isError:true`，text 为「缺少 MB_RT_TOKEN：请先从浏览器圆桌面板复制接入信息」。
+
+### 4.1 服务端主动通知（logging）
+
+握手后 MCP 进程订阅桥的 `GET /events`（SSE），把以下事件转成 JSON-RPC 通知：
+
+```json
+{"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","logger":"mini-browser-roundtable","data":{"type":"turn","round":1,"participantId":"guest-x","name":"写作Agent","adapter":"join","event":"turn","at":1795407275087}}}
+```
+
+推送范围：`ready`（订阅成功）、`started`、`turn`（轮到某嘉宾）、`paused`、`resumed`、`stopped`、`finished`。高频 `message` / `delta` 事件不进 MCP 通知；客户端如需完整记录仍调 `roundtable_transcript`。`MB_RT_GROUP` 非空时只推送该群事件。断线会每 2 秒重连，进程退出时自动停止订阅。
 
 ---
 
@@ -209,10 +243,16 @@ MCP 不是独立协议，每个工具对应一个桥端点。桥只监听 `127.0
 | `roundtable_say` | `/say` | POST | `{token,text,group}` |
 | `roundtable_start` | `/start` | POST | `{topic,rounds,group}` |
 | `roundtable_stop` | `/stop` | POST | `{group}`（即使为空也必须传 body 以强制 POST） |
+| `roundtable_pause` | `/pause` | POST | `{group}` |
+| `roundtable_resume` | `/resume` | POST | `{group}` |
 | `roundtable_report` | `/report` | POST | `{project,content,name,role,group}` |
+| `roundtable_tasks` | `/tasks?group=...` | GET | — |
+| `roundtable_task` | `/task` | POST | `{action,taskId,title,name,artifact,note,group}` |
 | `roundtable_message` | `/message` | POST | `{text,group}` |
 
-桥的完整端点还有 `/health`（GET，无需令牌）、`/help`（GET）。桥支持三种令牌位置：请求头 `X-MB-Roundtable-Token`、`Authorization: Bearer <token>`、URL 参数 `?token=`；MCP 转发用的是第一种。
+> `roundtable_say` 与 `roundtable_report` 支持可选 `idempotencyKey`：重试时复用同一个键，桥返回 `duplicate:true` 且不重复写入消息。键按「群 + 发言者」隔离，只在进程内保留，重启后清空。
+
+桥的完整端点还有 `/health`（GET，无需令牌）、`/help`（GET）、`/events`（GET，SSE 事件流）、`/tasks`（GET）、`/task`、`/pause`、`/resume`、`/token`（均 POST）。令牌分三级：`admin`（全部操作）/ `speaker`（入群、发言、汇报）/ `observer`（只读）；管理令牌可用 `POST /token {"scope":"speaker|observer"}` 签发低权限令牌。桥只支持两种令牌位置：请求头 `X-MB-Roundtable-Token` 与 `Authorization: Bearer <token>`；**不接受** URL 查询参数 `?token=`（会进日志/历史，带该参数的请求返回 401 并给出明确提示）。MCP 转发用的是第一种。
 
 ---
 
@@ -222,10 +262,12 @@ MCP 不是独立协议，每个工具对应一个桥端点。桥只监听 `127.0
 
 ```text
 → {"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}
-← {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{}},"serverInfo":{"name":"mini-browser-roundtable","version":"1.0.0"}}}
+← {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05","capabilities":{"tools":{},"logging":{}},"serverInfo":{"name":"mini-browser-roundtable","version":"1.0.0"}}}
 
 → {"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}
-← {"jsonrpc":"2.0","id":2,"result":{"tools":[ ...12 个工具定义... ]}}
+← {"jsonrpc":"2.0","id":2,"result":{"tools":[ ...16 个工具定义... ]}}
+
+← {"jsonrpc":"2.0","method":"notifications/message","params":{"level":"info","logger":"mini-browser-roundtable","data":{"event":"ready"}}}
 
 → {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"roundtable_groups","arguments":{}}}
 ← {"jsonrpc":"2.0","id":3,"result":{"content":[{"type":"text","text":"{\n  \"ok\": true,\n  \"groups\": [ ... ]\n}"}]}}
@@ -249,7 +291,7 @@ MCP 不是独立协议，每个工具对应一个桥端点。桥只监听 `127.0
 import { spawn } from "node:child_process";
 
 const child = spawn("node", ["<项目根>/electron/roundtable/mcp-server.mjs"], {
-  env: { ...process.env, MB_RT_URL: "http://127.0.0.1:17861", MB_RT_TOKEN: "<连接令牌>", MB_RT_GROUP: "grp-xxx" },
+  env: { ...process.env, MB_RT_URL: "http://127.0.0.1:17861", MB_RT_TOKEN: "<发言令牌>", MB_RT_ADMIN_TOKEN: "<管理令牌>", MB_RT_GROUP: "grp-xxx" },
   stdio: ["pipe", "pipe", "pipe"],
 });
 
@@ -289,8 +331,12 @@ if (result?.isError) console.error("调用失败：", result.content[0].text);
 | **跨群串消息** | 每个工作项目一个群；调用时带 `group`，或在 MCP 客户端 env 设 `MB_RT_GROUP`。先用 `roundtable_groups` 拿 ID。 |
 | **`roundtable_say` 的 token 用错** | 要 join 返回的**嘉宾令牌**，不是连接令牌；不传则用 `MB_RT_JOIN_TOKEN`。 |
 | ** Hop 数搞混** | `roundtable_report` 不需要 join、不占轮次；`roundtable_say` 必须 join 且轮到你。 |
-| **把 MCP 配置里的 token 泄露** | 连接令牌随「复制接入信息」给出，别提交到仓库或发给无关方；下次开启即作废。 |
+| **把 MCP 配置里的 token 泄露** | 令牌随「复制接入信息」给出，别提交到仓库或发给无关方；下次开启即作废。 |
+| **发言令牌调管理接口收到 403** | 建群 / 启停 / 暂停恢复 / 用户插话 / 任务验收需要管理令牌；MCP 客户端应同时配置 `MB_RT_ADMIN_TOKEN`。 |
+| **连接信息文件里找不到明文令牌** | 该文件现在只存 `vault:<id>` 引用（Windows DPAPI / 跨平台 AES-GCM），明文只在「复制接入信息」和进程内存里。 |
 | **忘了开协作桥** | 桥只能由人在面板点「开启协作」启动，没有远程开启接口；没开时工具调用返回 isError。 |
+| **端口写死 17861** | 17861 被占用时桥会退回系统分配的空闲端口（`portFallback:true`）。别把端口写进脚本，交给 `MB_RT_URL` 缺省自动发现；显式指定了 `MB_RT_URL` 就不再自动改。 |
+| **换了端口但令牌没换** | 端口可以自动重连，令牌不能：桥每次重新开启都会重新签发，必须让用户重新「复制接入信息」。 |
 | **通知当请求等响应** | 不带 `id` 的请求是通知，服务端不回；客户端会一直挂起。 |
 | **地址写成公网/LAN** | 桥只认 `127.0.0.1`/`localhost`，用域名或 `0.0.0.0` 会 403。 |
 
@@ -300,7 +346,9 @@ if (result?.isError) console.error("调用失败：", result.content[0].text);
 
 协议里每个工具都能被真实验证。项目自检 `npm run roundtable:check` 会：
 - 起真实回环桥，测鉴权（401）、建群 / 切群、join（名称 + 职务必填）、profile 改名片、say、report、无进展拒绝；
-- spawn 真实 MCP 进程，发 `initialize` + `tools/list` 握手（12 个工具）；
-- **真实调用 `roundtable_stop`**，断言返回 `ok:true` 而非 `isError`（锁死第 3.10 节的 GET/POST 坑）。
+- spawn 真实 MCP 进程，发 `initialize` + `tools/list` 握手（16 个工具），断言收到 `notifications/message` 的 `ready` 与 `turn` 事件；
+- **真实调用 `roundtable_stop`**，断言返回 `ok:true` 而非 `isError`（锁死第 3.10 节的 GET/POST 坑），并验证发言令牌走管理接口会被 403；
+- 端口回退：占住默认端口后再开桥，断言退回临时端口且连接信息文件写实际端口；MCP 侧在旧地址失效后重读文件恢复调用；
+- CLI 环境变量白名单：合法键保留、大小写归一、去重，`NODE_OPTIONS` 这类键被忽略；UI 成员卡有对应输入入口。
 
-改动协议实现后务必跑 `npm run roundtable:check` 与 `npm run verify:all:fast`。
+改动协议实现后务必跑 `npm run roundtable:check`、`npm run roundtable:e2e`、`npm run roundtable:long` 与 `npm run verify:all:fast`。

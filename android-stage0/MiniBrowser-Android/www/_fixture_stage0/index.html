@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Mini Browser · Android 阶段 0</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <div class="brand"><span class="brand-mark">M</span><div><h1>Mini Browser</h1><p>ANDROID · STAGE 0</p></div></div>
+      <span id="native-status" class="status">检测原生环境…</span>
+    </header>
+    <section class="notice">
+      <strong>工程验证夹具，不是原 Electron 前端</strong>
+      <p>用于验证可信 UI、单内容 WebView 标签与受限原生桥。原 app.js / 抓取器尚未提供，不纳入本包。</p>
+    </section>
+    <section class="card">
+      <label for="url">地址</label>
+      <div class="address-row"><input id="url" type="url" value="https://example.com" inputmode="url" autocomplete="off"><button id="go">打开</button></div>
+      <div class="actions"><button id="back">后退</button><button id="forward">前进</button><button id="reload">刷新</button><button id="new-tab">新建标签</button></div>
+      <p id="message" role="status">在 Android 中运行以调用原生桥；桌面浏览器只显示界面。</p>
+    </section>
+    <section class="card"><div class="section-title"><h2>标签</h2><span id="tab-count">0</span></div><div id="tabs" class="tabs"></div></section>
+    <section class="card checks">
+      <h2>阶段 0 验收</h2>
+      <ul><li>WebView 壳与原生桥：待真机</li><li>B 站文档起始注入：待原抓取器与真机</li><li>标签 URL / 滚动恢复：核心逻辑可测，体验待真机</li><li>FFmpeg 单文件 MP4：执行器接口，真实样本待验证</li></ul>
+    </section>
+    <footer>仅 Android · Capacitor 7 · 单内容 WebView · 不宣称已完成真机验收</footer>
+  </main>
+  <script src="fixture.js"></script>
+</body>
+</html>
