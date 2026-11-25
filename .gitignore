@@ -15,12 +15,17 @@ models/
 downloads/
 # CDP 调试 profile（浏览器运行时数据，绝不可入库）
 .cdp-*/
+# 桌面能力实测的临时审计目录（会含本机路径）
+.tmp-ai-desktop*/
 # 一次性格式/行为探针与 Android 打包分发物
 _fmtprobe/
 _fmtprobe.js
 probe-*.mjs
 probe-*.cjs
 android-dist/
+
+# D-08 显示环境探针采用 display-probe-* 前缀，天然不被上面的 probe-*.mjs 规则命中，
+# 因此无需写 ! 例外；早期草稿的 probe-* 命名不再放行，避免仓库里出现两份同名不同版。
 
 # demo/ 是源码（server/kernel/launch），必须入库；大语料在 eval/ 下按需排除
 demo/*.log
