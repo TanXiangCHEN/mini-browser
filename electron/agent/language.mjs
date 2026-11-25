@@ -143,6 +143,52 @@ export const ACTION_SPECS = [
     example: { action: "eval", code: "document.title" },
     note: "仅在 AI 驾驶模式开启且持有令牌时可用；全过程会显示在时间线里",
   },
+  {
+    action: "desktop.status",
+    label: "查看桌面能力状态",
+    icon: "🖥",
+    params: {},
+    example: { action: "desktop.status" },
+    note: "只看状态与允许清单，不执行任何操作。桌面模式默认关闭，只能由人在界面开启。",
+  },
+  {
+    action: "desktop.windows",
+    label: "看看有哪些已授权窗口",
+    icon: "🪟",
+    params: { waitMs: "等待结果毫秒（可选，上限 30000）" },
+    example: { action: "desktop.windows" },
+    note: "只返回允许清单内窗口的数量与类名分布，不返回窗口标题或内容。",
+  },
+  {
+    action: "desktop.explorer",
+    label: "读资源管理器当前目录",
+    icon: "🗂",
+    params: {
+      window: '可选 {className:"CabinetWClass", hwnd:123}；只接受资源管理器',
+      waitMs: "等待结果毫秒（可选）",
+    },
+    example: { action: "desktop.explorer" },
+    note: "只返回条目数与状态栏计数，不返回文件名；未授权窗口会被拒绝。",
+  },
+  {
+    action: "desktop.notepad",
+    label: "让记事本写一段并回读校验",
+    icon: "📝",
+    params: {
+      text: "要写入隔离临时文件的正文（必填，上限 2000 字）",
+      waitMs: "等待结果毫秒（可选，上限 30000）",
+    },
+    example: { action: "desktop.notepad", text: "项目：演示\n内容：AI 写入并回读" },
+    note: "写操作：提交后返回 pending，必须由用户在桌面面板点确认；确认后用 desktop.result 读结果。AI 不能自行确认。",
+  },
+  {
+    action: "desktop.result",
+    label: "读取已提交桌面动作的结果",
+    icon: "📬",
+    params: { id: "desktop.notepad 返回的动作 id", waitMs: "等待上限毫秒（可选）" },
+    example: { action: "desktop.result", id: 12 },
+    note: "只读取 controller 的终态；不会确认、不会开启、不会急停。",
+  },
 ];
 
 export const ACTION_NAMES = ACTION_SPECS.map((s) => s.action);
@@ -256,6 +302,36 @@ export function describe(name, p = {}) {
       return { icon, title: "关闭一个标签页", detail: clip(p.tabId, 60) };
     case "eval":
       return { icon, title: "在页面里查一点信息", detail: clip(p.code, 100) };
+    case "desktop.status":
+      return {
+        icon,
+        title: "查看桌面能力状态",
+        detail: "只读：桌面开关、允许清单与排队情况，不执行操作",
+      };
+    case "desktop.windows":
+      return {
+        icon,
+        title: "看看有哪些已授权窗口",
+        detail: "只读：只统计数据与类名，不读取窗口标题",
+      };
+    case "desktop.explorer":
+      return {
+        icon,
+        title: "读资源管理器当前目录",
+        detail: "只读：返回条目数，不读取文件名",
+      };
+    case "desktop.notepad":
+      return {
+        icon,
+        title: "让记事本写一段并回读校验",
+        detail: "写操作：先进入待确认，只有用户点确认后才会真正执行",
+      };
+    case "desktop.result":
+      return {
+        icon,
+        title: "读取桌面动作的结果",
+        detail: "动作 id " + clip(p.id, 40),
+      };
     default:
       return { icon, title: "执行操作「" + clip(name, 24) + "」", detail: "" };
   }

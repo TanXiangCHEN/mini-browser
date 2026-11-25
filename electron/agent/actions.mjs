@@ -49,6 +49,16 @@ export function targetOf(p = {}) {
 
 export function createAgentActions(deps = {}) {
   const stepDelay = Number.isFinite(Number(deps.stepDelay)) ? Number(deps.stepDelay) : 300;
+  // AI 接线：受控桌面适配器由主进程懒注入。未接线时明确报「未接线」，
+  // 而不是回退到任何绕过确认/审计的直连 UIA 调用。
+  const desktop = () => {
+    if (typeof deps.desktopAgent !== "function") {
+      throw new Error("桌面能力未接线到 AI 动作层");
+    }
+    const agent = deps.desktopAgent();
+    if (!agent) throw new Error("桌面能力未就绪（受控控制器未加载）");
+    return agent;
+  };
 
   async function inject(wc) {
     const has = await wc
@@ -283,6 +293,81 @@ export function createAgentActions(deps = {}) {
         };
       }
 
+      // ── AI 接线：桌面能力。全部经受控 controller，不直连 UIA 桥 ──────────
+      case "desktop.status": {
+        const r = desktop().status();
+        ctx.refine?.({
+          title: r.desktop.enabled ? "桌面：已开启受控执行" : "桌面：默认关闭（需人工开启）",
+          detail:
+            "允许动作 " +
+            (r.desktop.actionList || []).length +
+            " 项 · 待确认 " +
+            (r.desktop.pending ? 1 : 0) +
+            " · 近期审计 " +
+            r.desktop.auditCount +
+            " 条",
+        });
+        return r;
+      }
+
+      case "desktop.windows": {
+        const r = await desktop().windows({ waitMs: p.waitMs });
+        if (!r.ok) throw new Error(r.message || r.error || "读取窗口失败");
+        const res = r.result || {};
+        ctx.refine?.({
+          title: "桌面窗口：已授权 " + (res.total ?? 0) + " 个",
+          detail:
+            Object.entries(res.byClass || {})
+              .map(([k, v]) => k + " × " + v)
+              .join(" · ") || "没有发现允许清单内的窗口",
+        });
+        return r;
+      }
+
+      case "desktop.explorer": {
+        const r = await desktop().explorer({ window: p.window, waitMs: p.waitMs });
+        if (!r.ok) throw new Error(r.message || r.error || "读取资源管理器失败");
+        const res = r.result || {};
+        ctx.refine?.({
+          title: "资源管理器：当前目录 " + (res.count ?? 0) + " 项",
+          detail: "状态栏计数 " + (res.declaredCount ?? "未知") + "（不返回文件名）",
+        });
+        return r;
+      }
+
+      case "desktop.notepad": {
+        const r = await desktop().notepad({ text: p.text, waitMs: p.waitMs });
+        if (!r.ok) throw new Error(r.message || r.error || "提交桌面写操作失败");
+        if (r.pending) {
+          ctx.refine?.({
+            title: "已排队，等你在桌面面板确认",
+            detail: "动作 id " + r.id + " · 记事本会在隔离临时文件里写入并回读",
+          });
+          // 明确标注 pending：模型不应把它当成已执行。
+          return { ok: true, pending: true, id: r.id, note: r.note, desktop: r.desktop };
+        }
+        const res = r.result || {};
+        ctx.refine?.({
+          title: "记事本演示完成（已回读校验）",
+          detail:
+            "步骤 " +
+            (res.steps || []).filter((s) => s.ok).length +
+            "/" +
+            (res.steps || []).length +
+            " 通过",
+        });
+        return r;
+      }
+
+      case "desktop.result": {
+        const r = await desktop().result({ id: p.id, waitMs: p.waitMs });
+        ctx.refine?.({
+          title: r.ok ? "桌面动作已完成" : "桌面动作未完成",
+          detail: r.ok ? "结果已回读" : clip(r.message || r.error, 100),
+        });
+        return r;
+      }
+
       default:
         throw new Error(
           "不认识的动作「" + clip(action, 24) + "」；可用：" + ACTION_NAMES.join(", "),
@@ -290,5 +375,6 @@ export function createAgentActions(deps = {}) {
     }
   }
 
+  // 返回：run 是唯一执行入口；桌面能力只暴露这一个受控适配器，不导出 UIA 客户端。
   return { run, normalizeAgentUrl, targetOf };
 }

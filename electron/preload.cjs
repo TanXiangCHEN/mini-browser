@@ -223,6 +223,9 @@ contextBridge.exposeInMainWorld('omnibox', {
   desktopState: () => ipcRenderer.invoke('desktop:state'),
   desktopEnable: (enabled) => ipcRenderer.invoke('desktop:enable', { enabled: !!enabled }),
   desktopRun: (task) => ipcRenderer.invoke('desktop:run', task || {}),
+  desktopConfirm: (id, approve) =>
+    ipcRenderer.invoke('desktop:confirm', { id, approve: !!approve }),
+  desktopReject: (reason) => ipcRenderer.invoke('desktop:reject', { reason }),
   desktopStop: (reason) => ipcRenderer.invoke('desktop:stop', { reason }),
   desktopResume: () => ipcRenderer.invoke('desktop:resume'),
   desktopAudit: (limit) => ipcRenderer.invoke('desktop:audit', { limit }),

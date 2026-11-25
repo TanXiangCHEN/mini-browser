@@ -98,9 +98,17 @@
     "desktop:explorer": "node scripts/check-desktop-explorer.mjs",
     "desktop:explorer:cn": "node scripts/check-desktop-explorer-cn.mjs",
     "desktop:controller": "node scripts/check-desktop-controller.mjs",
+    "desktop:agent": "node scripts/check-desktop-agent.mjs",
     "installed:check": "node scripts/check-installed-package.mjs",
     "installed:desktop": "node scripts/check-installed-desktop.mjs",
-    "r02:migration": "node scripts/check-r02-migration.mjs"
+    "r02:migration": "node scripts/check-r02-migration.mjs",
+    "agent:desktop": "node scripts/check-agent-desktop.mjs",
+    "agent:mcp": "node scripts/check-agent-mcp.mjs",
+    "agent:mcp:real": "node scripts/check-agent-mcp-real.mjs",
+    "agent:mcp:snippet": "node scripts/check-agent-mcp-snippet.mjs",
+    "installed:mcp": "node scripts/check-installed-mcp.mjs",
+    "d06:gui": "node scripts/check-d06-gui.mjs",
+    "demo:desktop": "node scripts/demo-desktop.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

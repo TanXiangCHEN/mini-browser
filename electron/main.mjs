@@ -145,6 +145,7 @@ import { createRoundtableHub } from "./roundtable/hub.mjs";
 // D0-04 桌面操作受控控制面：审计 + 可验证急停 + 动作白名单；默认关闭，仅可信 UI 可开启。
 import { createDesktopController } from "./desktop/controller.mjs";
 import { registerRealRunners } from "./desktop/runners.mjs";
+import { createDesktopAgent } from "./desktop/agent-adapter.mjs";
 import { isWithinDir } from "./download-cleanup.mjs";
 import { createPerfCollector } from "./perf/collector.mjs";
 import { createAgentActions } from "./agent/actions.mjs";
@@ -4656,12 +4657,18 @@ function clearAgentHud() {
   }
 }
 
+// AI 接线：受控桌面适配器在主进程后续初始化；这里先占位，避免模块初始化顺序耦合。
+let desktopAgentAdapter = null;
+
 const agentActions = createAgentActions({
   activeWc: agentActiveWc,
   wcFor: (tabId) => tabViews.get(String(tabId))?.view.webContents || null,
   activeTabId: () => activeTabId,
   canNavigate,
   stepDelay: Number(process.env.OMNIBOX_AGENT_DELAY ?? 300),
+  // AI 接线：桌面适配器在主进程稍后创建，这里用闭包懒取，避免初始化顺序耦合。
+  // 适配器只暴露 status/windows/explorer/notepad/result，没有 enable/confirm/stop。
+  desktopAgent: () => desktopAgentAdapter,
   openInUI: (url, newTab) =>
     agentRunInUI("agentOpenUrl(" + JSON.stringify(url) + ", " + (newTab ? "true" : "false") + ")"),
   activateInUI: (id) => agentRunInUI("agentActivateTab(" + JSON.stringify(String(id)) + ")"),
@@ -4735,6 +4742,23 @@ function agentConnectText() {
     "  node electron/agent/cli.mjs read",
     "  node electron/agent/cli.mjs shot out.png",
     "  node electron/agent/cli.mjs help",
+    "",
+    "最快的桌面 MCP 配置（支持 MCP 的桌面 Agent 直接粘贴这一段）：",
+    JSON.stringify(
+      {
+        mcpServers: {
+          "mini-browser-desktop": {
+            command: "node",
+            args: [join(ROOT, "electron", "agent", "mcp-server.mjs")],
+            env: { MB_AGENT_URL: s.baseUrl, MB_AGENT_TOKEN: s.token },
+          },
+        },
+      },
+      null,
+      2,
+    ),
+    "工具：desktop_status（只读）· desktop_notepad（写，需你在面板确认）· desktop_result（只读）。",
+    "MCP 侧不能开启桌面模式、不能代替你确认、不能急停；桌面开关仍只在「桌面操作」面板。",
     "",
     "任意语言示例（curl）：",
     '  curl -H "X-MB-Agent-Token: ' + s.token + '" ' + s.baseUrl + "/help",
@@ -4918,49 +4942,63 @@ const desktopController = createDesktopController({
   dir: join(app.getPath("userData"), "desktop"),
   onLog: (m) => console.warn("[desktop] " + m),
   onResult: () => pushDesktopState(),
+  // D1：写操作（notepad.roundtrip / notepad.demo）逐次确认；只读动作免确认但留审计。
+  requireConfirm: true,
 });
 registerRealRunners(desktopController, { onLog: (m) => console.warn("[desktop] " + m) });
+// AI 接线：模型只经这个适配器提交动作。适配器没有 enable / confirm / stop，
+// 因此外部 AI 既不能自己打开桌面能力，也不能替用户确认写操作或解除急停。
+desktopAgentAdapter = createDesktopAgent({ controller: desktopController });
 function pushDesktopState() {
   sendToUI("omnibox:desktop-state", desktopController.snapshot());
 }
 
+/**
+ * 桌面面板的 IPC 契约：**凡被 UI 用来渲染状态的通道，都必须返回状态快照**。
+ *
+ * 历史缺陷（D-06 真实 UI 实录发现）：`desktop:confirm` / `desktop:run` / `desktop:reject`
+ * 曾返回「操作结果」（{ ok, pending, id }），而 app.js 的 `setDesktopState(...)` 把返回值
+ * 当作状态快照渲染，结果面板被一个没有 enabled / actionList 的对象覆盖 —— 表现为
+ * 「点确认后开关变回关闭、允许清单变成未加载」，但动作其实已经在执行。
+ *
+ * 现在统一返回 `desktopController.snapshot()`，操作结果通过 `omnibox:desktop-state`
+ * 推送与审计可见；调用方若需结果，应读 `lastResult` 或审计，而不是看返回体。
+ */
 registerUiHandler("desktop:state", () => desktopController.snapshot(), { deny: DENY_OBJ });
+registerUiHandler("desktop:enable", ({ enabled } = {}) => desktopController.setEnabled(enabled), {
+  deny: DENY_OBJ,
+});
 registerUiHandler(
-  "desktop:enable",
-  ({ enabled } = {}) => {
-    const s = desktopController.setEnabled(enabled);
-    pushDesktopState();
-    return s;
+  "desktop:run",
+  (task) => {
+    desktopController.run(task);
+    return desktopController.snapshot();
   },
   { deny: DENY_OBJ },
 );
 registerUiHandler(
-  "desktop:run",
-  (task) => {
-    const r = desktopController.run(task);
-    pushDesktopState();
-    return r;
+  "desktop:confirm",
+  ({ id, approve } = {}) => {
+    desktopController.confirm({ id, approve });
+    // 确认后动作可能已入队或已跑完：必须回最新快照，否则面板渲染会丢状态。
+    return desktopController.snapshot();
+  },
+  { deny: DENY_OBJ },
+);
+registerUiHandler(
+  "desktop:reject",
+  ({ reason } = {}) => {
+    desktopController.rejectPending(reason || "用户拒绝");
+    return desktopController.snapshot();
   },
   { deny: DENY_OBJ },
 );
 registerUiHandler(
   "desktop:stop",
-  ({ reason } = {}) => {
-    const s = desktopController.stop(reason || "UI 急停");
-    pushDesktopState();
-    return s;
-  },
+  ({ reason } = {}) => desktopController.stop(reason || "UI 急停"),
   { deny: DENY_OBJ },
 );
-registerUiHandler(
-  "desktop:resume",
-  () => {
-    const s = desktopController.resume();
-    pushDesktopState();
-    return s;
-  },
-  { deny: DENY_OBJ },
-);
+registerUiHandler("desktop:resume", () => desktopController.resume(), { deny: DENY_OBJ });
 registerUiHandler(
   "desktop:audit",
   ({ limit } = {}) => ({ ok: true, entries: desktopController.readAuditFile(limit) }),

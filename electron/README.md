@@ -3303,6 +3303,46 @@ UI 里群聊区顶部是横排项目群切换栏，状态条的「成员」按�
 **验证**：`npm run roundtable:check`（内核 + 汇报解析 + 桥 + MCP 握手 + SSE 通知 + 流式增量 + 断点续跑 + 任务状态机 + 历史召回 + 模型路由降级 + 密钥保险库 + 端口回退 / MCP 换端口重连 / 环境变量白名单清洗）、`npm run roundtable:e2e`、`npm run roundtable:long`（多 Agent 并发长稳压测：并发入群 / 幂等重试 / 暂停恢复 × 轮次 / SSE 长连 / 停桥重开 / 资源边界）、`npm run agent:check`、
 `npm run security:check`、`npm run app:check`（含项目群面板真实渲染断言）均为通过状态。
 
+### 桌面能力接入 AI 动作路径（2026-11-24）
+
+外部 AI 现在可以通过与页面动作同一套入口调用桌面能力（`POST /act` 或 `node electron/agent/cli.mjs act <动作> '<JSON>'`）：
+
+| 动作 | 类型 | 说明 |
+|---|---|---|
+| `desktop.status` | 只读 | 桌面开关、允许清单、排队与审计计数（不含审计文件路径） |
+| `desktop.windows` | 只读 | 允许清单内窗口的数量与类名分布（不含标题） |
+| `desktop.explorer` | 只读 | 资源管理器当前目录条目数（不含文件名；只接受 `CabinetWClass`） |
+| `desktop.notepad` | 写 | 在隔离临时文件写入→回读→保存→磁盘核对；**提交后只返回 pending** |
+| `desktop.result` | 只读 | 按 id 读取已提交动作的终态 |
+
+**边界（不是配置项，是设计）**：
+
+- AI **不能开启**桌面模式，**不能确认**写操作，**不能急停或解封**。适配器只暴露上述 5 个方法；开启、确认、急停仍只在「桌面操作」面板（可信 UI IPC）。
+- `desktop.notepad` 只接收正文（≤2000 字）；目录、文件名、窗口标题片段全由执行器生成，模型无法指定任意路径。
+- 所有动作写审计，新增 `actor`（`ui` / `agent`）区分来源；正文、路径、令牌只记录长度与形态。
+- 急停或关闭桌面操作时，在途/排队/待确认任务会结算为 `aborted` / `dropped`，AI 立即收到失败终态，不会挂到 30 秒超时。
+
+**门禁**：`npm run agent:desktop`（动作层→控制器的贯通契约）、`npm run desktop:agent`（适配器权限边界）、`npm run desktop:controller`（队列/确认/等待结算），三项均在 `verify:all:fast` 内。真实 UIA 行为仍由 `desktop:uia` / `desktop:notepad` / `desktop:explorer` 覆盖（后两者为 slow）。
+
+详细实现与实测记录见根目录 `MiniBrowser-AI接线桌面能力-20261124.md`。**当前为源码模式结论，未打包、未安装验证。**
+
+#### 给支持 MCP 的 Agent：三个桌面工具可直接发现
+
+桌面能力还有一个独立的 MCP stdio 服务：`electron/agent/mcp-server.mjs`。
+它在 `tools/list` 里直接列出三个工具，Agent 不必自己拼 HTTP：
+
+| 工具 | 类型 | 说明 |
+|---|---|---|
+| `desktop_status` | 只读 | 桌面开关、允许清单、排队与待确认数、审计条数 |
+| `desktop_notepad` | 写 | 隔离临时文件写入→回读→保存→磁盘核对；**只返回 pending** |
+| `desktop_result` | 只读 | 按 id 读取已提交动作的终态 |
+
+在「AI 在做什么」面板点「复制接入信息」即可拿到可直接粘贴的配置。
+服务会自动从 `agent-bridge.json` 发现端口与令牌，所以配置里不写令牌也能用。
+
+本服务**不提供** `desktop_confirm` / `desktop_enable` / `desktop_stop`：确认与急停只能在浏览器面板。
+门禁：`npm run agent:mcp`（工具发现与边界）、`agent:mcp:real`（真桥链路）、`agent:mcp:snippet`（接入片段可用）。
+
 ---
 
 ## 修复：整片拷贝每个请求都被 Chromium 取消（2026-11-22 16:30 · v0.1.37）

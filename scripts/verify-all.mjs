@@ -53,10 +53,27 @@ const STEPS = [
   { name: 'frame:e2e', label: 'iframe 拷贝端到端', slow: false },
   { name: 'frame:drag', label: '跨 frame 真实拖动手势', slow: true },
   { name: 'agent:check', label: 'AI 驾驶模式接线与桥', slow: false },
+  // AI 接线：动作层→受控桌面控制器（假执行器，不开窗口）
+  { name: 'agent:desktop', label: 'AI 动作层桌面接线贯通', slow: false },
+  // MCP 工具发现：假 bridge 验证三工具与令牌不外泄（不开窗口）
+  { name: 'agent:mcp', label: 'MCP 桌面工具发现与边界', slow: false },
+  // 真 MCP 子进程 → 真 AI 驾驶桥 → 受控控制器（只调只读，不写文件）
+  { name: 'agent:mcp:real', label: 'MCP 桌面工具真实链路', slow: false },
+  // 接入信息片段可用性：同一个 env 结构能真的拉起服务并调用
+  { name: 'agent:mcp:snippet', label: 'MCP 接入信息片段可用', slow: false },
+  // 安装产物验收：必须先进 R-03 打包，再跑本节；slow 是因为要跑安装版 Electron 子进程。
+  { name: 'installed:check', label: '安装包零 node_modules 与存档回读', slow: true },
+  { name: 'installed:desktop', label: '安装版桌面与 AI 接线', slow: true },
+  { name: 'installed:mcp', label: '安装版 MCP 工具可发现', slow: true },
+  // GUI 级确认点与急停：真的驱动渲染层按钮并截图（需 ffmpeg 拼视频）
+  { name: 'd06:gui', label: 'GUI 确认点与急停实录', slow: true },
   { name: 'roundtable:check', label: '多 AI 圆桌调度内核与桥', slow: false },
   { name: 'roundtable:e2e', label: '多 AI 协作全链路端到端', slow: false },
   { name: 'roundtable:long', label: '多 Agent 并发长稳压测', slow: true },
   { name: 'desktop:uia', label: '桌面执行层 UIA 协议与安全边界', slow: false },
+  // AI 接线：只验适配器与控制器契约（假执行器，不开窗口），因此可进 fast。
+  { name: 'desktop:controller', label: '桌面受控控制器队列与确认', slow: false },
+  { name: 'desktop:agent', label: 'AI 桌面适配器与权限边界', slow: false },
   // 会真的开关记事本窗口，放在 fast 之外避免打断本机操作
   { name: 'desktop:notepad', label: '桌面执行层记事本闭环（真实窗口）', slow: true },
   // 会真的开资源管理器、建目录、拷文件，同样放到 fast 之外

@@ -8532,11 +8532,11 @@ function setDesktopState(s) {
   if (isDrawerOpen() && panelKind === 'desktop') renderDesktopPanel($('panelBody'));
 }
 
-/** 最小控制面：正在操作哪个应用/目标、停止、查看结果。不过滤正文——审计只回传脱敏字段。 */
+/** 最小可用控制面：允许清单、逐次确认、在途目标、失败原因、急停、审计。审计只回传脱敏字段。 */
 function renderDesktopPanel(body) {
   const s = desktopState;
-  const head = `<div class="panel-head"><h2>桌面操作 · 开发者演示</h2><button class="icon-btn" id="panelClose" type="button">×</button></div>`;
-  const notice = `<p class="ds-notice">默认关闭。仅受控的记事本／资源管理器闭环可用；无任意命令执行。每步写审计，敏感正文不落盘。</p>`;
+  const head = `<div class="panel-head"><h2>桌面操作 · 受控执行</h2><button class="icon-btn" id="panelClose" type="button">×</button></div>`;
+  const notice = `<p class="ds-notice">默认关闭。仅下方允许清单中的动作可用；写操作需逐次确认，只读动作免确认但留审计。无任意命令执行，敏感正文不落盘。</p>`;
   if (!IS_ELECTRON || !window.omnibox || !window.omnibox.desktopState || !s) {
     body.innerHTML =
       head +
@@ -8550,14 +8550,51 @@ function renderDesktopPanel(body) {
     ? `<div class="ds-current"><b>正在操作：</b>${escapeHtml(s.current.app || '—')} · ${escapeHtml(s.current.action || '—')} · ${escapeHtml(String(s.current.startedAt || ''))}</div>`
     : `<div class="ds-idle">当前空闲 · 队列 ${s.queueLength || 0}</div>`;
   const halt = s.halted ? `<div class="ds-halt">⛔ 已急停（新动作被拒，需恢复）</div>` : '';
+
+  // 失败原因回显（D1）：只显示分类文案，不含原始正文。
+  const result = s.lastResult
+    ? `<div class="ds-result ${s.lastResult.ok ? 'ds-ok' : 'ds-fail'}">` +
+      `<b>${s.lastResult.ok ? '成功' : '失败'}：</b>${escapeHtml(s.lastResult.action || '')} · ` +
+      `${escapeHtml(s.lastResult.message || '')}</div>`
+    : '';
+
+  // 逐次确认点（D1）：显示动作、目标（已脱敏）、确认/拒绝按钮。
+  let pending = '';
+  if (s.pending) {
+    const p = s.pending;
+    pending =
+      `<div class="ds-pending"><div class="ds-pending-title">⏸ 待确认的写操作</div>` +
+      `<div class="ds-pending-line"><b>应用：</b>${escapeHtml(p.app || '—')} · <b>动作：</b>${escapeHtml(p.action || '')}</div>` +
+      `<div class="ds-pending-line"><b>说明：</b>${escapeHtml(p.label || '')}</div>` +
+      `<div class="ds-pending-line"><b>目标：</b>${escapeHtml(String(p.target || '—'))}（已脱敏）</div>` +
+      `<div class="ds-actions">` +
+      `<button type="button" id="dsConfirm" class="ds-primary">确认执行</button>` +
+      `<button type="button" id="dsReject">拒绝</button>` +
+      `</div></div>`;
+  }
+
+  // 允许清单（D1）：照 controller 的 actionList 渲染，未列举的动作无法提交。
+  const allow = (s.actionList || [])
+    .map(
+      (a) =>
+        `<div class="ds-allow-row"><span>${escapeHtml(a.app || '全局')}</span>` +
+        `<span>${escapeHtml(a.action || '')}</span>` +
+        `<span>${escapeHtml(a.label || '')}</span>` +
+        `<span class="${a.mutating ? 'ds-mutating' : 'ds-readonly'}">${a.mutating ? '写操作·需确认' : '只读'}</span></div>`,
+    )
+    .join('');
+
   body.innerHTML =
     head +
     notice +
-    `<div class="ds-status">${cur}${halt}</div>` +
+    `<div class="ds-status">${cur}${halt}${result}</div>` +
     `<div class="set-row"><div class="lbl">桌面操作开关<small>默认关闭；开启后才可提交动作</small></div>` +
     `<label class="switch"><input type="checkbox" id="dsEnable" ${s.enabled ? 'checked' : ''}><span></span></label></div>` +
+    pending +
+    `<div class="ds-allow-head"><b>允许清单</b><small>仅以下动作可提交，其余一律拒绝</small></div>` +
+    `<div class="ds-allow">${allow || '（未加载到允许清单）'}</div>` +
     `<div class="ds-actions">` +
-    `<button type="button" id="dsSnapshot" ${s.enabled && !s.halted ? '' : 'disabled'}>读取窗口快照</button>` +
+    `<button type="button" id="dsSnapshot" ${s.enabled && !s.halted && !s.pending ? '' : 'disabled'}>读取窗口快照</button>` +
     `<button type="button" id="dsStop" ${s.halted ? 'disabled' : ''}>⛔ 急停</button>` +
     `<button type="button" id="dsResume" ${s.halted ? '' : 'disabled'}>恢复</button>` +
     `</div>` +
@@ -8567,6 +8604,18 @@ function renderDesktopPanel(body) {
   $('dsEnable').addEventListener('change', async (e) => {
     setDesktopState(await window.omnibox.desktopEnable(e.target.checked));
   });
+  const confirmBtn = $('dsConfirm');
+  if (confirmBtn)
+    confirmBtn.addEventListener('click', async () => {
+      setDesktopState(await window.omnibox.desktopConfirm(s.pending.id, true));
+    });
+  const rejectBtn = $('dsReject');
+  if (rejectBtn)
+    rejectBtn.addEventListener('click', async () => {
+      setDesktopState(await window.omnibox.desktopReject('面板拒绝'));
+    });
+  // 约定：desktop:enable / run / confirm / reject / stop / resume 都回「状态快照」，所以一律 setDesktopState。
+  // （此前 confirm / run / reject 回的是操作结果，会把面板状态覆盖成「未加载到允许清单」。）
   $('dsSnapshot').addEventListener('click', async () => {
     setDesktopState(await window.omnibox.desktopRun({ action: 'windows.snapshot' }));
   });

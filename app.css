@@ -4379,3 +4379,73 @@ body.incognito-active .addr-input {
 .ds-audit-row:last-child {
   border-bottom: none;
 }
+
+/* ===== D1 收尾：确认点 / 允许清单 / 失败回显 ===== */
+.ds-result {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.ds-result.ds-ok {
+  color: var(--accent);
+}
+.ds-result.ds-fail {
+  color: var(--danger);
+}
+.ds-pending {
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 6px 0 12px;
+  background: var(--chip);
+}
+.ds-pending-title {
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 6px;
+}
+.ds-pending-line {
+  font-size: 12px;
+  line-height: 1.7;
+  word-break: break-all;
+}
+.ds-actions button.ds-primary {
+  background: var(--accent);
+  color: var(--elev, #fff);
+  border-color: var(--accent);
+}
+.ds-allow-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 6px 0 4px;
+  font-size: 13px;
+}
+.ds-allow-head small {
+  opacity: 0.65;
+  font-size: 11px;
+}
+.ds-allow {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 4px 8px;
+  margin-bottom: 12px;
+  font-size: 11px;
+}
+.ds-allow-row {
+  display: grid;
+  grid-template-columns: 0.7fr 1.1fr 1.2fr 0.9fr;
+  gap: 6px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+  word-break: break-all;
+}
+.ds-allow-row:last-child {
+  border-bottom: none;
+}
+.ds-mutating {
+  color: var(--danger);
+}
+.ds-readonly {
+  opacity: 0.75;
+}

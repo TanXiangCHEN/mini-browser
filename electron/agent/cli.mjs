@@ -20,15 +20,8 @@
  * 本脚本自动发现；也可用 --info=<路径> / OMNIBOX_AGENT_INFO 指定，
  * 或用 OMNIBOX_AGENT_PORT + OMNIBOX_AGENT_TOKEN 直接给。
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { existsSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { homedir } from "node:os";
-import { fileURLToPath } from "node:url";
-
-const HERE = dirname(fileURLToPath(import.meta.url));
-const PROJECT_ROOT = join(HERE, "..", "..");
-const INFO_FILE = "agent-bridge.json";
+import { writeFileSync } from "node:fs";
+import { resolveConnection } from "./discovery.mjs";
 
 const rawArgs = process.argv.slice(2);
 const COMPACT = rawArgs.includes("--compact") || rawArgs.includes("-c");
@@ -45,37 +38,19 @@ function fail(msg, extra = {}) {
   process.exitCode = 1;
 }
 
-function infoCandidates() {
-  const list = [];
-  if (infoOpt) list.push(infoOpt.slice(7));
-  if (process.env.OMNIBOX_AGENT_INFO) list.push(process.env.OMNIBOX_AGENT_INFO);
-  for (const base of [process.env.APPDATA, process.env.LOCALAPPDATA]) {
-    if (base) list.push(join(base, "omnibox-queryparser", INFO_FILE));
-  }
-  list.push(join(homedir(), ".config", "omnibox-queryparser", INFO_FILE));
-  list.push(join(homedir(), "Library", "Application Support", "omnibox-queryparser", INFO_FILE));
-  list.push(join(PROJECT_ROOT, ".tmp", INFO_FILE));
-  return list;
-}
-
-function readInfo() {
-  for (const p of infoCandidates()) {
-    if (!p || !existsSync(p)) continue;
-    try {
-      const j = JSON.parse(readFileSync(p, "utf8"));
-      return { ...j, from: p };
-    } catch {
-      /* 换下一个 */
-    }
-  }
-  return null;
-}
-
+/**
+ * --info=<路径> 显式指定连接信息文件；其余情况交给共享发现规则，
+ * 保证 cli / mcp-server / 自检三处永远读同一份优先级。
+ */
 function connection() {
-  const info = readInfo() || {};
-  const port = Number(process.env.OMNIBOX_AGENT_PORT || info.port) || 17860;
-  const token = String(process.env.OMNIBOX_AGENT_TOKEN || info.token || "");
-  return { base: "http://127.0.0.1:" + port, port, token, info };
+  const env = infoOpt ? { ...process.env, OMNIBOX_AGENT_INFO: infoOpt.slice(7) } : process.env;
+  const c = resolveConnection(env);
+  return {
+    base: c.baseUrl,
+    port: c.port,
+    token: c.token,
+    info: { enabled: c.enabled, from: c.infoFile, updatedAt: c.updatedAt },
+  };
 }
 
 async function request(method, path, body) {

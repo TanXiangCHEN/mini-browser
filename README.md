@@ -42,10 +42,10 @@ npm run app:web      # 浏览器里跑 UI（无原生视图，功能受限）
 |---|---|---|
 | `npm test` | 单元测试（vitest） | ~15 s |
 | `npm run typecheck` | `tsc --noEmit` | ~20 s |
-| `npm run verify:all:fast` | 快速门禁子集 | ~7 min |
-| `npm run verify:all` | 完整门禁（41 项） | ~10 min |
+| `npm run verify:all:fast` | 快速门禁子集（39 项） | ~1.2 min |
+| `npm run verify:all` | 完整门禁（55 项） | ~4 min |
 | `npm run security:check` | UI 三件套完整性、IPC 依赖面 | ~5 s |
-| `npm run lint` | ESLint（0 error / 37 warning） | ~15 s |
+| `npm run lint` | ESLint（基线见下方说明，勿引用历史数字） | ~15 s |
 | `npm run format:check` | Prettier 格式校验 | ~5 s |
 | `npm run format` | Prettier 全量格式化 | ~10 s |
 
@@ -124,8 +124,9 @@ UI 由 **`index.html` + `app.css` + `app.js` 三件套**组成，缺任一个打
 2. **安装包未签名**，首装会触发 SmartScreen。这是既定选择，取舍见
    [`签名决策-待确认.md`](./签名决策-待确认.md)。
 3. ~~无 CI~~ **已接入**：`.github/workflows/ci.yml` 含 static / test / security / build-check
-   四个 job。**但需先推送到 GitHub 并启用 Actions 才会真正触发**；本地目录已 `git init`，
-   尚无 remote。未配远端前，CI 只是一份可执行的声明，仍需手动跑 `verify:all`。
+   四个 job。已配置 `origin` 远端（`github.com/TanXiangCHEN/mini-browser`）并于
+   2026-11-24 完成首次本地提交 `6d78bea`；**该提交尚未推送**，因此 Actions 未因它触发。
+   推送前 CI 仍只是一份可执行的声明，以本机 `verify:all` 为准。
 4. **下载记录上限 100 条**，且面板无搜索。
 5. `electron/main.mjs` 约 6470 行，尚未拆分。
 
@@ -155,7 +156,14 @@ UI 由 **`index.html` + `app.css` + `app.js` 三件套**组成，缺任一个打
 - **off**：`no-useless-escape`、`no-control-regex`、`no-sparse-arrays`、`preserve-caught-error`
   —— 这四条在既有代码里都是有意的写法，强行改收益低于风险
 
-当前基线：**0 error / 37 warning**。
+当前基线（2026-11-24 重测）：全仓 `npm run lint` 为 **4668 error / 127 warning**，
+但其中 4660 条 `no-undef` 来自 **已被 Git 忽略、不应参与 lint 的临时目录**
+（`_fmtprobe/`、`probe-*`、`android-stage0/**/build/**`、`android-dist/`）——
+ESLint 的 ignores 尚未同步 `.gitignore`。**核心源码的真实 error 仅 8 条**
+（`electron/desktop/explorer.mjs` 不一致空白 1 条 + 已忽略探针 7 条）。
+另 `android-bridge/` 与 `android-stage0/` 为独立验证夹具，使用 Node 全局变量，
+需单独配置 globals 或从主仓 lint 范围排除。**参赛材料不得引用历史"0 error"数字**，
+当前状态以 `npm run lint` 实测为准，清理项列入 E-04。
 
 ### 生成物不参与格式化
 

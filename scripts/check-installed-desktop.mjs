@@ -1,9 +1,9 @@
 /**
- * R-02 · 安装版桌面控制面复验
+ * R-02/R-04 · 安装版桌面控制面与 AI 接线复验
  *
- * 目标：证明 D0-04 桌面能力确实进入了安装包，而不是只存在于源码工作树。
- *  - 静态：安装产物的 6 个 desktop 文件 / 主进程 6 条受守卫 IPC / preload 暴露 /
- *          UI 面板与急停按钮 / 无 shell:run 动作。
+ * 目标：证明桌面能力与本轮 AI/MCP 接线确实进入了安装包，而不是只存在于源码工作树。
+ *  - 静态：安装产物的 10 个桌面/agent 模块 / 主进程 8 条受守卫 IPC / 适配器接线 /
+ *          preload 暴露 / UI 面板与确认点 / 无 shell:run 动作。
  *  - 动态：用安装版自带 Electron（ELECTRON_RUN_AS_NODE=1）加载安装产物里的
  *          controller.mjs，用假执行器验证默认关闭、白名单、在途可见、
  *          可验证急停、审计脱敏、恢复后再提交。
@@ -33,6 +33,7 @@ function must(cond, msg) {
 function staticChecks() {
   console.log('[installed:desktop] 安装产物静态接线核对');
   const desktopDir = join(appDir, 'electron', 'desktop');
+  // R-04：D0-04 的 6 个模块 + 本轮 AI 接线的 2 个模块，缺任一即"源码有、包里没有"。
   for (const f of [
     'uia-bridge.ps1',
     'uia-client.mjs',
@@ -40,21 +41,42 @@ function staticChecks() {
     'explorer.mjs',
     'controller.mjs',
     'runners.mjs',
+    'agent-adapter.mjs',
+    'agent-notepad-runner.mjs',
   ]) {
     must(existsSync(join(desktopDir, f)), '安装产物缺桌面模块：' + f);
   }
-  console.log('  ① 六个桌面模块齐全（含 D0-04 的 controller / runners）');
+  // MCP 桌面工具服务与共享发现：Agent 直接发现工具的前提
+  const agentDir = join(appDir, 'electron', 'agent');
+  for (const f of ['mcp-server.mjs', 'discovery.mjs', 'actions.mjs', 'language.mjs']) {
+    must(existsSync(join(agentDir, f)), '安装产物缺 agent 模块：' + f);
+  }
+  console.log('  ① 八个桌面模块 + 四个 agent 模块齐全（含 AI 适配器与 MCP 服务）');
 
   const main = readFileSync(join(appDir, 'electron', 'main.mjs'), 'utf8');
   must(main.includes('from "./desktop/controller.mjs"'), '主进程未 import 控制器');
   must(main.includes('from "./desktop/runners.mjs"'), '主进程未 import 真实执行器');
+  // R-04：适配器是 AI 与桌面之间唯一入口，缺它则模型根本调不到桌面
+  must(main.includes('createDesktopAgent'), '主进程未 import AI 桌面适配器');
+  must(main.includes('desktopAgentAdapter'), '主进程未创建 AI 桌面适配器实例');
+  must(
+    /desktopAgent:\s*\(\)\s*=>\s*desktopAgentAdapter/.test(main),
+    '主进程未把适配器注入 AI 动作层',
+  );
   for (const a of ['state', 'enable', 'run', 'stop', 'resume', 'audit']) {
     must(
       new RegExp('registerUiHandler\\(\\s*"desktop:' + a + '"').test(main),
       '主进程缺受守卫 IPC：desktop:' + a,
     );
   }
-  console.log('  ② 主进程 6 条 desktop:* IPC 全部走 registerUiHandler（可信帧守卫）');
+  // 确认点与拒绝也必须是受守卫 IPC，否则 AI 可能借普通通道绕过人工确认
+  for (const a of ['confirm', 'reject']) {
+    must(
+      new RegExp('registerUiHandler\\(\\s*"desktop:' + a + '"').test(main),
+      '主进程缺受守卫 IPC：desktop:' + a,
+    );
+  }
+  console.log('  ② 主进程 8 条 desktop:* IPC 全部走 registerUiHandler + 适配器已接线');
 
   const preload = readFileSync(join(appDir, 'electron', 'preload.cjs'), 'utf8');
   for (const m of [
@@ -65,10 +87,12 @@ function staticChecks() {
     'desktopResume',
     'desktopAudit',
     'onDesktopState',
+    'desktopConfirm',
+    'desktopReject',
   ]) {
     must(preload.includes(m), 'preload 白名单缺：' + m);
   }
-  console.log('  ③ preload 暴露 6 个方法与状态订阅');
+  console.log('  ③ preload 暴露 8 个方法与状态订阅（含确认 / 拒绝）');
 
   const html = readFileSync(join(appDir, 'index.html'), 'utf8');
   const app = readFileSync(join(appDir, 'app.js'), 'utf8');
@@ -77,8 +101,14 @@ function staticChecks() {
   must(app.includes('renderDesktopPanel'), 'app.js 缺桌面面板渲染');
   must(app.includes('面板急停'), 'UI 缺急停按钮接线');
   must(app.includes('ds-audit'), 'UI 缺审计列表');
+  // R-04：确认点与失败回显必须在包里，否则写操作在安装版中无处确认
+  must(app.includes('ds-pending'), 'app.js 缺待确认面板渲染');
+  must(app.includes('ds-result'), 'app.js 缺失败/结果回显');
+  must(app.includes('desktopConfirm('), 'app.js 未接线确认按钮');
+  must(app.includes('desktopReject('), 'app.js 未接线拒绝按钮');
   must(css.includes('ds-current') && css.includes('ds-audit'), 'app.css 缺桌面面板样式');
-  console.log('  ④ UI 面板 / 急停按钮 / 审计列表 / 样式均在包内');
+  must(css.includes('ds-pending') && css.includes('ds-allow-row'), 'app.css 缺确认点/允许清单样式');
+  console.log('  ④ UI 面板 / 急停 / 审计 / 确认点 / 允许清单 / 结果回显均在包内');
 }
 
 /** 安装版 Electron 子进程：动态加载安装产物模块，跑真实控制器逻辑 */
@@ -94,8 +124,8 @@ const CHILD_SCRIPT = String.raw`
 
   const { createDesktopController, DESKTOP_ACTIONS } = await import(url('controller.mjs'));
   assert.deepEqual(Object.keys(DESKTOP_ACTIONS).sort(), [
-    'explorer.list', 'notepad.roundtrip', 'windows.snapshot'
-  ], '安装版动作白名单不应含 shell:run');
+    'explorer.list', 'notepad.demo', 'notepad.roundtrip', 'windows.snapshot'
+  ], '安装版动作白名单应与源码一致，且不得含 shell:run');
   const executed = [];
   const ctrl = createDesktopController({
     dir: UD,
@@ -142,6 +172,40 @@ const CHILD_SCRIPT = String.raw`
   // 真实 runner 模块必须能在无 node_modules 的安装产物中加载（不执行动作）
   const runners = await import(url('runners.mjs'));
   assert.equal(typeof runners.registerRealRunners, 'function', '真实执行器不可加载');
+
+  // R-04：AI 适配器与 MCP 服务也必须能在安装产物中加载，且不暴露管理权
+  const adapterUrl = 'file:///' + path.join(APP, 'electron', 'desktop', 'agent-adapter.mjs').replace(/\\/g, '/');
+  const { createDesktopAgent } = await import(adapterUrl);
+  // 注意：上面的 ctrl 用默认 requireConfirm=false（用于验证白名单与急停）。
+  // 这里必须用与主进程一致的 requireConfirm=true，否则写操作会绕过确认点，
+  // 「只回 pending」这条断言就测不到真实配置。
+  const ctrlConfirm = createDesktopController({
+    dir: UD,
+    requireConfirm: true,
+    runners: {
+      'notepad.demo': async () => ({ ok: true, steps: [{ name: 'write', ok: true }], kept: false }),
+    },
+  });
+  ctrlConfirm.setEnabled(true);
+  const agent = createDesktopAgent({ controller: ctrlConfirm });
+  for (const forbidden of ['enable', 'confirm', 'stop', 'resume']) {
+    assert.equal(agent[forbidden], undefined, 'AI 适配器不应暴露 ' + forbidden);
+  }
+  assert.equal(typeof agent.status, 'function', 'AI 适配器缺 status');
+  assert.equal(typeof agent.notepad, 'function', 'AI 适配器缺 notepad');
+  executed.length = 0;
+
+  // 写操作在安装版里同样只回 pending，AI 无法自行确认
+  const pendingRun = await agent.notepad({ text: '安装版 AI 接线复验' });
+  assert.equal(pendingRun.pending, true, '安装版写操作也必须只回 pending');
+  assert.ok(Number.isSafeInteger(pendingRun.id));
+  assert.equal(ctrlConfirm.snapshot().pending.action, 'notepad.demo', '应进入待确认');
+  ctrlConfirm.rejectPending('安装版复验拒绝');
+  const settled = await agent.result({ id: pendingRun.id, waitMs: 2000 });
+  assert.equal(settled.kind, 'permission', '拒绝后应结算为 permission');
+  ctrlConfirm.setEnabled(false);
+
+  console.log('  PASS 安装版运行时：AI 适配器可加载且无管理权 / 写操作只 pending / 拒结算');
 
   console.log('  PASS 安装版运行时：默认关闭 / 白名单 / 在途可见 / 可验证急停 / 审计脱敏 / 恢复 / 真实 runner 可加载');
   console.log('PASS 安装版桌面控制面复验');

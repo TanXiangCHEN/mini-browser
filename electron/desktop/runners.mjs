@@ -5,12 +5,14 @@
  * - 复用 uia-client 的 G-02 允许清单与 Windows 绑定修复，不在主进程另开权限口子。
  * - 每个 runner 自建 UIA client，并注册 onAbort → client.close()，使急停能 kill 桥子进程。
  * - notepad.roundtrip 只接受来自受控 UI 的「隔离临时文件」目标，不接受任意路径。
+ * - notepad.demo 是 AI 接线用的执行器：路径与文件名由执行器生成，模型只传正文。
  * - 这里**没有 shell:run**（D0-03：未产品化，PowerShell 仅作 UIA 承载）。
  */
 
 import { createUiaClient, APP_ALLOWLIST } from "./uia-client.mjs";
 import { listItems } from "./explorer.mjs";
 import { notepadRoundTripStandalone } from "./notepad.mjs";
+import { runIsolatedNotepadDemo } from "./agent-notepad-runner.mjs";
 
 const ALLOW_CLASSES = new Set(Object.values(APP_ALLOWLIST).map((v) => v.className));
 
@@ -90,6 +92,38 @@ export function registerRealRunners(controller, opts = {}) {
       ctx.audit("roundtrip", { result: "ok" });
       return {
         steps: (result?.steps || []).map((s) => ({ name: s.name, ok: s.ok })),
+      };
+    } finally {
+      await client.close();
+    }
+  });
+
+  // AI 接线：隔离记事本演示。普通用户/模型都不传路径；执行器自己建临时目录与文件，
+  // 写入→回读→保存→磁盘核对后关闭。返回内容只有步骤摘要与是否保留临时目录。
+  controller.registerRunner("notepad.demo", async (task, ctx) => {
+    const client = createUiaClient({ onLog });
+    ctx.onAbort(() => {
+      void client.close();
+    });
+    try {
+      checkAbort(ctx);
+      const text = String(task.text ?? "");
+      if (!text.trim()) throw new Error("缺少要写入临时文件的正文");
+      const report = await runIsolatedNotepadDemo({
+        client,
+        text,
+        settleMs: Number(task.settleMs) || 500,
+        keepTemp: task.keepTemp === true,
+        onLog,
+      });
+      checkAbort(ctx);
+      ctx.audit("demo", { result: "ok" });
+      return {
+        ok: !!report.ok,
+        steps: (report.steps || []).map((s) => ({ name: s.name, ok: s.ok, ms: s.ms })),
+        codepoints: report.codepoints || null,
+        disk: report.disk || null,
+        kept: !!report.kept,
       };
     } finally {
       await client.close();
