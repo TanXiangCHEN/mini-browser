@@ -12,12 +12,12 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
 const src = fs.readFileSync(path.join(dir, 'omnibox-shim.mjs'), 'utf8');
 
 // 去掉 ESM 导出（保留 const/function 声明），保留文件末尾的自动安装逻辑。
-let body = src
-  .replace(/^export const /gm, 'const ')
-  .replace(/^export function /gm, 'function ');
+let body = src.replace(/^export const /gm, 'const ').replace(/^export function /gm, 'function ');
 
 const banner = `/* 由 build-shim.mjs 从 omnibox-shim.mjs 生成，请勿手改。 */\n`;
-const out = banner + `(function (global) {\n'use strict';\n${body}\n\n// 暴露给调试/原生层\nif (global) {\n  global.__omniboxShim = { createFacade, REQUIRED_CHANNELS, EVENT_CHANNELS, NAV_PARAM_CONTRACT, install, installMobileFetchGuard };\n}\n})(typeof window !== 'undefined' ? window : undefined);\n`;
+const out =
+  banner +
+  `(function (global) {\n'use strict';\n${body}\n\n// 暴露给调试/原生层\nif (global) {\n  global.__omniboxShim = { createFacade, REQUIRED_CHANNELS, EVENT_CHANNELS, NAV_PARAM_CONTRACT, install, installMobileFetchGuard };\n}\n})(typeof window !== 'undefined' ? window : undefined);\n`;
 
 fs.writeFileSync(path.join(dir, 'omnibox-shim.global.js'), out, 'utf8');
 console.log('已生成 omnibox-shim.global.js');

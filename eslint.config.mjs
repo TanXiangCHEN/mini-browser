@@ -28,6 +28,24 @@ export default [
       '**/*.min.js',
       'demo/.data/**',
 
+      // 本机临时/产物目录：与 .gitignore 保持同步。
+      // 不同步的话，`npm run lint` 会把一次性探针与 Gradle/Android 产物算进来，
+      // 报出数千条 no-undef（这些文件在 CI 的干净 clone 上根本不存在），
+      // 结果本地 lint 永远红、真正需要关注的错误被噪声淹没。
+      '_fmtprobe/**',
+      '_fmtprobe.js',
+      'probe-*.mjs',
+      'probe-*.cjs',
+      '.tmp-ai-desktop*/**',
+      '.cdp-*/**',
+      'android-dist/**',
+      'android-stage0/**/android/build/**',
+      'android-stage0/**/android/app/build/**',
+      'android-stage0/**/android/app/src/main/assets/**',
+      'android-stage0/**/android/capacitor-cordova-android-plugins/build/**',
+      'android-stage0/**/www/**',
+      'android-bridge/*.global.js',
+
       // .ts 交给 tsc 管（tsconfig 已 include src/test/demo/eval）。
       // 原因：本项目 TypeScript 为 7.x，而 typescript-eslint 的 peer 要求
       // <6.1.0，强装会引入不一致的解析器。分工如下——
@@ -81,6 +99,14 @@ export default [
 
       // 既有代码里存在「先赋值再覆盖」的写法，属可读性问题而非缺陷，不阻断
       'no-useless-assignment': 'off',
+
+      // 注释里刻意写出零宽空格/全角空格，用来说明"某控件名带不可见字符"这个实测事实
+      // （如 explorer.mjs 里「复制\u200b\u200b」必须用 contains 匹配）。
+      // 这是有价值的一手记录，不该被当排版错误删掉；允许出现在注释与字符串里。
+      'no-irregular-whitespace': [
+        'error',
+        { skipComments: true, skipStrings: true, skipTemplates: true },
+      ],
 
       // 保留：基础 recommended 里已有，这里显式声明意图
       'no-dupe-keys': 'error',
@@ -320,6 +346,88 @@ export default [
     },
     rules: {
       // 主进程里有大量「按需 require / 动态 import」，不强制
+      'no-undef': 'error',
+    },
+  },
+
+  // 1.85) android-stage0 的测试：Node ESM 测试文件（node:test / node:assert / URL）
+  {
+    files: ['android-stage0/**/tests/**/*.mjs'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: {
+        process: 'readonly',
+        console: 'readonly',
+        URL: 'readonly',
+        Buffer: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+      },
+    },
+    rules: {
+      'no-undef': 'error',
+    },
+  },
+
+  // 1.9) android-bridge：Node 脚本与测试（用 node:test / node:assert）
+  // 之前未配置 globals，导致 161 条 no-undef（process/console/setTimeout 等），
+  // 把真错误淹没。这里与 demo/ 共用同一套 Node 全局声明。
+  {
+    files: ['android-bridge/**/*.mjs', 'android-bridge/**/*.js'],
+    languageOptions: {
+      sourceType: 'module',
+      globals: {
+        process: 'readonly',
+        Buffer: 'readonly',
+        console: 'readonly',
+        setTimeout: 'readonly',
+        clearTimeout: 'readonly',
+        setInterval: 'readonly',
+        clearInterval: 'readonly',
+        setImmediate: 'readonly',
+        clearImmediate: 'readonly',
+        URL: 'readonly',
+        URLSearchParams: 'readonly',
+        TextEncoder: 'readonly',
+        TextDecoder: 'readonly',
+        fetch: 'readonly',
+        performance: 'readonly',
+        AbortController: 'readonly',
+        AbortSignal: 'readonly',
+        structuredClone: 'readonly',
+        queueMicrotask: 'readonly',
+        crypto: 'readonly',
+        require: 'readonly',
+        module: 'readonly',
+        global: 'readonly',
+        window: 'readonly',
+        document: 'readonly',
+        navigator: 'readonly',
+        location: 'readonly',
+        MutationObserver: 'readonly',
+        DOMParser: 'readonly',
+        addEventListener: 'readonly',
+        removeEventListener: 'readonly',
+        requestAnimationFrame: 'readonly',
+        cancelAnimationFrame: 'readonly',
+        requestIdleCallback: 'readonly',
+        HTMLMediaElement: 'readonly',
+        Element: 'readonly',
+        Node: 'readonly',
+        CustomEvent: 'readonly',
+        Event: 'readonly',
+        getComputedStyle: 'readonly',
+        atob: 'readonly',
+        btoa: 'readonly',
+        Image: 'readonly',
+        WebSocket: 'readonly',
+        FileReader: 'readonly',
+        Blob: 'readonly',
+        EventTarget: 'readonly',
+        XMLHttpRequest: 'readonly',
+      },
+    },
+    rules: {
       'no-undef': 'error',
     },
   },

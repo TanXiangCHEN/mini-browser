@@ -19,11 +19,15 @@ const www = path.join(root, 'android-stage0', 'MiniBrowser-Android', 'www');
 const shimSrc = path.join(root, 'android-bridge', 'omnibox-shim.global.js');
 const diagSrc = path.join(root, 'android-bridge', 'diagnostics-panel.global.js');
 
-function fail(msg) { console.error('[integrate] 失败：' + msg); process.exit(1); }
+function fail(msg) {
+  console.error('[integrate] 失败：' + msg);
+  process.exit(1);
+}
 
 // 前置：shim / 诊断面板浏览器版必须已生成
 if (!fs.existsSync(shimSrc)) fail('缺少 omnibox-shim.global.js，请先 npm run android:shim:build');
-if (!fs.existsSync(diagSrc)) fail('缺少 diagnostics-panel.global.js，请先 node android-bridge/build-diagnostics.mjs');
+if (!fs.existsSync(diagSrc))
+  fail('缺少 diagnostics-panel.global.js，请先 node android-bridge/build-diagnostics.mjs');
 const appJs = fs.readFileSync(path.join(root, 'app.js'), 'utf8');
 if (!appJs.includes('const IS_ELECTRON = !!(window.omnibox && window.omnibox.isElectron)')) {
   fail('app.js 的 IS_ELECTRON 判定式与预期不符，请在接入前复核');
@@ -66,7 +70,8 @@ console.log('[integrate] 复制 omnibox-shim.global.js + diagnostics-panel.globa
 //    关键：给所有本地脚本引用加内容哈希查询串（?v=xxx）。
 //    Capacitor 主 WebView 即使残留 HTTP 缓存，URL 变化也会强制重新读取新 APK 的 assets，
 //    彻底根治「装了新包却仍跑旧版 app.js / 旧门面」导致 undefined 反复出现的问题。
-const contentHash = (p) => crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex').slice(0, 12);
+const contentHash = (p) =>
+  crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex').slice(0, 12);
 const shimHash = contentHash(path.join(www, 'omnibox-shim.global.js'));
 const diagHash = contentHash(path.join(www, 'diagnostics-panel.global.js'));
 const appHash = contentHash(path.join(www, 'app.js'));
@@ -85,13 +90,18 @@ inject('diagnostics-panel.global.js', diagHash);
 html = html.replace(/src="app\.js(?:\?v=[0-9a-f]+)?"/g, `src="app.js?v=${appHash}"`);
 for (const f of ['liquid-start.js', 'electron/omni/engine.js']) {
   const h = contentHash(path.join(www, f));
-  html = html.replace(new RegExp(`src="${f.replace('/', '\\/')}(?:\\?v=[0-9a-f]+)?"`, 'g'), `src="${f}?v=${h}"`);
+  html = html.replace(
+    new RegExp(`src="${f.replace('/', '\\/')}(?:\\?v=[0-9a-f]+)?"`, 'g'),
+    `src="${f}?v=${h}"`,
+  );
 }
 // 标注诊断版（title 附加，不影响逻辑）
 if (!html.includes('· Android 诊断版')) {
   html = html.replace('· Android 阶段1', '· Android 诊断版');
-  html = html.replace('<title>迷你浏览器 · Mini Browser</title>',
-    '<title>迷你浏览器 · Mini Browser · Android 诊断版</title>');
+  html = html.replace(
+    '<title>迷你浏览器 · Mini Browser</title>',
+    '<title>迷你浏览器 · Mini Browser · Android 诊断版</title>',
+  );
 }
 fs.writeFileSync(path.join(www, 'index.html'), html, 'utf8');
 console.log('[integrate] 生成 www/index.html（注入 shim，app.js 零改动）');
@@ -104,13 +114,30 @@ const pApp = out.indexOf('src="app.js');
 if (pShim < 0 || pDiag < 0 || pApp < 0 || pShim > pDiag || pDiag > pApp) {
   fail('脚本顺序错误：必须是 shim < 诊断面板 < app.js');
 }
-if (!/omnibox-shim\.global\.js\?v=[0-9a-f]{12}/.test(out) ||
-    !/diagnostics-panel\.global\.js\?v=[0-9a-f]{12}/.test(out) ||
-    !/app\.js\?v=[0-9a-f]{12}/.test(out)) {
+if (
+  !/omnibox-shim\.global\.js\?v=[0-9a-f]{12}/.test(out) ||
+  !/diagnostics-panel\.global\.js\?v=[0-9a-f]{12}/.test(out) ||
+  !/app\.js\?v=[0-9a-f]{12}/.test(out)
+) {
   fail('脚本缓存失效哈希未注入');
 }
-for (const f of ['app.js', 'app.css', 'liquid-start.js', path.join('electron', 'omni', 'engine.js'),
-                 'omnibox-shim.global.js', 'diagnostics-panel.global.js', path.join('native', 'content_probe.js')]) {
+for (const f of [
+  'app.js',
+  'app.css',
+  'liquid-start.js',
+  path.join('electron', 'omni', 'engine.js'),
+  'omnibox-shim.global.js',
+  'diagnostics-panel.global.js',
+  path.join('native', 'content_probe.js'),
+]) {
   if (!fs.existsSync(path.join(www, f))) fail('接入后缺少 ' + f);
 }
-console.log('[integrate] 接入完成，脚本顺序校验通过（shim@' + pShim + ' < diag@' + pDiag + ' < app.js@' + pApp + '）');
+console.log(
+  '[integrate] 接入完成，脚本顺序校验通过（shim@' +
+    pShim +
+    ' < diag@' +
+    pDiag +
+    ' < app.js@' +
+    pApp +
+    '）',
+);

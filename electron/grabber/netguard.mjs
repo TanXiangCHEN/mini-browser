@@ -749,7 +749,12 @@ export function createHostGate(opts = {}) {
  *   - Chromium 已经出结果时不再拉起 Node（避免无谓的双倍请求量）。
  *   - 两边都失败时抛 Chromium 的错误（信息更贴近根因）。
  */
-export async function raceWithHedge({ chromium, node, hedgeMs = 1200, retryOnChromiumError = null } = {}) {
+export async function raceWithHedge({
+  chromium,
+  node,
+  hedgeMs = 1200,
+  retryOnChromiumError = null,
+} = {}) {
   if (typeof chromium !== "function" && !chromium?.then) {
     throw new TypeError("raceWithHedge 需要 chromium Promise");
   }
@@ -776,7 +781,12 @@ export async function raceWithHedge({ chromium, node, hedgeMs = 1200, retryOnChr
   );
   const nodeResult = (async () => {
     await new Promise((r) => setTimeout(r, Math.max(0, Number(hedgeMs) || 0)));
-    if (chromiumSettled) return { ok: false, e: new Error("Chromium 已有结果，不启用 Node 通道"), from: "node-skipped" };
+    if (chromiumSettled)
+      return {
+        ok: false,
+        e: new Error("Chromium 已有结果，不启用 Node 通道"),
+        from: "node-skipped",
+      };
     try {
       return { ok: true, v: await startNode(), from: "node" };
     } catch (e) {

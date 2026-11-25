@@ -24,10 +24,10 @@ import { basename, join } from "node:path";
 import { appClassOf } from "./uia-client.mjs";
 
 const EXPLORER = () => appClassOf("explorer");
-const VK_ENTER = 0x0D;
-const VK_CTRL_L = 0x4C;
+const VK_ENTER = 0x0d;
+const VK_CTRL_L = 0x4c;
 const VK_UP = 0x26;
-const VK_ESCAPE = 0x1B;
+const VK_ESCAPE = 0x1b;
 const VK_CTRL_C = 0x43;
 const VK_CTRL_V = 0x56;
 
@@ -38,7 +38,6 @@ const FOLDER_ITEM_NAME = "文件夹";
 // 搜索框也是 Edit+TextBox，所以必须用名称区分，否则会读到空值。
 const ADDRESS_BAR_MATCH = { controlType: "Edit", name: "地址栏" };
 const ITEM_VIEW_MATCH = { controlType: "List", name: "项目视图" };
-
 
 /**
  * 读地址栏当前路径。导航失败时标题可能也变了，地址栏是最可靠的证据。
@@ -58,7 +57,6 @@ export function samePath(a, b) {
       .toLowerCase();
   return norm(a) === norm(b);
 }
-
 
 /**
  * 把窗口条件放宽：如果给定的精确标题已不存在（导航 / 重命名都会改标题），
@@ -89,20 +87,21 @@ async function resolveLooseWindow(client, win) {
   return win;
 }
 
-
 /** 读窗口当前标题（导航后标题会变成新目录名，用它做导航结果的旁证） */
 export async function readWindowTitle(client, win) {
   try {
     const { windows } = await client.windows();
     const hit = win.hwnd
       ? windows.find((w) => Number(w.hwnd) === Number(win.hwnd))
-      : windows.find((w) => w.className === win.className && String(w.name || "").includes(String(win.name || "")));
+      : windows.find(
+          (w) =>
+            w.className === win.className && String(w.name || "").includes(String(win.name || "")),
+        );
     return hit ? String(hit.name || "") : "";
   } catch {
     return "";
   }
 }
-
 
 /**
  * 进入某个子文件夹：选中该项后按 Enter。
@@ -225,7 +224,13 @@ export async function navigate(client, path, opts = {}) {
     await client.key(await resolveLooseWindow(client, win), VK_ESCAPE, [], { settleMs: 250 });
   }
   throw new Error(
-    "导航未生效：期望 " + path + "，窗口标题实际为 " + (lastRead || "(未知)") + "（已重试 " + attempts + " 次）",
+    "导航未生效：期望 " +
+      path +
+      "，窗口标题实际为 " +
+      (lastRead || "(未知)") +
+      "（已重试 " +
+      attempts +
+      " 次）",
   );
 }
 
@@ -274,7 +279,11 @@ export async function newFolder(client, opts = {}) {
     // 第一次没成：重新进入重命名态（F2）再粘一次
     if (attempt === 1) {
       try {
-        await client.invoke(win, { controlType: "ListItem", name: "新建文件夹" }, { settleMs: 300 });
+        await client.invoke(
+          win,
+          { controlType: "ListItem", name: "新建文件夹" },
+          { settleMs: 300 },
+        );
         await client.key(win, 0x74, [], { settleMs: 700, focus: true }); // F2
         await client.selectAll(win, { settleMs: 150, focus: true });
       } catch {
@@ -302,9 +311,13 @@ export async function cancelRename(client, opts = {}) {
  */
 export async function selectItem(client, name, opts = {}) {
   const win = opts.window || { className: EXPLORER() };
-  const r = await client.invoke(win, { controlType: "ListItem", name }, {
-    settleMs: opts.settleMs ?? 600,
-  });
+  const r = await client.invoke(
+    win,
+    { controlType: "ListItem", name },
+    {
+      settleMs: opts.settleMs ?? 600,
+    },
+  );
   // 选中后工具栏按钮（复制 / 剪切 / 删除）才会从 disabled 变 enabled。
   // 立刻点「复制」会拿到「无法识别的错误」，所以这里固定等一拍。
   await sleep(opts.afterSelectMs ?? 500);
@@ -323,9 +336,13 @@ export async function copySelection(client, opts = {}) {
   let via = "";
   for (let i = 0; i < 2 && !copied; i++) {
     try {
-      await client.invoke(win, { controlType: "Button", name: "复制", nameMode: "contains" }, {
-        settleMs: opts.settleMs ?? 800,
-      });
+      await client.invoke(
+        win,
+        { controlType: "Button", name: "复制", nameMode: "contains" },
+        {
+          settleMs: opts.settleMs ?? 800,
+        },
+      );
       copied = true;
       via = "toolbar";
     } catch {
@@ -476,4 +493,3 @@ export async function runExplorerRoundTrip(deps) {
 function assertNotContains(names, target, message) {
   if (names.includes(target)) throw new Error(message);
 }
-

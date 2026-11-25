@@ -1197,10 +1197,18 @@ check("边缘黑洞识别：快速失败算、满超时不算、确定性错误�
   // Chromium 的错误码是 ERR_XXX（下划线），Node 的是 EXXX（无下划线）—— 两种都要覆盖
   assert.equal(isEdgeBlackhole(new Error("net::ERR_CONNECTION_RESET")), true, "Chromium 连接重置");
   assert.equal(isEdgeBlackhole(new Error("net::ERR_CONNECTION_CLOSED")), true);
-  assert.equal(isEdgeBlackhole(new Error("net::ERR_HTTP2_PING_FAILED")), true, "HTTP/2 连接被回收，换连接重试");
+  assert.equal(
+    isEdgeBlackhole(new Error("net::ERR_HTTP2_PING_FAILED")),
+    true,
+    "HTTP/2 连接被回收，换连接重试",
+  );
   assert.equal(isEdgeBlackhole(new Error("net::ERR_EMPTY_RESPONSE")), true);
   // 满超时 → 是限流信号，不该重试（否则请求量翻倍、更限流）
-  assert.equal(isEdgeBlackhole(new Error("下载超时（15000ms）")), false, "满超时是限流信号，交给退避处理");
+  assert.equal(
+    isEdgeBlackhole(new Error("下载超时（15000ms）")),
+    false,
+    "满超时是限流信号，交给退避处理",
+  );
   assert.equal(isEdgeBlackhole(new Error("硬超时 30000ms")), false);
   assert.equal(isEdgeBlackhole(new Error("ETIMEDOUT")), false);
   // 确定性错误
@@ -1209,7 +1217,11 @@ check("边缘黑洞识别：快速失败算、满超时不算、确定性错误�
   assert.equal(isEdgeBlackhole(new Error("空响应")), false);
   assert.equal(isEdgeBlackhole(new Error("下载已取消")), false);
   assert.equal(isEdgeBlackhole(new Error("地址不合法")), false);
-  assert.equal(isEdgeBlackhole(new Error("net::ERR_FAILED")), false, "ERR_FAILED 含义太宽泛，不自动重试");
+  assert.equal(
+    isEdgeBlackhole(new Error("net::ERR_FAILED")),
+    false,
+    "ERR_FAILED 含义太宽泛，不自动重试",
+  );
   assert.equal(isEdgeBlackhole(null), false);
 });
 
@@ -1257,7 +1269,17 @@ check("边缘黑洞重试：快速失败时确实再试一次（连接重置场�
   let retried = 0;
   let thrown = null;
   try {
-    await nodeHttpsBufferWithRetry(url, {}, { timeoutMs: 2000, retries: 1, onRetry: () => { retried += 1; } });
+    await nodeHttpsBufferWithRetry(
+      url,
+      {},
+      {
+        timeoutMs: 2000,
+        retries: 1,
+        onRetry: () => {
+          retried += 1;
+        },
+      },
+    );
   } catch (e) {
     thrown = e;
   }
@@ -1277,7 +1299,17 @@ check("边缘黑洞重试：满超时（限流信号）不重试", async () => {
   const url = `http://127.0.0.1:${port}/seg.ts`;
   let retried = 0;
   const t0 = Date.now();
-  await nodeHttpsBufferWithRetry(url, {}, { timeoutMs: 300, retries: 1, onRetry: () => { retried += 1; } }).catch(() => {});
+  await nodeHttpsBufferWithRetry(
+    url,
+    {},
+    {
+      timeoutMs: 300,
+      retries: 1,
+      onRetry: () => {
+        retried += 1;
+      },
+    },
+  ).catch(() => {});
   const elapsed = Date.now() - t0;
   await new Promise((r) => srv.close(r));
   assert.equal(retried, 0, "满超时不该重试（交给上层退避熔断）");
@@ -1329,7 +1361,12 @@ check("边缘黑洞重试：真实实现里不可解析的地址不重试", asyn
   await nodeHttpsBufferWithRetry(
     "not-a-url",
     {},
-    { retries: 1, onRetry: () => { retried += 1; } },
+    {
+      retries: 1,
+      onRetry: () => {
+        retried += 1;
+      },
+    },
   ).catch(() => {});
   assert.equal(retried, 0, "地址不合法属于确定性错误，不该重试");
 });

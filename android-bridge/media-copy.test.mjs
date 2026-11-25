@@ -3,13 +3,23 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  createFacade, MEDIA_PARAM_CONTRACT, NATIVE_EVENT_MAP,
-} from './omnibox-shim.mjs';
+import { createFacade, MEDIA_PARAM_CONTRACT, NATIVE_EVENT_MAP } from './omnibox-shim.mjs';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
-const javaDir = path.join(dir, '..', 'android-stage0', 'MiniBrowser-Android', 'android',
-  'app', 'src', 'main', 'java', 'app', 'minibrowser', 'stage0');
+const javaDir = path.join(
+  dir,
+  '..',
+  'android-stage0',
+  'MiniBrowser-Android',
+  'android',
+  'app',
+  'src',
+  'main',
+  'java',
+  'app',
+  'minibrowser',
+  'stage0',
+);
 
 /** Capacitor 桥替身：记录调用 + 支持 addListener。 */
 function mediaBridge() {
@@ -83,7 +93,9 @@ test('原生 grabberItem 事件转发到 app.js 的 onGrabberItem 回调', async
   const { bridge, fire } = mediaBridge();
   const { facade } = createFacade({ capacitorBridge: bridge });
   let received = null;
-  facade.onGrabberItem((d) => { received = d; });
+  facade.onGrabberItem((d) => {
+    received = d;
+  });
   // 等 addListener 的 Promise 微任务完成
   await Promise.resolve();
   fire('grabberItem', { id: 'cand-1', state: 'candidate', kind: 'image' });
@@ -117,7 +129,15 @@ test('Java 侧媒体桥接方法均已实现（@PluginMethod 存在性静态检�
 });
 
 test('content_probe.js 嗅探图片与视频（非仅 B 站流媒体）', () => {
-  const probePath = path.join(dir, '..', 'android-stage0', 'MiniBrowser-Android', 'www', 'native', 'content_probe.js');
+  const probePath = path.join(
+    dir,
+    '..',
+    'android-stage0',
+    'MiniBrowser-Android',
+    'www',
+    'native',
+    'content_probe.js',
+  );
   if (!fs.existsSync(probePath)) return;
   const src = fs.readFileSync(probePath, 'utf8');
   assert.ok(/img,video,source/.test(src), '探针未嗅探 img/video/source 元素');
@@ -126,7 +146,15 @@ test('content_probe.js 嗅探图片与视频（非仅 B 站流媒体）', () => 
 });
 
 test('0.1.12 拷贝栏：注入投放区、候选列表、显示隐藏、拖动与保存通道', () => {
-  const probePath = path.join(dir, '..', 'android-stage0', 'MiniBrowser-Android', 'www', 'native', 'content_probe.js');
+  const probePath = path.join(
+    dir,
+    '..',
+    'android-stage0',
+    'MiniBrowser-Android',
+    'www',
+    'native',
+    'content_probe.js',
+  );
   if (!fs.existsSync(probePath)) return;
   const src = fs.readFileSync(probePath, 'utf8');
   assert.ok(/__mbCopyBarRoot/.test(src), '未挂载拷贝栏根节点');
@@ -138,30 +166,58 @@ test('0.1.12 拷贝栏：注入投放区、候选列表、显示隐藏、拖动�
   assert.ok(/pointermove[\s\S]*?barState\.x/.test(src), '拷贝栏不支持拖动换位');
   assert.ok(/barVersion: BAR_VERSION/.test(src), '未暴露拷贝栏版本供诊断');
   assert.ok(/updateChip\(\)/.test(src), '候选数变化未同步到悬浮 chip');
-  assert.ok(/barMounted: !!document\.getElementById\('__mbCopyBarRoot'\)/.test(src), 'media 消息未回报拷贝栏挂载状态');
+  assert.ok(
+    /barMounted: !!document\.getElementById\('__mbCopyBarRoot'\)/.test(src),
+    'media 消息未回报拷贝栏挂载状态',
+  );
   // display 不能写进 cssText 带 !important，否则 style.display 切换会被盖掉。
   assert.ok(!/display:none!important/.test(src), 'display 被 !important 锁死，显示隐藏会失效');
 });
 
 test('0.1.14 拷贝栏默认左上角：避开系统返回键，且旧版右下角坐标要迁移', () => {
-  const probePath = path.join(dir, '..', 'android-stage0', 'MiniBrowser-Android', 'www', 'native', 'content_probe.js');
+  const probePath = path.join(
+    dir,
+    '..',
+    'android-stage0',
+    'MiniBrowser-Android',
+    'www',
+    'native',
+    'content_probe.js',
+  );
   if (!fs.existsSync(probePath)) return;
   const src = fs.readFileSync(probePath, 'utf8');
   const rootLine = src.split('\n').find((l) => l.includes("root = el('div'"));
-  assert.ok(rootLine && /left:10px!important;top:12px!important/.test(rootLine), '拷贝栏根节点未默认左上角');
+  assert.ok(
+    rootLine && /left:10px!important;top:12px!important/.test(rootLine),
+    '拷贝栏根节点未默认左上角',
+  );
   assert.ok(rootLine && !/right:10px|bottom:12px/.test(rootLine), '根节点仍带右下角定位');
   const miniLine = src.split('\n').find((l) => l.includes("const mini = el('div'"));
-  assert.ok(miniLine && /left:10px!important;top:12px!important/.test(miniLine), '收起圆标未默认左上角');
+  assert.ok(
+    miniLine && /left:10px!important;top:12px!important/.test(miniLine),
+    '收起圆标未默认左上角',
+  );
   const chipLine = src.split('\n').find((l) => l.includes('chipEl = el('));
   assert.ok(chipLine && /align-self:flex-start!important/.test(chipLine), 'chip 未左对齐');
   const chipIdx = src.indexOf('root.appendChild(chipEl)');
   const panelIdx = src.indexOf('root.appendChild(panelEl)');
   assert.ok(chipIdx >= 0 && panelIdx > chipIdx, '面板未在 chip 之后，未向下展开');
-  assert.ok(/saved\.v !== BAR_VERSION[\s\S]{0,90}saved\.x = null; saved\.y = null/.test(src), 'v1 右下角坐标未迁移，老用户升级后仍在右下角');
+  assert.ok(
+    /saved\.v !== BAR_VERSION[\s\S]{0,90}saved\.x = null; saved\.y = null/.test(src),
+    'v1 右下角坐标未迁移，老用户升级后仍在右下角',
+  );
 });
 
 test('0.1.15 三处拖动把柄：小条、面板标题栏、收起圆标', () => {
-  const probePath = path.join(dir, '..', 'android-stage0', 'MiniBrowser-Android', 'www', 'native', 'content_probe.js');
+  const probePath = path.join(
+    dir,
+    '..',
+    'android-stage0',
+    'MiniBrowser-Android',
+    'www',
+    'native',
+    'content_probe.js',
+  );
   if (!fs.existsSync(probePath)) return;
   const src = fs.readFileSync(probePath, 'utf8');
   assert.ok(/const attachDrag = \(handle, target, onTap\)/.test(src), '缺少通用拖动函数');
@@ -178,9 +234,15 @@ test('0.1.12 原生：save 消息交给下载器且只接受 http(s)', () => {
   const ctrlPath = path.join(javaDir, 'BrowserController.java');
   const src = fs.readFileSync(ctrlPath, 'utf8');
   assert.ok(/"save"\.equals\(type\)/.test(src), '原生未处理 save 消息');
-  const block = src.slice(src.indexOf('"save".equals(type)'), src.indexOf('"save".equals(type)') + 2600);
+  const block = src.slice(
+    src.indexOf('"save".equals(type)'),
+    src.indexOf('"save".equals(type)') + 2600,
+  );
   assert.ok(/MediaDownloader\.isHttpUrl\(url\)/.test(block), 'save 未校验 URL');
-  assert.ok(/saveMedia\(url, kind, name, referer, alternates\)/.test(block), 'save 未把 Referer / 候选交给下载器');
+  assert.ok(
+    /saveMedia\(url, kind, name, referer, alternates\)/.test(block),
+    'save 未把 Referer / 候选交给下载器',
+  );
   assert.ok(/optString\("page"/.test(block), '未读取页面地址作为 Referer');
   assert.ok(/Toast\.makeText/.test(block), 'save 无可见反馈');
   assert.ok(/webView\.post/.test(block), 'Toast 未回主线程');
@@ -190,26 +252,57 @@ test('0.1.16 空文件根因修复：Referer + 魔数校验 + 失败分类 + 候
   const dl = fs.readFileSync(path.join(javaDir, 'MediaDownloader.java'), 'utf8');
   assert.ok(!/android\.app\.DownloadManager/.test(dl), '仍在用不能带 Referer 的 DownloadManager');
   // 防盗链：请求带页面 Referer / UA / Cookie
-  assert.ok(/setRequestProperty\("Referer", referer\)/.test(dl), '未带 Referer，防盗链站点会返回空/HTML');
+  assert.ok(
+    /setRequestProperty\("Referer", referer\)/.test(dl),
+    '未带 Referer，防盗链站点会返回空/HTML',
+  );
   assert.ok(/setRequestProperty\("User-Agent", ua\)/.test(dl), '未带 UA');
   assert.ok(/setRequestProperty\("Cookie", cookie\)/.test(dl), '未带 Cookie');
   assert.ok(/setInstanceFollowRedirects\(true\)/.test(dl), '未跟随重定向');
   // 内容校验：空响应 / HTML / JSON 错误页不得落盘
   assert.ok(/total <= 0.*empty[\s\S]{0,120}0 字节/.test(dl), '未拒绝 0 字节响应');
-  assert.ok(/"html"\.equals\(magic\) \|\| "json"\.equals\(magic\)/.test(dl), '未拒绝 HTML/JSON 错误页');
+  assert.ok(
+    /"html"\.equals\(magic\) \|\| "json"\.equals\(magic\)/.test(dl),
+    '未拒绝 HTML/JSON 错误页',
+  );
   assert.ok(/static String classify\(byte\[\] h\)/.test(dl), '缺少文件头魔数分类');
   assert.ok(/tmp\.exists\(\).*tmp\.delete\(\)/.test(dl), '失败时未清理临时文件');
   // 失败原因分类 + 报告
-  assert.ok(/return "blocked"/.test(dl) && /return "expired"/.test(dl) && /return "limited"/.test(dl), '缺少 HTTP 失败分类');
-  assert.ok(/String lastError\(\)/.test(dl) && /String lastCode\(\)/.test(dl), '未暴露最近失败原因给诊断');
+  assert.ok(
+    /return "blocked"/.test(dl) && /return "expired"/.test(dl) && /return "limited"/.test(dl),
+    '缺少 HTTP 失败分类',
+  );
+  assert.ok(
+    /String lastError\(\)/.test(dl) && /String lastCode\(\)/.test(dl),
+    '未暴露最近失败原因给诊断',
+  );
   assert.ok(/MAX_ATTEMPTS = 3/.test(dl), '未做候选自动重试');
   const ctrl = fs.readFileSync(path.join(javaDir, 'BrowserController.java'), 'utf8');
   assert.ok(/out\.put\("saveLastError"/.test(ctrl), '诊断报告未输出保存失败原因');
-  assert.ok(/copyBarVersion: n\.copyBarVersion/.test(fs.readFileSync(path.join(dir, 'diagnostics-panel.mjs'), 'utf8')), '面板未渲染原生字段');
+  assert.ok(
+    /copyBarVersion: n\.copyBarVersion/.test(
+      fs.readFileSync(path.join(dir, 'diagnostics-panel.mjs'), 'utf8'),
+    ),
+    '面板未渲染原生字段',
+  );
   const panel = fs.readFileSync(path.join(dir, 'diagnostics-panel.mjs'), 'utf8');
   assert.ok(/saveLastCode: n\.saveLastCode/.test(panel), '报告未显示失败码');
-  const probe = fs.readFileSync(path.join(dir, '..', 'android-stage0', 'MiniBrowser-Android', 'www', 'native', 'content_probe.js'), 'utf8');
-  assert.ok(/type: 'save'[\s\S]{0,120}page: location\.href/.test(probe), 'save 消息未带页面地址，Referer 拿不到');
+  const probe = fs.readFileSync(
+    path.join(
+      dir,
+      '..',
+      'android-stage0',
+      'MiniBrowser-Android',
+      'www',
+      'native',
+      'content_probe.js',
+    ),
+    'utf8',
+  );
+  assert.ok(
+    /type: 'save'[\s\S]{0,120}page: location\.href/.test(probe),
+    'save 消息未带页面地址，Referer 拿不到',
+  );
 });
 
 test('0.1.13 自检：拷贝栏版本/挂载状态写入诊断报告', () => {

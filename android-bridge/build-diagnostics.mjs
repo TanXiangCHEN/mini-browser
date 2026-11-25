@@ -16,7 +16,9 @@ const body = src
   .replace(/^export async function /gm, 'async function ');
 
 const banner = '/* 由 build-diagnostics.mjs 从 diagnostics-panel.mjs 生成，请勿手改。 */\n';
-const out = banner + `(function (global) {
+const out =
+  banner +
+  `(function (global) {
 'use strict';
 ${body}
 if (global) {

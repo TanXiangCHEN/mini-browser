@@ -13,11 +13,13 @@ const dir = path.dirname(fileURLToPath(import.meta.url));
  */
 function javaGetString(obj, key, fallback = '') {
   return obj && typeof obj === 'object' && !Array.isArray(obj) && key in obj
-    ? String(obj[key]) : fallback;
+    ? String(obj[key])
+    : fallback;
 }
 function javaGetBoolean(obj, key, fallback = false) {
   return obj && typeof obj === 'object' && !Array.isArray(obj) && key in obj
-    ? Boolean(obj[key]) : fallback;
+    ? Boolean(obj[key])
+    : fallback;
 }
 
 /** 建一个记录所有原生调用的桥替身。 */
@@ -37,7 +39,16 @@ function bridgeRecorder(extra = {}) {
 
 test('契约表覆盖 8 个导航通道，且每个都有 native 方法与适配器', () => {
   const keys = Object.keys(NAV_PARAM_CONTRACT);
-  assert.deepEqual(keys.sort(), ['activate', 'back', 'close', 'ensure', 'forward', 'navigate', 'reload', 'state']);
+  assert.deepEqual(keys.sort(), [
+    'activate',
+    'back',
+    'close',
+    'ensure',
+    'forward',
+    'navigate',
+    'reload',
+    'state',
+  ]);
   for (const [channel, spec] of Object.entries(NAV_PARAM_CONTRACT)) {
     assert.equal(typeof spec.native, 'string', `${channel}.native 缺失`);
     assert.equal(typeof spec.adapt, 'function', `${channel}.adapt 缺失`);
@@ -101,7 +112,10 @@ test('back/forward/reload → 无参方法，下发空对象', async () => {
   await facade.back('tab-1-a3f2');
   await facade.forward('tab-1-a3f2');
   await facade.reload('tab-1-a3f2');
-  assert.deepEqual(calls.map((c) => c.method), ['goBack', 'goForward', 'reload']);
+  assert.deepEqual(
+    calls.map((c) => c.method),
+    ['goBack', 'goForward', 'reload'],
+  );
   for (const c of calls) assert.deepEqual(c.payload, {});
 });
 
@@ -137,22 +151,39 @@ test('state：插件实现 navState 时透传结果并补齐缺失字段', async
 });
 
 test('契约表 toGetter 与 Java 源码 getter 一一对应（静态对齐验证）', () => {
-  const javaPath = path.join(dir, '..', 'android-stage0', 'MiniBrowser-Android', 'android',
-    'app', 'src', 'main', 'java', 'app', 'minibrowser', 'stage0', 'MiniBrowserPlugin.java');
+  const javaPath = path.join(
+    dir,
+    '..',
+    'android-stage0',
+    'MiniBrowser-Android',
+    'android',
+    'app',
+    'src',
+    'main',
+    'java',
+    'app',
+    'minibrowser',
+    'stage0',
+    'MiniBrowserPlugin.java',
+  );
   if (!fs.existsSync(javaPath)) return; // 源码未就位时跳过，不误报
   const src = fs.readFileSync(javaPath, 'utf8');
   for (const [channel, spec] of Object.entries(NAV_PARAM_CONTRACT)) {
     // 定位 Java 方法体（含阶段1新增的 navState）
-    const m = new RegExp(`void\\s+${spec.native}\\s*\\(PluginCall call\\)\\s*\\{([\\s\\S]*?)\\n    \\}`).exec(src);
+    const m = new RegExp(
+      `void\\s+${spec.native}\\s*\\(PluginCall call\\)\\s*\\{([\\s\\S]*?)\\n    \\}`,
+    ).exec(src);
     assert.ok(m, `${channel}: Java 方法 ${spec.native} 未找到`);
     const body = m[1];
     for (const key of spec.toGetter) {
-      const read = body.includes(`getString("${key}"`)
-        || new RegExp(`bool\\(\\w+,\\s*"${key}"`).test(body);
+      const read =
+        body.includes(`getString("${key}"`) || new RegExp(`bool\\(\\w+,\\s*"${key}"`).test(body);
       assert.ok(read, `${channel}: Java ${spec.native} 未读取 key "${key}"`);
     }
   }
   // 幂等外部 id：Java createTab 必须调用三参重载（TabStore 幂等复用）
-  assert.ok(/controller\.createTab\([\s\S]*?\w+\.getString\("id"/.test(src),
-    'Java createTab 未透传 id 给 TabStore（会导致 activate/close UNKNOWN_TAB）');
+  assert.ok(
+    /controller\.createTab\([\s\S]*?\w+\.getString\("id"/.test(src),
+    'Java createTab 未透传 id 给 TabStore（会导致 activate/close UNKNOWN_TAB）',
+  );
 });

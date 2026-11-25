@@ -210,7 +210,7 @@ check('写盘前最后一道闸：不安全的字节绝不保存成视频文件'
 check(
   'fixture 提供图片序列清单',
   // fixture 里是单引号 '/hls/images.m3u8'，原来写双引号导致这一项长期误报（陈旧断言）。
-  () => has(e2eSrc, "'/hls/images.m3u8'") && has(e2eSrc, "frame001.jpg"),
+  () => has(e2eSrc, "'/hls/images.m3u8'") && has(e2eSrc, 'frame001.jpg'),
 );
 check(
   'E2E 覆盖「清单伪装的分片组」不落盘',
@@ -241,16 +241,19 @@ check('Chromium 通道不发 Origin 头（带 Origin 会 ERR_FAILED）', () => {
   );
   return !chromiumBlock.includes('headers.Origin');
 });
-check('Node 通道保留完整页面 URL Referer（防盗链严格按整页校验）', () =>
-  has(mainSrc, 'nodeHeaders.Referer = livePage;') && has(mainSrc, 'nodeHeaders.Origin ='),
+check(
+  'Node 通道保留完整页面 URL Referer（防盗链严格按整页校验）',
+  () => has(mainSrc, 'nodeHeaders.Referer = livePage;') && has(mainSrc, 'nodeHeaders.Origin ='),
 );
 check('Chromium 通道的 Referer 按 referrer policy 归一化', () =>
   has(mainSrc, 'const chromiumReferer = refererForChromium(livePage, url);'),
 );
-check('分片并发提速：全局 6 路 + 同 host 自适应额度', () =>
-  has(mainSrc, 'Number(opts.concurrency) || 6') &&
-  has(mainSrc, 'Number(opts.perHostConcurrency) || 4') &&
-  has(mainSrc, 'const gate = createHostGate({'),
+check(
+  '分片并发提速：全局 6 路 + 同 host 自适应额度',
+  () =>
+    has(mainSrc, 'Number(opts.concurrency) || 6') &&
+    has(mainSrc, 'Number(opts.perHostConcurrency) || 4') &&
+    has(mainSrc, 'const gate = createHostGate({'),
 );
 check('同 host 并发走 AIMD 自适应闸门（起点 2、成功加档、失败折半）', () => {
   // 实测（hhls.jfly.xyz）：并发 1 每片 1935ms，并发 2 每片 9ms（差 456 倍），

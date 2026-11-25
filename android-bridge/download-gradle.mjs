@@ -8,14 +8,20 @@ import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
 
 const [url, out, segArg] = process.argv.slice(2);
-if (!url || !out) { console.error('用法: node download-gradle.mjs <url> <out> [segments]'); process.exit(1); }
+if (!url || !out) {
+  console.error('用法: node download-gradle.mjs <url> <out> [segments]');
+  process.exit(1);
+}
 const SEG = parseInt(segArg || '8', 10);
 
 // 1) 取总大小
 const head = execFileSync('curl', ['-sIL', '-m', '30', url], { encoding: 'utf8' });
 const sizes = [...head.matchAll(/[Cc]ontent-[Ll]ength:\s*(\d+)/gi)].map((m) => +m[1]);
 const total = sizes[sizes.length - 1];
-if (!total || total < 1000000) { console.error('无法获取文件大小：' + total); process.exit(1); }
+if (!total || total < 1000000) {
+  console.error('无法获取文件大小：' + total);
+  process.exit(1);
+}
 console.log(`[dl] 总大小 ${(total / 1048576).toFixed(1)} MB，分 ${SEG} 段`);
 
 const chunk = Math.ceil(total / SEG);
@@ -35,24 +41,35 @@ for (let i = 0; i < SEG; i++) {
 
 // 真正并发：同时 spawn 所有未完成段
 console.log(`[dl] 并发启动 ${pending.length} 个下载段`);
-const jobs = pending.map(({ i, part, start, end }) =>
-  new Promise((resolve, reject) => {
-    const p = spawn('curl', ['-fsSL', '-m', '900', '--retry', '3', '-r', `${start}-${end}`, '-o', part, url],
-      { stdio: ['ignore', 'ignore', 'pipe'] });
-    let err = '';
-    p.stderr.on('data', (d) => { err += d.toString(); });
-    p.on('close', (code) => {
-      if (code === 0) { process.stdout.write(`[dl] 段${i} 完成\n`); resolve(); }
-      else reject(new Error(`段${i} curl 退出 ${code}: ${err.slice(-200)}`));
-    });
-  }),
+const jobs = pending.map(
+  ({ i, part, start, end }) =>
+    new Promise((resolve, reject) => {
+      const p = spawn(
+        'curl',
+        ['-fsSL', '-m', '900', '--retry', '3', '-r', `${start}-${end}`, '-o', part, url],
+        { stdio: ['ignore', 'ignore', 'pipe'] },
+      );
+      let err = '';
+      p.stderr.on('data', (d) => {
+        err += d.toString();
+      });
+      p.on('close', (code) => {
+        if (code === 0) {
+          process.stdout.write(`[dl] 段${i} 完成\n`);
+          resolve();
+        } else reject(new Error(`段${i} curl 退出 ${code}: ${err.slice(-200)}`));
+      });
+    }),
 );
 await Promise.all(jobs);
 
 // 2) 校验各段大小
 for (const { part, start, end } of parts) {
   const size = fs.statSync(part).size;
-  if (size !== end - start + 1) { console.error(`[dl] 段大小不符：${part} ${size} != ${end - start + 1}`); process.exit(1); }
+  if (size !== end - start + 1) {
+    console.error(`[dl] 段大小不符：${part} ${size} != ${end - start + 1}`);
+    process.exit(1);
+  }
 }
 
 // 3) 拼接

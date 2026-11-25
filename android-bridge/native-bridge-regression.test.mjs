@@ -34,7 +34,12 @@ function makeRealCapacitorShape() {
     },
     removeListener: () => {},
   };
-  return { cap, calls, listeners, emit: (event, data) => (listeners.get(event) || []).forEach((cb) => cb(data)) };
+  return {
+    cap,
+    calls,
+    listeners,
+    emit: (event, data) => (listeners.get(event) || []).forEach((cb) => cb(data)),
+  };
 }
 
 test('真机形状：无 Plugins.MiniBrowser 时，底层 nativePromise 自动构造代理，126 方法齐全', async () => {
@@ -48,14 +53,20 @@ test('真机形状：无 Plugins.MiniBrowser 时，底层 nativePromise 自动�
   const r = await facade.ensure('t1', 'https://www.baidu.com');
   assert.equal(r.ok, true);
   const createTabCall = calls.find((c) => c[1] === 'createTab');
-  assert.deepEqual(createTabCall, ['MiniBrowser', 'createTab', { id: 't1', url: 'https://www.baidu.com', activate: true }]);
+  assert.deepEqual(createTabCall, [
+    'MiniBrowser',
+    'createTab',
+    { id: 't1', url: 'https://www.baidu.com', activate: true },
+  ]);
 
   const diag = facade.__diag();
   assert.equal(diag.bridgeReady, true, '底层代理必须让 bridgeReady 变 true');
   assert.equal(diag.bridgeSource, 'nativePromise');
   assert.equal(diag.capNativePromise, true);
-  assert.ok(diag.methodCount >= NATIVE_PLUGIN_METHODS.length,
-    '所有原生方法都应挂到代理上（另含 addListener/removeListener）');
+  assert.ok(
+    diag.methodCount >= NATIVE_PLUGIN_METHODS.length,
+    '所有原生方法都应挂到代理上（另含 addListener/removeListener）',
+  );
   for (const m of NATIVE_PLUGIN_METHODS) {
     assert.equal(typeof cap.Plugins.MiniBrowser[m], 'function', `代理应包含原生方法 ${m}`);
   }
@@ -90,12 +101,20 @@ test('真机形状：事件订阅走 cap.addListener(plugin,event,cb) 三参签�
 
   const { facade } = createFacade();
   let got = null;
-  facade.onFail((p) => { got = p; });
+  facade.onFail((p) => {
+    got = p;
+  });
   await facade.ensure('t1', 'https://www.baidu.com');
   await new Promise((r) => setTimeout(r, 0));
 
   assert.ok(listeners.has('fail'), 'fail 事件应通过底层 addListener 订阅');
-  emit('fail', { tabId: 't1', code: -1, desc: 'ERROR_IO', url: 'https://www.baidu.com', explain: '底层真实错误' });
+  emit('fail', {
+    tabId: 't1',
+    code: -1,
+    desc: 'ERROR_IO',
+    url: 'https://www.baidu.com',
+    explain: '底层真实错误',
+  });
   assert.ok(got, 'app.js 回调必须收到事件');
   assert.equal(got.explain.title, '页面加载失败');
   assert.match(got.explain.detail, /底层真实错误/);
@@ -119,7 +138,9 @@ test('真机形状：Cap 晚于 install 注入时，排队调用在底层代理�
   assert.equal(r1.ok, true);
   assert.equal(r2.ok, true);
   // 事件订阅也会走 cap.addListener，只筛出真实方法调用校验顺序。
-  const methodCalls = calls.filter((c) => c[1] === 'createTab' || c[1] === 'navigate').map((c) => c[1]);
+  const methodCalls = calls
+    .filter((c) => c[1] === 'createTab' || c[1] === 'navigate')
+    .map((c) => c[1]);
   assert.deepEqual(methodCalls, ['createTab', 'navigate']);
   assert.equal(facade.__diag().pending, 0);
 

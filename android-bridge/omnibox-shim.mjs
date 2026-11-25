@@ -29,46 +29,182 @@
  * 诊断面板要调用的 getDiagnostics / probeUrl 也在其中。
  */
 export const NATIVE_PLUGIN_METHODS = Object.freeze([
-  'cancelMedia', 'closeTab', 'createTab', 'downloadControl', 'getDiagnostics',
-  'getMediaCandidates', 'getMediaCapabilities', 'getSettings', 'getTabs', 'goBack',
-  'goForward', 'grabberChooseDir', 'grabberGetConfig', 'grabberOpenDir', 'grabberResetDir',
-  'grabberSetEnabled', 'grabberSetPicker', 'listSavedMedia', 'mergeMedia', 'navState',
-  'navigate', 'openExternal', 'probeUrl', 'reload', 'saveMedia', 'setSettings', 'switchTab',
+  'cancelMedia',
+  'closeTab',
+  'createTab',
+  'downloadControl',
+  'getDiagnostics',
+  'getMediaCandidates',
+  'getMediaCapabilities',
+  'getSettings',
+  'getTabs',
+  'goBack',
+  'goForward',
+  'grabberChooseDir',
+  'grabberGetConfig',
+  'grabberOpenDir',
+  'grabberResetDir',
+  'grabberSetEnabled',
+  'grabberSetPicker',
+  'listSavedMedia',
+  'mergeMedia',
+  'navState',
+  'navigate',
+  'openExternal',
+  'probeUrl',
+  'reload',
+  'saveMedia',
+  'setSettings',
+  'switchTab',
 ]);
 
 /** 121 个唯一 omnibox 通道（实测真相源，含跨行调用）。 */
 export const REQUIRED_CHANNELS = Object.freeze([
-  'activate', 'adblockGet', 'adblockHits', 'adblockReset', 'adblockRollback', 'adblockSetCustom',
-  'adblockSetEnabled', 'adblockSetSite', 'adblockSetSource', 'adblockUpdate', 'agentClear',
-  'agentCopyConnect', 'agentHelp', 'agentSetEnabled', 'agentSetPaused', 'agentState', 'applyUpdate',
-  'appMeta', 'back', 'checkUpdate', 'close', 'diagnose', 'downloadControl', 'ensure', 'find',
-  'forward', 'getProxy', 'getUpdateSource', 'grabberChooseDir', 'grabberGetConfig', 'grabberOpenDir',
+  'activate',
+  'adblockGet',
+  'adblockHits',
+  'adblockReset',
+  'adblockRollback',
+  'adblockSetCustom',
+  'adblockSetEnabled',
+  'adblockSetSite',
+  'adblockSetSource',
+  'adblockUpdate',
+  'agentClear',
+  'agentCopyConnect',
+  'agentHelp',
+  'agentSetEnabled',
+  'agentSetPaused',
+  'agentState',
+  'applyUpdate',
+  'appMeta',
+  'back',
+  'checkUpdate',
+  'close',
+  'diagnose',
+  'downloadControl',
+  'ensure',
+  'find',
+  'forward',
+  'getProxy',
+  'getUpdateSource',
+  'grabberChooseDir',
+  'grabberGetConfig',
+  'grabberOpenDir',
   'newWindow',
-  'grabberResetDir', 'grabberSetEnabled', 'grabberSetPicker', 'isElectron', 'mute', 'navigate',
-  'onAgentState', 'onAudio', 'onCrash', 'onDownload', 'onFail', 'onGrabberItem', 'onGrabberState',
-  'onGrabberToast', 'onHibernated', 'onLoading', 'onOpenTab', 'onPermissionCancel',
-  'onPermissionRequest', 'onPrivacyAlert', 'onPrivacyUpdate', 'onRoundtableState', 'onShortcut',
-  'onTitle', 'onUrl', 'onVaultHint', 'perfEnabled', 'perfFrame', 'permissionClearAll',
-  'permissionList', 'permissionRespond', 'permissionRevoke', 'printDialog', 'printPdf',
-  'privacyClearData', 'privacyGet', 'privacyResetStats', 'privacySetEnabled', 'privacySetLevel',
-  'privacySetOption', 'reload', 'reputationCheck', 'reputationGet', 'reputationImport',
-  'reputationRemoveAllow', 'reputationRemoveCustom', 'reputationReset', 'reputationSetLevel',
-  'roundtableAdd', 'roundtableAnswer', 'roundtableClear', 'roundtableConfig', 'roundtableCopyConnect',
-  'roundtableGroupNew', 'roundtableGroupRemove', 'roundtableGroupRename', 'roundtableGroupSwitch',
-  'roundtableRemove', 'roundtableSetEnabled', 'roundtableStart', 'roundtableState', 'roundtableStop',
-  'roundtableUserSay', 'screenshot', 'setChromeTheme', 'setLayout', 'setProxy', 'setUpdateSource',
-  'state', 'toggleFullScreen', 'translateGet', 'translatePage', 'translateRestore', 'translateSet',
-  'translateTest', 'vaultAdd', 'vaultCurrent', 'vaultDestroy', 'vaultFill', 'vaultGenerate',
-  'vaultGet', 'vaultList', 'vaultLock', 'vaultMatches', 'vaultRemove', 'vaultSetAutoLock',
-  'vaultSetup', 'vaultUnlock', 'windowId',
+  'grabberResetDir',
+  'grabberSetEnabled',
+  'grabberSetPicker',
+  'isElectron',
+  'mute',
+  'navigate',
+  'onAgentState',
+  'onAudio',
+  'onCrash',
+  'onDownload',
+  'onFail',
+  'onGrabberItem',
+  'onGrabberState',
+  'onGrabberToast',
+  'onHibernated',
+  'onLoading',
+  'onOpenTab',
+  'onPermissionCancel',
+  'onPermissionRequest',
+  'onPrivacyAlert',
+  'onPrivacyUpdate',
+  'onRoundtableState',
+  'onShortcut',
+  'onTitle',
+  'onUrl',
+  'onVaultHint',
+  'perfEnabled',
+  'perfFrame',
+  'permissionClearAll',
+  'permissionList',
+  'permissionRespond',
+  'permissionRevoke',
+  'printDialog',
+  'printPdf',
+  'privacyClearData',
+  'privacyGet',
+  'privacyResetStats',
+  'privacySetEnabled',
+  'privacySetLevel',
+  'privacySetOption',
+  'reload',
+  'reputationCheck',
+  'reputationGet',
+  'reputationImport',
+  'reputationRemoveAllow',
+  'reputationRemoveCustom',
+  'reputationReset',
+  'reputationSetLevel',
+  'roundtableAdd',
+  'roundtableAnswer',
+  'roundtableClear',
+  'roundtableConfig',
+  'roundtableCopyConnect',
+  'roundtableGroupNew',
+  'roundtableGroupRemove',
+  'roundtableGroupRename',
+  'roundtableGroupSwitch',
+  'roundtableRemove',
+  'roundtableSetEnabled',
+  'roundtableStart',
+  'roundtableState',
+  'roundtableStop',
+  'roundtableUserSay',
+  'screenshot',
+  'setChromeTheme',
+  'setLayout',
+  'setProxy',
+  'setUpdateSource',
+  'state',
+  'toggleFullScreen',
+  'translateGet',
+  'translatePage',
+  'translateRestore',
+  'translateSet',
+  'translateTest',
+  'vaultAdd',
+  'vaultCurrent',
+  'vaultDestroy',
+  'vaultFill',
+  'vaultGenerate',
+  'vaultGet',
+  'vaultList',
+  'vaultLock',
+  'vaultMatches',
+  'vaultRemove',
+  'vaultSetAutoLock',
+  'vaultSetup',
+  'vaultUnlock',
+  'windowId',
 ]);
 
 /** 事件订阅类通道：app.js 传入回调，原生层后续触发。 */
 export const EVENT_CHANNELS = Object.freeze([
-  'onAgentState', 'onAudio', 'onCrash', 'onDownload', 'onFail', 'onGrabberItem', 'onGrabberState',
-  'onGrabberToast', 'onHibernated', 'onLoading', 'onOpenTab', 'onPermissionCancel',
-  'onPermissionRequest', 'onPrivacyAlert', 'onPrivacyUpdate', 'onRoundtableState', 'onShortcut',
-  'onTitle', 'onUrl', 'onVaultHint',
+  'onAgentState',
+  'onAudio',
+  'onCrash',
+  'onDownload',
+  'onFail',
+  'onGrabberItem',
+  'onGrabberState',
+  'onGrabberToast',
+  'onHibernated',
+  'onLoading',
+  'onOpenTab',
+  'onPermissionCancel',
+  'onPermissionRequest',
+  'onPrivacyAlert',
+  'onPrivacyUpdate',
+  'onRoundtableState',
+  'onShortcut',
+  'onTitle',
+  'onUrl',
+  'onVaultHint',
 ]);
 
 /**
@@ -96,19 +232,28 @@ export const NAV_PARAM_CONTRACT = Object.freeze({
   // id 必须透传：app.js 的 tab id 是 tab-N-xxxx（app.js:1096），Java TabStore 原来是 UUID；
   // 若 ensure 不透传，后续 activate/close 用 app.js 的 id 到 Java 必然 UNKNOWN_TAB。
   // 阶段1已让 Java createTab 接受外部 id 并幂等复用（对齐 Electron ensureView 语义）。
-  ensure: { native: 'createTab', toGetter: ['id', 'url', 'activate'],
-    adapt: (tabId, url) => ({ id: String(tabId ?? ''), url: String(url ?? ''), activate: true }) },
+  ensure: {
+    native: 'createTab',
+    toGetter: ['id', 'url', 'activate'],
+    adapt: (tabId, url) => ({ id: String(tabId ?? ''), url: String(url ?? ''), activate: true }),
+  },
 
   // app.js: activate(tab.id | null, bounds) → Electron tab:activate {tabId,bounds}
   // Java switchTab 读 "id"；bounds 由原生 WebView 自己布局，不上报（setLayout 亦空实现）。
   // tabId=null 表示回起始页（app.js:1643），下发空 id 让 Java 走「隐藏内容视图」语义。
-  activate: { native: 'switchTab', toGetter: ['id'],
-    adapt: (tabId) => ({ id: tabId == null ? '' : String(tabId) }) },
+  activate: {
+    native: 'switchTab',
+    toGetter: ['id'],
+    adapt: (tabId) => ({ id: tabId == null ? '' : String(tabId) }),
+  },
 
   // app.js: navigate(tab.id, url, {incognito}) → Electron tab:navigate {tabId,url,incognito}
   // Java navigate 读 "url"；单 WebView 作用于活动标签，tabId 仅作身份提示，不下发。
-  navigate: { native: 'navigate', toGetter: ['url'],
-    adapt: (_tabId, url) => ({ url: String(url ?? '') }) },
+  navigate: {
+    native: 'navigate',
+    toGetter: ['url'],
+    adapt: (_tabId, url) => ({ url: String(url ?? '') }),
+  },
 
   // app.js: back(tab.id)/forward(tab.id)/reload(tab.id) → Electron tab:{back,forward,reload} {tabId}
   // Java goBack/goForward/reload 为无参方法，返回 {changed} / void。
@@ -117,15 +262,22 @@ export const NAV_PARAM_CONTRACT = Object.freeze({
   reload: { native: 'reload', toGetter: [], adapt: () => ({}) },
 
   // app.js: close(id) → Electron tab:close {tabId}；Java closeTab 读 "id"。
-  close: { native: 'closeTab', toGetter: ['id'],
-    adapt: (id) => ({ id: id == null ? '' : String(id) }) },
+  close: {
+    native: 'closeTab',
+    toGetter: ['id'],
+    adapt: (id) => ({ id: id == null ? '' : String(id) }),
+  },
 
   // app.js: state(tabId).then(s => s.canGoBack/s.canGoForward)  (app.js:1721-1727)
   // Electron nav:state 返回 {canGoBack,canGoForward,loading,url}  (main.mjs:4148)
   // 阶段0 Capacitor 无 navState 方法 → 由 shim 合成等价返回（见 state() 专门实现），
   // 不映射到 getTabs：后者返回 {tabs,activeId}，缺 canGoBack 会让导航按钮永久禁用。
-  state: { native: 'navState', toGetter: ['id'], synthesized: true,
-    adapt: (tabId) => ({ id: tabId == null ? '' : String(tabId) }) },
+  state: {
+    native: 'navState',
+    toGetter: ['id'],
+    synthesized: true,
+    adapt: (tabId) => ({ id: tabId == null ? '' : String(tabId) }),
+  },
 });
 
 /**
@@ -135,18 +287,34 @@ export const NAV_PARAM_CONTRACT = Object.freeze({
  */
 export const MEDIA_PARAM_CONTRACT = Object.freeze({
   grabberGetConfig: { native: 'grabberGetConfig', toGetter: [], adapt: () => ({}) },
-  grabberSetEnabled: { native: 'grabberSetEnabled', toGetter: ['enabled'],
-    adapt: (enabled) => ({ enabled: !!enabled }) },
-  grabberSetPicker: { native: 'grabberSetPicker', toGetter: ['enabled'],
-    adapt: (enabled) => ({ enabled: !!enabled }) },
+  grabberSetEnabled: {
+    native: 'grabberSetEnabled',
+    toGetter: ['enabled'],
+    adapt: (enabled) => ({ enabled: !!enabled }),
+  },
+  grabberSetPicker: {
+    native: 'grabberSetPicker',
+    toGetter: ['enabled'],
+    adapt: (enabled) => ({ enabled: !!enabled }),
+  },
   grabberChooseDir: { native: 'grabberChooseDir', toGetter: [], adapt: () => ({}) },
   grabberResetDir: { native: 'grabberResetDir', toGetter: [], adapt: () => ({}) },
   grabberOpenDir: { native: 'grabberOpenDir', toGetter: [], adapt: () => ({}) },
-  downloadControl: { native: 'downloadControl', toGetter: ['act', 'path'],
-    adapt: (act, _id, opts) => ({ act: String(act ?? ''), path: String(opts?.path ?? '') }) },
+  downloadControl: {
+    native: 'downloadControl',
+    toGetter: ['act', 'path'],
+    adapt: (act, _id, opts) => ({ act: String(act ?? ''), path: String(opts?.path ?? '') }),
+  },
   // 新增能力（app.js 未直接调用，供手机端面板/测试使用）：
-  saveMedia: { native: 'saveMedia', toGetter: ['url', 'kind', 'filename'],
-    adapt: (url, kind, filename) => ({ url: String(url ?? ''), kind: String(kind ?? 'image'), filename: String(filename ?? '') }) },
+  saveMedia: {
+    native: 'saveMedia',
+    toGetter: ['url', 'kind', 'filename'],
+    adapt: (url, kind, filename) => ({
+      url: String(url ?? ''),
+      kind: String(kind ?? 'image'),
+      filename: String(filename ?? ''),
+    }),
+  },
   getMediaCandidates: { native: 'getMediaCandidates', toGetter: [], adapt: () => ({}) },
   listSavedMedia: { native: 'listSavedMedia', toGetter: [], adapt: () => ({}) },
 });
@@ -168,7 +336,10 @@ export const NATIVE_EVENT_MAP = Object.freeze({
 
 /** state() 合成返回的 Electron 等价默认值（阶段0无真实导航历史查询）。 */
 const NAV_STATE_FALLBACK = Object.freeze({
-  canGoBack: false, canGoForward: false, loading: false, url: '',
+  canGoBack: false,
+  canGoForward: false,
+  loading: false,
+  url: '',
 });
 
 /**
@@ -246,7 +417,10 @@ export function normalizeFailPayload(payload) {
   if (!payload || typeof payload !== 'object') return payload;
   const raw = payload.explain;
   if (raw && typeof raw === 'object' && typeof raw.detail === 'string') {
-    return { ...payload, explain: { title: raw.title || '页面加载失败', detail: withBuildTag(raw.detail) } };
+    return {
+      ...payload,
+      explain: { title: raw.title || '页面加载失败', detail: withBuildTag(raw.detail) },
+    };
   }
   const hint = WEBVIEW_ERROR_DETAIL[String(payload.code)] || '请检查手机网络后重试。';
   const detail = typeof raw === 'string' && raw ? `${raw}；${hint}` : hint;
@@ -271,8 +445,8 @@ export function createFacade(opts = {}) {
   const injectedBridge = opts.capacitorBridge ?? null;
   const observe = opts.onNativeCall ?? (() => {});
   const listeners = new Map();
-  const pending = [];              // 桥未就绪时排队的原生调用
-  let eventsSubscribed = false;    // addListener 是否已挂上
+  const pending = []; // 桥未就绪时排队的原生调用
+  let eventsSubscribed = false; // addListener 是否已挂上
   let flushScheduled = false;
 
   // ── 真机根因修复（0.1.3-nativebridge）─────────────────────────────────────────
@@ -305,13 +479,17 @@ export function createFacade(opts = {}) {
         return Promise.resolve(h ?? {});
       }
       // 兜底：无 cap.addListener 时用 nativeCallback 注册 addListener 方法。
-      return Promise.resolve(cap.nativeCallback('MiniBrowser', 'addListener', { eventName }, cb) ?? {});
+      return Promise.resolve(
+        cap.nativeCallback('MiniBrowser', 'addListener', { eventName }, cb) ?? {},
+      );
     };
     nativeBridgeProxy.removeListener = (eventName, cb, callbackId) => {
       try {
         if (cap.removeListener) cap.removeListener('MiniBrowser', callbackId, eventName, cb);
         else cap.nativeCallback('MiniBrowser', 'removeListener', { eventName, callbackId }, cb);
-      } catch { /* 移除失败不影响导航 */ }
+      } catch {
+        /* 移除失败不影响导航 */
+      }
       return Promise.resolve({});
     };
     nativeBridgeProxy.__source = 'nativePromise';
@@ -322,12 +500,20 @@ export function createFacade(opts = {}) {
     try {
       if (!window.Capacitor) window.Capacitor = cap;
       if (!window.Capacitor.Plugins) {
-        Object.defineProperty(window.Capacitor, 'Plugins', { value: {}, writable: true, configurable: true });
+        Object.defineProperty(window.Capacitor, 'Plugins', {
+          value: {},
+          writable: true,
+          configurable: true,
+        });
       }
       Object.defineProperty(window.Capacitor.Plugins, 'MiniBrowser', {
-        value: nativeBridgeProxy, writable: true, configurable: true,
+        value: nativeBridgeProxy,
+        writable: true,
+        configurable: true,
       });
-    } catch { /* 只读 Cap 对象不影响本地代理使用 */ }
+    } catch {
+      /* 只读 Cap 对象不影响本地代理使用 */
+    }
     return nativeBridgeProxy;
   };
 
@@ -353,7 +539,12 @@ export function createFacade(opts = {}) {
     const finalPayload = channel === 'onFail' ? normalizeFailPayload(payload) : payload;
     let n = 0;
     for (const cb of set) {
-      try { cb(finalPayload); n++; } catch { /* 单个订阅者异常不影响其他 */ }
+      try {
+        cb(finalPayload);
+        n++;
+      } catch {
+        /* 单个订阅者异常不影响其他 */
+      }
     }
     return n;
   };
@@ -366,7 +557,9 @@ export function createFacade(opts = {}) {
     eventsSubscribed = true;
     for (const [nativeEvent, uiChannel] of Object.entries(NATIVE_EVENT_MAP)) {
       try {
-        Promise.resolve(bridge.addListener(nativeEvent, (payload) => emit(uiChannel, payload))).catch(() => {});
+        Promise.resolve(
+          bridge.addListener(nativeEvent, (payload) => emit(uiChannel, payload)),
+        ).catch(() => {});
       } catch {
         // 单个事件注册失败不影响其他事件。
       }
@@ -399,7 +592,10 @@ export function createFacade(opts = {}) {
       const bridge = resolveBridge();
       if (!bridge) {
         // 桥还没注入（真机常见）：轮询等待，最多 ~10s；期间调用安全排队。
-        if ((tick.n = (tick.n || 0) + 1) < 100) { setTimeout(tick, 100); return; }
+        if ((tick.n = (tick.n || 0) + 1) < 100) {
+          setTimeout(tick, 100);
+          return;
+        }
         flushScheduled = false;
         // 超时仍未就绪：兑现剩余排队调用为失败，避免调用方永久悬挂。
         const queued = pending.splice(0, pending.length);
@@ -471,7 +667,10 @@ export function createFacade(opts = {}) {
   let navWatchTabId = null;
   let navWatchUrl = '';
   const clearNavWatch = () => {
-    if (navWatchTimer != null) { clearTimeout(navWatchTimer); navWatchTimer = null; }
+    if (navWatchTimer != null) {
+      clearTimeout(navWatchTimer);
+      navWatchTimer = null;
+    }
   };
   // 原生 loading/fail 事件到达时撤销看门狗（在 emit 之前挂一个轻量钩子）。
   const originalNavigate = facade.navigate;
@@ -492,7 +691,9 @@ export function createFacade(opts = {}) {
             new Promise((r) => setTimeout(() => r(null), 1200)),
           ]);
           if (st && typeof st === 'object' && 'loading' in st) reallyLoading = !!st.loading;
-        } catch { /* 查不到就按未结束处理 */ }
+        } catch {
+          /* 查不到就按未结束处理 */
+        }
         if (!reallyLoading) return; // 页面其实已完成，撤销误报
         // 仍未结束才兜底；explain 用对象形状，emit 里还会再归一化一次保底。
         emit('onFail', {
@@ -585,11 +786,19 @@ export function createFacade(opts = {}) {
   /** 诊断版专用：暴露桥/队列/订阅内部状态，供应用内诊断面板取证。只读，不改变行为。 */
   facade.__diag = () => {
     const bridge = resolveBridge();
-    const methods = bridge ? Object.keys(bridge).filter((k) => typeof bridge[k] === 'function') : [];
+    const methods = bridge
+      ? Object.keys(bridge).filter((k) => typeof bridge[k] === 'function')
+      : [];
     const cap = typeof window !== 'undefined' ? window.Capacitor : null;
     return {
       bridgeReady: !!bridge,
-      bridgeSource: bridge ? (injectedBridge ? 'injected' : (cap?.Plugins?.MiniBrowser === bridge && bridge.__source ? bridge.__source : 'standard')) : 'none',
+      bridgeSource: bridge
+        ? injectedBridge
+          ? 'injected'
+          : cap?.Plugins?.MiniBrowser === bridge && bridge.__source
+            ? bridge.__source
+            : 'standard'
+        : 'none',
       capPresent: !!cap,
       capNativePromise: typeof cap?.nativePromise === 'function',
       capAddListener: typeof cap?.addListener === 'function',
@@ -625,7 +834,11 @@ export function installMobileFetchGuard() {
   const nativeFetch = window.fetch.bind(window);
   window.fetch = (input, init) => {
     let url = '';
-    try { url = typeof input === 'string' ? input : (input && input.url) || ''; } catch { /* ignore */ }
+    try {
+      url = typeof input === 'string' ? input : (input && input.url) || '';
+    } catch {
+      /* ignore */
+    }
     if (/\/api\/(query|visit)(?:[?#]|$)/.test(url)) {
       return Promise.reject(new Error('MOBILE_ENGINE_UNAVAILABLE'));
     }
@@ -643,14 +856,22 @@ export function installMobileFetchGuard() {
 export function migrateDefaultEngine() {
   if (typeof window === 'undefined') return false;
   let storage;
-  try { storage = window.localStorage; } catch { return false; }
+  try {
+    storage = window.localStorage;
+  } catch {
+    return false;
+  }
   if (!storage) return false;
   const FLAG = 'mb.mobile.engine.migrated.v1';
   try {
     if (storage.getItem(FLAG)) return false;
     const KEY = 'mini-browser.v1#w1';
     let data = null;
-    try { data = JSON.parse(storage.getItem(KEY) || 'null'); } catch { data = null; }
+    try {
+      data = JSON.parse(storage.getItem(KEY) || 'null');
+    } catch {
+      data = null;
+    }
     if (data && data.settings && data.settings.engine === 'bing') {
       data.settings.engine = 'baidu';
       storage.setItem(KEY, JSON.stringify(data));

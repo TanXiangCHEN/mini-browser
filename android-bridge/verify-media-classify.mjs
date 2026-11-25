@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const SRC = path.join(ROOT, 'android-stage0/MiniBrowser-Android/android/app/src/main/java/app/minibrowser/stage0/MediaDownloader.java');
+const SRC = path.join(
+  ROOT,
+  'android-stage0/MiniBrowser-Android/android/app/src/main/java/app/minibrowser/stage0/MediaDownloader.java',
+);
 const TMP = path.join(ROOT, '.tmp', 'media-classify');
 const JDK = path.join(ROOT, 'android-stage0/.toolchain/jdk-21.0.13+9/bin');
 fs.mkdirSync(TMP, { recursive: true });
@@ -54,9 +57,19 @@ ${nameSrc}
   }
 }`;
 fs.writeFileSync(path.join(TMP, 'ClassifyHarness.java'), harness, 'utf8');
-const javac = spawnSync(path.join(JDK, 'javac.exe'), ['-encoding', 'UTF-8', 'ClassifyHarness.java'], { cwd: TMP, encoding: 'utf8' });
-if (javac.status !== 0) { console.error(javac.stderr); process.exit(1); }
-const java = spawnSync(path.join(JDK, 'java.exe'), ['-Dfile.encoding=UTF-8', 'ClassifyHarness'], { cwd: TMP, encoding: 'utf8' });
+const javac = spawnSync(
+  path.join(JDK, 'javac.exe'),
+  ['-encoding', 'UTF-8', 'ClassifyHarness.java'],
+  { cwd: TMP, encoding: 'utf8' },
+);
+if (javac.status !== 0) {
+  console.error(javac.stderr);
+  process.exit(1);
+}
+const java = spawnSync(path.join(JDK, 'java.exe'), ['-Dfile.encoding=UTF-8', 'ClassifyHarness'], {
+  cwd: TMP,
+  encoding: 'utf8',
+});
 process.stdout.write(java.stdout);
 if (java.stderr) process.stderr.write(java.stderr);
 process.exit(java.status ?? 1);

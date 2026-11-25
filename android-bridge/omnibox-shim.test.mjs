@@ -1,7 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createFacade, REQUIRED_CHANNELS, EVENT_CHANNELS, NATIVE_EVENT_MAP, installMobileFetchGuard, install, migrateDefaultEngine, MOBILE_BUILD } from './omnibox-shim.mjs';
+import {
+  createFacade,
+  REQUIRED_CHANNELS,
+  EVENT_CHANNELS,
+  NATIVE_EVENT_MAP,
+  installMobileFetchGuard,
+  install,
+  migrateDefaultEngine,
+  MOBILE_BUILD,
+} from './omnibox-shim.mjs';
 
 test('REQUIRED_CHANNELS 数量与实测真相源一致（121）', () => {
   assert.equal(REQUIRED_CHANNELS.length, 121);
@@ -22,7 +31,9 @@ test('isElectron 是布尔属性 true（app.js:160 存在性判定）', () => {
 test('事件通道可注册订阅并被 emit 触发', () => {
   const { facade, emit } = createFacade();
   let got = null;
-  facade.onTitle((p) => { got = p; });
+  facade.onTitle((p) => {
+    got = p;
+  });
   const n = emit('onTitle', { tabId: 't1', title: '示例' });
   assert.equal(n, 1);
   assert.deepEqual(got, { tabId: 't1', title: '示例' });
@@ -45,7 +56,9 @@ test('Capacitor addListener 收到的原生事件转发到 app.js 订阅通道',
   };
   const { facade } = createFacade({ capacitorBridge: bridge });
   let got = null;
-  facade.onLoading((p) => { got = p; });
+  facade.onLoading((p) => {
+    got = p;
+  });
   assert.ok(handlers.has('loading'));
   handlers.get('loading')({ tabId: 't1', loading: true, url: 'https://example.com' });
   assert.deepEqual(got, { tabId: 't1', loading: true, url: 'https://example.com' });
@@ -54,7 +67,9 @@ test('Capacitor addListener 收到的原生事件转发到 app.js 订阅通道',
 test('事件订阅返回退订函数，退订后不再触发', () => {
   const { facade, emit } = createFacade();
   let count = 0;
-  const off = facade.onFail(() => { count++; });
+  const off = facade.onFail(() => {
+    count++;
+  });
   emit('onFail', {});
   off();
   emit('onFail', {});
@@ -80,7 +95,10 @@ test('原生桥接映射：ensure→createTab、back→goBack、navigate→navig
   await facade.ensure('t1', 'https://example.com');
   await facade.back('t1');
   await facade.navigate('t1', 'https://example.org');
-  assert.deepEqual(calls.map((c) => c.m), ['createTab', 'goBack', 'navigate']);
+  assert.deepEqual(
+    calls.map((c) => c.m),
+    ['createTab', 'goBack', 'navigate'],
+  );
 });
 
 test('桥未就绪时原生调用返回已解析 Promise，不抛异常', async () => {
@@ -108,13 +126,19 @@ test('手机端检索引擎请求立即失败，其他 fetch 原样透传', asyn
   // 在 Node 里模拟 window.fetch；guard 只拦 /api/query 与 /api/visit。
   const originalWindow = globalThis.window;
   const calls = [];
-  const nativeFetch = (u) => { calls.push(u); return Promise.resolve({ ok: true, url: u }); };
+  const nativeFetch = (u) => {
+    calls.push(u);
+    return Promise.resolve({ ok: true, url: u });
+  };
   globalThis.window = { fetch: nativeFetch };
   try {
     assert.equal(installMobileFetchGuard(), true);
     assert.equal(installMobileFetchGuard(), true, '重复安装应幂等');
     await assert.rejects(() => window.fetch('/api/query'), /MOBILE_ENGINE_UNAVAILABLE/);
-    await assert.rejects(() => window.fetch('http://localhost:4321/api/visit'), /MOBILE_ENGINE_UNAVAILABLE/);
+    await assert.rejects(
+      () => window.fetch('http://localhost:4321/api/visit'),
+      /MOBILE_ENGINE_UNAVAILABLE/,
+    );
     const ok = await window.fetch('https://example.com/page');
     assert.equal(ok.ok, true);
     assert.deepEqual(calls, ['https://example.com/page'], '非引擎请求必须透传原生 fetch');
@@ -138,9 +162,18 @@ test('桥延迟注入时，导航指令被排队并在桥到位后按序重放',
   const originalWindow = globalThis.window;
   const calls = [];
   const bridge = {
-    createTab: (a) => { calls.push(['createTab', a]); return Promise.resolve({ ok: true }); },
-    switchTab: (a) => { calls.push(['switchTab', a]); return Promise.resolve({ ok: true }); },
-    navigate: (a) => { calls.push(['navigate', a]); return Promise.resolve({ ok: true }); },
+    createTab: (a) => {
+      calls.push(['createTab', a]);
+      return Promise.resolve({ ok: true });
+    },
+    switchTab: (a) => {
+      calls.push(['switchTab', a]);
+      return Promise.resolve({ ok: true });
+    },
+    navigate: (a) => {
+      calls.push(['navigate', a]);
+      return Promise.resolve({ ok: true });
+    },
     addListener: () => Promise.resolve({ remove() {} }),
   };
   // 模拟真机：install 时 window 存在但 Capacitor 还没注入。
@@ -160,7 +193,10 @@ test('桥延迟注入时，导航指令被排队并在桥到位后按序重放',
   assert.equal(r1.ok, true);
   assert.equal(r2.ok, true);
   assert.equal(r3.ok, true);
-  assert.deepEqual(calls.map((c) => c[0]), ['createTab', 'switchTab', 'navigate']);
+  assert.deepEqual(
+    calls.map((c) => c[0]),
+    ['createTab', 'switchTab', 'navigate'],
+  );
   assert.equal(calls[0][1].url, 'https://example.com');
 
   if (originalWindow === undefined) delete globalThis.window;
@@ -179,29 +215,52 @@ test('失败事件 explain 统一归一化为 {title,detail}，不再出现 unde
   // 旧版原生与看门狗都发字符串 → 界面显示「undefined（错误码 -1）」。
   const { facade, emit } = createFacade();
   let got = null;
-  facade.onFail((p) => { got = p; });
+  facade.onFail((p) => {
+    got = p;
+  });
 
-  emit('onFail', { tabId: 't1', code: -1, desc: 'ERROR_IO', url: 'https://x', explain: '一段字符串说明' });
+  emit('onFail', {
+    tabId: 't1',
+    code: -1,
+    desc: 'ERROR_IO',
+    url: 'https://x',
+    explain: '一段字符串说明',
+  });
   assert.equal(got.explain.title, '页面加载失败');
   assert.match(got.explain.detail, /一段字符串说明/);
   assert.match(got.explain.detail, /网络|重试/, '字符串 explain 必须补充对应错误码的中文归因');
 
-  emit('onFail', { tabId: 't1', code: -11, desc: 'SSL', url: 'https://x', explain: { title: '证书失败', detail: '证书无效' } });
+  emit('onFail', {
+    tabId: 't1',
+    code: -11,
+    desc: 'SSL',
+    url: 'https://x',
+    explain: { title: '证书失败', detail: '证书无效' },
+  });
   assert.equal(got.explain.title, '证书失败', '已是对象形状时标题不被覆盖');
   assert.match(got.explain.detail, /证书无效/);
-  assert.match(got.explain.detail, new RegExp(`构建 ${MOBILE_BUILD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`), '失败文案带可见构建号，便于截图确认版本');
+  assert.match(
+    got.explain.detail,
+    new RegExp(`构建 ${MOBILE_BUILD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+    '失败文案带可见构建号，便于截图确认版本',
+  );
 });
 
 test('桥延迟注入时，原生事件订阅在桥到位后自动补挂并生效', async () => {
   const originalWindow = globalThis.window;
   const handlers = new Map();
   const bridge = {
-    addListener: (name, handler) => { handlers.set(name, handler); return Promise.resolve({ remove() {} }); },
+    addListener: (name, handler) => {
+      handlers.set(name, handler);
+      return Promise.resolve({ remove() {} });
+    },
   };
   globalThis.window = {};
   const { facade } = createFacade();
   let gotLoading = null;
-  facade.onLoading((p) => { gotLoading = p; });
+  facade.onLoading((p) => {
+    gotLoading = p;
+  });
 
   // 桥到位 + 探测
   globalThis.window.Capacitor = { Plugins: { MiniBrowser: bridge } };
@@ -218,7 +277,12 @@ test('桥延迟注入时，原生事件订阅在桥到位后自动补挂并生�
 
 test('openExternal 通道把网址下发给原生系统浏览器', async () => {
   const calls = [];
-  const bridge = { openExternal: (p) => { calls.push(p); return Promise.resolve({ ok: true }); } };
+  const bridge = {
+    openExternal: (p) => {
+      calls.push(p);
+      return Promise.resolve({ ok: true });
+    },
+  };
   const { facade } = createFacade({ capacitorBridge: bridge });
   const r = await facade.openExternal('https://www.bilibili.com');
   assert.deepEqual(calls, [{ url: 'https://www.bilibili.com' }]);
@@ -229,10 +293,18 @@ test('install 拦截 window.open，失败卡片按钮转交系统浏览器而非
   const originalWindow = globalThis.window;
   let nativeCalled = false;
   let externalUrl = null;
-  const bridge = { openExternal: (p) => { externalUrl = p.url; return Promise.resolve({ ok: true }); } };
+  const bridge = {
+    openExternal: (p) => {
+      externalUrl = p.url;
+      return Promise.resolve({ ok: true });
+    },
+  };
   globalThis.window = {
     document: {}, // 触发 install 内的能力检测
-    open: () => { nativeCalled = true; return {}; },
+    open: () => {
+      nativeCalled = true;
+      return {};
+    },
     fetch: () => Promise.resolve({}),
     Capacitor: { Plugins: { MiniBrowser: bridge } },
   };
@@ -264,7 +336,11 @@ test('移动端默认引擎从 bing 一次性迁移到 baidu（不覆盖用户�
   store.set('mini-browser.v1#w1', JSON.stringify({ settings: { engine: 'bing', theme: 'dark' } }));
   assert.equal(migrateDefaultEngine(), true);
   assert.equal(JSON.parse(store.get('mini-browser.v1#w1')).settings.engine, 'baidu');
-  assert.equal(JSON.parse(store.get('mini-browser.v1#w1')).settings.theme, 'dark', '其他设置不被破坏');
+  assert.equal(
+    JSON.parse(store.get('mini-browser.v1#w1')).settings.theme,
+    'dark',
+    '其他设置不被破坏',
+  );
   // 场景2：迁移幂等，且用户之后改回 bing 不再被强制改
   store.set('mini-browser.v1#w1', JSON.stringify({ settings: { engine: 'bing' } }));
   assert.equal(migrateDefaultEngine(), false, '已迁移过则不再执行');
@@ -275,10 +351,18 @@ test('移动端默认引擎从 bing 一次性迁移到 baidu（不覆盖用户�
 });
 
 test('构建号常量存在且写入失败文案', () => {
-  assert.match(MOBILE_BUILD, /^\d+\.\d+\.\d+-(mobile|diag|nativebridge|pluginfix|crashfix|layoutfix|formal|layout|copybar|copyfix|corner|drag|recall-drag|copyfix)$/);
+  assert.match(
+    MOBILE_BUILD,
+    /^\d+\.\d+\.\d+-(mobile|diag|nativebridge|pluginfix|crashfix|layoutfix|formal|layout|copybar|copyfix|corner|drag|recall-drag|copyfix)$/,
+  );
   const { facade, emit } = createFacade();
   let got = null;
-  facade.onFail((p) => { got = p; });
+  facade.onFail((p) => {
+    got = p;
+  });
   emit('onFail', { tabId: 't', code: -1, explain: 'net fail' });
-  assert.match(got.explain.detail, new RegExp(`构建 ${MOBILE_BUILD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.match(
+    got.explain.detail,
+    new RegExp(`构建 ${MOBILE_BUILD.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`),
+  );
 });

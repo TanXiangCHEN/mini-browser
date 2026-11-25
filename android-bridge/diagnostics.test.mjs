@@ -1,7 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  DIAG_BUILD, buildReport, push, state, refreshNative, probeNative, runNavTest, settleNavTest,
+  DIAG_BUILD,
+  buildReport,
+  push,
+  state,
+  refreshNative,
+  probeNative,
+  runNavTest,
+  settleNavTest,
 } from './diagnostics-panel.mjs';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -41,7 +48,7 @@ test('原生事件回填导航测试状态，避免 12 秒看门狗误报', () =
 test('onLoading/onTitle/onFail 订阅均接入状态回填（静态锁死）', () => {
   const dir = dirname(fileURLToPath(import.meta.url));
   const src = readFileSync(join(dir, 'diagnostics-panel.mjs'), 'utf8');
-  const block = src.slice(src.indexOf('const facade = window.omnibox'), src.indexOf('push(\'diag\''));
+  const block = src.slice(src.indexOf('const facade = window.omnibox'), src.indexOf("push('diag'"));
   assert.ok(block.includes('onFail?.') && block.includes('settleNavTest'), 'onFail 未回填');
   assert.ok(block.includes('onLoading?.') && block.includes('settleNavTest'), 'onLoading 未回填');
   assert.ok(block.includes('onTitle?.') && block.includes('settleNavTest'), 'onTitle 未回填');
@@ -60,19 +67,37 @@ test('push 的事件进入报告时间线，超过上限只保留最近 60 条',
 test('refreshNative 读取原生环境 + 真实错误缓冲', async () => {
   reset();
   const native = {
-    ok: true, appVersion: '0.1.2-diag', appVersionCode: 3,
-    webviewPackage: 'com.google.android.webview', webviewVersion: '120.0.6099.144',
-    network: 'WIFI', online: true, androidSdk: 33,
+    ok: true,
+    appVersion: '0.1.2-diag',
+    appVersionCode: 3,
+    webviewPackage: 'com.google.android.webview',
+    webviewVersion: '120.0.6099.144',
+    network: 'WIFI',
+    online: true,
+    androidSdk: 33,
     events: [
       { t: '10:00:01.000', phase: 'loadUrl', url: 'https://www.baidu.com' },
-      { t: '10:00:02.100', phase: 'ERROR', code: -1, desc: 'ERROR_IO', url: 'https://www.baidu.com' },
+      {
+        t: '10:00:02.100',
+        phase: 'ERROR',
+        code: -1,
+        desc: 'ERROR_IO',
+        url: 'https://www.baidu.com',
+      },
     ],
   };
   const calls = [];
   globalThis.window = {
-    Capacitor: { Plugins: { MiniBrowser: {
-      getDiagnostics: async (a) => { calls.push(['getDiagnostics', a]); return native; },
-    } } },
+    Capacitor: {
+      Plugins: {
+        MiniBrowser: {
+          getDiagnostics: async (a) => {
+            calls.push(['getDiagnostics', a]);
+            return native;
+          },
+        },
+      },
+    },
   };
   const got = await refreshNative();
   assert.equal(got, native);
@@ -93,11 +118,16 @@ test('桥不可用时报告明确指出 BRIDGE_UNAVAILABLE', async () => {
 test('probeNative 记录原生 HTTP 探测结果', async () => {
   reset();
   globalThis.window = {
-    Capacitor: { Plugins: { MiniBrowser: {
-      probeUrl: async ({ url }) => url.includes('baidu')
-        ? { ok: true, status: 200, ms: 321 }
-        : { ok: false, status: -1, ms: 7000, error: 'java.net.SocketTimeoutException' },
-    } } },
+    Capacitor: {
+      Plugins: {
+        MiniBrowser: {
+          probeUrl: async ({ url }) =>
+            url.includes('baidu')
+              ? { ok: true, status: 200, ms: 321 }
+              : { ok: false, status: -1, ms: 7000, error: 'java.net.SocketTimeoutException' },
+        },
+      },
+    },
   };
   const out = await probeNative(['https://www.baidu.com', 'https://bad.example']);
   assert.equal(out[0].result, 'HTTP_200');
@@ -110,14 +140,23 @@ test('runNavTest 走与 app.js 相同的 ensure→activate→navigate 链路', a
   reset();
   const calls = [];
   const omnibox = {
-    ensure: async (...a) => { calls.push(['ensure', ...a]); },
-    activate: async (...a) => { calls.push(['activate', ...a]); },
-    navigate: async (...a) => { calls.push(['navigate', ...a]); },
+    ensure: async (...a) => {
+      calls.push(['ensure', ...a]);
+    },
+    activate: async (...a) => {
+      calls.push(['activate', ...a]);
+    },
+    navigate: async (...a) => {
+      calls.push(['navigate', ...a]);
+    },
   };
   globalThis.window = { omnibox };
   const result = await runNavTest('https://m.bilibili.com');
   assert.equal(result.phase, 'dispatched');
-  assert.deepEqual(calls.map((c) => c[0]), ['ensure', 'activate', 'navigate']);
+  assert.deepEqual(
+    calls.map((c) => c[0]),
+    ['ensure', 'activate', 'navigate'],
+  );
   assert.equal(calls[0][1], result.tabId);
   assert.equal(calls[2][2], 'https://m.bilibili.com');
   assert.match(buildReport(), /导航测试/);

@@ -101,8 +101,7 @@ export function isSegmentUrl(u) {
  * `classifyMediaBuffer` 复核；确认是 TS / fMP4 的照样放行。
  * 字幕 / 清单 / 网页 / 样式这些扩展名没有伪装成视频分片的动机，继续直接排除。
  */
-const NON_MEDIA_SEGMENT_EXT =
-  /\.(?:html?|json|js|css|txt|xml|vtt|srt|ass|m3u8|mpd)$/i;
+const NON_MEDIA_SEGMENT_EXT = /\.(?:html?|json|js|css|txt|xml|vtt|srt|ass|m3u8|mpd)$/i;
 /** 图片类扩展名：可能是真图片，也可能是被伪装成图片的 TS / fMP4 分片，需要字节复核 */
 const IMAGE_LIKE_SEGMENT_EXT = /\.(?:jpe?g|png|gif|webp|avif|bmp|svg)$/i;
 

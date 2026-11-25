@@ -7,7 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const src = readFileSync(resolve(here, '../android-stage0/MiniBrowser-Android/android/app/src/main/java/app/minibrowser/stage0/MiniBrowserPlugin.java'), 'utf8');
+const src = readFileSync(
+  resolve(
+    here,
+    '../android-stage0/MiniBrowser-Android/android/app/src/main/java/app/minibrowser/stage0/MiniBrowserPlugin.java',
+  ),
+  'utf8',
+);
 
 // 抓取 @PluginMethod 之后的方法名与大括号配对的方法体
 function methods() {
@@ -32,9 +38,22 @@ const byName = Object.fromEntries(all.map((m) => [m.name, m.body]));
 
 test('插件方法齐全（27 个 @PluginMethod）', () => {
   assert.ok(all.length >= 27, `实际 ${all.length} 个`);
-  for (const name of ['getTabs', 'createTab', 'navigate', 'goBack', 'goForward', 'reload',
-    'getDiagnostics', 'probeUrl', 'getSettings', 'setSettings', 'getMediaCandidates',
-    'saveMedia', 'listSavedMedia', 'downloadControl']) {
+  for (const name of [
+    'getTabs',
+    'createTab',
+    'navigate',
+    'goBack',
+    'goForward',
+    'reload',
+    'getDiagnostics',
+    'probeUrl',
+    'getSettings',
+    'setSettings',
+    'getMediaCandidates',
+    'saveMedia',
+    'listSavedMedia',
+    'downloadControl',
+  ]) {
     assert.ok(byName[name], `缺少 ${name}`);
   }
 });
@@ -43,7 +62,10 @@ test('除特例外，每个插件方法体都以 onMain 调度开始', () => {
   const exempt = new Set(['probeUrl', 'grabberResetDir']);
   for (const { name, body } of all) {
     if (exempt.has(name)) continue;
-    const first = body.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').trim();
+    const first = body
+      .replace(/\/\/.*$/gm, '')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .trim();
     assert.match(first, /^onMain\(/, `${name} 未以 onMain 开始：${first.slice(0, 80)}`);
   }
 });

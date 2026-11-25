@@ -78,7 +78,8 @@ function extractImplMethods(dir) {
       else if (/\.(kt|java)$/.test(ent.name)) {
         const src = fs.readFileSync(fp, 'utf8');
         // Capacitor: @PluginMethod public void getTabs(PluginCall call)
-        const cap = /@PluginMethod[\s\S]{0,120}?\b(?:public\s+)?[\w<>[\],\s?]+\s+([A-Za-z_$][\w$]*)\s*\(/g;
+        const cap =
+          /@PluginMethod[\s\S]{0,120}?\b(?:public\s+)?[\w<>[\],\s?]+\s+([A-Za-z_$][\w$]*)\s*\(/g;
         // Electron: @JavascriptInterface fun navigate(...) / public String ...
         const ji =
           /@JavascriptInterface[\s\S]{0,200}?\b(?:fun|(?:public\s+)?[\w<>[\],\s?]+)\s+([A-Za-z_$][\w$]*)\s*\(/g;
@@ -107,12 +108,12 @@ const aliasToTruth = new Map(Object.entries(aliases));
 const implNames = [...impl.keys()];
 
 const direct = required.filter((n) => impl.has(n));
-const aliasHit = required.filter((n) => !impl.has(n) && implNames.some((m) => aliasToTruth.get(m) === n));
+const aliasHit = required.filter(
+  (n) => !impl.has(n) && implNames.some((m) => aliasToTruth.get(m) === n),
+);
 const missing = required.filter((n) => !impl.has(n) && !aliasHit.includes(n));
 // 设备侧实现里：既不直接命中真相、别名也不指向任何真相通道 → 夹具/设备专用
-const deviceOnly = implNames
-  .filter((m) => !counts.has(m) && !aliasToTruth.has(m))
-  .sort();
+const deviceOnly = implNames.filter((m) => !counts.has(m) && !aliasToTruth.has(m)).sort();
 
 const aliasPairs = implNames
   .filter((m) => aliasToTruth.has(m))
@@ -142,33 +143,44 @@ const result = {
     name,
     refs: counts.get(name),
     firstLine: lines.get(name),
-    status: impl.has(name)
-      ? 'direct'
-      : aliasHit.includes(name)
-        ? 'alias'
-        : 'missing',
+    status: impl.has(name) ? 'direct' : aliasHit.includes(name) ? 'alias' : 'missing',
   })),
 };
 
 if (asJson) {
   process.stdout.write(JSON.stringify(result, null, 2) + '\n');
 } else {
-  console.log(`真相源: ${path.relative(ROOT, APP_JS)}  (${result.requiredCount} 唯一通道 / ${result.referenceCount} 次引用)`);
+  console.log(
+    `真相源: ${path.relative(ROOT, APP_JS)}  (${result.requiredCount} 唯一通道 / ${result.referenceCount} 次引用)`,
+  );
   if (implDir) {
     console.log(`实现目录: ${path.resolve(implDir)}  (识别 ${impl.size} 个原生方法)`);
     console.log(`别名映射: ${result.aliasMode}`);
     console.log('');
     console.log(`  直接命中   ${String(direct.length).padStart(3)}  ${direct.join(', ') || '无'}`);
-    console.log(`  语义等价   ${String(aliasHit.length).padStart(3)}  ${aliasPairs.filter((p) => p.present).map((p) => `${p.device}→${p.truth}`).join(', ') || '无'}`);
-    console.log(`  设备专用   ${String(deviceOnly.length).padStart(3)}  ${deviceOnly.join(', ') || '无'}`);
-    console.log(`  漏实现     ${String(missing.length).padStart(3)}  ${missing.slice(0, 12).join(', ')}${missing.length > 12 ? ` …(+${missing.length - 12})` : ''}`);
+    console.log(
+      `  语义等价   ${String(aliasHit.length).padStart(3)}  ${
+        aliasPairs
+          .filter((p) => p.present)
+          .map((p) => `${p.device}→${p.truth}`)
+          .join(', ') || '无'
+      }`,
+    );
+    console.log(
+      `  设备专用   ${String(deviceOnly.length).padStart(3)}  ${deviceOnly.join(', ') || '无'}`,
+    );
+    console.log(
+      `  漏实现     ${String(missing.length).padStart(3)}  ${missing.slice(0, 12).join(', ')}${missing.length > 12 ? ` …(+${missing.length - 12})` : ''}`,
+    );
     console.log('');
     console.log('  注：语义等价≠真机跑通；阶段0夹具桥不暴露给网页内容，勿据此宣称 app.js 已覆盖。');
     if (strict && missing.length) process.exitCode = 1;
   } else {
     console.log('未传 --impl，仅输出真相清单。');
     for (const r of result.required) {
-      console.log(`  ${String(r.refs).padStart(3)}x  L${String(r.firstLine).padStart(5)}  ${r.name}`);
+      console.log(
+        `  ${String(r.refs).padStart(3)}x  L${String(r.firstLine).padStart(5)}  ${r.name}`,
+      );
     }
   }
 }

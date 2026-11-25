@@ -16,62 +16,109 @@ const PORT = 8892;
 const CDP_PORT = 9230;
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8' };
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+};
 
 const server = http.createServer((req, res) => {
   let p = decodeURIComponent(req.url.split('?')[0]);
   if (p === '/') p = '/index.html';
   const fp = path.join(WWW, p);
-  if (!fp.startsWith(WWW)) { res.writeHead(403); res.end(); return; }
+  if (!fp.startsWith(WWW)) {
+    res.writeHead(403);
+    res.end();
+    return;
+  }
   fs.readFile(fp, (err, data) => {
-    if (err) { res.writeHead(404); res.end('NOT FOUND'); return; }
-    res.writeHead(200, { 'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    if (err) {
+      res.writeHead(404);
+      res.end('NOT FOUND');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': MIME[path.extname(fp)] || 'application/octet-stream',
+      'Cache-Control': 'no-store',
+    });
     res.end(data);
   });
 });
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 
-const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=' + CDP_PORT, '--no-sandbox',
-  '--disable-gpu', '--disable-dev-shm-usage', '--no-first-run', '--disable-extensions',
-  '--disable-background-networking', '--user-data-dir=' + path.join(ROOT, '.cdp-profile-diag'), 'about:blank'],
-  { stdio: 'ignore' });
+const chrome = spawn(
+  CHROME,
+  [
+    '--headless=new',
+    '--remote-debugging-port=' + CDP_PORT,
+    '--no-sandbox',
+    '--disable-gpu',
+    '--disable-dev-shm-usage',
+    '--no-first-run',
+    '--disable-extensions',
+    '--disable-background-networking',
+    '--user-data-dir=' + path.join(ROOT, '.cdp-profile-diag'),
+    'about:blank',
+  ],
+  { stdio: 'ignore' },
+);
 
 let ws;
 try {
   let version = null;
   for (let i = 0; i < 60; i++) {
-    try { version = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json(); break; }
-    catch { await sleep(200); }
+    try {
+      version = await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json();
+      break;
+    } catch {
+      await sleep(200);
+    }
   }
   if (!version) throw new Error('CDP 未就绪');
   ws = new WebSocket(version.webSocketDebuggerUrl);
-  await new Promise((res, rej) => { ws.onopen = res; ws.onerror = rej; });
+  await new Promise((res, rej) => {
+    ws.onopen = res;
+    ws.onerror = rej;
+  });
   let id = 0;
   const pending = new Map();
   const errors = [];
   ws.onmessage = (e) => {
     const m = JSON.parse(e.data);
     if (m.id && pending.has(m.id)) {
-      const p = pending.get(m.id); pending.delete(m.id);
+      const p = pending.get(m.id);
+      pending.delete(m.id);
       m.error ? p.reject(new Error(JSON.stringify(m.error))) : p.resolve(m.result);
     } else if (m.method === 'Runtime.exceptionThrown') {
-      errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
+      errors.push(
+        m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text,
+      );
     }
   };
-  const cmd = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
-    const mid = ++id; pending.set(mid, { resolve, reject });
-    ws.send(JSON.stringify({ id: mid, method, params, ...(sessionId ? { sessionId } : {}) }));
-  });
+  const cmd = (method, params = {}, sessionId) =>
+    new Promise((resolve, reject) => {
+      const mid = ++id;
+      pending.set(mid, { resolve, reject });
+      ws.send(JSON.stringify({ id: mid, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
   const { targetId } = await cmd('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await cmd('Target.attachToTarget', { targetId, flatten: true });
   const C = (method, params = {}) => cmd(method, params, sessionId);
-  await C('Page.enable'); await C('Runtime.enable'); await C('Network.enable');
+  await C('Page.enable');
+  await C('Runtime.enable');
+  await C('Network.enable');
   await C('Emulation.setUserAgentOverride', {
-    userAgent: 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
+    userAgent:
+      'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36',
     platform: 'Android',
   });
-  await C('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await C('Emulation.setDeviceMetricsOverride', {
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
 
   const bridgeMock = `
 (function () {
@@ -127,7 +174,8 @@ try {
   await C('Page.addScriptToEvaluateOnNewDocument', { source: bridgeMock });
   const evalJS = async (expression) => {
     const r = await C('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
-    if (r.exceptionDetails) return { __EXCEPTION__: r.exceptionDetails.text || JSON.stringify(r.exceptionDetails) };
+    if (r.exceptionDetails)
+      return { __EXCEPTION__: r.exceptionDetails.text || JSON.stringify(r.exceptionDetails) };
     return r.result?.value;
   };
 
@@ -136,20 +184,70 @@ try {
 
   console.log('===== 诊断版模拟结果 =====');
   console.log('诊断 API 已安装    :', await evalJS('!!window.__mbDiag'));
-  console.log('面板构建号        :', JSON.stringify(await evalJS('window.__mbDiag && window.__mbDiag.build')));
-  console.log('常驻徽标文本      :', JSON.stringify(await evalJS('document.getElementById("mb-diag-root") && document.getElementById("mb-diag-root").firstChild.textContent')));
-  console.log('徽标 bottom/right :', JSON.stringify(await evalJS(
-    '(function(){var b=document.querySelector("#mb-diag-root > div");return [b.style.bottom,b.style.right]})()')));
-  console.log('横幅 top          :', JSON.stringify(await evalJS(
-    'document.querySelectorAll("#mb-diag-root > div")[1].style.top')));
-  await evalJS(`window.__nativeEmit('loading', { tabId: 't1', loading: true, url: 'https://www.baidu.com' })`);
-  console.log('加载中徽标        :', JSON.stringify(await evalJS('document.querySelector("#mb-diag-root > div").textContent')));
-  await evalJS(`window.__nativeEmit('loading', { tabId: 't1', loading: false, url: 'https://www.baidu.com' })`);
-  console.log('门面构建号        :', JSON.stringify(await evalJS('window.omnibox && window.omnibox.__diag && window.omnibox.__diag().build')));
-  console.log('桥就绪            :', await evalJS('window.omnibox && window.omnibox.__diag && window.omnibox.__diag().bridgeReady'));
-  console.log('桥来源(应为nativePromise):', JSON.stringify(await evalJS('window.omnibox && window.omnibox.__diag && window.omnibox.__diag().bridgeSource')));
-  console.log('方法数            :', await evalJS('window.omnibox && window.omnibox.__diag && window.omnibox.__diag().methodCount'));
-  console.log('原生数据已回填    :', JSON.stringify(await evalJS('window.__mbDiag && window.__mbDiag.state.native && window.__mbDiag.state.native.webviewVersion')));
+  console.log(
+    '面板构建号        :',
+    JSON.stringify(await evalJS('window.__mbDiag && window.__mbDiag.build')),
+  );
+  console.log(
+    '常驻徽标文本      :',
+    JSON.stringify(
+      await evalJS(
+        'document.getElementById("mb-diag-root") && document.getElementById("mb-diag-root").firstChild.textContent',
+      ),
+    ),
+  );
+  console.log(
+    '徽标 bottom/right :',
+    JSON.stringify(
+      await evalJS(
+        '(function(){var b=document.querySelector("#mb-diag-root > div");return [b.style.bottom,b.style.right]})()',
+      ),
+    ),
+  );
+  console.log(
+    '横幅 top          :',
+    JSON.stringify(await evalJS('document.querySelectorAll("#mb-diag-root > div")[1].style.top')),
+  );
+  await evalJS(
+    `window.__nativeEmit('loading', { tabId: 't1', loading: true, url: 'https://www.baidu.com' })`,
+  );
+  console.log(
+    '加载中徽标        :',
+    JSON.stringify(await evalJS('document.querySelector("#mb-diag-root > div").textContent')),
+  );
+  await evalJS(
+    `window.__nativeEmit('loading', { tabId: 't1', loading: false, url: 'https://www.baidu.com' })`,
+  );
+  console.log(
+    '门面构建号        :',
+    JSON.stringify(
+      await evalJS('window.omnibox && window.omnibox.__diag && window.omnibox.__diag().build'),
+    ),
+  );
+  console.log(
+    '桥就绪            :',
+    await evalJS('window.omnibox && window.omnibox.__diag && window.omnibox.__diag().bridgeReady'),
+  );
+  console.log(
+    '桥来源(应为nativePromise):',
+    JSON.stringify(
+      await evalJS(
+        'window.omnibox && window.omnibox.__diag && window.omnibox.__diag().bridgeSource',
+      ),
+    ),
+  );
+  console.log(
+    '方法数            :',
+    await evalJS('window.omnibox && window.omnibox.__diag && window.omnibox.__diag().methodCount'),
+  );
+  console.log(
+    '原生数据已回填    :',
+    JSON.stringify(
+      await evalJS(
+        'window.__mbDiag && window.__mbDiag.state.native && window.__mbDiag.state.native.webviewVersion',
+      ),
+    ),
+  );
   console.log('JS 异常数         :', errors.length, errors.slice(0, 3));
 
   // 触发原生失败事件：验证失败横幅带有构建号与 WebView 版本
@@ -160,10 +258,14 @@ try {
       explain: 'Android WebView 主文档加载失败：ERROR_IO' });
   })()`);
   await sleep(300);
-  console.log('失败横幅文本      :', JSON.stringify(await evalJS(
-    'document.querySelectorAll("#mb-diag-root > div")[1].textContent')));
-  console.log('失败后徽标        :', JSON.stringify(await evalJS(
-    'document.querySelector("#mb-diag-root > div").textContent')));
+  console.log(
+    '失败横幅文本      :',
+    JSON.stringify(await evalJS('document.querySelectorAll("#mb-diag-root > div")[1].textContent')),
+  );
+  console.log(
+    '失败后徽标        :',
+    JSON.stringify(await evalJS('document.querySelector("#mb-diag-root > div").textContent')),
+  );
 
   // 打开面板并跑原生网络探测 + 报告
   await evalJS('window.__mbDiag.open()');
@@ -181,7 +283,9 @@ try {
   fs.writeFileSync(shotPath, Buffer.from(shot.data, 'base64'));
   console.log('截图              :', shotPath);
 } finally {
-  try { ws?.close(); } catch {}
+  try {
+    ws?.close();
+  } catch {}
   chrome.kill();
   server.close();
 }

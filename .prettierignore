@@ -17,6 +17,24 @@ downloads/
 # 生成物（机器产出，格式化会破坏与源文件的对应关系）
 electron/omni/engine.js
 electron/reputation/blocklist.json
+# 构建脚本生成的单文件 IIFE（由 build-shim.mjs / build-diagnostics.mjs 写出），
+# 格式化会与源 shim 产生漂移，且这些文件不参与任何 lint/测试
+android-bridge/omnibox-shim.global.js
+android-bridge/diagnostics-panel.global.js
+
+# Android 阶段 0 夹具的静态资源（www/**）
+# 这些是 Capacitor 工程内的夹具副本，被 android-bridge 的静态断言按「源码文本」匹配
+# （例如 type: "media", items: batch 必须同一行、双引号）。格式化会折行并改引号，
+# 直接打破这些断言 —— 属"把实现文本当契约"的历史写法。
+# 取舍：保留夹具原样，不让格式化去改它；其行为仍由 android:shim:test 覆盖。
+android-stage0/**/www/**
+
+# Gradle 构建产物与 assets 同步副本（未入库；本机存在但 CI 不存在）
+# 不排除的话，本地 format:check 会因这些临时产物报红，掩盖"源码是否真的合规"。
+android-stage0/**/android/build/**
+android-stage0/**/android/app/build/**
+android-stage0/**/android/app/src/main/assets/**
+android-stage0/**/android/capacitor-cordova-android-plugins/build/**
 
 # 快照数据（体积大、机器生成，格式化无意义）
 package-lock.json

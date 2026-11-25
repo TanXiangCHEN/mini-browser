@@ -42,10 +42,7 @@ const tsDisguised = (tag) => {
   b.write(tag, 4, 'latin1');
   return b;
 };
-const DISGUISED_MERGED = Buffer.concat([
-  tsDisguised('DISG-SEG-1\n'),
-  tsDisguised('DISG-SEG-2\n'),
-]);
+const DISGUISED_MERGED = Buffer.concat([tsDisguised('DISG-SEG-1\n'), tsDisguised('DISG-SEG-2\n')]);
 const HLS_DISGUISED = [
   '#EXTM3U',
   '#EXT-X-VERSION:3',

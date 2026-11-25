@@ -47,7 +47,10 @@ function setBadge(text, bg, mode = 'normal') {
 
 function clearNavWatch() {
   navPending = false;
-  if (navTimer != null) { clearTimeout(navTimer); navTimer = null; }
+  if (navTimer != null) {
+    clearTimeout(navTimer);
+    navTimer = null;
+  }
 }
 
 /** 15 秒仍未收到原生完成/失败事件：主动给黄色警告横幅，避免用户误以为 App 死机。 */
@@ -55,11 +58,13 @@ function showNoResponseBanner(url) {
   installDiagnostics();
   if (!banner) return;
   banner.style.background = '#b45309';
-  banner.textContent = '原生 15 秒未回报加载完成' + (url ? '（' + url + '）' : '') +
-    ' · 点右下角「MB 诊断」查看证据';
+  banner.textContent =
+    '原生 15 秒未回报加载完成' + (url ? '（' + url + '）' : '') + ' · 点右下角「MB 诊断」查看证据';
   banner.style.display = 'block';
   clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => { if (banner) banner.style.display = 'none'; }, 20000);
+  bannerTimer = setTimeout(() => {
+    if (banner) banner.style.display = 'none';
+  }, 20000);
   setBadge('MB 诊断 · 15s 无回报', '#b45309', 'warn');
   push('WARN', '15 秒内未收到 loading:false / fail：' + (url || ''));
 }
@@ -70,7 +75,9 @@ function markLoading(loading, url) {
     navWatchUrl = String(url || '');
     setBadge('MB 诊断 · 加载中…', '#1d4ed8', 'loading');
     if (navTimer != null) clearTimeout(navTimer);
-    navTimer = setTimeout(() => { if (navPending) showNoResponseBanner(navWatchUrl); }, 15000);
+    navTimer = setTimeout(() => {
+      if (navPending) showNoResponseBanner(navWatchUrl);
+    }, 15000);
   } else {
     clearNavWatch();
     setBadge('MB 诊断版 ' + DIAG_BUILD, '#0f172a');
@@ -89,7 +96,11 @@ export function push(kind, text) {
 }
 
 function bridge() {
-  try { return window.Capacitor?.Plugins?.MiniBrowser ?? null; } catch { return null; }
+  try {
+    return window.Capacitor?.Plugins?.MiniBrowser ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Capacitor 自己注入的插件元数据，反映 native plugins map 的真实内容（权威自证源）。 */
@@ -97,8 +108,13 @@ function nativePluginHeaders() {
   try {
     const hs = window.Capacitor?.PluginHeaders;
     if (!Array.isArray(hs)) return null;
-    return hs.map((h) => ({ name: h.name, methods: Array.isArray(h.methods) ? h.methods.length : 0 }));
-  } catch { return null; }
+    return hs.map((h) => ({
+      name: h.name,
+      methods: Array.isArray(h.methods) ? h.methods.length : 0,
+    }));
+  } catch {
+    return null;
+  }
 }
 
 async function callNative(method, args = {}) {
@@ -121,13 +137,17 @@ function el(tag, css, text) {
   return node;
 }
 
-const BTN = 'border:1px solid #94a3b8;border-radius:7px;background:#fff;color:#0f172a;padding:5px 9px;font:12px/1.2 system-ui,sans-serif;cursor:pointer';
-const PRE = 'margin:4px 0 0;white-space:pre-wrap;word-break:break-all;font:11px/1.5 ui-monospace,Consolas,monospace;color:#e2e8f0;background:#0b1220;border-radius:8px;padding:8px;max-height:170px;overflow:auto';
+const BTN =
+  'border:1px solid #94a3b8;border-radius:7px;background:#fff;color:#0f172a;padding:5px 9px;font:12px/1.2 system-ui,sans-serif;cursor:pointer';
+const PRE =
+  'margin:4px 0 0;white-space:pre-wrap;word-break:break-all;font:11px/1.5 ui-monospace,Consolas,monospace;color:#e2e8f0;background:#0b1220;border-radius:8px;padding:8px;max-height:170px;overflow:auto';
 const SEC = 'margin-bottom:10px';
 
 function section(title, id) {
   const wrap = el('section', SEC);
-  wrap.appendChild(el('div', 'font:600 12px/1.4 system-ui,sans-serif;color:#0f172a;margin-bottom:2px', title));
+  wrap.appendChild(
+    el('div', 'font:600 12px/1.4 system-ui,sans-serif;color:#0f172a;margin-bottom:2px', title),
+  );
   const pre = el('pre', PRE, '读取中…');
   pre.id = 'mb-diag-' + id;
   wrap.appendChild(pre);
@@ -136,7 +156,9 @@ function section(title, id) {
 
 function lines(o) {
   if (!o || typeof o !== 'object') return String(o ?? '(空)');
-  return Object.entries(o).map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join('\n');
+  return Object.entries(o)
+    .map(([k, v]) => `${k}: ${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
+    .join('\n');
 }
 
 export function buildReport() {
@@ -150,42 +172,68 @@ export function buildReport() {
     '门面构建: ' + (diag?.build || '(旧门面，无 __diag)'),
     '',
     '--- 1. 应用 / WebView 环境（原生） ---',
-    state.nativeError || lines({
-      appVersion: n.appVersion, appVersionCode: n.appVersionCode,
-      webviewPackage: n.webviewPackage, webviewVersion: n.webviewVersion,
-      webviewVersionCode: n.webviewVersionCode, androidSdk: n.androidSdk,
-      network: n.network, online: n.online, ua: n.ua,
-      injectionMode: n.injectionMode, mixedContentMode: n.mixedContentMode,
-      pageLoading: n.pageLoading, activeUrl: n.activeUrl,
-      copyBarVersion: n.copyBarVersion, copyBarMounted: n.copyBarMounted,
-      saveOk: n.saveOk, saveFail: n.saveFail,
-      saveLastCode: n.saveLastCode, saveLastError: n.saveLastError,
-      mediaCandidates: n.mediaCandidates,
-      lastCrash: n.lastCrash ? String(n.lastCrash).split('\n')[0] : '(无)',
-    }),
+    state.nativeError ||
+      lines({
+        appVersion: n.appVersion,
+        appVersionCode: n.appVersionCode,
+        webviewPackage: n.webviewPackage,
+        webviewVersion: n.webviewVersion,
+        webviewVersionCode: n.webviewVersionCode,
+        androidSdk: n.androidSdk,
+        network: n.network,
+        online: n.online,
+        ua: n.ua,
+        injectionMode: n.injectionMode,
+        mixedContentMode: n.mixedContentMode,
+        pageLoading: n.pageLoading,
+        activeUrl: n.activeUrl,
+        copyBarVersion: n.copyBarVersion,
+        copyBarMounted: n.copyBarMounted,
+        saveOk: n.saveOk,
+        saveFail: n.saveFail,
+        saveLastCode: n.saveLastCode,
+        saveLastError: n.saveLastError,
+        mediaCandidates: n.mediaCandidates,
+        lastCrash: n.lastCrash ? String(n.lastCrash).split('\n')[0] : '(无)',
+      }),
     '',
     '--- 2. JS 门面 / 桥（主 WebView） ---',
     lines({
-      isElectron: facade?.isElectron, windowId: facade?.windowId,
-      bridgeReady: diag?.bridgeReady, bridgeSource: diag?.bridgeSource,
-      capPresent: diag?.capPresent, capNativePromise: diag?.capNativePromise,
+      isElectron: facade?.isElectron,
+      windowId: facade?.windowId,
+      bridgeReady: diag?.bridgeReady,
+      bridgeSource: diag?.bridgeSource,
+      capPresent: diag?.capPresent,
+      capNativePromise: diag?.capNativePromise,
       capAddListener: diag?.capAddListener,
       nativePluginHeaders: nativePluginHeaders(),
       methodCount: diag?.methodCount,
-      eventsSubscribed: diag?.eventsSubscribed, pending: diag?.pending,
+      eventsSubscribed: diag?.eventsSubscribed,
+      pending: diag?.pending,
       listenerCounts: diag?.listenerCounts,
       href: typeof location !== 'undefined' ? location.href : '',
     }),
     '',
     '--- 3. 原生导航事件缓冲（内容 WebView 真相） ---',
-    (n.events || []).map((e) => e.t + ' ' + e.phase + ' ' + (e.code != null ? 'code=' + e.code + ' ' : '') +
-      (e.desc ? e.desc + ' ' : '') + (e.url || '')).join('\n') || '(无事件)',
+    (n.events || [])
+      .map(
+        (e) =>
+          e.t +
+          ' ' +
+          e.phase +
+          ' ' +
+          (e.code != null ? 'code=' + e.code + ' ' : '') +
+          (e.desc ? e.desc + ' ' : '') +
+          (e.url || ''),
+      )
+      .join('\n') || '(无事件)',
     '',
     '--- 4. 网络探测 A：主 WebView Image（img-src https:） ---',
     state.imageProbes.map((p) => `${p.url}: ${p.result} ${p.ms}ms`).join('\n') || '(未执行)',
     '',
     '--- 5. 网络探测 B：原生 HttpURLConnection ---',
-    state.nativeProbes.map((p) => `${p.url}: ${p.result} ${p.ms}ms ${p.error || ''}`).join('\n') || '(未执行)',
+    state.nativeProbes.map((p) => `${p.url}: ${p.result} ${p.ms}ms ${p.error || ''}`).join('\n') ||
+      '(未执行)',
     '',
     '--- 6. 内容 WebView 导航测试 ---',
     state.navTest ? lines(state.navTest) : '(未执行)',
@@ -198,7 +246,9 @@ export function buildReport() {
   return out.join('\n');
 }
 
-export function report() { return buildReport(); }
+export function report() {
+  return buildReport();
+}
 
 /** 主 WebView 侧网络探测：CSP 的 connect-src 不含外部域，但 img-src 允许 https:。 */
 export async function probeImages() {
@@ -213,7 +263,13 @@ export async function probeImages() {
     const result = await new Promise((resolve) => {
       const img = new Image();
       let done = false;
-      const finish = (v) => { if (!done) { done = true; clearTimeout(timer); resolve(v); } };
+      const finish = (v) => {
+        if (!done) {
+          done = true;
+          clearTimeout(timer);
+          resolve(v);
+        }
+      };
       const timer = setTimeout(() => finish('TIMEOUT_8000MS'), 8000);
       img.onload = () => finish('OK');
       img.onerror = () => finish('ERROR');
@@ -235,7 +291,7 @@ export async function probeNative(urls = ['https://www.baidu.com', 'https://www.
     const r = await callNative('probeUrl', { url });
     const entry = {
       url,
-      result: r.ok ? ('HTTP_' + r.status) : 'FAIL',
+      result: r.ok ? 'HTTP_' + r.status : 'FAIL',
       ms: r.ms ?? 0,
       error: r.error || r.detail || '',
     };
@@ -300,7 +356,10 @@ export async function refreshNative() {
     state.native = r;
     state.nativeError = '';
     const evs = r.events || [];
-    push('native', `WebView=${r.webviewVersion || '?'} 网络=${r.network || '?'} 缓冲事件=${evs.length}`);
+    push(
+      'native',
+      `WebView=${r.webviewVersion || '?'} 网络=${r.network || '?'} 缓冲事件=${evs.length}`,
+    );
   }
   refreshing = false;
   render();
@@ -324,35 +383,70 @@ function render() {
     const pre = panel.querySelector('#mb-diag-' + id);
     if (pre) pre.textContent = text;
   };
-  set('identity', lines({
-    面板构建: DIAG_BUILD, 门面构建: diag?.build || '旧门面（无 __diag）',
-    应用版本: (n.appVersion || '?') + ' (code ' + (n.appVersionCode ?? '?') + ')',
-    WebView: (n.webviewPackage || '?') + ' ' + (n.webviewVersion || '?'),
-    AndroidSDK: n.androidSdk ?? '?',
-  }));
-  set('bridge', lines({
-    isElectron: facade?.isElectron, windowId: facade?.windowId,
-    bridgeReady: diag?.bridgeReady, 原生方法数: diag?.methodCount,
-    事件已订阅: diag?.eventsSubscribed, 排队中: diag?.pending,
-    事件监听: diag?.listenerCounts,
-  }));
-  set('native', state.nativeError || lines({
-    网络: n.network, 在线: n.online, UA: n.ua,
-    注入模式: n.injectionMode, 混合内容: n.mixedContentMode,
-    页面加载中: n.pageLoading, 当前URL: n.activeUrl,
-  }));
-  set('events', (n.events || []).map((e) =>
-    e.t + ' ' + e.phase + (e.code != null ? ' code=' + e.code : '') +
-    (e.desc ? ' ' + e.desc : '') + (e.url ? '\n  ' + e.url : '')).join('\n') || '(未读取)');
+  set(
+    'identity',
+    lines({
+      面板构建: DIAG_BUILD,
+      门面构建: diag?.build || '旧门面（无 __diag）',
+      应用版本: (n.appVersion || '?') + ' (code ' + (n.appVersionCode ?? '?') + ')',
+      WebView: (n.webviewPackage || '?') + ' ' + (n.webviewVersion || '?'),
+      AndroidSDK: n.androidSdk ?? '?',
+    }),
+  );
+  set(
+    'bridge',
+    lines({
+      isElectron: facade?.isElectron,
+      windowId: facade?.windowId,
+      bridgeReady: diag?.bridgeReady,
+      原生方法数: diag?.methodCount,
+      事件已订阅: diag?.eventsSubscribed,
+      排队中: diag?.pending,
+      事件监听: diag?.listenerCounts,
+    }),
+  );
+  set(
+    'native',
+    state.nativeError ||
+      lines({
+        网络: n.network,
+        在线: n.online,
+        UA: n.ua,
+        注入模式: n.injectionMode,
+        混合内容: n.mixedContentMode,
+        页面加载中: n.pageLoading,
+        当前URL: n.activeUrl,
+      }),
+  );
+  set(
+    'events',
+    (n.events || [])
+      .map(
+        (e) =>
+          e.t +
+          ' ' +
+          e.phase +
+          (e.code != null ? ' code=' + e.code : '') +
+          (e.desc ? ' ' + e.desc : '') +
+          (e.url ? '\n  ' + e.url : ''),
+      )
+      .join('\n') || '(未读取)',
+  );
   set('imgprobe', state.imageProbes.map((p) => p.url + ': ' + p.result).join('\n') || '(未执行)');
-  set('nativeprobe', state.nativeProbes.map((p) => p.url + ': ' + p.result + ' ' + p.ms + 'ms' +
-    (p.error ? ' ' + p.error : '')).join('\n') || '(未执行)');
+  set(
+    'nativeprobe',
+    state.nativeProbes
+      .map((p) => p.url + ': ' + p.result + ' ' + p.ms + 'ms' + (p.error ? ' ' + p.error : ''))
+      .join('\n') || '(未执行)',
+  );
   set('navtest', state.navTest ? lines(state.navTest) : '(未执行)');
   renderTimeline();
   // 加载中/失败/超时状态由徽标持续显示，render 不得覆盖。
   if (badge && badgeMode === 'normal') {
-    setBadge('MB 诊断版 ' + DIAG_BUILD + (diag?.bridgeReady === false ? ' · 桥未就绪' : ''),
-      diag?.bridgeReady === false ? '#7f1d1d' : '#0f172a');
+    setBadge(
+      'MB 诊断版 ' + DIAG_BUILD + (diag?.bridgeReady === false ? ' · 桥未就绪' : ''),
+      diag?.bridgeReady === false ? '#7f1d1d' : '#0f172a',
+    );
   }
 }
 
@@ -375,12 +469,16 @@ function showFailBanner(payload) {
   const p = payload || {};
   const n = state.native || {};
   banner.style.background = '#7f1d1d';
-  banner.textContent = `加载失败：code=${p.code ?? '?'} ${p.desc || ''} · 构建 ${DIAG_BUILD}` +
-    (n.webviewVersion ? ` · WebView ${n.webviewVersion}` : '') + ' · 点此看诊断';
+  banner.textContent =
+    `加载失败：code=${p.code ?? '?'} ${p.desc || ''} · 构建 ${DIAG_BUILD}` +
+    (n.webviewVersion ? ` · WebView ${n.webviewVersion}` : '') +
+    ' · 点此看诊断';
   banner.style.display = 'block';
   clearTimeout(bannerTimer);
   // 失败横幅保留 30 秒，且徽标持续显示失败码，避免用户截图时横幅刚好消失。
-  bannerTimer = setTimeout(() => { if (banner) banner.style.display = 'none'; }, 30000);
+  bannerTimer = setTimeout(() => {
+    if (banner) banner.style.display = 'none';
+  }, 30000);
   clearNavWatch();
   setBadge('MB 诊断 · 失败 code=' + (p.code ?? '?'), '#7f1d1d', 'fail');
   push('FAIL', `code=${p.code} desc=${p.desc || ''} url=${p.url || ''}`);
@@ -398,38 +496,54 @@ export function installDiagnostics() {
   // 关键布局修复：真机系统状态栏（时间/电量）覆盖 WebView 顶部，
   // 原先 top:6px 的徽标被压在状态栏下无法点击。改放右下内容区，
   // 距底部系统导航键留出 76px，保证可点且不被遮挡。
-  badge = el('div',
+  badge = el(
+    'div',
     'position:fixed;bottom:76px;right:10px;z-index:2147483647;padding:10px 14px;border-radius:22px;' +
-    'background:#0f172a;color:#e2e8f0;font:12px/1.3 ui-monospace,Consolas,monospace;' +
-    'box-shadow:0 3px 12px rgba(0,0,0,.45);cursor:pointer;opacity:.95;' +
-    'max-width:74vw;text-align:center;touch-action:manipulation',
-    'MB 诊断版 ' + DIAG_BUILD);
-  badge.addEventListener('click', () => { if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none'; });
+      'background:#0f172a;color:#e2e8f0;font:12px/1.3 ui-monospace,Consolas,monospace;' +
+      'box-shadow:0 3px 12px rgba(0,0,0,.45);cursor:pointer;opacity:.95;' +
+      'max-width:74vw;text-align:center;touch-action:manipulation',
+    'MB 诊断版 ' + DIAG_BUILD,
+  );
+  badge.addEventListener('click', () => {
+    if (panel) panel.style.display = panel.style.display === 'none' ? 'block' : 'none';
+  });
   root.appendChild(badge);
 
-  banner = el('div',
+  banner = el(
+    'div',
     'position:fixed;top:76px;left:8px;right:8px;z-index:2147483645;display:none;' +
-    'padding:10px 12px;border-radius:10px;background:#7f1d1d;color:#fff;' +
-    'font:12px/1.45 system-ui,sans-serif;box-shadow:0 3px 12px rgba(0,0,0,.35);' +
-    'touch-action:manipulation');
+      'padding:10px 12px;border-radius:10px;background:#7f1d1d;color:#fff;' +
+      'font:12px/1.45 system-ui,sans-serif;box-shadow:0 3px 12px rgba(0,0,0,.35);' +
+      'touch-action:manipulation',
+  );
   banner.addEventListener('click', open);
   root.appendChild(banner);
 
-  panel = el('div',
+  panel = el(
+    'div',
     'position:fixed;left:4px;right:4px;top:76px;bottom:8px;z-index:2147483646;display:none;' +
-    'flex-direction:column;background:#f8fafc;border:1px solid #94a3b8;border-radius:12px;' +
-    'box-shadow:0 8px 30px rgba(0,0,0,.35);padding:10px;font:12px/1.4 system-ui,sans-serif;color:#0f172a');
+      'flex-direction:column;background:#f8fafc;border:1px solid #94a3b8;border-radius:12px;' +
+      'box-shadow:0 8px 30px rgba(0,0,0,.35);padding:10px;font:12px/1.4 system-ui,sans-serif;color:#0f172a',
+  );
 
-  const header = el('div', 'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px');
+  const header = el(
+    'div',
+    'display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px',
+  );
   header.appendChild(el('b', 'font-size:13px', '真机诊断面板'));
   const mkBtn = (label, fn) => {
     const b = el('button', BTN, label);
-    b.addEventListener('click', () => { Promise.resolve(fn()).catch((e) => push('btn-error', label + ': ' + e)); });
+    b.addEventListener('click', () => {
+      Promise.resolve(fn()).catch((e) => push('btn-error', label + ': ' + e));
+    });
     header.appendChild(b);
     return b;
   };
   mkBtn('刷新', refreshNative);
-  mkBtn('网络探测', async () => { await probeImages(); await probeNative(); });
+  mkBtn('网络探测', async () => {
+    await probeImages();
+    await probeNative();
+  });
   mkBtn('导航测试', async () => {
     const inp = panel.querySelector('#mb-diag-url');
     await runNavTest(inp?.value || 'https://www.baidu.com');
@@ -441,9 +555,14 @@ export function installDiagnostics() {
       push('copy', '已复制 ' + text.length + ' 字');
     } catch {
       const ta = el('textarea', 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0', text);
-      document.body.appendChild(ta); ta.select();
-      try { document.execCommand('copy'); push('copy', '已复制（execCommand）'); }
-      catch { push('copy', '复制失败，请展开报告手动选择'); }
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        push('copy', '已复制（execCommand）');
+      } catch {
+        push('copy', '复制失败，请展开报告手动选择');
+      }
       ta.remove();
     }
   });
@@ -452,8 +571,10 @@ export function installDiagnostics() {
 
   const urlRow = el('div', 'display:flex;gap:6px;align-items:center;margin-bottom:8px');
   urlRow.appendChild(el('label', 'font-size:11px;color:#475569', '测试网址'));
-  const input = el('input',
-    'flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:7px;padding:6px 8px;font:12px ui-monospace,monospace;background:#fff;color:#0f172a');
+  const input = el(
+    'input',
+    'flex:1;min-width:0;border:1px solid #cbd5e1;border-radius:7px;padding:6px 8px;font:12px ui-monospace,monospace;background:#fff;color:#0f172a',
+  );
   input.value = 'https://www.baidu.com';
   input.id = 'mb-diag-url';
   urlRow.appendChild(input);
@@ -470,8 +591,11 @@ export function installDiagnostics() {
   body.appendChild(section('8 · JS 事件时间线', 'timeline'));
   panel.appendChild(body);
 
-  const foot = el('div', 'font-size:10px;color:#64748b;margin-top:6px',
-    '把「复制报告」的内容发回即可定位；报告含构建号，缺构建号的截图一律视为旧包。');
+  const foot = el(
+    'div',
+    'font-size:10px;color:#64748b;margin-top:6px',
+    '把「复制报告」的内容发回即可定位；报告含构建号，缺构建号的截图一律视为旧包。',
+  );
   panel.appendChild(foot);
   root.appendChild(panel);
   document.documentElement.appendChild(root);
@@ -481,7 +605,8 @@ export function installDiagnostics() {
     facade.onFail?.((p) => {
       showFailBanner(p);
       settleNavTest('native-fail', {
-        code: p?.code ?? '', desc: String(p?.desc || p?.explain || ''),
+        code: p?.code ?? '',
+        desc: String(p?.desc || p?.explain || ''),
       });
     });
     facade.onLoading?.((p) => {
@@ -509,7 +634,15 @@ if (typeof window !== 'undefined' && window.document) {
   window.__mbDiag = {
     build: DIAG_BUILD,
     install: installDiagnostics,
-    open, close, refreshNative, probeImages, probeNative, runNavTest,
-    report: buildReport, state, log, push,
+    open,
+    close,
+    refreshNative,
+    probeImages,
+    probeNative,
+    runNavTest,
+    report: buildReport,
+    state,
+    log,
+    push,
   };
 }

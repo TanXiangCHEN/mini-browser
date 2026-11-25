@@ -14,26 +14,34 @@
  *   OMNIBOX_APP_DIR=".../resources/app/electron" npm run grabber:real   # 验证已安装版
  *   OMNIBOX_REAL_MANIFEST=... OMNIBOX_REAL_PAGE=... npm run grabber:real # 换站点
  */
-import { app, session } from "electron";
-import { existsSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { spawn } from "node:child_process";
+import { app, session } from 'electron';
+import { existsSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { spawn } from 'node:child_process';
 
 // APP_DIR 可指向「已安装版」的代码目录，用同一套脚本验证装出来的包
-const APP_DIR = process.env.OMNIBOX_APP_DIR || join(process.cwd(), "electron");
+const APP_DIR = process.env.OMNIBOX_APP_DIR || join(process.cwd(), 'electron');
 const { parseHls, classifyMediaBuffer, ffmpegRemuxArgs } = await import(
-  pathToFileURL(join(APP_DIR, "grabber", "stream.mjs")).href
+  pathToFileURL(join(APP_DIR, 'grabber', 'stream.mjs')).href
 );
-const { refererForChromium, raceWithHedge, createHostGate, withHardTimeout, nodeHttpsBuffer, nodeHttpsBufferWithRetry, shouldFallbackToNode, chromiumHedgeMs, noteChromiumLatency } =
-  await import(pathToFileURL(join(APP_DIR, "grabber", "netguard.mjs")).href);
+const {
+  refererForChromium,
+  raceWithHedge,
+  createHostGate,
+  withHardTimeout,
+  nodeHttpsBuffer,
+  nodeHttpsBufferWithRetry,
+  shouldFallbackToNode,
+  chromiumHedgeMs,
+  noteChromiumLatency,
+} = await import(pathToFileURL(join(APP_DIR, 'grabber', 'netguard.mjs')).href);
 
-const PAGE =
-  process.env.OMNIBOX_REAL_PAGE || "https://www.rerege.tattoo/porn2c/video/1257182/";
+const PAGE = process.env.OMNIBOX_REAL_PAGE || 'https://www.rerege.tattoo/porn2c/video/1257182/';
 const MANIFEST =
   process.env.OMNIBOX_REAL_MANIFEST ||
-  "https://cdnawsgoogle.456311.xyz/f3b15344879af740c802b64e36997aa3/pl.m3u8";
-const OUT_DIR = join(process.cwd(), ".tmp", "real-product-verify");
+  'https://cdnawsgoogle.456311.xyz/f3b15344879af740c802b64e36997aa3/pl.m3u8';
+const OUT_DIR = join(process.cwd(), '.tmp', 'real-product-verify');
 const CONCURRENCY = Number(process.env.OMNIBOX_REAL_CONCURRENCY) || 6;
 const HEDGE_MS = Number(process.env.OMNIBOX_REAL_HEDGE_MS) || 1200;
 /** 单分片超时（与生产一致：STREAM_SEGMENT_TIMEOUT_MS） */
@@ -42,15 +50,15 @@ const SEGMENT_TIMEOUT_MS = Number(process.env.OMNIBOX_REAL_TIMEOUT_MS) || 20000;
 function findFfmpeg() {
   const custom = process.env.OMNIBOX_GRABBER_FFMPEG;
   if (custom && existsSync(custom)) return custom;
-  const exe = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
-  const sep = process.platform === "win32" ? ";" : ":";
-  for (const raw of String(process.env.PATH || "").split(sep)) {
-    const dir = raw.replace(/^"|"$/g, "").trim();
+  const exe = process.platform === 'win32' ? 'ffmpeg.exe' : 'ffmpeg';
+  const sep = process.platform === 'win32' ? ';' : ':';
+  for (const raw of String(process.env.PATH || '').split(sep)) {
+    const dir = raw.replace(/^"|"$/g, '').trim();
     if (!dir) continue;
     const full = join(dir, exe);
     if (existsSync(full)) return full;
   }
-  return "";
+  return '';
 }
 
 const stats = { chromium: 0, node: 0, hedge: 0, failed: 0 };
@@ -58,61 +66,69 @@ const stats = { chromium: 0, node: 0, hedge: 0, failed: 0 };
 /** 生产同款：Chromium 优先 + Node 并行竞速（直接复用 netguard.raceWithHedge） */
 async function fetchSession(url) {
   const ses = session.defaultSession;
-  const headers = { "User-Agent": ses.getUserAgent(), Accept: "*/*" };
+  const headers = { 'User-Agent': ses.getUserAgent(), Accept: '*/*' };
   const referer = refererForChromium(PAGE, url);
   if (referer) headers.Referer = referer; // 注意：生产代码不向 Chromium 发 Origin 头
   const nodeHeaders = { ...headers, Referer: PAGE }; // Node 通道用完整页面 URL
   const chromiumTask = withHardTimeout(
     (async () => {
       const startedAt = Date.now();
-      const res = await ses.fetch(url, { headers, redirect: "follow" });
+      const res = await ses.fetch(url, { headers, redirect: 'follow' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const buffer = Buffer.from(await res.arrayBuffer());
-      if (!buffer.length) throw new Error("空响应");
+      if (!buffer.length) throw new Error('空响应');
       stats.chromium += 1;
       // 与生产同款：记录速度画像，让 hedge 延迟自适应
       noteChromiumLatency(new URL(url).host, Date.now() - startedAt);
-      return { buffer, contentType: res.headers.get("content-type") || "" };
+      return { buffer, contentType: res.headers.get('content-type') || '' };
     })(),
     SEGMENT_TIMEOUT_MS,
-    "Chromium 通道",
+    'Chromium 通道',
   );
   chromiumTask.catch(() => {});
   const nodeTask = async () => {
-    const r = await nodeHttpsBufferWithRetry(url, nodeHeaders, { timeoutMs: SEGMENT_TIMEOUT_MS, retries: 1 });
+    const r = await nodeHttpsBufferWithRetry(url, nodeHeaders, {
+      timeoutMs: SEGMENT_TIMEOUT_MS,
+      retries: 1,
+    });
     stats.node += 1;
     return r;
   };
   const winner = await raceWithHedge({
     chromium: chromiumTask,
     node: nodeTask,
-    hedgeMs: chromiumHedgeMs(new URL(url).host, HEDGE_MS, Number(process.env.OMNIBOX_REAL_HEDGE_SLOW_MS) || 8000, 300),
+    hedgeMs: chromiumHedgeMs(
+      new URL(url).host,
+      HEDGE_MS,
+      Number(process.env.OMNIBOX_REAL_HEDGE_SLOW_MS) || 8000,
+      300,
+    ),
     // 必须复用生产的判定函数，不要自己写一份正则：
     // 原先这里写的是 /ERR_|timeout|aborted/i，匹配不到硬超时抛出的中文「超时」，
     // 于是 Chromium 硬超时时**不会**换 Node 通道 —— 与生产行为不一致，
     // 验证脚本会得出比生产更悲观的结论。
     retryOnChromiumError: (e) => shouldFallbackToNode(e),
   });
-  if (winner.from === "node") stats.hedge += 1;
+  if (winner.from === 'node') stats.hedge += 1;
   return winner.v;
 }
 
 function runFfmpeg(ffmpeg, args, timeoutMs = 300000) {
   return new Promise((resolve, reject) => {
     const p = spawn(ffmpeg, args, { windowsHide: true });
-    let err = "";
+    let err = '';
     const timer = setTimeout(() => {
       p.kill();
-      reject(new Error("ffmpeg 超时"));
+      reject(new Error('ffmpeg 超时'));
     }, timeoutMs);
-    p.stderr.on("data", (c) => {
+    p.stderr.on('data', (c) => {
       err += String(c);
     });
-    p.on("error", (e) => {
+    p.on('error', (e) => {
       clearTimeout(timer);
       reject(e);
     });
-    p.on("close", (code) => {
+    p.on('close', (code) => {
       clearTimeout(timer);
       if (code === 0) resolve();
       else reject(new Error(`ffmpeg 退出码 ${code}：${err.slice(-500)}`));
@@ -128,7 +144,7 @@ async function main() {
   console.log(`清单地址：${MANIFEST}`);
   console.log(`[1/6] 取 HLS 清单`);
   const mf = await fetchSession(MANIFEST);
-  const text = mf.buffer.toString("utf8");
+  const text = mf.buffer.toString('utf8');
   console.log(`      清单 ${mf.buffer.length} B · ct=${mf.contentType}`);
 
   const parsed = parseHls(text, MANIFEST);
@@ -201,7 +217,9 @@ async function main() {
         }
         done += 1;
         if (done % 20 === 0 || done === segments.length) {
-          console.log(`      ${done}/${segments.length} · ${Math.round((done / segments.length) * 100)}%`);
+          console.log(
+            `      ${done}/${segments.length} · ${Math.round((done / segments.length) * 100)}%`,
+          );
         }
       }
     }),
@@ -218,40 +236,40 @@ async function main() {
   );
   if (stats.failed) throw new Error(`有 ${stats.failed} 个分片下载失败`);
 
-  console.log("[4/6] 拼接成 TS");
-  const tsPath = join(OUT_DIR, "merged.ts");
+  console.log('[4/6] 拼接成 TS');
+  const tsPath = join(OUT_DIR, 'merged.ts');
   writeFileSync(tsPath, Buffer.concat(buffers));
   const total = buffers.reduce((n, b) => n + b.length, 0);
   console.log(`      ${(total / 1048576).toFixed(2)} MB`);
 
-  console.log("[5/6] ffmpeg 转封装");
+  console.log('[5/6] ffmpeg 转封装');
   const ffmpeg = findFfmpeg();
-  if (!ffmpeg) throw new Error("找不到 ffmpeg");
-  const outPath = join(OUT_DIR, "out.mp4");
-  let note = "";
+  if (!ffmpeg) throw new Error('找不到 ffmpeg');
+  const outPath = join(OUT_DIR, 'out.mp4');
+  let note = '';
   try {
     await runFfmpeg(ffmpeg, ffmpegRemuxArgs(tsPath, outPath, false), 300000);
-    note = "copy 直转";
+    note = 'copy 直转';
   } catch (e) {
     const detail = String(e?.message || e);
     if (!/ADTS|bitstream filters|Invalid data found/i.test(detail)) throw e;
     console.log(`      copy 失败（ADTS 边界错位），改用音频重编码：${detail.slice(-160)}`);
-    const retry = join(OUT_DIR, "out2.mp4");
+    const retry = join(OUT_DIR, 'out2.mp4');
     await runFfmpeg(ffmpeg, ffmpegRemuxArgs(tsPath, retry, true), 600000);
     rmSync(outPath, { force: true });
     writeFileSync(outPath, readFileSync(retry));
-    note = "音频重编码（修正分片边界）";
+    note = '音频重编码（修正分片边界）';
   }
 
-  console.log("[6/6] 校验产物");
+  console.log('[6/6] 校验产物');
   const stat = readFileSync(outPath);
   console.log(`      ${outPath} · ${(stat.length / 1048576).toFixed(2)} MB · ${note}`);
-  const probe = spawn(ffmpeg, ["-hide_banner", "-i", outPath], { windowsHide: true });
-  let pout = "";
-  probe.stderr.on("data", (c) => {
+  const probe = spawn(ffmpeg, ['-hide_banner', '-i', outPath], { windowsHide: true });
+  let pout = '';
+  probe.stderr.on('data', (c) => {
     pout += String(c);
   });
-  await new Promise((r) => probe.on("close", r));
+  await new Promise((r) => probe.on('close', r));
   for (const line of pout.split(/\r?\n/)) {
     if (/Duration|Stream #/.test(line)) console.log(`      ${line.trim()}`);
   }
