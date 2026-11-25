@@ -173,7 +173,9 @@ const summary = {
 if (process.argv.includes('--json')) {
   console.log(JSON.stringify(summary, null, 2));
 } else {
-  console.log(`DisplayConfig 路径=${total} 活动=${active.length} 可用=${available.length} 可用但未激活=${inactiveButAvailable.length}`);
+  console.log(
+    `DisplayConfig 路径=${total} 活动=${active.length} 可用=${available.length} 可用但未激活=${inactiveButAvailable.length}`,
+  );
   for (const e of entries) {
     console.log(
       `  path${e.pathIndex} target=${e.target} active=${e.targetActive} avail=${e.available} name=${e.name}`,

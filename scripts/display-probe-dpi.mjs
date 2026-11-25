@@ -6,7 +6,7 @@
  * 结果，不是真实生效缩放。必须显式 SetProcessDpiAwareness(PER_MONITOR_AWARE_V2) 后再读。
  *
  * 输出：真实生效的 DPI、缩放百分比、屏幕逻辑边界、物理分辨率。
- * 用法：node scripts/probe-dpi-aware.mjs [--json]
+ * 用法：node scripts/display-probe-dpi.mjs [--json]
  */
 import { spawnSync } from 'node:child_process';
 

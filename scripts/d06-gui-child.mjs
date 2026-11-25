@@ -141,7 +141,9 @@ async function main() {
 
   log('step: drain defined');
   const drain = async () => {
-    const kind = await win.webContents.executeJavaScript('(() => { const k = window.__pending || null; window.__pending = null; return k; })()');
+    const kind = await win.webContents.executeJavaScript(
+      '(() => { const k = window.__pending || null; window.__pending = null; return k; })()',
+    );
     return kind;
   };
 
@@ -214,13 +216,21 @@ async function main() {
   state.halted = false;
   await setClass('state', 'ok', '已恢复（需重新提交并重新确认）');
   // 恢复后必须清掉结果区里的红色"已急停"，否则画面自相矛盾（答辩时会被误读成"没真正恢复"）
-  await setHtml('result', '<span class="ok">已恢复：急停解除，新动作可重新提交（需重新确认）</span>');
+  await setHtml(
+    'result',
+    '<span class="ok">已恢复：急停解除，新动作可重新提交（需重新确认）</span>',
+  );
   await sleep(350);
   await cap('⑤ 点恢复后急停解除');
 
   const snap = ctrl.snapshot();
   const evidence = {
-    clicked: { enable: k1 === 'enable', submit: k2 === 'submit', confirm: k3 === 'confirm', stop: k4 === 'stop' },
+    clicked: {
+      enable: k1 === 'enable',
+      submit: k2 === 'submit',
+      confirm: k3 === 'confirm',
+      stop: k4 === 'stop',
+    },
     pendingId: submittedId,
     confirmAccepted: !!(confirmResult && confirmResult.ok),
     actionStarted,

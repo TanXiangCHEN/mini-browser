@@ -215,17 +215,28 @@ async function main() {
   check('⑧d desktop:confirm/run/reject 回状态快照而非操作结果', () => {
     const main = readMain();
     const body = (channel) => {
-      const re = new RegExp('registerUiHandler\\(\\s*"desktop:' + channel + '"[^)]*\\),?\\s*[\\s\\S]*?\\n\\s*\\{ deny: DENY_OBJ \\}', 'm');
+      const re = new RegExp(
+        'registerUiHandler\\(\\s*"desktop:' +
+          channel +
+          '"[^)]*\\),?\\s*[\\s\\S]*?\\n\\s*\\{ deny: DENY_OBJ \\}',
+        'm',
+      );
       const m = re.exec(main);
       return m ? m[0] : '';
     };
     for (const ch of ['confirm', 'run', 'reject']) {
       const seg = body(ch);
-      assert.ok(seg.includes('desktopController.snapshot()'), 'desktop:' + ch + ' 必须返回 snapshot()');
+      assert.ok(
+        seg.includes('desktopController.snapshot()'),
+        'desktop:' + ch + ' 必须返回 snapshot()',
+      );
     }
     // stop / resume 直接回 controller 自带快照，语义一致
     for (const ch of ['stop', 'resume']) {
-      assert.ok(new RegExp('registerUiHandler\\(\\s*"desktop:' + ch + '"').test(main), '缺 IPC：' + ch);
+      assert.ok(
+        new RegExp('registerUiHandler\\(\\s*"desktop:' + ch + '"').test(main),
+        '缺 IPC：' + ch,
+      );
     }
   });
   check('⑧c actions.mjs 未直连 uia-client', () => {

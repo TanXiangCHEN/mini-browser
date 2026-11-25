@@ -4,16 +4,15 @@
  * 为什么必须新开进程：缩放生效与否要以**新进程读到的有效 DPI 与屏幕边界**为准，
  * 不能只看注册表值（写了注册表但未广播/未重登时，屏幕仍是旧尺寸）。
  *
- * 用法：node scripts/probe-display.mjs [--json]
+ * 用法：node scripts/display-probe-basic.mjs [--json]
  */
 import { execFileSync } from 'node:child_process';
 
 function runPs(script) {
-  const out = execFileSync(
-    'powershell',
-    ['-NoProfile', '-NonInteractive', '-Command', script],
-    { encoding: 'utf8', timeout: 60000 },
-  );
+  const out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    encoding: 'utf8',
+    timeout: 60000,
+  });
   return String(out || '').trim();
 }
 
@@ -99,14 +98,12 @@ if (process.argv.includes('--json')) {
 } else {
   // 重要：本探针在**未声明 DPI 感知**的进程里运行，GetDeviceCaps(LOGPIXELSX) 会被
   // DWM 虚拟化成 96。所以这里的 dpi 字段不可用于判断真实缩放，
-  // 真实缩放请看 scripts/probe-dpi-aware.mjs。
+  // 真实缩放请看 scripts/display-probe-dpi.mjs。
   console.log(
     `DPI(虚拟化值,不可信)=${dpi}  缩放≈${scale}%（按物理/逻辑边界反推更为可靠）  屏幕数=${screens.length}  物理=${phys}`,
   );
-  console.log('  提示：本探针未声明 DPI 感知，dpi 恒为 96；真实 DPI 请用 probe-dpi-aware.mjs');
+  console.log('  提示：本探针未声明 DPI 感知，dpi 恒为 96；真实 DPI 请用 display-probe-dpi.mjs');
   for (const s of screens) {
-    console.log(
-      `  ${s.device} primary=${s.primary} 逻辑=${s.width}x${s.height} @(${s.x},${s.y})`,
-    );
+    console.log(`  ${s.device} primary=${s.primary} 逻辑=${s.width}x${s.height} @(${s.x},${s.y})`);
   }
 }
