@@ -326,7 +326,9 @@ function contentLayoutNow() {
   const drawerOpen = !!(el('drawer') && !el('drawer').hidden);
   const modalOpen = !!(el('modalRoot') && !el('modalRoot').hidden);
   const fallbackOpen = !!(el('fallback') && !el('fallback').hidden);
-  if (drawerOpen || modalOpen || fallbackOpen) return { bounds: base, hidden: true };
+  // 账号栏面板悬浮在内容区之上，需隐藏原生 BrowserView 才能盖住网页
+  const accountOpen = !!(el('accountPopover') && !el('accountPopover').hidden);
+  if (drawerOpen || modalOpen || fallbackOpen || accountOpen) return { bounds: base, hidden: true };
 
   const findBar = el('findBar');
   const stage = el('stage');
@@ -6561,9 +6563,8 @@ function wireP1Settings(body) {
   bindAccountSettings();
 }
 
-/** 渲染档案列表：当前档案高亮，非默认档案可重命名/删除 */
-function renderProfileList() {
-  const host = $('profileList');
+/** 渲染档案列表到指定容器：当前档案高亮，非默认档案可重命名/删除（设置面板与账号栏共用） */
+function renderProfileItems(host) {
   if (!host || !acc || !profileRegistry) return;
   const esc = (s) => MB_PURE.escapeHtml(s);
   host.innerHTML = profileRegistry.profiles
@@ -6580,6 +6581,75 @@ function renderProfileList() {
       </div>`;
     })
     .join('');
+}
+
+/** 刷新全部档案视图（设置面板 + 账号栏），保证两处行为一致 */
+function renderProfileList() {
+  renderProfileItems($('profileList'));
+  renderProfileItems($('acctProfileList'));
+}
+
+/**
+ * 档案动作分发（设置面板与账号栏共用）：从按钮 dataset 读取动作与目标。
+ * 返回 true 表示调用方应刷新视图；切换档案会重载页面，返回 false。
+ */
+function handleProfileAction(btn) {
+  if (!btn || !acc) return false;
+  const switchId = btn.dataset.profileSwitch;
+  const renameId = btn.dataset.profileRename;
+  const removeId = btn.dataset.profileRemove;
+
+  if (switchId) {
+    const next = acc.switchProfile(profileRegistry, switchId);
+    if (!next) return false;
+    // 先存旧档案（含 250ms 防抖未落盘部分），再切注册表，然后整页重载：
+    // init() 会重新 loadState() 读新键，所有标签视图/主题/角标天然重建，零状态残留。
+    persistNow();
+    saveProfileRegistry(next);
+    location.reload();
+    return false;
+  }
+
+  if (renameId) {
+    const cur = acc.findProfile(profileRegistry, renameId);
+    const name = window.prompt('档案新名称（最多 20 字）：', cur ? cur.name : '');
+    if (name == null) return false;
+    const next = acc.renameProfile(profileRegistry, renameId, name);
+    if (!next) {
+      toast('改名失败：名称为空或重复');
+      return false;
+    }
+    saveProfileRegistry(next);
+    return true;
+  }
+
+  if (removeId) {
+    if (!window.confirm('删除该档案？该档案的书签与历史会一并删除，且不可恢复。')) return false;
+    const next = acc.removeProfile(profileRegistry, removeId);
+    if (!next) return false;
+    try { localStorage.removeItem(acc.storageKeyFor(removeId)); } catch (_) {}
+    persistNow();
+    saveProfileRegistry(next);
+    toast('已删除档案');
+    return true;
+  }
+  return false;
+}
+
+/** 新建档案（设置面板与账号栏共用） */
+function addProfileFromInput(inputEl) {
+  if (!acc || !inputEl) return;
+  const res = acc.addProfile(profileRegistry, inputEl.value || '', new Date().toISOString(), Math.random());
+  if (!res) {
+    toast('新建失败：名称为空/重复，或已达档案上限');
+    return;
+  }
+  // 先保存当前档案，避免 250ms 防抖丢数据
+  persistNow();
+  saveProfileRegistry(res.reg);
+  inputEl.value = '';
+  renderProfileList();
+  toast('已新建档案，点"切换"进入');
 }
 
 /** 导出当前档案的可同步快照（历史刻意排除：隐私敏感且量大） */
@@ -6604,66 +6674,12 @@ async function bindAccountSettings() {
   renderProfileList();
 
   const addBtn = $('profileAddBtn');
-  if (addBtn)
-    addBtn.addEventListener('click', () => {
-      const input = $('profileNewName');
-      const res = acc.addProfile(profileRegistry, input ? input.value : '', new Date().toISOString(), Math.random());
-      if (!res) {
-        toast('新建失败：名称为空/重复，或已达档案上限');
-        return;
-      }
-      // 先保存当前档案，避免 250ms 防抖丢数据
-      persistNow();
-      saveProfileRegistry(res.reg);
-      if (input) input.value = '';
-      renderProfileList();
-      toast('已新建档案，点"切换"进入');
-    });
+  if (addBtn) addBtn.addEventListener('click', () => addProfileFromInput($('profileNewName')));
 
   const list = $('profileList');
   if (list)
     list.addEventListener('click', (ev) => {
-      const btn = ev.target.closest('button');
-      if (!btn) return;
-      const switchId = btn.dataset.profileSwitch;
-      const renameId = btn.dataset.profileRename;
-      const removeId = btn.dataset.profileRemove;
-
-      if (switchId) {
-        const next = acc.switchProfile(profileRegistry, switchId);
-        if (!next) return;
-        // 先存旧档案（含 250ms 防抖未落盘的部分），再切注册表，然后整页重载：
-        // init() 会重新 loadState() 读新键，所有标签视图/主题/角标天然重建，零状态残留。
-        persistNow();
-        saveProfileRegistry(next);
-        location.reload();
-        return;
-      }
-
-      if (renameId) {
-        const cur = acc.findProfile(profileRegistry, renameId);
-        const name = window.prompt('档案新名称（最多 20 字）：', cur ? cur.name : '');
-        if (name == null) return;
-        const next = acc.renameProfile(profileRegistry, renameId, name);
-        if (!next) {
-          toast('改名失败：名称为空或重复');
-          return;
-        }
-        saveProfileRegistry(next);
-        renderProfileList();
-        return;
-      }
-
-      if (removeId) {
-        if (!window.confirm('删除该档案？该档案的书签与历史会一并删除，且不可恢复。')) return;
-        const next = acc.removeProfile(profileRegistry, removeId);
-        if (!next) return;
-        try { localStorage.removeItem(acc.storageKeyFor(removeId)); } catch (_) {}
-        persistNow();
-        saveProfileRegistry(next);
-        renderProfileList();
-        toast('已删除档案');
-      }
+      if (handleProfileAction(ev.target.closest('button'))) renderProfileList();
     });
 
   // 云同步状态由主进程驱动；未配置时明确显示离线，不做任何请求
@@ -6679,24 +6695,126 @@ async function bindAccountSettings() {
       }
     } catch (_) {}
   }
-  if (syncBtn)
-    syncBtn.addEventListener('click', async () => {
-      if (!window.omnibox || !window.omnibox.accountSync) {
-        toast('当前为网页模式，云同步不可用');
-        return;
-      }
-      syncBtn.disabled = true;
-      try {
-        const r = await window.omnibox.accountSync(exportSyncSnapshot());
-        if (r && r.skipped) toast('云同步未启用（数据只在本机）');
-        else if (r && r.ok) toast('同步完成');
-        else toast('同步失败：' + ((r && r.error) || '未知错误'));
-      } catch (e) {
-        toast('同步失败：' + (e && e.message ? e.message : '未知错误'));
-      } finally {
-        syncBtn.disabled = false;
-      }
+  if (syncBtn) syncBtn.addEventListener('click', () => runAccountSync(syncBtn));
+}
+
+/** 执行云同步（设置面板与账号栏共用）；未配置服务时明确提示"只在本机"，不发请求 */
+async function runAccountSync(btn) {
+  if (!window.omnibox || !window.omnibox.accountSync) {
+    toast('当前为网页模式，云同步不可用');
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const r = await window.omnibox.accountSync(exportSyncSnapshot());
+    if (r && r.skipped) toast('云同步未启用（数据只在本机）');
+    else if (r && r.ok) toast('同步完成');
+    else toast('同步失败：' + ((r && r.error) || '未知错误'));
+  } catch (e) {
+    toast('同步失败：' + (e && e.message ? e.message : '未知错误'));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ==================== 账号栏（工具栏头像下拉面板） ==================== */
+
+/** 刷新账号栏头部：当前档案名、徽标、同步状态、档案列表 */
+async function refreshAccountBar() {
+  const nameEl = $('acctActiveName');
+  const statusEl = $('acctStatus');
+  const badge = $('accountBadge');
+  const avatar = $('acctAvatar');
+  if (!acc || !profileRegistry) return;
+
+  const cur = acc.findProfile(profileRegistry, activeProfileId());
+  const name = cur ? cur.name : '默认档案';
+  if (nameEl) nameEl.textContent = name;
+  if (avatar) avatar.textContent = name ? name.slice(0, 1) : '👤';
+  renderProfileItems($('acctProfileList'));
+
+  // 同步状态完全由主进程驱动；未配置时明确显示离线，不做任何请求
+  let st = null;
+  if (window.omnibox && window.omnibox.accountStatus) {
+    try { st = await window.omnibox.accountStatus(); } catch (_) {}
+  }
+  const connected = !!(st && st.ok && st.endpointConfigured && st.signedIn);
+  const configured = !!(st && st.ok && st.endpointConfigured);
+  if (statusEl) {
+    statusEl.textContent = connected
+      ? '已连接云同步 · 历史不同步'
+      : configured
+        ? '已配置服务 · 未登录'
+        : '本地 · 数据只在本机';
+  }
+  if (badge) {
+    badge.hidden = !connected;
+    badge.classList.toggle('on', connected);
+  }
+}
+
+/** 打开/关闭账号栏下拉面板 */
+function toggleAccountPopover(force) {
+  const pop = $('accountPopover');
+  const btn = $('btnAccount');
+  if (!pop || !btn) return;
+  const willOpen = typeof force === 'boolean' ? force : pop.hidden;
+  pop.hidden = !willOpen;
+  btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  // 面板覆盖内容区：同步隐藏原生 BrowserView，关闭后恢复（与 drawer 同一机制）
+  applyContentViewLayout();
+  if (willOpen) refreshAccountBar();
+}
+
+/** 绑定账号栏事件（工具栏头像按钮 + 下拉面板） */
+function bindAccountBar() {
+  const btn = $('btnAccount');
+  const pop = $('accountPopover');
+  if (!btn || !pop) return;
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleAccountPopover();
+  });
+  const close = $('acctClose');
+  if (close) close.addEventListener('click', () => toggleAccountPopover(false));
+  // 底部收起按钮：与头部 × 共用同一收起逻辑
+  const collapse = $('acctCollapseBtn');
+  if (collapse) collapse.addEventListener('click', () => toggleAccountPopover(false));
+
+  // 面板内点击不冒泡到 document 的"点外部关闭"
+  pop.addEventListener('click', (e) => e.stopPropagation());
+
+  const addBtn = $('acctAddBtn');
+  if (addBtn) addBtn.addEventListener('click', () => addProfileFromInput($('acctNewName')));
+
+  const list = $('acctProfileList');
+  if (list)
+    list.addEventListener('click', (ev) => {
+      if (handleProfileAction(ev.target.closest('button'))) renderProfileList();
     });
+
+  const syncBtn = $('acctSyncBtn');
+  if (syncBtn) syncBtn.addEventListener('click', () => runAccountSync(syncBtn));
+
+  const more = $('acctMoreBtn');
+  if (more)
+    more.addEventListener('click', () => {
+      toggleAccountPopover(false);
+      openDrawer('settings');
+    });
+
+  // 点空白处关闭
+  document.addEventListener('click', () => {
+    if (!pop.hidden) toggleAccountPopover(false);
+  });
+  // Esc 关闭
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !pop.hidden) {
+      toggleAccountPopover(false);
+      btn.focus();
+    }
+  });
 }
 
 /* ==================== 8. 事件绑定 ==================== */
@@ -9301,6 +9419,7 @@ function init() {
 
   setTheme(state.settings.theme);
   bindEvents();
+  bindAccountBar();
   initAgentUI();
   initRoundtableUI();
   initDesktopUI();

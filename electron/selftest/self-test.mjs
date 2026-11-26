@@ -795,6 +795,56 @@ export async function selfTest(deps) {
     }
     log("账号与档案面板：OK（默认档案向后兼容）");
 
+    // 账号栏（工具栏头像下拉）：按钮/面板就位，点击可展开并渲染档案列表，再可收起
+    const accountBar = await deps.win.webContents.executeJavaScript(`(() => {
+      const btn = document.getElementById('btnAccount');
+      const pop = document.getElementById('accountPopover');
+      const r = {
+        hasBtn: !!btn,
+        hasPop: !!pop,
+        beforeOpen: pop ? pop.hidden : null,
+        listHost: !!document.getElementById('acctProfileList'),
+        beforeSync: !!document.getElementById('acctSyncBtn')
+      };
+      if (btn && pop) {
+        btn.click();
+        r.afterOpen = !pop.hidden;
+        r.expanded = btn.getAttribute('aria-expanded');
+        r.renderedItems = document.querySelectorAll('#acctProfileList .profile-item').length;
+        const closeBtn = document.getElementById('acctClose');
+        if (closeBtn) closeBtn.click();
+        r.afterClose = pop.hidden;
+        r.hasCollapse = !!document.getElementById('acctCollapseBtn');
+        // 再展开一次，验证底部收起按钮同样能收
+        if (r.afterClose && btn && r.hasCollapse) {
+          btn.click();
+          r.reopened = !pop.hidden;
+          const collapseBtn = document.getElementById('acctCollapseBtn');
+          if (collapseBtn) collapseBtn.click();
+          r.afterCollapse = pop.hidden;
+        }
+      }
+      return r;
+    })()`);
+    log(`账号栏下拉：${JSON.stringify(accountBar)}`);
+    if (
+      !accountBar.hasBtn ||
+      !accountBar.hasPop ||
+      accountBar.beforeOpen !== true ||
+      !accountBar.listHost ||
+      !accountBar.beforeSync ||
+      accountBar.afterOpen !== true ||
+      accountBar.expanded !== 'true' ||
+      !(accountBar.renderedItems >= 1) ||
+      accountBar.afterClose !== true ||
+      accountBar.hasCollapse !== true ||
+      accountBar.reopened !== true ||
+      accountBar.afterCollapse !== true
+    ) {
+      throw new Error("账号栏下拉契约失败：" + JSON.stringify(accountBar));
+    }
+    log("账号栏下拉：OK（展开渲染档案，头部×与底部收起均可收起）");
+
     // 设置栏整理（分类导航 / 跨分类搜索 / 折叠 / 重渲染状态保持）端到端
     const settingsNav = await deps.win.webContents.executeJavaScript(`(() => {
       openDrawer('settings');

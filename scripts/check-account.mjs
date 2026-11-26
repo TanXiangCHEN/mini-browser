@@ -74,6 +74,16 @@ check(vault.includes('mode: 0o600'), '密文文件 0600');
 check(/persistNow\(\);[\s\S]{0,80}saveProfileRegistry\(next\)/.test(app), '切换档案前先持久化');
 check(html.includes('app/account-profiles.cjs'), 'HTML 加载档案纯函数模块');
 
+// --- 4. 账号栏（工具栏头像下拉面板） ---------------------------------------
+check(html.includes('id="btnAccount"') && html.includes('id="accountPopover"'), '账号栏按钮与面板就位');
+check(html.indexOf('id="btnAccount"') < html.indexOf('id="btnSettings"'), '账号栏在设置按钮之前');
+check(app.includes('function bindAccountBar()') && app.includes('bindAccountBar();'), '账号栏事件已绑定');
+check(app.includes('function toggleAccountPopover(') && app.includes('applyContentViewLayout();'), '面板切换同步内容视图层级');
+check(app.includes('const accountOpen') && app.includes("el('accountPopover')"), '内容视图让位识别账号栏');
+check(app.includes('function refreshAccountBar()') && app.includes("window.omnibox.accountStatus()"), '账号栏状态由主进程驱动');
+check(html.includes('id="acctClose"') && html.includes('id="acctCollapseBtn"'), '账号栏头部×与底部收起双入口就位');
+check(/acctCollapseBtn[\s\S]{0,120}toggleAccountPopover\(false\)/.test(app), '底部收起按钮绑定收起逻辑');
+
 const failed = failures.length;
 console.log(`\n[account] ${total - failed}/${total} 项通过`);
 if (failed) {

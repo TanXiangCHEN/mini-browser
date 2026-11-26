@@ -244,9 +244,37 @@
           >
             📖
           </button>
+          <button class="icon-btn" id="btnAccount" type="button" title="账号与档案" aria-label="账号与档案" aria-expanded="false" aria-haspopup="true">
+            👤<span class="badge acct-badge" id="accountBadge" hidden></span>
+          </button>
           <button class="icon-btn" id="btnSettings" type="button" title="设置" aria-label="设置">
             ⚙
           </button>
+        </div>
+
+        <!-- 账号栏：点工具栏头像弹出的轻量面板（数据仍全在本机，云同步默认关闭） -->
+        <div class="acct-popover" id="accountPopover" hidden role="dialog" aria-label="账号与档案">
+          <div class="acct-head">
+            <span class="acct-avatar" id="acctAvatar">👤</span>
+            <span class="acct-ident">
+              <strong id="acctActiveName">默认档案</strong>
+              <small id="acctStatus">本地 · 数据只在本机</small>
+            </span>
+            <button class="icon-btn acct-x" id="acctClose" type="button" title="收起账号栏" aria-label="收起账号栏">×</button>
+          </div>
+          <div class="acct-body">
+            <div class="acct-subtitle">本地档案 <small>互相隔离的数据空间</small></div>
+            <div id="acctProfileList" class="acct-list"></div>
+            <div class="acct-add">
+              <input id="acctNewName" type="text" placeholder="新档案名称（最多 20 字）" maxlength="20" aria-label="新档案名称">
+              <button class="btn" id="acctAddBtn" type="button">新建</button>
+            </div>
+          </div>
+          <div class="acct-foot">
+            <button class="btn ghost" id="acctSyncBtn" type="button">立即同步</button>
+            <button class="btn ghost" id="acctMoreBtn" type="button">全部设置</button>
+            <button class="btn ghost acct-collapse" id="acctCollapseBtn" type="button" title="收起账号栏" aria-label="收起账号栏">收起 ×</button>
+          </div>
         </div>
       </div>
 
