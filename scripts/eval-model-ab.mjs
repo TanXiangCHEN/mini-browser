@@ -16,7 +16,7 @@
  * 用法：
  *   node scripts/eval-model-ab.mjs                    # 正式模型 + models/ab/ 下全部候选
  *   node scripts/eval-model-ab.mjs --queries addressbar
- *   node scripts/eval-model-ab.mjs --models models/multilingual-minilm,models/ab/bge-small-zh-v1.5
+ *   node scripts/eval-model-ab.mjs --models models/bge-small-zh-v1.5,models/ab/multilingual-minilm
  */
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
