@@ -1,0 +1,538 @@
+{
+  "generatedAt": "2026-11-26T06:23:11.349Z",
+  "mode": "ranker (min-max 归一化 + 多特征融合)",
+  "synthetic": false,
+  "corpusVersion": "corpus-v5-real-2026-11-10",
+  "corpus": {
+    "pages": 840,
+    "canonicalPages": 840,
+    "mirrors": 0,
+    "archives": 0,
+    "groups": 0,
+    "ambiguousPages": 0,
+    "source": "真实网页抓取（corpus.real.jsonl；非合成）"
+  },
+  "dataset": {
+    "corpus": {
+      "pages": 840,
+      "sha256": "2eb3450e3b05aa1f2fa1eb13953ea3593815c0cd90f15acacb2d348680ac4fc3"
+    },
+    "queries": {
+      "count": 194,
+      "sha256": "9ca431f4ec788ce0e9b2a06584d6412ebf0bf26fce41c33fb5f514d4ee12e76b"
+    }
+  },
+  "config": {
+    "useRanker": true,
+    "sourceNormalization": "perListMinMax",
+    "sourceScale": 1,
+    "matchWeight": null,
+    "matchQuality": "coverage",
+    "constantHot": false,
+    "minFtsScore": null,
+    "minVecScore": null,
+    "vecWeight": null,
+    "warmupPasses": 1,
+    "latencySamples": 5
+  },
+  "configNote": "ranker=on；源归一化=perListMinMax（权重×1）；match 权重=默认 3.0；匹配质量=coverage；vec 源权重=默认 0.05；延迟口径=整遍预热 1 次（结果丢弃）+ 5 次采样取 p95 中位数；热表特征=visits 按 URL 哈希合成；lastVisit 来自抓取页 updatedAt；语料=真实网页抓取（corpus.real.jsonl），查询=从真实页面文本派生（非用户日志）",
+  "runtime": {
+    "node": "v24.21.0",
+    "tsx": "4.23.15",
+    "platform": "win32",
+    "arch": "x64",
+    "implementationSha256": "16618d67c018b6bb1f46492dde52956f3c34c3d590a9fe245e1d8fb4473c72d2"
+  },
+  "queryCount": 194,
+  "positiveCount": 145,
+  "negativeCount": 49,
+  "metrics": {
+    "mrr": 0.6482758620689655,
+    "recallAt10": 0.6551724137931034,
+    "top1": 0.6413793103448275,
+    "zeroResultRate": 0.2689655172413793,
+    "falseRecallRate": 0.14285714285714285,
+    "p95LatencyMs": 18.06050000000141
+  },
+  "latencySamplesMs": [
+    18.416199999999662,
+    18.06050000000141,
+    17.84320000000116,
+    18.583699999999226,
+    16.832899999999427
+  ],
+  "warmupSamplesMs": [
+    18.80159999999978
+  ],
+  "metricsAcceptable": {
+    "mrr": 0.6482758620689655,
+    "recallAt10": 0.6551724137931034,
+    "top1": 0.6413793103448275,
+    "zeroResultRate": 0.2689655172413793,
+    "falseRecallRate": 0.14285714285714285,
+    "p95LatencyMs": 18.416199999999662
+  },
+  "byVariantAcceptable": {
+    "hold3TitleBodyFar": {
+      "mrr": 0.5565217391304348,
+      "recallAt10": 0.5652173913043478,
+      "top1": 0.5478260869565217,
+      "zeroResultRate": 0.3391304347826087,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 18.5012999999999
+    },
+    "hold3ShuffledWords": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 15.133699999999408
+    },
+    "hold3NearMiss3": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "acceptableApplied": {},
+  "byVariant": {
+    "hold3TitleBodyFar": {
+      "mrr": 0.5565217391304348,
+      "recallAt10": 0.5652173913043478,
+      "top1": 0.5478260869565217,
+      "zeroResultRate": 0.3391304347826087,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 18.5012999999999
+    },
+    "hold3ShuffledWords": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 15.133699999999408
+    },
+    "hold3NearMiss3": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "bySubset": {
+    "hold3TitleBodyFar.ko": {
+      "n": 14,
+      "positives": 14,
+      "literalUnreachable": 14,
+      "zeroResult": 3,
+      "hits": 9,
+      "mrr": 0.6428571428571429,
+      "top1": 0.6428571428571429,
+      "recallAt10": 0.6428571428571429
+    },
+    "hold3ShuffledWords.ko": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold3NearMiss3.ko": {
+      "n": 6,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold3TitleBodyFar.ru": {
+      "n": 14,
+      "positives": 14,
+      "literalUnreachable": 14,
+      "zeroResult": 5,
+      "hits": 8,
+      "mrr": 0.5357142857142857,
+      "top1": 0.5,
+      "recallAt10": 0.5714285714285714
+    },
+    "hold3ShuffledWords.ru": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold3NearMiss3.ru": {
+      "n": 6,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold3TitleBodyFar.fr": {
+      "n": 14,
+      "positives": 14,
+      "literalUnreachable": 14,
+      "zeroResult": 3,
+      "hits": 9,
+      "mrr": 0.6428571428571429,
+      "top1": 0.6428571428571429,
+      "recallAt10": 0.6428571428571429
+    },
+    "hold3ShuffledWords.fr": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold3NearMiss3.fr": {
+      "n": 6,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold3TitleBodyFar.ja": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 7,
+      "hits": 5,
+      "mrr": 0.4166666666666667,
+      "top1": 0.4166666666666667,
+      "recallAt10": 0.4166666666666667
+    },
+    "hold3ShuffledWords.ja": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 3,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold3NearMiss3.ja": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold3TitleBodyFar.de": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 3,
+      "hits": 4,
+      "mrr": 0.3333333333333333,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.3333333333333333
+    },
+    "hold3ShuffledWords.de": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 3,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold3NearMiss3.de": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold3TitleBodyFar.es": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 3,
+      "hits": 9,
+      "mrr": 0.7083333333333334,
+      "top1": 0.6666666666666666,
+      "recallAt10": 0.75
+    },
+    "hold3ShuffledWords.es": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 3,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold3NearMiss3.es": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold3TitleBodyFar.pt": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 7,
+      "hits": 4,
+      "mrr": 0.3333333333333333,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.3333333333333333
+    },
+    "hold3ShuffledWords.pt": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 3,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold3NearMiss3.pt": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold3TitleBodyFar.en": {
+      "n": 13,
+      "positives": 13,
+      "literalUnreachable": 13,
+      "zeroResult": 0,
+      "hits": 13,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold3ShuffledWords.en": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 3,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold3NearMiss3.en": {
+      "n": 6,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold3TitleBodyFar.zh": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 8,
+      "hits": 4,
+      "mrr": 0.3333333333333333,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.3333333333333333
+    },
+    "hold3ShuffledWords.zh": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 3,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold3NearMiss3.zh": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    }
+  },
+  "byAmbiguous": {
+    "false": {
+      "mrr": 0.6482758620689655,
+      "recallAt10": 0.6551724137931034,
+      "top1": 0.6413793103448275,
+      "zeroResultRate": 0.2689655172413793,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 18.416199999999662
+    },
+    "true": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "failures": [
+    {
+      "query": "Svelte 앱 컴포넌트화하기 {#each filtertodos(filter, todos) as todo (todo.id)} <li cla",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/conflicting/Learn_web_development/Core/Frameworks_libraries_4ba249da5c10e42e479924fd181058b287e95ced2854d2f79b63c08e1e66aa6d",
+      "top": [
+        "https://developer.mozilla.org/zh-TW/docs/Web/JavaScript/Reference/Global_Objects/Promise/catch",
+        "https://developer.mozilla.org/zh-TW/docs/Web/JavaScript/Reference/Global_Objects/String/toLowerCase"
+      ]
+    },
+    {
+      "query": "User-Agent mozilla/5.0 (iphone; cpu iphone os 13_5_1 like mac os x) app",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/HTTP/Reference/Headers/User-Agent",
+      "top": []
+    },
+    {
+      "query": "StorageArea.get() let gettingitem = browser.storage.local.get({ kitten: \"no ki",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/get",
+      "top": []
+    },
+    {
+      "query": "BigInt.prototype.toString() 17n.tostring(); // \"17\" 66n.tostring(2); // \"1000010\" 254n.t",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/JavaScript/Reference/Global_Objects/BigInt/toString",
+      "top": []
+    },
+    {
+      "query": "배경 이미지 크기 조정하기 .bgsizecontain { background-image: url(firefox_logo.png); ba",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/CSS/Guides/Backgrounds_and_borders/Resizing_background_images",
+      "top": [
+        "https://developer.mozilla.org/zh-CN/docs/Web/CSS/Reference/Properties/border-image"
+      ]
+    },
+    {
+      "query": "Руководство Django Часть 8: Аутентификация {% for bookinst in bookinstance_list %} <li class=\"{% if boo",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Learn_web_development/Extensions/Server-side/Django/Authentication",
+      "top": []
+    },
+    {
+      "query": "EventTarget: метод removeEventListener() стоит отметить, что некоторые версии браузеров ведут себя пр",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/API/EventTarget/removeEventListener",
+      "top": [
+        "https://developer.mozilla.org/ru/docs/Learn_web_development/Getting_started/Web_standards/The_web_standards_model",
+        "https://developer.mozilla.org/ru/docs/Web/HTTP/Reference/Status/410",
+        "https://developer.mozilla.org/ru/docs/Glossary/Minification"
+      ]
+    },
+    {
+      "query": "Справочник по JavaScript learn how to contribute this page was last modified on 29 ию",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/JavaScript/Reference",
+      "top": []
+    },
+    {
+      "query": "Window.scrollY var supportpageoffset = window.pagexoffset !== undefined; va",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/API/Window/scrollY",
+      "top": []
+    },
+    {
+      "query": "font-display @font-face { font-family: examplefont; src: url(\"/path/to/fo",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/CSS/Reference/At-rules/@font-face/font-display",
+      "top": []
+    },
+    {
+      "query": "CanvasRenderingContext2D.lineDashOffset const draw = () => { ctx.clearrect(0, 0, canvas.width, canva",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/API/CanvasRenderingContext2D/lineDashOffset",
+      "top": []
+    },
+    {
+      "query": "Fonction CSS conic-gradient() si l'image contient des informations essentielles à la compr",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Values/gradient/conic-gradient",
+      "top": []
+    },
+    {
+      "query": "Construire et mettre à jour si la colonne est 1, masque la cellule if (col === 0) { mycu",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/API/Document_Object_Model/Building_and_updating_the_DOM_tree",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Web/API/OfflineAudioContext/complete_event",
+        "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Selectors/:nth-of-type",
+        "https://developer.mozilla.org/fr/docs/Web/API/Window/scrollY"
+      ]
+    },
+    {
+      "query": "Propriété CSS place-content <div id=\"container\"> <div class=\"small\">lorem</div> <div cla",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Properties/place-content",
+      "top": []
+    },
+    {
+      "query": "Règle CSS @page <button>page d'impression</button> <article> <section> <h2>e",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/At-rules/@page",
+      "top": []
+    },
+    {
+      "query": "L'API Web Speech l'interface de contrôle de l'outil de vocalisation; elle peu",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/API/Web_Speech_API",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Web/API/HTMLCanvasElement/webglcontextcreationerror_event",
+        "https://developer.mozilla.org/fr/docs/Web/HTML/Reference/Elements/script/type",
+        "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Selectors/:nth-of-type"
+      ]
+    },
+    {
+      "query": "Temporal.PlainDate 新しい temporal.plaindate オブジェクトを作成し、この日付から、指定された期間(temporal.du",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Global_Objects/Temporal/PlainDate",
+      "top": []
+    },
+    {
+      "query": "CSS カスタム関数の使用 @function --lighter(--color <color>, --lightness-adjust <num",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/CSS/Guides/Custom_functions_and_mixins/Using_custom_functions",
+      "top": []
+    },
+    {
+      "query": "MediaStream 収録 API このコードスニペットでは、enumeratedevices() を使用して使用可能な入力機器を調べ、音声入力機器であるも",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/API/MediaStream_Recording_API",
+      "top": []
+    },
+    {
+      "query": "Intl.NumberFormat.prototype.formatToParts() // 返値: [ { type: \"integer\", value: \"3\" }, { type: \"group\", v",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Global_Objects/Intl/NumberFormat/formatToParts",
+      "top": []
+    }
+  ],
+  "baselineNote": "本基线使用 eval/corpus.real.jsonl：真实抓取的网页（MDN / Python docs），保留导航、代码块、多语言混排与模板句等原生噪声；查询集 eval/queries.real.jsonl 从这些真实页面的标题与正文派生，每条经字面唯一性探测后才保留，expectedUrl 即来源页。重要边界：查询仍是「从文档派生」，不是真实用户地址栏日志——本基线解决的是语料分布问题，没有解决查询分布问题，结论不得外推到真实流量。与 v3 合成语料基线的数字跨语料不可比：语料规模、查询条数、变体构成、分块数量全都不同。向量通道仍为同一本地 ONNX 模型（384 维 / 50 语言），阈值沿用 v3 标定值（MIN_VEC_SCORE=0.45、VEC_QUERY_FLOOR=0.65、VEC_RELATIVE_MARGIN=0.12、VEC_MARGIN_THRESHOLD=0.12）——刻意不做按本语料重新调参，避免对单一语料过拟合；若要评估阈值迁移性，应另跑 eval:calibrate:real 对照。延迟口径（本版基线重建时统一）：计时前完整预热 1 遍查询集（--warmup-passes 1，结果丢弃），再跑 5 遍独立延迟采样取 p95 中位数；模型加载与首次推理始终在计时区间外。预热只稳定「本进程内」状态，不能消除跨进程冷/热双峰（同态内抖动 ≤~4ms，跨进程冷/热相对差 ~40%）；该双峰来自每次评估启新进程的冷/热状态、非代码回归；--compare 对 p95 做模式感知（相对差三区带：≤30% 同态 / 30%–75% 中间带标不可判定 / >75% 严重劣化），不误判 FAIL。config.warmupPasses / config.latencySamples 随基线落盘。"
+}

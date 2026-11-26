@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BaselineFile } from './gate';
+import { printGateRows } from './holdoutCli';
 import { evaluateHoldout2Gate, type ReportLike } from './holdout2Gate';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -30,10 +31,6 @@ function defaultModelDir(): string {
 
 const MODEL_DIR = process.env.OMNIBOX_MODEL_DIR || defaultModelDir();
 
-function fmt(v: number, unit: 'ratio' | 'percent'): string {
-  return unit === 'ratio' ? String(v) : `${(v * 100).toFixed(2)}%`;
-}
-
 function main(): number {
   if (!existsSync(MODEL_DIR)) {
     console.log(`[SKIP] 缺本地 embedding 模型（${MODEL_DIR}）；干净 clone / CI 上不跑留出集评估。`);
@@ -52,14 +49,7 @@ function main(): number {
   const latest = JSON.parse(readFileSync(LATEST, 'utf8')) as ReportLike;
   const { rows, failed } = evaluateHoldout2Gate(baseline, latest);
 
-  console.log('\n== 第二留出集（相对基线 + 绝对红线） ==');
-  for (const row of rows) {
-    console.log(
-      `  [${row.ok ? 'PASS' : 'FAIL'}] ${row.label.padEnd(20)} ` +
-        `${fmt(row.before, row.unit).padStart(8)} → ${fmt(row.after, row.unit).padStart(8)}  ` +
-        `${row.changeText.padEnd(10)} · ${row.basis}`,
-    );
-  }
+  printGateRows('第二留出集（相对基线 + 绝对红线）', rows);
 
   if (failed) {
     console.log(

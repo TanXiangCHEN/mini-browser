@@ -30,6 +30,8 @@ const STEPS = [
   // 第二留出集：样本更大、语种更均衡，守分语种的绝对红线（尤其 ko / ru / fr）。
   // 口径：hard#1 与 holdout2 都参与过分语种选点，真正独立的验证要等第三份留出集。
   { name: 'eval:holdout2:gate', label: '第二留出集未劣化', slow: true },
+  // 第三留出集：没参与过任何选点，第一次测量才是「换模型值不值」的独立答案
+  { name: 'eval:holdout3:gate', label: '第三留出集未劣化（独立）', slow: true },
   { name: 'verify:kernel', label: 'Web 内核验证', slow: true },
   { name: 'adblock:test', label: '去广告引擎', slow: false },
   { name: 'adblock:check', label: '去广告接线', slow: false },

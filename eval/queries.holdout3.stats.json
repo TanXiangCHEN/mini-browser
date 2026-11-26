@@ -1,0 +1,113 @@
+{
+  "generatedAt": "2026-11-26T06:22:53.171Z",
+  "source": "eval/corpus.real.jsonl（真实网页语料，逐字取词，无模板、无改写）",
+  "purpose": "只验收：不得参与阈值选点，也不得用来调排序权重",
+  "total": 194,
+  "positives": 145,
+  "negatives": 49,
+  "quota": {
+    "ko": 24,
+    "ru": 24,
+    "fr": 24,
+    "ja": 20,
+    "de": 20,
+    "es": 20,
+    "pt": 20,
+    "en": 22,
+    "zh": 20
+  },
+  "ratio": {
+    "hold3TitleBodyFar": 0.6,
+    "hold3ShuffledWords": 0.15,
+    "hold3NearMiss3": 0.25
+  },
+  "languages": {
+    "ko": {
+      "pages": 46,
+      "kept": 24,
+      "variants": {
+        "hold3TitleBodyFar": 14,
+        "hold3ShuffledWords": 4,
+        "hold3NearMiss3": 6
+      }
+    },
+    "ru": {
+      "pages": 46,
+      "kept": 24,
+      "variants": {
+        "hold3TitleBodyFar": 14,
+        "hold3ShuffledWords": 4,
+        "hold3NearMiss3": 6
+      }
+    },
+    "fr": {
+      "pages": 46,
+      "kept": 24,
+      "variants": {
+        "hold3TitleBodyFar": 14,
+        "hold3ShuffledWords": 4,
+        "hold3NearMiss3": 6
+      }
+    },
+    "ja": {
+      "pages": 46,
+      "kept": 20,
+      "variants": {
+        "hold3TitleBodyFar": 12,
+        "hold3ShuffledWords": 3,
+        "hold3NearMiss3": 5
+      }
+    },
+    "de": {
+      "pages": 44,
+      "kept": 20,
+      "variants": {
+        "hold3TitleBodyFar": 12,
+        "hold3ShuffledWords": 3,
+        "hold3NearMiss3": 5
+      }
+    },
+    "es": {
+      "pages": 46,
+      "kept": 20,
+      "variants": {
+        "hold3TitleBodyFar": 12,
+        "hold3ShuffledWords": 3,
+        "hold3NearMiss3": 5
+      }
+    },
+    "pt": {
+      "pages": 46,
+      "kept": 20,
+      "variants": {
+        "hold3TitleBodyFar": 12,
+        "hold3ShuffledWords": 3,
+        "hold3NearMiss3": 5
+      }
+    },
+    "en": {
+      "pages": 89,
+      "kept": 22,
+      "variants": {
+        "hold3TitleBodyFar": 13,
+        "hold3ShuffledWords": 3,
+        "hold3NearMiss3": 6
+      }
+    },
+    "zh": {
+      "pages": 431,
+      "kept": 20,
+      "variants": {
+        "hold3TitleBodyFar": 12,
+        "hold3ShuffledWords": 3,
+        "hold3NearMiss3": 5
+      }
+    }
+  },
+  "constraints": [
+    "ground truth 天然成立：正例逐字来自目标页，负例全语料 0 页同时命中",
+    "词面 AND 唯一：正例只有目标页同时含查询的全部词",
+    "与 real / addressbar / hard / holdout2 零重叠",
+    "正例整串字面不可达（不许照抄就能中）"
+  ]
+}

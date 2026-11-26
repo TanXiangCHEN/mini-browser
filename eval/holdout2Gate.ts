@@ -66,6 +66,24 @@ export interface GateRow {
   ok: boolean;
 }
 
+/** 一套留出集的判据：绝对红线 + 相对基线容差 */
+export interface HoldoutGateConfig {
+  floors: {
+    recallAt10: number;
+    mrr: number;
+    zeroResultMax: number;
+    falseRecallMax: number;
+    perLangRecall: Record<string, number>;
+    recallAt10Max: number;
+  };
+  relative: {
+    rankDropAbs: number;
+    zeroRiseAbs: number;
+    falseRiseAbs: number;
+    perLangDropAbs: number;
+  };
+}
+
 function signedPct(v: number): string {
   const p = v * 100;
   return `${p >= 0 ? '+' : ''}${p.toFixed(2)}pp`;
@@ -91,9 +109,11 @@ export function pooledByLang(
   return out;
 }
 
-export function evaluateHoldout2Gate(
+/** 通用留出集门禁：holdout2 / holdout3 共用同一套判定，只是红线与容差不同 */
+export function evaluateHoldoutGate(
   baseline: BaselineFile,
   latest: ReportLike,
+  cfg: HoldoutGateConfig,
 ): { rows: GateRow[]; failed: boolean } {
   const rows: GateRow[] = [];
   const base = baseline.metrics ?? {};
@@ -109,7 +129,7 @@ export function evaluateHoldout2Gate(
     after: latest.dataset?.queries.count ?? 0,
     unit: 'ratio',
     changeText: identityOk ? '一致' : '不一致',
-    basis: '基线与本轮必须是同一份 holdout2 与同一份语料',
+    basis: '基线与本轮必须是同一份考题与同一份语料',
     ok: identityOk,
   });
 
@@ -144,44 +164,44 @@ export function evaluateHoldout2Gate(
       ok: after >= min,
     });
 
-  lower('MRR', base.mrr ?? 0, latest.metrics.mrr, HOLDOUT2_RELATIVE.rankDropAbs, '相对基线允许 ≤3pp');
+  lower('MRR', base.mrr ?? 0, latest.metrics.mrr, cfg.relative.rankDropAbs, '相对基线允许 ≤3pp');
   lower(
     'Recall@10',
     base.recallAt10 ?? 0,
     latest.metrics.recallAt10,
-    HOLDOUT2_RELATIVE.rankDropAbs,
+    cfg.relative.rankDropAbs,
     '相对基线允许 ≤3pp',
   );
   higher(
     '零结果率',
     base.zeroResultRate ?? 0,
     latest.metrics.zeroResultRate,
-    HOLDOUT2_RELATIVE.zeroRiseAbs,
+    cfg.relative.zeroRiseAbs,
     '相对基线允许 ≤4pp',
   );
   higher(
     '误召回率',
     base.falseRecallRate ?? 0,
     latest.metrics.falseRecallRate,
-    HOLDOUT2_RELATIVE.falseRiseAbs,
+    cfg.relative.falseRiseAbs,
     '相对基线允许 ≤3pp',
   );
 
-  floor('绝对 · MRR', latest.metrics.mrr, HOLDOUT2_FLOORS.mrr);
-  floor('绝对 · Recall@10', latest.metrics.recallAt10, HOLDOUT2_FLOORS.recallAt10);
+  floor('绝对 · MRR', latest.metrics.mrr, cfg.floors.mrr);
+  floor('绝对 · Recall@10', latest.metrics.recallAt10, cfg.floors.recallAt10);
   higher(
     '绝对 · 零结果上限',
-    HOLDOUT2_FLOORS.zeroResultMax,
+    cfg.floors.zeroResultMax,
     latest.metrics.zeroResultRate,
     0,
-    `不得超过 ${(HOLDOUT2_FLOORS.zeroResultMax * 100).toFixed(0)}%`,
+    `不得超过 ${(cfg.floors.zeroResultMax * 100).toFixed(0)}%`,
   );
   higher(
     '绝对 · 误召回上限',
-    HOLDOUT2_FLOORS.falseRecallMax,
+    cfg.floors.falseRecallMax,
     latest.metrics.falseRecallRate,
     0,
-    `不得超过 ${(HOLDOUT2_FLOORS.falseRecallMax * 100).toFixed(0)}%`,
+    `不得超过 ${(cfg.floors.falseRecallMax * 100).toFixed(0)}%`,
   );
 
   // 旧基线的类型里没有 bySubset（那是 runEval 额外写进 JSON 的字段），这里按可选字段读
@@ -189,7 +209,7 @@ export function evaluateHoldout2Gate(
     .bySubset;
   const baseLang = pooledByLang(baseSubsets);
   const nowLang = pooledByLang(latest.bySubset);
-  for (const [lang, min] of Object.entries(HOLDOUT2_FLOORS.perLangRecall)) {
+  for (const [lang, min] of Object.entries(cfg.floors.perLangRecall)) {
     const now = nowLang[lang];
     if (!now) {
       rows.push({
@@ -210,21 +230,32 @@ export function evaluateHoldout2Gate(
         `语种 · ${lang} vs 基线`,
         prev,
         now.recall,
-        HOLDOUT2_RELATIVE.perLangDropAbs,
-        '单语种允许 ≤5pp',
+        cfg.relative.perLangDropAbs,
+        `单语种允许 ≤${(cfg.relative.perLangDropAbs * 100).toFixed(0)}pp`,
       );
     }
   }
 
   rows.push({
     label: '区分度 · Recall@10',
-    before: HOLDOUT2_FLOORS.recallAt10Max,
+    before: cfg.floors.recallAt10Max,
     after: latest.metrics.recallAt10,
     unit: 'percent',
-    changeText: latest.metrics.recallAt10 <= HOLDOUT2_FLOORS.recallAt10Max ? '仍然有缺口' : '已饱和',
-    basis: `必须 < ${(HOLDOUT2_FLOORS.recallAt10Max * 100).toFixed(0)}%`,
-    ok: latest.metrics.recallAt10 < HOLDOUT2_FLOORS.recallAt10Max,
+    changeText: latest.metrics.recallAt10 <= cfg.floors.recallAt10Max ? '仍然有缺口' : '已饱和',
+    basis: `必须 < ${(cfg.floors.recallAt10Max * 100).toFixed(0)}%`,
+    ok: latest.metrics.recallAt10 < cfg.floors.recallAt10Max,
   });
 
   return { rows, failed: rows.some((r) => !r.ok) };
+}
+
+/** holdout2：语种均衡、样本更大，阈值就是在这上面选的 */
+export function evaluateHoldout2Gate(
+  baseline: BaselineFile,
+  latest: ReportLike,
+): { rows: GateRow[]; failed: boolean } {
+  return evaluateHoldoutGate(baseline, latest, {
+    floors: HOLDOUT2_FLOORS,
+    relative: HOLDOUT2_RELATIVE,
+  });
 }
