@@ -106,6 +106,54 @@ export const OPTION_LABELS = {
 
 export const DEFAULT_LEVEL = "hardened";
 
+// ---------------------------------------------------------------------------
+// 一·补：导航轨迹画像（P3）
+// ---------------------------------------------------------------------------
+
+/**
+ * 跨站顶层导航对外展示的「来源」池。真实用户里直达与搜索引擎来源都常见，
+ * 所以第一项是空串（直达，无 Referer），其余是常见入口。
+ *
+ * 为什么按会话随机、而不是统一写死 google.com：
+ *   全网所有本浏览器用户都从同一个来源进来，本身就是一个稳定特征，
+ *   反而比真实 Referer 更容易被归并（与反指纹「固定值即新指纹」是同一个教训）。
+ * 为什么只选知名入口：来源必须是现实中合理的 URL，冷门域名一眼就假。
+ */
+export const NAVIGATION_REFERRER_SOURCES = Object.freeze([
+  "", // 直达：真实浏览器中最常见的来源
+  "https://www.google.com/",
+  "https://www.bing.com/",
+  "https://cn.bing.com/",
+  "https://www.baidu.com/",
+  "https://www.sogou.com/",
+  "https://www.zhihu.com/",
+  "https://github.com/",
+  "https://www.mozilla.org/",
+  "https://news.ycombinator.com/",
+]);
+
+/** history.length 的画像范围：随机值必须落在真实用户常见的导航深度区间 */
+export const HISTORY_LENGTH_RANGE = Object.freeze([2, 12]);
+
+/**
+ * 档位 → 导航轨迹策略。
+ *
+ *   off  —— 标准档（未开启反指纹）：页内保持原生，请求头仍按 trimReferer 裁剪；
+ *   fake —— 强化档：跨站顶层导航对外展示画像里的假来源，页内与请求头同源；
+ *   none —— 隔离档：对外一律 no-referrer（无 Referer 头，页内 referrer 为空）。
+ *
+ * 自定义档按实际开关判定：关掉反指纹就退回 off；同时开了「阻断全部第三方资源」
+ * 与「阻断跨站外发」视同隔离意图，走 none。这样档位按钮与分项开关都能驱动它。
+ */
+export function navigationTrailMode(level, options) {
+  if (!options || options.antiFingerprint !== true) return "off";
+  if (level === "lockdown") return "none";
+  if (level === "custom") {
+    if (options.blockThirdPartySubresources && options.blockCrossSitePosts) return "none";
+  }
+  return level === "hardened" || level === "custom" ? "fake" : "off";
+}
+
 /**
  * 默认对反指纹豁免的「人机验证宿主站点」。
  *
@@ -444,17 +492,36 @@ export function sanitizeRequestHeaders(headers = {}, ctx = {}) {
       actions.push("third-party-cookie");
     }
   }
-  if (ctx.trimReferer) {
-    const k = headerKey(out, "referer");
-    if (k) {
-      const next = trimRefererValue(String(out[k]), ctx.requestUrl || "", third);
-      if (next === "") {
-        delete out[k];
-        actions.push("referer");
-      } else if (next !== out[k]) {
-        out[k] = next;
-        actions.push("referer");
-      }
+  /**
+   * 导航轨迹（P3）：只改**顶层文档导航**的 Referer。
+   *
+   * 子资源请求的 Referer 是当前文档地址，站点加载图片/脚本/CDN 时依赖它做防盗链；
+   * 动它会破坏正常站点，而且那本来也不算「浏览轨迹」。所以这里严格限定 mainFrame。
+   *
+   * 跨站判定用 Referer 头自身与目标 URL 比较，不用 ctx.thirdParty —— 导航发生时
+   * webContents.getURL() 可能已经是新地址，用它判定会把跨站导航误判成第一方。
+   */
+  const refererKey = headerKey(out, "referer");
+  if (ctx.trailMode === "none" && refererKey) {
+    // 隔离档：对外一律 no-referrer。页内 document.referrer 同步为空（见 inject.cjs）
+    delete out[refererKey];
+    actions.push("referer");
+  } else if (ctx.trailMode === "fake" && ctx.navigation && refererKey) {
+    const original = String(out[refererKey]);
+    if (isThirdParty(original, ctx.requestUrl || "")) {
+      const fake = String(ctx.profileReferrer || "");
+      if (fake) out[refererKey] = fake;
+      else delete out[refererKey];
+      actions.push("referer");
+    }
+  } else if (ctx.trimReferer && refererKey) {
+    const next = trimRefererValue(String(out[refererKey]), ctx.requestUrl || "", third);
+    if (next === "") {
+      delete out[refererKey];
+      actions.push("referer");
+    } else if (next !== out[refererKey]) {
+      out[refererKey] = next;
+      actions.push("referer");
     }
   }
   if (ctx.sendDnt) {

@@ -58,6 +58,8 @@ function buildMainWorldSource(cfg) {
      * （读两次 cores 一个 8 一个 12，比暴露真实值更可疑）。
      */
     profile: cfg.profile || null,
+    /** 导航轨迹档位：off / fake / none，由 engine 按隐私等级决定 */
+    trailMode: cfg.trailMode === 'none' || cfg.trailMode === 'fake' ? cfg.trailMode : 'off',
   };
 
   const head =
@@ -768,6 +770,114 @@ if (CFG.fp) {
 
     try { window.name = ""; } catch (e) {}
   }
+}
+
+// ---------------------------------------------------------------------------
+// 二·补、导航轨迹：document.referrer / history.length（P3）
+// ---------------------------------------------------------------------------
+/**
+ * 对外展示假浏览轨迹，但**页内与 HTTP 请求头必须说同一件事**——
+ * 服务端拿到的 Referer 与页面 JS 读到的 document.referrer 一旦对不上，
+ * 就是「被篡改过」的铁证，比不改更糟。两处共用同一份会话画像（engine 生成）。
+ *
+ * 三个边界缺一不可：
+ *   1. 只改顶层窗口：iframe 的 document.referrer 是父页面地址，而 iframe 的
+ *      subFrame 请求头仍是父页面地址；改了 iframe 就会两边不一致。
+ *   2. 站内来源保留真实值：子域之间的来源不暴露外部浏览轨迹，站点也依赖它。
+ *   3. 验证友好站点 / 验证 iframe（GENTLE）整段跳过：那里需要真实环境。
+ *
+ * 原生 getter 一律用 nativeGetter 包一层，否则 Function.prototype.toString
+ * 会把 "get referrer()" 打印成 JS 源码，一眼可判伪造。
+ */
+if (CFG.trailMode && CFG.trailMode !== "off" && !GENTLE && window.top === window) {
+  var TRAIL = CFG.profile && typeof CFG.profile === "object" ? CFG.profile : {};
+  /** 隔离档对外一律无来源；强化档用画像随机来源（可能是空串＝直达） */
+  var FAKE_REFERRER = CFG.trailMode === "none" ? "" : String(TRAIL.referrer || "");
+  var TRAIL_DEPTH =
+    typeof TRAIL.historyLength === "number" && TRAIL.historyLength >= 1
+      ? Math.floor(TRAIL.historyLength)
+      : 4;
+
+  function trailReferrerOf(raw) {
+    var orig = String(raw || "");
+    if (!orig) return "";
+    try {
+      var a = new URL(orig, location.href);
+      var b = new URL(location.href);
+      // 同注册域（含子域）保留真实来源；跨站才换成画像值
+      if (domainOf(a.href) && domainOf(a.href) === domainOf(b.href)) return orig;
+    } catch (e) {}
+    return FAKE_REFERRER;
+  }
+
+  try {
+    /**
+     * document 的直接原型是 HTMLDocument.prototype，而 referrer 的原生 getter
+     * 实际挂在更上层的 Document.prototype。必须先沿原型链找到真正的拥有者，
+     * 否则 defineProperty 会静默建一个影子属性、原生的仍然优先，补丁等于没打。
+     */
+    var docOwner = null;
+    var origDocRef = null;
+    var docChain = Object.getPrototypeOf(document);
+    while (docChain) {
+      origDocRef = Object.getOwnPropertyDescriptor(docChain, "referrer");
+      if (origDocRef) { docOwner = docChain; break; }
+      docChain = Object.getPrototypeOf(docChain);
+    }
+    if (docOwner && origDocRef.configurable && origDocRef.get) {
+      var docRefGetter = Object.getOwnPropertyDescriptor({
+        get referrer() {
+          try { return trailReferrerOf(origDocRef.get.call(document)); }
+          catch (e) { return FAKE_REFERRER; }
+        },
+      }, "referrer").get;
+      Object.defineProperty(docOwner, "referrer", {
+        configurable: true, enumerable: false, get: nativeGetter(docRefGetter),
+      });
+    }
+  } catch (e) {}
+
+  try {
+    if (typeof PerformanceNavigationTiming !== "undefined" && PerformanceNavigationTiming.prototype) {
+      var navProto = PerformanceNavigationTiming.prototype;
+      /**
+       * referrer 原生描述符在 PerformanceResourceTiming.prototype 上（继承而来），
+       * 直接对 PerformanceNavigationTiming.prototype 取 own descriptor 会得到 undefined。
+       * 这里沿原型链找到原生 getter，然后只在**导航原型**上定义影子属性，
+       * 不去改资源 timing —— 资源的 referrer 是文档地址，不该被伪装。
+       */
+      var origNavRef = Object.getOwnPropertyDescriptor(navProto, "referrer");
+      var chain = Object.getPrototypeOf(navProto);
+      while (!origNavRef && chain) {
+        origNavRef = Object.getOwnPropertyDescriptor(chain, "referrer");
+        chain = Object.getPrototypeOf(chain);
+      }
+      if (origNavRef && origNavRef.get) {
+        var navRefGetter = Object.getOwnPropertyDescriptor({
+          get referrer() {
+            try { return trailReferrerOf(origNavRef.get.call(this)); }
+            catch (e) { return FAKE_REFERRER; }
+          },
+        }, "referrer").get;
+        Object.defineProperty(navProto, "referrer", {
+          configurable: true, enumerable: false, get: nativeGetter(navRefGetter),
+        });
+      }
+    }
+  } catch (e) {}
+
+  try {
+    var histProto = typeof History !== "undefined" ? History.prototype : null;
+    var origDepth = histProto ? Object.getOwnPropertyDescriptor(histProto, "length") : null;
+    if (origDepth && origDepth.configurable && origDepth.get) {
+      var depthGetter = Object.getOwnPropertyDescriptor({
+        get length() { return TRAIL_DEPTH; },
+      }, "length").get;
+      Object.defineProperty(histProto, "length", {
+        configurable: true, enumerable: false, get: nativeGetter(depthGetter),
+      });
+    }
+  } catch (e) {}
 }
 
 // ---------------------------------------------------------------------------

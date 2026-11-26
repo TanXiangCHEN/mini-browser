@@ -41,6 +41,9 @@ import {
   STAT_LABELS,
   NEVER_ALLOWED,
   buildClientHintHeaders,
+  NAVIGATION_REFERRER_SOURCES,
+  HISTORY_LENGTH_RANGE,
+  navigationTrailMode,
 } from "./policy.mjs";
 
 const require = createRequire(import.meta.url);
@@ -103,6 +106,18 @@ function buildSessionProfile(need = {}) {
   const dnt = Math.random() < 0.5 ? "1" : null;
   const gpc = Math.random() < 0.35;
 
+  /**
+   * 导航轨迹画像（P3）：来源与历史深度同属一份画像，必须一起随机、一起固定。
+   *
+   * 直达（来源为空）时 history.length 必须浅——真实浏览器里新标签直达深度就是 1~3，
+   * 配一个 12 就成了「没有来源却浏览过 12 页」的矛盾体。
+   */
+  const referrer = pickOne(NAVIGATION_REFERRER_SOURCES);
+  const [minDepth, maxDepth] = HISTORY_LENGTH_RANGE;
+  const historyLength = referrer
+    ? minDepth + Math.floor(Math.random() * (maxDepth - minDepth + 1))
+    : 1 + Math.floor(Math.random() * 3);
+
   return {
     cores,
     memory,
@@ -112,6 +127,8 @@ function buildSessionProfile(need = {}) {
     devicePixelRatio: dpr,
     doNotTrack: dnt,
     gpc,
+    referrer,
+    historyLength,
     /** 供自检与 UI 展示：这份画像是本次会话固定的 */
     generatedAt: Date.now(),
   };
@@ -223,6 +240,8 @@ export function createPrivacyEngine({
         // 自检用：确认画像已生成且自洽
         sane: isProfileSane(sessionProfile),
       },
+      // 导航轨迹策略摘要：只报模式，不报假来源 URL 和 history.length 的具体数值
+      navigationTrail: navigationTrailMode(policy.level, policy.options),
     };
   }
 
@@ -236,6 +255,12 @@ export function createPrivacyEngine({
     if (p.screenHeight - p.availHeight > 80) return false;
     if (p.doNotTrack !== null && p.doNotTrack !== "1") return false;
     if (typeof p.gpc !== "boolean") return false;
+    if (NAVIGATION_REFERRER_SOURCES.indexOf(p.referrer) < 0) return false;
+    const [minDepth, maxDepth] = HISTORY_LENGTH_RANGE;
+    if (!(p.historyLength >= 1) || p.historyLength > maxDepth) return false;
+    // 直达却历史很深（或反之）都是可被页面自比对出来的矛盾
+    if (!p.referrer && p.historyLength > 3) return false;
+    if (p.referrer && p.historyLength < minDepth) return false;
     return true;
   }
 
@@ -358,11 +383,17 @@ export function createPrivacyEngine({
           callback({ requestHeaders: hdrs });
           return;
         }
+        const friendly = isVerificationFriendlyHost(ctx.requestUrl);
         const r = sanitizeRequestHeaders(details.requestHeaders || {}, {
           thirdParty: ctx.thirdParty,
           requestUrl: ctx.requestUrl,
           stripThirdPartyCookies: o.stripThirdPartyCookies,
           trimReferer: o.trimReferer,
+          // 伪造导航来源只在顶层文档生效；验证友好站点走既有裁剪，不打假来源。
+          // profileReferrer 是页内 document.referrer 的同一个真相源，两侧永不矛盾。
+          trailMode: friendly ? "off" : navigationTrailMode(policy.level, policy.options),
+          profileReferrer: sessionProfile.referrer,
+          navigation: details.resourceType === "mainFrame",
           /**
            * 验证友好宿主站点：页内注入已不再改写 navigator.doNotTrack /
            * globalPrivacyControl / navigator.languages（见 inject.cjs 的 GENTLE 分支），
@@ -532,6 +563,8 @@ export function createPrivacyEngine({
       verificationHosts: VERIFICATION_HOSTS,
       verificationFriendlyHosts: DEFAULT_VERIFICATION_FRIENDLY_HOSTS,
       profile: sessionProfile,
+      // 导航轨迹档位：页内 document.referrer / history.length 与请求头共用同一份画像
+      trailMode: navigationTrailMode(policy.level, policy.options),
       // Chrome 主版本：与 UA 头、UA-CH 请求头同源，三处永远说同一个版本
       chromeMajor: chromeMajorVersion(),
       // Chrome 完整版本：页内高熵 UA-CH 的 uaFullVersion / fullVersionList 用

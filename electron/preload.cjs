@@ -88,6 +88,9 @@ contextBridge.exposeInMainWorld('omnibox', {
   grabberChooseDir: () => ipcRenderer.invoke('grabber:choose-dir'),
   grabberResetDir: () => ipcRenderer.invoke('grabber:reset-dir'),
   grabberOpenDir: () => ipcRenderer.invoke('grabber:open-dir'),
+  // 粘贴地址一键整片拷贝：走与页面内候选相同的 grabber:stream-save 链路，
+  // 由主进程解析清单、下载全部分片、复用播放期缓存、合并落盘。
+  grabberSaveUrl: (payload) => ipcRenderer.invoke('grabber:stream-save', payload),
 
   // --- 隐私防护：等级 / 分项开关 / 统计 / 清空站点数据 ---
   privacyGet: () => ipcRenderer.invoke('privacy:get'),
@@ -146,6 +149,14 @@ contextBridge.exposeInMainWorld('omnibox', {
   translatePage: (opts) => ipcRenderer.invoke('translate:page', opts || {}),
   translateRestore: () => ipcRenderer.invoke('translate:restore'),
   translateTest: () => ipcRenderer.invoke('translate:test'),
+
+  // --- 阅读模式：按标签独立开关（纯本地排版，不联网） ---
+  readerToggle: (tabId, on) =>
+    ipcRenderer.invoke('reader:toggle', {
+      tabId: String(tabId || ''),
+      on: typeof on === 'boolean' ? on : undefined,
+    }),
+  readerState: (tabId) => ipcRenderer.invoke('reader:state', { tabId: String(tabId || '') }),
 
   // --- 主进程 → UI 事件 ---
   onVaultHint: (h) => on('omnibox:vault-hint', h),

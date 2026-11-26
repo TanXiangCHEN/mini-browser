@@ -1,0 +1,26 @@
+{
+  "generatedAt": "2026-11-26T04:31:43.375Z",
+  "label": "baseline",
+  "runs": 10,
+  "tolerance": 0.2,
+  "baselineP50": 531,
+  "baselineP95": 570,
+  "redlineP50": 637,
+  "samples": [
+    569,
+    568,
+    518,
+    516,
+    539,
+    523,
+    571,
+    500,
+    517,
+    558
+  ],
+  "segments": {
+    "toReadyP50": 112,
+    "toWindowP50": 104,
+    "toFirstPaintP50": 314
+  }
+}
