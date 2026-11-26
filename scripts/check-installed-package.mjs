@@ -17,6 +17,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { requireArtifacts } from './installed-guard.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -41,19 +42,22 @@ const CHILD_SCRIPT = String.raw`
   const UD = process.env.CIP_USERDATA;
   const log = (m) => console.log('  ' + m);
 
-  // ① 安装产物里没有 node_modules；所有 roundtable 模块齐全
+  // ① 主进程零 node_modules；引擎自带 engine/node_modules 是合法例外
+  //    （build-engine.mjs 预编译产物，原生模块 N-API 已在 Electron 下实测可用）
   const nodeMods = [];
-  const walk = (d) => { for (const e of fs.readdirSync(d, {withFileTypes:true})) {
-    if (e.isDirectory() && e.name === 'node_modules') nodeMods.push(path.join(d,e.name));
-    else if (e.isDirectory() && e.name !== '.git') walk(path.join(d,e.name));
+  const walk = (d, inEngine) => { for (const e of fs.readdirSync(d, {withFileTypes:true})) {
+    const childInEngine = inEngine || e.name === 'engine';
+    if (e.isDirectory() && e.name === 'node_modules') {
+      if (!childInEngine) nodeMods.push(path.join(d,e.name));
+    } else if (e.isDirectory() && e.name !== '.git') walk(path.join(d,e.name), childInEngine);
   }};
-  walk(APP);
-  assert.equal(nodeMods.length, 0, '安装产物不应含 node_modules');
+  walk(APP, false);
+  assert.equal(nodeMods.length, 0, '主进程目录不应含 node_modules（engine/ 除外）');
   const rtFiles = fs.readdirSync(path.join(APP,'electron','roundtable')).filter(f=>f.endsWith('.mjs'));
   for (const need of ['groups.mjs','hub.mjs','engine.mjs','store.mjs','sqlite.mjs','secrets.mjs']) {
     assert.ok(rtFiles.includes(need), '缺模块: ' + need);
   }
-  log('① 安装产物零 node_modules · roundtable ' + rtFiles.length + ' 个模块齐全');
+  log('① 主进程零 node_modules（引擎自带依赖除外）· roundtable ' + rtFiles.length + ' 个模块齐全');
 
   // ② 后端必须是 Electron 内置 node:sqlite（无 better-sqlite3 兜底）
   const { openDatabase } = await import('file:///' + path.join(APP,'electron','roundtable','sqlite.mjs').replace(/\\\\/g,'/'));
@@ -122,6 +126,12 @@ const CHILD_SCRIPT = String.raw`
 
 function main() {
   const { appDir, electron } = locate();
+  // 缺产物 → SKIP（退出码 78），不是 FAIL：干净 clone / CI 上本来就没有打包产物。
+  // 设 CHECK_INSTALL_REQUIRE=1 可强制要求产物在场（发版档用）。
+  requireArtifacts('installed:check', [
+    [appDir, '安装产物目录'],
+    [electron, '安装版 Electron'],
+  ]);
   console.log('[installed:check] 安装产物目录：' + appDir);
   console.log('[installed:check] 安装版运行时：' + electron);
   assert.ok(existsSync(appDir), '安装产物目录不存在：' + appDir);

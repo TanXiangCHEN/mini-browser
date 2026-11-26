@@ -259,20 +259,34 @@ try {
     const isoRelease = join(tmp, 'iso-release');
     mkdirSync(isoRelease, { recursive: true });
     writeFileSync(join(isoRelease, exeName), payload);
-    const realLatest = readFileSync(join(ROOT, 'release', CHANNEL_FILE), 'utf8');
+    /**
+     * 基线只在「本机已经打过包」时才存在。
+     * 干净 clone / CI 上 `release/` 根本不被 git 跟踪，这里若无条件读取会直接 ENOENT，
+     * 让整条门禁假红——而它想验证的是「不污染真实 release」，没产物时本就无从污染。
+     * 因此：有基线就严格比对，没有就只校验注入路径确实生效。
+     */
+    const realLatestPath = join(ROOT, 'release', CHANNEL_FILE);
+    const realLatest = existsSync(realLatestPath) ? readFileSync(realLatestPath, 'utf8') : null;
     const result = writeLatest(
       { buildSeq: 100, version: '0.0.1', file: exeName, sha256: digest, size: payload.length },
       { installerFile: exeName, releaseDir: isoRelease, env: fakeEnv },
     );
     // 真相源只在临时目录生成；真实 release/latest.json 必须一字未动
     const isoJson = JSON.parse(readFileSync(join(isoRelease, CHANNEL_FILE), 'utf8'));
-    const untouched = readFileSync(join(ROOT, 'release', CHANNEL_FILE), 'utf8') === realLatest;
+    const untouched =
+      realLatest === null
+        ? !existsSync(realLatestPath) // 无基线：要求仍然没有，即确实没写真实目录
+        : readFileSync(realLatestPath, 'utf8') === realLatest;
     const allStaged = installerDirs(fakeEnv).every((d) => existsSync(join(d, exeName)));
     return (
       eq(isoJson.installerFile, exeName, '相对字段') &&
       eq(result.staged.length >= 1, true, '至少复制一份新副本') &&
       eq(allStaged, true, '两个稳定目录均已有副本') &&
-      eq(untouched, true, '真实 release/latest.json 未被污染')
+      eq(
+        untouched,
+        true,
+        realLatest === null ? '无基线产物时未写真实 release' : '真实 release/latest.json 未被污染',
+      )
     );
   });
 } finally {

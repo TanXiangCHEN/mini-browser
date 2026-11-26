@@ -21,8 +21,9 @@ import {
   REFRESH_MAX_AGE_MS,
 } from '../electron/grabber/freshness.mjs';
 
+import { readMainSource } from './main-source.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const mainSrc = readFileSync(join(ROOT, 'electron/main.mjs'), 'utf8');
+const mainSrc = readMainSource(ROOT);
 const preloadSrc = readFileSync(join(ROOT, 'electron/grabber/content-preload.cjs'), 'utf8');
 const appSrc = readFileSync(join(ROOT, 'app.js'), 'utf8');
 const freshSrc = readFileSync(join(ROOT, 'electron/grabber/freshness.mjs'), 'utf8');

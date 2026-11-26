@@ -279,7 +279,16 @@ check('P0-C：后台节流按标签可控，保留一键回退', () => {
   assert.ok(main.includes('OMNIBOX_KEEP_BACKGROUND'));
   assert.ok(main.includes('setBackgroundThrottling'));
   assert.ok(main.includes('shouldKeepAlive'));
-  assert.ok(!/appendSwitch\("disable-background-timer-throttling"\)/.test(main));
+  // 唯一的例外是启动探针：桌面不合成时 rAF 不回调，只有关节流才测得到首帧。
+  // 但它必须被 OMNIBOX_STARTUP_PROBE 包住——普通浏览/带 perf 采样的浏览都不许关。
+  const probeOnly =
+    /if\s*\([^)]*OMNIBOX_STARTUP_PROBE[^)]*\)\s*\{[\s\S]{0,600}disable-background-timer-throttling/.test(
+      main,
+    );
+  assert.ok(
+    probeOnly,
+    'disable-background-timer-throttling 只能出现在 OMNIBOX_STARTUP_PROBE 分支内',
+  );
 });
 
 check('接线：perf:check 纳入 verify:all', () => {

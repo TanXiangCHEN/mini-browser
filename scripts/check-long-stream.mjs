@@ -13,9 +13,10 @@
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readMainSource } from './main-source.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const mainSrc = readFileSync(join(ROOT, 'electron/main.mjs'), 'utf8');
+const mainSrc = readMainSource(ROOT);
 const e2eSrc = readFileSync(join(ROOT, 'scripts/verify-grabber.mjs'), 'utf8');
 
 let pass = 0;

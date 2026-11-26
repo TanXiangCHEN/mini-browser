@@ -16,5 +16,14 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 
+# PowerShell 脚本必须保持 CRLF。
+# 这不是风格偏好：PowerShell 5.1 在解析「LF 换行 + 含中文」的 .ps1 时会抛
+# Unexpected token '}'（实测 electron/desktop/uia-bridge.ps1 在干净 clone 上必现），
+# 导致 desktop:uia 门禁在 CI 上假红。本机因工作区是 CRLF 而看不出来——典型的
+# 「本地绿、CI 红」环境差异。
+*.ps1 text eol=crlf
+*.psm1 text eol=crlf
+
+
 # Git 对 lock 文件不做 diff，避免评审噪音
 package-lock.json linguist-generated=true -diff

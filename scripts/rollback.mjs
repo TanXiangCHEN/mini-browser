@@ -44,6 +44,7 @@ function printList(manifest) {
     console.log('[rollback] 暂无可回滚版本。先执行 npm run build 生成安装包。');
     return;
   }
+  const badVersions = Array.isArray(manifest.badVersions) ? manifest.badVersions : [];
   console.log(
     `[rollback] 清单版本 current=${manifest.current || '(未记录)'} · 共 ${manifest.entries.length} 个可回滚产物`,
   );
@@ -54,10 +55,12 @@ function printList(manifest) {
     const built = String(e.builtAt || '')
       .slice(0, 19)
       .replace('T', ' ');
+    // 坏版本在列表里直接标出来，避免有人照着序号回滚过去再被拦
+    const bad = badVersions.includes(e.version) ? '  ← 已知缺陷，禁止回滚' : '';
     console.log(
       `[rollback] ${String(i + 1).padEnd(2)} ${String(e.version).padEnd(9)} ${built.padEnd(23)} ` +
         `${String(e.target || '').padEnd(9)} ${fmtSize(e.size || 0).padEnd(8)} ` +
-        `${String(e.sha256 || '').slice(0, 8)}  ${e.file}`,
+        `${String(e.sha256 || '').slice(0, 8)}  ${e.file}${bad}`,
     );
   });
   console.log('[rollback] 用法：npm run rollback -- --to <版本|序号|文件名> [--apply]');
@@ -92,7 +95,47 @@ async function main() {
   if (!to) return;
 
   const entry = findEntry(manifest, to);
-  if (!entry) throw new Error(`找不到可回滚目标：${to}（用 --list 查看可用版本）`);
+  if (!entry) {
+    /**
+     * 区分两种情况，否则用户会以为"只是文件丢了"：
+     *   a) 本来就是已知缺陷版本（已从清单移除，仍留在 badVersions 里作历史事实）；
+     *   b) 真的不存在。
+     * 前者要明确说是缺陷版本，而不是让人去找那个已经删掉的包。
+     */
+    const badVersions = Array.isArray(manifest.badVersions) ? manifest.badVersions : [];
+    if (badVersions.includes(String(to))) {
+      throw new Error(
+        `拒绝回滚到已知缺陷版本 ${to}（${badVersions.join(' / ')} 为坏版本，已从可回滚清单移除）。\n` +
+          `可用版本：${manifest.entries.map((e) => e.version).join(' / ') || '（清单为空，先 build）'}`,
+      );
+    }
+    throw new Error(
+      `找不到可回滚目标：${to}（用 --list 查看可用版本：${manifest.entries.map((e) => e.version).join(' / ') || '清单为空'}）`,
+    );
+  }
+
+  /**
+   * 已知坏版本必须拦住。
+   *
+   * 这三版是真实缺陷：0.1.44 确认点显示错误；0.1.45 / 0.1.46 急停后残留「正在操作」。
+   * 回滚到它们等于主动制造一个已知 bug，比不装更糟。
+   * 用 manifest.badVersions 而不是写死在这里：让"哪几版不能回滚"成为仓库事实，
+   * 换机器、换分支都一致。
+   */
+  const badVersions = Array.isArray(manifest.badVersions) ? manifest.badVersions : [];
+  if (badVersions.includes(entry.version)) {
+    throw new Error(
+      `拒绝回滚到已知缺陷版本 ${entry.version}（${badVersions.join(' / ')} 为坏版本）。\n` +
+        `请选择其它版本，例如 ${
+          manifest.entries
+            .filter((e) => !badVersions.includes(e.version) && e.version !== entry.version)
+            .map((e) => e.version)
+            .slice(0, 3)
+            .join(' / ') || '（清单里没有其它可用版本，先 build 一个新包）'
+        }`,
+    );
+  }
+
   const { file, digest } = await verifyEntry(entry);
 
   console.log('');

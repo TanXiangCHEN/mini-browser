@@ -13,6 +13,7 @@ import http from 'node:http';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { requireArtifacts } from './installed-guard.mjs';
 
 const APP =
   process.env.CHECK_INSTALL_APP_DIR ||
@@ -20,6 +21,8 @@ const APP =
 const SERVER = join(APP, 'electron', 'agent', 'mcp-server.mjs');
 
 function main() {
+  // 缺产物 → SKIP（退出码 78）：干净 clone / CI 上没有打包产物，不该判失败
+  requireArtifacts('installed:mcp', [[SERVER, '包内 MCP 服务']]);
   assert.ok(existsSync(SERVER), '安装产物缺 MCP 服务：' + SERVER);
   console.log('[installed:mcp] 包内 MCP 服务：' + SERVER);
 

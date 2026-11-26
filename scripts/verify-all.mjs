@@ -25,13 +25,19 @@ const STEPS = [
   { name: 'security:check', label: '安全底座门禁', slow: false },
   { name: 'typecheck', label: 'TypeScript 类型', slow: false },
   { name: 'test', label: '单元 / 召回测试', slow: false },
+  // 硬例留出集：地址栏评测已全 1.0，无法回答「换模型亏多少」；这条用绝对红线兜住
+  { name: 'eval:hard:gate', label: '难例留出集未劣化', slow: true },
   { name: 'verify:kernel', label: 'Web 内核验证', slow: true },
   { name: 'adblock:test', label: '去广告引擎', slow: false },
   { name: 'adblock:check', label: '去广告接线', slow: false },
   { name: 'privacy:test', label: '隐私策略与接线', slow: false },
+  { name: 'privacy:decoy:check', label: '本地引擎真假库分流', slow: true },
+  // 网站侧轨迹：必须真起 Electron 对比「HTTP Referer 头 vs 页内 document.referrer」
+  { name: 'privacy:trail:check', label: '网站侧 referrer/history 伪装', slow: true },
   // 请求头 vs 页内的自相矛盾门禁（Cloudflare Turnstile 判定伪装客户端的主要手段）
   { name: 'clienthints:check', label: 'UA-CH 头与页内一致性', slow: true },
   { name: 'omni:test', label: '地址栏本地引擎', slow: false },
+  { name: 'engine:check', label: '装机版引擎预编译产物', slow: false },
   { name: 'update:check', label: '自动更新闭环产物', slow: false },
   { name: 'update:channel:check', label: '更新通道去绝对路径', slow: false },
   { name: 'reputation:check', label: '本地信誉防护', slow: false },
@@ -41,6 +47,7 @@ const STEPS = [
   { name: 'grabber:test', label: '资源拷贝', slow: false },
   { name: 'download:check', label: '下载进度与取消', slow: false },
   { name: 'stream:check', label: '媒体字节防线', slow: false },
+  { name: 'paste:ui:check', label: '粘贴地址整片拷贝 UI', slow: false },
   { name: 'failed:check', label: '下载失败原因与候选过滤', slow: false },
   { name: 'diag:check', label: '失败诊断与地址新鲜度', slow: false },
   { name: 'crypto:check', label: '标准 AES-128 HLS 解密', slow: false },
@@ -80,6 +87,9 @@ const STEPS = [
   { name: 'desktop:explorer', label: '桌面执行层资源管理器闭环（真实窗口）', slow: true },
   { name: 'agent:e2e', label: 'AI 驾驶模式真实浏览器', slow: true },
   { name: 'perf:check', label: '性能埋点与 P0 优化', slow: false },
+  // 启动预算：连测 5 次真实启动，与 perf/startup-budget.json 的红线比对。
+  // 放 slow 档：要拉起 Electron N 次（约 6–10s），不该在每次 fast 门禁都占这么久。
+  { name: 'startup:check', label: '启动耗时未超预算', slow: true },
   { name: 'perf:e2e', label: '性能链路真实浏览器', slow: true },
   { name: 'translate:check', label: '自建翻译端点接线与安全', slow: false },
   { name: 'translate:e2e', label: '自建翻译端点真实浏览器', slow: true },
@@ -102,6 +112,11 @@ console.log('');
 
 const t0 = Date.now();
 const rows = [];
+/**
+ * 跳过专用退出码（与 scripts/installed-guard.mjs 约定一致）。
+ * 0 = 通过，78 = 缺产物跳过，其他 = 失败。
+ */
+const SKIP_EXIT = 78;
 for (const step of steps) {
   const t = Date.now();
   // ELECTRON_RUN_AS_NODE 会让 electron 二进制退化成普通 node 去解析 main（表现为
@@ -153,12 +168,29 @@ for (const step of steps) {
       });
   const ms = Date.now() - t;
   const out = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+  /**
+   * 三态判定：PASS / SKIP / FAIL。
+   *
+   * SKIP 只用于「产物不在场」这类**环境前提缺失**（退出码 78），
+   * 不是通过，也不是失败。之所以要单独一档：把缺产物判 FAIL，会让
+   * CI 与干净 clone 永远红；判 PASS 又会变成「绿了但根本没验」。
+   */
+  const skipped = !r.error && !r.signal && r.status === SKIP_EXIT;
   const ok = r.status === 0 && !r.error && !r.signal;
-  rows.push({ ...step, ok, ms });
-  console.log(
-    `  [${ok ? 'PASS' : 'FAIL'}] ${step.label.padEnd(18, ' ')} ${step.name.padEnd(18, ' ')} ${(ms / 1000).toFixed(1)}s`,
-  );
-  if (!ok) {
+  rows.push({ ...step, ok, skipped, ms });
+  if (skipped) {
+    console.log(
+      `  [SKIP] ${step.label.padEnd(18, ' ')} ${step.name.padEnd(18, ' ')} ${(ms / 1000).toFixed(1)}s`,
+    );
+    // 跳过原因必须打出来，否则「为什么没验」又要靠猜
+    const tail = out.trim().split(/\r?\n/).slice(-6).join('\n');
+    if (tail) console.log(tail.replace(/^/gm, '  | '));
+  } else {
+    console.log(
+      `  [${ok ? 'PASS' : 'FAIL'}] ${step.label.padEnd(18, ' ')} ${step.name.padEnd(18, ' ')} ${(ms / 1000).toFixed(1)}s`,
+    );
+  }
+  if (!ok && !skipped) {
     const tail = out.trim().split(/\r?\n/).slice(-40).join('\n');
     console.log(`  ── ${step.name} 最后 40 行 ──`);
     // 关键：空输出也必须说清楚，否则「FAIL 但无任何信息」无法排查
@@ -173,14 +205,25 @@ for (const step of steps) {
   }
 }
 
-const failed = rows.filter((r) => !r.ok);
+// SKIP 既不算通过也不算失败：单独计数，避免「10 项里跳了 3 项」被读成 10/10
+const skipped = rows.filter((r) => r.skipped);
+const failed = rows.filter((r) => !r.ok && !r.skipped);
+const passed = rows.filter((r) => r.ok);
 console.log('');
 console.log(
-  `[verify] ${rows.length - failed.length}/${rows.length} 通过 · 总耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s`,
+  `[verify] ${passed.length}/${rows.length} 通过` +
+    (skipped.length ? ` · ${skipped.length} 跳过（缺产物）` : '') +
+    ` · 总耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s`,
 );
+if (skipped.length) {
+  console.log(`[verify] 跳过项：${skipped.map((s) => s.name).join(', ')}（需先 npm run build）`);
+}
 if (failed.length) {
   console.log(`[verify] 失败项：${failed.map((f) => f.name).join(', ')}`);
   process.exitCode = 1;
+} else if (skipped.length) {
+  // 有跳过就不能喊「全通过」——这正是本项目反复强调的「别把没验的说成验过」
+  console.log('[verify] ALL_PASS_WITH_SKIPS · 在场项全通过；跳过项未被验证（未打包或产物缺失）');
 } else {
   console.log('[verify] ALL_GREEN · 源码与配置自检全通过（未打包、未安装）');
 }

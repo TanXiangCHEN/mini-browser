@@ -39,13 +39,29 @@ import {
   readBuildSeq,
   writeBuildSeq,
   writeLatest,
+  BAD_VERSIONS,
 } from './release-lib.mjs';
+import {
+  buildPackageManifest,
+  readPackPatterns,
+  verifyPackageHash,
+  writePackageManifest,
+  summarize,
+} from './package-hash-lib.mjs';
 
 const require = createRequire(import.meta.url);
 const { has, value } = parseArgs(process.argv.slice(2));
 const portable = has('--portable');
 const dryRun = has('--dry-run');
-const keep = Math.max(1, Number(value('--keep', '5')) || 5);
+/**
+ * 保留策略：默认只留最近 3 个可回滚版本。
+ *
+ * 为什么不是 5：每个包约 117 MB，5 个就是 585 MB。实际回滚需求几乎都在最近 1–2 版，
+ * 留 3 个已够（当前 + 上一版 + 再上一版）。需要更早版本时，`--keep N` 显式调大即可。
+ * 注意：这**不是**规避坏版本的手段——坏版本由 manifest.badVersions 标记，
+ * 与保留数量无关（否则一调大 keep，坏版本就又变成可回滚候选了）。
+ */
+const keep = Math.max(1, Number(value('--keep', '3')) || 3);
 const target = portable ? 'portable' : 'nsis';
 const pkg = readPackageJson();
 const PKG_PATH = join(ROOT, 'package.json');
@@ -191,6 +207,49 @@ async function main() {
   if (!changed.length) throw new Error('未发现新生成的 .exe，打包可能失败，请查看上方日志');
   const produced = changed.find((f) => /setup|installer/i.test(f)) || changed[0];
 
+  /**
+   * 包 ↔ 源码一致性清单（全量）。
+   *
+   * 为什么放在这里而不是事后单独跑：这里是**唯一确定产物刚生成、且源码就是
+   * 刚打包那版**的时刻。离开这个时刻再算，就无法区分「源码变了」和「清单算错了」。
+   *
+   * 顺带把「打出来的包缺文件」变成构建失败：原先只有白名单断言，
+   * 而白名单断言只保证「配置写了」，不保证「真的打进包了」。
+   */
+  const appDir = join(RELEASE, 'win-unpacked', 'resources', 'app');
+  let packageManifest = null;
+  if (existsSync(appDir)) {
+    const patterns = readPackPatterns(readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8'));
+    packageManifest = buildPackageManifest({
+      appDir,
+      sourceRoot: ROOT,
+      version,
+      buildSeq: nextSeq,
+      patterns,
+    });
+    writePackageManifest(join(RELEASE, 'package-manifest.json'), packageManifest);
+    const check = verifyPackageHash({
+      sourceRoot: ROOT,
+      appDir,
+      manifest: packageManifest,
+      patterns,
+      expectedVersion: version,
+    });
+    const drift = check.configDrift || {};
+    const fatal = (drift.missing || []).length || check.expectedMissing.length || check.diff.length;
+    const line = `包清单 ${packageManifest.fileCount} 个文件`;
+    console.log(`[build] ${line}：${summarize(check)}`);
+    if (fatal) {
+      // 这份包与刚打包的源码不一致：宁可让构建失败，也不要产出一个「看起来是新的」包
+      throw new Error(
+        `${line} 与源码不一致 —— ${summarize(check)}。` +
+          `常见原因：白名单漏项、存在未纳入构建的残留文件、构建期间源码被改动。`,
+      );
+    }
+  } else {
+    console.log('[build] 警告：未找到 win-unpacked/resources/app，跳过全量包清单');
+  }
+
   const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14);
   const finalName = `MiniBrowser-${version}-${stamp}-${target}.exe`;
   renameSync(join(RELEASE, produced), join(RELEASE, finalName));
@@ -200,6 +259,8 @@ async function main() {
 
   const manifest = readManifest();
   manifest.current = version;
+  // 旧清单没有这个字段：每次写入时补齐，保证它始终可被机器读取
+  if (!Array.isArray(manifest.badVersions)) manifest.badVersions = [...BAD_VERSIONS];
   manifest.entries.unshift({
     version,
     buildSeq: nextSeq,
@@ -209,6 +270,8 @@ async function main() {
     size,
     target,
     electron: String(pkg.devDependencies?.electron || '').replace(/^\^/, ''),
+    // 包内容指纹：回滚时能确认「这一版装进去的到底是哪些文件」
+    packageFiles: packageManifest?.fileCount ?? null,
   });
 
   // 只清理本脚本自己产出的文件，绝不误删 release 下的其他内容

@@ -17,6 +17,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { requireArtifacts } from './installed-guard.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
@@ -237,6 +238,11 @@ function dynamicChecks() {
 }
 
 function main() {
+  // 缺产物 → SKIP（退出码 78）：干净 clone / CI 上没有打包产物，不该判失败
+  requireArtifacts('installed:desktop', [
+    [appDir, '安装产物目录'],
+    [electron, '安装版 Electron'],
+  ]);
   assert.ok(existsSync(appDir), '安装产物目录不存在：' + appDir);
   assert.ok(existsSync(electron), '安装版 Electron 不存在：' + electron);
   console.log('[installed:desktop] 产物目录：' + appDir);

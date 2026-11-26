@@ -12,8 +12,15 @@
  *   npm run security:check                       完整报告
  *   node scripts/check-security.mjs --gate       build.mjs 前置：精简输出，FAIL 时非零退出
  *   node scripts/check-security.mjs --strict     WARN 也按失败处理（发版前手动跑）
+ *   node scripts/check-security.mjs --package-strict
+ *                                                包与源码不一致时判 FAIL（发版/验收前核对用）
  *   node scripts/check-security.mjs --offline    跳过 npm 查询（断网 / 加快门禁）
  *   node scripts/check-security.mjs --json       机器可读结果
+ *
+ * 「包内文件哈希」一项现在是**全量**比对（读 release/package-manifest.json），
+ * 原先只抽查 7 个固定文件，`electron/` 下 60+ 模块全在盲区。
+ * 默认档不一致只报 WARN，以免「改一行源码未重打包」就让日常门禁常态报红；
+ * 真正的硬拦截在打包流程本身：build.mjs 生成清单后立即核对，不一致直接构建失败。
  *
  * 逃生舱：build.mjs 支持 --skip-security-check；仅在明确知道为何跳过时使用。
  */
@@ -28,8 +35,13 @@ import {
 } from 'node:fs';
 import { join, relative, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { ROOT, RELEASE } from './release-lib.mjs';
+import {
+  readPackageManifest,
+  readPackPatterns,
+  verifyPackageHash,
+  summarize,
+} from './package-hash-lib.mjs';
 
 const argv = process.argv.slice(2);
 const has = (flag) => argv.includes(flag);
@@ -37,6 +49,19 @@ const OFFLINE = has('--offline');
 const STRICT = has('--strict');
 const GATE = has('--gate');
 const JSON_OUT = has('--json');
+/**
+ * --package-strict：包与源码不一致时判 FAIL（而非 WARN）。
+ *
+ * 为什么默认不是 FAIL：`security:check` 在 `verify:all:fast` 里，开发中改一行源码
+ * 就会「源码比包新」。若默认 FAIL，每次改动都要先花几分钟重打包才能让日常门禁转绿——
+ * 门禁一旦常态报红，人就会开始忽略它（本项目 stream:check 假失败已付过这个代价）。
+ *
+ * 所以分三档：
+ *   打包末尾  → 不一致即抛错，构建失败（最严，且只有这一刻判断最准）
+ *   本命令默认 → WARN，逐文件指名，不阻断日常循环
+ *   --package-strict → FAIL，供发版前 / 验收前的显式核对
+ */
+const PACKAGE_STRICT = has('--package-strict');
 const NET_TIMEOUT = GATE ? 5000 : 10000;
 // GATE 模式跳过「产物状态」整段：打包前源码必然比旧产物新，比对只会产生噪音
 
@@ -53,10 +78,6 @@ function rec(level, name, detail, escalate = true) {
 function read(rel) {
   const p = join(ROOT, rel);
   return existsSync(p) ? readFileSync(p, 'utf8') : null;
-}
-
-function sha16(buf) {
-  return createHash('sha256').update(buf).digest('hex').slice(0, 16);
 }
 
 /** 语义版本比较：只关心 major.minor.patch，忽略预发布标签 */
@@ -467,46 +488,92 @@ function checkUaConsistency(chrome) {
 // ---------------------------------------------------------------------------
 // 3. 产物状态（信息性，不阻断）
 // ---------------------------------------------------------------------------
-function checkArtifacts() {
+/**
+ * 包 ↔ 源码一致性（全量）。
+ *
+ * 历史：这里原先只抽查 7 个固定文件，`electron/` 下 60+ 模块全在盲区。
+ * 0.1.47 那次「装上去的不是源码那版」有 5 个 DIFF 全落在盲区，靠人工比对才发现。
+ *
+ * 现在分档判定，且**每个 DIFF 都指名到文件**（只报个数等于没报）：
+ *   PASS  全量一致
+ *   WARN  默认档：包与源码不一致（日常开发中改源码未重打包属常态，不应常态报红）
+ *   FAIL  --package-strict 档：同一条件下阻断，供发版前 / 验收前的显式核对
+ *   WARN  尚无包清单（旧产物，未按新流程构建过），附「请重新打包」指引
+ * 另：打包流程本身（scripts/build.mjs）在生成清单后立即核对，不一致直接让构建失败。
+ */
+function checkPackageHash() {
   const unpacked = join(RELEASE, 'win-unpacked', 'resources', 'app');
+  const manifestPath = join(RELEASE, 'package-manifest.json');
+
   if (!existsSync(unpacked)) {
     rec('INFO', '包内文件校验', '尚无 win-unpacked 产物');
     return;
   }
-  const keys = [
-    'index.html',
-    'electron/main.mjs',
-    'electron/preload.cjs',
-    'electron/grabber/content-preload.cjs',
-    'electron/privacy/policy.mjs',
-    'electron/privacy/engine.mjs',
-    'electron/privacy/inject.cjs',
-  ];
-  let same = 0,
-    diff = [],
-    absent = [];
-  for (const rel of keys) {
-    const a = join(ROOT, rel),
-      b = join(unpacked, rel);
-    if (!existsSync(a) || !existsSync(b)) {
-      absent.push(rel);
-      continue;
-    }
-    if (sha16(readFileSync(a)) === sha16(readFileSync(b))) same++;
-    else diff.push(rel);
+
+  const manifest = readPackageManifest(manifestPath);
+  if (!manifest) {
+    // 旧产物没有清单：不能因为"没清单"就判失败，但必须说清证据强度不足
+    rec(
+      'WARN',
+      '包内文件哈希',
+      '无 release/package-manifest.json（旧产物）。请重新执行 npm run build 以生成全量清单',
+      false,
+    );
+    checkPackedNodeModules(unpacked);
+    return;
   }
+
+  const patterns = readPackPatterns(readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8'));
+  const version = read('electron/version-meta.json')
+    ? JSON.parse(read('electron/version-meta.json') || '{}').version
+    : null;
+  const result = verifyPackageHash({
+    sourceRoot: ROOT,
+    appDir: unpacked,
+    manifest,
+    patterns,
+    expectedVersion: version,
+  });
+
+  const total = manifest.fileCount || 0;
+  const drift =
+    result.diff.length ||
+    result.absentInSource.length ||
+    result.packedMissing.length ||
+    result.packedExtra.length ||
+    result.expectedMissing.length ||
+    result.versionMismatch;
+  rec(
+    drift ? (PACKAGE_STRICT ? 'FAIL' : 'WARN') : 'PASS',
+    '包内文件哈希',
+    `${summarize(result)}（全量 ${total} 个文件）` +
+      (drift && !PACKAGE_STRICT ? '；需重新打包后才会同步（发版前请加 --package-strict）' : ''),
+  );
+
+  // 清单里登记了 semanticOnly，但仍要显式记录实际版本，便于解释「为什么 package.json 不比字节」
+  if (result.pkg) {
+    rec(
+      'INFO',
+      '包内版本',
+      `package.json version=${result.pkg.version ?? '(缺失)'} · main=${result.pkg.main ?? '(缺失)'} · type=${result.pkg.type ?? '(缺失)'}（该文件走语义校验，不比字节）`,
+    );
+  }
+
+  checkPackedNodeModules(unpacked);
+}
+
+/** node_modules 是否被打进包：与「包清单」分开记，因为它同时影响体积与缺模块风险 */
+function checkPackedNodeModules(unpacked) {
   const packedNM = existsSync(join(unpacked, 'node_modules'));
   rec(
     packedNM ? 'WARN' : 'INFO',
     '包内 node_modules',
     packedNM ? '旧产物仍含 node_modules，重新打包后才会消失' : '旧产物已不含 node_modules',
   );
-  if (diff.length || absent.length) {
-    rec('WARN', '包内文件哈希', `${same}/${keys.length} 一致；源码已变更，需重新打包后才会同步`);
-  } else {
-    rec('PASS', '包内文件哈希', `${same}/${keys.length} 全部与源码一致`);
-  }
+}
 
+function checkArtifacts() {
+  checkPackageHash();
   const exes = readdirSync(RELEASE)
     .filter((f) => /\.exe$/i.test(f))
     .map((f) => ({

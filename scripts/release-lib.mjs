@@ -35,8 +35,20 @@ export function sha256(file) {
   });
 }
 
+/**
+ * 已知坏版本：可以留在机器上，但**不应被当作可回滚目标**。
+ *
+ * 为什么要有这个字段：靠"少留几个包"来规避坏版本并不可靠——
+ * 一旦哪天 `--keep` 调大，坏版本就会重新变成可回滚候选。
+ * 把它们写成机器可读的事实，比写在文档里更可靠。
+ *
+ *   0.1.44 确认点显示错误
+ *   0.1.45 / 0.1.46 急停后残留「正在操作」
+ */
+export const BAD_VERSIONS = ['0.1.44', '0.1.45', '0.1.46'];
+
 export function emptyManifest() {
-  return { app: 'omnibox-queryparser', current: null, entries: [] };
+  return { app: 'omnibox-queryparser', current: null, entries: [], badVersions: [...BAD_VERSIONS] };
 }
 
 export function readManifest() {

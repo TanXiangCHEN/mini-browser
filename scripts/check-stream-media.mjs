@@ -16,8 +16,9 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as s from '../electron/grabber/stream.mjs';
 
+import { readMainSource } from './main-source.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const mainSrc = readFileSync(join(ROOT, 'electron/main.mjs'), 'utf8');
+const mainSrc = readMainSource(ROOT);
 const streamSrc = readFileSync(join(ROOT, 'electron/grabber/stream.mjs'), 'utf8');
 const netguardSrc = readFileSync(join(ROOT, 'electron/grabber/netguard.mjs'), 'utf8');
 const selftestSrc = readFileSync(join(ROOT, 'electron/grabber/selftest.mjs'), 'utf8');
@@ -330,6 +331,28 @@ check('播放期镜像不参与双通道竞速（避免与播放器叠加打爆 
 check('限流退避时给用户明确提示（不静默干等）', () => {
   has(mainSrc, 'const onWait = typeof opts.onWait === "function"');
   has(mainSrc, 'onWait?.(');
+  return true;
+});
+
+// --- 粘贴地址一键拷贝入口：UI → preload → 主进程 stream-save 的静态接线 ----
+const preloadSrc = readFileSync(join(ROOT, 'electron/preload.cjs'), 'utf8');
+const appSrc = readFileSync(join(ROOT, 'app.js'), 'utf8');
+check('preload 暴露 grabberSaveUrl 且复用 stream-save 通道', () => {
+  has(preloadSrc, 'grabberSaveUrl:');
+  has(preloadSrc, "ipcRenderer.invoke('grabber:stream-save', payload)");
+  return true;
+});
+check('UI 有粘贴地址输入区并调用 grabberSaveUrl', () => {
+  has(appSrc, 'gbMediaUrl');
+  has(appSrc, 'gbPageUrl');
+  has(appSrc, 'window.omnibox.grabberSaveUrl');
+  has(appSrc, 'fromPaste: true');
+  return true;
+});
+check('主进程 stream-save 信任 UI 调用并适配粘贴场景提示', () => {
+  has(mainSrc, '"grabber:stream-save"');
+  has(mainSrc, 'allowContent: true');
+  has(mainSrc, 'if (payload.fromPaste && !cancelled)');
   return true;
 });
 

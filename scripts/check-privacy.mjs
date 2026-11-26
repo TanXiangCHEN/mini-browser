@@ -32,6 +32,9 @@ import {
   emptyStats,
   STAT_KEYS,
   buildClientHintHeaders,
+  navigationTrailMode,
+  NAVIGATION_REFERRER_SOURCES,
+  HISTORY_LENGTH_RANGE,
 } from '../electron/privacy/policy.mjs';
 import { readUiSource } from './ui-source.mjs';
 
@@ -534,6 +537,118 @@ check('主进程 / preload / 内容脚本 / UI 四处均已接线', () => {
   assert.match(ui, /id="btnPrivacy"/);
   assert.match(ui, /renderPrivacyPanel/);
   assert.match(ui, /onPrivacyAlert/);
+});
+
+// --- P3：网站侧浏览轨迹 -----------------------------------------------------
+check('导航轨迹与隐私等级联动，来源池随机且无重复', () => {
+  assert.equal(navigationTrailMode('standard', LEVEL_PRESETS.standard), 'off');
+  assert.equal(navigationTrailMode('hardened', LEVEL_PRESETS.hardened), 'fake');
+  assert.equal(navigationTrailMode('lockdown', LEVEL_PRESETS.lockdown), 'none');
+  assert.equal(
+    navigationTrailMode('hardened', { ...LEVEL_PRESETS.hardened, antiFingerprint: false }),
+    'off',
+  );
+  assert.equal(
+    navigationTrailMode('custom', {
+      ...LEVEL_PRESETS.hardened,
+      blockThirdPartySubresources: true,
+      blockCrossSitePosts: true,
+    }),
+    'none',
+  );
+  assert.equal(NAVIGATION_REFERRER_SOURCES[0], '', '池里必须有「直达」这一项');
+  assert.ok(NAVIGATION_REFERRER_SOURCES.length >= 6);
+  assert.equal(new Set(NAVIGATION_REFERRER_SOURCES).size, NAVIGATION_REFERRER_SOURCES.length);
+  assert.deepEqual(HISTORY_LENGTH_RANGE, [2, 12]);
+});
+
+check('跨站顶层导航换假来源；站内与子资源保持原规则', () => {
+  const fake = 'https://www.bing.com/';
+  const real = 'https://portal.other.com/from?q=1';
+  const base = { requestUrl: 'https://shop.example.com/page', trimReferer: true };
+  const main = sanitizeRequestHeaders(
+    { referer: real },
+    { ...base, trailMode: 'fake', profileReferrer: fake, navigation: true },
+  );
+  assert.equal(main.headers.referer, fake);
+  assert.ok(main.actions.includes('referer'));
+
+  // 子资源请求（含第三方图片）不能动，否则站点防盗链会坏
+  const sub = sanitizeRequestHeaders(
+    { referer: real },
+    { ...base, thirdParty: true, trailMode: 'fake', profileReferrer: fake, navigation: false },
+  );
+  assert.equal(sub.headers.referer, undefined); // 走既有 trimReferer：跨站删
+
+  // 同注册域来源保留真实值（站内来源不暴露外部轨迹）
+  const same = sanitizeRequestHeaders(
+    { referer: 'https://www.shop.example.com/a' },
+    { ...base, trailMode: 'fake', profileReferrer: fake, navigation: true },
+  );
+  assert.equal(same.headers.referer, 'https://www.shop.example.com/a');
+
+  // 画像选中「直达」→ 对外无 Referer
+  assert.equal(
+    sanitizeRequestHeaders(
+      { referer: real },
+      { ...base, trailMode: 'fake', profileReferrer: '', navigation: true },
+    ).headers.referer,
+    undefined,
+  );
+  // 隔离档：连同源 Referer 也删（no-referrer）
+  assert.equal(
+    sanitizeRequestHeaders(
+      { referer: 'https://www.shop.example.com/a' },
+      { ...base, trailMode: 'none', navigation: true },
+    ).headers.referer,
+    undefined,
+  );
+});
+
+check('注入脚本按档位伪造页内 referrer / history.length 且只改顶层窗口', () => {
+  const base = {
+    trackerHosts: [],
+    trackerPathSources: [],
+    profile: {
+      cores: 8,
+      memory: 8,
+      screenWidth: 1920,
+      screenHeight: 1080,
+      availHeight: 1040,
+      devicePixelRatio: 1,
+      doNotTrack: '1',
+      gpc: true,
+      referrer: 'https://www.baidu.com/',
+      historyLength: 7,
+    },
+  };
+  const src = buildMainWorldSource({ ...base, ...LEVEL_PRESETS.hardened, trailMode: 'fake' });
+  new Function(src);
+  assert.ok(src.includes('"trailMode":"fake"'), '档位没进注入配置');
+  assert.ok(src.includes('window.top === window'), '未限制为顶层窗口');
+  assert.ok(src.includes('domainOf(a.href) === domainOf(b.href)'), '站内来源未保留');
+  assert.ok(src.includes('nativeGetter(docRefGetter)'), 'document.referrer 未打补丁');
+  assert.ok(src.includes('PerformanceNavigationTiming.prototype'), '导航 timing referrer 未打补丁');
+  assert.ok(src.includes('nativeGetter(depthGetter)'), 'history.length 未打补丁');
+  assert.ok(
+    src.includes('window.top !== window') === false || src.includes('GENTLE'),
+    '需有 GENTLE 豁免',
+  );
+
+  // 脚本本体是整段注入的，静态源码必然含补丁代码；off 档的开关语义在 CFG 里
+  const off = buildMainWorldSource({ ...base, ...LEVEL_PRESETS.hardened, trailMode: 'off' });
+  assert.ok(off.includes('"trailMode":"off"'), 'off 档配置没进注入脚本');
+  assert.ok(src.includes('CFG.trailMode !== "off"'), '档位开关未接上');
+});
+
+check('引擎请求头与页内注入共用同一份轨迹画像', () => {
+  const eng = readFileSync(join(ROOT, 'electron', 'privacy', 'engine.mjs'), 'utf8');
+  assert.match(eng, /NAVIGATION_REFERRER_SOURCES/);
+  assert.match(eng, /HISTORY_LENGTH_RANGE/);
+  assert.match(eng, /navigationTrailMode\(policy\.level, policy\.options\)/);
+  assert.match(eng, /profileReferrer: sessionProfile\.referrer/);
+  assert.match(eng, /navigation: details\.resourceType === "mainFrame"/);
+  assert.match(eng, /navigationTrail:/);
 });
 
 console.log(`[privacy] ${passed} 项检查完成${process.exitCode ? ' · 有失败' : ' · 全部通过'}`);

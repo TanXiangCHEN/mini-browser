@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { readMainSource } from './main-source.mjs';
 
 import {
   createVaultEngine,
@@ -429,7 +430,8 @@ check('preload 暴露 P1 全部方法', () => {
 });
 
 check('main.mjs 注册 P1 并接入 Ctrl+P', () => {
-  const s = src('electron/main.mjs');
+  // main.mjs 已按域拆分：自检代码在 electron/selftest/ 下，故读合并源码
+  const s = readMainSource(ROOT);
   ok(s.includes('registerP1'), '未注册 P1');
   ok(s.includes('"print"'), '缺 Ctrl+P 转发');
   ok(s.includes('P1 IPC 往返'), '缺 selfTest 断言');

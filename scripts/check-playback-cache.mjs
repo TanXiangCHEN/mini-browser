@@ -21,8 +21,9 @@ import {
   DEFAULT_CACHE_TTL_MS,
 } from '../electron/grabber/playback-cache.mjs';
 
+import { readMainSource } from './main-source.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const mainSrc = readFileSync(join(ROOT, 'electron/main.mjs'), 'utf8');
+const mainSrc = readMainSource(ROOT);
 const cacheSrc = readFileSync(join(ROOT, 'electron/grabber/playback-cache.mjs'), 'utf8');
 const preloadSrc = readFileSync(join(ROOT, 'electron/grabber/content-preload.cjs'), 'utf8');
 const appSrc = readFileSync(join(ROOT, 'app.js'), 'utf8');

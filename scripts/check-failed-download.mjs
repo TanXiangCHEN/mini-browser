@@ -20,10 +20,11 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as s from '../electron/grabber/stream.mjs';
+import { readMainSource } from './main-source.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
-const mainSrc = read('electron/main.mjs');
+const mainSrc = readMainSource(ROOT);
 const streamSrc = read('electron/grabber/stream.mjs');
 const preloadSrc = read('electron/grabber/content-preload.cjs');
 const appSrc = read('app.js');

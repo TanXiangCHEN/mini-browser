@@ -13,6 +13,18 @@ android-stage0/.toolchain/
 .screenshots/
 models/
 downloads/
+# 装机版引擎产物（npm run build:engine，约 183MB / 2900+ 文件）
+engine/
+# 启动探针的逐次样本目录（每次连测新增 6 个目录）
+perf/startup-runs/
+# 本机评测视频素材（单个数十 MB）
+videos/
+# 评估的逐次结果（每次都变；考卷与基线才入库）
+eval/latest.*.json
+# 一次性结构分析产物
+_ast*.json
+_ast*.mjs
+_*.txt
 # CDP 调试 profile（浏览器运行时数据，绝不可入库）
 .cdp-*/
 # 桌面能力实测的临时审计目录（会含本机路径）
