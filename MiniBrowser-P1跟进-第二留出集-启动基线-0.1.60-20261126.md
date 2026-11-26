@@ -11,8 +11,8 @@
 |---|---|
 | 第二留出集 | 202 条新卷子；**bge@0.75 在 ko/ru/fr 上全部领先**（+13.0 / +10.0 / +4.5pp），标定集的回退没有复现 |
 | 启动预算 | 根因是**探针在桌面不合成时会挂死**（rAF 不回调）+ 首屏粒子 70ms；已修，基线从 466/559 重立为 **531/637** |
-| 提交 | 6 个 commit，工作树干净，**未推送** |
-| 打包 | **0.1.60**，包清单 **89/89**；`installed:check` / `installed:desktop` / `installed:mcp` 全过 |
+| 提交 | 工作树干净，**未推送** |
+| 打包 | **0.1.60**，包清单 **89/89**；已覆盖安装到本机，三套验收指向真实安装路径全过（§4.2） |
 
 ---
 
@@ -166,7 +166,7 @@ hard#1 选阈值时已经看过，再用它决定「换不换 bge」等于把过
 | `installed:desktop` | PASS（桌面控制面复验） |
 | `installed:mcp` | PASS（三工具可发现、只读调用无令牌） |
 
-> 注意：`installed:*` 验的是 `release/win-unpacked`，**不是**已安装到 `%LOCALAPPDATA%` 的那份。本轮没有执行覆盖安装。
+> 上表的 `installed:*` 当时验的是 `release/win-unpacked`。真实安装路径的覆盖验证见 §4.2。
 
 ### 4.1 出包后的全量门禁
 
@@ -184,15 +184,48 @@ hard#1 选阈值时已经看过，再用它决定「换不换 bge」等于把过
 
 口径提醒：这句 ALL_GREEN 自带「未打包、未安装」限定——它证明的是**源码与配置**，不能替代安装包验收；包本身的证据见上表。
 
+### 4.2 真实安装覆盖验证（0.1.59 → 0.1.60）
+
+目标：不用 `win-unpacked` 交差，直接覆盖安装到本机并验**装上去的那份**。
+
+| 环节 | 实测 |
+|---|---|
+| 安装前 | 已装 **0.1.59**，位于 `%LOCALAPPDATA%\Programs\omnibox-queryparser` |
+| 安装动作 | 静默覆盖 `/S`，退出码 **0**，耗时 46.4s |
+| 落盘版本 | `resources/app/package.json` = **0.1.60**；注册表 `DisplayVersion` = **0.1.60**（键 `13691f32-…`，per-user） |
+| 文件一致性 | 已装 `resources/app` **2280 个文件** vs `release/win-unpacked/resources/app` **2280 个**，逐文件 SHA256 **0 差异** |
+| 用户数据 | 覆盖安装前后对 4203 个数据文件做聚合哈希：`a34310ef…b920d115` **完全一致**（安装本身没碰 userData） |
+
+三套验收改为指向真实安装路径（`CHECK_INSTALL_APP_DIR` / `CHECK_INSTALL_ELECTRON` + `CHECK_INSTALL_REQUIRE=1`，缺产物不许 SKIP）：
+
+| 门禁 | 结果 | 关键证据 |
+|---|---|---|
+| `installed:check` | **PASS** | 零 node_modules、`node:sqlite` 后端、首启落库、重开回读一致、令牌按会话重签仍封存 |
+| `installed:desktop` | **PASS** | 8 个桌面模块 + 4 个 agent 模块齐全；8 条 `desktop:*` IPC 走 `registerUiHandler`；preload 8 方法；写操作只 pending、拒结算、审计脱敏 |
+| `installed:mcp` | **PASS** | `desktop_notepad` / `desktop_result` / `desktop_status` 可发现，只读调用成功且不含令牌 |
+
+真实启动取证（启动的是 `%LOCALAPPDATA%` 下那份 exe）：
+
+| 观测 | 值 |
+|---|---|
+| 页面标题 / URL | `迷你浏览器 · Mini Browser` · `…/Programs/omnibox-queryparser/resources/app/index.html` |
+| 渲染 | `readyState=complete`、DOM 217 节点、外壳 `tabbar`、`domContentLoaded=452ms` |
+| preload 桥 | `window.omnibox` 为 object，**150 个键** |
+| 运行版本 | 首启把 `adblock.json` 的 `lastAppVersion` 写成 **0.1.60**，并自动备份旧配置 `…-v0.1.59.json` |
+| 截图 | `.tmp/installed-0.1.60.png`（含标签栏 / 地址栏 / 首屏，非白屏） |
+
+首启后 userData 只动了会话态文件：`Preferences`、`adblock.json` + 新增备份、`privacy.json`、
+`reputation.json`、两个 `*-shm`、`roundtable.db-wal/-shm`、`secrets.vault`（令牌重签，设计如此）。
+`roundtable.db` 本体未被改写，回读仍有 **19 条 events / 4 条 meta**。没有丢配置、没有丢群存档。
+
 ---
 
 ## 5. 仍未做 / 下一轮建议
 
-本轮收尾状态：**61/61 全绿 · 7 个 commit · 0.1.60 已出包**。下面三条是仍未做的：
+本轮收尾状态：**61/61 全绿 · 0.1.60 已出包并覆盖安装验过真实路径**。仍未做的：
 
 1. **没有换模型**。方向已确认（两份卷子同向），但换之前要做：分语种阈值标定 + `engine:check` 体积断言改造 + holdout2 进门禁。
-2. **没有覆盖安装 0.1.60**（只验了 unpacked）。需要的话我可以跑安装包再验一次 `installed:desktop` 的真实安装路径。
-3. **没有推送**。远端仍落后 7 个 commit。
+2. **没有推送**。远端仍落后若干 commit。
 
 顺手清掉的文档欠账：README 两条过期陈述已改准——下载记录上限已是 **1000 条**且面板**有**搜索
 （`#dlSearch`，按文件名 / 地址 / 失败原因）；`electron/main.mjs` 现为 **6169 行**（自检代码已移出到
