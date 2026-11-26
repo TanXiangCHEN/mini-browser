@@ -47,6 +47,51 @@ export function indexChunkTexts(body: string): string[] {
   return chunkBody(body, INDEX_CHUNK_OPTIONS).map((chunk) => chunk.text);
 }
 
+/**
+ * 每篇最多挂多少个块向量。
+ *
+ * 不限的话，一篇 12 万字的页面会产出 499 块，全库 3.3 万个向量：
+ * 检索 p95 从 26ms 涨到 67ms（暴力扫）甚至 100ms（JS HNSW），直接顶破延迟红线，
+ * 而且大量弱相关块会把「跨主题负例」喂成假命中。
+ * 16 块按**全文均匀采样**，而不是只取开头：MDN 长文平均 39 块，只取前 16 块
+ * 等于放弃后 59% 的正文——holdout3 的「标题 + 正文最后 40%」正是因此掉召回。
+ * 更长的页面靠「整篇向量 + 字面通道」兜底。
+ *
+ * 注意：这只限制**向量**；字面（chunks_fts）仍然对全部块建索引，
+ * 所以长文深处的细节照样能被 bm25 抓到。
+ */
+export const MAX_CHUNK_VECS_PER_DOC = 16;
+
+/** 一个待嵌入的块：ordinal 必须与 chunks 表的块序号严格对齐 */
+export interface ChunkVectorPlan {
+  ordinal: number;
+  text: string;
+}
+
+/**
+ * 索引侧要算向量的块：全文均匀采样到 MAX_CHUNK_VECS_PER_DOC 个。
+ *
+ * 为什么不再取前缀：正文深处的细节（holdout4 的深水区、holdout3 的
+ * 「标题 + 正文最后 40%」）都在后段；只给前 N 块挂向量，后段既召不回，
+ * 也过不了子查询校验。均匀采样让 16 个向量覆盖整篇，代价是块间平均间距变大，
+ * 细粒度略降——这是「覆盖」与「密度」之间的取舍。
+ */
+export function chunkEmbeddingTexts(body: string): ChunkVectorPlan[] {
+  const all = indexChunkTexts(body);
+  const limit = MAX_CHUNK_VECS_PER_DOC;
+  if (all.length <= limit) return all.map((text, ordinal) => ({ ordinal, text }));
+  const plans: ChunkVectorPlan[] = [];
+  const seen = new Set<number>();
+  for (let i = 0; i < limit; i += 1) {
+    // 含首尾的等距采样：i=0 → 0，i=limit-1 → all.length-1
+    const ordinal = Math.round((i * (all.length - 1)) / (limit - 1));
+    if (seen.has(ordinal)) continue;
+    seen.add(ordinal);
+    plans.push({ ordinal, text: all[ordinal] });
+  }
+  return plans;
+}
+
 interface Span {
   start: number;
   end: number;

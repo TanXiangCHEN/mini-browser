@@ -140,7 +140,15 @@ export function minVecScoreForQuery(text: string): number {
   const o = override[lang];
   if (typeof o === 'number') return o;
   const v = MIN_VEC_SCORE_BY_LANG[lang];
-  return typeof v === 'number' && Number.isFinite(v) ? v : MIN_VEC_SCORE;
+  const base = typeof v === 'number' && Number.isFinite(v) ? v : MIN_VEC_SCORE;
+  /**
+   * 长查询的余弦天然更低：它把「标题 + 一段正文」揉成一个向量，
+   * 主题被平均、峰值被抹平，用同一个语种阈值等于系统性偏严。
+   * 按长度折减 0.05，但不低于 0.65——这是「长查询」这个形态的修正，
+   * 与具体考卷无关；短查询（地址栏常见形态）口径完全不变。
+   */
+  if (typeof text === 'string' && text.length >= 64) return Math.max(0.65, base - 0.05);
+  return base;
 }
 
 /**

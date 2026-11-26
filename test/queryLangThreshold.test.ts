@@ -63,6 +63,27 @@ describe('分语种阈值', () => {
     }
   });
 
+  it('长查询按长度折减 0.05，下限 0.65；短查询口径不变', () => {
+    const prev = process.env.OMNIBOX_VEC_MIN_MAP;
+    delete process.env.OMNIBOX_VEC_MIN_MAP;
+    try {
+      const shortEn = 'array functions';
+      const longEn = 'array functions '.repeat(6).trim();
+      const longRu = 'политика безопасности контента '.repeat(4).trim();
+      const longPt = 'funções e métodos para o navegador '.repeat(4).trim();
+      expect(longEn.length).toBeGreaterThanOrEqual(64);
+      expect(longRu.length).toBeGreaterThanOrEqual(64);
+      expect(longPt.length).toBeGreaterThanOrEqual(64);
+      expect(minVecScoreForQuery(shortEn)).toBe(MIN_VEC_SCORE_BY_LANG.en);
+      expect(minVecScoreForQuery(longEn)).toBeCloseTo(MIN_VEC_SCORE_BY_LANG.en - 0.05, 10);
+      expect(minVecScoreForQuery(longRu)).toBeCloseTo(MIN_VEC_SCORE_BY_LANG.ru - 0.05, 10);
+      expect(minVecScoreForQuery(longPt)).toBeCloseTo(MIN_VEC_SCORE_BY_LANG.pt - 0.05, 10);
+    } finally {
+      if (prev === undefined) delete process.env.OMNIBOX_VEC_MIN_MAP;
+      else process.env.OMNIBOX_VEC_MIN_MAP = prev;
+    }
+  });
+
   it('代码里的表与标定产物一致（改阈值必须同步两份，否则门禁数字对不上）', () => {
     const raw = readFileSync('eval/thresholds.bge-small-zh-v1.5.json', 'utf8');
     const calibrated = JSON.parse(raw) as { model: string; map: Record<string, number> };

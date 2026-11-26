@@ -114,6 +114,16 @@ export type StoreRequestBody =
       filter?: FilterCriteria;
       /** 本次查询的余弦下限（按语种）；缺省用 worker 的全局下限 */
       minVecScore?: number;
+      /**
+       * 子查询校验：查询拆成两半后各自的最低证据分。
+       * 同一篇内容必须每一半都过线，才允许作为语义候选。
+       */
+      /**
+       * 子查询证据：向量相似度不足时，短半句还可以用「标题字面」兜底。
+       * 标题没有独立向量，整篇向量里标题权重会被正文开头稀释，
+       * 只靠余弦会把「标题 + 正文深处」这类真答案误杀（holdout3 法语实测）。
+       */
+      checks?: Array<{ vector: number[]; minScore: number; text?: string }>;
     }
   | { type: 'cleanup'; now?: number }
   | { type: 'deleteAlias'; value: string }

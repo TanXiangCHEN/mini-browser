@@ -24,7 +24,7 @@ import {
 import { parseQuery, type IntentKey, type ParseConfig, type ParseResult } from '../src/queryParser';
 import { SEED_ENTRIES, toMemoryDocuments, toStoreDocuments } from './seedData';
 import { decoyToMemory, decoyToStore } from './decoy';
-import { EMBED_MODEL_ID, embed, warmupEmbedder } from './embed';
+import { EMBED_MODEL_ID, embed, embedBatch, warmupEmbedder } from './embed';
 import { gateVecCandidates } from '../src/recall/vecConfig';
 import { Agent, fetch as undiciFetch } from 'undici';
 
@@ -108,6 +108,7 @@ const WORKER_FILE = process.env.OMNIBOX_WORKER_FILE;
 const WORKER_EXEC_ARGV = process.env.OMNIBOX_WORKER_PRECOMPILED === '1' ? [] : undefined;
 const persistentOpts = {
   embed,
+  embedMany: embedBatch,
   embedModelId: EMBED_MODEL_ID,
   maxAliasesPerDoc: MAX_ALIASES_PER_DOC,
   ...(WORKER_FILE ? { workerFile: WORKER_FILE } : {}),

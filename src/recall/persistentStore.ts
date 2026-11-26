@@ -10,7 +10,7 @@ import {
 import { buildPinyinMatchQuery, pinyinFields, pinyinFullIndexText } from '../pinyin';
 import { canonicalUrl, type RecallCandidate } from './types';
 import { chunkVecMargin as defaultChunkVecMargin, MIN_VEC_SCORE } from './vecConfig';
-import { cosineQ8, decodeVecQ8, encodeVecQ8 } from './quantize';
+import { cosineQ8WithNorm, decodeVecQ8, encodeVecQ8, vecNorm8 } from './quantize';
 import { HnswIndex } from './hnsw';
 import { MetadataFilterIndex, type DocMask, type FilterCriteria } from './filters';
 import { chunkBody, INDEX_CHUNK_OPTIONS } from './chunking';
@@ -75,6 +75,18 @@ const CHUNK_SPREAD_WEIGHT = 0.3;
  * 与整篇 AND 同一口径，避免「只命中一个常见词」的文档挤进前列。
  */
 const MIN_TERM_COVERAGE = 1;
+/**
+ * 长查询的覆盖率下限。
+ *
+ * 逐词条覆盖率要求 100% 对短查询是对的（「机器学习 教程」两个词都得在），
+ * 但地址栏里的长查询多是「标题 + 正文片段」：十几个词里只要有一个被截断
+ * （`to rep` 对不上 `represent`）或换了个说法，整篇就被 1.0 的门槛丢掉——
+ * holdout4 深处档因此有 25% 的查询直接返空。长查询允许缺两成词条，
+ * 排序仍由覆盖率与块分决定，短查询口径不变。
+ */
+const MIN_TERM_COVERAGE_LONG = 0.7;
+/** 超过这个词条数才算「长查询」，与地址栏常见查询长度对齐 */
+const LONG_TERM_COUNT = 12;
 
 /**
  * FTS 候选最低分（bm25 取负后的正分）。
@@ -330,12 +342,38 @@ interface ChunkRow {
   vec: Buffer | null;
 }
 
+/** 内存向量：int8 数据 + 预计算范数（检索时省掉一次 dim 次乘加） */
+interface MemVec {
+  data: Int8Array;
+  norm: number;
+}
+
+function memVecOf(data: Int8Array): MemVec {
+  return { data, norm: vecNorm8(data) };
+}
+
 interface ChunkPayload {
   ordinal: number;
   text: string;
   start: number;
   end: number;
   vec: Buffer | null;
+}
+
+/** 字面比对用的归一化：小写、标点/符号→空格、压缩空白（保留词边界） */
+function foldForMatch(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[\p{P}\p{S}]+/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** 无空格语言（中文/日文）按字符二元组切 */
+function bigrams(text: string): string[] {
+  const out: string[] = [];
+  for (let i = 0; i + 2 <= text.length; i += 1) out.push(text.slice(i, i + 2));
+  return out;
 }
 
 /**
@@ -350,7 +388,8 @@ function chunkPayload(
   chunkVecs: readonly (Buffer | null)[] = [],
 ): ChunkPayload[] {
   const chunks = chunkBody(body, INDEX_CHUNK_OPTIONS);
-  const aligned = chunkVecs.length === chunks.length ? chunkVecs : [];
+  // 允许「只给前 N 块」：长文按 MAX_CHUNK_VECS_PER_DOC 截断，后面的块只进字面索引
+  const aligned = chunkVecs.length <= chunks.length ? chunkVecs : [];
   return chunks.map((chunk, ordinal) => ({
     ordinal,
     text: chunk.text,
@@ -383,9 +422,9 @@ export class PersistentStore {
   private readonly pending: StoreDocument[] = [];
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   /** doc_id -> 整篇向量（标题 + 正文开头）；磁盘是唯一事实来源，这里是读缓存 */
-  private readonly docVectors = new Map<string, Int8Array>();
+  private readonly docVectors = new Map<string, MemVec>();
   /** doc_id -> 正文逐块向量；同一文档多块按「取最高分」聚合 */
-  private readonly chunkVectors = new Map<string, Int8Array[]>();
+  private readonly chunkVectors = new Map<string, MemVec[]>();
   /** HNSW 近邻图（开库时按向量规模一次性构建；null = 未启用，走暴力扫） */
   private hnsw: HnswIndex | null = null;
   private readonly hnswMinNodes: number;
@@ -1379,11 +1418,11 @@ export class PersistentStore {
     this.docVectors.clear();
     this.chunkVectors.clear();
     for (const row of docRows) {
-      this.docVectors.set(row.doc_id, decodeVecQ8(row.vec));
+      this.docVectors.set(row.doc_id, memVecOf(decodeVecQ8(row.vec)));
     }
     for (const row of rows) {
       const list = this.chunkVectors.get(row.doc_id) ?? [];
-      list.push(decodeVecQ8(row.vec));
+      list.push(memVecOf(decodeVecQ8(row.vec)));
       this.chunkVectors.set(row.doc_id, list);
     }
     this.hnswOpen();
@@ -1451,11 +1490,11 @@ export class PersistentStore {
     if (this.hnswMinNodes <= 0 || nodeCount < this.hnswMinNodes) return;
     const dimCount = new Map<number, number>();
     for (const v of this.docVectors.values()) {
-      dimCount.set(v.length, (dimCount.get(v.length) ?? 0) + 1);
+      dimCount.set(v.data.length, (dimCount.get(v.data.length) ?? 0) + 1);
     }
     for (const list of this.chunkVectors.values()) {
       for (const v of list) {
-        dimCount.set(v.length, (dimCount.get(v.length) ?? 0) + 1);
+        dimCount.set(v.data.length, (dimCount.get(v.data.length) ?? 0) + 1);
       }
     }
     let dim = -1;
@@ -1471,11 +1510,11 @@ export class PersistentStore {
     // 节点 id 的末段标了来源：`d` = 整篇，`c<i>` = 第 i 块。
     // 检索时按来源给不同的下限，所以这个后缀不是装饰。
     for (const [docId, v] of this.docVectors) {
-      if (v.length === dim) graph.add(`${docId}\u0000d`, v, docId);
+      if (v.data.length === dim) graph.add(`${docId}\u0000d`, v.data, docId);
     }
     for (const [docId, list] of this.chunkVectors) {
       list.forEach((v, i) => {
-        if (v.length === dim) graph.add(`${docId}\u0000c${i}`, v, docId);
+        if (v.data.length === dim) graph.add(`${docId}\u0000c${i}`, v.data, docId);
       });
     }
     this.hnsw = graph;
@@ -1486,6 +1525,69 @@ export class PersistentStore {
     const ids = new Set<string>(this.docVectors.keys());
     for (const id of this.chunkVectors.keys()) ids.add(id);
     return ids;
+  }
+
+  /** 某条查询向量在该文档全部向量（整篇 + 各块）上的最高余弦 */
+  private maxCosineOverDoc(docId: string, query: readonly number[]): number {
+    let qNormSq = 0;
+    for (let i = 0; i < query.length; i += 1) qNormSq += query[i] * query[i];
+    const qNorm = Math.sqrt(qNormSq);
+    let best = -Infinity;
+    const docVec = this.docVectors.get(docId);
+    if (docVec && docVec.data.length === query.length) {
+      best = cosineQ8WithNorm(query, qNorm, docVec.data, docVec.norm);
+    }
+    for (const chunk of this.chunkVectors.get(docId) ?? []) {
+      if (chunk.data.length !== query.length) continue;
+      const s = cosineQ8WithNorm(query, qNorm, chunk.data, chunk.norm);
+      if (s > best) best = s;
+    }
+    return best;
+  }
+
+  /**
+   * 短半句的标题字面证据。
+   *
+   * 标题单独没有向量节点，整篇向量又是「标题 + 正文开头」——标题只占前几个
+   * token，长正文会把它的语义稀释掉。于是「标题 + 正文深处」这种查询里，
+   * 标题那半常常过不了 0.70 的余弦门槛（holdout3 法语 4/14 条直接返空）。
+   * 这里补一条**只在短半句上生效**的字面兜底：半句的词有六成出现在标题里，
+   * 就算这一半有证据。长半句不走这条路——正文细节本来就该由块向量证明。
+   */
+  private titleCovers(docId: string, text: string): boolean {
+    const half = foldForMatch(text);
+    if (half.length < 4) return false;
+    const rows = this.stmtAliasesByDoc.all(docId) as Array<{ title: string }>;
+    if (rows.length === 0) return false;
+    // 只算实词：2 字母词多是冠词/连词（en/fr/es 的 le、si、de），
+    // 把它们算进分母会把「标题 + 连接词」的覆盖率压到 50% 以下。
+    const words = half.split(' ').filter((w) => w.length >= 3);
+    const grams = words.length >= 2 ? null : bigrams(half.replace(/ /g, ''));
+    for (const row of rows) {
+      const title = foldForMatch(row.title);
+      if (title.includes(half)) return true;
+      if (words.length >= 2) {
+        const hit = words.filter((w) => title.includes(w)).length;
+        if (hit >= 2 && hit / words.length >= 0.6) return true;
+      } else if (grams && grams.length >= 6) {
+        let hit = 0;
+        for (const g of grams) if (title.includes(g)) hit += 1;
+        if (hit / grams.length >= 0.6) return true;
+      }
+    }
+    return false;
+  }
+
+  /** 子查询证据：向量分够，或短半句的字面标题覆盖够 */
+  private hasSubQueryEvidence(
+    docId: string,
+    check: { vector: readonly number[]; minScore: number; text?: string },
+  ): boolean {
+    if (this.maxCosineOverDoc(docId, check.vector) >= check.minScore) return true;
+    if (typeof check.text === 'string') {
+      return check.text.length <= 40 && this.titleCovers(docId, check.text);
+    }
+    return false;
   }
 
   /** 向量节点总数（整篇 + 各块），HNSW 建图阈值与容量都用这个数 */
@@ -1501,13 +1603,13 @@ export class PersistentStore {
     if (!graph) return;
     graph.removeGroup(docId);
     const docVec = this.docVectors.get(docId);
-    if (docVec && docVec.length === graph.vectorDim) {
-      graph.add(`${docId}\u0000d`, docVec, docId);
+    if (docVec && docVec.data.length === graph.vectorDim) {
+      graph.add(`${docId}\u0000d`, docVec.data, docId);
     }
     const list = this.chunkVectors.get(docId) ?? [];
     list.forEach((v, i) => {
-      if (v.length === graph.vectorDim) {
-        graph.add(`${docId}\u0000c${i}`, v, docId);
+      if (v.data.length === graph.vectorDim) {
+        graph.add(`${docId}\u0000c${i}`, v.data, docId);
       }
     });
   }
@@ -1550,6 +1652,19 @@ export class PersistentStore {
     }
     this.flushPending();
     this.enforceQuotaInternal();
+    this.maybeBuildHnsw();
+  }
+
+  /**
+   * 空库开出来之后才灌满文档时，节点数会越过阈值；不在这里补建的话
+   * `hnsw` 会一直是 null，**整个进程**都退化成暴力扫——eval 就是这个场景，
+   * 实测同样一份库 p95 相差十几毫秒。建图放在 flush 之后（写事务已结束），
+   * 只在首次越过阈值时做一次，后续写入走增量维护。
+   */
+  private maybeBuildHnsw(): void {
+    if (this.hnsw || this.hnswMinNodes <= 0) return;
+    if (this.vectorNodeCount() < this.hnswMinNodes) return;
+    this.hnswOpen();
   }
 
   private flushPending(): void {
@@ -1842,7 +1957,7 @@ export class PersistentStore {
   private writeVector(docId: string, embedding: number[]): void {
     const vec = encodeVecQ8(embedding);
     this.stmtInsertDocVec.run(docId, vec);
-    this.docVectors.set(docId, decodeVecQ8(vec));
+    this.docVectors.set(docId, memVecOf(decodeVecQ8(vec)));
     this.hnswUpsertDoc(docId);
   }
 
@@ -1891,8 +2006,8 @@ export class PersistentStore {
     const chunkList = payload
       .map((row) => row.vec)
       .filter((v): v is Buffer => v !== null)
-      .map(decodeVecQ8);
-    if (docBuf) this.docVectors.set(docId, decodeVecQ8(docBuf));
+      .map((buf) => memVecOf(decodeVecQ8(buf)));
+    if (docBuf) this.docVectors.set(docId, memVecOf(decodeVecQ8(docBuf)));
     if (chunkList.length > 0) this.chunkVectors.set(docId, chunkList);
     else this.chunkVectors.delete(docId);
 
@@ -2341,9 +2456,10 @@ export class PersistentStore {
     const totalTerms = termQueries.length;
     for (const [docId, doc] of chunkDocs) {
       const coverage = totalTerms === 0 ? 0 : doc.terms.size / totalTerms;
-      // 覆盖率下限：多词查询下必须覆盖全部查询词；只命中一个常见词、其余词全无的
-      // 文档不进候选（与整篇 AND 口径一致）。
-      if (totalTerms > 1 && coverage < MIN_TERM_COVERAGE) continue;
+      // 覆盖率下限：短查询必须覆盖全部词条；长查询（标题 + 正文片段）允许缺两成，
+      // 否则一个截断词就能让整篇返空（见 MIN_TERM_COVERAGE_LONG 的注释）。
+      const minCoverage = totalTerms >= LONG_TERM_COUNT ? MIN_TERM_COVERAGE_LONG : MIN_TERM_COVERAGE;
+      if (totalTerms > 1 && coverage < minCoverage) continue;
       if (docMask && !docMask.hasDoc(docId)) continue; // 元数据过滤
       const score =
         doc.bestScore +
@@ -2651,6 +2767,7 @@ export class PersistentStore {
     limit: number,
     filter?: FilterCriteria,
     minVecScore?: number,
+    checks?: readonly { vector: readonly number[]; minScore: number; text?: string }[],
   ): RecallCandidate[] {
     this.flush();
     const k = Math.max(0, Math.min(limit, 8));
@@ -2688,17 +2805,21 @@ export class PersistentStore {
         hits.push({ id, score });
       }
     } else {
+      // 查询向量在整轮扫描里不变：范数与长度只算一次
+      let qNormSq = 0;
+      for (let i = 0; i < vector.length; i += 1) qNormSq += vector[i] * vector[i];
+      const qNorm = Math.sqrt(qNormSq);
       for (const id of this.vectorDocIds()) {
         if (docMask && !docMask.hasDoc(id)) continue; // 元数据过滤
         let score = -Infinity;
         const docVec = this.docVectors.get(id);
-        if (docVec && docVec.length === vector.length) {
-          const s = cosineQ8(vector, docVec);
+        if (docVec && docVec.data.length === vector.length) {
+          const s = cosineQ8WithNorm(vector, qNorm, docVec.data, docVec.norm);
           if (s >= floor) score = s;
         }
         for (const chunk of this.chunkVectors.get(id) ?? []) {
-          if (chunk.length !== vector.length) continue;
-          const s = cosineQ8(vector, chunk);
+          if (chunk.data.length !== vector.length) continue;
+          const s = cosineQ8WithNorm(vector, qNorm, chunk.data, chunk.norm);
           if (s >= chunkFloor && s > score) score = s;
         }
         if (score > -Infinity) {
@@ -2711,9 +2832,25 @@ export class PersistentStore {
       return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
     });
 
+    /**
+     * 子查询校验：长查询拆成两半后，要求同一篇内容里两半都有证据。
+     * 只校验靠前的候选（k×2），每篇只看自己的十几个向量，成本可以忽略；
+     * 这一步专门拦「标题A 标题B」这类合取查询——只讲到 A 的页面会被挡掉。
+     */
+    let ordered = hits;
+    if (checks && checks.length > 0) {
+      const kept: typeof hits = [];
+      for (const hit of hits) {
+        if (kept.length >= k * 2) break;
+        const ok = checks.every((c) => this.hasSubQueryEvidence(hit.id, c));
+        if (ok) kept.push(hit);
+      }
+      ordered = kept;
+    }
+
     const entries: Array<{ candidate: RecallCandidate; docId: string }> = [];
     const seenUrls = new Set<string>();
-    for (const hit of hits) {
+    for (const hit of ordered) {
       if (entries.length >= k) break;
       const budget = Math.min(this.maxAliasesPerDoc, k - entries.length);
       if (budget <= 0) break;

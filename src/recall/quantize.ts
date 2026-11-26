@@ -94,6 +94,31 @@ export function cosineQ8(a: readonly number[], b: Int8Array): number {
   return dot / (Math.sqrt(naSq) * nb);
 }
 
+/**
+ * 同上，但文档侧范数由调用方预计算。
+ *
+ * 逐块挂向量之后，一次查询要跟几万个向量算余弦；`cosineQ8` 每次都会把
+ * 文档侧范数重算一遍（dim 次乘加），等于白扔掉近一半算力。
+ * 范数只跟向量本身有关，读盘时算一次即可。
+ */
+export function cosineQ8WithNorm(
+  a: readonly number[],
+  aNorm: number,
+  b: Int8Array,
+  bNorm: number,
+): number {
+  if (a.length === 0 || a.length !== b.length) return 0;
+  if (aNorm === 0 || bNorm === 0) return 0;
+  let dot = 0;
+  for (let i = 0; i < a.length; i += 1) dot += a[i] * b[i];
+  return dot / (aNorm * bNorm);
+}
+
+/** 向量的 int8 范数（读盘 / 写入时算一次，检索时复用） */
+export function vecNorm8(v: Int8Array): number {
+  return Math.sqrt(int8Dot(v, v));
+}
+
 /** 编码为 Q8 blob：4 字节头（魔数 + dim）+ dim 字节 int8 */
 export function encodeVecQ8(vec: readonly number[]): Buffer {
   const q = quantizeVec(vec);

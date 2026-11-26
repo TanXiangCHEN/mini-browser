@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { chunkBody } from '../src/recall/chunking';
+import {
+  chunkBody,
+  chunkEmbeddingTexts,
+  indexChunkTexts,
+  MAX_CHUNK_VECS_PER_DOC,
+} from '../src/recall/chunking';
 
 function assertSlices(body: string, chunks: ReturnType<typeof chunkBody>): void {
   for (const chunk of chunks) {
@@ -77,5 +82,39 @@ describe('正文分块', () => {
   it('空正文 / 纯空白正文返回空数组', () => {
     expect(chunkBody('')).toEqual([]);
     expect(chunkBody('   \n\t\u3000 ')).toEqual([]);
+  });
+});
+
+describe('块向量采样', () => {
+  it('短正文全量返回，ordinal 与块序号严格对齐', () => {
+    const body = Array.from({ length: 6 }, (_, i) => sentence(i)).join('');
+    const chunks = indexChunkTexts(body);
+    const plan = chunkEmbeddingTexts(body);
+    expect(plan.length).toBe(chunks.length);
+    for (let i = 0; i < plan.length; i += 1) {
+      expect(plan[i].ordinal).toBe(i);
+      expect(plan[i].text).toBe(chunks[i]);
+    }
+  });
+
+  it('长正文均匀采样，含首尾且不超过上限', () => {
+    // 120 句 ≈ 21 块（120 字块长），超过 16 块上限
+    const body = Array.from({ length: 120 }, (_, i) => sentence(i)).join('');
+    const chunks = indexChunkTexts(body);
+    expect(chunks.length).toBeGreaterThan(MAX_CHUNK_VECS_PER_DOC);
+
+    const plan = chunkEmbeddingTexts(body);
+    expect(plan.length).toBe(MAX_CHUNK_VECS_PER_DOC);
+    expect(plan[0].ordinal).toBe(0);
+    expect(plan[plan.length - 1].ordinal).toBe(chunks.length - 1);
+    // 覆盖全文：第一个采样之后的最后一个采样必须落在后半段
+    expect(plan[plan.length - 1].ordinal).toBeGreaterThan(chunks.length / 2);
+    // ordinal 严格递增，且每个都对应真实块
+    for (let i = 1; i < plan.length; i += 1) {
+      expect(plan[i].ordinal).toBeGreaterThan(plan[i - 1].ordinal);
+    }
+    for (const item of plan) {
+      expect(item.text).toBe(chunks[item.ordinal]);
+    }
   });
 });

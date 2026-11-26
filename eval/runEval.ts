@@ -60,7 +60,7 @@ import {
   type RecallSource,
 } from '../src/recall';
 import { parseQuery, type ParseConfig } from '../src/queryParser';
-import { indexChunkTexts } from '../src/recall/chunking';
+import { chunkEmbeddingTexts } from '../src/recall/chunking';
 import { chunkVecMargin } from '../src/recall/vecConfig';
 import { CORPUS_VERSION, buildCorpusPages, type CorpusPage } from './buildCorpus';
 import { buildCorpusQueries, type EvalQuery } from './buildQueries';
@@ -857,6 +857,8 @@ async function runEval(opts: {
   const index = new PersistentIndex({
     dbPath,
     embed,
+    embedMany: embedBatch,
+    ...(process.env.OMNIBOX_EVAL_HNSW === '0' ? { hnswMinNodes: 0 } : {}),
     maxAliasesPerDoc: 3,
     minFtsScore: opts.minFtsScore,
     minVecScore: opts.minVecScore,
@@ -1012,14 +1014,19 @@ async function runEval(opts: {
     const embeddings = await embedBatch(
       storeDocs.map((d) => `${d.title ?? ''} ${d.body ?? ''}`.trim()),
     );
-    const chunkPlans = storeDocs.map((d) => indexChunkTexts(d.body ?? ''));
-    const flatChunkTexts = chunkPlans.flat();
+    const chunkPlans = storeDocs.map((d) => chunkEmbeddingTexts(d.body ?? ''));
+    const flatChunkTexts = chunkPlans.flat().map((p) => p.text);
     const flatChunkVecs = await embedBatch(flatChunkTexts);
     let chunkCursor = 0;
-    const chunkEmbeddingsByDoc = chunkPlans.map((texts) => {
-      const slice = flatChunkVecs.slice(chunkCursor, chunkCursor + texts.length);
-      chunkCursor += texts.length;
-      return slice;
+    const chunkEmbeddingsByDoc = chunkPlans.map((plan) => {
+      const slice = flatChunkVecs.slice(chunkCursor, chunkCursor + plan.length);
+      chunkCursor += plan.length;
+      // 均匀采样会让 ordinal 跳号：按原块序号落位，稀疏位由 chunkPayload 填 null
+      const embeddings: number[][] = [];
+      plan.forEach((item, i) => {
+        embeddings[item.ordinal] = slice[i];
+      });
+      return embeddings;
     });
     await index.upsertDocuments(
       storeDocs.map((d, i) => ({

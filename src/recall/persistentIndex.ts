@@ -11,7 +11,8 @@ import {
   DEFAULT_MIN_VEC_SCORE,
 } from './persistentStore';
 import { minVecScoreForQuery } from './vecConfig';
-import { indexChunkTexts } from './chunking';
+import { chunkEmbeddingTexts } from './chunking';
+import { splitQueryHalves, subQueryFloor } from './subQuery';
 import type {
   BehaviorCtr,
   BehaviorRecord,
@@ -47,6 +48,11 @@ export interface PersistentIndexOptions {
   hnswMinNodes?: number;
   /** 生成查询向量与文档向量；支持同步假向量与异步真模型 */
   embed?: MaybeAsyncEmbedFn;
+  /**
+   * 批量查询向量（可选）。给了就在拆子查询时一次编码「整查询 + 两个半句」，
+   * 省掉两次串行推理；没给则逐条 await，行为不变。
+   */
+  embedMany?: (texts: readonly string[]) => Promise<number[][]>;
   /** 覆盖 worker 入口（测试/打包时需要） */
   workerFile?: string;
   /** worker 启动参数，默认用 tsx 加载 TS 入口 */
@@ -88,6 +94,7 @@ export class PersistentIndex {
   readonly vec: RecallChannel;
 
   private readonly embed: MaybeAsyncEmbedFn | undefined;
+  private readonly embedMany: ((texts: readonly string[]) => Promise<number[][]>) | undefined;
   private readonly workerFile: string;
   private readonly execArgv: string[];
   /** 显式传了 minVecScore 就固定用它（eval `--min-vec` 扫阈值），否则按查询语种取 */
@@ -104,6 +111,7 @@ export class PersistentIndex {
       throw new Error('PersistentIndex 需要 dbPath');
     }
     this.embed = opts.embed;
+    this.embedMany = opts.embedMany;
     this.workerFile = opts.workerFile ?? defaultWorkerFile();
     this.execArgv = opts.execArgv ?? ['--import', 'tsx'];
     this.fixedMinVecScore = opts.minVecScore;
@@ -174,11 +182,12 @@ export class PersistentIndex {
        * 调用方自带 chunkEmbeddings 时直接用，避免重复推理。
        */
       if (this.embed && !Array.isArray(doc.chunkEmbeddings)) {
-        const texts = indexChunkTexts(doc.body ?? '');
-        if (texts.length > 0) {
+        const plan = chunkEmbeddingTexts(doc.body ?? '');
+        if (plan.length > 0) {
           const chunkEmbeddings: number[][] = [];
-          for (const text of texts) {
-            chunkEmbeddings.push(await this.embed(text));
+          // 均匀采样：ordinal 可能跳号，按原块序号落位，空位留给字面通道
+          for (const item of plan) {
+            chunkEmbeddings[item.ordinal] = await this.embed(item.text);
           }
           item.chunkEmbeddings = chunkEmbeddings;
         }
@@ -257,13 +266,44 @@ export class PersistentIndex {
     const limit = Math.max(0, Math.min(ctx.limit, 8));
     if (limit === 0) return [];
     if (!this.embed) return [];
-    const vector = await this.embed(query);
+    /**
+     * 长查询拆两半做交叉校验：两半必须落在同一篇内容里。
+     * 这是拦「标题A 标题B」跨主题合取的关键——只讲到 A 的页面会被挡掉，
+     * 而「标题 + 正文深处细节」这种真答案两半都在同一页里，照样过。
+     *
+     * 三条向量并发推理：串行跑要多花两倍推理时间，实测 p95 会从 41ms 顶到 44ms。
+     */
+    const halves = splitQueryHalves(query);
+    // 串行推理：fastembed 的 ONNX 会话本来就是单线程排队，
+    // 三条并发并不会更快（实测 p95 反而从 42.9ms 涨到 51.1ms）
+    const embedFn = this.embed;
+    let vector: number[];
+    let halfVectors: number[][] | null = null;
+    if (halves && this.embedMany) {
+      // 一次 batch 编码三条：ONNX 只 forward 一次，省掉两次串行排队的开销
+      const batch = await this.embedMany([query, ...halves]);
+      vector = batch[0] ?? [];
+      halfVectors = batch.slice(1);
+    } else {
+      vector = await embedFn(query);
+    }
+    const checks: Array<{ vector: number[]; minScore: number; text: string }> = [];
+    if (halves) {
+      const halfFloor = subQueryFloor();
+      for (let i = 0; i < halves.length; i += 1) {
+        const hv = halfVectors ? halfVectors[i] : await embedFn(halves[i]);
+        if (Array.isArray(hv) && hv.length > 0) {
+          checks.push({ vector: hv, minScore: halfFloor, text: halves[i] });
+        }
+      }
+    }
     const result = await this.send<RecallCandidate[]>(
       {
         type: 'searchVec',
         vector,
         limit,
         filter: ctx.filter,
+        ...(checks.length > 0 ? { checks } : {}),
         ...(typeof this.fixedMinVecScore === 'number'
           ? { minVecScore: this.fixedMinVecScore }
           : { minVecScore: minVecScoreForQuery(query) }),
