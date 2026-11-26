@@ -887,6 +887,75 @@ export async function selfTest(deps) {
     }
     log("更多工具菜单：OK（6 项折叠、glyph 层就位、点空白与 Esc 均可收起）");
 
+    // 页面缩放：按钮/档位菜单渲染 + IPC 往返 + 加减/重置 + 与更多菜单互斥 + Esc 收起
+    const zoomUi = await deps.win.webContents.executeJavaScript(`(async () => {
+      const btn = document.getElementById('btnZoom');
+      const menu = document.getElementById('zoomMenu');
+      const steps = document.getElementById('zoomSteps');
+      const r = {
+        hasBtn: !!btn,
+        hasMenu: !!menu,
+        stepCount: steps ? steps.querySelectorAll('.zoom-step').length : 0,
+        hasApi: !!(window.omnibox && typeof window.omnibox.zoomGet === 'function'),
+        beforeOpen: menu ? menu.hidden : null,
+        label0: document.getElementById('zoomLabel') ? document.getElementById('zoomLabel').textContent : ''
+      };
+      // 工具栏空间：缩放按钮必须在视口内可见，不能被挤出去（栏目展示不全回归）
+      if (btn) {
+        const box = btn.getBoundingClientRect();
+        r.visibleInViewport = box.width > 0 && box.left >= 0 && box.right <= window.innerWidth + 1;
+        r.zoomRight = Math.round(box.right);
+        r.viewportW = window.innerWidth;
+      }
+      if (!btn || !menu) return r;
+      // IPC 往返：拿初始档位 → 放大 → 缩小 → 重置，验证百分比回显
+      if (r.hasApi) {
+        const get0 = await window.omnibox.zoomGet();
+        r.getOk = !!(get0 && get0.ok);
+        r.level0 = get0 ? get0.level : null;
+        const inc = await window.omnibox.zoomBy(0.5);
+        r.incPct = inc && inc.percent;
+        r.labelAfterInc = document.getElementById('zoomLabel').textContent;
+        const dec = await window.omnibox.zoomBy(-0.5);
+        r.decPct = dec && dec.percent;
+        await window.omnibox.zoomReset();
+        r.afterReset = document.getElementById('zoomLabel').textContent;
+      }
+      // 菜单交互：与更多菜单互斥、点空白/Esc 收起
+      btn.click();
+      r.afterOpen = !menu.hidden;
+      r.expanded = btn.getAttribute('aria-expanded');
+      const more = document.getElementById('toolMoreMenu');
+      r.moreCollapsed = !more || more.hidden;
+      document.body.click();
+      r.afterOutside = menu.hidden;
+      btn.click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      r.afterEsc = menu.hidden;
+      return r;
+    })()`);
+    log(`页面缩放：${JSON.stringify(zoomUi)}`);
+    if (
+      !zoomUi.hasBtn ||
+      !zoomUi.hasMenu ||
+      zoomUi.stepCount !== 11 ||
+      !zoomUi.hasApi ||
+      zoomUi.visibleInViewport !== true ||
+      zoomUi.beforeOpen !== true ||
+      zoomUi.getOk !== true ||
+      !(zoomUi.incPct > zoomUi.decPct) ||
+      zoomUi.labelAfterInc !== zoomUi.incPct + '%' ||
+      zoomUi.afterReset !== '100%' ||
+      zoomUi.afterOpen !== true ||
+      zoomUi.expanded !== 'true' ||
+      zoomUi.moreCollapsed !== true ||
+      zoomUi.afterOutside !== true ||
+      zoomUi.afterEsc !== true
+    ) {
+      throw new Error("页面缩放契约失败：" + JSON.stringify(zoomUi));
+    }
+    log("页面缩放：OK（11 档 + IPC 往返 + 加减/重置回显 + 互斥与 Esc 收起）");
+
     // 设置栏整理（分类导航 / 跨分类搜索 / 折叠 / 重渲染状态保持）端到端
     const settingsNav = await deps.win.webContents.executeJavaScript(`(() => {
       openDrawer('settings');

@@ -256,4 +256,12 @@ contextBridge.exposeInMainWorld('omnibox', {
   accountSetToken: (token) => ipcRenderer.invoke('account:setToken', { token }),
   accountClearToken: () => ipcRenderer.invoke('account:clearToken'),
   accountSync: (snapshot) => ipcRenderer.invoke('account:sync', { snapshot }),
+
+  // --- 页面缩放：档位由主进程钳制，UI 只传 delta / percent / level ---
+  zoomGet: () => ipcRenderer.invoke('zoom:get'),
+  zoomBy: (delta) => ipcRenderer.invoke('zoom:by', { delta }),
+  zoomSet: (patch) => ipcRenderer.invoke('zoom:set', patch || {}),
+  zoomReset: () => ipcRenderer.invoke('zoom:reset'),
+  // 主进程在快捷键 / 滚轮 / 切标签 / 导航后回推最新档位
+  onZoomChanged: (h) => on('omnibox:zoom-changed', h),
 });

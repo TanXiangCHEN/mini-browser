@@ -193,6 +193,9 @@
           <button class="icon-btn" id="btnAccount" type="button" title="账号与档案" aria-label="账号与档案" aria-expanded="false" aria-haspopup="true">
             <span class="glyph">👤</span><span class="badge acct-badge" id="accountBadge" hidden></span>
           </button>
+          <button class="zoom-btn" id="btnZoom" type="button" title="页面缩放 (Ctrl + / - / 0)" aria-label="页面缩放" aria-expanded="false" aria-haspopup="true">
+            <span id="zoomLabel">100%</span>
+          </button>
           <button class="icon-btn" id="btnMore" type="button" title="更多工具" aria-label="更多工具" aria-expanded="false" aria-haspopup="true">
             <span class="glyph">⋯</span>
           </button>
@@ -223,6 +226,17 @@
             <button class="btn ghost" id="acctSyncBtn" type="button">立即同步</button>
             <button class="btn ghost" id="acctMoreBtn" type="button">全部设置</button>
             <button class="btn ghost acct-collapse" id="acctCollapseBtn" type="button" title="收起账号栏" aria-label="收起账号栏">收起 ×</button>
+          </div>
+        </div>
+
+        <!-- 页面缩放：点工具栏百分比展开档位列表；快捷键与 Ctrl+滚轮由主进程回推同步 -->
+        <div class="zoom-menu" id="zoomMenu" hidden role="menu" aria-label="页面缩放">
+          <div class="zoom-head">页面缩放 <span id="zoomHeadPct">100%</span></div>
+          <div class="zoom-steps" id="zoomSteps"></div>
+          <div class="zoom-foot">
+            <button class="btn ghost" id="zoomOut" type="button" title="缩小 (Ctrl+-)">− 缩小</button>
+            <button class="btn" id="zoomReset" type="button" title="重置 (Ctrl+0)">100%</button>
+            <button class="btn ghost" id="zoomIn" type="button" title="放大 (Ctrl++)">＋ 放大</button>
           </div>
         </div>
 

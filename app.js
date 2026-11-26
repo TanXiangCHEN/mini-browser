@@ -326,10 +326,11 @@ function contentLayoutNow() {
   const drawerOpen = !!(el('drawer') && !el('drawer').hidden);
   const modalOpen = !!(el('modalRoot') && !el('modalRoot').hidden);
   const fallbackOpen = !!(el('fallback') && !el('fallback').hidden);
-  // 账号栏 / 更多工具面板悬浮在内容区之上，需隐藏原生 BrowserView 才能盖住网页
+  // 账号栏 / 缩放菜单 / 更多工具面板悬浮在内容区之上，需隐藏原生 BrowserView 才能盖住网页
   const accountOpen = !!(el('accountPopover') && !el('accountPopover').hidden);
+  const zoomOpen = !!(el('zoomMenu') && !el('zoomMenu').hidden);
   const toolMoreOpen = !!(el('toolMoreMenu') && !el('toolMoreMenu').hidden);
-  if (drawerOpen || modalOpen || fallbackOpen || accountOpen || toolMoreOpen)
+  if (drawerOpen || modalOpen || fallbackOpen || accountOpen || zoomOpen || toolMoreOpen)
     return { bounds: base, hidden: true };
 
   const findBar = el('findBar');
@@ -1200,6 +1201,8 @@ function activateTab(id) {
   syncChrome();
   // 阅读模式是每标签独立状态：切过去要把按钮同步成该标签的真实状态
   syncReaderButton();
+  // 缩放按站点记忆：切标签后把新页面的档位同步到百分比按钮
+  refreshZoom();
   saveState();
 }
 
@@ -6763,8 +6766,11 @@ function toggleAccountPopover(force) {
   const willOpen = typeof force === 'boolean' ? force : pop.hidden;
   pop.hidden = !willOpen;
   btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-  // 与「更多工具」菜单互斥：打开账号栏时先收起另一个，避免两个面板叠层
-  if (willOpen) toggleToolMoreMenu(false);
+  // 与「更多工具」「缩放」菜单互斥：打开账号栏时先收起另外两个，避免面板叠层
+  if (willOpen) {
+    toggleToolMoreMenu(false);
+    toggleZoomMenu(false);
+  }
   // 面板覆盖内容区：同步隐藏原生 BrowserView，关闭后恢复（与 drawer 同一机制）
   applyContentViewLayout();
   if (willOpen) refreshAccountBar();
@@ -6832,12 +6838,18 @@ function toggleToolMoreMenu(force) {
   menu.hidden = !willOpen;
   btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
   if (willOpen) {
-    // 直接收起账号面板（不反向调用 toggleAccountPopover，避免互相递归）
+    // 直接收起账号面板与缩放菜单（不反向调用，避免互相递归）
     const pop = $('accountPopover');
     if (pop && !pop.hidden) {
       pop.hidden = true;
       const ab = $('btnAccount');
       if (ab) ab.setAttribute('aria-expanded', 'false');
+    }
+    const zm = $('zoomMenu');
+    if (zm && !zm.hidden) {
+      zm.hidden = true;
+      const zb = $('btnZoom');
+      if (zb) zb.setAttribute('aria-expanded', 'false');
     }
   }
   // 面板覆盖内容区：同步隐藏原生 BrowserView（与账号栏同一机制）
@@ -6869,6 +6881,145 @@ function bindToolMoreMenu() {
       btn.focus();
     }
   });
+}
+
+/* ==================== 页面缩放（百分比按钮 + 档位菜单） ==================== */
+
+/** 缩放档位百分比：覆盖 50% ~ 250%，与主进程 [min,max] 对齐 */
+const ZOOM_STEPS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 200, 250];
+
+/** 当前档位百分比（UI 侧只存显示值，真正的 level 在主进程 WebContents 上） */
+let zoomPercentValue = 100;
+
+/** 把百分比回显到按钮与菜单标题，并高亮命中的档位 */
+function renderZoom(pct) {
+  const n = Math.max(1, Math.round(Number(pct) || 100));
+  zoomPercentValue = n;
+  const label = $('zoomLabel');
+  if (label) label.textContent = n + '%';
+  const head = $('zoomHeadPct');
+  if (head) head.textContent = n + '%';
+  const steps = $('zoomSteps');
+  if (steps) {
+    steps.querySelectorAll('.zoom-step').forEach((b) => {
+      b.classList.toggle('active', Number(b.dataset.pct) === n);
+    });
+  }
+}
+
+/** 从主进程拉取当前页档位（切标签 / 打开菜单时调用，Web 模式降级为本地值） */
+function refreshZoom() {
+  if (!IS_ELECTRON || typeof window.omnibox.zoomGet !== 'function') return;
+  Promise.resolve(window.omnibox.zoomGet())
+    .then((s) => { if (s && s.ok) renderZoom(s.percent); })
+    .catch(() => {});
+}
+
+/** 执行缩放动作并立即回显返回值，避免等事件往返造成按钮跳变 */
+async function applyZoom(action) {
+  const api = window.omnibox;
+  if (!IS_ELECTRON || !api || typeof api.zoomGet !== 'function') {
+    // Web 模式：iframe 用 CSS zoom 降级，保证功能不空白
+    if (action.type === 'reset') zoomPercentValue = 100;
+    else if (action.type === 'by') zoomPercentValue = Math.min(250, Math.max(50, zoomPercentValue + (action.delta > 0 ? 10 : -10)));
+    else zoomPercentValue = Math.min(250, Math.max(50, Number(action.percent) || 100));
+    renderZoom(zoomPercentValue);
+    // Web 模式：只对当前标签的 iframe 生效，避免影响其它标签
+    const frame = frames.get(state.activeId);
+    if (frame) frame.style.zoom = String(zoomPercentValue / 100);
+    return;
+  }
+  try {
+    let s;
+    if (action.type === 'reset') s = await api.zoomReset();
+    else if (action.type === 'by') s = await api.zoomBy(action.delta);
+    else s = await api.zoomSet({ percent: action.percent });
+    if (s && s.ok) renderZoom(s.percent);
+  } catch (_) {
+    // 页面正好在关闭 / 导航：下一次 zoom-changed 或 refreshZoom 会纠正
+  }
+}
+
+/** 展开/收起缩放菜单；与账号栏、更多菜单互斥，避免浮层叠在一起 */
+function toggleZoomMenu(force) {
+  const menu = $('zoomMenu');
+  const btn = $('btnZoom');
+  if (!menu || !btn) return;
+  const willOpen = typeof force === 'boolean' ? force : menu.hidden;
+  menu.hidden = !willOpen;
+  btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (willOpen) {
+    // 直接改 DOM 收起另外两个面板（不反向调用，避免互相递归）
+    const acct = $('accountPopover');
+    if (acct && !acct.hidden) {
+      acct.hidden = true;
+      const ab = $('btnAccount');
+      if (ab) ab.setAttribute('aria-expanded', 'false');
+    }
+    const more = $('toolMoreMenu');
+    if (more && !more.hidden) {
+      more.hidden = true;
+      const mb = $('btnMore');
+      if (mb) mb.setAttribute('aria-expanded', 'false');
+    }
+    refreshZoom();
+  }
+  applyContentViewLayout();
+}
+
+/** 绑定缩放按钮、档位、加减与全局关闭事件 */
+function bindZoomMenu() {
+  const btn = $('btnZoom');
+  const menu = $('zoomMenu');
+  if (!btn || !menu) return;
+
+  // 档位按钮：一次性建好，避免每次展开重排 DOM
+  const steps = $('zoomSteps');
+  if (steps) {
+    steps.innerHTML = '';
+    ZOOM_STEPS.forEach((pct) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'zoom-step';
+      b.dataset.pct = String(pct);
+      b.textContent = pct + '%';
+      b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', () => {
+        applyZoom({ type: 'set', percent: pct });
+        toggleZoomMenu(false);
+      });
+      steps.appendChild(b);
+    });
+  }
+  renderZoom(zoomPercentValue);
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleZoomMenu();
+  });
+  menu.addEventListener('click', (e) => e.stopPropagation());
+  const inBtn = $('zoomIn');
+  if (inBtn) inBtn.addEventListener('click', () => applyZoom({ type: 'by', delta: 0.5 }));
+  const outBtn = $('zoomOut');
+  if (outBtn) outBtn.addEventListener('click', () => applyZoom({ type: 'by', delta: -0.5 }));
+  const resetBtn = $('zoomReset');
+  if (resetBtn) resetBtn.addEventListener('click', () => applyZoom({ type: 'reset' }));
+
+  document.addEventListener('click', () => {
+    if (!menu.hidden) toggleZoomMenu(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.hidden) {
+      toggleZoomMenu(false);
+      btn.focus();
+    }
+  });
+
+  // 主进程回推：网页视图有焦点时的 Ctrl+±/0、滚轮、切标签、导航都会走这里
+  if (IS_ELECTRON && typeof window.omnibox.onZoomChanged === 'function') {
+    window.omnibox.onZoomChanged((s) => { if (s && s.ok) renderZoom(s.percent); });
+  }
+  refreshZoom();
 }
 
 /* ==================== 8. 事件绑定 ==================== */
@@ -7234,6 +7385,13 @@ function bindEvents() {
       if (key === 'p') {
         e.preventDefault();
         openPrintModal();
+        return;
+      }
+      // 页面缩放：UI 有焦点时在这里处理；网页视图有焦点时由主进程同一套语义处理
+      if (key === '=' || key === '+' || key === '-' || key === '0') {
+        e.preventDefault();
+        if (key === '0') applyZoom({ type: 'reset' });
+        else applyZoom({ type: 'by', delta: key === '-' ? -0.5 : 0.5 });
         return;
       }
       // --- 阶段 1 补全：日常最高频的几个 ---
@@ -9474,6 +9632,7 @@ function init() {
   setTheme(state.settings.theme);
   bindEvents();
   bindAccountBar();
+  bindZoomMenu();
   bindToolMoreMenu();
   initAgentUI();
   initRoundtableUI();

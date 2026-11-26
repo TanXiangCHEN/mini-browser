@@ -3101,10 +3101,76 @@ function startStreamGrab(wc, payload = {}) {
   return { ok: true, id, filename: rec.filename };
 }
 
-/** 每站点缩放（Chromium 的 setZoomLevel 按 origin 记忆，刷新后保持） */
+// ---------------------------------------------------------------------------
+// 页面缩放：Chromium 的 setZoomLevel 按 origin 记忆（刷新后保持），
+// 这里只负责把「当前页面的档位」变成 UI 可读的百分比，并在变化时回推。
+// 历史行为：Ctrl +/=、-、0 已在 before-input-event 里直接调 zoomBy / setZoomLevel。
+// ---------------------------------------------------------------------------
+
+/** zoom level → 百分比。Chromium 每级是 1.2 倍，level 0 = 100%。 */
+function zoomPercent(level) {
+  const n = Number(level);
+  if (!Number.isFinite(n)) return 100;
+  return Math.round(Math.pow(1.2, n) * 100);
+}
+
+/** 百分比 → 最近的 zoom level（UI 档位菜单用） */
+function zoomLevelFromPercent(percent) {
+  const n = Number(percent);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.log(n / 100) / Math.log(1.2);
+}
+
+/** 缩放档位的合法边界：50% ~ 250%，与既有 -3~5 基本一致 */
+const ZOOM_MIN = -3;
+const ZOOM_MAX = 5;
+
+/** 当前活动页的 WebContents（起始页 / 无标签时为 null） */
+function zoomCurrentWc() {
+  const entry = tabViews.get(String(activeTabId));
+  const wc = entry?.view?.webContents;
+  return wc && !wc.isDestroyed() ? wc : null;
+}
+
+/** 缩放状态快照：UI 用它渲染百分比按钮，切标签/导航后主动拉一次 */
+function zoomStateForUI() {
+  const wc = zoomCurrentWc();
+  const level = wc ? wc.getZoomLevel() : 0;
+  return { ok: true, level, percent: zoomPercent(level), min: ZOOM_MIN, max: ZOOM_MAX };
+}
+
+/** 把最新档位推给 UI：快捷键在网页视图里触发，UI 自己收不到 keydown */
+function publishZoom() {
+  sendToUI("omnibox:zoom-changed", zoomStateForUI());
+}
+
+/** 每站点缩放（保留原函数名与 ±0.1 步进，快捷键/滚轮共用） */
 function zoomBy(wc, delta) {
-  const next = Math.max(-3, Math.min(5, wc.getZoomLevel() + delta));
+  if (!wc || wc.isDestroyed()) return zoomStateForUI();
+  const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, wc.getZoomLevel() + delta));
   wc.setZoomLevel(next);
+  publishZoom();
+  return zoomStateForUI();
+}
+
+/** 按绝对 level / 百分比设置缩放，供 UI 档位菜单调用 */
+function zoomSet(level, percent) {
+  const wc = zoomCurrentWc();
+  if (!wc) return zoomStateForUI();
+  const raw = level === undefined || level === null ? zoomLevelFromPercent(percent) : Number(level);
+  const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number.isFinite(raw) ? raw : 0));
+  wc.setZoomLevel(next);
+  publishZoom();
+  return zoomStateForUI();
+}
+
+/** 重置为 100%（档位 0） */
+function zoomReset() {
+  const wc = zoomCurrentWc();
+  if (!wc) return zoomStateForUI();
+  wc.setZoomLevel(0);
+  publishZoom();
+  return zoomStateForUI();
 }
 
 /** 无痕会话的分区名：非 persist 前缀 → 纯内存，进程退出即消失 */
@@ -3212,6 +3278,8 @@ function ensureView(tabId, url, opts = {}) {
   pushAudio();
   wc.on("did-navigate", (_e, finalUrl) => {
     sendToUI("omnibox:tab-url", { tabId, url: finalUrl });
+    // 缩放按 origin 记忆：导航到新站点后回推一次，百分比按钮才不会显示上一个站的值
+    if (String(tabId) === String(activeTabId)) publishZoom();
     void recordVisit(finalUrl, wc.getTitle());
   });
   wc.on("did-navigate-in-page", (_e, finalUrl, isMainFrame) => {
@@ -3282,6 +3350,13 @@ function ensureView(tabId, url, opts = {}) {
   // 页面内快捷键：视图有焦点时 UI 收不到 keydown，必须在这里拦。
   // 只处理「浏览器级」按键，其余（Ctrl+C/V/A 等）交给页面，不干扰输入。
   wc.on("before-input-event", (event, input) => {
+    // Ctrl/⌘ + 滚轮缩放：浏览器标准行为。滚轮事件不是 keyDown，须在早退前拦。
+    // 只拦「按下控制键的滚轮」，普通滚动原样交给页面，避免影响正常浏览。
+    if (input.type === "mouseWheel" && (input.control || input.meta)) {
+      event.preventDefault();
+      zoomBy(wc, input.deltaY > 0 ? -0.1 : +0.1);
+      return;
+    }
     if (input.type !== "keyDown") return;
     const ctrl = input.control || input.meta;
     const key = (input.key || "").toLowerCase();
@@ -3375,15 +3450,15 @@ function ensureView(tabId, url, opts = {}) {
         case "=":
         case "+":
           event.preventDefault();
-          zoomBy(wc, +0.1);
+          zoomBy(wc, +0.5);
           return;
         case "-":
           event.preventDefault();
-          zoomBy(wc, -0.1);
+          zoomBy(wc, -0.5);
           return;
         case "0":
           event.preventDefault();
-          wc.setZoomLevel(0);
+          zoomReset();
           return;
         default:
           break;
@@ -4439,6 +4514,8 @@ ipcMain.on("tab:activate", (_e, { tabId, bounds }) => {
   if (bounds) stageBounds = normalizeBounds(bounds);
   activeTabId = tabId === null || tabId === undefined ? null : String(tabId);
   layoutActiveView();
+  // 每个标签/站点的缩放档位可能不同，切换后把新页面的档位推给 UI
+  publishZoom();
 });
 
 ipcMain.on("tab:close", (_e, { tabId }) => destroyView(String(tabId)));
@@ -5221,6 +5298,12 @@ const account = registerAccount({
     ? { mode: process.env.OMNIBOX_ACCOUNT_MODE, endpoint: process.env.OMNIBOX_ACCOUNT_ENDPOINT }
     : null,
 });
+
+// 页面缩放：只从 UI 帧接受调用；档位落在 [min,max] 内，由 zoomSet/zoomBy 统一钳制。
+registerUiHandler("zoom:get", () => zoomStateForUI());
+registerUiHandler("zoom:set", (_e, { level, percent } = {}) => zoomSet(level, percent));
+registerUiHandler("zoom:by", (_e, { delta } = {}) => zoomBy(zoomCurrentWc(), Number(delta) || 0));
+registerUiHandler("zoom:reset", () => zoomReset());
 /** 内置翻译端点（仅 127.0.0.1，token 每次启动更换）；未启用 builtin 时不会发送任何页面文本。 */
 let translateEndpoint = null;
 /**
