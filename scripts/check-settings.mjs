@@ -41,7 +41,7 @@ if (catStart !== -1 && catEnd > catStart) {
     }
   }
 }
-check(cats.length === 4, '定义了 4 个设置分类');
+check(cats.length === 5, '定义了 5 个设置分类');
 check(
   cats.every((c) => c.key && c.label && c.desc && Array.isArray(c.groups) && c.groups.length),
   '每个分类都有 key / 标签 / 说明且至少含一个分组',
@@ -62,7 +62,7 @@ const tpl = tplStart !== -1 && tplEnd > tplStart ? html.slice(tplStart, tplEnd) 
 const titles = Array.from(tpl.matchAll(/<div class="set-group">\s*<h3>([^<]+)/g))
   .map((m) => m[1].trim())
   .filter(Boolean);
-check(titles.length === 13, `渲染模板含 13 个设置分组（实得 ${titles.length}）`);
+check(titles.length === 14, `渲染模板含 14 个设置分组（实得 ${titles.length}）`);
 check(new Set(titles).size === titles.length, '分组标题无重复');
 
 const mapped = cats.flatMap((c) => c.groups);

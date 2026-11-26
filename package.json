@@ -96,6 +96,7 @@
     "reputation:check": "node scripts/check-reputation.mjs",
     "p1:check": "node scripts/check-p1.mjs",
     "settings:check": "node scripts/check-settings.mjs",
+    "account:check": "node scripts/check-account.mjs",
     "build:omni": "node scripts/build-omni.mjs",
     "build:reputation": "node scripts/build-reputation.mjs",
     "security:check": "node scripts/check-security.mjs",

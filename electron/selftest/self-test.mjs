@@ -768,6 +768,33 @@ export async function selfTest(deps) {
     if (!p1Panel.vault || !p1Panel.print || !p1Panel.translate)
       throw new Error("P1 设置面板分组未全部就位");
 
+    // 账号与档案面板：新建/切换控件就位，且本地档案注册表可读（默认档案向后兼容）
+    const accountPanel = await deps.win.webContents.executeJavaScript(`(() => {
+      openDrawer('settings');
+      const r = {
+        hasModule: !!window.MB_ACCOUNTS,
+        list: !!document.getElementById('profileList'),
+        add: !!document.getElementById('profileAddBtn'),
+        sync: !!document.getElementById('accountSyncBtn'),
+        hasApi: typeof window.omnibox.accountStatus === 'function',
+        defaultKey: window.MB_ACCOUNTS ? window.MB_ACCOUNTS.storageKeyFor('default') : ''
+      };
+      closeDrawer();
+      return r;
+    })()`);
+    log(`账号与档案面板：${JSON.stringify(accountPanel)}`);
+    if (
+      !accountPanel.hasModule ||
+      !accountPanel.list ||
+      !accountPanel.add ||
+      !accountPanel.sync ||
+      !accountPanel.hasApi ||
+      accountPanel.defaultKey !== 'mini-browser.v1'
+    ) {
+      throw new Error("账号与档案面板契约失败：" + JSON.stringify(accountPanel));
+    }
+    log("账号与档案面板：OK（默认档案向后兼容）");
+
     // 设置栏整理（分类导航 / 跨分类搜索 / 折叠 / 重渲染状态保持）端到端
     const settingsNav = await deps.win.webContents.executeJavaScript(`(() => {
       openDrawer('settings');
@@ -810,10 +837,10 @@ export async function selfTest(deps) {
         emptyHidden, emptyShown, collapsed, expanded, kept };
     })()`);
     log(`设置栏导航：${JSON.stringify(settingsNav)}`);
-    // 13 组：新增「站点权限」分组
+    // 14 组：新增「站点权限」分组 + 「账号与档案」分组（6 分类含全部）
     if (
-      settingsNav.tabs !== 5 ||
-      settingsNav.groups !== 13 ||
+      settingsNav.tabs !== 6 ||
+      settingsNav.groups !== 14 ||
       settingsNav.defaultCat !== "general" ||
       !settingsNav.generalOn ||
       !settingsNav.switched ||

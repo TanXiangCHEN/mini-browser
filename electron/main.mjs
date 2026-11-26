@@ -137,6 +137,7 @@ import { createReputationEngine } from "./reputation/engine.mjs";
 import { registerUpdateIpc } from "./update-center.mjs";
 import { sourceCandidates } from "./update-channel.mjs";
 import { registerP1 } from "./p1/register.mjs";
+import { registerAccount } from "./account/register.mjs";
 import { createTranslator } from "./translate/translator.mjs";
 import { createTranslateServer, newEndpointToken } from "./translate/server.mjs";
 import { createAgentBridge } from "./agent/bridge.mjs";
@@ -5165,6 +5166,16 @@ const p1 = registerP1({
 console.log(
   `[p1] 已启用 · 保险库 ${p1.vault.getState().exists ? "已建立" : "待建立"} · 翻译 ${p1.translate.getConfig().offlineOnly ? "完全离线" : "含自建端点"}`,
 );
+// 账号与档案：身份保险库 + 可插拔同步引擎，默认 offline（不发任何网络请求）。
+// 云同步只有在显式配置 mode=http + endpoint + token 后才会启用，避免破坏 local-first 承诺。
+const account = registerAccount({
+  ipcMain,
+  userData: app.getPath("userData"),
+  assertTrustedSender,
+  config: process.env.OMNIBOX_ACCOUNT_MODE
+    ? { mode: process.env.OMNIBOX_ACCOUNT_MODE, endpoint: process.env.OMNIBOX_ACCOUNT_ENDPOINT }
+    : null,
+});
 /** 内置翻译端点（仅 127.0.0.1，token 每次启动更换）；未启用 builtin 时不会发送任何页面文本。 */
 let translateEndpoint = null;
 /**

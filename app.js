@@ -5,6 +5,7 @@
  * 这里只保留同名包装：调用点、门禁断言、调试时的函数名都不变。
  */
 const MB_PURE = window.MB_PURE;
+const MB_ACCOUNTS = window.MB_ACCOUNTS;
 
 /* ==================== 1. 常量与配置 ==================== */
 /**
@@ -27,7 +28,43 @@ const MB_WINDOW_ID = (() => {
     return 0;
   }
 })();
-const STORAGE_KEY = MB_WINDOW_ID > 0 ? 'mini-browser.v1#w' + MB_WINDOW_ID : 'mini-browser.v1';
+/**
+ * 档案注册表：默认档案沿用 'mini-browser.v1' 原键，老用户数据原地可读。
+ * 新档案用 'mini-browser.v1#p-<id>'，再叠加窗口后缀。
+ * 注册表本身存放在独立键里，与业务数据完全分离。
+ */
+const acc = MB_ACCOUNTS;
+let profileRegistry = null;
+function loadProfileRegistry() {
+  if (!acc) return null;
+  let raw = null;
+  try {
+    raw = JSON.parse(localStorage.getItem(acc.REGISTRY_KEY) || 'null');
+  } catch (_) {
+    raw = null;
+  }
+  profileRegistry = acc.normalizeRegistry(raw, new Date().toISOString());
+  // 首次启动把归一化结果写回，后续切换都改这里
+  try {
+    localStorage.setItem(acc.REGISTRY_KEY, JSON.stringify(profileRegistry));
+  } catch (_) {}
+  return profileRegistry;
+}
+function saveProfileRegistry(reg) {
+  profileRegistry = reg;
+  try {
+    localStorage.setItem(acc.REGISTRY_KEY, JSON.stringify(reg));
+  } catch (_) {}
+}
+function activeProfileId() {
+  return profileRegistry ? profileRegistry.activeId : acc.DEFAULT_ID;
+}
+function currentStorageKey() {
+  if (!acc) return MB_WINDOW_ID > 0 ? 'mini-browser.v1#w' + MB_WINDOW_ID : 'mini-browser.v1';
+  return acc.withWindowSuffix(acc.currentKey(profileRegistry), MB_WINDOW_ID);
+}
+loadProfileRegistry();
+const STORAGE_KEY = currentStorageKey();
 
 // 默认搜索引擎（设置面板中可切换，也支持自定义引擎）
 // alias：地址栏前缀快捷切换，如「g 猫咪」「bd 天气」「ddg news」
@@ -4388,6 +4425,12 @@ const SETTINGS_CATS = [
     desc: '代理分流配置与自动更新通道。',
     groups: ['网络', '更新'],
   },
+  {
+    key: 'account',
+    label: '账号与档案',
+    desc: '本地多档案隔离与可选云同步。默认完全离线，数据只在本机。',
+    groups: ['账号与档案'],
+  },
 ];
 const SETTINGS_ALL = {
   key: 'all',
@@ -4907,6 +4950,22 @@ function renderSettingsPanel(body) {
           <button class="btn" id="translatePageBtn" type="button">翻译当前页</button>
           <button class="btn ghost" id="translateRestoreBtn" type="button">还原原文</button>
         </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>账号与档案</h3>
+      <div class="set-row col">
+        <div class="lbl">本地档案<small id="accountProfileHint">每个档案的书签、历史、设置互相隔离；默认档案沿用原有数据，不上传任何内容。</small></div>
+        <div id="profileList" class="profile-list"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <input id="profileNewName" type="text" placeholder="新档案名称（最多 20 字）" maxlength="20">
+          <button class="btn" id="profileAddBtn" type="button">新建档案</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">云同步<small id="accountSyncHint">默认关闭。所有数据只在本机；未配置自建服务前不会发起任何网络请求。</small></div>
+        <button class="btn ghost" id="accountSyncBtn" type="button">立即同步</button>
       </div>
     </div>`;
 
@@ -6497,6 +6556,146 @@ function wireP1Settings(body) {
       const r = await window.omnibox.translateRestore().catch(() => null);
       const st = $('translatePageState');
       if (st) st.textContent = r && r.ok ? '已还原原文' : (r && r.error) || '还原失败';
+    });
+
+  bindAccountSettings();
+}
+
+/** 渲染档案列表：当前档案高亮，非默认档案可重命名/删除 */
+function renderProfileList() {
+  const host = $('profileList');
+  if (!host || !acc || !profileRegistry) return;
+  const esc = (s) => MB_PURE.escapeHtml(s);
+  host.innerHTML = profileRegistry.profiles
+    .map((p) => {
+      const active = p.id === profileRegistry.activeId;
+      const isDef = acc.isDefault(p.id);
+      return `<div class="profile-item${active ? ' active' : ''}" data-profile="${esc(p.id)}">
+        <span class="profile-name">${esc(p.name)}${active ? ' · 当前' : ''}</span>
+        <span class="profile-ops">
+          ${active ? '' : `<button type="button" data-profile-switch="${esc(p.id)}">切换</button>`}
+          <button type="button" data-profile-rename="${esc(p.id)}">改名</button>
+          ${isDef ? '' : `<button type="button" data-profile-remove="${esc(p.id)}">删除</button>`}
+        </span>
+      </div>`;
+    })
+    .join('');
+}
+
+/** 导出当前档案的可同步快照（历史刻意排除：隐私敏感且量大） */
+function exportSyncSnapshot() {
+  return {
+    profileId: activeProfileId(),
+    rev: 0,
+    deviceId: 'renderer-' + MB_WINDOW_ID,
+    updatedAt: Date.now(),
+    data: {
+      bookmarks: state.bookmarks,
+      settings: { ...state.settings },
+      shortcuts: state.shortcuts,
+    },
+    tombstones: { bookmarks: [], shortcuts: [] },
+  };
+}
+
+/** 绑定档案管理器与云同步事件 */
+async function bindAccountSettings() {
+  if (!acc) return;
+  renderProfileList();
+
+  const addBtn = $('profileAddBtn');
+  if (addBtn)
+    addBtn.addEventListener('click', () => {
+      const input = $('profileNewName');
+      const res = acc.addProfile(profileRegistry, input ? input.value : '', new Date().toISOString(), Math.random());
+      if (!res) {
+        toast('新建失败：名称为空/重复，或已达档案上限');
+        return;
+      }
+      // 先保存当前档案，避免 250ms 防抖丢数据
+      persistNow();
+      saveProfileRegistry(res.reg);
+      if (input) input.value = '';
+      renderProfileList();
+      toast('已新建档案，点"切换"进入');
+    });
+
+  const list = $('profileList');
+  if (list)
+    list.addEventListener('click', (ev) => {
+      const btn = ev.target.closest('button');
+      if (!btn) return;
+      const switchId = btn.dataset.profileSwitch;
+      const renameId = btn.dataset.profileRename;
+      const removeId = btn.dataset.profileRemove;
+
+      if (switchId) {
+        const next = acc.switchProfile(profileRegistry, switchId);
+        if (!next) return;
+        // 先存旧档案（含 250ms 防抖未落盘的部分），再切注册表，然后整页重载：
+        // init() 会重新 loadState() 读新键，所有标签视图/主题/角标天然重建，零状态残留。
+        persistNow();
+        saveProfileRegistry(next);
+        location.reload();
+        return;
+      }
+
+      if (renameId) {
+        const cur = acc.findProfile(profileRegistry, renameId);
+        const name = window.prompt('档案新名称（最多 20 字）：', cur ? cur.name : '');
+        if (name == null) return;
+        const next = acc.renameProfile(profileRegistry, renameId, name);
+        if (!next) {
+          toast('改名失败：名称为空或重复');
+          return;
+        }
+        saveProfileRegistry(next);
+        renderProfileList();
+        return;
+      }
+
+      if (removeId) {
+        if (!window.confirm('删除该档案？该档案的书签与历史会一并删除，且不可恢复。')) return;
+        const next = acc.removeProfile(profileRegistry, removeId);
+        if (!next) return;
+        try { localStorage.removeItem(acc.storageKeyFor(removeId)); } catch (_) {}
+        persistNow();
+        saveProfileRegistry(next);
+        renderProfileList();
+        toast('已删除档案');
+      }
+    });
+
+  // 云同步状态由主进程驱动；未配置时明确显示离线，不做任何请求
+  const hint = $('accountSyncHint');
+  const syncBtn = $('accountSyncBtn');
+  if (window.omnibox && window.omnibox.accountStatus) {
+    try {
+      const st = await window.omnibox.accountStatus();
+      if (st && st.ok && hint && st.endpointConfigured) {
+        hint.textContent = st.signedIn
+          ? '已连接自建服务。同步只上传书签/设置/快捷入口，历史不同步。'
+          : '已配置服务但尚未登录。可在连接后同步。';
+      }
+    } catch (_) {}
+  }
+  if (syncBtn)
+    syncBtn.addEventListener('click', async () => {
+      if (!window.omnibox || !window.omnibox.accountSync) {
+        toast('当前为网页模式，云同步不可用');
+        return;
+      }
+      syncBtn.disabled = true;
+      try {
+        const r = await window.omnibox.accountSync(exportSyncSnapshot());
+        if (r && r.skipped) toast('云同步未启用（数据只在本机）');
+        else if (r && r.ok) toast('同步完成');
+        else toast('同步失败：' + ((r && r.error) || '未知错误'));
+      } catch (e) {
+        toast('同步失败：' + (e && e.message ? e.message : '未知错误'));
+      } finally {
+        syncBtn.disabled = false;
+      }
     });
 }
 

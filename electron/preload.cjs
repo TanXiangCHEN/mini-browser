@@ -249,4 +249,11 @@ contextBridge.exposeInMainWorld('omnibox', {
   // 下载控制：action ∈ pause|resume|cancel|retry|open|reveal；open/reveal 传 { path }
   downloadControl: (action, id, extra) =>
     ipcRenderer.invoke('download:' + action, { id, ...extra }),
+
+  // --- 账号与档案：档案注册表在渲染层（localStorage），身份/同步在主进程 ---
+  // 令牌只进不出：这里没有 getToken，渲染层永远拿不到明文。
+  accountStatus: () => ipcRenderer.invoke('account:status'),
+  accountSetToken: (token) => ipcRenderer.invoke('account:setToken', { token }),
+  accountClearToken: () => ipcRenderer.invoke('account:clearToken'),
+  accountSync: (snapshot) => ipcRenderer.invoke('account:sync', { snapshot }),
 });
