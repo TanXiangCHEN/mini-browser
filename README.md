@@ -42,14 +42,49 @@ npm run app:web      # 浏览器里跑 UI（无原生视图，功能受限）
 |---|---|---|
 | `npm test` | 单元测试（vitest） | ~15 s |
 | `npm run typecheck` | `tsc --noEmit` | ~20 s |
-| `npm run verify:all:fast` | 快速门禁子集（39 项） | ~1.2 min |
-| `npm run verify:all` | 完整门禁（55 项） | ~4 min |
-| `npm run security:check` | UI 三件套完整性、IPC 依赖面 | ~5 s |
+| `npm run verify:all:fast` | 快速门禁子集（41 项） | ~1.5 min |
+| `npm run verify:all` | 完整门禁（61 项） | ~4.5 min |
+| `npm run security:check` | UI 三件套完整性、IPC 依赖面、**全量包哈希**（需先打包） | ~5 s |
 | `npm run lint` | ESLint（基线见下方说明，勿引用历史数字） | ~15 s |
 | `npm run format:check` | Prettier 格式校验 | ~5 s |
 | `npm run format` | Prettier 全量格式化 | ~10 s |
 
 **提交前至少跑** `npm test`。改动涉及 UI 或主进程时跑 `npm run verify:all:fast`。
+
+#### 门禁的三态：PASS / SKIP / FAIL
+
+`verify:all` 不只有「绿」和「红」，还有第三种：**SKIP**。
+
+`installed:check` / `installed:desktop` / `installed:mcp` 需要 `release/` 里的安装产物，
+而 `release/` 不被 git 跟踪，干净 clone（CI）上必然没有。它们缺产物时以**退出码 78** 退出，
+`verify:all` 显示为 `[SKIP]`：
+
+- 不算失败 → CI 不会因为「没打包」而永远红；
+- 也不算通过 → 汇总里单独报「N 跳过」，有跳过时结论是 `ALL_PASS_WITH_SKIPS` 而不是 `ALL_GREEN`。
+
+发版/验收档可强制要求产物在场（缺了就真的失败）：
+
+```bash
+CHECK_INSTALL_REQUIRE=1 npm run verify:all
+```
+
+#### 包 ↔ 源码一致性（全量）
+
+打包时 `scripts/build.mjs` 会把 `win-unpacked/resources/app` 里**每一个文件**算 sha256，
+写入 `release/package-manifest.json`，并立即核对；不一致直接让构建失败。
+之后任何时候都能复核：
+
+```bash
+npm run security:check                      # 不一致 → WARN，逐文件指名（不阻断日常）
+npm run security:check -- --package-strict  # 不一致 → FAIL（发版/验收前核对用）
+```
+
+为什么默认只报 WARN：日常改一行源码、未重打包时，「包比源码旧」是**常态**。
+若默认判 FAIL，`verify:all:fast` 会天天红，人就会开始忽略门禁。
+真正的硬拦截放在打包那一刻——那是唯一能确定「产物刚生成、源码就是这一版」的时刻。
+
+> 历史教训：这条检查原先只抽查 7 个固定文件，`electron/` 下 60+ 模块全在盲区。
+> 0.1.47 曾出现「门禁报 PASS、实际装上去的包与源码不符」，5 个 DIFF 全靠人工哈希比对才发现。
 
 ### 性能
 
@@ -123,10 +158,10 @@ UI 由 **`index.html` + `app.css` + `app.js` 三件套**组成，缺任一个打
    因此 `git diff` 不会出现版本噪音。
 2. **安装包未签名**，首装会触发 SmartScreen。这是既定选择，取舍见
    [`签名决策-待确认.md`](./签名决策-待确认.md)。
-3. ~~无 CI~~ **已接入**：`.github/workflows/ci.yml` 含 static / test / security / build-check
-   四个 job。已配置 `origin` 远端（`github.com/TanXiangCHEN/mini-browser`）并于
-   2026-11-24 完成首次本地提交 `6d78bea`；**该提交尚未推送**，因此 Actions 未因它触发。
-   推送前 CI 仍只是一份可执行的声明，以本机 `verify:all` 为准。
+3. ~~无 CI~~ **已接入**：`.github/workflows/ci.yml` 含 static / test / security / build-check /
+   **verify-fast** 五个 job。其中 `verify-fast` 在 windows-latest 上跑 `verify:all:fast`（41 项），
+   覆盖 AI 驾驶桥、MCP 工具、多 AI 圆桌、桌面控制器契约等；它不下载 Electron 二进制（fast 档不需要）。
+   已配置 `origin` 远端（`github.com/TanXiangCHEN/mini-browser`）。
 4. **下载记录上限 100 条**，且面板无搜索。
 5. `electron/main.mjs` 约 6470 行，尚未拆分。
 
@@ -313,7 +348,7 @@ https://github.com/<owner>/<repo>/commit/<sha>/checks/<jobId>/logs
 ### 当前状态（校验方法比结论重要）
 
 最新 Run 的结论应为 `WORKFLOW_RUN_CONCLUSION_SUCCESS`；
-四个 job 分别是：静态检查 / 单元测试 / 安全门禁 / 打包配置校验。
+五个 job 分别是：静态检查 / 单元测试 / 安全门禁 / 打包配置校验 / **fast 门禁（41 项）**。
 
 **复核命令**：下载各 job 日志，确认无 `##[error]` 行。
 

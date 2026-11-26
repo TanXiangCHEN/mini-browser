@@ -3803,3 +3803,156 @@ out.mp4 · 116.17 MB · Duration: 00:31:55.56
 - **本地化文案会静默打断基于英文文案的判定**。这已经是本项目第二次栽在
   「错误文案 → 正则判定」这条链上（第一次是中文「超时」匹配不到 `timeout`）。
   结构性判定必须用**显式标记**。
+
+---
+
+## 功能：粘贴地址一键整片拷贝（2026-11-25 · v0.1.52）
+
+**痛点**：整片拷贝原本只能"播放视频 → 拖画面 → 候选面板点一下"，
+用户手里已有 m3u8 地址时（例如从别处复制的），没有直接入口，只能靠外部脚本。
+
+**做法**：复用已有的健壮链路，只补 UI 入口，不重写下载逻辑。
+
+```
+UI 粘贴区（app.js renderGrabberPanel）
+  → window.omnibox.grabberSaveUrl({url, pageUrl, pageTitle, fromPaste:true})
+  → preload.cjs → ipcMain 'grabber:stream-save'（allowContent，UI 自身也受信任）
+  → startStreamGrab(wc, payload) → assembleStream(payload)  ← 与页面内候选完全同一条链路
+       ├ 解析清单（HLS master / DASH mpd）拿**全部分片**
+       ├ forEachSegment 先查播放期缓存 → 命中零网络请求
+       ├ 下载字节回写缓存 → 中途失败重试只补缺失片
+       └ ffmpeg 转封装 / 合并 → 落到 MiniBrowser-Copies
+```
+
+**关键语义**：
+- `url` 直接传 m3u8 / mpd / 视频直链，走 `assembleStream` 的清单解析分支（无 groupId）；
+- `pageUrl` 作为 Referer 来源，留空则回退当前标签页地址；
+- `fromPaste:true` 让失败提示说"请重新粘贴有效地址"，而不是指向不存在的"虚线框"；
+- "每次加载的分片不丢失"由现有播放期缓存保证：key 是 host+pathname、忽略签名 query，
+  播放期镜像的字节与下载期回写的字节共用一份，签名过期 / 站点下线也能拼出完整文件。
+
+**验证**：
+- `stream:check` **42/42**（新增 3 项静态接线锁：preload API / UI 输入区 / 主进程适配）
+- `paste:ui:check` **8/8**（真实 index.html + app.js + preload.cjs，模拟填表点击，
+  断言 IPC 收到 `{url, pageUrl, fromPaste:true}`）
+- `grabber:e2e` 全绿：P2 直接传 url 的 HLS 整片、P4 缓存离线保存 / 断点续传、
+  P2e 伪装成 .jpg 的 TS 分片均通过
+- `verify:all` 54/57（3 项失败为既有的 startup 性能 / explorer / test 环境问题）
+
+---
+
+## 隐私优化 P0+P1：本地真库 / 对外假浏览记录（2026-11-25 · v0.1.53）
+
+**目标**：外界（公网 / 非本机进程）访问本地引擎服务时，看到的浏览记录全是假的；
+真实访问历史只留在 `demo/.data/index.db`，且只有本机可信 UI 能查。
+
+**信任边界**：`回环来源 + 真 token` 两者缺一不可。
+
+```
+GET  /api/session            ─ 回环 → 真 token；外部 → 诱饵 token（结构相同，无法分辨）
+POST /api/query  /api/visit  ─ X-Omni-Token 验证 + socket 回环校验
+                                ├ 通过 → REAL_STACK（index.db，真实访问记录）
+                                └ 否则 → DECOY_STACK（decoy.db，假浏览记录，静默降级）
+```
+
+**P0 服务边界**：
+- `demo/server.ts` 由 `listen(PORT)` 改为 `listen(PORT, '127.0.0.1')`（不再绑所有网卡）。
+- CORS 从 `*` 改为只回显本机来源（`localhost` / `127.0.0.1` / `file://` 的 `null`），加 `Vary: Origin`、`X-Frame-Options: DENY`。
+- 真 token（0600 权限写盘 `demo/.data/omni-token`）与诱饵 token 分离；`timingSafeEqual` 常量时间比较。
+- `/proxy`（SSRF 面）对无 token 请求返回 404 伪装，不暴露鉴权存在。
+
+**P1 真假双库**：
+- `demo/decoy.ts`：12 个大众生活站点（天气/新闻/视频/购物/地图…），与真实技术站种子零交集；
+  `mulberry32` 固定 seed 生成访问次数与时间分布——跨重启稳定，不像伪造数据。
+- `DECOY_STACK` 是独立的 PersistentIndex / HotIndex / Trie / Orchestrator，与真实栈零共享字节。
+- 外部 `/api/visit` 写入落诱饵库：对方看到成功回执，真实库不被污染。
+- `/api/status`、响应结构对外部完全伪装成正常视图，不带 `mode` 等降级标记。
+
+**UI / 主进程接线**：
+- `app.js` 启动即 `GET /api/session` 缓存 token，三处引擎请求带 `x-omni-token`；失败时静默降级。
+- `electron/main.mjs` 的 `recordVisit()` 从 token 文件读值带 header（源码模式生效）。
+
+**验证**：`privacy:decoy:check` **12/12**（真实起服务：带 token 命中真实技术站、
+无 token 查不到真实种子且命中诱饵天气站、错误 token 等价降级、外部写入不污染真库、
+CORS 收窄、`/proxy` 鉴权、仅回环监听）；`verify:all` 56/58（2 项为既有 startup 性能波动）。
+
+---
+
+## 装机版内置检索引擎（2026-11-25 · v0.1.57）
+
+此前装机版跳过引擎（`[engine] 打包版跳过本地检索引擎`），地址栏联想只能本地子串匹配。
+现在装机版真正启动引擎，P0+P1 真假库分流在装机版同样生效。
+
+**方案**：`scripts/build-engine.mjs` 预编译引擎为自包含产物（源码根 `engine/`，随包进 `resources/app/engine`）：
+- `esbuild` 把 `demo/server.ts` 与 `src/recall/storeWorker.ts` 编成纯 JS（`server.mjs` / `storeWorker.mjs`），去掉 tsx 运行时；
+- 模型（130 MB）+ 精简依赖闭包（递归收集 dependencies，约 53 MB，onnx 只留 win32/x64）随包携带；
+- 原生模块 `better-sqlite3` / `onnxruntime` / `tokenizers` 均为 Node-API，Electron 45 可直接加载，无需 electron-rebuild。
+
+**启动链路**：`main.mjs startEngine()` 不再跳过装机版；用 `ELECTRON_RUN_AS_NODE=1` 跑
+`engine/server.mjs`，注入 `OMNIBOX_WORKER_FILE` / `OMNIBOX_MODEL_DIR` / `OMNIBOX_DATA_DIR`（写 userData，避开只读程序目录）。
+`recordVisit()` 从 userData 的 token 文件读真 token 带 header。
+
+**关键修复与踩坑**：
+- `cpSync(recursive)` 在 Windows 上复制 118 MB onnx 会偶发 EIO → 改手写 `copyFileSync` 递归。
+- 引擎产物必须放源码根 `engine/`，放 `release/engine` 会被 electron-builder 当输出目录忽略。
+- 依赖必须按闭包递归收集：漏了 `@huggingface/xetchunk-wasm` 会让装机版启动即 ERR_MODULE_NOT_FOUND。
+- 诱饵库复用分支必须重建内存 hot/trie，否则重启后对外联想只剩 fts 通道。
+- `installed:check` 的「零 node_modules」断言改为「主进程零依赖、`engine/` 例外」。
+
+**验证**：`engine:check` **17/17**（含 Electron 真实启动预编译引擎并握手）；
+`privacy:decoy:check` **12/12**；`verify:all` 56/59（3 项为既有性能/环境波动）。
+实机：装机版端口 4321 监听，真 token 查 `typescript` 得 5 候选，无 token 查同一词得 0，
+查 `weather.com.cn` 得 8 条诱饵候选。包体 116 MB → 202 MB。
+
+---
+
+## 隐私优化 P3：网站侧浏览轨迹伪装（2026-11-25 · v0.1.59）
+
+P0+P1 保护本地引擎服务，P3 保护**装机版真正对网站暴露的那一面**：
+站点能从 HTTP `Referer` 头、`document.referrer`、`history.length` 反推用户从哪来、点了多少页。
+
+### 三项实现
+
+1. **跨站顶层导航来源伪造**：不写死 google.com，而是把「来源」也纳入会话画像
+   （`policy.mjs` 的 `NAVIGATION_REFERRER_SOURCES`，含「直达」空值 + 9 个常见入口，
+   按会话随机选一个）。主进程 `webRequest` 只改 `resourceType === "mainFrame"` 的跨站导航头；
+   子资源 Referer 保持原生，否则站点防盗链/登录会坏，那也不是浏览轨迹。
+2. **`document.referrer` / `history.length` 画像值**：同一份画像通过 CDP 注入主世界，
+   页内值与 HTTP 头永远一致（服务端和页面 JS 可交叉校验，矛盾比不伪装更危险）。
+   getter 全部包 `nativeGetter`，`Function.prototype.toString` 显示 `[native code]`。
+   `history.length` 与来源联动：直达（无来源）只给 1~3，有来源给 2~12。
+3. **档位联动**：标准档 `off`（不注入）；强化档 `fake`；隔离档 `none`（对外一律 no-referrer）。
+   自定义档由 `antiFingerprint` 及隔离类开关推导。档位状态只在 `getState().navigationTrail` 暴露模式，
+   不暴露假来源 URL 和历史深度的具体数值。
+
+### 关键边界与踩坑
+
+- `document.referrer` 的原生 getter 在 `Document.prototype`，而 `Object.getPrototypeOf(document)`
+  是 `HTMLDocument.prototype`：只取 own descriptor 会拿到 `undefined`，补丁静默失效，必须沿原型链找拥有者。
+- 本机 Chromium 142 的 `PerformanceNavigationTiming` 原型链上**没有** `referrer` 属性：
+  绝不能凭空造一个（多出的属性本身就是伪造证据）；注入仅在原生属性存在时才打影子 getter。
+  门禁按「有则一致、无则不造」条件断言。
+- iframe 整段跳过：子框架的 referrer 是父页面地址，而 subFrame 请求头也是父页面地址；
+  改 iframe 会造成头 vs 页内不一致。验证友好站点（GENTLE）同样跳过。
+- 站内来源（同注册域，含子域）保留真实值：它不含外部浏览轨迹，站点也依赖它做站内来源判断。
+
+### 验证
+
+- 新增 `privacy:trail:check`：三档各起一个真实 Electron，跨站导航后让目标站服务端记录实际收到的
+  Referer 头，同时读取页内 `document.referrer` / `history.length` / getter 源码形状 —— **21/21 通过**
+  （若内核提供原生 referrer 属性，另多两条条件断言）。
+  强化档服务端与页内同为一个画像假来源、真实来源未泄漏；隔离档头与页内同为空；
+  标准档保持原生且未伪造历史深度。
+- `privacy:test` 扩到 **33/33**；`verify:all` **56/60**（失败 4 项均为既有环境项：
+  `test`、`desktop:notepad`、`desktop:explorer`、`startup:check`）。
+
+### 装机版验收（v0.1.59）
+
+- 安装包：`release/MiniBrowser-0.1.59-20261125140450-nsis.exe`（202.1 MB，
+  sha256 `4501e7b2a22ad655f8818e12ac4f7b73c281f37e0b4ef0b3145564bdc9b008b0`），
+  88/88 文件与源码一致；静默覆盖安装 EXIT=0，安装版 `version-meta.json` = buildSeq 59。
+- 安装产物内的 `electron/privacy/{inject.cjs,policy.mjs,engine.mjs}` 均含 P3 代码
+  （`TRAIL_APP_DIR=<安装目录>/resources/app npm run privacy:trail:check` 三档 ALL_PASS）。
+  注意：打包后的 exe 只会启动它自己的 main，无法当探针脚本宿主，所以探针仍用源码里的
+  同版本 Electron 二进制运行，只把隐私模块路径指向安装产物。
+- 既有 `installed:check` 通过（零 node_modules、node:sqlite、群聊首启/重开回读一致）。
