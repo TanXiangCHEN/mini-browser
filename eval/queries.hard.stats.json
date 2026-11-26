@@ -1,0 +1,38 @@
+{
+  "generatedAt": "2026-11-26T03:39:06.565Z",
+  "source": "eval/corpus.real.jsonl（真实网页语料，逐字取词，无模板、无改写）",
+  "limitPerVariant": 50,
+  "total": 166,
+  "variants": {
+    "hardBodyGap": {
+      "eligible": 50,
+      "kept": 50,
+      "dropped": {}
+    },
+    "hardTitleGap": {
+      "eligible": 16,
+      "kept": 16,
+      "dropped": {}
+    },
+    "hardSpanPair": {
+      "eligible": 50,
+      "kept": 50,
+      "dropped": {}
+    },
+    "hardNearMiss": {
+      "eligible": 50,
+      "kept": 50,
+      "dropped": {}
+    }
+  },
+  "dropped": {
+    "overlapWithCalibration": 0,
+    "duplicate": 0
+  },
+  "constraints": [
+    "ground truth 天然成立：查询逐字来自目标页",
+    "词面 AND 唯一：全语料只有目标页同时包含查询的全部词",
+    "与 queries.real.jsonl / queries.addressbar.jsonl 零重叠"
+  ],
+  "note": "hardSpanPair / hardTitleGap 整串在语料里字面不可达（literalUnreachable=true），只能靠跨块或语义通道命中；hardNearMiss 的正确答案是空结果。"
+}

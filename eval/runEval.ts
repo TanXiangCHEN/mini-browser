@@ -24,6 +24,8 @@
  *   npm run eval -- --latency-samples 5 # 延迟采样次数（默认 5，取中位数再进门禁）
  *   npm run eval -- --warmup-passes 1   # 计时前整遍预热次数（默认 1；0 = 退回只预热前 12 条的旧口径，仅供诊断）
  *   npm run eval -- --no-write          # 只打印，不覆盖 latest.json / baseline.json
+ *   npm run eval -- --latest-only       # 只写 latest、不动 baseline，也不跑内置相对门禁
+ *                                       # （给 eval/checkHard.ts 这类「绝对红线」门禁用）
  *
  * 说明：默认语料与查询集都是「合成基线」，不是真实抓取或真实用户数据。
  * 用 --corpus-file 切到真实网页语料时，报告里的 synthetic / corpusVersion / 质量指标
@@ -611,6 +613,7 @@ async function main(): Promise<void> {
   const argv = process.argv.slice(2);
   const args = new Set(argv);
   const compare = args.has('--compare');
+  const latestOnly = args.has('--latest-only');
   const updateBaseline = args.has('--update-baseline');
   const useRanker = !args.has('--no-ranker');
   const debugTop1 = args.has('--debug-top1');
@@ -673,7 +676,9 @@ async function main(): Promise<void> {
     queriesPath,
     corpusPath,
     realCorpus,
-    compare,
+    // --latest-only 借用 compare 的「不覆盖基线」语义，但不触发内置相对门禁
+    compare: compare || latestOnly,
+    gate: compare,
     updateBaseline,
     useRanker,
     debugTop1,
@@ -794,6 +799,8 @@ async function runEval(opts: {
   /** 外部真实语料：质量指标、版本、报告说明都走另一套口径 */
   realCorpus: boolean;
   compare: boolean;
+  /** 是否跑内置相对门禁（--latest-only 时为 false） */
+  gate: boolean;
   updateBaseline: boolean;
   useRanker: boolean;
   debugTop1: boolean;
@@ -1512,7 +1519,7 @@ async function runEval(opts: {
     console.log(`\n基线文件：${baselinePath}`);
     console.log(`本次结果：${latestPath}`);
 
-    if (opts.compare) {
+    if (opts.gate) {
       const ok = compareWithBaseline(report, baselinePath);
       if (!ok) console.error('\n回归门禁：存在指标劣化超过门禁阈值');
       return ok;

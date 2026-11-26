@@ -1,0 +1,564 @@
+{
+  "generatedAt": "2026-11-26T04:35:17.963Z",
+  "mode": "ranker (min-max 归一化 + 多特征融合)",
+  "synthetic": false,
+  "corpusVersion": "corpus-v5-real-2026-11-10",
+  "corpus": {
+    "pages": 840,
+    "canonicalPages": 840,
+    "mirrors": 0,
+    "archives": 0,
+    "groups": 0,
+    "ambiguousPages": 0,
+    "source": "真实网页抓取（corpus.real.jsonl；非合成）"
+  },
+  "dataset": {
+    "corpus": {
+      "pages": 840,
+      "sha256": "2eb3450e3b05aa1f2fa1eb13953ea3593815c0cd90f15acacb2d348680ac4fc3"
+    },
+    "queries": {
+      "count": 202,
+      "sha256": "faa6b04c093c4f0b1a0791f318912e67093f8f86dbf3b7fdcaaa2c8fd7cdefde"
+    }
+  },
+  "config": {
+    "useRanker": true,
+    "sourceNormalization": "perListMinMax",
+    "sourceScale": 1,
+    "matchWeight": null,
+    "matchQuality": "coverage",
+    "constantHot": false,
+    "minFtsScore": null,
+    "minVecScore": 0.75,
+    "vecWeight": null,
+    "warmupPasses": 1,
+    "latencySamples": 5
+  },
+  "configNote": "ranker=on；源归一化=perListMinMax（权重×1）；match 权重=默认 3.0；匹配质量=coverage；vec 源权重=默认 0.05；延迟口径=整遍预热 1 次（结果丢弃）+ 5 次采样取 p95 中位数；热表特征=visits 按 URL 哈希合成；lastVisit 来自抓取页 updatedAt；语料=真实网页抓取（corpus.real.jsonl），查询=从真实页面文本派生（非用户日志）",
+  "runtime": {
+    "node": "v24.21.0",
+    "tsx": "4.23.15",
+    "platform": "win32",
+    "arch": "x64",
+    "implementationSha256": "cd37f52d1e03193085716f4f7d69e5ee2a353548e39f6b52c11cff8322e273f9"
+  },
+  "queryCount": 202,
+  "positiveCount": 154,
+  "negativeCount": 48,
+  "metrics": {
+    "mrr": 0.6494666048237476,
+    "recallAt10": 0.6818181818181818,
+    "top1": 0.6363636363636364,
+    "zeroResultRate": 0.11688311688311688,
+    "falseRecallRate": 0.3125,
+    "p95LatencyMs": 22.157000000001062
+  },
+  "latencySamplesMs": [
+    30.171000000000276,
+    20.590899999999237,
+    25.67909999999938,
+    22.157000000001062,
+    20.95720000000074
+  ],
+  "warmupSamplesMs": [
+    22.693100000000413
+  ],
+  "metricsAcceptable": {
+    "mrr": 0.6494666048237476,
+    "recallAt10": 0.6818181818181818,
+    "top1": 0.6363636363636364,
+    "zeroResultRate": 0.11688311688311688,
+    "falseRecallRate": 0.3125,
+    "p95LatencyMs": 30.171000000000276
+  },
+  "byVariantAcceptable": {
+    "holdTailSpan": {
+      "mrr": 0.29893320964749537,
+      "recallAt10": 0.36363636363636365,
+      "top1": 0.2727272727272727,
+      "zeroResultRate": 0.23376623376623376,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 36.686899999998786
+    },
+    "holdShort": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 29.19130000000041
+    },
+    "holdNearMiss2": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "acceptableApplied": {},
+  "byVariant": {
+    "holdTailSpan": {
+      "mrr": 0.29893320964749537,
+      "recallAt10": 0.36363636363636365,
+      "top1": 0.2727272727272727,
+      "zeroResultRate": 0.23376623376623376,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 36.686899999998786
+    },
+    "holdShort": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 29.19130000000041
+    },
+    "holdNearMiss2": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "bySubset": {
+    "holdTailSpan.ko": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 4,
+      "hits": 5,
+      "mrr": 0.375,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.4166666666666667
+    },
+    "holdShort.ko": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 11,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "holdNearMiss2.ko": {
+      "n": 7,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "holdTailSpan.ru": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 9,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 0.39814814814814814,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.5555555555555556
+    },
+    "holdShort.ru": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 11,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "holdNearMiss2.ru": {
+      "n": 10,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "holdTailSpan.fr": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 11,
+      "zeroResult": 2,
+      "hits": 4,
+      "mrr": 0.2878787878787879,
+      "top1": 0.2727272727272727,
+      "recallAt10": 0.36363636363636365
+    },
+    "holdShort.fr": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 11,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "holdNearMiss2.fr": {
+      "n": 8,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "holdTailSpan.ja": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 7,
+      "zeroResult": 4,
+      "hits": 1,
+      "mrr": 0.02040816326530612,
+      "top1": 0,
+      "recallAt10": 0.14285714285714285
+    },
+    "holdShort.ja": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 7,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "holdNearMiss2.ja": {
+      "n": 4,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "holdTailSpan.de": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 7,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 0.21428571428571427,
+      "top1": 0.14285714285714285,
+      "recallAt10": 0.2857142857142857
+    },
+    "holdShort.de": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 6,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "holdNearMiss2.de": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "holdTailSpan.es": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 7,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 0.30357142857142855,
+      "top1": 0.2857142857142857,
+      "recallAt10": 0.42857142857142855
+    },
+    "holdShort.es": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 7,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "holdNearMiss2.es": {
+      "n": 4,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "holdTailSpan.pt": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 8,
+      "zeroResult": 2,
+      "hits": 2,
+      "mrr": 0.25,
+      "top1": 0.25,
+      "recallAt10": 0.25
+    },
+    "holdShort.pt": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 8,
+      "zeroResult": 0,
+      "hits": 8,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "holdNearMiss2.pt": {
+      "n": 2,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "holdTailSpan.en": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 8,
+      "zeroResult": 4,
+      "hits": 2,
+      "mrr": 0.25,
+      "top1": 0.25,
+      "recallAt10": 0.25
+    },
+    "holdShort.en": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 8,
+      "zeroResult": 0,
+      "hits": 8,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "holdNearMiss2.en": {
+      "n": 4,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "holdTailSpan.zh": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 8,
+      "zeroResult": 2,
+      "hits": 4,
+      "mrr": 0.5,
+      "top1": 0.5,
+      "recallAt10": 0.5
+    },
+    "holdShort.zh": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 8,
+      "zeroResult": 0,
+      "hits": 8,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "holdNearMiss2.zh": {
+      "n": 4,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    }
+  },
+  "byAmbiguous": {
+    "false": {
+      "mrr": 0.6494666048237476,
+      "recallAt10": 0.6818181818181818,
+      "top1": 0.6363636363636364,
+      "zeroResultRate": 0.11688311688311688,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 30.171000000000276
+    },
+    "true": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "failures": [
+    {
+      "query": "{#each filtertodos(filter, todos) as todo (todo.id)} <li cla function update(updatedtodo) { todo = { ...todo, ...updatedt",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/conflicting/Learn_web_development/Core/Frameworks_libraries_4ba249da5c10e42e479924fd181058b287e95ced2854d2f79b63c08e1e66aa6d",
+      "top": []
+    },
+    {
+      "query": "<div class=\"container\" id=\"outer\"> <div class=\"container\" id @layer secondlayer { p#addspecificity { /* 1-0-1 */ backgrou",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Learn_web_development/Core/Styling_basics/Handling_conflicts",
+      "top": []
+    },
+    {
+      "query": "<div class=\"fontshorthand\">this is some sample text.</div> < <p> change the radio buttons below to see the generated shor",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/CSS/Reference/Properties/font",
+      "top": [
+        "https://docs.python.org/3/library/tkinter.scrolledtext.html"
+      ]
+    },
+    {
+      "query": "console.log(mymap.get(\"a string\")); // \"value associated wit wrongmap.has(\"bla\"); // false wrongmap.delete(\"bla\"); // fal",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/JavaScript/Reference/Global_Objects/Map",
+      "top": []
+    },
+    {
+      "query": "<div class=\"wrapper\"> <div class=\"item\">항목 하나</div> <div cla 여러분은 이제 그리드 및 flexbox와 같은 기술을 자신있게 사용하고, 이전 브라우저를 위한 대체품을 만들",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Learn_web_development/Core/CSS_layout/Supporting_Older_Browsers",
+      "top": [
+        "https://developer.mozilla.org/ko/docs/Web/XML/XSLT/Reference/Element/key",
+        "https://developer.mozilla.org/ko/docs/Web/HTML/Reference/Global_attributes/id",
+        "https://developer.mozilla.org/ko/docs/Web/JavaScript/Reference/Operators"
+      ]
+    },
+    {
+      "query": "이미 xmlhttprequest를 사용하여 dom 트리를 보유한 상태라면, 위의 코드를 사용하되 serial jxon (lossless javascript xml object notation, 무손실 javascrip",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/XML/Guides/Parsing_and_serializing_XML",
+      "top": [
+        "https://docs.python.org/3/library/xml.dom.html",
+        "https://developer.mozilla.org/ko/docs/Learn_web_development/Extensions/Server-side/Express_Nodejs",
+        "https://developer.mozilla.org/ko/docs/Web/JavaScript/Reference/Operators"
+      ]
+    },
+    {
+      "query": "mozilla/5.0 (windows nt 6.1; win64; x64; rv:47.0) gecko/2010 mozilla/5.0 (iphone; cpu iphone os 13_5_1 like mac os x) app",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/HTTP/Reference/Headers/User-Agent",
+      "top": []
+    },
+    {
+      "query": "{% block content %} <form action=\"\" method=\"post\">{% csrf_to {% for bookinst in bookinstance_list %} <li class=\"{% if boo",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Learn_web_development/Extensions/Server-side/Django/Authentication",
+      "top": [
+        "https://developer.mozilla.org/zh-CN/docs/Web/JavaScript/Reference/Global_Objects/Date/getYear",
+        "https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/getTargetElement",
+        "https://developer.mozilla.org/en-US/docs/Web/API/HTMLLegendElement/form"
+      ]
+    },
+    {
+      "query": "начальное значениекак и у каждого из подсвойств этого свойст эквивалентно этому: */ border-top-left-radius: 1em 5em; bord",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/CSS/Reference/Properties/border-radius",
+      "top": [
+        "https://developer.mozilla.org/ru/docs/Web/API/WebGL_API",
+        "https://developer.mozilla.org/ru/docs/Web/HTTP/Reference/Status/410",
+        "https://developer.mozilla.org/ru/docs/Learn_web_development/Core/Styling_basics/Box_model"
+      ]
+    },
+    {
+      "query": "стоит отметить, что некоторые версии браузеров ведут себя пр element.removeeventlistener(\"mousedown\", handlemousedown, fa",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/API/EventTarget/removeEventListener",
+      "top": [
+        "https://developer.mozilla.org/ru/docs/Learn_web_development/Getting_started/Web_standards/The_web_standards_model",
+        "https://developer.mozilla.org/ru/docs/Glossary/Minification",
+        "https://developer.mozilla.org/ru/docs/Learn_web_development/Core/Styling_basics/Box_model"
+      ]
+    },
+    {
+      "query": "можно использовать разные единицы измерения для каждого знач clamp() позволяет вам установить размер шрифта, который изме",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/CSS/Reference/Values/clamp",
+      "top": [
+        "https://developer.mozilla.org/ru/docs/Glossary/Minification",
+        "https://developer.mozilla.org/ru/docs/Learn_web_development/Getting_started/Web_standards/The_web_standards_model",
+        "https://developer.mozilla.org/ru/docs/Web/API/WebGL_API"
+      ]
+    },
+    {
+      "query": "cela offre des propriétés intéressantes pour raisonner sur v plus généralement, même si un programme n'est pas data race",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/JavaScript/Reference/Execution_model",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Glossary/Developer_Tools",
+        "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/At-rules/@page",
+        "https://developer.mozilla.org/fr/docs/Web/API/HTMLLinkElement/blocking"
+      ]
+    },
+    {
+      "query": "on peut même créer un damier en créant des quadrants supérie la boîte de droite utilise l'interpolation la plus longue, c",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Values/gradient/conic-gradient",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Glossary/Intrinsic_Size",
+        "https://developer.mozilla.org/fr/docs/Glossary/Developer_Tools",
+        "https://developer.mozilla.org/fr/docs/Learn_web_development/Howto/Solve_CSS_problems/CSS_FAQ"
+      ]
+    },
+    {
+      "query": "si la colonne est 1, masque la cellule if (col === 0) { mycu // ajoute <tbody> à <table> mytable.appendchild(mytablebody)",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/API/Document_Object_Model/Building_and_updating_the_DOM_tree",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Selectors/:nth-of-type"
+      ]
+    },
+    {
+      "query": "<div id=\"container\"> <div class=\"small\">lorem</div> <div cla const writingm = document.getelementbyid(\"writingmode\"); wri",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Properties/place-content",
+      "top": []
+    },
+    {
+      "query": "les styles inline (ceux déclarés via l'attribut html style)  <!-- le texte de l'annonce est en noir mais le nom de l'entr",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Learn_web_development/Howto/Solve_CSS_problems/CSS_FAQ",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Web/HTML/Reference/Attributes/rel/compression-dictionary",
+        "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Properties/border-top-style",
+        "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Properties/place-content"
+      ]
+    },
+    {
+      "query": "<button>page d'impression</button> <article> <section> <h2>e @top-left-corner @top-left @top-center @top-right @top-right",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/At-rules/@page",
+      "top": []
+    },
+    {
+      "query": "s'il n'y a pas suffisamment de lignes existantes avec ce nom cela indique un placement automatique, une taille de fragmen",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Properties/grid-row",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Glossary/Intrinsic_Size",
+        "https://developer.mozilla.org/fr/docs/Web/API/AnalyserNode/frequencyBinCount",
+        "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Properties/place-content"
+      ]
+    },
+    {
+      "query": "@function --lighter(--color <color>, --lightness-adjust <num @function --transparent(--color <color>, --alpha <number>) r",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/CSS/Guides/Custom_functions_and_mixins/Using_custom_functions",
+      "top": []
+    },
+    {
+      "query": "<ul> <li><a href=\"https://example.com\">リンク 1</a></li> <li><a <div class=\"container\"> <p> veggies es <a href=\"http://examp",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Learn_web_development/Core/Styling_basics/Test_your_skills/Selectors",
+      "top": []
+    }
+  ]
+}

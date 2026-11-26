@@ -8,17 +8,18 @@
  * - 这一版替换了原先 2048 维 FNV 符号哈希词袋；向量分布完全不同，
  *   MIN_VEC_SCORE 与已落盘的旧索引都必须重做。
  */
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EmbeddingModel, FlagEmbedding, Pooling } from 'fastembed';
 
-const MODEL_DIR = join(
-  dirname(fileURLToPath(import.meta.url)),
-  '..',
-  'models',
-  'multilingual-minilm',
-);
+/**
+ * 模型目录可被 OMNIBOX_MODEL_DIR 覆盖：打包版把模型放在 engine/models 下，
+ * 源码模式不设该变量时仍走项目根的 models/，行为完全不变。
+ */
+const MODEL_DIR = process.env.OMNIBOX_MODEL_DIR
+  ? resolve(process.env.OMNIBOX_MODEL_DIR)
+  : join(dirname(fileURLToPath(import.meta.url)), '..', 'models', 'multilingual-minilm');
 /** 相对 MODEL_DIR 的路径；CUSTOM 模式允许指向子目录 */
 const MODEL_FILE = join('onnx', 'model_quantized.onnx');
 
@@ -26,7 +27,28 @@ const MODEL_FILE = join('onnx', 'model_quantized.onnx');
 const MAX_LENGTH = 128;
 const MAX_CHARS = 1000;
 
-export const EMBED_DIM = 384;
+/**
+ * 向量维度取自模型的 config.json（hidden_size），不再写死 384。
+ *
+ * 为什么改：384 这个数字只在「空输入返回零向量」时用到，看似无害，
+ * 但它同时被当成「当前模型的维度」写进了注释和说明。做模型 A/B 时
+ * （如 bge-small-zh 是 512 维），写死会让空输入产生长度不符的零向量，
+ * 进而在量化/余弦里得到「维度不匹配 → 0 分」的静默错误。
+ * 读不到配置时回退 384，旧模型行为完全不变。
+ */
+function readEmbedDim(): number {
+  try {
+    const cfg = JSON.parse(readFileSync(join(MODEL_DIR, 'config.json'), 'utf8')) as {
+      hidden_size?: number;
+    };
+    const dim = Number(cfg.hidden_size);
+    return Number.isFinite(dim) && dim > 0 ? dim : 384;
+  } catch {
+    return 384;
+  }
+}
+
+export const EMBED_DIM = readEmbedDim();
 
 let modelPromise: Promise<FlagEmbedding> | null = null;
 

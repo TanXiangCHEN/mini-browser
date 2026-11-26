@@ -1,0 +1,784 @@
+{
+  "generatedAt": "2026-11-26T04:02:29.217Z",
+  "mode": "ranker (min-max 归一化 + 多特征融合)",
+  "synthetic": false,
+  "corpusVersion": "corpus-v5-real-2026-11-10",
+  "corpus": {
+    "pages": 840,
+    "canonicalPages": 840,
+    "mirrors": 0,
+    "archives": 0,
+    "groups": 0,
+    "ambiguousPages": 0,
+    "source": "真实网页抓取（corpus.real.jsonl；非合成）"
+  },
+  "dataset": {
+    "corpus": {
+      "pages": 840,
+      "sha256": "2eb3450e3b05aa1f2fa1eb13953ea3593815c0cd90f15acacb2d348680ac4fc3"
+    },
+    "queries": {
+      "count": 618,
+      "sha256": "0ee2f593fc436079b3551e92e848e534685f3b4b1380f7bb37c954ae1477d82c"
+    }
+  },
+  "config": {
+    "useRanker": true,
+    "sourceNormalization": "perListMinMax",
+    "sourceScale": 1,
+    "matchWeight": null,
+    "matchQuality": "coverage",
+    "constantHot": false,
+    "minFtsScore": null,
+    "minVecScore": null,
+    "vecWeight": null,
+    "warmupPasses": 1,
+    "latencySamples": 5
+  },
+  "configNote": "ranker=on；源归一化=perListMinMax（权重×1）；match 权重=默认 3.0；匹配质量=coverage；vec 源权重=默认 0.05；延迟口径=整遍预热 1 次（结果丢弃）+ 5 次采样取 p95 中位数；热表特征=visits 按 URL 哈希合成；lastVisit 来自抓取页 updatedAt；语料=真实网页抓取（corpus.real.jsonl），查询=从真实页面文本派生（非用户日志）",
+  "runtime": {
+    "node": "v24.21.0",
+    "tsx": "4.23.15",
+    "platform": "win32",
+    "arch": "x64",
+    "implementationSha256": "cd37f52d1e03193085716f4f7d69e5ee2a353548e39f6b52c11cff8322e273f9"
+  },
+  "queryCount": 618,
+  "positiveCount": 594,
+  "negativeCount": 24,
+  "metrics": {
+    "mrr": 0.8625701459034792,
+    "recallAt10": 0.8720538720538721,
+    "top1": 0.8552188552188552,
+    "zeroResultRate": 0.08922558922558922,
+    "falseRecallRate": 0,
+    "p95LatencyMs": 30.99460000000545
+  },
+  "latencySamplesMs": [
+    29.811499999999796,
+    32.537100000001374,
+    28.91240000000107,
+    30.99460000000545,
+    31.130300000004354
+  ],
+  "warmupSamplesMs": [
+    29.105600000000777
+  ],
+  "metricsAcceptable": {
+    "mrr": 0.8625701459034792,
+    "recallAt10": 0.8720538720538721,
+    "top1": 0.8552188552188552,
+    "zeroResultRate": 0.08922558922558922,
+    "falseRecallRate": 0,
+    "p95LatencyMs": 29.811499999999796
+  },
+  "byVariantAcceptable": {
+    "realTitle": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 19.39480000000185
+    },
+    "realTitlePrefix": {
+      "mrr": 0.9957627118644068,
+      "recallAt10": 1,
+      "top1": 0.9915254237288136,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 19.753499999998894
+    },
+    "realBodyFragment": {
+      "mrr": 0.6277777777777779,
+      "recallAt10": 0.65,
+      "top1": 0.6083333333333333,
+      "zeroResultRate": 0.20833333333333334,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 32.567699999999604
+    },
+    "realDescription": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 26.155899999997928
+    },
+    "realTwoSpan": {
+      "mrr": 0.6856321839080459,
+      "recallAt10": 0.7068965517241379,
+      "top1": 0.6724137931034483,
+      "zeroResultRate": 0.2413793103448276,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 28.984700000000885
+    },
+    "negative": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "acceptableApplied": {},
+  "byVariant": {
+    "realTitle": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 19.39480000000185
+    },
+    "realTitlePrefix": {
+      "mrr": 0.9957627118644068,
+      "recallAt10": 1,
+      "top1": 0.9915254237288136,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 19.753499999998894
+    },
+    "realBodyFragment": {
+      "mrr": 0.6277777777777779,
+      "recallAt10": 0.65,
+      "top1": 0.6083333333333333,
+      "zeroResultRate": 0.20833333333333334,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 32.567699999999604
+    },
+    "realDescription": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 26.155899999997928
+    },
+    "realTwoSpan": {
+      "mrr": 0.6856321839080459,
+      "recallAt10": 0.7068965517241379,
+      "top1": 0.6724137931034483,
+      "zeroResultRate": 0.2413793103448276,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 28.984700000000885
+    },
+    "negative": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "bySubset": {
+    "realTitle.en": {
+      "n": 18,
+      "positives": 18,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 18,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.ja": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.ru": {
+      "n": 10,
+      "positives": 10,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 10,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.fr": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.pt": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.zh": {
+      "n": 41,
+      "positives": 41,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 41,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.ko": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.de": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitle.es": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.en": {
+      "n": 17,
+      "positives": 17,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 17,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.ja": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.ru": {
+      "n": 10,
+      "positives": 10,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 10,
+      "mrr": 0.95,
+      "top1": 0.9,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.fr": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.pt": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.zh": {
+      "n": 41,
+      "positives": 41,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 41,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.ko": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 8,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.de": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTitlePrefix.es": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realBodyFragment.en": {
+      "n": 17,
+      "positives": 17,
+      "literalUnreachable": 0,
+      "zeroResult": 4,
+      "hits": 12,
+      "mrr": 0.7058823529411765,
+      "top1": 0.7058823529411765,
+      "recallAt10": 0.7058823529411765
+    },
+    "realBodyFragment.ru": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 0,
+      "zeroResult": 1,
+      "hits": 3,
+      "mrr": 0.35714285714285715,
+      "top1": 0.2857142857142857,
+      "recallAt10": 0.42857142857142855
+    },
+    "realBodyFragment.zh": {
+      "n": 50,
+      "positives": 50,
+      "literalUnreachable": 0,
+      "zeroResult": 10,
+      "hits": 40,
+      "mrr": 0.8,
+      "top1": 0.8,
+      "recallAt10": 0.8
+    },
+    "realBodyFragment.de": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 0,
+      "zeroResult": 7,
+      "hits": 1,
+      "mrr": 0.125,
+      "top1": 0.125,
+      "recallAt10": 0.125
+    },
+    "realBodyFragment.fr": {
+      "n": 10,
+      "positives": 10,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 0.8333333333333333,
+      "top1": 0.8,
+      "recallAt10": 0.9
+    },
+    "realBodyFragment.ja": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 0,
+      "zeroResult": 3,
+      "hits": 2,
+      "mrr": 0.3333333333333333,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.3333333333333333
+    },
+    "realBodyFragment.pt": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 0.6111111111111112,
+      "top1": 0.5555555555555556,
+      "recallAt10": 0.6666666666666666
+    },
+    "realBodyFragment.es": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 1,
+      "mrr": 0.14285714285714285,
+      "top1": 0.14285714285714285,
+      "recallAt10": 0.14285714285714285
+    },
+    "realBodyFragment.ko": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 0.5,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.6666666666666666
+    },
+    "realDescription.en": {
+      "n": 15,
+      "positives": 15,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 15,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.ko": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.zh": {
+      "n": 57,
+      "positives": 57,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 57,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.es": {
+      "n": 10,
+      "positives": 10,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 10,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.ru": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.ja": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.de": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 8,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.pt": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realDescription.fr": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTwoSpan.fr": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 6,
+      "hits": 5,
+      "mrr": 0.375,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.4166666666666667
+    },
+    "realTwoSpan.ko": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 7,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "realTwoSpan.ru": {
+      "n": 14,
+      "positives": 14,
+      "literalUnreachable": 14,
+      "zeroResult": 2,
+      "hits": 10,
+      "mrr": 0.7142857142857143,
+      "top1": 0.7142857142857143,
+      "recallAt10": 0.7142857142857143
+    },
+    "realTwoSpan.pt": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 1,
+      "hits": 9,
+      "mrr": 0.6277777777777778,
+      "top1": 0.5833333333333334,
+      "recallAt10": 0.75
+    },
+    "realTwoSpan.de": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 5,
+      "hits": 7,
+      "mrr": 0.5416666666666666,
+      "top1": 0.5,
+      "recallAt10": 0.5833333333333334
+    },
+    "realTwoSpan.es": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 8,
+      "zeroResult": 4,
+      "hits": 3,
+      "mrr": 0.375,
+      "top1": 0.375,
+      "recallAt10": 0.375
+    },
+    "realTwoSpan.en": {
+      "n": 22,
+      "positives": 22,
+      "literalUnreachable": 22,
+      "zeroResult": 5,
+      "hits": 17,
+      "mrr": 0.7727272727272727,
+      "top1": 0.7727272727272727,
+      "recallAt10": 0.7727272727272727
+    },
+    "realTwoSpan.zh": {
+      "n": 27,
+      "positives": 27,
+      "literalUnreachable": 27,
+      "zeroResult": 4,
+      "hits": 23,
+      "mrr": 0.8518518518518519,
+      "top1": 0.8518518518518519,
+      "recallAt10": 0.8518518518518519
+    },
+    "realTwoSpan.ja": {
+      "n": 2,
+      "positives": 2,
+      "literalUnreachable": 2,
+      "zeroResult": 1,
+      "hits": 1,
+      "mrr": 0.5,
+      "top1": 0.5,
+      "recallAt10": 0.5
+    }
+  },
+  "byAmbiguous": {
+    "false": {
+      "mrr": 0.8625701459034792,
+      "recallAt10": 0.8720538720538721,
+      "top1": 0.8552188552188552,
+      "zeroResultRate": 0.08922558922558922,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 29.811499999999796
+    },
+    "true": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "failures": [
+    {
+      "query": "urity Policy) is used to detect and mitigate certain types of website related attacks like Cross-site_scripting, clickjacking and data injections. Th",
+      "expectedUrl": "https://developer.mozilla.org/en-US/docs/Glossary/CSP",
+      "top": []
+    },
+    {
+      "query": "nn sie jedoch eine geeignete Option sein, wenn es keine standardisierte Alternative gibt. Hinweis: Die stack-Eigenschaft wird de facto von allen groß",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/JavaScript/Reference/Global_Objects/Error/stack",
+      "top": []
+    },
+    {
+      "query": "as translated from English by the community. Learn more and join the MDN Web Docs community. View in English Always switch to English Проверьте свои",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Learn_web_development/Core/CSS_layout/Test_your_skills/Position",
+      "top": [
+        "https://developer.mozilla.org/ko/docs/Web/CSS/Guides/Multicol_layout/Handling_overflow",
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/ko/docs/Glossary/Constant"
+      ]
+    },
+    {
+      "query": "ontribuer en rejoignant la communauté francophone sur MDN Web Docs. View in English Always switch to English UAAG Les directives d'accessibilité po",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Glossary/UAAG",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Web/Accessibility/Guides/Understanding_WCAG/Text_labels_and_names",
+        "https://developer.mozilla.org/fr/docs/Web/HTML/Reference/Elements/script/type",
+        "https://developer.mozilla.org/fr/docs/Web/HTML/Reference/Attributes/rel/compression-dictionary"
+      ]
+    },
+    {
+      "query": "ms インターフェイスの読み取り専用プロパティで、 POST メソッドで起動ナビゲーションとともに渡されるすべてのファイルを表す FileSystemHandle オブジェクトの配列を返します。 値 FileSystemHandle オブジェクトの読み取り専用の配列です。 例 js if",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/API/LaunchParams/files",
+      "top": []
+    },
+    {
+      "query": "ha sido traducida del inglés por la comunidad. Aprende más y únete a la comunidad de MDN Web Docs. View in English Always switch to English Accesib",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Learn_web_development/Core/Structuring_content/Table_accessibility",
+      "top": [
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/zh-TW/docs/Glossary/Compile",
+        "https://developer.mozilla.org/ko/docs/Learn_web_development/Extensions/Server-side/Express_Nodejs"
+      ]
+    },
+    {
+      "query": "Anweisung, kurz für count trailing zeros, wird verwendet, um die Anzahl der Nullen am Ende der binären Darstellung einer Zahl zu zählen. Probieren S",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/WebAssembly/Reference/Numeric/ctz",
+      "top": []
+    },
+    {
+      "query": "ächst das NCP (Network Control Protocol) und anschließend die erste Version der Internetprotokoll- oder TCP/IP-Suite, was ARPANET zu einem prominenten",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Glossary/Arpanet",
+      "top": []
+    },
+    {
+      "query": "ha sido traducida del inglés por la comunidad. Aprende más y únete a la comunidad de MDN Web Docs. View in English Always switch to English Cómo re",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/MDN/Writing_guidelines/Howto/Retiring_content",
+      "top": [
+        "https://developer.mozilla.org/es/docs/Web/HTTP/Guides/Evolution_of_HTTP",
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/zh-TW/docs/Glossary/Compile"
+      ]
+    },
+    {
+      "query": "adge 只读属性返回一个包含图像 URL 的字符串，在没有足够的空间来显示通知本身（例如 Android 通知栏）时表示通知。在 Android 设备上，徽章应适应高达 4 倍分辨率（约 96 x 96 像素）的设备，并且图像将自动屏蔽。 值 一个包含 URL 的字符串。 规范 规范 N",
+      "expectedUrl": "https://developer.mozilla.org/zh-CN/docs/Web/API/Notification/badge",
+      "top": []
+    },
+    {
+      "query": "ha sido traducida del inglés por la comunidad. Aprende más y únete a la comunidad de MDN Web Docs. View in English Always switch to English CustomE",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Web/API/CustomElementRegistry",
+      "top": [
+        "https://developer.mozilla.org/zh-TW/docs/Glossary/Compile",
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/ru/docs/Glossary/Minification"
+      ]
+    },
+    {
+      "query": "り、多くのバージョンの端末やブラウザーで動作します。2015年7月以降、すべてのブラウザーで利用可能です。 完全な互換性情報を見る もっと詳しく ブラウザーのプラットフォームを表す文字列を返します。仕様では、ブラウザーは常に空文字列を返すようになっているので、このプロパティに頼らずに確実な答え",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/API/WorkerNavigator/platform",
+      "top": []
+    },
+    {
+      "query": "tallPromptEvent: platforms-Eigenschaft Eingeschränkt verfügbar Diese Funktion ist nicht Baseline, da sie in einigen der am weitesten verbreiteten Br",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/API/BeforeInstallPromptEvent/platforms",
+      "top": []
+    },
+    {
+      "query": "well established and works across many devices and browser versions. It’s been available across browsers since July 2015. * Some parts of this featur",
+      "expectedUrl": "https://developer.mozilla.org/en-US/docs/Web/API/IDBRequest",
+      "top": []
+    },
+    {
+      "query": "a foi traduzida do inglês pela comunidade. Saiba mais e junte-se à comunidade MDN Web Docs. View in English Always switch to English Função Uma fun",
+      "expectedUrl": "https://developer.mozilla.org/pt-BR/docs/Glossary/Function",
+      "top": [
+        "https://developer.mozilla.org/pt-BR/docs/Web/JavaScript/Reference/Strict_mode",
+        "https://developer.mozilla.org/ko/docs/Web/JavaScript/Reference/Operators",
+        "https://developer.mozilla.org/ko/docs/Web/CSS/Guides/Multicol_layout/Handling_overflow"
+      ]
+    },
+    {
+      "query": "as translated from English by the community. Learn more and join the MDN Web Docs community. View in English Always switch to English WebGL WebGL (",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/API/WebGL_API",
+      "top": [
+        "https://developer.mozilla.org/ru/docs/Learn_web_development/Getting_started/Web_standards/The_web_standards_model",
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/ko/docs/Learn_web_development/Extensions/Server-side/Express_Nodejs"
+      ]
+    },
+    {
+      "query": "as translated from English by the community. Learn more and join the MDN Web Docs community. View in English Always switch to English Глобальная фун",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/API/Window/clearTimeout",
+      "top": [
+        "https://developer.mozilla.org/ko/docs/Web/CSS/Guides/Multicol_layout/Handling_overflow",
+        "https://developer.mozilla.org/ko/docs/Web/Progressive_web_apps/Tutorials/js13kGames/Installable_PWAs",
+        "https://developer.mozilla.org/ko/docs/Web/CSS/Guides/Backgrounds_and_borders/Resizing_background_images"
+      ]
+    },
+    {
+      "query": "gut etabliert und funktioniert auf vielen Geräten und in vielen Browserversionen. Sie ist seit April 2018 browserübergreifend verfügbar. * Einige Te",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/API/FetchEvent/respondWith",
+      "top": []
+    },
+    {
+      "query": "y be a candidate for removal from web standards or browsers. See full compatibility Learn more Note: This feature is available in Dedicated Web Wor",
+      "expectedUrl": "https://developer.mozilla.org/en-US/docs/Web/API/RTCEncodedAudioFrame/timestamp",
+      "top": [
+        "https://developer.mozilla.org/zh-CN/docs/Web/API/CSSStyleDeclaration/removeProperty",
+        "https://developer.mozilla.org/zh-CN/docs/Web/API/HTMLTableColElement/ch",
+        "https://developer.mozilla.org/zh-CN/docs/Web/API/Fenced_frame_API"
+      ]
+    },
+    {
+      "query": "well established and works across many devices and browser versions. It’s been available across browsers since March 2017. See full compatibility Le",
+      "expectedUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Response/url",
+      "top": []
+    }
+  ]
+}

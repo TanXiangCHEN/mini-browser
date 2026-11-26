@@ -1,0 +1,105 @@
+{
+  "generatedAt": "2026-11-26T04:32:46.711Z",
+  "source": "eval/corpus.real.jsonl（真实网页语料，逐字取词，无模板、无改写）",
+  "purpose": "复核换模型：不得与 hard#1 / real / addressbar 重叠",
+  "total": 202,
+  "quota": {
+    "ko": 30,
+    "ru": 30,
+    "fr": 30,
+    "ja": 18,
+    "de": 18,
+    "es": 18,
+    "pt": 18,
+    "en": 20,
+    "zh": 20
+  },
+  "languages": {
+    "ko": {
+      "pages": 46,
+      "kept": 30,
+      "variants": {
+        "holdTailSpan": 12,
+        "holdShort": 11,
+        "holdNearMiss2": 7
+      }
+    },
+    "ru": {
+      "pages": 46,
+      "kept": 30,
+      "variants": {
+        "holdTailSpan": 9,
+        "holdShort": 11,
+        "holdNearMiss2": 10
+      }
+    },
+    "fr": {
+      "pages": 46,
+      "kept": 30,
+      "variants": {
+        "holdTailSpan": 11,
+        "holdShort": 11,
+        "holdNearMiss2": 8
+      }
+    },
+    "ja": {
+      "pages": 46,
+      "kept": 18,
+      "variants": {
+        "holdTailSpan": 7,
+        "holdShort": 7,
+        "holdNearMiss2": 4
+      }
+    },
+    "de": {
+      "pages": 44,
+      "kept": 18,
+      "variants": {
+        "holdTailSpan": 7,
+        "holdShort": 6,
+        "holdNearMiss2": 5
+      }
+    },
+    "es": {
+      "pages": 46,
+      "kept": 18,
+      "variants": {
+        "holdTailSpan": 7,
+        "holdShort": 7,
+        "holdNearMiss2": 4
+      }
+    },
+    "pt": {
+      "pages": 46,
+      "kept": 18,
+      "variants": {
+        "holdTailSpan": 8,
+        "holdShort": 8,
+        "holdNearMiss2": 2
+      }
+    },
+    "en": {
+      "pages": 89,
+      "kept": 20,
+      "variants": {
+        "holdTailSpan": 8,
+        "holdShort": 8,
+        "holdNearMiss2": 4
+      }
+    },
+    "zh": {
+      "pages": 431,
+      "kept": 20,
+      "variants": {
+        "holdTailSpan": 8,
+        "holdShort": 8,
+        "holdNearMiss2": 4
+      }
+    }
+  },
+  "constraints": [
+    "ground truth 天然成立：查询逐字来自目标页",
+    "词面 AND 唯一：全语料只有目标页同时包含查询的全部词",
+    "与 queries.real / queries.addressbar / queries.hard 零重叠"
+  ]
+}
