@@ -334,6 +334,47 @@ a:focus-visible {
 .tab.muted .tab-audio {
   opacity: 0.45;
 }
+/* 固定标签：压成图标宽、隐藏标题与关闭按钮、左侧贴边。
+   为什么隐藏关闭按钮：固定标签误关的代价很高（用户是刻意钉住的），
+   关闭应走右键菜单这种"要两步"的路径，降低误触。
+   保留喇叭：固定页面若在放音乐，仍要能一键静音。 */
+.tab.pinned {
+  width: 40px;
+  min-width: 40px;
+  max-width: 40px;
+  padding: 0 4px;
+  justify-content: center;
+  gap: 0;
+  border-radius: 10px;
+}
+.tab.pinned .tab-title,
+.tab.pinned .tab-close {
+  display: none;
+}
+.tab.pinned .tab-fav {
+  width: 18px;
+  height: 18px;
+}
+.tab.pinned .tab-fav img {
+  width: 18px;
+  height: 18px;
+}
+/* 固定 + 出声时，喇叭叠在图标右下角，避免把 40px 再撑宽 */
+.tab.pinned.audible .tab-audio {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 14px;
+  height: 14px;
+  font-size: 9px;
+  border-radius: 50%;
+  background: var(--chrome-2);
+  border: 1px solid var(--border-strong);
+}
+/* 固定标签之间的分隔：一排图标没有边界时容易看成一团 */
+.tab.pinned + .tab:not(.pinned) {
+  margin-left: 6px;
+}
 /* 标签右键菜单：自绘浮层（原生菜单会盖在 UI 之上，且样式不可控） */
 .tab-menu {
   position: fixed;
@@ -2686,6 +2727,55 @@ html[data-theme='dark'] .lb__paper {
 }
 
 /* ===== 资源拷贝工具（拖网页图片 / 视频保存原文件） ===== */
+.gb-paste-group h3 {
+  margin-top: 0;
+}
+.gb-paste-row {
+  margin-bottom: 10px;
+}
+.gb-paste-row label {
+  display: block;
+  font-size: 12px;
+  color: var(--text);
+  margin-bottom: 5px;
+}
+.gb-paste-row label small {
+  color: var(--muted);
+  font-size: 10.5px;
+  margin-left: 6px;
+}
+.gb-input {
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--input);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  font:
+    12px/1.5 ui-monospace,
+    Consolas,
+    monospace;
+  padding: 8px 10px;
+  outline: none;
+}
+.gb-input:focus {
+  border-color: var(--accent);
+}
+.gb-input::placeholder {
+  color: var(--muted);
+  opacity: 0.75;
+}
+.gb-paste-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 4px 0 8px;
+}
+.gb-paste-hint {
+  font-size: 10.5px;
+  line-height: 1.6;
+  color: var(--muted);
+}
 .gb-note {
   border: 1px solid var(--border);
   border-radius: 10px;

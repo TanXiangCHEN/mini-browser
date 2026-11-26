@@ -1,5 +1,11 @@
 'use strict';
 
+/**
+ * 渲染层纯函数（转义 / 域名 / 高亮 / 体积 / 下载筛选）已抽到 app/ui-pure.cjs。
+ * 这里只保留同名包装：调用点、门禁断言、调试时的函数名都不变。
+ */
+const MB_PURE = window.MB_PURE;
+
 /* ==================== 1. 常量与配置 ==================== */
 /**
  * 本地存储键：标签页、书签、历史、设置与快捷入口全部保存在这里。
@@ -809,6 +815,8 @@ function persistNow() {
       title: t.title,
       hist: t.hist,
       histIdx: t.histIdx,
+      // 固定状态必须持久化：否则重开浏览器后固定效果消失，用户会认为「固定没用」
+      pinned: !!t.pinned,
     })),
     activeId: state.activeId,
     settings: state.settings,
@@ -858,6 +866,8 @@ function loadState() {
         url,
         kind,
         title: typeof t.title === 'string' && t.title ? t.title : url ? hostOf(url) : '新标签页',
+        // 旧存档没有这个字段：布尔化即可，不能因为缺字段就把已有标签当成"已固定"
+        pinned: t.pinned === true,
         hist: Array.isArray(t.hist)
           ? t.hist.filter((x) => typeof x === 'string')
           : url
@@ -968,13 +978,7 @@ const AVATAR_HUES = [
 
 /** 取域名（去掉 www.），用于标题占位与头像颜色 */
 function hostOf(url) {
-  try {
-    const u = new URL(url);
-    if (u.protocol === 'file:') return '本地文件';
-    return u.hostname.replace(/^www\./, '') || url;
-  } catch (e) {
-    return String(url || '');
-  }
+  return MB_PURE.hostOf(url);
 }
 
 /** 站点根地址，用于尝试加载 favicon */
@@ -1033,17 +1037,7 @@ function buildFavicon(title, url, cls) {
 }
 
 function escapeHtml(str) {
-  return String(str).replace(
-    /[&<>"']/g,
-    (c) =>
-      ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;',
-      })[c],
-  );
+  return MB_PURE.escapeHtml(str);
 }
 
 /** 格式化历史时间 */
@@ -1111,6 +1105,9 @@ function createTab(opts = {}) {
     id: opts.id || newTabId(),
     // 无痕标签：主进程用纯内存分区，UI 侧据此显示标记且不写入历史
     incognito: !!opts.incognito,
+    // 固定标签：压成图标宽、不参与 Ctrl+Tab 循环、不被「关闭其他」波及。
+    // 无痕标签也允许固定（与 Chrome 一致），否则用户找不到它。
+    pinned: !!opts.pinned,
     url,
     kind,
     title: opts.title || (kind === 'page' && url ? hostOf(url) : '新标签页'),
@@ -1131,6 +1128,7 @@ function createTab(opts = {}) {
     syncStage();
     syncChrome();
   }
+  noteTabCount();
   saveState();
   return tab;
 }
@@ -1159,6 +1157,8 @@ function activateTab(id) {
   renderTabs();
   syncStage();
   syncChrome();
+  // 阅读模式是每标签独立状态：切过去要把按钮同步成该标签的真实状态
+  syncReaderButton();
   saveState();
 }
 
@@ -1312,6 +1312,8 @@ function createTabEl(tab) {
     audible: false,
     muted: false,
     incognito: null,
+    pinned: null,
+    ariaLabel: '',
   };
   updateTabEl(entry, tab);
   return entry;
@@ -1340,6 +1342,128 @@ function reopenClosedTab() {
   const tab = createTab({ url: last.url, kind: 'page', activate: true });
   toast('已恢复：' + (last.title || hostOf(last.url)));
   return tab;
+}
+
+/**
+ * 固定标签：压成图标宽、固定在最左侧、不参与 Ctrl+Tab、不被「关闭其他」波及。
+ *
+ * 为什么要有：开十几个标签时，最常用的那几个总被滚动挤到看不见；
+ * 「关闭其他」还会把常驻站点一起关掉。固定同时解决这两个痛点，也是
+ * Chrome/Edge 用户最依赖的标签治理动作之一。
+ *
+ * 排序放在最左侧：固定标签的价值一半在「永远在同一位置」，
+ * 如果允许它们散落在中间，肌肉记忆就建立不起来。
+ */
+const MAX_PINNED = 12; // Chrome 也是约 12 个，再压缩会导致图标小到看不清
+const TAB_SOFT_LIMIT = 20; // 超过这个数量给一次轻提示，引导用户休眠或关闭
+
+/** 把固定标签整体移到最前，返回是否发生移动（未移动就不必重渲染） */
+function reorderPinnedFirst() {
+  const pinned = state.tabs.filter((t) => t.pinned);
+  if (!pinned.length) return false;
+  const rest = state.tabs.filter((t) => !t.pinned);
+  const next = [...pinned, ...rest];
+  // 逐个比对，避免"所有标签都固定"时白白触发一次重渲染
+  const changed = next.some((t, i) => t !== state.tabs[i]);
+  if (changed) state.tabs = next;
+  return changed;
+}
+
+function toggleTabPin(id) {
+  const tab = getTab(id);
+  if (!tab) return;
+  if (!tab.pinned) {
+    const pinnedCount = state.tabs.filter((t) => t.pinned).length;
+    if (pinnedCount >= MAX_PINNED) {
+      toast(`最多固定 ${MAX_PINNED} 个标签，请先取消一些`);
+      return;
+    }
+  }
+  tab.pinned = !tab.pinned;
+  reorderPinnedFirst();
+  renderTabs();
+  // 固定改变宽度与位置，需要让内容区重新对齐（否则视图会用旧边界）
+  syncStageBounds();
+  saveState();
+  toast(tab.pinned ? '已固定：' + (tab.title || hostOf(tab.url || '')) : '已取消固定');
+}
+
+/**
+ * 标签数量提示：只在「刚刚越线」时提示一次，避免每次新建都跳。
+ * 用 tabLimitHinted 记忆，降到阈值以下再复位，这样用户关掉一些标签后
+ * 下次超限仍能被提醒，而不是永久静音。
+ */
+let tabLimitHinted = false;
+function noteTabCount() {
+  const n = state.tabs.length;
+  if (n <= TAB_SOFT_LIMIT) {
+    tabLimitHinted = false;
+    return;
+  }
+  if (tabLimitHinted) return;
+  tabLimitHinted = true;
+  const alive = state.tabs.filter((t) => !t.hibernated).length;
+  toast(
+    `已开 ${n} 个标签（其中 ${alive} 个活跃），可用右键「固定」留住常用页，或让后台标签自动休眠`,
+    6000,
+  );
+}
+
+/**
+ * 阅读模式：按当前标签开关。
+ *
+ * 为什么要把「页面不支持」讲清楚：正文提取是启发式的，
+ * 列表页 / 表单页 / 纯图页本来就没有可识别正文。
+ * 如果只说"失败"，用户会反复点同一个页面，以为坏了。
+ */
+async function toggleReaderMode(tabId = state.activeId) {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.readerToggle) {
+    toast('阅读模式仅在桌面版可用');
+    return;
+  }
+  const tab = getTab(tabId);
+  if (!tab || tab.kind !== 'page') {
+    toast('阅读模式需要在网页标签上使用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.readerToggle(tabId);
+    if (!r || !r.ok) {
+      // 已是阅读模式时"退出"不会走这里；其余情况给出可执行的说明
+      toast(r && r.message ? r.message : '这个页面暂时无法进入阅读模式');
+      syncReaderButton();
+      return;
+    }
+    if (r.title) {
+      toast(`已进入阅读模式：${r.title}（约 ${r.readMinutes || 1} 分钟）`);
+    } else {
+      toast('已退出阅读模式');
+    }
+    syncReaderButton();
+  } catch (_) {
+    toast('阅读模式切换失败（页面可能正在加载）');
+  }
+}
+
+/** 让工具栏按钮反映当前标签是否在阅读模式（切标签/刷新后都要同步） */
+async function syncReaderButton() {
+  const btn = $('btnReader');
+  if (!btn) return;
+  btn.classList.remove('accent');
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.readerState) return;
+  const tab = activeTab();
+  if (!tab || tab.kind !== 'page') return;
+  try {
+    const st = await window.omnibox.readerState(tab.id);
+    if (st && st.on) {
+      btn.classList.add('accent');
+      btn.title = '退出阅读模式';
+    } else {
+      btn.title = '阅读模式（剥离正文，纯本地排版）';
+    }
+  } catch (_) {
+    /* 状态探测失败不应打扰用户 */
+  }
 }
 
 /** 静音切换：Electron 走主进程，Web 模式不支持（iframe 无法控制音频） */
@@ -1389,12 +1513,25 @@ function openTabMenu(id, x, y) {
       run: () => toggleTabMute(id),
       hidden: !IS_ELECTRON || tab.kind !== 'page',
     },
+    {
+      // 固定放在「关闭」之前：这是治理动作，不该和破坏性操作混在一起
+      label: tab.pinned ? '取消固定' : '固定标签页',
+      run: () => toggleTabPin(id),
+    },
     { sep: true },
-    { label: '关闭其他标签页', run: () => closeOtherTabs(id), disabled: state.tabs.length < 2 },
+    {
+      label: '关闭其他标签页',
+      // 固定标签受保护：这是固定最核心的承诺，否则用户固定了也会被一并关掉
+      run: () => closeOtherTabs(id),
+      disabled: state.tabs.filter((t) => t.id !== id && !t.pinned).length === 0,
+    },
     {
       label: '关闭右侧标签页',
       run: () => closeTabsToRight(id),
-      disabled: state.tabs.findIndex((t) => t.id === id) >= state.tabs.length - 1,
+      // 右侧若只剩固定标签，关闭操作同样无意义
+      disabled: state.tabs
+        .slice(state.tabs.findIndex((t) => t.id === id) + 1)
+        .every((t) => t.pinned),
     },
     { label: '关闭标签页', run: () => closeTab(id) },
   ];
@@ -1427,8 +1564,14 @@ function openTabMenu(id, x, y) {
   tabMenuEl = menu;
 }
 
+/**
+ * 关闭其他标签：**保留固定标签**。
+ *
+ * 这是「固定」最核心的承诺。若这里不跳过固定标签，
+ * 用户固定了常驻站点后点一次「关闭其他」就全没了，固定等于白设。
+ */
 function closeOtherTabs(keepId) {
-  state.tabs.filter((t) => t.id !== keepId).forEach((t) => closeTab(t.id));
+  state.tabs.filter((t) => t.id !== keepId && !t.pinned).forEach((t) => closeTab(t.id));
   activateTab(keepId);
 }
 /**
@@ -1511,12 +1654,25 @@ function importBookmarksFromFile(kind) {
 }
 
 /** Ctrl+Tab 相邻切换，首尾循环 */
+/**
+ * Ctrl+Tab 相邻切换，首尾循环；**跳过固定标签**。
+ *
+ * 为什么跳过：固定标签是常驻的"工具箱"，用户按 Ctrl+Tab 想看的是
+ * 正在浏览的那组页面。若把固定页也纳入循环，每轮都要多按几次才能越过它们
+ * ——Chrome 也是这个行为，别自作聪明改动。
+ *
+ * 边界：若所有标签都被固定，则退回为「全部参与循环」，否则 Ctrl+Tab 会彻底失效。
+ */
 function switchTabBy(delta) {
   if (state.tabs.length < 2) return;
-  const idx = state.tabs.findIndex((t) => t.id === state.activeId);
-  if (idx < 0) return;
-  const next = (idx + delta + state.tabs.length) % state.tabs.length;
-  activateTab(state.tabs[next].id);
+  const movable = state.tabs.filter((t) => !t.pinned);
+  const pool = movable.length >= 2 ? movable : state.tabs;
+  let start = pool.findIndex((t) => t.id === state.activeId);
+  // 当前激活的是固定标签（不在 pool 里）：从第一个可切换项进入循环，而不是原地不动
+  if (start < 0) start = pool.findIndex((t) => !t.pinned);
+  if (start < 0) start = 0;
+  const next = (start + delta + pool.length) % pool.length;
+  activateTab(pool[next].id);
 }
 
 /** F11 全屏：桌面版走窗口 API（隐藏窗口边框），Web 模式请求浏览器全屏 */
@@ -1543,6 +1699,7 @@ function closeTabsToRight(id) {
   if (idx < 0) return;
   state.tabs
     .slice(idx + 1)
+    .filter((t) => !t.pinned) // 同「关闭其他」：固定标签受保护
     .map((t) => t.id)
     .forEach((tid) => closeTab(tid));
   activateTab(id);
@@ -1561,6 +1718,19 @@ function updateTabEl(entry, tab) {
   if (entry.incognito !== isIncog) {
     entry.root.classList.toggle('incognito', isIncog);
     entry.incognito = isIncog;
+  }
+  // 固定标记：CSS 负责压成图标宽、隐藏标题与关闭按钮。
+  // 同时更新 aria-label —— 固定后标题不可见，读屏必须另有一份可读名称，
+  // 否则无障碍用户面对一排无字图标无从判断。
+  const isPinned = !!tab.pinned;
+  if (entry.pinned !== isPinned) {
+    entry.root.classList.toggle('pinned', isPinned);
+    entry.pinned = isPinned;
+  }
+  const label = (isPinned ? '已固定：' : '') + (isPage ? tab.title || tab.url : '新标签页');
+  if (entry.ariaLabel !== label) {
+    entry.root.setAttribute('aria-label', label);
+    entry.ariaLabel = label;
   }
   if (entry.active !== isActive) {
     entry.root.classList.toggle('active', isActive);
@@ -2282,6 +2452,35 @@ const OMNI_SYNC_KEY = 'mini-browser.omniSynced.v1';
 const OMNI_DEBOUNCE_MS = 100;
 const OMNI_TIMEOUT_MS = 1500;
 const OMNI_SOURCE_LABEL = { hot: '热门', trie: '直达', fts: '全文', vec: '语义' };
+
+// 隐私防护：引擎服务要求本机 UI 带 token 才查真实库；外部访问者拿到的 token 只能查诱饵库。
+// token 通过 /api/session 握手获得（回环请求自动拿真 token），进程内缓存，失败时退化为不带 token
+// ——服务端会把无 token 请求同样导向诱饵库，因此这里失败不会造成"绕过鉴权"。
+let omniToken = '';
+let omniTokenPending = null;
+function omniEnsureToken() {
+  if (omniToken) return Promise.resolve(omniToken);
+  if (omniTokenPending) return omniTokenPending;
+  omniTokenPending = fetch(OMNI_BASE + '/api/session', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      omniToken = d && typeof d.token === 'string' ? d.token : '';
+      omniTokenPending = null;
+      return omniToken;
+    })
+    .catch(() => {
+      omniTokenPending = null;
+      return '';
+    });
+  return omniTokenPending;
+}
+/** 统一的引擎请求头：带 token 时用 header，否则保持原样（服务端静默降级） */
+function omniHeaders() {
+  const h = { 'content-type': 'application/json' };
+  if (omniToken) h['x-omni-token'] = omniToken;
+  return h;
+}
+
 let omniSeq = 0; // 请求序号：只认最后一笔，防止慢的旧响应覆盖新响应
 let omniTimer = null;
 let omniAbort = null;
@@ -2422,9 +2621,11 @@ async function omniQuery(q) {
     } catch (_) {}
   }, OMNI_TIMEOUT_MS);
   try {
+    await omniEnsureToken();
+    if (seq !== omniSeq) return;
     const res = await fetch(OMNI_BASE + '/api/query', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: omniHeaders(),
       body: JSON.stringify({ input: q, filters: omniFiltersBody() }),
       signal: ctrl.signal,
     });
@@ -2563,17 +2764,19 @@ function omniReportVisit(url, title) {
   const u = String(url || '');
   if (!/^https?:\/\//i.test(u)) return;
   try {
-    fetch(OMNI_BASE + '/api/visit', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url: u, title: String(title || '') }),
-    })
-      .then((r) => {
-        if (r.ok) omniOnline = true;
+    omniEnsureToken().then(() =>
+      fetch(OMNI_BASE + '/api/visit', {
+        method: 'POST',
+        headers: omniHeaders(),
+        body: JSON.stringify({ url: u, title: String(title || '') }),
       })
-      .catch(() => {
-        omniOnline = false;
-      });
+        .then((r) => {
+          if (r.ok) omniOnline = true;
+        })
+        .catch(() => {
+          omniOnline = false;
+        }),
+    );
   } catch (_) {}
 }
 
@@ -2588,11 +2791,13 @@ function omniSyncOnce() {
     if (s && s.url && !map.has(s.url)) map.set(s.url, s.title || '');
   });
   const post = ([url, title]) =>
-    fetch(OMNI_BASE + '/api/visit', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url, title }),
-    });
+    omniEnsureToken().then(() =>
+      fetch(OMNI_BASE + '/api/visit', {
+        method: 'POST',
+        headers: omniHeaders(),
+        body: JSON.stringify({ url, title }),
+      }),
+    );
   const done = () => {
     try {
       localStorage.setItem(OMNI_SYNC_KEY, '1');
@@ -2634,17 +2839,7 @@ function omniItemPinyin(it) {
 }
 /** 转义后高亮命中的子串（地址栏下拉的安全渲染，避免 XSS） */
 function omniMark(text, q) {
-  const s = String(text == null ? '' : text);
-  if (!q) return escapeHtml(s);
-  const idx = s.toLowerCase().indexOf(q);
-  if (idx < 0) return escapeHtml(s);
-  return (
-    escapeHtml(s.slice(0, idx)) +
-    '<mark>' +
-    escapeHtml(s.slice(idx, idx + q.length)) +
-    '</mark>' +
-    escapeHtml(s.slice(idx + q.length))
-  );
+  return MB_PURE.omniMark(text, q);
 }
 /** 评分：子串命中 +3；拼音全拼命中 +2；拼音首字母命中 +1。返回 0 表示无关 */
 function omniScoreItem(it, q, qf, qinit) {
@@ -2748,6 +2943,29 @@ function favChipHtml(title, url, cls) {
 
 /** 渲染新标签页：搜索框 + 快捷入口 + 最近访问 */
 /** 渲染新标签页：液态雕塑首屏 + 搜索 / 快捷入口 / 最近访问 */
+/** 首屏粒子场的延迟初始化句柄（见 renderStartPage 里的说明） */
+let liquidInitHandle = 0;
+/**
+ * 把粒子场初始化挪到首帧之后。
+ *
+ * 粒子场是纯装饰：先让搜索框/快捷入口画出来，比让 canvas 早 70ms 出图更重要。
+ * setTimeout(0) 与 requestIdleCallback 在本机实测仍会抢在首帧前执行（首帧只等两个
+ * rAF，≈32ms），所以按时间推迟：160ms ≈ 首帧稳定后的 4–5 帧，实测能把这段成本移出首屏。
+ */
+function scheduleLiquidInit() {
+  const run = () => {
+    liquidInitHandle = 0;
+    if (typeof window.initLiquid === 'function') window.initLiquid();
+  };
+  // 连续重渲染时取消上一次，避免同一个粒子场初始化两遍
+  if (liquidInitHandle) {
+    clearTimeout(liquidInitHandle);
+    liquidInitHandle = 0;
+  }
+  // 160ms ≈ 首帧稳定后的 4–5 帧；rIC 在本机会抢在首帧前执行，实测仍会拖慢 ~40ms
+  liquidInitHandle = setTimeout(run, 160);
+}
+
 function renderStartPage() {
   const page = $('startPage');
   const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
@@ -2883,8 +3101,10 @@ function renderStartPage() {
       </div>
     </section>`;
 
-  // 初始化粒子雕塑（每次重渲染都要重新绑定）
-  if (window.initLiquid) window.initLiquid();
+  // 初始化粒子雕塑（每次重渲染都要重新绑定），但**不挡首帧**。
+  // 实测这段粒子场构建 ≈70ms（约占首屏「窗口→首帧」的五分之一）：
+  // 它是纯装饰，用户先看到完整的搜索框/快捷入口更重要，粒子晚三两帧出现即可。
+  scheduleLiquidInit();
 
   /* ---------- 搜索 ---------- */
   const input = page.querySelector('#startInput');
@@ -3313,11 +3533,7 @@ function updateDownloadBadge() {
 }
 
 function fmtBytes(n) {
-  n = Number(n) || 0;
-  if (n < 1024) return n + ' B';
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
-  if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
-  return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  return MB_PURE.fmtBytes(n);
 }
 
 const DL_STATE_LABEL = {
@@ -3373,23 +3589,7 @@ const DL_FILTER_STATES = [
 
 /** 按关键字 + 状态过滤一条下载记录 */
 function matchDlFilter(d, isLive) {
-  const st = d.state || '';
-  if (dlFilter.state === 'completed' && st !== 'completed') return false;
-  if (dlFilter.state === 'failed' && st !== 'failed') return false;
-  if (dlFilter.state === 'active') {
-    const activeish =
-      isLive ||
-      st === 'progressing' ||
-      st === 'paused' ||
-      st === 'interrupted' ||
-      st === 'cancelled';
-    if (!activeish) return false;
-  }
-  const q = dlFilter.q.trim().toLowerCase();
-  if (!q) return true;
-  // 文件名为主，附带给 URL 与备注里的原因，方便用「403」「bilibili」这类词捞
-  const hay = `${d.filename || ''} ${d.url || ''} ${d.note || ''}`.toLowerCase();
-  return hay.includes(q);
+  return MB_PURE.matchDlFilter(d, isLive, dlFilter);
 }
 
 /** 渲染下载管理器面板（进行中 + 历史） */
@@ -3650,8 +3850,28 @@ function renderGrabberPanel(body) {
     })
     .join('');
 
+  const activeUrl = IS_ELECTRON && activeTab() ? activeTab().url || '' : '';
+  const savedMedia = state.settings.grabberLastMedia || '';
+  const savedPage = state.settings.grabberLastPage || '';
+
   body.innerHTML = `
     <div class="panel-head"><h2>资源拷贝</h2><button class="icon-btn" id="panelClose" type="button" title="关闭">×</button></div>
+    <div class="set-group gb-paste-group">
+      <h3>粘贴地址，整片拷贝</h3>
+      <div class="gb-paste-row">
+        <label for="gbMediaUrl">视频地址 <small>m3u8 / mpd 清单地址，或视频直链</small></label>
+        <input type="text" id="gbMediaUrl" class="gb-input" placeholder="https://…/pl.m3u8" value="${escapeHtml(savedMedia)}" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="gb-paste-row">
+        <label for="gbPageUrl">来源页地址 <small>防盗链 Referer；留空则用当前标签页地址</small></label>
+        <input type="text" id="gbPageUrl" class="gb-input" placeholder="${escapeHtml(activeUrl || 'https://…/video/123')}" value="${escapeHtml(savedPage)}" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="gb-paste-actions">
+        <button class="btn primary" id="gbPasteCopy" type="button">开始整片拷贝</button>
+        <button class="btn ghost" id="gbPasteFill" type="button">用当前标签页地址</button>
+      </div>
+      <div class="gb-paste-hint">按清单下载全部分片；播放时已缓冲的分片自动复用、不会丢，中途失败只补下缺失片。进度在下方「拷贝记录」显示。</div>
+    </div>
     <div class="set-group">
       <h3>拷贝模式</h3>
       <div class="set-row">
@@ -3690,6 +3910,74 @@ function renderGrabberPanel(body) {
   `;
 
   $('panelClose').addEventListener('click', closeDrawer);
+
+  // 粘贴地址一键整片拷贝：把 m3u8/mpd/直链交给主进程的流媒体拷贝链路。
+  // 来源页地址用于 Referer（防盗链），留空时回退到当前标签页地址。
+  const pasteCopy = async () => {
+    const mediaRaw = ($('gbMediaUrl').value || '').trim();
+    const pageRaw = ($('gbPageUrl').value || '').trim();
+    if (!mediaRaw) {
+      toast('请先粘贴视频地址（m3u8 / mpd 清单，或视频直链）');
+      return;
+    }
+    if (!/^https?:\/\//i.test(mediaRaw)) {
+      toast('视频地址需以 http:// 或 https:// 开头');
+      return;
+    }
+    const pageUrl = pageRaw || activeUrl;
+    if (pageUrl && !/^https?:\/\//i.test(pageUrl)) {
+      toast('来源页地址需以 http:// 或 https:// 开头');
+      return;
+    }
+    // 记住这次输入，下次打开面板不用重打
+    state.settings.grabberLastMedia = mediaRaw;
+    state.settings.grabberLastPage = pageRaw;
+    saveState();
+
+    const btn = $('gbPasteCopy');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '正在提交…';
+    }
+    try {
+      const r = await window.omnibox.grabberSaveUrl({
+        url: mediaRaw,
+        pageUrl,
+        pageTitle: hostOf(mediaRaw) || 'video',
+        fromPaste: true,
+      });
+      if (!r || !r.ok) {
+        toast('提交失败：' + ((r && r.error) || '未知错误'));
+        return;
+      }
+      toast('已开始整片拷贝：' + (r.filename || 'video'));
+    } catch (e) {
+      toast('提交失败：' + (e && e.message ? e.message : String(e)));
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = '开始整片拷贝';
+      }
+    }
+  };
+  const pasteBtn = $('gbPasteCopy');
+  if (pasteBtn) pasteBtn.addEventListener('click', pasteCopy);
+  const fillBtn = $('gbPasteFill');
+  if (fillBtn) {
+    fillBtn.addEventListener('click', () => {
+      if (!activeUrl) {
+        toast('当前标签页不是网页地址');
+        return;
+      }
+      const mediaInput = $('gbPageUrl');
+      if (mediaInput) {
+        mediaInput.value = activeUrl;
+        mediaInput.focus();
+      }
+      toast('已填入当前标签页地址');
+    });
+  }
+
   $('grabberToggle').addEventListener('change', async (e) => {
     const enabled = !!e.target.checked;
     state.settings.grabberEnabled = enabled;
@@ -6448,6 +6736,7 @@ function bindEvents() {
   $('btnVault').addEventListener('click', openVaultModal);
   $('btnPrint').addEventListener('click', openPrintModal);
   $('btnTranslate').addEventListener('click', openTranslateModal);
+  $('btnReader').addEventListener('click', () => toggleReaderMode());
   $('backdrop').addEventListener('click', closeDrawer);
 
   // 地址栏

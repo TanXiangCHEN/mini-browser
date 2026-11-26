@@ -1,5 +1,14 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+  chmodSync,
+  unlinkSync,
+} from 'node:fs';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -14,6 +23,7 @@ import {
 } from '../src/recall';
 import { parseQuery, type IntentKey, type ParseConfig, type ParseResult } from '../src/queryParser';
 import { SEED_ENTRIES, toMemoryDocuments, toStoreDocuments } from './seedData';
+import { decoyToMemory, decoyToStore } from './decoy';
 import { embed, warmupEmbedder } from './embed';
 import { gateVecCandidates } from '../src/recall/vecConfig';
 import { Agent, fetch as undiciFetch } from 'undici';
@@ -42,6 +52,15 @@ const DATA_DIR = process.env.OMNIBOX_DATA_DIR
   ? resolve(process.env.OMNIBOX_DATA_DIR)
   : join(HERE, '.data');
 const DB_PATH = join(DATA_DIR, 'index.db');
+/**
+ * 隐私防护 P0/P1：本机引擎服务的信任边界。
+ *  - 服务只监听回环（见 main() 的 server.listen）；公网即使能连到也只拿到诱饵数据。
+ *  - token 文件只有本机 UI 能读：真 token 给回环请求，诱饵 token 给外部请求。
+ *  - 诱饵库是独立的 SQLite 文件，与真实库完全隔离。
+ */
+const DECOY_DB_PATH = join(DATA_DIR, 'decoy.db');
+const REAL_TOKEN_PATH = join(DATA_DIR, 'omni-token');
+const DECOY_TOKEN_PATH = join(DATA_DIR, 'omni-token-decoy');
 const INDEX_HTML = join(HERE, 'index.html');
 const APP_HTML = join(ROOT, 'index.html');
 // 视差滚动页面用的海洋视觉素材（图片/字体），只读
@@ -81,15 +100,54 @@ const PARSE_CONFIG: ParseConfig = {
 const hot = new HotIndex({ capacity: 512 });
 const trie = new TrieIndex();
 
-const index = new PersistentIndex({
-  dbPath: DB_PATH,
+/**
+ * 装机版用预编译的纯 JS worker（见 scripts/build-engine.mjs），不再需要 tsx loader。
+ * 源码模式不设环境变量时走 PersistentIndex 的默认行为（storeWorker.entry.mjs + tsx），完全不变。
+ */
+const WORKER_FILE = process.env.OMNIBOX_WORKER_FILE;
+const WORKER_EXEC_ARGV = process.env.OMNIBOX_WORKER_PRECOMPILED === '1' ? [] : undefined;
+const persistentOpts = {
   embed,
   maxAliasesPerDoc: MAX_ALIASES_PER_DOC,
-});
+  ...(WORKER_FILE ? { workerFile: WORKER_FILE } : {}),
+  ...(WORKER_EXEC_ARGV ? { execArgv: WORKER_EXEC_ARGV } : {}),
+};
+
+const index = new PersistentIndex({ dbPath: DB_PATH, ...persistentOpts });
 const orchestrator = new RecallOrchestrator([hot, trie, index.fts, index.vec], {
   budgetMs: BUDGET_MS,
 });
 const localHint = createLocalHint({ hot, trie });
+
+/**
+ * 诱饵检索栈：与真实栈完全独立的库 / 热表 / Trie / 编排器。
+ * 非本机请求只接触这一套；真实栈的字节永不进入对外响应。
+ */
+const decoyIndex = new PersistentIndex({ dbPath: DECOY_DB_PATH, ...persistentOpts });
+const decoyHot = new HotIndex({ capacity: 512 });
+const decoyTrie = new TrieIndex();
+const decoyOrchestrator = new RecallOrchestrator(
+  [decoyHot, decoyTrie, decoyIndex.fts, decoyIndex.vec],
+  { budgetMs: BUDGET_MS },
+);
+const decoyLocalHint = createLocalHint({ hot: decoyHot, trie: decoyTrie });
+
+/** 检索栈：real=本机可信；decoy=对外诱饵 */
+type Stack = {
+  index: PersistentIndex;
+  hot: HotIndex;
+  trie: TrieIndex;
+  orchestrator: RecallOrchestrator;
+  localHint: ReturnType<typeof createLocalHint>;
+};
+const REAL_STACK: Stack = { index, hot, trie, orchestrator, localHint };
+const DECOY_STACK: Stack = {
+  index: decoyIndex,
+  hot: decoyHot,
+  trie: decoyTrie,
+  orchestrator: decoyOrchestrator,
+  localHint: decoyLocalHint,
+};
 
 let coldStartMs = 0;
 const startedAt = Date.now();
@@ -104,16 +162,98 @@ function addMemoryDocs(): void {
   trie.addDocuments(docs);
 }
 
-async function seed(): Promise<{ documents: number; aliases: number; urls: number }> {
-  await index.upsertDocuments(toStoreDocuments(SEED_ENTRIES, Date.now()));
-  await index.flush();
-  addMemoryDocs();
-  const stats = await index.stats();
+async function seed(
+  stack: Stack = REAL_STACK,
+): Promise<{ documents: number; aliases: number; urls: number }> {
+  await stack.index.upsertDocuments(toStoreDocuments(SEED_ENTRIES, Date.now()));
+  await stack.index.flush();
+  if (stack === REAL_STACK) addMemoryDocs();
+  const stats = await stack.index.stats();
   return {
     documents: stats.documents,
     aliases: stats.aliases,
     urls: SEED_ENTRIES.length,
   };
+}
+
+/**
+ * 诱饵库初始化。内容由固定 seed 生成，跨重启完全一致。
+ * 注意：即使磁盘库已存在，也必须重建内存热表 / Trie——否则重启后诱饵查询
+ * 只剩 fts/vec 通道，hot/trie 为空，地址栏对外联想会缺失。
+ */
+async function seedDecoy(): Promise<boolean> {
+  const stats = await decoyIndex.stats();
+  const seeded = stats.documents === 0;
+  const now = Date.now();
+  if (seeded) {
+    await decoyIndex.upsertDocuments(decoyToStore(now));
+    await decoyIndex.flush();
+  }
+  for (const d of decoyToMemory(now)) {
+    decoyHot.addDocuments([d]);
+    decoyTrie.addDocuments([d]);
+  }
+  return seeded;
+}
+
+/**
+ * 读取或生成真 token。文件权限 0600，仅本机进程可读。
+ * 每次启动复用同一 token（写盘），避免 UI 每次重启都要重新拉取。
+ */
+function loadOrCreateToken(path: string): string {
+  try {
+    if (existsSync(path)) {
+      const cached = readFileSync(path, 'utf8').trim();
+      if (/^[0-9a-f]{64}$/.test(cached)) return cached;
+    }
+  } catch {
+    /* 读不到就重新生成 */
+  }
+  const token = randomBytes(32).toString('hex');
+  try {
+    writeFileSync(path, token, { mode: 0o600, encoding: 'utf8' });
+    chmodSync(path, 0o600);
+  } catch {
+    /* 写盘失败时仍用内存 token 继续运行 */
+  }
+  return token;
+}
+
+/** 从请求头取 token（兼容数组形式） */
+function headerToken(req: IncomingMessage): string | undefined {
+  const v = req.headers['x-omni-token'];
+  return Array.isArray(v) ? v[0] : v;
+}
+
+/** 常量时间比较，避免通过响应耗时猜 token */
+function tokenMatches(got: string | undefined, expected: string): boolean {
+  if (typeof got !== 'string' || got.length !== expected.length) return false;
+  try {
+    return timingSafeEqual(Buffer.from(got), Buffer.from(expected));
+  } catch {
+    return false;
+  }
+}
+
+/** 回环来源判定：IPv4 / IPv6 / IPv4-mapped IPv6 三种写法都算本机 */
+function isLoopback(req: IncomingMessage): boolean {
+  const raw = req.socket.remoteAddress ?? '';
+  const addr = raw.replace(/^::ffff:/i, '').replace(/^\[|]$/g, '');
+  return addr === '127.0.0.1' || addr === '::1' || addr === 'localhost';
+}
+
+/** 启动后由 main() 注入；真 token 只给回环，诱饵 token 给一切外部请求 */
+let REAL_TOKEN = '';
+let DECOY_TOKEN = '';
+
+/**
+ * 请求可信判定：回环 + 真 token 才用真实库。
+ * 其余一切情况（非回环、token 缺失、token 错误、拿诱饵 token）都走诱饵库。
+ * 注意这是"静默降级"——对外响应结构与真实完全一致，不暴露 403 这类拒绝信号。
+ */
+function trustedStack(req: IncomingMessage): Stack {
+  if (!isLoopback(req) || !tokenMatches(headerToken(req), REAL_TOKEN)) return DECOY_STACK;
+  return REAL_STACK;
 }
 
 function serializeParse(parsed: ParseResult): Record<string, unknown> {
@@ -170,14 +310,14 @@ function parseFilters(raw: unknown): FilterCriteria | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-async function handleQuery(input: string, filters?: FilterCriteria) {
+async function handleQuery(input: string, filters?: FilterCriteria, stack: Stack = REAL_STACK) {
   const t0 = performance.now();
   const parsed = parseQuery({
     raw: input,
     now: Date.now(),
     locale: 'zh-CN',
     config: PARSE_CONFIG,
-    localHint,
+    localHint: stack.localHint,
   });
 
   const hasCommand = parsed.directives.some((d) => d.type === 'command');
@@ -186,7 +326,7 @@ async function handleQuery(input: string, filters?: FilterCriteria) {
 
   const recall = skipped
     ? { candidates: [], timings: {}, dropped: [] as string[] }
-    : await orchestrator.recall(
+    : await stack.orchestrator.recall(
         parsed.normalized,
         parsed.plan.localChannels,
         parsed.plan.maxCandidatesPerSource,
@@ -246,7 +386,7 @@ function visitDocId(url: string): string {
  *     已知 URL 不回写 visits——store 没有 touch 协议，重写会覆盖已有统计；
  *  3) 热表/Trie：本会话内立即生效（重启后由 fts/vec 按落盘数据兜底召回）。
  */
-async function recordVisit(rawUrl: string, rawTitle: string) {
+async function recordVisit(rawUrl: string, rawTitle: string, stack: Stack = REAL_STACK) {
   const url = canonicalUrl(rawUrl).trim();
   if (!/^https?:\/\//i.test(url)) {
     throw new Error('url 必须是 http(s) 地址');
@@ -254,19 +394,19 @@ async function recordVisit(rawUrl: string, rawTitle: string) {
   const title = (typeof rawTitle === 'string' ? rawTitle : '').trim().slice(0, 200);
   const now = Date.now();
 
-  await index
+  await stack.index
     .recordBehavior({ url, queryHash: VISIT_QUERY_HASH, clicked: 1 })
     .catch(() => undefined);
 
-  const known = await index.debugGetDocument(url).catch(() => null);
+  const known = await stack.index.debugGetDocument(url).catch(() => null);
   if (!known) {
-    await index.upsertDocuments([
+    await stack.index.upsertDocuments([
       { id: visitDocId(url), url, title, body: '', visits: 1, lastVisit: now },
     ]);
-    await index.flush();
+    await stack.index.flush();
   }
 
-  const hotBumped = hot.recordVisit(url, now) || hot.recordVisit(rawUrl, now);
+  const hotBumped = stack.hot.recordVisit(url, now) || stack.hot.recordVisit(rawUrl, now);
   if (!hotBumped) {
     const doc = {
       id: known ? known.docId : visitDocId(url),
@@ -275,16 +415,16 @@ async function recordVisit(rawUrl: string, rawTitle: string) {
       visits: known ? known.visitsTotal : 1,
       lastVisitMs: now,
     };
-    hot.addDocuments([doc]);
-    trie.addDocuments([doc]);
+    stack.hot.addDocuments([doc]);
+    stack.trie.addDocuments([doc]);
   }
 
   return { url, knownInStore: Boolean(known), hotBumped };
 }
 
-async function status() {
-  const stats = await index.stats();
-  const counts = await index.debugCounts().catch(() => null);
+async function status(stack: Stack = REAL_STACK) {
+  const stats = await stack.index.stats();
+  const counts = await stack.index.debugCounts().catch(() => null);
   return {
     ok: true,
     seedEntries: SEED_ENTRIES.length,
@@ -300,6 +440,7 @@ async function status() {
     budgetMs: BUDGET_MS,
     maxAliasesPerDoc: MAX_ALIASES_PER_DOC,
     channels: ['hot', 'trie', 'fts', 'vec'],
+    // 不暴露 mode / 真实库路径：外部看到的是一份完整合法的（诱饵）状态视图
     dbPathRelative: 'demo/.data/index.db',
   };
 }
@@ -674,11 +815,26 @@ async function handleProxy(reqUrl: URL, res: ServerResponse): Promise<void> {
 // HTTP
 // ---------------------------------------------------------------------------
 
-function setCommonHeaders(res: ServerResponse): void {
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'content-type');
+function setCommonHeaders(req: IncomingMessage, res: ServerResponse): void {
+  // 隐私 P0：不再用 `*` 对任意站点开放；只回显本机来源，其余不给 CORS 授权。
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+  let allowed = '';
+  if (
+    /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i.test(origin) ||
+    origin === 'null' // file:// 页面（打包版 UI）的 Origin 序列化为 "null"
+  ) {
+    allowed = origin;
+  }
+  if (allowed) {
+    res.setHeader('Access-Control-Allow-Origin', allowed);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    // UI 请求要带 X-Omni-Token，预检必须放行该头
+    res.setHeader('Access-Control-Allow-Headers', 'content-type, x-omni-token');
+  }
   res.setHeader('Cache-Control', 'no-store');
+  // 阻止外部站点把引擎页面嵌进 iframe 做点击劫持
+  res.setHeader('X-Frame-Options', 'DENY');
 }
 
 function sendJson(res: ServerResponse, code: number, payload: unknown): void {
@@ -737,6 +893,23 @@ const ASSET_MIME: Record<string, string> = {
 };
 
 /**
+ * index.html 里以相对路径引用的页面资源 → 站点根下的 URL 与源文件。
+ *
+ * `/app` 直接托管根目录的 index.html，相对路径按站点根解析；这里逐条登记，
+ * 新增页面级脚本时**必须同步加一条**，否则 Web 完整模式会静默 404。
+ * `test/webAppAssetServing.test.ts` 会拿 index.html 的 script/link 标签反查本表。
+ */
+const PAGE_ASSETS: Record<string, { file: string; type: string }> = {
+  '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
+  '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
+  '/app/ui-pure.cjs': { file: 'app/ui-pure.cjs', type: 'text/javascript; charset=utf-8' },
+  '/electron/omni/engine.js': {
+    file: 'electron/omni/engine.js',
+    type: 'text/javascript; charset=utf-8',
+  },
+};
+
+/**
  * 静态素材：只允许读指定目录内的文件，路径穿越一律拒绝。
  * 旧海洋主题的素材已归档（.tmp/legacy-dive），当前 UI 零图片依赖；
  * 路由保留，以便后续新增素材时无需再改服务端。
@@ -777,11 +950,25 @@ function sendAsset(req: ServerResponse, urlPath: string): void {
 
 async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
-  setCommonHeaders(res);
+  setCommonHeaders(req, res);
 
   if (req.method === 'OPTIONS') {
     res.writeHead(204);
     res.end();
+    return;
+  }
+
+  /**
+   * 会话握手：本机 UI 拿真 token，外部访问者拿诱饵 token。
+   * 响应结构完全相同，外部无法从字段差异判断自己被降级；
+   * 真正的隔离发生在后续 /api/* 的 trustedStack() 判定。
+   */
+  if (req.method === 'GET' && url.pathname === '/api/session') {
+    sendJson(res, 200, {
+      ok: true,
+      token: isLoopback(req) ? REAL_TOKEN : DECOY_TOKEN,
+      at: Date.now(),
+    });
     return;
   }
 
@@ -791,12 +978,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/status') {
-    sendJson(res, 200, await status());
+    sendJson(res, 200, await status(trustedStack(req)));
     return;
   }
 
   if (req.method === 'POST' && url.pathname === '/api/seed') {
-    sendJson(res, 200, { ok: true, ...(await seed()), at: Date.now() });
+    sendJson(res, 200, { ok: true, ...(await seed(trustedStack(req))), at: Date.now() });
     return;
   }
 
@@ -804,7 +991,8 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const body = await readJson(req);
     const input = typeof body.input === 'string' ? body.input : '';
     const filters = parseFilters(body.filters);
-    sendJson(res, 200, { ok: true, ...(await handleQuery(input, filters)) });
+    const stack = trustedStack(req);
+    sendJson(res, 200, { ok: true, ...(await handleQuery(input, filters, stack)) });
     return;
   }
 
@@ -816,15 +1004,22 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       sendJson(res, 400, { ok: false, error: '缺少 url' });
       return;
     }
+    // 外部写入落诱饵库：既不让真实库被污染，也让对方看到"写入成功"的完整假象
+    const stack = trustedStack(req);
     sendJson(res, 200, {
       ok: true,
-      ...(await recordVisit(visitUrl, visitTitle)),
+      ...(await recordVisit(visitUrl, visitTitle, stack)),
       at: Date.now(),
     });
     return;
   }
 
   if (req.method === 'GET' && url.pathname === '/proxy') {
+    // 隐私 P0：代理会替调用方访问任意站点（SSRF 面 + 暴露访问意图），外部一律静默拒绝
+    if (!isLoopback(req) || !tokenMatches(headerToken(req), REAL_TOKEN)) {
+      sendJson(res, 404, { ok: false, error: `未找到 GET ${url.pathname}` });
+      return;
+    }
     await handleProxy(url, res);
     return;
   }
@@ -847,15 +1042,19 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
   }
 
   /**
-   * 阶段 2 拆分产物：app.js / app.css。
+   * 页面根相对资源：`/app` 是把根目录的 index.html 直接喂给浏览器，
+   * 页面里的相对路径会按站点根解析（`app.js` → `/app.js`，
+   * `app/ui-pure.cjs` → `/app/ui-pure.cjs`，`electron/omni/engine.js` →
+   * `/electron/omni/engine.js`），而静态资源处理只覆盖 `/liquid-start.js`
+   * 与 `/app/assets/*`，所以这些必须逐条显式托管。
    *
-   * 必须显式托管：`/app` 是把根目录的 index.html 直接喂给浏览器，页面里的
-   * 相对路径 `app.js`、`app.css` 会解析成 `/app.js`、`/app.css`（站点根），
-   * 而原来的静态资源处理只覆盖 `/liquid-start.js` 与 `/app/assets/*`。
-   * 漏掉这两条会让 Web 完整模式整页无法初始化（脚本 404 → 什么按钮都不响应）。
+   * 漏掉任何一条都会让 Web 完整模式退化：脚本 404 → 整页初始化中断或功能静默
+   * 缺失（`app/ui-pure.cjs` 缺失时 app.js 仍能加载，但首个 escapeHtml 调用即抛错，
+   * 症状是「页面在、点不动」）。`test/webAppAssetServing.test.ts` 守住这份清单。
    */
-  if (req.method === 'GET' && (url.pathname === '/app.js' || url.pathname === '/app.css')) {
-    const file = url.pathname === '/app.js' ? 'app.js' : 'app.css';
+  const pageAsset = PAGE_ASSETS[url.pathname];
+  if (req.method === 'GET' && pageAsset) {
+    const file = pageAsset.file;
     const full = join(ROOT, file);
     if (!existsSync(full)) {
       sendJson(res, 404, { ok: false, error: file + ' 不存在' });
@@ -863,8 +1062,7 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     }
     const body = readFileSync(full, 'utf8');
     res.writeHead(200, {
-      'content-type':
-        url.pathname === '/app.js' ? 'text/javascript; charset=utf-8' : 'text/css; charset=utf-8',
+      'content-type': pageAsset.type,
       'content-length': Buffer.byteLength(body),
       'cache-control': 'no-store',
     });
@@ -952,6 +1150,12 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
 async function main(): Promise<void> {
   mkdirSync(DATA_DIR, { recursive: true });
 
+  // 隐私 P0：真 token 只有本机可读；诱饵 token 是给外部访问者的完整假凭证
+  REAL_TOKEN = loadOrCreateToken(REAL_TOKEN_PATH);
+  DECOY_TOKEN = loadOrCreateToken(DECOY_TOKEN_PATH);
+  // 两个 token 必须不同，否则外部拿诱饵 token 会误入真实库
+  if (REAL_TOKEN === DECOY_TOKEN) DECOY_TOKEN = randomBytes(32).toString('hex');
+
   // 模型加载与首次推理不计入查询延迟
   const tModel = performance.now();
   await warmupEmbedder();
@@ -973,6 +1177,10 @@ async function main(): Promise<void> {
       `复用已有索引：documents=${stats.documents} aliases=${stats.aliases}（POST /api/seed 可重新播种）`,
     );
   }
+
+  // 隐私 P1：诱饵库独立播种，与真实库零交集
+  const decoySeeded = await seedDecoy();
+  console.log(decoySeeded ? '诱饵库已播种（对外访问只会看到这份假浏览记录）' : '复用已有诱饵库');
 
   const server = createServer((req, res) => {
     route(req, res).catch((err: unknown) => {
@@ -998,8 +1206,9 @@ async function main(): Promise<void> {
     );
   }
 
-  server.listen(PORT, () => {
-    console.log(`\n地址栏 demo 已启动：http://localhost:${PORT}`);
+  // 隐私 P0：只监听回环。即使被端口转发暴露，trustedStack() 也会让外部请求只查诱饵库。
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log(`\n地址栏 demo 已启动：http://localhost:${PORT}（仅回环，隐私防护已启用）`);
     console.log(`冷启动（打开库到 ready）${round(coldStartMs)}ms · 预算 ${BUDGET_MS}ms`);
     console.log(`播种示例数据：POST http://localhost:${PORT}/api/seed`);
     console.log(`查询：POST http://localhost:${PORT}/api/query  body={"input":"react hooks"}`);

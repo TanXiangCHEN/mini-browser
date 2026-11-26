@@ -235,6 +235,15 @@
           >
             译
           </button>
+          <button
+            class="icon-btn"
+            id="btnReader"
+            type="button"
+            title="阅读模式（剥离正文，纯本地排版）"
+            aria-label="阅读模式"
+          >
+            📖
+          </button>
           <button class="icon-btn" id="btnSettings" type="button" title="设置" aria-label="设置">
             ⚙
           </button>
@@ -334,6 +343,8 @@
     <div class="toast" id="toast"></div>
     <div class="modal-root" id="modalRoot" hidden></div>
 
+    <!-- 纯函数先加载：app.js 顶部即取 window.MB_PURE（传统脚本，不能用 defer） -->
+    <script src="app/ui-pure.cjs"></script>
     <!-- 不带 defer：保持原内联脚本的同步执行语义（原先它在 body 末尾同步跑，init() 依赖当时 DOM 已就绪） -->
     <script src="app.js"></script>
   </body>

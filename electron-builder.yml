@@ -20,6 +20,8 @@ files:
   - app.css
   - app.js
   - liquid-start.js
+  # 渲染层纯函数（app.js 顶部取 window.MB_PURE）；缺它 UI 会直接抛错白屏
+  - app/**/*
   - electron/**/*
   # 主进程只 import electron / node:* 与 electron/ 下相对模块（由
   # scripts/check-security.mjs 硬断言）。electron-builder 默认仍会把 package.json
@@ -33,6 +35,12 @@ files:
   - '!electron/adblock/content-preload.cjs' # 死文件：去广告 CSS 早已并入 grabber/content-preload.cjs
   - '!electron/grabber/selftest.mjs'
   - '!electron/reputation/seeds.json' # 构建期明文种子：仅用于生成 blocklist.json，运行时不进包
+  # 类型声明：只为 tsc 服务，运行时不加载，没必要进安装包（也避免包清单里出现无意义条目）
+  - '!electron/**/*.d.mts'
+  - '!electron/**/*.d.ts'
+  # 装机版本地检索引擎（build-engine.mjs 产物）：预编译 JS + 精简依赖 + 模型。
+  # 必须在所有 ! 规则之后，electron-builder 按出现顺序求值，后写的 include 才能覆盖排除。
+  - engine/**/*
 
 # 不打 asar：content preload 与 UI preload 都是 .cjs，散文件可避开
 # asar 内 preload + sandbox 的兼容差异，也让文件级回滚成为可能。

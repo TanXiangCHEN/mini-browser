@@ -18,6 +18,10 @@ export default [
       'release/**',
       'out/**',
       'dist/**',
+      // 装机版引擎产物（build-engine.mjs 生成）：24k+ 行的打包代码，
+      // 对生成物做 lint 只会产生 no-undef 噪声（实测 84 条），
+      // 真正的源文件在 src/ 与 demo/ 下，已被正常覆盖。
+      'engine/**',
       '.tmp/**',
       '.box-agent/**',
       '.box-agent-scratch/**',
@@ -34,6 +38,11 @@ export default [
       // 结果本地 lint 永远红、真正需要关注的错误被噪声淹没。
       '_fmtprobe/**',
       '_fmtprobe.js',
+      // 以 _ 开头的一次性探针（本项目历史上用过 _ast*.mjs 等做结构分析）。
+      // 它们不进库、也不在干净 clone 上存在，不该影响 lint 判定。
+      '_*.mjs',
+      '_*.json',
+      '_*.txt',
       'probe-*.mjs',
       'probe-*.cjs',
       '.tmp-ai-desktop*/**',
