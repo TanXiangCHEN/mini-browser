@@ -91,25 +91,27 @@ export function detectQueryLang(text: string): QueryLang {
  *
  * 实测（holdout2 / hard#1，完整曲线在 eval/thresholds.bge-small-zh-v1.5.json）：
  * - 全局 0.75：         68.18% / 82.76%，误召回 31.25%，零结果 11.69%
- * - 本表（分语种）：     69.48% / 83.62%，误召回 31.25%，零结果 11.04%
- *   即：召回 +1.3pp、零结果 −0.65pp，误召回持平。
- * - ko / en 降到 0.70：0.75 在 holdout2 上会各掉 1 条正例（en 在 hard 上还掉 1 条）；
- *   ru / pt 抬到 0.85、de / es 抬到 0.80：holdout2 召回不动，只是挡掉近义负例
+ * - 本表（分语种）：     69.48% / 83.62%，误召回 29.17%，零结果 11.04%
+ *   即：召回 +1.3pp、零结果 −0.65pp、误召回 −2pp。
+ * - ko / en 取 0.72（0.70 与 0.75 的半步）：相对 0.70 召回一条不掉，
+ *   误召回各少一条（hard 24%→22%、holdout2 31.25%→29.17%）；
+ *   到 0.75 就开始掉召回（ko 在 holdout2 掉 1 条，en 两边各掉 1 条）。
+ * - ru / pt 抬到 0.85、de / es 抬到 0.80：holdout2 召回不动，只是挡掉近义负例
  *   （pt 在 hard 上掉 1 条，仍在容忍内）。
  *
  * 没选更激进的「zh/fr 也降到 0.70」：两个语种在这两个集合上召回都不会涨，
- * 只会让 holdout2 误召回从 31.25% 回到 33.33%——用 2pp 噪声换 0 召回，不划算。
+ * 只会让 holdout2 误召回涨回去——用噪声换 0 召回，不划算。
  */
 export const MIN_VEC_SCORE_BY_LANG: Record<QueryLang, number> = {
   zh: 0.75,
   ja: 0.75,
-  ko: 0.7,
+  ko: 0.72,
   ru: 0.85,
   fr: 0.75,
   de: 0.8,
   es: 0.8,
   pt: 0.85,
-  en: 0.7,
+  en: 0.72,
   other: MIN_VEC_SCORE,
 };
 

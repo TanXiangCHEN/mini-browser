@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T05:39:26.210Z",
+  "generatedAt": "2026-11-26T06:18:38.843Z",
   "model": "bge-small-zh-v1.5",
   "calibrationSet": "eval/queries.hard.jsonl",
   "primarySet": "eval/queries.holdout2.jsonl",
@@ -8,6 +8,7 @@
     0.6,
     0.65,
     0.7,
+    0.72,
     0.75,
     0.8,
     0.85
@@ -17,13 +18,13 @@
   "map": {
     "zh": 0.75,
     "ja": 0.75,
-    "ko": 0.7,
+    "ko": 0.72,
     "ru": 0.85,
     "fr": 0.75,
     "de": 0.8,
     "es": 0.8,
     "pt": 0.85,
-    "en": 0.7
+    "en": 0.72
   },
   "decisions": [
     {
@@ -56,7 +57,7 @@
         "hard": 7,
         "holdout2": 23
       },
-      "chosen": 0.7,
+      "chosen": 0.72,
       "baseRecall": {
         "hard": 0.8571428571428571,
         "holdout2": 0.7391304347826086
@@ -128,7 +129,7 @@
         "hard": 26,
         "holdout2": 16
       },
-      "chosen": 0.7,
+      "chosen": 0.72,
       "baseRecall": {
         "hard": 0.9615384615384616,
         "holdout2": 0.6875
@@ -147,6 +148,10 @@
           "hits": 25
         },
         "0.7": {
+          "positives": 26,
+          "hits": 25
+        },
+        "0.72": {
           "positives": 26,
           "hits": 25
         },
@@ -176,6 +181,10 @@
           "positives": 16,
           "hits": 12
         },
+        "0.72": {
+          "positives": 16,
+          "hits": 12
+        },
         "0.75": {
           "positives": 16,
           "hits": 12
@@ -199,6 +208,10 @@
           "hits": 12
         },
         "0.7": {
+          "positives": 13,
+          "hits": 12
+        },
+        "0.72": {
           "positives": 13,
           "hits": 12
         },
@@ -228,6 +241,10 @@
           "positives": 7,
           "hits": 6
         },
+        "0.72": {
+          "positives": 7,
+          "hits": 6
+        },
         "0.75": {
           "positives": 7,
           "hits": 6
@@ -251,6 +268,10 @@
           "hits": 13
         },
         "0.7": {
+          "positives": 17,
+          "hits": 13
+        },
+        "0.72": {
           "positives": 17,
           "hits": 13
         },
@@ -280,6 +301,10 @@
           "positives": 5,
           "hits": 4
         },
+        "0.72": {
+          "positives": 5,
+          "hits": 4
+        },
         "0.75": {
           "positives": 5,
           "hits": 4
@@ -303,6 +328,10 @@
           "hits": 13
         },
         "0.7": {
+          "positives": 14,
+          "hits": 13
+        },
+        "0.72": {
           "positives": 14,
           "hits": 13
         },
@@ -332,6 +361,10 @@
           "positives": 10,
           "hits": 8
         },
+        "0.72": {
+          "positives": 10,
+          "hits": 8
+        },
         "0.75": {
           "positives": 10,
           "hits": 8
@@ -355,6 +388,10 @@
           "hits": 6
         },
         "0.7": {
+          "positives": 8,
+          "hits": 6
+        },
+        "0.72": {
           "positives": 8,
           "hits": 6
         },
@@ -386,6 +423,10 @@
           "positives": 23,
           "hits": 17
         },
+        "0.72": {
+          "positives": 23,
+          "hits": 17
+        },
         "0.75": {
           "positives": 23,
           "hits": 16
@@ -409,6 +450,10 @@
           "hits": 16
         },
         "0.7": {
+          "positives": 20,
+          "hits": 16
+        },
+        "0.72": {
           "positives": 20,
           "hits": 16
         },
@@ -438,6 +483,10 @@
           "positives": 22,
           "hits": 15
         },
+        "0.72": {
+          "positives": 22,
+          "hits": 15
+        },
         "0.75": {
           "positives": 22,
           "hits": 15
@@ -461,6 +510,10 @@
           "hits": 8
         },
         "0.7": {
+          "positives": 14,
+          "hits": 8
+        },
+        "0.72": {
           "positives": 14,
           "hits": 8
         },
@@ -490,6 +543,10 @@
           "positives": 13,
           "hits": 8
         },
+        "0.72": {
+          "positives": 13,
+          "hits": 8
+        },
         "0.75": {
           "positives": 13,
           "hits": 8
@@ -513,6 +570,10 @@
           "hits": 10
         },
         "0.7": {
+          "positives": 14,
+          "hits": 10
+        },
+        "0.72": {
           "positives": 14,
           "hits": 10
         },
@@ -542,6 +603,10 @@
           "positives": 16,
           "hits": 10
         },
+        "0.72": {
+          "positives": 16,
+          "hits": 10
+        },
         "0.75": {
           "positives": 16,
           "hits": 10
@@ -568,6 +633,10 @@
           "positives": 16,
           "hits": 11
         },
+        "0.72": {
+          "positives": 16,
+          "hits": 11
+        },
         "0.75": {
           "positives": 16,
           "hits": 10
@@ -591,6 +660,10 @@
           "hits": 12
         },
         "0.7": {
+          "positives": 16,
+          "hits": 12
+        },
+        "0.72": {
           "positives": 16,
           "hits": 12
         },

@@ -37,7 +37,11 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { embed, embedBatch, warmupEmbedder } from '../demo/embed';
-import { MIN_VEC_SCORE, gateVecCandidates } from '../src/recall/vecConfig';
+import {
+  MIN_VEC_SCORE,
+  MIN_VEC_SCORE_BY_LANG,
+  gateVecCandidates,
+} from '../src/recall/vecConfig';
 import { DAY_MS, SEED_ENTRIES, type SeedEntry } from '../demo/seedData';
 import {
   HotIndex,
@@ -833,6 +837,12 @@ async function runEval(opts: {
   await warmupEmbedder();
   // store 侧与 eval 侧二次过滤用同一个下限；--min-vec 可同时覆盖两处做阈值扫描
   const vecFloor = opts.minVecScore ?? MIN_VEC_SCORE;
+  // 没显式给 --min-vec 时，store 侧是**按查询语种**取阈值的；
+  // 这里如果还打印一个全局数字，读日志的人会以为阈值没生效。
+  const vecFloorText =
+    opts.minVecScore === null || opts.minVecScore === undefined
+      ? `按查询语种（min=${Math.min(...Object.values(MIN_VEC_SCORE_BY_LANG))}, max=${Math.max(...Object.values(MIN_VEC_SCORE_BY_LANG))}）`
+      : String(vecFloor);
   const evalNow = Date.now();
   const docs =
     opts.entries !== null
@@ -1335,7 +1345,7 @@ async function runEval(opts: {
       `索引规模：documents=${storeStats.documents ?? 0}, aliases=${storeStats.aliases ?? 0}, chunks=${storeStats.chunks ?? 0}, db=${((storeStats.dbBytes ?? 0) / 1024).toFixed(1)} KiB（临时库 ${dbPath}）`,
     );
     console.log(
-      `阈值：minFtsScore=${opts.minFtsScore ?? '默认'}, minVecScore=${vecFloor}（融合前另有 vec 查询级置信门控）`,
+      `阈值：minFtsScore=${opts.minFtsScore ?? '默认'}, minVecScore=${vecFloorText}（融合前另有 vec 查询级置信门控）`,
     );
     console.log(
       `排序配置：源归一化=${opts.sourceNormalization}（权重×${opts.sourceScale}）  match 权重=${opts.matchWeight ?? '默认 3.0'}  匹配质量=${opts.matchQuality}${opts.constantHot ? '  热表特征=常量（对照）' : ''}`,

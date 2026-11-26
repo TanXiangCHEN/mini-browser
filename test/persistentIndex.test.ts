@@ -832,7 +832,7 @@ describe('落盘持久化：schema 与向量', () => {
         { id: 'b', url: 'https://b.com/', title: 'beta', embedding: [0, 1] },
         { id: 'c', url: 'https://c.com/', title: 'mix', embedding: [0.8, 0.6] },
       ]);
-      // en 的下限 0.70：a(1.0) 与 c(0.8) 都在线上
+      // en 的下限 0.72：a(1.0) 与 c(0.8) 都在线上
       const en = await index.vec.search('array', ctx());
       expect(en.map((x) => x.url)).toEqual(['https://a.com/', 'https://c.com/']);
       // ru 的下限 0.85：只剩 a；c 被挡掉

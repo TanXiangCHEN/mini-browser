@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T05:43:40.781Z",
+  "generatedAt": "2026-11-26T06:20:02.645Z",
   "mode": "ranker (min-max 归一化 + 多特征融合)",
   "synthetic": false,
   "corpusVersion": "corpus-v5-real-2026-11-10",
@@ -41,7 +41,7 @@
     "tsx": "4.23.15",
     "platform": "win32",
     "arch": "x64",
-    "implementationSha256": "4b5fa4bf76720b466ba329c6b21428892b29a1db8488e53eb13d788e000a1fcf"
+    "implementationSha256": "16618d67c018b6bb1f46492dde52956f3c34c3d590a9fe245e1d8fb4473c72d2"
   },
   "queryCount": 202,
   "positiveCount": 154,
@@ -51,26 +51,26 @@
     "recallAt10": 0.6948051948051948,
     "top1": 0.6428571428571429,
     "zeroResultRate": 0.11038961038961038,
-    "falseRecallRate": 0.3125,
-    "p95LatencyMs": 21.332500000000437
+    "falseRecallRate": 0.2916666666666667,
+    "p95LatencyMs": 18.738400000000183
   },
   "latencySamplesMs": [
-    22.319900000000416,
-    21.97110000000066,
-    20.131900000000314,
-    21.332500000000437,
-    21.24959999999919
+    17.959399999999732,
+    19.588299999999435,
+    20.099099999999453,
+    18.738400000000183,
+    17.799799999998868
   ],
   "warmupSamplesMs": [
-    21.77559999999994
+    18.989199999999983
   ],
   "metricsAcceptable": {
     "mrr": 0.6581246134817563,
     "recallAt10": 0.6948051948051948,
     "top1": 0.6428571428571429,
     "zeroResultRate": 0.11038961038961038,
-    "falseRecallRate": 0.3125,
-    "p95LatencyMs": 22.319900000000416
+    "falseRecallRate": 0.2916666666666667,
+    "p95LatencyMs": 17.959399999999732
   },
   "byVariantAcceptable": {
     "holdTailSpan": {
@@ -79,7 +79,7 @@
       "top1": 0.2857142857142857,
       "zeroResultRate": 0.22077922077922077,
       "falseRecallRate": 0,
-      "p95LatencyMs": 29.009899999999107
+      "p95LatencyMs": 21.71600000000035
     },
     "holdShort": {
       "mrr": 1,
@@ -87,7 +87,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 13.887300000000323
+      "p95LatencyMs": 9.525100000000748
     },
     "holdNearMiss2": {
       "mrr": 0,
@@ -106,7 +106,7 @@
       "top1": 0.2857142857142857,
       "zeroResultRate": 0.22077922077922077,
       "falseRecallRate": 0,
-      "p95LatencyMs": 29.009899999999107
+      "p95LatencyMs": 21.71600000000035
     },
     "holdShort": {
       "mrr": 1,
@@ -114,7 +114,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 13.887300000000323
+      "p95LatencyMs": 9.525100000000748
     },
     "holdNearMiss2": {
       "mrr": 0,
@@ -404,7 +404,7 @@
       "top1": 0.6428571428571429,
       "zeroResultRate": 0.11038961038961038,
       "falseRecallRate": 0,
-      "p95LatencyMs": 22.319900000000416
+      "p95LatencyMs": 17.959399999999732
     },
     "true": {
       "mrr": 0,
@@ -420,9 +420,7 @@
       "query": "{#each filtertodos(filter, todos) as todo (todo.id)} <li cla function update(updatedtodo) { todo = { ...todo, ...updatedt",
       "expectedUrl": "https://developer.mozilla.org/ko/docs/conflicting/Learn_web_development/Core/Frameworks_libraries_4ba249da5c10e42e479924fd181058b287e95ced2854d2f79b63c08e1e66aa6d",
       "top": [
-        "https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/getTargetElement",
-        "https://developer.mozilla.org/zh-TW/docs/Web/JavaScript/Reference/Global_Objects/Promise/catch",
-        "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@import/layer_function"
+        "https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/getTargetElement"
       ]
     },
     {
@@ -430,7 +428,6 @@
       "expectedUrl": "https://developer.mozilla.org/ko/docs/Learn_web_development/Core/Styling_basics/Handling_conflicts",
       "top": [
         "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@import/layer_function",
-        "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:required",
         "https://developer.mozilla.org/zh-TW/docs/Web/JavaScript/Reference/Global_Objects/Array/pop"
       ]
     },
@@ -528,8 +525,7 @@
       "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Properties/place-content",
       "top": [
         "https://developer.mozilla.org/en-US/docs/Web/API/AudioData/AudioData",
-        "https://docs.python.org/3/tutorial/whatnow.html",
-        "https://developer.mozilla.org/en-US/docs/Web/API/MIDIAccess/outputs"
+        "https://docs.python.org/3/tutorial/whatnow.html"
       ]
     },
     {

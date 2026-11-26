@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T05:43:20.440Z",
+  "generatedAt": "2026-11-26T06:19:45.503Z",
   "mode": "ranker (min-max 归一化 + 多特征融合)",
   "synthetic": false,
   "corpusVersion": "corpus-v5-real-2026-11-10",
@@ -41,7 +41,7 @@
     "tsx": "4.23.15",
     "platform": "win32",
     "arch": "x64",
-    "implementationSha256": "4b5fa4bf76720b466ba329c6b21428892b29a1db8488e53eb13d788e000a1fcf"
+    "implementationSha256": "16618d67c018b6bb1f46492dde52956f3c34c3d590a9fe245e1d8fb4473c72d2"
   },
   "queryCount": 166,
   "positiveCount": 116,
@@ -51,26 +51,26 @@
     "recallAt10": 0.8362068965517241,
     "top1": 0.7672413793103449,
     "zeroResultRate": 0.034482758620689655,
-    "falseRecallRate": 0.24,
-    "p95LatencyMs": 24.830299999999625
+    "falseRecallRate": 0.22,
+    "p95LatencyMs": 26.13340000000062
   },
   "latencySamplesMs": [
-    26.251399999999194,
-    23.389800000000832,
-    25.346400000000358,
-    24.830299999999625,
-    24.150399999998626
+    27.310600000000704,
+    26.13340000000062,
+    25.96219999999994,
+    25.49200000000019,
+    26.975099999999657
   ],
   "warmupSamplesMs": [
-    30.64760000000024
+    26.58480000000054
   ],
   "metricsAcceptable": {
     "mrr": 0.7908045977011494,
     "recallAt10": 0.8362068965517241,
     "top1": 0.7672413793103449,
     "zeroResultRate": 0.034482758620689655,
-    "falseRecallRate": 0.24,
-    "p95LatencyMs": 26.251399999999194
+    "falseRecallRate": 0.22,
+    "p95LatencyMs": 27.310600000000704
   },
   "byVariantAcceptable": {
     "hardBodyGap": {
@@ -79,7 +79,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 26.251399999999194
+      "p95LatencyMs": 24.265699999999924
     },
     "hardTitleGap": {
       "mrr": 1,
@@ -87,7 +87,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 19.128500000000713
+      "p95LatencyMs": 17.24329999999827
     },
     "hardSpanPair": {
       "mrr": 0.5146666666666667,
@@ -95,7 +95,7 @@
       "top1": 0.46,
       "zeroResultRate": 0.08,
       "falseRecallRate": 0,
-      "p95LatencyMs": 30.07510000000002
+      "p95LatencyMs": 27.793800000001283
     },
     "hardNearMiss": {
       "mrr": 0,
@@ -114,7 +114,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 26.251399999999194
+      "p95LatencyMs": 24.265699999999924
     },
     "hardTitleGap": {
       "mrr": 1,
@@ -122,7 +122,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 19.128500000000713
+      "p95LatencyMs": 17.24329999999827
     },
     "hardSpanPair": {
       "mrr": 0.5146666666666667,
@@ -130,7 +130,7 @@
       "top1": 0.46,
       "zeroResultRate": 0.08,
       "falseRecallRate": 0,
-      "p95LatencyMs": 30.07510000000002
+      "p95LatencyMs": 27.793800000001283
     },
     "hardNearMiss": {
       "mrr": 0,
@@ -470,7 +470,7 @@
       "top1": 0.7672413793103449,
       "zeroResultRate": 0.034482758620689655,
       "falseRecallRate": 0,
-      "p95LatencyMs": 26.251399999999194
+      "p95LatencyMs": 27.310600000000704
     },
     "true": {
       "mrr": 0,
