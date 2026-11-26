@@ -1,0 +1,616 @@
+{
+  "generatedAt": "2026-11-26T10:42:58.448Z",
+  "mode": "ranker (min-max 归一化 + 多特征融合)",
+  "synthetic": false,
+  "corpusVersion": "corpus-v5-real-2026-11-10",
+  "corpus": {
+    "pages": 840,
+    "canonicalPages": 840,
+    "mirrors": 0,
+    "archives": 0,
+    "groups": 0,
+    "ambiguousPages": 0,
+    "source": "真实网页抓取（corpus.real.jsonl；非合成）"
+  },
+  "dataset": {
+    "corpus": {
+      "pages": 840,
+      "sha256": "2eb3450e3b05aa1f2fa1eb13953ea3593815c0cd90f15acacb2d348680ac4fc3"
+    },
+    "queries": {
+      "count": 183,
+      "sha256": "dc9ae054db506e7eedb080ae4c39265937c64cdd3df47d145fd6b8985a758b2f"
+    }
+  },
+  "config": {
+    "useRanker": true,
+    "sourceNormalization": "perListMinMax",
+    "sourceScale": 1,
+    "matchWeight": null,
+    "matchQuality": "coverage",
+    "constantHot": false,
+    "minFtsScore": null,
+    "minVecScore": null,
+    "vecWeight": null,
+    "warmupPasses": 1,
+    "latencySamples": 5
+  },
+  "configNote": "ranker=on；源归一化=perListMinMax（权重×1）；match 权重=默认 3.0；匹配质量=coverage；vec 源权重=默认 0.05；延迟口径=整遍预热 1 次（结果丢弃）+ 5 次采样取 p95 中位数；热表特征=visits 按 URL 哈希合成；lastVisit 来自抓取页 updatedAt；语料=真实网页抓取（corpus.real.jsonl），查询=从真实页面文本派生（非用户日志）",
+  "runtime": {
+    "node": "v24.21.0",
+    "tsx": "4.23.15",
+    "platform": "win32",
+    "arch": "x64",
+    "implementationSha256": "28cf9a85044efb9fdc5fc90088f0f926a89ad5262999370757bd905df3532d55"
+  },
+  "queryCount": 183,
+  "positiveCount": 152,
+  "negativeCount": 31,
+  "metrics": {
+    "mrr": 0.8717105263157895,
+    "recallAt10": 0.875,
+    "top1": 0.868421052631579,
+    "zeroResultRate": 0.09868421052631579,
+    "falseRecallRate": 0.1935483870967742,
+    "p95LatencyMs": 19.48239999999896
+  },
+  "latencySamplesMs": [
+    20.855800000000272,
+    20.85570000000007,
+    19.48239999999896,
+    18.701100000000224,
+    18.356700000000274
+  ],
+  "warmupSamplesMs": [
+    18.999299999999494
+  ],
+  "metricsAcceptable": {
+    "mrr": 0.8717105263157895,
+    "recallAt10": 0.875,
+    "top1": 0.868421052631579,
+    "zeroResultRate": 0.09868421052631579,
+    "falseRecallRate": 0.1935483870967742,
+    "p95LatencyMs": 20.855800000000272
+  },
+  "byVariantAcceptable": {
+    "hold5DeepAnchor": {
+      "mrr": 0.7705882352941177,
+      "recallAt10": 0.7764705882352941,
+      "top1": 0.7647058823529411,
+      "zeroResultRate": 0.17647058823529413,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 20.855800000000272
+    },
+    "hold5DeepRecall": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 24.351699999999255
+    },
+    "hold5DeepPair5": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 18.6890999999996
+    },
+    "hold5NearMiss5": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "acceptableApplied": {},
+  "byVariant": {
+    "hold5DeepAnchor": {
+      "mrr": 0.7705882352941177,
+      "recallAt10": 0.7764705882352941,
+      "top1": 0.7647058823529411,
+      "zeroResultRate": 0.17647058823529413,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 20.855800000000272
+    },
+    "hold5DeepRecall": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 24.351699999999255
+    },
+    "hold5DeepPair5": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 18.6890999999996
+    },
+    "hold5NearMiss5": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "bySubset": {
+    "hold5DeepAnchor.zh": {
+      "n": 18,
+      "positives": 18,
+      "literalUnreachable": 18,
+      "zeroResult": 0,
+      "hits": 17,
+      "mrr": 0.9444444444444444,
+      "top1": 0.9444444444444444,
+      "recallAt10": 0.9444444444444444
+    },
+    "hold5DeepRecall.zh": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 8,
+      "zeroResult": 0,
+      "hits": 8,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepPair5.zh": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 6,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5NearMiss5.zh": {
+      "n": 8,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold5DeepAnchor.en": {
+      "n": 15,
+      "positives": 15,
+      "literalUnreachable": 15,
+      "zeroResult": 3,
+      "hits": 12,
+      "mrr": 0.7666666666666667,
+      "top1": 0.7333333333333333,
+      "recallAt10": 0.8
+    },
+    "hold5DeepRecall.en": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 7,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepPair5.en": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5NearMiss5.en": {
+      "n": 7,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold5DeepAnchor.es": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 11,
+      "zeroResult": 4,
+      "hits": 6,
+      "mrr": 0.5454545454545454,
+      "top1": 0.5454545454545454,
+      "recallAt10": 0.5454545454545454
+    },
+    "hold5DeepRecall.es": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepPair5.es": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5NearMiss5.es": {
+      "n": 4,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold5DeepAnchor.fr": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 9,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 0.7777777777777778,
+      "top1": 0.7777777777777778,
+      "recallAt10": 0.7777777777777778
+    },
+    "hold5DeepRecall.fr": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepPair5.fr": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 3,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5NearMiss5.fr": {
+      "n": 4,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold5DeepAnchor.pt": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 8,
+      "zeroResult": 2,
+      "hits": 6,
+      "mrr": 0.75,
+      "top1": 0.75,
+      "recallAt10": 0.75
+    },
+    "hold5DeepRecall.pt": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepPair5.pt": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 3,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5NearMiss5.pt": {
+      "n": 3,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold5DeepAnchor.de": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 7,
+      "zeroResult": 2,
+      "hits": 5,
+      "mrr": 0.7142857142857143,
+      "top1": 0.7142857142857143,
+      "recallAt10": 0.7142857142857143
+    },
+    "hold5DeepRecall.de": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 3,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepPair5.de": {
+      "n": 2,
+      "positives": 2,
+      "literalUnreachable": 2,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepAnchor.ko": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 7,
+      "zeroResult": 1,
+      "hits": 6,
+      "mrr": 0.8571428571428571,
+      "top1": 0.8571428571428571,
+      "recallAt10": 0.8571428571428571
+    },
+    "hold5DeepRecall.ko": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 3,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepPair5.ko": {
+      "n": 2,
+      "positives": 2,
+      "literalUnreachable": 2,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5NearMiss5.ko": {
+      "n": 4,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold5DeepAnchor.ru": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 3,
+      "hits": 2,
+      "mrr": 0.4,
+      "top1": 0.4,
+      "recallAt10": 0.4
+    },
+    "hold5DeepRecall.ru": {
+      "n": 2,
+      "positives": 2,
+      "literalUnreachable": 2,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepPair5.ru": {
+      "n": 2,
+      "positives": 2,
+      "literalUnreachable": 2,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepAnchor.ja": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepRecall.ja": {
+      "n": 2,
+      "positives": 2,
+      "literalUnreachable": 2,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5DeepPair5.ja": {
+      "n": 2,
+      "positives": 2,
+      "literalUnreachable": 2,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold5NearMiss5.ja": {
+      "n": 1,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    }
+  },
+  "byAmbiguous": {
+    "false": {
+      "mrr": 0.8717105263157895,
+      "recallAt10": 0.875,
+      "top1": 0.868421052631579,
+      "zeroResultRate": 0.09868421052631579,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 20.855800000000272
+    },
+    "true": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "failures": [
+    {
+      "query": "Element.getClientRects() document.documentElement.scrollTop || document.body.scrollTo",
+      "expectedUrl": "https://developer.mozilla.org/zh-CN/docs/Web/API/Element/getClientRects",
+      "top": [
+        "https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/getTargetElement",
+        "https://developer.mozilla.org/en-US/docs/Glossary/Media/CSS",
+        "https://docs.python.org/3/tutorial/whatnow.html"
+      ]
+    },
+    {
+      "query": "smtplib Also sets several informational attributes: the message retu",
+      "expectedUrl": "https://docs.python.org/3/library/smtplib.html",
+      "top": []
+    },
+    {
+      "query": "binascii Convert Base85 data back to binary and return the binary dat",
+      "expectedUrl": "https://docs.python.org/3/library/binascii.html",
+      "top": []
+    },
+    {
+      "query": "Using the Permissions API navigator.permissions.query({ name: \"geolocation\" }).then((r",
+      "expectedUrl": "https://developer.mozilla.org/en-US/docs/Web/API/Permissions_API/Using_the_Permissions_API",
+      "top": []
+    },
+    {
+      "query": "element.innerHTML Aunque esto, el ejemplo 2, puede parecer un ataque cross-sit",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Web/API/Element/innerHTML",
+      "top": []
+    },
+    {
+      "query": "background-image Valor calculadoas specified, but with <url> values made abso",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Web/CSS/Reference/Properties/background-image",
+      "top": [
+        "https://docs.python.org/3/howto/urllib2.html",
+        "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Selectors/:required",
+        "https://developer.mozilla.org/pt-BR/docs/Web/JavaScript/Reference/Global_Objects/String/fontcolor"
+      ]
+    },
+    {
+      "query": "HTMLAnchorElement Es un String que representa el elemento de búsqueda, incluid",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Web/API/HTMLAnchorElement",
+      "top": []
+    },
+    {
+      "query": "X-Frame-Options Para hacer que IIS envíe el encabezado X-Frame-Options, agre",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Web/HTTP/Reference/Headers/X-Frame-Options",
+      "top": []
+    },
+    {
+      "query": "API de Notificaciones Incluye el controlador onnotificationclick, para activar fun",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Web/API/Notifications_API",
+      "top": []
+    },
+    {
+      "query": "IDBIndex Renvoie un booléen qui indique comment l'index gère le chemi",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/API/IDBIndex",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Web/API/HTMLOptionElement/index",
+        "https://developer.mozilla.org/fr/docs/Web/HTML/Reference/Attributes/rel/compression-dictionary",
+        "https://developer.mozilla.org/fr/docs/Web/Accessibility/Guides/Understanding_WCAG/Text_labels_and_names"
+      ]
+    },
+    {
+      "query": "Extension pages Le dépôt webextensions-examples sur GitHub contient plusieur",
+      "expectedUrl": "https://developer.mozilla.org/fr/docs/Mozilla/Add-ons/WebExtensions/user_interface/Extension_pages",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Mozilla/Add-ons/WebExtensions/API/extension/lastError"
+      ]
+    },
+    {
+      "query": "IDBCursor PREVUNIQUE: \"prevunique\" : The cursor shows all records, exc",
+      "expectedUrl": "https://developer.mozilla.org/pt-BR/docs/Web/API/IDBCursor",
+      "top": []
+    },
+    {
+      "query": "Desenvolvimento de jogos Lista dos frameworks HTML5 mais populares para jogos, juntam",
+      "expectedUrl": "https://developer.mozilla.org/pt-BR/docs/Games",
+      "top": []
+    },
+    {
+      "query": "encodeURI() console.log(encodeURIComponent(set3)); // ABC%20abc%20123 (t",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/JavaScript/Reference/Global_Objects/encodeURI",
+      "top": []
+    },
+    {
+      "query": "Attr Der Attributwert, eine Zeichenkette, die mit dieser Eigensch",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/API/Attr",
+      "top": []
+    },
+    {
+      "query": "XML 파싱 및 직렬화 oFile.append(\"{5872365E-67D1-4AFD-9480-FD293BEBD20D}\"); // G",
+      "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/XML/Guides/Parsing_and_serializing_XML",
+      "top": []
+    },
+    {
+      "query": "clamp() clamp() позволяет вам установить размер шрифта, который изме",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/CSS/Reference/Values/clamp",
+      "top": []
+    },
+    {
+      "query": "clamp() This page was last modified on 7 нояб. 2025 г. by MDN contri",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/CSS/Reference/Values/clamp",
+      "top": []
+    },
+    {
+      "query": "WebGL This page was last modified on 29 апр. 2026 г. by MDN contri",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/API/WebGL_API",
+      "top": []
+    }
+  ],
+  "baselineNote": "本基线使用 eval/corpus.real.jsonl：真实抓取的网页（MDN / Python docs），保留导航、代码块、多语言混排与模板句等原生噪声；查询集 eval/queries.real.jsonl 从这些真实页面的标题与正文派生，每条经字面唯一性探测后才保留，expectedUrl 即来源页。重要边界：查询仍是「从文档派生」，不是真实用户地址栏日志——本基线解决的是语料分布问题，没有解决查询分布问题，结论不得外推到真实流量。与 v3 合成语料基线的数字跨语料不可比：语料规模、查询条数、变体构成、分块数量全都不同。向量通道仍为同一本地 ONNX 模型（384 维 / 50 语言），阈值沿用 v3 标定值（MIN_VEC_SCORE=0.45、VEC_QUERY_FLOOR=0.65、VEC_RELATIVE_MARGIN=0.12、VEC_MARGIN_THRESHOLD=0.12）——刻意不做按本语料重新调参，避免对单一语料过拟合；若要评估阈值迁移性，应另跑 eval:calibrate:real 对照。延迟口径（本版基线重建时统一）：计时前完整预热 1 遍查询集（--warmup-passes 1，结果丢弃），再跑 5 遍独立延迟采样取 p95 中位数；模型加载与首次推理始终在计时区间外。预热只稳定「本进程内」状态，不能消除跨进程冷/热双峰（同态内抖动 ≤~4ms，跨进程冷/热相对差 ~40%）；该双峰来自每次评估启新进程的冷/热状态、非代码回归；--compare 对 p95 做模式感知（相对差三区带：≤30% 同态 / 30%–75% 中间带标不可判定 / >75% 严重劣化），不误判 FAIL。config.warmupPasses / config.latencySamples 随基线落盘。"
+}

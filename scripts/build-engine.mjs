@@ -167,6 +167,13 @@ async function main() {
     console.log(`[engine]   ${entry} → ${out}`);
   }
 
+  // 1b) kernelServer.mjs 由 server 侧用 URL 拼接后动态 import（见 demo/server.ts 的
+  //     new URL('./kernelServer.mjs', import.meta.url)），esbuild 不会把它内联进
+  //     server.mjs。装机版必须原样放到产物根，否则引擎启动即报
+  //     `Cannot find module ...\engine\kernelServer.mjs`，/app 完整模式不可用。
+  copyFileSync(join(ROOT, 'demo', 'kernelServer.mjs'), join(OUT, 'kernelServer.mjs'));
+  console.log('[engine]   demo/kernelServer.mjs → kernelServer.mjs');
+
   // 2) 模型文件（config / tokenizer / onnx 全量）
   const modelSrc = join(ROOT, 'models', defaultModel);
   if (!existsSync(modelSrc)) throw new Error(`缺少模型目录：${modelSrc}`);

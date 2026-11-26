@@ -1,0 +1,180 @@
+{
+  "generatedAt": "2026-11-26T11:37:28.373Z",
+  "source": "eval/corpus.real.jsonl（真实网页语料，逐字取词，无模板、无改写）",
+  "purpose": "标定集：用来选「每篇块向量数」，选完必须在 hard#1 + holdout2 复核",
+  "total": 183,
+  "positives": 152,
+  "negatives": 31,
+  "byVariant": {
+    "hold5DeepAnchor": {
+      "total": 85,
+      "positives": 85
+    },
+    "hold5DeepRecall": {
+      "total": 38,
+      "positives": 38
+    },
+    "hold5DeepPair5": {
+      "total": 29,
+      "positives": 29
+    },
+    "hold5NearMiss5": {
+      "total": 31,
+      "positives": 0
+    }
+  },
+  "quota": {
+    "zh": 40,
+    "en": 34,
+    "es": 24,
+    "fr": 20,
+    "pt": 18,
+    "de": 16,
+    "ko": 16,
+    "ru": 12,
+    "ja": 10
+  },
+  "ratio": {
+    "hold5DeepAnchor": 0.45,
+    "hold5DeepRecall": 0.2,
+    "hold5DeepPair5": 0.15,
+    "hold5NearMiss5": 0.2
+  },
+  "deepOffset": 2500,
+  "minBody": 3000,
+  "chunkParams": {
+    "min": 120,
+    "max": 120
+  },
+  "chunkPosition": {
+    "n": 152,
+    "p50": 63.5,
+    "p90": 81.1
+  },
+  "languages": {
+    "zh": {
+      "pages": 431,
+      "longPages": 60,
+      "excludedHoldout4": 17,
+      "available": 43,
+      "kept": 40,
+      "variants": {
+        "hold5DeepAnchor": 18,
+        "hold5DeepRecall": 8,
+        "hold5DeepPair5": 6,
+        "hold5NearMiss5": 8
+      }
+    },
+    "en": {
+      "pages": 89,
+      "longPages": 49,
+      "excludedHoldout4": 18,
+      "available": 31,
+      "kept": 34,
+      "variants": {
+        "hold5DeepAnchor": 15,
+        "hold5DeepRecall": 7,
+        "hold5DeepPair5": 5,
+        "hold5NearMiss5": 7
+      }
+    },
+    "es": {
+      "pages": 46,
+      "longPages": 27,
+      "excludedHoldout4": 12,
+      "available": 15,
+      "kept": 24,
+      "variants": {
+        "hold5DeepAnchor": 11,
+        "hold5DeepRecall": 5,
+        "hold5DeepPair5": 4,
+        "hold5NearMiss5": 4
+      }
+    },
+    "fr": {
+      "pages": 46,
+      "longPages": 21,
+      "excludedHoldout4": 12,
+      "available": 9,
+      "kept": 20,
+      "variants": {
+        "hold5DeepAnchor": 9,
+        "hold5DeepRecall": 4,
+        "hold5DeepPair5": 3,
+        "hold5NearMiss5": 4
+      }
+    },
+    "pt": {
+      "pages": 46,
+      "longPages": 19,
+      "excludedHoldout4": 12,
+      "available": 7,
+      "kept": 18,
+      "variants": {
+        "hold5DeepAnchor": 8,
+        "hold5DeepRecall": 4,
+        "hold5DeepPair5": 3,
+        "hold5NearMiss5": 3
+      }
+    },
+    "de": {
+      "pages": 44,
+      "longPages": 16,
+      "excludedHoldout4": 14,
+      "available": 2,
+      "kept": 12,
+      "variants": {
+        "hold5DeepAnchor": 7,
+        "hold5DeepRecall": 3,
+        "hold5DeepPair5": 2
+      }
+    },
+    "ko": {
+      "pages": 46,
+      "longPages": 17,
+      "excludedHoldout4": 14,
+      "available": 3,
+      "kept": 16,
+      "variants": {
+        "hold5DeepAnchor": 7,
+        "hold5DeepRecall": 3,
+        "hold5DeepPair5": 2,
+        "hold5NearMiss5": 4
+      }
+    },
+    "ru": {
+      "pages": 46,
+      "longPages": 12,
+      "excludedHoldout4": 10,
+      "available": 2,
+      "kept": 9,
+      "variants": {
+        "hold5DeepAnchor": 5,
+        "hold5DeepRecall": 2,
+        "hold5DeepPair5": 2
+      }
+    },
+    "ja": {
+      "pages": 46,
+      "longPages": 11,
+      "excludedHoldout4": 8,
+      "available": 3,
+      "kept": 10,
+      "variants": {
+        "hold5DeepAnchor": 5,
+        "hold5DeepRecall": 2,
+        "hold5DeepPair5": 2,
+        "hold5NearMiss5": 1
+      }
+    }
+  },
+  "constraints": [
+    "ground truth 天然成立：正例逐字来自目标页，负例全语料 0 页同时命中",
+    "词面 AND 唯一：正例只有目标页同时含查询的全部词",
+    "与 real / addressbar / hard / holdout2 / holdout3 / holdout4 零重叠",
+    "正例整串字面不可达（不许照抄就能中）",
+    "深处口径：正文偏移 ≥ 2500 字；块参数 120 字",
+    "holdout4 已用过的 url#偏移 直接跳过，避免同一句重复出题",
+    "holdout4 出过题的目标页整页排除：页面级零复用"
+  ]
+}

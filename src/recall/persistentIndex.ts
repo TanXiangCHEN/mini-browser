@@ -16,6 +16,10 @@ import { splitQueryHalves, subQueryFloor } from './subQuery';
 import type {
   BehaviorCtr,
   BehaviorRecord,
+  ChunkPlanStatus,
+  ChunkRebuildBatch,
+  ChunkRebuildResult,
+  ChunkVecUpdate,
   StoreAliasView,
   StoreCounts,
   StoreDocument,
@@ -44,6 +48,8 @@ export interface PersistentIndexOptions {
    * 与库内记录不一致时清空旧向量（保留正文与 FTS），避免用 384 维向量去比 512 维查询。
    */
   embedModelId?: string;
+  /** 当前 embedding 维度；用于开库时校验 `length(vec) - 4`，清掉维度不符的历史向量 */
+  embedDim?: number;
   /** 启用 HNSW 近邻图的向量文档数阈值（默认 DEFAULT_HNSW_MIN_NODES，0 = 禁用） */
   hnswMinNodes?: number;
   /** 生成查询向量与文档向量；支持同步假向量与异步真模型 */
@@ -104,6 +110,8 @@ export class PersistentIndex {
   private nextId = 0;
   private readonly pending = new Map<number, PendingEntry>();
   private readonly readyPromise: Promise<void>;
+  /** 老库块向量重建的进行中任务（重复调用复用同一个 Promise） */
+  private chunkBackfill: Promise<number> | null = null;
   private closed = false;
 
   constructor(opts: PersistentIndexOptions) {
@@ -125,6 +133,7 @@ export class PersistentIndex {
         minVecScore: opts.minVecScore ?? DEFAULT_MIN_VEC_SCORE,
         ...(typeof opts.chunkVecMargin === 'number' ? { chunkVecMargin: opts.chunkVecMargin } : {}),
         embedModelId: opts.embedModelId ?? '',
+        embedDim: opts.embedDim ?? 0,
         hnswMinNodes: opts.hnswMinNodes ?? DEFAULT_HNSW_MIN_NODES,
       },
       execArgv: this.execArgv,
@@ -197,6 +206,87 @@ export class PersistentIndex {
     if (prepared.length === 0) return 0;
     await this.send({ type: 'upsert', docs: prepared });
     return prepared.length;
+  }
+
+  /**
+   * 老库块向量重建：把按旧覆盖（16 块）建的块向量，按当前分档
+   * （短文 16 / ≥3500 字长文 32）逐批补齐。
+   *
+   * 为什么不在开库时直接做：worker 里没有 embedding 模型，推理只能留在主线程；
+   * 而全库重算会顶破冷启动预算。这里由调用方在 `ready()` 之后以「后台任务」触发，
+   * 不阻塞启动；每篇文档整体替换，重建期间不会出现同一篇内容新旧向量混用。
+   *
+   * 幂等：库里计划指纹已是最新时直接返回 0；重复调用复用同一个 Promise。
+   * 中断（进程退出）后计划指纹仍未落盘，下次启动会从剩余文档继续。
+   */
+  async reindexChunkVectors(): Promise<number> {
+    if (this.closed || !this.embed) return 0;
+    if (this.chunkBackfill) return this.chunkBackfill;
+    const task = this.runChunkBackfill().finally(() => {
+      this.chunkBackfill = null;
+    });
+    this.chunkBackfill = task;
+    return task;
+  }
+
+  private async runChunkBackfill(): Promise<number> {
+    const embed = this.embed;
+    if (!embed) return 0;
+    const status = await this.send<ChunkPlanStatus>({ type: 'chunkRebuild.status' });
+    if (!status.stale) return 0;
+    console.log(
+      `[chunk] 检测到旧块向量计划（${status.stored || '未记录'} → ${status.current}），开始后台重建…`,
+    );
+    let migrated = 0;
+    // 重建期间正文被改写时，本轮收尾会拒绝落计划指纹；最多再扫两遍，避免无限循环
+    for (let pass = 0; pass < 3; pass += 1) {
+      for (;;) {
+        if (this.closed) return migrated;
+        const batch = await this.send<ChunkRebuildBatch>({
+          type: 'chunkRebuild.next',
+          limit: 8,
+        });
+        if (batch.docs.length > 0) {
+          const updates: ChunkVecUpdate[] = [];
+          for (const doc of batch.docs) {
+            const plan = chunkEmbeddingTexts(doc.body ?? '');
+            const texts = plan.map((item) => item.text);
+            let vecs: number[][] = [];
+            if (texts.length > 0) {
+              if (this.embedMany) {
+                vecs = await this.embedMany(texts);
+              } else {
+                for (const text of texts) vecs.push(await embed(text));
+              }
+            }
+            const size = plan.length > 0 ? plan[plan.length - 1].ordinal + 1 : 0;
+            const vectors: Array<number[] | null> = new Array(size).fill(null);
+            plan.forEach((item, i) => {
+              const vec = vecs[i];
+              vectors[item.ordinal] = Array.isArray(vec) && vec.length > 0 ? vec : null;
+            });
+            // 整篇向量与 upsert 同口径：标题 + 正文（embed 内部做长度截断）
+            const docText = `${doc.title ?? ''} ${doc.body ?? ''}`.trim();
+            const docVec = docText === '' ? null : await embed(docText);
+            updates.push({
+              id: doc.id,
+              simhash: doc.simhash,
+              vectors,
+              docVector: Array.isArray(docVec) && docVec.length > 0 ? docVec : null,
+            });
+          }
+          migrated = await this.send<number>({ type: 'chunkRebuild.apply', docs: updates });
+        }
+        if (batch.done) break;
+        // 让出事件循环：重建是后台任务，不能把交互查询堵在这条循环后面
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      const result = await this.send<ChunkRebuildResult>({ type: 'chunkRebuild.finish' });
+      migrated = result.migrated;
+      if (result.complete) return migrated;
+      console.warn('[chunk] 有内容在重建期间被改写，重新扫描一遍…');
+    }
+    return migrated;
   }
 
   async flush(): Promise<void> {

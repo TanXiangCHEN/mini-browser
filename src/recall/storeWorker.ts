@@ -20,6 +20,7 @@ interface StoreWorkerData {
   minVecScore?: number;
   chunkVecMargin?: number;
   embedModelId?: string;
+  embedDim?: number;
   hnswMinNodes?: number;
 }
 
@@ -51,6 +52,10 @@ const chunkVecMargin =
     ? data.chunkVecMargin
     : undefined;
 const embedModelId = typeof data.embedModelId === 'string' ? data.embedModelId : '';
+const embedDim =
+  typeof data.embedDim === 'number' && Number.isFinite(data.embedDim) && data.embedDim > 0
+    ? Math.floor(data.embedDim)
+    : 0;
 
 let store: PersistentStore | null = null;
 /**
@@ -73,6 +78,7 @@ function getStore(): PersistentStore {
       ...(chunkVecMargin === undefined ? {} : { chunkVecMargin }),
       hnswMinNodes,
       embedModelId,
+      embedDim,
     });
   } catch (err) {
     startupError = err instanceof Error ? err : new Error(String(err));
@@ -128,6 +134,18 @@ function handle(req: StoreRequest): unknown {
 
     case 'behavior.ctr':
       return getStore().ctrFor(req.urls);
+
+    case 'chunkRebuild.status':
+      return getStore().chunkPlanStatus();
+
+    case 'chunkRebuild.next':
+      return getStore().nextChunkRebuild(req.limit);
+
+    case 'chunkRebuild.apply':
+      return getStore().applyChunkRebuild(req.docs);
+
+    case 'chunkRebuild.finish':
+      return getStore().finishChunkRebuild();
 
     case 'close':
       if (store !== null) {

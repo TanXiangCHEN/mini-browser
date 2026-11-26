@@ -24,7 +24,7 @@ import {
 import { parseQuery, type IntentKey, type ParseConfig, type ParseResult } from '../src/queryParser';
 import { SEED_ENTRIES, toMemoryDocuments, toStoreDocuments } from './seedData';
 import { decoyToMemory, decoyToStore } from './decoy';
-import { EMBED_MODEL_ID, embed, embedBatch, warmupEmbedder } from './embed';
+import { EMBED_DIM, EMBED_MODEL_ID, embed, embedBatch, warmupEmbedder } from './embed';
 import { gateVecCandidates } from '../src/recall/vecConfig';
 import { Agent, fetch as undiciFetch } from 'undici';
 
@@ -110,6 +110,7 @@ const persistentOpts = {
   embed,
   embedMany: embedBatch,
   embedModelId: EMBED_MODEL_ID,
+  embedDim: EMBED_DIM,
   maxAliasesPerDoc: MAX_ALIASES_PER_DOC,
   ...(WORKER_FILE ? { workerFile: WORKER_FILE } : {}),
   ...(WORKER_EXEC_ARGV ? { execArgv: WORKER_EXEC_ARGV } : {}),
@@ -1187,6 +1188,32 @@ async function main(): Promise<void> {
   // 隐私 P1：诱饵库独立播种，与真实库零交集
   const decoySeeded = await seedDecoy();
   console.log(decoySeeded ? '诱饵库已播种（对外访问只会看到这份假浏览记录）' : '复用已有诱饵库');
+
+  /**
+   * 旧向量修复（真实库 + 诱饵库）：开库时按 `length(vec) - 4` 校验维度，
+   * 维度不符的行已置空并把 chunk_plan 标记失效；这里在 ready 之后后台重算。
+   * 不占冷启动预算；失败只告警，计划指纹未落盘，下次启动继续。
+   */
+  const rebuildVectors = (target: PersistentIndex, label: string): Promise<void> => {
+    const t0 = performance.now();
+    return target
+      .reindexChunkVectors()
+      .then((migrated) => {
+        if (migrated > 0) {
+          console.log(
+            `${label}向量已按当前模型重建：${migrated} 篇（${round(performance.now() - t0)}ms，后台完成）`,
+          );
+        }
+      })
+      .catch((err: unknown) => {
+        console.warn(
+          `[vec] ${label}向量后台重建失败（下次启动重试）：`,
+          err instanceof Error ? err.message : err,
+        );
+      });
+  };
+  // 串行跑两个库，避免两个后台任务同时抢同一个 embedding 模型
+  void rebuildVectors(index, '块').then(() => rebuildVectors(decoyIndex, '诱饵库块'));
 
   const server = createServer((req, res) => {
     route(req, res).catch((err: unknown) => {

@@ -13,12 +13,17 @@ import { chunkVecMargin as defaultChunkVecMargin, MIN_VEC_SCORE } from './vecCon
 import { cosineQ8WithNorm, decodeVecQ8, encodeVecQ8, vecNorm8 } from './quantize';
 import { HnswIndex } from './hnsw';
 import { MetadataFilterIndex, type DocMask, type FilterCriteria } from './filters';
-import { chunkBody, INDEX_CHUNK_OPTIONS } from './chunking';
+import { chunkBody, chunkEmbeddingTexts, chunkPlanFingerprint, INDEX_CHUNK_OPTIONS } from './chunking';
 import { mirrorKeyOf } from './mirrorUrl';
 import { simhash64, simhashBands, simhashDistance } from './simhash';
 import type {
   BehaviorCtr,
   BehaviorRecord,
+  ChunkPlanStatus,
+  ChunkRebuildBatch,
+  ChunkRebuildDoc,
+  ChunkRebuildResult,
+  ChunkVecUpdate,
   StoreAliasView,
   StoreCounts,
   StoreDocument,
@@ -214,6 +219,8 @@ export interface PersistentStoreOptions {
   chunkVecMargin?: number;
   /** embedding 模型指纹；跨模型打开旧库时清空旧向量（正文与 FTS 保留） */
   embedModelId?: string;
+  /** 当前 embedding 维度（如 512）。给了就按 `length(vec) - 4` 校验并清掉不符的历史向量 */
+  embedDim?: number;
   /** 启用 HNSW 近邻图的向量文档数阈值（默认 DEFAULT_HNSW_MIN_NODES，0 = 禁用） */
   hnswMinNodes?: number;
   now?: () => number;
@@ -388,7 +395,7 @@ function chunkPayload(
   chunkVecs: readonly (Buffer | null)[] = [],
 ): ChunkPayload[] {
   const chunks = chunkBody(body, INDEX_CHUNK_OPTIONS);
-  // 允许「只给前 N 块」：长文按 MAX_CHUNK_VECS_PER_DOC 截断，后面的块只进字面索引
+  // 允许稀疏块向量：短文/长文按统一分档后只给采样到的 ordinal，其余块只进字面索引
   const aligned = chunkVecs.length <= chunks.length ? chunkVecs : [];
   return chunks.map((chunk, ordinal) => ({
     ordinal,
@@ -439,6 +446,19 @@ export class PersistentStore {
   private readonly minVecScore: number;
   private readonly chunkVecMargin: number;
   private readonly embedModelId: string;
+  /** 当前模型维度；0 = 未提供，跳过维度校验 */
+  private readonly embedDim: number;
+
+  /** 当前代码的块向量计划指纹（分块参数 + 长短文分档） */
+  private readonly chunkPlan = chunkPlanFingerprint();
+  /** 库里记录的块计划与当前不一致：旧块向量需要按新分档重建 */
+  private chunkPlanStale = false;
+  /** 重建扫描游标（documents.rowid），每批推进，可跨进程重入 */
+  private chunkScanCursor = 0;
+  /** 本次重建已处理文档数；finish 时返回并清零 */
+  private chunkRebuildMigrated = 0;
+  /** 取件后正文被改写：本轮不能落计划指纹，需再扫一遍 */
+  private chunkRebuildConflict = false;
 
   private readonly stmtInsertDoc: Database.Statement;
   private readonly stmtUpdateDocBody: Database.Statement;
@@ -520,7 +540,16 @@ export class PersistentStore {
     this.db = this.openWithRecovery();
     this.embedModelId =
       typeof opts.embedModelId === 'string' ? opts.embedModelId.trim() : '';
+    this.embedDim =
+      typeof opts.embedDim === 'number' && Number.isFinite(opts.embedDim) && opts.embedDim > 0
+        ? Math.floor(opts.embedDim)
+        : 0;
     this.applyEmbedModelFingerprint();
+    // 块向量计划同样要对老库做一次对齐：只打标记，真正的重建由主线程分批驱动，
+    // 避免在开库路径里做推理（会直接顶破冷启动预算）。
+    this.ensureChunkPlan();
+    // 旧布局兼容：整篇向量早期存在 chunk 0，document_vecs 为空。迁进来后才按整篇门槛判定。
+    this.migrateLegacyDocVectors();
     this.loadVectors();
 
     const selectDoc = `SELECT rowid, id, body, lang, lang_group, html_lang, simhash, first_seen, last_seen, visits_total, expires_at, pinyin_full, pinyin_initials FROM documents`;
@@ -975,16 +1004,13 @@ export class PersistentStore {
    */
   private applyEmbedModelFingerprint(): void {
     if (this.embedModelId === '') return;
-    const read = (): string => {
-      const row = this.db.prepare("SELECT value FROM meta WHERE key = 'embed_model'").get() as
-        | { value?: string }
-        | undefined;
-      return typeof row?.value === 'string' ? row.value : '';
-    };
-    const previous = read();
-    if (previous === this.embedModelId) return;
+    const previous = this.readMeta('embed_model');
+    const expectedBytes = this.embedDim > 0 ? 4 + this.embedDim : 0;
     let cleared = 0;
-    if (previous !== '') {
+    let mismatch = 0;
+
+    if (previous !== '' && previous !== this.embedModelId) {
+      // 明确换了模型：所有旧向量一起作废
       const chunkCount = this.db
         .prepare('SELECT COUNT(*) AS c FROM chunks WHERE vec IS NOT NULL')
         .get() as { c?: number } | undefined;
@@ -995,19 +1021,278 @@ export class PersistentStore {
       if (cleared > 0) {
         this.db.exec('UPDATE chunks SET vec = NULL');
         this.db.exec('DELETE FROM document_vecs');
+      }
+    } else if (expectedBytes > 0) {
+      // 同指纹、或老库没有指纹：不能假定向量就是对的。
+      // 曾出现过「meta 已写成新模型、向量还是 384 维」的库：余弦恒 0 且无报错。
+      // 这里按实际字节数（length(vec) - 4）校验，只保留当前维度的行。
+      const chunkMismatch = this.db
+        .prepare('SELECT COUNT(*) AS c FROM chunks WHERE vec IS NOT NULL AND length(vec) != ?')
+        .get(expectedBytes) as { c?: number } | undefined;
+      const docMismatch = this.db
+        .prepare('SELECT COUNT(*) AS c FROM document_vecs WHERE length(vec) != ?')
+        .get(expectedBytes) as { c?: number } | undefined;
+      mismatch = (Number(chunkMismatch?.c) || 0) + (Number(docMismatch?.c) || 0);
+      if (mismatch > 0) {
+        this.db.prepare('UPDATE chunks SET vec = NULL WHERE length(vec) != ?').run(expectedBytes);
+        this.db.prepare('DELETE FROM document_vecs WHERE length(vec) != ?').run(expectedBytes);
+      }
+    }
+
+    if (cleared + mismatch > 0) {
+      // 让块计划失效：后续由 reindexChunkVectors() 按当前模型重建
+      this.db.prepare("DELETE FROM meta WHERE key = 'chunk_plan'").run();
+      if (cleared > 0) {
         console.warn(
           `[vec] embedding 模型已更换（${previous} → ${this.embedModelId}）：` +
-            `清空 ${cleared} 条旧向量，语义通道将随页面重新入库逐步重建；` +
-            '字面 / 拼音 / 热表通道不受影响。',
+            `清空 ${cleared} 条旧向量，块向量将按新模型重建；字面 / 拼音 / 热表通道不受影响。`,
+        );
+      } else {
+        console.warn(
+          `[vec] 清理 ${mismatch} 条维度不符的历史向量（当前 ${this.embedDim} 维）：` +
+            '块向量将按当前模型重建；字面 / 拼音 / 热表通道不受影响。',
         );
       }
     }
+
+    if (previous !== this.embedModelId) {
+      this.writeMeta('embed_model', this.embedModelId);
+    }
+  }
+
+  /**
+   * 旧布局兼容：更早的版本把「整篇向量」直接存在 chunk 0 上，document_vecs 为空。
+   *
+   * 不迁移的话，整篇通道没有向量，唯一那条向量会被当成块证据，
+   * 门槛从整篇的 0.72 抬到块的 0.78。这里一次性搬到 document_vecs（保留原 chunk 行），
+   * 让整篇通道恢复；只搬维度匹配的行，维度不符的已在上一步清掉。
+   */
+  private migrateLegacyDocVectors(): void {
+    if (this.embedDim <= 0) return;
+    const info = this.db
+      .prepare(
+        `INSERT INTO document_vecs (doc_id, vec)
+         SELECT c.doc_id, c.vec FROM chunks c
+         WHERE c.ordinal = 0 AND c.vec IS NOT NULL AND length(c.vec) = ?
+           AND NOT EXISTS (SELECT 1 FROM document_vecs d WHERE d.doc_id = c.doc_id)`,
+      )
+      .run(4 + this.embedDim);
+    if (info.changes > 0) {
+      console.log(
+        `[vec] 旧布局兼容：${info.changes} 篇的整篇向量从 chunk 0 迁入 document_vecs`,
+      );
+    }
+  }
+
+  private readMeta(key: string): string {
+    const row = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as
+      | { value?: string }
+      | undefined;
+    return typeof row?.value === 'string' ? row.value : '';
+  }
+
+  private writeMeta(key: string, value: string): void {
     this.db
       .prepare(
-        "INSERT INTO meta (key, value) VALUES ('embed_model', ?) " +
+        'INSERT INTO meta (key, value) VALUES (?, ?) ' +
           'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
       )
-      .run(this.embedModelId);
+      .run(key, value);
+  }
+
+  /**
+   * 块向量计划一致性检测。
+   *
+   * 背景：块向量按「短文 16 / ≥3500 字长文 32」建立，但老库里的向量是按 16 建好的。
+   * 升级后如果不处理，就会出现「老页面只覆盖 16 块、新页面 32 块」的隐性分叉。
+   * 这里只比对 meta 指纹并打标记；真正的重建交给主线程用 embedding 模型分批完成，
+   * 避免在开库路径里做推理、顶破冷启动预算。
+   */
+  private ensureChunkPlan(): void {
+    const stored = this.readMeta('chunk_plan');
+    if (stored === this.chunkPlan) return;
+    const docs = this.db.prepare('SELECT COUNT(*) AS n FROM documents').get() as { n?: number };
+    const count = Number(docs?.n) || 0;
+    if (stored === '' && count === 0) {
+      // 全新空库：直接登记当前计划，之后写入都按新分档
+      this.writeMeta('chunk_plan', this.chunkPlan);
+      return;
+    }
+    this.chunkPlanStale = true;
+    console.warn(
+      `[chunk] 检测到旧块向量计划（${stored || '未记录'} → ${this.chunkPlan}）：` +
+        `库内共 ${count} 篇内容将逐篇检查，旧覆盖的页面会被重建；` +
+        '重建完成前旧页面仍按原有覆盖参与检索。',
+    );
+  }
+
+  /** 块向量计划状态：主线程据此决定是否启动后台重建 */
+  chunkPlanStatus(): ChunkPlanStatus {
+    return {
+      current: this.chunkPlan,
+      stored: this.readMeta('chunk_plan'),
+      stale: this.chunkPlanStale,
+    };
+  }
+
+  /**
+   * 取下一批待重建的文档。逐篇比对：
+   * - 块边界（ordinal/start/end）与当前分块参数一致；
+   * - 块向量的 ordinal 集合恰好等于当前分档采样出的集合。
+   * 任一不符就重建该篇的分块行（字面索引随之更新），并交给主线程补向量。
+   */
+  nextChunkRebuild(limit: number): ChunkRebuildBatch {
+    const cap = Math.max(1, Math.floor(limit) || 1);
+    if (!this.chunkPlanStale) return { docs: [], done: true };
+
+    const scan = this.db.prepare(
+      `SELECT d.rowid AS rowid, d.id AS id, d.body AS body, d.simhash AS simhash,
+              (SELECT a.title FROM aliases a WHERE a.doc_id = d.id
+               ORDER BY a.visits DESC, a.last_visit DESC, a.url_canonical ASC LIMIT 1) AS title
+       FROM documents d WHERE d.rowid > ? ORDER BY d.rowid ASC LIMIT 32`,
+    );
+    const docs: ChunkRebuildDoc[] = [];
+    let done = false;
+    while (docs.length < cap) {
+      const rows = scan.all(this.chunkScanCursor) as Array<{
+        rowid: number;
+        id: string;
+        body: string;
+        simhash: string | null;
+        title: string | null;
+      }>;
+      if (rows.length === 0) {
+        done = true;
+        break;
+      }
+      for (const row of rows) {
+        this.chunkScanCursor = row.rowid;
+        const body = row.body ?? '';
+        const title = row.title ?? '';
+        if (!this.needsChunkRebuild(row.id, body, title)) continue;
+        docs.push({ id: row.id, body, title, simhash: row.simhash ?? null });
+        if (docs.length >= cap) break;
+      }
+    }
+    return { docs, done };
+  }
+
+  private hasDocVector(docId: string): boolean {
+    if (this.embedDim > 0) {
+      return (
+        this.db
+          .prepare('SELECT 1 AS ok FROM document_vecs WHERE doc_id = ? AND length(vec) = ? LIMIT 1')
+          .get(docId, 4 + this.embedDim) !== undefined
+      );
+    }
+    return this.db.prepare('SELECT 1 AS ok FROM document_vecs WHERE doc_id = ? LIMIT 1').get(docId) !== undefined;
+  }
+
+  private needsChunkRebuild(docId: string, body: string, title: string): boolean {
+    const chunks = chunkBody(body, INDEX_CHUNK_OPTIONS);
+    const expected = new Set(chunkEmbeddingTexts(body).map((item) => item.ordinal));
+    let stored = this.stmtChunksByDoc.all(docId) as ChunkRow[];
+    const boundariesMatch =
+      stored.length === chunks.length &&
+      stored.every(
+        (row, i) =>
+          row.ordinal === i &&
+          row.start_offset === chunks[i].start &&
+          row.end_offset === chunks[i].end,
+      );
+    if (!boundariesMatch) {
+      // 旧分块边界（或空正文却残留了旧的 ordinal 0）：先按当前参数重写分块行
+      this.rebuildChunkRows(docId, body, chunks);
+      stored = [];
+    }
+    const vecsMatch =
+      stored.length === chunks.length &&
+      stored.every((row) => (row.vec !== null) === expected.has(row.ordinal));
+    const hasDocVec = this.hasDocVector(docId);
+    if (hasDocVec && vecsMatch) return false;
+    // 空正文、也没标题可编码：写进去只会是零向量，跳过
+    if (!hasDocVec && chunks.length === 0 && title.trim() === '' && body.trim() === '') {
+      return false;
+    }
+    return true;
+  }
+
+  /** 按当前参数重建某篇的分块行与 chunks_fts；向量先清空，等主线程补 */
+  private rebuildChunkRows(
+    docId: string,
+    body: string,
+    chunks = chunkBody(body, INDEX_CHUNK_OPTIONS),
+  ): void {
+    this.deleteChunkRows(docId);
+    for (let ordinal = 0; ordinal < chunks.length; ordinal += 1) {
+      const chunk = chunks[ordinal];
+      const info = this.stmtInsertChunk.run(docId, ordinal, chunk.start, chunk.end, null);
+      if (chunk.text !== '') {
+        const chunkPy = pinyinOfChunk(chunk.text);
+        this.stmtFtsChunkInsert.run(
+          Number(info.lastInsertRowid),
+          ftsIndexText(chunk.text),
+          ftsIndexText(pinyinFullIndexText(chunkPy.pinyin_full)),
+          ftsIndexText(chunkPy.pinyin_initials),
+        );
+      }
+    }
+    this.chunkVectors.delete(docId);
+    this.hnswUpsertDoc(docId);
+  }
+
+  /** 主线程补完块向量后回写。按文档原子替换，绝不把旧计划的向量留在新块上 */
+  applyChunkRebuild(docs: readonly ChunkVecUpdate[]): number {
+    if (!Array.isArray(docs) || docs.length === 0) return this.chunkRebuildMigrated;
+    const setVec = this.db.prepare('UPDATE chunks SET vec = ? WHERE doc_id = ? AND ordinal = ?');
+    const current = this.db.prepare('SELECT simhash FROM documents WHERE id = ?');
+    const tx = this.db.transaction((items: readonly ChunkVecUpdate[]) => {
+      for (const item of items) {
+        if (!item || typeof item.id !== 'string' || !Array.isArray(item.vectors)) continue;
+        const row = current.get(item.id) as { simhash: string | null } | undefined;
+        if (!row) continue; // 已被删除
+        if ((row.simhash ?? null) !== (item.simhash ?? null)) {
+          // 取件后正文被改写：这批向量对应的已不是取到的那篇正文，丢弃
+          this.chunkRebuildConflict = true;
+          continue;
+        }
+        this.stmtClearChunkVecs.run(item.id);
+        const mem: MemVec[] = [];
+        item.vectors.forEach((vec, ordinal) => {
+          if (!Array.isArray(vec) || vec.length === 0) return;
+          const buf = encodeVecQ8(vec);
+          setVec.run(buf, item.id, ordinal);
+          mem.push(memVecOf(decodeVecQ8(buf)));
+        });
+        if (mem.length > 0) this.chunkVectors.set(item.id, mem);
+        else this.chunkVectors.delete(item.id);
+        // 整篇向量：旧维度被清掉后，靠这一路重建回来
+        if (Array.isArray(item.docVector) && item.docVector.length > 0) {
+          const docBuf = encodeVecQ8(item.docVector);
+          this.stmtInsertDocVec.run(item.id, docBuf);
+          this.docVectors.set(item.id, memVecOf(decodeVecQ8(docBuf)));
+        }
+        this.hnswUpsertDoc(item.id);
+        this.chunkRebuildMigrated += 1;
+      }
+    });
+    tx(docs);
+    return this.chunkRebuildMigrated;
+  }
+
+  /** 收尾：没有冲突才落计划指纹；有冲突则保持 stale，让主线程再扫一遍 */
+  finishChunkRebuild(): ChunkRebuildResult {
+    const migrated = this.chunkRebuildMigrated;
+    this.chunkRebuildMigrated = 0;
+    if (!this.chunkPlanStale) return { migrated, complete: true };
+    const complete = !this.chunkRebuildConflict;
+    this.chunkRebuildConflict = false;
+    this.chunkScanCursor = 0;
+    if (!complete) return { migrated, complete: false };
+    this.writeMeta('chunk_plan', this.chunkPlan);
+    this.chunkPlanStale = false;
+    if (migrated > 0) console.log(`[chunk] 块向量已按当前分档重建：${migrated} 篇`);
+    return { migrated, complete: true };
   }
 
   /**

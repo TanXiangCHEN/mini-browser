@@ -55,12 +55,45 @@ export function indexChunkTexts(body: string): string[] {
  * 而且大量弱相关块会把「跨主题负例」喂成假命中。
  * 16 块按**全文均匀采样**，而不是只取开头：MDN 长文平均 39 块，只取前 16 块
  * 等于放弃后 59% 的正文——holdout3 的「标题 + 正文最后 40%」正是因此掉召回。
- * 更长的页面靠「整篇向量 + 字面通道」兜底。
+ * 短文守 16 块；≥3500 字的长文最多 32 块，细则见下面长文档说明。
+ *
+ * 长文另给一档：正文 ≥3500 字的页面最多挂 32 块。holdout5 标定显示
+ * 全部长文统一加到 32 能把深处锚点从 82.35% 拉到 90.59%，但 hard#1 的
+ * Recall 会过 95% 饱和线；把加覆盖限制在长文，hard#1 只有 15/63 个目标页
+ * 受影响，短页仍守 16 块。
+ *
+ * 为什么按**正文字符数**而不是块数判长文：段落碎片化会把 2200 字拆成 24+
+ * 块，按块数会把 hard#1 的两条短页误判成长文（实测正好多命中这两条，
+ * Recall 从 93.97% 抬到 95.69%）。3500 字是 hard#1 误召回与 holdout5
+ * 锚点覆盖之间的折中门槛。
  *
  * 注意：这只限制**向量**；字面（chunks_fts）仍然对全部块建索引，
  * 所以长文深处的细节照样能被 bm25 抓到。
  */
+/** 短文档默认上限（长文用 MAX_CHUNK_VECS_PER_LONG_DOC） */
 export const MAX_CHUNK_VECS_PER_DOC = 16;
+/** 长文档：正文字符数达到这个门槛才配额外向量 */
+export const LONG_DOC_MIN_CHARS = 3500;
+/** 长文最多挂多少块向量 */
+export const MAX_CHUNK_VECS_PER_LONG_DOC = 32;
+
+/** 按正文字符数决定默认覆盖：短页 16，长页最多 32 */
+export function chunkVecLimitFor(bodyLength: number): number {
+  return bodyLength >= LONG_DOC_MIN_CHARS ? MAX_CHUNK_VECS_PER_LONG_DOC : MAX_CHUNK_VECS_PER_DOC;
+}
+
+/**
+ * 块向量计划指纹：由分块参数与长短文分档唯一决定。
+ *
+ * 旧库没有这个指纹（或指纹不同），说明块边界 / 每篇挂的向量数不是当前规则建的。
+ * 开库时用它判断是否需要按新分档重建，避免「老页面 16、新页面 32」的隐性分叉。
+ */
+export function chunkPlanFingerprint(): string {
+  return (
+    `chunks:${INDEX_CHUNK_OPTIONS.min}-${INDEX_CHUNK_OPTIONS.max}:` +
+    `${MAX_CHUNK_VECS_PER_DOC}/${LONG_DOC_MIN_CHARS}/${MAX_CHUNK_VECS_PER_LONG_DOC}`
+  );
+}
 
 /** 一个待嵌入的块：ordinal 必须与 chunks 表的块序号严格对齐 */
 export interface ChunkVectorPlan {
@@ -69,22 +102,34 @@ export interface ChunkVectorPlan {
 }
 
 /**
- * 索引侧要算向量的块：全文均匀采样到 MAX_CHUNK_VECS_PER_DOC 个。
+ * 索引侧要算向量的块：全文均匀采样到「短文 16 / 长文 32」的上限。
  *
  * 为什么不再取前缀：正文深处的细节（holdout4 的深水区、holdout3 的
  * 「标题 + 正文最后 40%」）都在后段；只给前 N 块挂向量，后段既召不回，
  * 也过不了子查询校验。均匀采样让 16 个向量覆盖整篇，代价是块间平均间距变大，
  * 细粒度略降——这是「覆盖」与「密度」之间的取舍。
  */
-export function chunkEmbeddingTexts(body: string): ChunkVectorPlan[] {
+export function chunkEmbeddingTexts(
+  body: string,
+  /** 显式覆盖（标定扫描用）；不传时按正文字符数走短页/长页两档 */
+  limit?: number,
+): ChunkVectorPlan[] {
   const all = indexChunkTexts(body);
-  const limit = MAX_CHUNK_VECS_PER_DOC;
-  if (all.length <= limit) return all.map((text, ordinal) => ({ ordinal, text }));
+  const requested =
+    limit === undefined
+      ? chunkVecLimitFor(body.length)
+      : Number.isFinite(limit)
+        ? Math.floor(limit)
+        : chunkVecLimitFor(body.length);
+  // 上限只防误传：扫描最多到 32，256 足够大又不会把一篇长文全量吃进内存
+  const effective = Math.min(Math.max(1, requested), 256, all.length);
+  if (all.length <= effective) return all.map((text, ordinal) => ({ ordinal, text }));
+  if (effective === 1) return [{ ordinal: 0, text: all[0] }];
   const plans: ChunkVectorPlan[] = [];
   const seen = new Set<number>();
-  for (let i = 0; i < limit; i += 1) {
-    // 含首尾的等距采样：i=0 → 0，i=limit-1 → all.length-1
-    const ordinal = Math.round((i * (all.length - 1)) / (limit - 1));
+  for (let i = 0; i < effective; i += 1) {
+    // 含首尾的等距采样：i=0 → 0，i=effective-1 → all.length-1
+    const ordinal = Math.round((i * (all.length - 1)) / (effective - 1));
     if (seen.has(ordinal)) continue;
     seen.add(ordinal);
     plans.push({ ordinal, text: all[ordinal] });

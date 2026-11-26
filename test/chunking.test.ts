@@ -3,7 +3,9 @@ import {
   chunkBody,
   chunkEmbeddingTexts,
   indexChunkTexts,
+  LONG_DOC_MIN_CHARS,
   MAX_CHUNK_VECS_PER_DOC,
+  MAX_CHUNK_VECS_PER_LONG_DOC,
 } from '../src/recall/chunking';
 
 function assertSlices(body: string, chunks: ReturnType<typeof chunkBody>): void {
@@ -116,5 +118,34 @@ describe('块向量采样', () => {
     for (const item of plan) {
       expect(item.text).toBe(chunks[item.ordinal]);
     }
+  });
+
+  it('长文自动升到长文档位，短文仍守 16 块', () => {
+    const shortBody = Array.from({ length: 120 }, (_, i) => sentence(i)).join('');
+    expect(shortBody.length).toBeLessThan(LONG_DOC_MIN_CHARS);
+    expect(chunkEmbeddingTexts(shortBody)).toHaveLength(MAX_CHUNK_VECS_PER_DOC);
+
+    const longBody = Array.from({ length: 300 }, (_, i) => sentence(i)).join('');
+    const longChunks = indexChunkTexts(longBody);
+    expect(longChunks.length).toBeGreaterThanOrEqual(MAX_CHUNK_VECS_PER_LONG_DOC);
+    const plan = chunkEmbeddingTexts(longBody);
+    expect(plan).toHaveLength(MAX_CHUNK_VECS_PER_LONG_DOC);
+    expect(plan[0].ordinal).toBe(0);
+    expect(plan[plan.length - 1].ordinal).toBe(longChunks.length - 1);
+    for (let i = 1; i < plan.length; i += 1) {
+      expect(plan[i].ordinal).toBeGreaterThan(plan[i - 1].ordinal);
+    }
+    for (const item of plan) {
+      expect(item.text).toBe(longChunks[item.ordinal]);
+    }
+  });
+
+  it('显式 limit 覆盖长短文分档（标定扫描用）', () => {
+    const body = Array.from({ length: 300 }, (_, i) => sentence(i)).join('');
+    const chunks = indexChunkTexts(body);
+    const plan = chunkEmbeddingTexts(body, 20);
+    expect(plan).toHaveLength(20);
+    expect(plan[0].ordinal).toBe(0);
+    expect(plan[plan.length - 1].ordinal).toBe(chunks.length - 1);
   });
 });

@@ -36,6 +36,9 @@ const STEPS = [
   // 这里只跑回归模式；「深处档达标」的验收要用 eval:holdout4:targets 单独跑，
   // 因为它在 P1 落地前本来就是红的。
   { name: 'eval:holdout4:gate', label: '第四留出集未劣化（深处专项）', slow: true },
+  // 第五留出集：块覆盖标定集。它参与过「短文 16 / 长文 32」的选点，
+  // 所以这里只守回归，不把「锚点 ≥90%」当成新验收线。
+  { name: 'eval:holdout5:gate', label: '第五留出集未劣化（块覆盖标定）', slow: true },
   { name: 'verify:kernel', label: 'Web 内核验证', slow: true },
   { name: 'adblock:test', label: '去广告引擎', slow: false },
   { name: 'adblock:check', label: '去广告接线', slow: false },

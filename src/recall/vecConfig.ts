@@ -151,24 +151,35 @@ export function minVecScoreForQuery(text: string): number {
   return base;
 }
 
-/**
- * 查询级置信门槛。候选级绝对阈值在稠密语义空间里没有判别力：
- * 负例查询与全体文档的最高余弦 p50 都有 0.397，单看「某条候选 ≥ 0.45」
- * 会让 26% 的负例查询凭空拿到结果。改成先判断整条查询的最佳命中够不够可信。
- * 标定：0.65 保留 29.4% 正向查询的语义通道，误放负例 2.7%。
- */
-export const VEC_QUERY_FLOOR = 0.65;
-
 /** 只保留贴近最佳命中的一小簇，避免 8 个弱相关候选挤占 top-k */
 export const VEC_RELATIVE_MARGIN = 0.12;
 
 /**
- * 领先幅度门槛。真模型在「没有相关文档」时给出的 top-k 是平的（都是底噪），
- * 有相关文档时会出现一个明显领先的峰值；这比绝对分数稳健。
- * demo 实测：自然语言查询 0.594 / 次高 0.347（领先 0.247），
- * 乱码负例 0.495 / 次高 0.487（领先 0.008）。
+ * 融合前对向量候选做门控：只保留贴近最佳命中的一小簇，其它通道原样保留。
+ *
+ * 有效门槛 = store 的分语种 `MIN_VEC_SCORE_BY_LANG`（0.72–0.85，块再 +0.06）
+ *          + 这里的 0.12 相对窗口。
+ *
+ * 历史注意：这里曾有一条 `VEC_QUERY_FLOOR = 0.65` 的「查询级绝对下限」。
+ * 它低于所有生产 store 下限（0.72–0.85），因此 store 放行的候选必然满足
+ * `best >= 0.65`，该分支永远为真——等于死条件，只会误导排障（看起来像 gate 在丢，
+ * 实际是 store 的绝对下限在丢）。已删除；单候选时也不再拿 `MIN_VEC_SCORE=0.75`
+ * 当虚构的「次高」，避免把与查询无关的常数混进领先幅度。
  */
-export const VEC_MARGIN_THRESHOLD = 0.12;
+export function gateVecCandidates<T extends { source: string; score: number }>(
+  candidates: readonly T[],
+): T[] {
+  let best = -1;
+  let hasVec = false;
+  for (const c of candidates) {
+    if (c.source !== 'vec') continue;
+    hasVec = true;
+    if (c.score > best) best = c.score;
+  }
+  if (!hasVec) return [...candidates];
+  const floor = best - VEC_RELATIVE_MARGIN;
+  return candidates.filter((c) => c.source !== 'vec' || c.score >= floor);
+}
 
 /**
  * 块级证据的额外门槛（加在分语种下限之上）。
@@ -192,27 +203,3 @@ export function chunkVecMargin(): number {
   return VEC_CHUNK_MARGIN;
 }
 
-/**
- * 融合前对向量候选做门控：整条查询不可信就整批丢弃，可信则只留领先的一簇。
- * 其它通道原样保留，所以字面召回永远不受语义噪声影响。
- */
-export function gateVecCandidates<T extends { source: string; score: number }>(
-  candidates: readonly T[],
-): T[] {
-  const scores: number[] = [];
-  for (const c of candidates) {
-    if (c.source === 'vec') scores.push(c.score);
-  }
-  if (scores.length === 0) return [...candidates];
-  scores.sort((a, b) => b - a);
-  const best = scores[0];
-  // 只有一个候选时，用 store 的候选下限当作「次高」：表示相对底噪的领先
-  const runnerUp = scores.length > 1 ? scores[1] : MIN_VEC_SCORE;
-  const margin = best - runnerUp;
-  const confident = best >= VEC_QUERY_FLOOR || margin >= VEC_MARGIN_THRESHOLD;
-  if (!confident) {
-    return candidates.filter((c) => c.source !== 'vec');
-  }
-  const floor = best - VEC_RELATIVE_MARGIN;
-  return candidates.filter((c) => c.source !== 'vec' || c.score >= floor);
-}

@@ -82,6 +82,47 @@ export interface StoreAliasView {
   lastVisit: number;
 }
 
+/** 老库块向量重建：状态 / 分批取件 / 回写 / 收尾 */
+export interface ChunkPlanStatus {
+  /** 当前代码的块向量计划指纹 */
+  current: string;
+  /** 库里记录的指纹；空串表示旧库从未记录过 */
+  stored: string;
+  /** true = 库里存在按旧计划建的块向量，需要迁移 */
+  stale: boolean;
+}
+
+export interface ChunkRebuildDoc {
+  id: string;
+  body: string;
+  /** 主标题；整篇向量按「标题 + 正文」重建，必须带出来 */
+  title: string;
+  /** 分块前的正文指纹，回写时用来识别「取件后正文又被改了」 */
+  simhash: string | null;
+}
+
+export interface ChunkRebuildBatch {
+  docs: ChunkRebuildDoc[];
+  /** 已扫到文档表末尾 */
+  done: boolean;
+}
+
+export interface ChunkVecUpdate {
+  id: string;
+  simhash: string | null;
+  /** 按 ordinal 对齐；没有向量的位置为 null */
+  vectors: Array<number[] | null>;
+  /** 整篇向量；null = 本次不更新 document_vecs */
+  docVector: number[] | null;
+}
+
+export interface ChunkRebuildResult {
+  /** 本次累计重建的文档数 */
+  migrated: number;
+  /** false = 有文档在取件后正文被改写，本轮没收尾，需再扫一遍 */
+  complete: boolean;
+}
+
 /** 行为日志写入项；ts 缺省由存储层取当前时间 */
 export interface BehaviorRecord {
   url: string;
@@ -130,6 +171,10 @@ export type StoreRequestBody =
   | { type: 'stats' }
   | { type: 'behavior.record'; entry: BehaviorRecord }
   | { type: 'behavior.ctr'; urls: string[] }
+  | { type: 'chunkRebuild.status' }
+  | { type: 'chunkRebuild.next'; limit: number }
+  | { type: 'chunkRebuild.apply'; docs: ChunkVecUpdate[] }
+  | { type: 'chunkRebuild.finish' }
   | { type: 'close' }
   | { type: 'debug.setUserVersion'; value: number }
   | { type: 'debug.integrityCheck' }

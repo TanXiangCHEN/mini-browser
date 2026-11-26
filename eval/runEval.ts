@@ -60,7 +60,12 @@ import {
   type RecallSource,
 } from '../src/recall';
 import { parseQuery, type ParseConfig } from '../src/queryParser';
-import { chunkEmbeddingTexts } from '../src/recall/chunking';
+import {
+  chunkEmbeddingTexts,
+  LONG_DOC_MIN_CHARS,
+  MAX_CHUNK_VECS_PER_DOC,
+  MAX_CHUNK_VECS_PER_LONG_DOC,
+} from '../src/recall/chunking';
 import { chunkVecMargin } from '../src/recall/vecConfig';
 import { CORPUS_VERSION, buildCorpusPages, type CorpusPage } from './buildCorpus';
 import { buildCorpusQueries, type EvalQuery } from './buildQueries';
@@ -640,6 +645,8 @@ async function main(): Promise<void> {
   const minFtsScore = numArg('--min-fts');
   const minVecScore = numArg('--min-vec');
   const vecWeight = numArg('--vec-weight');
+  /** 块覆盖标定：只影响本次评测的块向量数，不改生产默认值 */
+  const chunkVecs = numArg('--chunk-vecs');
   /** ranker 消融开关：默认即新行为，显式传旧值可复现改造前口径 */
   const sourceNormalization =
     strArg('--source-norm') === 'absolute' ? ('absolute' as const) : ('perListMinMax' as const);
@@ -692,6 +699,7 @@ async function main(): Promise<void> {
     minFtsScore,
     minVecScore,
     vecWeight,
+    chunkVecs,
     sourceNormalization,
     sourceScale,
     matchWeight,
@@ -818,6 +826,8 @@ async function runEval(opts: {
   minVecScore?: number;
   /** 单独覆盖 vec 源权重（undefined = 用默认 0.05） */
   vecWeight?: number;
+  /** 每篇块向量覆盖数（undefined = 短文 16 / 长文 32 分档） */
+  chunkVecs?: number;
   /** 源分归一化方式（消融开关） */
   sourceNormalization: 'perListMinMax' | 'absolute';
   /** 源权重缩放系数（1 = 新默认；2 = 旧的 hot 0.3 / trie·fts 0.25 / vec 0.1） */
@@ -1014,7 +1024,7 @@ async function runEval(opts: {
     const embeddings = await embedBatch(
       storeDocs.map((d) => `${d.title ?? ''} ${d.body ?? ''}`.trim()),
     );
-    const chunkPlans = storeDocs.map((d) => chunkEmbeddingTexts(d.body ?? ''));
+    const chunkPlans = storeDocs.map((d) => chunkEmbeddingTexts(d.body ?? '', opts.chunkVecs));
     const flatChunkTexts = chunkPlans.flat().map((p) => p.text);
     const flatChunkVecs = await embedBatch(flatChunkTexts);
     let chunkCursor = 0;
@@ -1377,6 +1387,13 @@ async function runEval(opts: {
     );
     console.log(
       `排序配置：源归一化=${opts.sourceNormalization}（权重×${opts.sourceScale}）  match 权重=${opts.matchWeight ?? '默认 3.0'}  匹配质量=${opts.matchQuality}${opts.constantHot ? '  热表特征=常量（对照）' : ''}`,
+    );
+    console.log(
+      `块覆盖：${
+        opts.chunkVecs !== undefined
+          ? `统一 ${opts.chunkVecs}（标定扫描）`
+          : `短文 ${MAX_CHUNK_VECS_PER_DOC} / 长文（≥${LONG_DOC_MIN_CHARS} 字）${MAX_CHUNK_VECS_PER_LONG_DOC}`
+      }`,
     );
     printMetrics(
       `评估结果（${opts.queries.length} 条${opts.realCorpus ? '真实网页派生查询（非用户日志）' : '合成查询'}）`,
