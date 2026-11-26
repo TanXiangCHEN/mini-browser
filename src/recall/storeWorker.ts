@@ -18,6 +18,7 @@ interface StoreWorkerData {
   maxAliasesPerDoc?: number;
   minFtsScore?: number;
   minVecScore?: number;
+  embedModelId?: string;
   hnswMinNodes?: number;
 }
 
@@ -42,6 +43,7 @@ const hnswMinNodes =
   typeof data.hnswMinNodes === 'number' && Number.isFinite(data.hnswMinNodes)
     ? Math.max(0, Math.floor(data.hnswMinNodes))
     : DEFAULT_HNSW_MIN_NODES;
+const embedModelId = typeof data.embedModelId === 'string' ? data.embedModelId : '';
 
 let store: PersistentStore | null = null;
 /**
@@ -62,6 +64,7 @@ function getStore(): PersistentStore {
       minFtsScore,
       minVecScore,
       hnswMinNodes,
+      embedModelId,
     });
   } catch (err) {
     startupError = err instanceof Error ? err : new Error(String(err));
@@ -94,7 +97,7 @@ function handle(req: StoreRequest): unknown {
       return getStore().searchHost(req.host, req.limit);
 
     case 'searchVec':
-      return getStore().searchVec(req.vector, req.limit, req.filter);
+      return getStore().searchVec(req.vector, req.limit, req.filter, req.minVecScore);
 
     case 'cleanup':
       getStore().cleanup(req.now);

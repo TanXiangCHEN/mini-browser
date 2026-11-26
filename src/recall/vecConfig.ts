@@ -1,17 +1,145 @@
 /**
- * 真 embedding 模型（paraphrase-multilingual-MiniLM-L12-v2 量化版，384 维）的余弦下限。
- * store / eval / demo 三处共用，避免「标定了一个、另两处还用旧口径」。
+ * 真 embedding 模型的余弦下限。store / eval / demo 三处共用，
+ * 避免「标定了一个、另两处还用旧口径」。
  *
- * 标定依据（npx tsx eval/calibrateVec.ts，v3 合成语料）：
- *   相关 query-doc 余弦      p50 = 0.467，p95 = 0.790
- *   随机不相关对             p50 = 0.230，p99 = 0.559
- *   负例查询 × 全体文档最大值 p50 = 0.397，p95 = 0.602
- * 旧的 0.2 / 0.33 属于 2048 维符号哈希词袋：它的余弦底噪接近 0，
- * 直接沿用到真模型会让约 60% 的随机不相关对通过、误召回率失控。
+ * 现行模型：BAAI/bge-small-zh-v1.5 量化版（512 维）。
+ * 标定产物：`eval/thresholds.bge-small-zh-v1.5.json`（`npm run eval:calibrate:lang`）。
+ * 做法：在 hard#1（166 条）与 holdout2（202 条）上分别扫 0.60→0.85，跑的是真流水线，
+ * 按语种统计 Recall@10；规则是「holdout2 一条都不许掉，hard 复核最多容忍掉 1 条，
+ * 取满足条件的最高阈值，兜底 0.70」。
  *
- * 换模型、换语料（尤其换成真实网页）后必须重跑标定并更新此值。
+ * 口径提醒：holdout2 参与了选点，它就是标定集的一部分，不再是「没见过的留出集」。
+ * 要验证真正的泛化，需要第三份留出集。
+ *
+ * 为什么不是一个全局数字：不同文字的余弦分布本来就不同——
+ * 韩文/俄文的同义页余弦整体偏低，中日文偏高。用一个 0.75 卡所有语种，
+ * 等于对 ko/ru 过严（该召回的丢掉）、对 zh 过松（不该召回的进来）。
+ *
+ * 换模型、换语料后必须重跑标定并更新此值与下面的分语种表。
  */
-export const MIN_VEC_SCORE = 0.45;
+export const MIN_VEC_SCORE = 0.75;
+
+/** 语种识别只服务于「选哪个阈值」，不需要语言学意义上的精确 */
+export type QueryLang = 'zh' | 'ja' | 'ko' | 'ru' | 'fr' | 'de' | 'es' | 'pt' | 'en' | 'other';
+
+const HANGUL = /[\uAC00-\uD7AF\u1100-\u11FF\u3131-\u318E]/;
+const KANA = /[\u3040-\u309F\u30A0-\u30FF]/;
+const CYRILLIC = /[\u0400-\u04FF]/;
+const HAN = /[\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/;
+const LATIN_TOKEN = /[a-z\u00C0-\u024F]+/g;
+
+/**
+ * 拉丁语系的停用词表。短查询（3–5 个词）里靠这些虚词区分最有把握：
+ * 内容词在四种语言里大量同形（information / container），虚词不会。
+ */
+const LATIN_STOPWORDS: Record<string, readonly string[]> = {
+  fr: ['le', 'la', 'les', 'des', 'une', 'et', 'pour', 'dans', 'sur', 'avec', 'pas', 'que', 'qui', 'du', 'au', 'aux', 'ce', 'cette', 'est', 'sont', 'plus', 'sans', 'par', 'comme'],
+  de: ['der', 'die', 'das', 'und', 'ist', 'nicht', 'für', 'mit', 'auf', 'ein', 'eine', 'zu', 'den', 'dem', 'im', 'von', 'auch', 'werden', 'wird', 'durch', 'bei', 'aus', 'oder'],
+  es: ['el', 'la', 'los', 'las', 'que', 'y', 'en', 'un', 'una', 'por', 'para', 'con', 'no', 'se', 'del', 'es', 'son', 'como', 'más', 'pero', 'sin', 'desde', 'este', 'esta'],
+  pt: ['o', 'a', 'os', 'as', 'que', 'e', 'em', 'um', 'uma', 'para', 'com', 'não', 'do', 'da', 'dos', 'das', 'é', 'são', 'como', 'mais', 'mas', 'sem', 'este', 'esta'],
+  en: ['the', 'and', 'of', 'to', 'in', 'is', 'for', 'with', 'on', 'that', 'this', 'you', 'your', 'how', 'what', 'from', 'are', 'was', 'not', 'it', 'as', 'by', 'or', 'be'],
+};
+
+/** 带重音的正字法特征；只在停用词打平时作为加权，不做决定性判断 */
+const LATIN_DIACRITICS: Array<[QueryLang, RegExp, number]> = [
+  ['de', /[äöüß]/i, 2],
+  ['es', /[ñ¿¡]/i, 2],
+  ['pt', /[ãõ]/i, 2],
+  ['fr', /[œæ]/i, 2],
+  ['fr', /[àâçéèêëîïôùûÿ]/i, 1],
+];
+
+/**
+ * 查询语种判定：先看文字，再看拉丁虚词。
+ *
+ * 已知局限：全汉字的日文短查询（如「東京 天気」）会被判成 zh。
+ * 两者的阈值差距很小，误判的代价是 ±0.03 的余弦下限；
+ * 真正不可接受的是「把 ko/ru 当成拉丁语」这种跨文字误判，已由正则顺序排除。
+ */
+export function detectQueryLang(text: string): QueryLang {
+  const s = typeof text === 'string' ? text : '';
+  if (HANGUL.test(s)) return 'ko';
+  if (KANA.test(s)) return 'ja';
+  if (CYRILLIC.test(s)) return 'ru';
+  if (HAN.test(s)) return 'zh';
+  const tokens = s.toLowerCase().match(LATIN_TOKEN) ?? [];
+  if (tokens.length === 0) return 'other';
+  const counts: Array<[QueryLang, number]> = [];
+  const set = new Set(tokens);
+  for (const [lang, words] of Object.entries(LATIN_STOPWORDS)) {
+    let hits = 0;
+    for (const w of words) if (set.has(w)) hits += 1;
+    if (hits > 0) counts.push([lang as QueryLang, hits]);
+  }
+  for (const [lang, re, weight] of LATIN_DIACRITICS) {
+    if (!re.test(s)) continue;
+    const found = counts.find(([l]) => l === lang);
+    if (found) found[1] += weight;
+    else counts.push([lang, weight]);
+  }
+  if (counts.length === 0) return 'en';
+  counts.sort((a, b) => (b[1] !== a[1] ? b[1] - a[1] : a[0] < b[0] ? -1 : 1));
+  return counts[0][0];
+}
+
+/**
+ * 分语种余弦下限。
+ *
+ * 选点过程（`docs` 里的执行报告有完整表）：在 hard#1（166 条）与 holdout2（202 条）
+ * 上分别扫 0.60→0.85，按「两个集合都不能掉召回」取每个语种能承受的最高阈值；
+ * 两个集合结论冲突时**不抬**，回到全局值。
+ *
+ * 实测（holdout2 / hard#1，完整曲线在 eval/thresholds.bge-small-zh-v1.5.json）：
+ * - 全局 0.75：         68.18% / 82.76%，误召回 31.25%，零结果 11.69%
+ * - 本表（分语种）：     69.48% / 83.62%，误召回 31.25%，零结果 11.04%
+ *   即：召回 +1.3pp、零结果 −0.65pp，误召回持平。
+ * - ko / en 降到 0.70：0.75 在 holdout2 上会各掉 1 条正例（en 在 hard 上还掉 1 条）；
+ *   ru / pt 抬到 0.85、de / es 抬到 0.80：holdout2 召回不动，只是挡掉近义负例
+ *   （pt 在 hard 上掉 1 条，仍在容忍内）。
+ *
+ * 没选更激进的「zh/fr 也降到 0.70」：两个语种在这两个集合上召回都不会涨，
+ * 只会让 holdout2 误召回从 31.25% 回到 33.33%——用 2pp 噪声换 0 召回，不划算。
+ */
+export const MIN_VEC_SCORE_BY_LANG: Record<QueryLang, number> = {
+  zh: 0.75,
+  ja: 0.75,
+  ko: 0.7,
+  ru: 0.85,
+  fr: 0.75,
+  de: 0.8,
+  es: 0.8,
+  pt: 0.85,
+  en: 0.7,
+  other: MIN_VEC_SCORE,
+};
+
+/** 标定/排障用覆盖：`OMNIBOX_VEC_MIN_MAP='{"ko":0.7,"ru":0.72}'`，只影响本次进程 */
+function envOverrides(): Partial<Record<QueryLang, number>> {
+  const raw = process.env.OMNIBOX_VEC_MIN_MAP;
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const out: Partial<Record<QueryLang, number>> = {};
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1) {
+        out[k as QueryLang] = v;
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** 按查询文本给出向量下限；生产路径的唯一入口 */
+export function minVecScoreForQuery(text: string): number {
+  const lang = detectQueryLang(text);
+  const override = envOverrides();
+  const o = override[lang];
+  if (typeof o === 'number') return o;
+  const v = MIN_VEC_SCORE_BY_LANG[lang];
+  return typeof v === 'number' && Number.isFinite(v) ? v : MIN_VEC_SCORE;
+}
 
 /**
  * 查询级置信门槛。候选级绝对阈值在稠密语义空间里没有判别力：

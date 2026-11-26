@@ -10,6 +10,7 @@ import {
   DEFAULT_MIN_FTS_SCORE,
   DEFAULT_MIN_VEC_SCORE,
 } from './persistentStore';
+import { minVecScoreForQuery } from './vecConfig';
 import type {
   BehaviorCtr,
   BehaviorRecord,
@@ -34,6 +35,11 @@ export interface PersistentIndexOptions {
   minFtsScore?: number;
   /** 向量候选的最低余弦分，低于该值直接丢弃（默认 DEFAULT_MIN_VEC_SCORE） */
   minVecScore?: number;
+  /**
+   * embedding 模型指纹（如 `bge-small-zh-v1.5@512`）。
+   * 与库内记录不一致时清空旧向量（保留正文与 FTS），避免用 384 维向量去比 512 维查询。
+   */
+  embedModelId?: string;
   /** 启用 HNSW 近邻图的向量文档数阈值（默认 DEFAULT_HNSW_MIN_NODES，0 = 禁用） */
   hnswMinNodes?: number;
   /** 生成查询向量与文档向量；支持同步假向量与异步真模型 */
@@ -81,6 +87,8 @@ export class PersistentIndex {
   private readonly embed: MaybeAsyncEmbedFn | undefined;
   private readonly workerFile: string;
   private readonly execArgv: string[];
+  /** 显式传了 minVecScore 就固定用它（eval `--min-vec` 扫阈值），否则按查询语种取 */
+  private readonly fixedMinVecScore: number | undefined;
 
   private worker: Worker | null;
   private nextId = 0;
@@ -95,6 +103,7 @@ export class PersistentIndex {
     this.embed = opts.embed;
     this.workerFile = opts.workerFile ?? defaultWorkerFile();
     this.execArgv = opts.execArgv ?? ['--import', 'tsx'];
+    this.fixedMinVecScore = opts.minVecScore;
 
     this.worker = new Worker(this.workerFile, {
       workerData: {
@@ -103,6 +112,7 @@ export class PersistentIndex {
         maxAliasesPerDoc: opts.maxAliasesPerDoc ?? 3,
         minFtsScore: opts.minFtsScore ?? DEFAULT_MIN_FTS_SCORE,
         minVecScore: opts.minVecScore ?? DEFAULT_MIN_VEC_SCORE,
+        embedModelId: opts.embedModelId ?? '',
         hnswMinNodes: opts.hnswMinNodes ?? DEFAULT_HNSW_MIN_NODES,
       },
       execArgv: this.execArgv,
@@ -230,7 +240,15 @@ export class PersistentIndex {
     if (!this.embed) return [];
     const vector = await this.embed(query);
     const result = await this.send<RecallCandidate[]>(
-      { type: 'searchVec', vector, limit, filter: ctx.filter },
+      {
+        type: 'searchVec',
+        vector,
+        limit,
+        filter: ctx.filter,
+        ...(typeof this.fixedMinVecScore === 'number'
+          ? { minVecScore: this.fixedMinVecScore }
+          : { minVecScore: minVecScoreForQuery(query) }),
+      },
       ctx.signal,
     );
     return Array.isArray(result) ? result : [];

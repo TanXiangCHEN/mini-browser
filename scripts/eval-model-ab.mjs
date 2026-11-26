@@ -43,7 +43,7 @@ function listModels() {
       .split(',')
       .map((p) => p.trim())
       .filter(Boolean);
-  const models = [join(ROOT, 'models', 'multilingual-minilm')];
+  const models = [join(ROOT, 'models', 'bge-small-zh-v1.5')];
   const abDir = join(ROOT, 'models', 'ab');
   if (existsSync(abDir)) {
     for (const name of readdirSync(abDir)) {

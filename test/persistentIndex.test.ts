@@ -792,7 +792,9 @@ describe('落盘持久化：schema 与向量', () => {
     const dir = makeDir();
     const dbPath = join(dir, 'index.db');
     const embed = (text: string): number[] => (text === 'query-vec' ? [0.8, 0.6] : [1, 0]);
-    let index = new PersistentIndex({ dbPath, embed });
+    // 这条测的是「重启后 top-k 一致」，与阈值无关：显式给 0 下限，
+    // 免得被按语种的下限（en=0.70）干扰——beta 的余弦是 0。
+    let index = new PersistentIndex({ dbPath, embed, minVecScore: 0 });
     try {
       await index.ready();
       await index.upsertDocuments([
@@ -808,12 +810,85 @@ describe('落盘持久化：schema 与向量', () => {
       ]);
       await index.close();
 
-      index = new PersistentIndex({ dbPath, embed });
+      index = new PersistentIndex({ dbPath, embed, minVecScore: 0 });
       await index.ready();
       const after = await index.vec.search('query-vec', ctx());
       expect(after).toEqual(before);
     } finally {
       await index.close();
+    }
+  });
+
+  it('同一批候选，按查询语种套用不同的向量下限', { timeout: 30000 }, async () => {
+    const dir = makeDir();
+    const dbPath = join(dir, 'index.db');
+    // 三个文档与查询 [1,0] 的余弦分别是 1.0 / 0.8 / 0
+    const embed = (): number[] => [1, 0];
+    const index = new PersistentIndex({ dbPath, embed });
+    try {
+      await index.ready();
+      await index.upsertDocuments([
+        { id: 'a', url: 'https://a.com/', title: 'alpha', embedding: [1, 0] },
+        { id: 'b', url: 'https://b.com/', title: 'beta', embedding: [0, 1] },
+        { id: 'c', url: 'https://c.com/', title: 'mix', embedding: [0.8, 0.6] },
+      ]);
+      // en 的下限 0.70：a(1.0) 与 c(0.8) 都在线上
+      const en = await index.vec.search('array', ctx());
+      expect(en.map((x) => x.url)).toEqual(['https://a.com/', 'https://c.com/']);
+      // ru 的下限 0.85：只剩 a；c 被挡掉
+      const ru = await index.vec.search('массивы javascript', ctx());
+      expect(ru.map((x) => x.url)).toEqual(['https://a.com/']);
+    } finally {
+      await index.close();
+    }
+  });
+
+  it('换 embedding 模型指纹后清空旧向量，但正文与 FTS 保留', { timeout: 30000 }, async () => {
+    const dir = makeDir();
+    const dbPath = join(dir, 'index.db');
+    const embed = (): number[] => [1, 0];
+
+    const first = new PersistentIndex({
+      dbPath,
+      embed,
+      minVecScore: 0,
+      embedModelId: 'model-a@2',
+    });
+    await first.ready();
+    await first.upsertDocuments([{ id: 'a', url: 'https://a.com/', title: 'alpha', embedding: [1, 0] }]);
+    expect((await first.vec.search('array', ctx())).length).toBe(1);
+    await first.close();
+
+    const second = new PersistentIndex({
+      dbPath,
+      embed,
+      minVecScore: 0,
+      embedModelId: 'model-b@3',
+    });
+    try {
+      await second.ready();
+      // 维度/模型变了：旧向量被清空，语义通道暂时空；字面通道照常
+      expect(await second.vec.search('array', ctx())).toEqual([]);
+      expect((await second.fts.search('alpha', ctx())).map((c) => c.url)).toEqual([
+        'https://a.com/',
+      ]);
+      expect((await second.stats()).documents).toBe(1);
+    } finally {
+      await second.close();
+    }
+
+    // 同一指纹再开一次：不应重复清理（第二次不该再打印警告）
+    const third = new PersistentIndex({
+      dbPath,
+      embed,
+      minVecScore: 0,
+      embedModelId: 'model-b@3',
+    });
+    try {
+      await third.ready();
+      expect(await third.vec.search('array', ctx())).toEqual([]);
+    } finally {
+      await third.close();
     }
   });
 });

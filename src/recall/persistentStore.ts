@@ -197,6 +197,8 @@ export interface PersistentStoreOptions {
   minFtsScore?: number;
   /** 向量候选最低余弦分；低于该值直接丢弃（默认 DEFAULT_MIN_VEC_SCORE） */
   minVecScore?: number;
+  /** embedding 模型指纹；跨模型打开旧库时清空旧向量（正文与 FTS 保留） */
+  embedModelId?: string;
   /** 启用 HNSW 近邻图的向量文档数阈值（默认 DEFAULT_HNSW_MIN_NODES，0 = 禁用） */
   hnswMinNodes?: number;
   now?: () => number;
@@ -374,6 +376,7 @@ export class PersistentStore {
   private readonly maxAliasesPerDoc: number;
   private readonly minFtsScore: number;
   private readonly minVecScore: number;
+  private readonly embedModelId: string;
 
   private readonly stmtInsertDoc: Database.Statement;
   private readonly stmtUpdateDocBody: Database.Statement;
@@ -446,6 +449,9 @@ export class PersistentStore {
         ? Math.max(0, Math.floor(opts.hnswMinNodes))
         : DEFAULT_HNSW_MIN_NODES;
     this.db = this.openWithRecovery();
+    this.embedModelId =
+      typeof opts.embedModelId === 'string' ? opts.embedModelId.trim() : '';
+    this.applyEmbedModelFingerprint();
     this.loadVectors();
 
     const selectDoc = `SELECT rowid, id, body, lang, lang_group, html_lang, simhash, first_seen, last_seen, visits_total, expires_at, pinyin_full, pinyin_initials FROM documents`;
@@ -868,7 +874,55 @@ export class PersistentStore {
       );
       CREATE INDEX IF NOT EXISTS behavior_url_idx ON behavior (url_canonical, ts);
       CREATE INDEX IF NOT EXISTS behavior_query_idx ON behavior (query_hash, ts);
+
+      -- 键值元数据：目前只存 embedding 模型指纹，用来在换模型时作废旧向量。
+      -- 刻意不放进 user_version：schema 版本与「模型换没换」是两件独立的事。
+      CREATE TABLE IF NOT EXISTS meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL DEFAULT ''
+      );
     `);
+  }
+
+  /**
+   * 换 embedding 模型后，库里的旧向量维度对不上（384 vs 512），
+   * 余弦会恒等于 0 —— 语义通道看起来「全都不相关」，而且没有任何报错。
+   *
+   * 处理方式：清空 `chunks.vec`（保留正文、块边界与 FTS 倒排），
+   * 让这些页面在下次被访问 / 重新入索引时用新模型重建向量。
+   * 显式打一行警告，避免「搜索突然变差」被当成玄学。
+   */
+  private applyEmbedModelFingerprint(): void {
+    if (this.embedModelId === '') return;
+    const read = (): string => {
+      const row = this.db.prepare("SELECT value FROM meta WHERE key = 'embed_model'").get() as
+        | { value?: string }
+        | undefined;
+      return typeof row?.value === 'string' ? row.value : '';
+    };
+    const previous = read();
+    if (previous === this.embedModelId) return;
+    let cleared = 0;
+    if (previous !== '') {
+      const count = this.db
+        .prepare('SELECT COUNT(*) AS c FROM chunks WHERE vec IS NOT NULL')
+        .get() as { c?: number } | undefined;
+      cleared = Number(count?.c) || 0;
+      if (cleared > 0) {
+        this.db.exec('UPDATE chunks SET vec = NULL');
+        console.warn(
+          `[vec] embedding 模型已更换（${previous} → ${this.embedModelId}）：` +
+            `清空 ${cleared} 条旧向量，语义通道将随页面重新入库逐步重建；` +
+            '字面 / 拼音 / 热表通道不受影响。',
+        );
+      }
+    }
+    this.db
+      .prepare(
+        "INSERT INTO meta (key, value) VALUES ('embed_model', ?) " +
+          'ON CONFLICT(key) DO UPDATE SET value = excluded.value',
+      )
+      .run(this.embedModelId);
   }
 
   /**
@@ -2481,10 +2535,23 @@ export class PersistentStore {
     return this.withMoreAliases(entries);
   }
 
-  searchVec(vector: readonly number[], limit: number, filter?: FilterCriteria): RecallCandidate[] {
+  /**
+   * @param minVecScore 本次查询的余弦下限。生产路径按查询语种给值；
+   *   缺省回退到构造时设定的全局下限（eval 的 `--min-vec` 扫阈值走这条）。
+   */
+  searchVec(
+    vector: readonly number[],
+    limit: number,
+    filter?: FilterCriteria,
+    minVecScore?: number,
+  ): RecallCandidate[] {
     this.flush();
     const k = Math.max(0, Math.min(limit, 8));
     if (k === 0 || !Array.isArray(vector) || vector.length === 0) return [];
+    const floor =
+      typeof minVecScore === 'number' && Number.isFinite(minVecScore)
+        ? minVecScore
+        : this.minVecScore;
     const docMask = filter ? this.filterMaskFor(filter) : null;
 
     // 查询向量保持 float32 全精度，落盘向量已 int8 量化：
@@ -2503,7 +2570,7 @@ export class PersistentStore {
       }
       for (const [id, score] of best) {
         if (docMask && !docMask.hasDoc(id)) continue; // 元数据过滤
-        if (score >= this.minVecScore) hits.push({ id, score });
+        if (score >= floor) hits.push({ id, score });
       }
     } else {
       for (const [id, chunks] of this.vectors) {
@@ -2513,7 +2580,7 @@ export class PersistentStore {
           const s = cosineQ8(vector, chunk);
           if (s > score) score = s;
         }
-        if (score > -Infinity && score >= this.minVecScore) {
+        if (score > -Infinity && score >= floor) {
           hits.push({ id, score });
         }
       }

@@ -3542,7 +3542,7 @@ function startEngine() {
       // 预编译入口：指向随包携带的 worker 与模型，不需要 tsx loader
       env.OMNIBOX_WORKER_FILE = join(ROOT, "engine", "storeWorker.mjs");
       env.OMNIBOX_WORKER_PRECOMPILED = "1";
-      env.OMNIBOX_MODEL_DIR = join(ROOT, "engine", "models", "multilingual-minilm");
+      env.OMNIBOX_MODEL_DIR = join(ROOT, "engine", "models", "bge-small-zh-v1.5");
     }
     env.OMNIBOX_DATA_DIR = engineDataDir();
     engineProc = spawn(process.execPath, args, {

@@ -55,7 +55,7 @@ npm run demo          # 默认 http://localhost:4321
   前端不做任何字符串匹配（可在「原文高亮」一行看到全角输入的真实映射）。
 - 诊断区常驻：意图条形图、本次通道与耗时、总耗时与 30ms 预算判定。
 - 向量通道用本地 ONNX 真 embedding（见下节）；相关度下限统一在
-  `src/recall/vecConfig.ts`，由 `npm run eval:calibrate` 标定，换模型必须重标定。
+  `src/recall/vecConfig.ts`，由 `npm run eval:calibrate:lang` 按语种标定，换模型必须重标定。
 
 ## 本地 embedding 模型
 
@@ -63,10 +63,10 @@ npm run demo          # 默认 http://localhost:4321
 
 | 项 | 值 |
 | --- | --- |
-| 模型 | `Xenova/paraphrase-multilingual-MiniLM-L12-v2`（ONNX 量化版） |
-| 维度 / 语言 | 384 维 / 50 种语言（含中英） |
+| 模型 | `BAAI/bge-small-zh-v1.5`（ONNX 量化版，登记在 `models.registry.json`） |
+| 维度 | 512 维（登记表按模型记维度，换模型时断言会跟着变） |
 | 运行时 | `fastembed` + `onnxruntime-node` CPU；启动后完全离线 |
-| 资产位置 | `models/multilingual-minilm/`（约 130 MB） |
+| 资产位置 | `models/bge-small-zh-v1.5/`（约 24 MB；A/B 用的旧模型放 `models/ab/`） |
 | 预热 | `warmupEmbedder()` 在服务/评估启动时调用，模型加载不计入查询延迟 |
 | 批量灌库 | `embedBatch()` 一次算完全部文档向量，避免逐条串行推理 |
 
@@ -74,8 +74,10 @@ npm run demo          # 默认 http://localhost:4321
 `fastembed` 的 `HF_ENDPOINT` 环境变量即为此准备），运行时不访问任何外部服务；
 缺文件时会明确报错，不会静默退回词袋。
 
-余弦下限由 `npm run eval:calibrate` 对「相关 / 随机不相关 / 负例」三组分布标定，
-统一写在 `src/recall/vecConfig.ts`，store / eval / demo 三处共用。
+余弦下限**按查询语种**取值：`npm run eval:calibrate:lang` 在 hard#1 与 holdout2 上
+扫 0.60→0.85 的真实召回曲线，取「holdout2 一条不掉、hard 最多容忍掉 1 条」的最高阈值，写进
+`src/recall/vecConfig.ts` 的 `MIN_VEC_SCORE_BY_LANG`（同时落盘到
+`eval/thresholds.<模型>.json` 供复核）。store / eval / demo 三处共用同一张表。
 **换模型或换成真实网页语料后必须重跑标定**，旧阈值会放进大量噪声。
 
 ### 真实网页语料上的评估（v4）
@@ -131,14 +133,19 @@ v3 的 600 篇是程序生成的模板页，`eval/calibrateReal.ts` 已证明它
 
 ## 重置索引
 
-换模型 / 换维度后落盘索引里的旧向量就不能用了：`cosine` 遇到维度不匹配会直接判 0，
-不会按 `min(a.length, b.length)` 硬算出一个无意义的相似度。删除 `demo/.data/` 后重启即可重新播种：
+换模型后落盘索引里的旧向量本来就不能用了：`cosine` 遇到维度不匹配会直接判 0，
+不会按 `min(a.length, b.length)` 硬算出一个无意义的相似度。
+
+这件事现在由**模型指纹**自动处理，不需要手动删库：库里的 `meta.embed_model`
+（形如 `bge-small-zh-v1.5@512`）与当前模型不一致时，打开索引会清空 `chunks.vec`
+并打印一行警告——正文、块边界、FTS 倒排、拼音、热表全部保留，
+语义通道随页面重新入库逐步重建。
+
+只有怀疑索引本身损坏（而不是换模型）时，才需要人工重置：
 
 ```bash
 rm -rf demo/.data && npm run demo
 ```
-
-本次从 2048 维词袋切到 384 维真模型时，旧索引留档在 `demo/.data/pre-embed-backup/`，没有直接删除。
 
 ## Web 完整模式（`/app` 默认，无头 + 高 DPI 无损投屏）
 

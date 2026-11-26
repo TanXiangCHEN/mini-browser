@@ -97,7 +97,14 @@ export type StoreRequestBody =
   | { type: 'flush' }
   | { type: 'searchFts'; query: string; limit: number; locale?: string; filter?: FilterCriteria }
   | { type: 'searchHost'; host: string; limit: number }
-  | { type: 'searchVec'; vector: number[]; limit: number; filter?: FilterCriteria }
+  | {
+      type: 'searchVec';
+      vector: number[];
+      limit: number;
+      filter?: FilterCriteria;
+      /** 本次查询的余弦下限（按语种）；缺省用 worker 的全局下限 */
+      minVecScore?: number;
+    }
   | { type: 'cleanup'; now?: number }
   | { type: 'deleteAlias'; value: string }
   | { type: 'stats' }

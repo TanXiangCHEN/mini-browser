@@ -1,15 +1,17 @@
 /**
- * 本地真实 embedding：ONNX Runtime (CPU) + paraphrase-multilingual-MiniLM-L12-v2 量化版。
+ * 本地真实 embedding：ONNX Runtime (CPU) + BAAI/bge-small-zh-v1.5 量化版。
  *
- * - 模型文件随项目放在 models/multilingual-minilm/，运行时不访问任何外部服务；
- * - 50 种语言、384 维、Mean pooling、L2 归一化，所以余弦相似度 = 点积；
+ * - 模型文件随项目放在 models/bge-small-zh-v1.5/，运行时不访问任何外部服务；
+ * - 512 维、Mean pooling、L2 归一化，所以余弦相似度 = 点积；
  * - 首次加载有几百毫秒开销，demo / eval 启动时应先调用 warmupEmbedder()，
  *   避免把模型加载时间算进查询延迟。
- * - 这一版替换了原先 2048 维 FNV 符号哈希词袋；向量分布完全不同，
- *   MIN_VEC_SCORE 与已落盘的旧索引都必须重做。
+ *
+ * 换模型的代价（已处理）：向量分布与维度都变了，旧库里的 384 维向量会被
+ * 模型指纹判定为过期并清空（见 persistentStore.applyEmbedModelFingerprint），
+ * 语义通道随页面重新入库逐步重建；阈值按语种分别标定，见 vecConfig.ts。
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EmbeddingModel, FlagEmbedding, Pooling } from 'fastembed';
 
@@ -19,7 +21,7 @@ import { EmbeddingModel, FlagEmbedding, Pooling } from 'fastembed';
  */
 const MODEL_DIR = process.env.OMNIBOX_MODEL_DIR
   ? resolve(process.env.OMNIBOX_MODEL_DIR)
-  : join(dirname(fileURLToPath(import.meta.url)), '..', 'models', 'multilingual-minilm');
+  : join(dirname(fileURLToPath(import.meta.url)), '..', 'models', 'bge-small-zh-v1.5');
 /** 相对 MODEL_DIR 的路径；CUSTOM 模式允许指向子目录 */
 const MODEL_FILE = join('onnx', 'model_quantized.onnx');
 
@@ -34,7 +36,7 @@ const MAX_CHARS = 1000;
  * 但它同时被当成「当前模型的维度」写进了注释和说明。做模型 A/B 时
  * （如 bge-small-zh 是 512 维），写死会让空输入产生长度不符的零向量，
  * 进而在量化/余弦里得到「维度不匹配 → 0 分」的静默错误。
- * 读不到配置时回退 384，旧模型行为完全不变。
+ * 读不到配置时回退 512（现行 bge 模型维度）；真正加载时仍会因缺文件而报错。
  */
 function readEmbedDim(): number {
   try {
@@ -42,13 +44,16 @@ function readEmbedDim(): number {
       hidden_size?: number;
     };
     const dim = Number(cfg.hidden_size);
-    return Number.isFinite(dim) && dim > 0 ? dim : 384;
+    return Number.isFinite(dim) && dim > 0 ? dim : 512;
   } catch {
-    return 384;
+    return 512;
   }
 }
 
 export const EMBED_DIM = readEmbedDim();
+
+/** 模型指纹：目录名 + 维度。换模型 / 换维度都会让旧向量失效并被清空。 */
+export const EMBED_MODEL_ID = `${basename(MODEL_DIR)}@${EMBED_DIM}`;
 
 let modelPromise: Promise<FlagEmbedding> | null = null;
 

@@ -1,0 +1,612 @@
+{
+  "generatedAt": "2026-11-26T05:39:26.210Z",
+  "model": "bge-small-zh-v1.5",
+  "calibrationSet": "eval/queries.hard.jsonl",
+  "primarySet": "eval/queries.holdout2.jsonl",
+  "corpus": "eval/corpus.real.jsonl",
+  "grid": [
+    0.6,
+    0.65,
+    0.7,
+    0.75,
+    0.8,
+    0.85
+  ],
+  "rule": "holdout2 零损失优先；hard#1 允许掉 1 条；取两集合都满足的最高阈值；兜底 0.70",
+  "globalFallback": 0.75,
+  "map": {
+    "zh": 0.75,
+    "ja": 0.75,
+    "ko": 0.7,
+    "ru": 0.85,
+    "fr": 0.75,
+    "de": 0.8,
+    "es": 0.8,
+    "pt": 0.85,
+    "en": 0.7
+  },
+  "decisions": [
+    {
+      "lang": "zh",
+      "positives": {
+        "hard": 8,
+        "holdout2": 16
+      },
+      "chosen": 0.75,
+      "baseRecall": {
+        "hard": 0.75,
+        "holdout2": 0.75
+      }
+    },
+    {
+      "lang": "ja",
+      "positives": {
+        "hard": 10,
+        "holdout2": 14
+      },
+      "chosen": 0.75,
+      "baseRecall": {
+        "hard": 0.8,
+        "holdout2": 0.5714285714285714
+      }
+    },
+    {
+      "lang": "ko",
+      "positives": {
+        "hard": 7,
+        "holdout2": 23
+      },
+      "chosen": 0.7,
+      "baseRecall": {
+        "hard": 0.8571428571428571,
+        "holdout2": 0.7391304347826086
+      }
+    },
+    {
+      "lang": "ru",
+      "positives": {
+        "hard": 17,
+        "holdout2": 20
+      },
+      "chosen": 0.85,
+      "baseRecall": {
+        "hard": 0.7647058823529411,
+        "holdout2": 0.8
+      }
+    },
+    {
+      "lang": "fr",
+      "positives": {
+        "hard": 14,
+        "holdout2": 22
+      },
+      "chosen": 0.75,
+      "baseRecall": {
+        "hard": 0.9285714285714286,
+        "holdout2": 0.6818181818181818
+      }
+    },
+    {
+      "lang": "de",
+      "positives": {
+        "hard": 13,
+        "holdout2": 13
+      },
+      "chosen": 0.8,
+      "baseRecall": {
+        "hard": 0.9230769230769231,
+        "holdout2": 0.6153846153846154
+      }
+    },
+    {
+      "lang": "es",
+      "positives": {
+        "hard": 16,
+        "holdout2": 14
+      },
+      "chosen": 0.8,
+      "baseRecall": {
+        "hard": 0.75,
+        "holdout2": 0.7142857142857143
+      }
+    },
+    {
+      "lang": "pt",
+      "positives": {
+        "hard": 5,
+        "holdout2": 16
+      },
+      "chosen": 0.85,
+      "baseRecall": {
+        "hard": 0.8,
+        "holdout2": 0.625
+      }
+    },
+    {
+      "lang": "en",
+      "positives": {
+        "hard": 26,
+        "holdout2": 16
+      },
+      "chosen": 0.7,
+      "baseRecall": {
+        "hard": 0.9615384615384616,
+        "holdout2": 0.6875
+      }
+    }
+  ],
+  "curve": {
+    "hard": {
+      "en": {
+        "0.6": {
+          "positives": 26,
+          "hits": 25
+        },
+        "0.65": {
+          "positives": 26,
+          "hits": 25
+        },
+        "0.7": {
+          "positives": 26,
+          "hits": 25
+        },
+        "0.75": {
+          "positives": 26,
+          "hits": 24
+        },
+        "0.8": {
+          "positives": 26,
+          "hits": 22
+        },
+        "0.85": {
+          "positives": 26,
+          "hits": 21
+        }
+      },
+      "es": {
+        "0.6": {
+          "positives": 16,
+          "hits": 12
+        },
+        "0.65": {
+          "positives": 16,
+          "hits": 12
+        },
+        "0.7": {
+          "positives": 16,
+          "hits": 12
+        },
+        "0.75": {
+          "positives": 16,
+          "hits": 12
+        },
+        "0.8": {
+          "positives": 16,
+          "hits": 12
+        },
+        "0.85": {
+          "positives": 16,
+          "hits": 12
+        }
+      },
+      "de": {
+        "0.6": {
+          "positives": 13,
+          "hits": 12
+        },
+        "0.65": {
+          "positives": 13,
+          "hits": 12
+        },
+        "0.7": {
+          "positives": 13,
+          "hits": 12
+        },
+        "0.75": {
+          "positives": 13,
+          "hits": 12
+        },
+        "0.8": {
+          "positives": 13,
+          "hits": 12
+        },
+        "0.85": {
+          "positives": 13,
+          "hits": 10
+        }
+      },
+      "ko": {
+        "0.6": {
+          "positives": 7,
+          "hits": 6
+        },
+        "0.65": {
+          "positives": 7,
+          "hits": 6
+        },
+        "0.7": {
+          "positives": 7,
+          "hits": 6
+        },
+        "0.75": {
+          "positives": 7,
+          "hits": 6
+        },
+        "0.8": {
+          "positives": 7,
+          "hits": 6
+        },
+        "0.85": {
+          "positives": 7,
+          "hits": 6
+        }
+      },
+      "ru": {
+        "0.6": {
+          "positives": 17,
+          "hits": 13
+        },
+        "0.65": {
+          "positives": 17,
+          "hits": 13
+        },
+        "0.7": {
+          "positives": 17,
+          "hits": 13
+        },
+        "0.75": {
+          "positives": 17,
+          "hits": 13
+        },
+        "0.8": {
+          "positives": 17,
+          "hits": 13
+        },
+        "0.85": {
+          "positives": 17,
+          "hits": 13
+        }
+      },
+      "pt": {
+        "0.6": {
+          "positives": 5,
+          "hits": 4
+        },
+        "0.65": {
+          "positives": 5,
+          "hits": 4
+        },
+        "0.7": {
+          "positives": 5,
+          "hits": 4
+        },
+        "0.75": {
+          "positives": 5,
+          "hits": 4
+        },
+        "0.8": {
+          "positives": 5,
+          "hits": 4
+        },
+        "0.85": {
+          "positives": 5,
+          "hits": 3
+        }
+      },
+      "fr": {
+        "0.6": {
+          "positives": 14,
+          "hits": 13
+        },
+        "0.65": {
+          "positives": 14,
+          "hits": 13
+        },
+        "0.7": {
+          "positives": 14,
+          "hits": 13
+        },
+        "0.75": {
+          "positives": 14,
+          "hits": 12
+        },
+        "0.8": {
+          "positives": 14,
+          "hits": 11
+        },
+        "0.85": {
+          "positives": 14,
+          "hits": 10
+        }
+      },
+      "ja": {
+        "0.6": {
+          "positives": 10,
+          "hits": 8
+        },
+        "0.65": {
+          "positives": 10,
+          "hits": 8
+        },
+        "0.7": {
+          "positives": 10,
+          "hits": 8
+        },
+        "0.75": {
+          "positives": 10,
+          "hits": 8
+        },
+        "0.8": {
+          "positives": 10,
+          "hits": 6
+        },
+        "0.85": {
+          "positives": 10,
+          "hits": 5
+        }
+      },
+      "zh": {
+        "0.6": {
+          "positives": 8,
+          "hits": 6
+        },
+        "0.65": {
+          "positives": 8,
+          "hits": 6
+        },
+        "0.7": {
+          "positives": 8,
+          "hits": 6
+        },
+        "0.75": {
+          "positives": 8,
+          "hits": 5
+        },
+        "0.8": {
+          "positives": 8,
+          "hits": 4
+        },
+        "0.85": {
+          "positives": 8,
+          "hits": 3
+        }
+      }
+    },
+    "holdout2": {
+      "ko": {
+        "0.6": {
+          "positives": 23,
+          "hits": 17
+        },
+        "0.65": {
+          "positives": 23,
+          "hits": 17
+        },
+        "0.7": {
+          "positives": 23,
+          "hits": 17
+        },
+        "0.75": {
+          "positives": 23,
+          "hits": 16
+        },
+        "0.8": {
+          "positives": 23,
+          "hits": 15
+        },
+        "0.85": {
+          "positives": 23,
+          "hits": 14
+        }
+      },
+      "ru": {
+        "0.6": {
+          "positives": 20,
+          "hits": 16
+        },
+        "0.65": {
+          "positives": 20,
+          "hits": 16
+        },
+        "0.7": {
+          "positives": 20,
+          "hits": 16
+        },
+        "0.75": {
+          "positives": 20,
+          "hits": 16
+        },
+        "0.8": {
+          "positives": 20,
+          "hits": 16
+        },
+        "0.85": {
+          "positives": 20,
+          "hits": 16
+        }
+      },
+      "fr": {
+        "0.6": {
+          "positives": 22,
+          "hits": 15
+        },
+        "0.65": {
+          "positives": 22,
+          "hits": 15
+        },
+        "0.7": {
+          "positives": 22,
+          "hits": 15
+        },
+        "0.75": {
+          "positives": 22,
+          "hits": 15
+        },
+        "0.8": {
+          "positives": 22,
+          "hits": 14
+        },
+        "0.85": {
+          "positives": 22,
+          "hits": 14
+        }
+      },
+      "ja": {
+        "0.6": {
+          "positives": 14,
+          "hits": 8
+        },
+        "0.65": {
+          "positives": 14,
+          "hits": 8
+        },
+        "0.7": {
+          "positives": 14,
+          "hits": 8
+        },
+        "0.75": {
+          "positives": 14,
+          "hits": 8
+        },
+        "0.8": {
+          "positives": 14,
+          "hits": 7
+        },
+        "0.85": {
+          "positives": 14,
+          "hits": 7
+        }
+      },
+      "de": {
+        "0.6": {
+          "positives": 13,
+          "hits": 8
+        },
+        "0.65": {
+          "positives": 13,
+          "hits": 8
+        },
+        "0.7": {
+          "positives": 13,
+          "hits": 8
+        },
+        "0.75": {
+          "positives": 13,
+          "hits": 8
+        },
+        "0.8": {
+          "positives": 13,
+          "hits": 8
+        },
+        "0.85": {
+          "positives": 13,
+          "hits": 8
+        }
+      },
+      "es": {
+        "0.6": {
+          "positives": 14,
+          "hits": 10
+        },
+        "0.65": {
+          "positives": 14,
+          "hits": 10
+        },
+        "0.7": {
+          "positives": 14,
+          "hits": 10
+        },
+        "0.75": {
+          "positives": 14,
+          "hits": 10
+        },
+        "0.8": {
+          "positives": 14,
+          "hits": 10
+        },
+        "0.85": {
+          "positives": 14,
+          "hits": 9
+        }
+      },
+      "pt": {
+        "0.6": {
+          "positives": 16,
+          "hits": 10
+        },
+        "0.65": {
+          "positives": 16,
+          "hits": 10
+        },
+        "0.7": {
+          "positives": 16,
+          "hits": 10
+        },
+        "0.75": {
+          "positives": 16,
+          "hits": 10
+        },
+        "0.8": {
+          "positives": 16,
+          "hits": 10
+        },
+        "0.85": {
+          "positives": 16,
+          "hits": 10
+        }
+      },
+      "en": {
+        "0.6": {
+          "positives": 16,
+          "hits": 11
+        },
+        "0.65": {
+          "positives": 16,
+          "hits": 11
+        },
+        "0.7": {
+          "positives": 16,
+          "hits": 11
+        },
+        "0.75": {
+          "positives": 16,
+          "hits": 10
+        },
+        "0.8": {
+          "positives": 16,
+          "hits": 9
+        },
+        "0.85": {
+          "positives": 16,
+          "hits": 9
+        }
+      },
+      "zh": {
+        "0.6": {
+          "positives": 16,
+          "hits": 12
+        },
+        "0.65": {
+          "positives": 16,
+          "hits": 12
+        },
+        "0.7": {
+          "positives": 16,
+          "hits": 12
+        },
+        "0.75": {
+          "positives": 16,
+          "hits": 12
+        },
+        "0.8": {
+          "positives": 16,
+          "hits": 12
+        },
+        "0.85": {
+          "positives": 16,
+          "hits": 12
+        }
+      }
+    }
+  }
+}
