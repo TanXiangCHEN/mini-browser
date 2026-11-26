@@ -27,6 +27,9 @@ const STEPS = [
   { name: 'test', label: '单元 / 召回测试', slow: false },
   // 硬例留出集：地址栏评测已全 1.0，无法回答「换模型亏多少」；这条用绝对红线兜住
   { name: 'eval:hard:gate', label: '难例留出集未劣化', slow: true },
+  // 第二留出集：样本更大、语种更均衡，守分语种的绝对红线（尤其 ko / ru / fr）。
+  // 口径：hard#1 与 holdout2 都参与过分语种选点，真正独立的验证要等第三份留出集。
+  { name: 'eval:holdout2:gate', label: '第二留出集未劣化', slow: true },
   { name: 'verify:kernel', label: 'Web 内核验证', slow: true },
   { name: 'adblock:test', label: '去广告引擎', slow: false },
   { name: 'adblock:check', label: '去广告接线', slow: false },

@@ -19,9 +19,20 @@ import { evaluateHardGate } from './hardGate';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const BASELINE = join(ROOT, 'eval', 'baseline.hard.json');
 const LATEST = join(ROOT, 'eval', 'latest.hard.json');
-const MODEL_DIR = process.env.OMNIBOX_MODEL_DIR
-  ? process.env.OMNIBOX_MODEL_DIR
-  : join(ROOT, 'models', 'multilingual-minilm');
+/** 默认模型从登记表读：换模型只改 models.registry.json，不用满仓找路径 */
+function defaultModelDir(): string {
+  try {
+    const registry = JSON.parse(readFileSync(join(ROOT, 'models.registry.json'), 'utf8')) as {
+      default?: string;
+    };
+    if (registry.default) return join(ROOT, 'models', registry.default);
+  } catch {
+    /* 落到兜底 */
+  }
+  return join(ROOT, 'models', 'bge-small-zh-v1.5');
+}
+
+const MODEL_DIR = process.env.OMNIBOX_MODEL_DIR || defaultModelDir();
 
 const SKIP_EXIT = 78;
 

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-26T03:39:39.250Z",
+  "generatedAt": "2026-11-26T05:43:20.440Z",
   "mode": "ranker (min-max 归一化 + 多特征融合)",
   "synthetic": false,
   "corpusVersion": "corpus-v5-real-2026-11-10",
@@ -41,36 +41,36 @@
     "tsx": "4.23.15",
     "platform": "win32",
     "arch": "x64",
-    "implementationSha256": "cd37f52d1e03193085716f4f7d69e5ee2a353548e39f6b52c11cff8322e273f9"
+    "implementationSha256": "4b5fa4bf76720b466ba329c6b21428892b29a1db8488e53eb13d788e000a1fcf"
   },
   "queryCount": 166,
   "positiveCount": 116,
   "negativeCount": 50,
   "metrics": {
-    "mrr": 0.7270114942528735,
-    "recallAt10": 0.7327586206896551,
-    "top1": 0.7241379310344828,
-    "zeroResultRate": 0.25,
-    "falseRecallRate": 0.54,
-    "p95LatencyMs": 20.448199999998906
+    "mrr": 0.7908045977011494,
+    "recallAt10": 0.8362068965517241,
+    "top1": 0.7672413793103449,
+    "zeroResultRate": 0.034482758620689655,
+    "falseRecallRate": 0.24,
+    "p95LatencyMs": 24.830299999999625
   },
   "latencySamplesMs": [
-    19.972200000000157,
-    20.345499999999447,
-    24.068100000000413,
-    20.448199999998906,
-    24.334200000001147
+    26.251399999999194,
+    23.389800000000832,
+    25.346400000000358,
+    24.830299999999625,
+    24.150399999998626
   ],
   "warmupSamplesMs": [
-    21.25890000000072
+    30.64760000000024
   ],
   "metricsAcceptable": {
-    "mrr": 0.7270114942528735,
-    "recallAt10": 0.7327586206896551,
-    "top1": 0.7241379310344828,
-    "zeroResultRate": 0.25,
-    "falseRecallRate": 0.54,
-    "p95LatencyMs": 19.972200000000157
+    "mrr": 0.7908045977011494,
+    "recallAt10": 0.8362068965517241,
+    "top1": 0.7672413793103449,
+    "zeroResultRate": 0.034482758620689655,
+    "falseRecallRate": 0.24,
+    "p95LatencyMs": 26.251399999999194
   },
   "byVariantAcceptable": {
     "hardBodyGap": {
@@ -79,7 +79,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 19.787899999999354
+      "p95LatencyMs": 26.251399999999194
     },
     "hardTitleGap": {
       "mrr": 1,
@@ -87,15 +87,15 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 16.768299999999726
+      "p95LatencyMs": 19.128500000000713
     },
     "hardSpanPair": {
-      "mrr": 0.3666666666666667,
-      "recallAt10": 0.38,
-      "top1": 0.36,
-      "zeroResultRate": 0.58,
+      "mrr": 0.5146666666666667,
+      "recallAt10": 0.62,
+      "top1": 0.46,
+      "zeroResultRate": 0.08,
       "falseRecallRate": 0,
-      "p95LatencyMs": 20.27890000000116
+      "p95LatencyMs": 30.07510000000002
     },
     "hardNearMiss": {
       "mrr": 0,
@@ -114,7 +114,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 19.787899999999354
+      "p95LatencyMs": 26.251399999999194
     },
     "hardTitleGap": {
       "mrr": 1,
@@ -122,15 +122,15 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 16.768299999999726
+      "p95LatencyMs": 19.128500000000713
     },
     "hardSpanPair": {
-      "mrr": 0.3666666666666667,
-      "recallAt10": 0.38,
-      "top1": 0.36,
-      "zeroResultRate": 0.58,
+      "mrr": 0.5146666666666667,
+      "recallAt10": 0.62,
+      "top1": 0.46,
+      "zeroResultRate": 0.08,
       "falseRecallRate": 0,
-      "p95LatencyMs": 20.27890000000116
+      "p95LatencyMs": 30.07510000000002
     },
     "hardNearMiss": {
       "mrr": 0,
@@ -286,17 +286,17 @@
       "n": 8,
       "positives": 8,
       "literalUnreachable": 8,
-      "zeroResult": 3,
-      "hits": 5,
-      "mrr": 0.625,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 0.6708333333333334,
       "top1": 0.625,
-      "recallAt10": 0.625
+      "recallAt10": 0.875
     },
     "hardSpanPair.es": {
       "n": 7,
       "positives": 7,
       "literalUnreachable": 7,
-      "zeroResult": 4,
+      "zeroResult": 0,
       "hits": 3,
       "mrr": 0.42857142857142855,
       "top1": 0.42857142857142855,
@@ -306,29 +306,29 @@
       "n": 6,
       "positives": 6,
       "literalUnreachable": 6,
-      "zeroResult": 4,
-      "hits": 1,
-      "mrr": 0.16666666666666666,
-      "top1": 0.16666666666666666,
-      "recallAt10": 0.16666666666666666
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 0.7222222222222222,
+      "top1": 0.6666666666666666,
+      "recallAt10": 0.8333333333333334
     },
     "hardSpanPair.ko": {
       "n": 3,
       "positives": 3,
       "literalUnreachable": 3,
-      "zeroResult": 2,
-      "hits": 1,
-      "mrr": 0.3333333333333333,
-      "top1": 0.3333333333333333,
-      "recallAt10": 0.3333333333333333
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 0.6666666666666666,
+      "top1": 0.6666666666666666,
+      "recallAt10": 0.6666666666666666
     },
     "hardSpanPair.ru": {
       "n": 6,
       "positives": 6,
       "literalUnreachable": 6,
-      "zeroResult": 4,
+      "zeroResult": 1,
       "hits": 2,
-      "mrr": 0.2222222222222222,
+      "mrr": 0.19999999999999998,
       "top1": 0.16666666666666666,
       "recallAt10": 0.3333333333333333
     },
@@ -336,41 +336,41 @@
       "n": 3,
       "positives": 3,
       "literalUnreachable": 3,
-      "zeroResult": 2,
-      "hits": 1,
-      "mrr": 0.3333333333333333,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 0.5,
       "top1": 0.3333333333333333,
-      "recallAt10": 0.3333333333333333
+      "recallAt10": 0.6666666666666666
     },
     "hardSpanPair.fr": {
       "n": 5,
       "positives": 5,
       "literalUnreachable": 5,
-      "zeroResult": 3,
-      "hits": 2,
-      "mrr": 0.4,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 0.4666666666666666,
       "top1": 0.4,
-      "recallAt10": 0.4
+      "recallAt10": 0.6
     },
     "hardSpanPair.ja": {
       "n": 6,
       "positives": 6,
       "literalUnreachable": 6,
-      "zeroResult": 3,
-      "hits": 3,
-      "mrr": 0.5,
+      "zeroResult": 1,
+      "hits": 4,
+      "mrr": 0.5833333333333334,
       "top1": 0.5,
-      "recallAt10": 0.5
+      "recallAt10": 0.6666666666666666
     },
     "hardSpanPair.zh": {
       "n": 6,
       "positives": 6,
       "literalUnreachable": 6,
-      "zeroResult": 4,
-      "hits": 1,
-      "mrr": 0.16666666666666666,
-      "top1": 0.16666666666666666,
-      "recallAt10": 0.16666666666666666
+      "zeroResult": 2,
+      "hits": 3,
+      "mrr": 0.4166666666666667,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.5
     },
     "hardNearMiss.en": {
       "n": 10,
@@ -465,12 +465,12 @@
   },
   "byAmbiguous": {
     "false": {
-      "mrr": 0.7270114942528735,
-      "recallAt10": 0.7327586206896551,
-      "top1": 0.7241379310344828,
-      "zeroResultRate": 0.25,
+      "mrr": 0.7908045977011494,
+      "recallAt10": 0.8362068965517241,
+      "top1": 0.7672413793103449,
+      "zeroResultRate": 0.034482758620689655,
       "falseRecallRate": 0,
-      "p95LatencyMs": 19.972200000000157
+      "p95LatencyMs": 26.251399999999194
     },
     "true": {
       "mrr": 0,
@@ -483,58 +483,38 @@
   },
   "failures": [
     {
-      "query": "예를 들어, 열 안에 있는 이미지가 column-width 값이나 column-count로 선언된 열의 개수를 기반으로 한 열 이 시리즈의 마지막 안내서에서는 다단 레이아웃에서 콘텐츠 분리가 어떻게 작동하는지 살펴보고, 열 사이에서 콘텐츠가 어떻게 나뉘",
-      "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/CSS/Guides/Multicol_layout/Handling_overflow",
-      "top": []
-    },
-    {
-      "query": "un operando es la parte de una instruccion que representa los datos ma aprende cómo colaborar esta página se modificó por última vez el 13 no",
-      "expectedUrl": "https://developer.mozilla.org/es/docs/Glossary/Operand",
-      "top": []
-    },
-    {
       "query": "si un windowid est spécifié, null supprime le texte du badge spécifiqu function increment() { browser.browseraction.setbadgetext({ text: (++c",
       "expectedUrl": "https://developer.mozilla.org/fr/docs/Mozilla/Add-ons/WebExtensions/API/browserAction/setBadgeText",
-      "top": []
+      "top": [
+        "https://docs.python.org/3/library/tkinter.scrolledtext.html"
+      ]
     },
     {
       "query": "dies entspricht weitgehend dem lesen von document.cookie in javascript angenommen, ein webdriver-server läuft auf localhost:4444 und eine akt",
       "expectedUrl": "https://developer.mozilla.org/de/docs/Web/WebDriver/Reference/Classic/Commands/GetAllCookies",
-      "top": []
+      "top": [
+        "https://developer.mozilla.org/de/docs/Web/API/GPUDevice/destroy",
+        "https://developer.mozilla.org/de/docs/Mozilla/Add-ons/WebExtensions/API/history/addUrl",
+        "https://developer.mozilla.org/de/docs/Web/API/PaintRenderingContext2D"
+      ]
     },
     {
       "query": "il supporte une propriété optionnelle scriptmetadata (comme un objet j voir cette page sur github • signaler un problème avec ce contenu",
       "expectedUrl": "https://developer.mozilla.org/fr/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/UserScriptOptions",
-      "top": []
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Web/HTML/Reference/Elements/script/type",
+        "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Selectors/:nth-of-type",
+        "https://developer.mozilla.org/fr/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getPackageDirectoryEntry"
+      ]
     },
     {
       "query": "the cssscale interface of the css typed object model api represents th learn how to contribute this page was last modified on aug 4, 2026 by",
       "expectedUrl": "https://developer.mozilla.org/en-US/docs/Web/API/CSSScale",
-      "top": []
-    },
-    {
-      "query": "this feature is well established and works across many devices and bro entretanto, por razões de compatibilidade na web, trimright permanece",
-      "expectedUrl": "https://developer.mozilla.org/pt-BR/docs/Web/JavaScript/Reference/Global_Objects/String/trimEnd",
-      "top": []
-    },
-    {
-      "query": "dieser inhalt wurde automatisch aus dem englischen übersetzt, und kann unicode unterstützt nicht nur unterschiede unter den schriftsystemen d",
-      "expectedUrl": "https://developer.mozilla.org/de/docs/Glossary/Internationalization",
       "top": [
-        "https://developer.mozilla.org/de/docs/Web/JavaScript/Reference/Global_Objects/encodeURI",
-        "https://developer.mozilla.org/de/docs/Web/JavaScript/Reference/Errors/Regex_incomplete_quantifier",
-        "https://developer.mozilla.org/fr/docs/Mozilla/Add-ons/WebExtensions/API/userScripts_legacy/UserScriptOptions"
+        "https://docs.python.org/3/c-api/concrete.html",
+        "https://docs.python.org/3/library/superseded.html",
+        "https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/At-rules/@import/layer_function"
       ]
-    },
-    {
-      "query": "svgpolygonelement インターフェイスは、<polygon> 要素のプロパティへのアクセス機能に加え、それらを操作するためのメ このインターフェイスは固有のメソッドを実装していませんが、親である svggeometryelement から継承したメソッドがあります。",
-      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/API/SVGPolygonElement",
-      "top": []
-    },
-    {
-      "query": "im bereich des netzwerkens wird die ttl, die im paket eingebettet ist, erfahren sie, wie sie beitragen können diese seite wurde automatisch a",
-      "expectedUrl": "https://developer.mozilla.org/de/docs/Glossary/TTL",
-      "top": []
     },
     {
       "query": "function howmany(selectobject) { var numberselected = 0; for (var i = learn how to contribute this page was last modified on 2025年7月16日 by m",
@@ -544,49 +524,115 @@
     {
       "query": "자세한 내용은 \"determining with absolute accuracy whether or not a javascrip const iframe = document.createelement(\"iframe\"); document.body.appendc",
       "expectedUrl": "https://developer.mozilla.org/ko/docs/Web/JavaScript/Reference/Global_Objects/Array/isArray",
-      "top": []
+      "top": [
+        "https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/getTargetElement",
+        "https://docs.python.org/3/c-api/concrete.html",
+        "https://developer.mozilla.org/en-US/docs/Web/API/AudioData/AudioData"
+      ]
     },
     {
       "query": "existen varias clases de reglas y todas ellas comparten unas cuantas p aprende cómo colaborar esta página se modificó por última vez el 17 di",
       "expectedUrl": "https://developer.mozilla.org/es/docs/Web/API/CSSRule",
-      "top": []
+      "top": [
+        "https://developer.mozilla.org/es/docs/Web/JavaScript/Guide/Keyed_collections",
+        "https://developer.mozilla.org/es/docs/Web/CSS",
+        "https://developer.mozilla.org/es/docs/conflicting/Web/API/Document_Object_Model"
+      ]
     },
     {
       "query": "положение, представленное объектом geolocationcoordinates, отражает дв learn how to contribute this page was last modified on 17 дек.",
       "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/API/GeolocationPosition",
-      "top": []
-    },
-    {
-      "query": "dies kann wie folgt dargestellt werden: ein date-objekt, ein iso 8601- browser.history .addurl({ url: \"https://example.org/\", visittime: oned",
-      "expectedUrl": "https://developer.mozilla.org/de/docs/Mozilla/Add-ons/WebExtensions/API/history/addUrl",
-      "top": []
+      "top": [
+        "https://developer.mozilla.org/ru/docs/Web/HTML/Reference/Elements/bdo",
+        "https://developer.mozilla.org/ru/docs/Learn_web_development/Core/Styling_basics/Box_model",
+        "https://developer.mozilla.org/ru/docs/Glossary/Minification"
+      ]
     },
     {
       "query": "隨著 javascript 即時編譯技術和新 api 的性能大幅提升,你可以在瀏覽器或 html5 支援的設備上打造無需妥協的遊戲體驗。 learn how to contribute this page was last modified on 2025年7月14日 by m",
       "expectedUrl": "https://developer.mozilla.org/zh-TW/docs/Games/Introduction",
       "top": [
-        "https://developer.mozilla.org/pt-BR/docs/conflicting/Games/Tools",
-        "https://developer.mozilla.org/es/docs/Learn_web_development/Getting_started/Your_first_website/Adding_interactivity"
+        "https://developer.mozilla.org/zh-CN/docs/Web/API/FileSystemWritableFileStream/write",
+        "https://developer.mozilla.org/zh-TW/docs/Learn_web_development/Extensions/Server-side/Django/Home_page",
+        "https://developer.mozilla.org/zh-TW/docs/Learn_web_development/Extensions/Server-side/Express_Nodejs/deployment"
       ]
-    },
-    {
-      "query": "wenn auf false gesetzt, wird das windows.window-objekt keine tabs-eige wenn das fenster nicht gefunden werden konnte oder ein anderer fehler",
-      "expectedUrl": "https://developer.mozilla.org/de/docs/Mozilla/Add-ons/WebExtensions/API/tabs/highlight",
-      "top": []
     },
     {
       "query": "cuando se establece el valor de innerhtml, se eliminan todos los desce aunque esto, el ejemplo 2, puede parecer un ataque cross-site scriptin",
       "expectedUrl": "https://developer.mozilla.org/es/docs/Web/API/Element/innerHTML",
-      "top": []
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Web/Accessibility/Guides/Understanding_WCAG/Text_labels_and_names",
+        "https://developer.mozilla.org/fr/docs/Web/HTML/Reference/Elements/script/type",
+        "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/Properties/place-content"
+      ]
     },
     {
       "query": "this feature is well established and works across many devices and bro все браузеры возвращают одинаковую строку «mozilla» в качестве значени",
       "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/API/Navigator/appCodeName",
+      "top": [
+        "https://developer.mozilla.org/ru/docs/Web/CSS/Reference/Selectors/:focus-within",
+        "https://developer.mozilla.org/ru/docs/Web/CSS/Reference/Properties/isolation",
+        "https://developer.mozilla.org/ru/docs/Glossary/Minification"
+      ]
+    },
+    {
+      "query": "свойство node.parentelement только для чтения, возвращает родителя узл learn how to contribute this page was last modified on 3 авг.",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/API/Node/parentElement",
       "top": []
     },
     {
-      "query": "la propriété en lecture seule error de l'interface htmlgeolocationelem apprendre à contribuer cette page a été modifiée le 5 mars 2026 par le",
-      "expectedUrl": "https://developer.mozilla.org/fr/docs/Web/API/HTMLGeolocationElement/error",
+      "query": "function catname(name) { console.log(\"my cat's name is \" + name); } /* var x = 1; // 初始化 x var y; // 宣告 y console.log(x + \" \" + y); // '1 und",
+      "expectedUrl": "https://developer.mozilla.org/zh-TW/docs/Glossary/Hoisting",
+      "top": []
+    },
+    {
+      "query": "quita todos los rangos de la selección, dejando las propiedades anchor ver esta página en github • informar de un problema con este contenido",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Web/API/Selection/removeAllRanges",
+      "top": [
+        "https://developer.mozilla.org/es/docs/Learn_web_development/Core/CSS_layout/Introduction",
+        "https://developer.mozilla.org/es/docs/Glossary/Character_set",
+        "https://developer.mozilla.org/es/docs/Glossary/Operand"
+      ]
+    },
+    {
+      "query": "os métodos desta api fornecem opções para enviar requisições entre o b learn how to contribute this page was last modified on 17 de dez.",
+      "expectedUrl": "https://developer.mozilla.org/pt-BR/docs/Glossary/XMLHttpRequest",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Web/API/OfflineAudioContext/complete_event",
+        "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/At-rules/@page",
+        "https://developer.mozilla.org/fr/docs/Web/API/HTMLOptionElement/index"
+      ]
+    },
+    {
+      "query": "во флекс-модели потомки флекс-контейнера могут выстраиваться в любом н также можно заметить, что флекс-элементы растянуты перпендикулярно оси",
+      "expectedUrl": "https://developer.mozilla.org/ru/docs/Web/CSS/Guides/Flexible_box_layout",
+      "top": [
+        "https://developer.mozilla.org/ru/docs/Learn_web_development/Getting_started/Web_standards/The_web_standards_model",
+        "https://developer.mozilla.org/ru/docs/Learn_web_development/Core/Styling_basics/Box_model",
+        "https://developer.mozilla.org/ru/docs/Glossary/Minification"
+      ]
+    },
+    {
+      "query": "サンセリフフォントの例として、ゴシック体、open sans, fira sans, lucida sans, lucida sans un <ul> <li class=\"serif\">serif</li> <li class=\"sans-serif\">sans-serif</l",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/CSS/Reference/Values/generic-family",
+      "top": [
+        "https://developer.mozilla.org/fr/docs/Web/JavaScript/Reference/Execution_model",
+        "https://developer.mozilla.org/fr/docs/Web/HTML/Reference/Attributes/rel/compression-dictionary",
+        "https://developer.mozilla.org/fr/docs/Web/HTTP/Reference/Headers/Activate-Storage-Access"
+      ]
+    },
+    {
+      "query": "resolución es una función de medios de css cuyo valor es la densidad d aprende cómo colaborar esta página se modificó por última vez el 31 ma",
+      "expectedUrl": "https://developer.mozilla.org/es/docs/Web/CSS/Reference/At-rules/@media/resolution",
+      "top": [
+        "https://developer.mozilla.org/es/docs/Glossary/Grid_Column",
+        "https://developer.mozilla.org/es/docs/Web/CSS",
+        "https://developer.mozilla.org/es/docs/Web/CSS/Guides/Positioned_layout/Stacking_context"
+      ]
+    },
+    {
+      "query": "getfloat32() は dataview インスタンスのメソッドで、この dataview の指定されたバイトオフセットから 4 バイ const { buffer } = new uint8array([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]); con",
+      "expectedUrl": "https://developer.mozilla.org/ja/docs/Web/JavaScript/Reference/Global_Objects/DataView/getFloat32",
       "top": []
     }
   ],

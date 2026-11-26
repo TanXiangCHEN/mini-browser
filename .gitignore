@@ -21,6 +21,8 @@ perf/startup-runs/
 videos/
 # 评估的逐次结果（每次都变；考卷与基线才入库）
 eval/latest.*.json
+# 标定脚本临时复制的考卷（跑完自动删；中途崩溃时会残留，别误提交）
+eval/queries.calib-*.jsonl
 # 一次性结构分析产物
 _ast*.json
 _ast*.mjs
