@@ -1107,6 +1107,17 @@ export async function selfTest(deps) {
     ) {
       throw new Error("资源拷贝工具链路未接通");
     }
+    // 拷贝栏自由拖动：标题栏 pointer 拖动 + 位置钳制 + 主进程持久化通道都必须存在
+    const dragContract =
+      grabSrc.includes("function clampDockPos") &&
+      grabSrc.includes("function attachDockDrag") &&
+      grabSrc.includes("pointerdown") &&
+      grabSrc.includes("setPointerCapture") &&
+      grabSrc.includes("grabber:set-dock-pos") &&
+      grabSrc.includes("reclampDockOnResize") &&
+      grabSrc.includes("dblclick");
+    log(`资源拷贝栏拖动契约：${dragContract ? "OK" : "缺失"}`);
+    if (!dragContract) throw new Error("资源拷贝栏自由拖动链路未接通");
     const grabToggle = await deps.win.webContents.executeJavaScript(`(async () => {
       const cfg = await window.omnibox.grabberGetConfig();
       const on = await window.omnibox.grabberSetEnabled(true);

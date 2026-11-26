@@ -56,6 +56,21 @@ function isHttpUrl(u) {
 }
 
 /**
+ * 拷贝栏拖动位置钳制：按「栏自身尺寸」而非整个页面算边界，
+ * 否则页面很高时 y 会被钳到顶部，实际拖不动（安卓端踩过这个坑）。
+ * 返回值是视口左上角的 px，保证整栏至少留 4px 在视口内。
+ */
+function clampDockPos(x, y, vw, vh, w, h) {
+  const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+  const maxX = Math.max(4, num(vw) - num(w) - 4);
+  const maxY = Math.max(4, num(vh) - num(h) - 4);
+  return {
+    x: Math.round(Math.min(Math.max(4, num(x)), maxX)),
+    y: Math.round(Math.min(Math.max(4, num(y)), maxY)),
+  };
+}
+
+/**
  * 相对地址 → 绝对地址。协议白名单只允许 http(s)，blob:/data:/file:/javascript: 一律拒绝
  * （blob 由调用方单独走「流媒体候选」分支，data: 内嵌图不在本工具的下载范围内）。
  */
@@ -635,6 +650,9 @@ function initGrabber() {
   let dragInfo = null;
   let statusTimer = null;
   let hiddenOnPage = false;
+  /** 拷贝栏停靠位置（视口左上角 px），null 表示尚未拖动、用 CSS 默认右下角 */
+  let dockPos = null;
+  let dockDrag = null;
   let observerInstalled = false;
   const watchedRoots = new WeakSet();
   /** P1 自有 pointer 拾取：不依赖原生 dragstart，自定义播放器也能拖 */
@@ -824,6 +842,11 @@ function initGrabber() {
     const state = ipcRenderer.sendSync('grabber:state', { url: location.href });
     enabled = !!(state && state.enabled);
     if (state && typeof state.picker === 'boolean') pickerEnabled = state.picker;
+    if (state && state.dockPos && typeof state.dockPos === 'object')
+      dockPos = {
+        x: Number(state.dockPos.x),
+        y: Number(state.dockPos.y),
+      };
   } catch {
     enabled = false;
   }
@@ -994,6 +1017,119 @@ function initGrabber() {
     }
   }
 
+  /** 把停靠位置应用到 dock：有存档就覆盖 CSS 默认的 right/bottom 为 left/top */
+  function applyDockPos() {
+    if (!dock || !dockPos) return;
+    const w = dock.offsetWidth || 322;
+    const h = dock.offsetHeight || 120;
+    const p = clampDockPos(dockPos.x, dockPos.y, window.innerWidth, window.innerHeight, w, h);
+    dock.style.left = p.x + 'px';
+    dock.style.top = p.y + 'px';
+    dock.style.right = 'auto';
+    dock.style.bottom = 'auto';
+  }
+
+  /** 窗口缩放后重新钳制，避免栏被甩到屏外 */
+  function reclampDockOnResize() {
+    if (!dock || !dockPos || !dock.style.left) return;
+    const p = clampDockPos(
+      parseFloat(dock.style.left) || 0,
+      parseFloat(dock.style.top) || 0,
+      window.innerWidth,
+      window.innerHeight,
+      dock.offsetWidth || 322,
+      dock.offsetHeight || 120,
+    );
+    dock.style.left = p.x + 'px';
+    dock.style.top = p.y + 'px';
+  }
+
+  /** 标题栏拖动：按住 .hd 移动整张卡片；点 × 不触发（在按钮上直接返回） */
+  function attachDockDrag(head) {
+    if (!head) return;
+    head.style.touchAction = 'none';
+    head.style.cursor = 'move';
+    head.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.isPrimary === false) return;
+      if (e.target.closest && e.target.closest('button')) return; // × 按钮保留点击
+      if (!dock) return;
+      const r = dock.getBoundingClientRect();
+      dockDrag = {
+        id: e.pointerId,
+        sx: e.clientX,
+        sy: e.clientY,
+        ox: r.left,
+        oy: r.top,
+        moved: false,
+      };
+      try {
+        head.setPointerCapture(e.pointerId);
+      } catch {
+        /* 忽略 */
+      }
+    });
+    head.addEventListener('pointermove', (e) => {
+      if (!dockDrag || (Number.isFinite(e.pointerId) && e.pointerId !== dockDrag.id)) return;
+      const dx = e.clientX - dockDrag.sx;
+      const dy = e.clientY - dockDrag.sy;
+      if (!dockDrag.moved && Math.hypot(dx, dy) < 4) return; // 4px 阈值：轻点不误判为拖动
+      dockDrag.moved = true;
+      const p = clampDockPos(
+        dockDrag.ox + dx,
+        dockDrag.oy + dy,
+        window.innerWidth,
+        window.innerHeight,
+        dock.offsetWidth || 322,
+        dock.offsetHeight || 120,
+      );
+      dock.style.left = p.x + 'px';
+      dock.style.top = p.y + 'px';
+      dock.style.right = 'auto';
+      dock.style.bottom = 'auto';
+      dockPos = p;
+      try {
+        e.preventDefault();
+      } catch {
+        /* 忽略 */
+      }
+    });
+    const endDrag = (e) => {
+      if (!dockDrag || (Number.isFinite(e.pointerId) && e.pointerId !== dockDrag.id)) return;
+      const moved = dockDrag.moved;
+      dockDrag = null;
+      try {
+        head.releasePointerCapture(e.pointerId);
+      } catch {
+        /* 忽略 */
+      }
+      if (moved && dockPos) {
+        // 只回写坐标，走主进程配置（不写第三方网页 localStorage）
+        try {
+          ipcRenderer.send('grabber:set-dock-pos', { x: dockPos.x, y: dockPos.y });
+        } catch {
+          /* 忽略 */
+        }
+      }
+    };
+    head.addEventListener('pointerup', endDrag);
+    head.addEventListener('pointercancel', endDrag);
+    // 双击标题栏复位到默认右下角（拖乱了能一键回位）
+    head.addEventListener('dblclick', (e) => {
+      if (e.target.closest && e.target.closest('button')) return;
+      if (!dock) return;
+      dock.style.left = '';
+      dock.style.top = '';
+      dock.style.right = '';
+      dock.style.bottom = '';
+      dockPos = null;
+      try {
+        ipcRenderer.send('grabber:set-dock-pos', null);
+      } catch {
+        /* 忽略 */
+      }
+    });
+  }
+
   function addHighlightStyle() {
     if (document.getElementById(HIGHLIGHT_ID)) return;
     // document_start 极早期（尤其独立窗口）head 与 documentElement 都还没建好，
@@ -1042,6 +1178,9 @@ function initGrabber() {
     card = shadow.querySelector('[data-card]');
     statusEl = shadow.querySelector('[data-status]');
     listEl = shadow.querySelector('[data-list]');
+    // 标题栏拖动（排除 × 按钮）；先应用已存位置再绑事件，避免首帧跳位
+    attachDockDrag(shadow.querySelector('.hd'));
+    applyDockPos();
     shadow.querySelector('[data-hide]').addEventListener('click', (e) => {
       e.stopPropagation();
       hiddenOnPage = true;
@@ -1098,6 +1237,12 @@ function initGrabber() {
               }
           }
         }).observe(document.documentElement, { childList: true, subtree: true });
+      } catch {
+        /* 忽略 */
+      }
+      // 窗口缩放 / 屏幕变化后把停靠位置重新钳回视口（只装一次）
+      try {
+        window.addEventListener('resize', reclampDockOnResize, { passive: true });
       } catch {
         /* 忽略 */
       }
@@ -2440,6 +2585,7 @@ if (typeof document !== 'undefined' && ipcRenderer && typeof ipcRenderer.invoke 
 
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
+    clampDockPos,
     isHttpUrl,
     absUrl,
     parseSrcset,

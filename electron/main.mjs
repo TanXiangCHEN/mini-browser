@@ -773,6 +773,18 @@ function defaultGrabberDir() {
   return join(app.getPath("downloads"), "MiniBrowser-Copies");
 }
 
+/**
+ * 拷贝栏停靠位置（视口左上角像素），null 表示用默认右下角。
+ * 只接受有限数字，防止脏配置把悬浮栏定位到 NaN / 屏外。
+ */
+function cleanDockPos(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const x = Number(raw.x);
+  const y = Number(raw.y);
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+  return { x: Math.round(x), y: Math.round(y) };
+}
+
 function getGrabberConfig() {
   if (grabberConfig) return grabberConfig;
   try {
@@ -782,9 +794,11 @@ function getGrabberConfig() {
       dir: typeof raw.dir === "string" ? raw.dir : "",
       // 拾取模式：自有 pointer 拖放，B 站 / 抖音式自定义播放器必须靠它
       picker: typeof raw.picker === "boolean" ? raw.picker : true,
+      // 拷贝栏拖动后的停靠位置（全局共享，不写第三方网页的 localStorage）
+      dockPos: cleanDockPos(raw.dockPos),
     };
   } catch {
-    grabberConfig = { enabled: false, dir: "", picker: true };
+    grabberConfig = { enabled: false, dir: "", picker: true, dockPos: null };
   }
   return grabberConfig;
 }
@@ -4069,7 +4083,23 @@ ipcMain.on("grabber:state", (event) => {
     enabled: cfg.enabled,
     picker: cfg.picker,
     dir: cfg.dir || defaultGrabberDir(),
+    dockPos: cfg.dockPos || null,
   };
+});
+
+/**
+ * 拷贝栏拖动后的停靠位置：由内容视图 preload 回写，全局共享（同一位置应用到所有网页）。
+ * 只接受来自我们自己的内容视图 / UI 帧的调用，位置经 cleanDockPos 校验为有限数字。
+ * 传 null / 空对象表示复位到默认右下角。
+ */
+ipcMain.on("grabber:set-dock-pos", (event, payload) => {
+  if (!assertTrustedSender(event, { allowContent: true }).ok) return;
+  const pos = payload && typeof payload === "object" ? cleanDockPos(payload) : null;
+  try {
+    saveGrabberConfig({ dockPos: pos });
+  } catch {
+    /* 配置写入失败不影响本次拖动 */
+  }
 });
 
 /** 页面动态插入播放器 iframe：preload 通知主进程给新子 frame 补注入桥脚本 */

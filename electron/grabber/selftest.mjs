@@ -43,6 +43,19 @@ function check(name, fn) {
 
 console.log("[grabber] 纯函数自检");
 
+check("clampDockPos：按栏自身尺寸钳制，页面很高也能拖到任意位置", () => {
+  // 视口 1250x900、卡片 322x160：可拖范围 x[4,924] / y[4,736]
+  assert.deepEqual(g.clampDockPos(500, 400, 1250, 900, 322, 160), { x: 500, y: 400 });
+  assert.deepEqual(g.clampDockPos(-50, -20, 1250, 900, 322, 160), { x: 4, y: 4 });
+  assert.deepEqual(g.clampDockPos(9999, 9999, 1250, 900, 322, 160), { x: 924, y: 736 });
+  // 页面高度远大于视口时，用的是栏高 h 而非页面高——否则 y 会被钳死在顶部
+  assert.deepEqual(g.clampDockPos(100, 700, 1250, 900, 322, 160), { x: 100, y: 700 });
+  // 脏数据（NaN / Infinity）退化为 0 → 钳到边界，不产生 NaN 定位
+  assert.deepEqual(g.clampDockPos(NaN, Infinity, 1250, 900, 322, 160), { x: 4, y: 4 });
+  // 视口比栏还小时不会得到负边界（Math.max(4, ...) 兜底）
+  assert.deepEqual(g.clampDockPos(50, 50, 200, 100, 322, 160), { x: 4, y: 4 });
+});
+
 check("协议白名单：只放行 http(s)", () => {
   assert.equal(g.isHttpUrl("https://a.com/x.jpg"), true);
   assert.equal(g.isHttpUrl("http://127.0.0.1:8080/a.png"), true);
