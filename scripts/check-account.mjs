@@ -84,6 +84,25 @@ check(app.includes('function refreshAccountBar()') && app.includes("window.omnib
 check(html.includes('id="acctClose"') && html.includes('id="acctCollapseBtn"'), '账号栏头部×与底部收起双入口就位');
 check(/acctCollapseBtn[\s\S]{0,120}toggleAccountPopover\(false\)/.test(app), '底部收起按钮绑定收起逻辑');
 
+// --- 5. 工具栏「更多工具」与图标角标去色 ----------------------------------
+const css = read('app.css');
+check(html.includes('id="btnMore"') && html.includes('id="toolMoreMenu"'), '更多工具按钮与菜单就位');
+check(
+  ['btnRoundtable', 'btnDesktop', 'btnGrabber', 'btnPrint', 'btnTranslate', 'btnReader'].every(
+    (id) => html.includes(`id="${id}"`),
+  ),
+  '六个折叠工具按钮 id 全部保留',
+);
+check(app.includes('function toggleToolMoreMenu(') && app.includes('bindToolMoreMenu();'), '更多菜单事件已绑定');
+check(app.includes('const toolMoreOpen') && app.includes("el('toolMoreMenu')"), '内容视图让位识别更多菜单');
+check(
+  /menu\.addEventListener\('click'[\s\S]{0,200}closest\('button'\)[\s\S]{0,80}toggleToolMoreMenu\(false\)/.test(app),
+  '点菜单项后自动收起',
+);
+check(css.includes('.navbar-tools .icon-btn .glyph') && css.includes('.addr-scheme .glyph'), '灰度滤镜下移到 glyph 层');
+check(html.includes('class="glyph"'), '图标本体已包 glyph 层');
+check(css.includes('var(--danger, #e5484d)'), '角标沿用 danger 警示红');
+
 const failed = failures.length;
 console.log(`\n[account] ${total - failed}/${total} 项通过`);
 if (failed) {

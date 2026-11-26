@@ -326,9 +326,11 @@ function contentLayoutNow() {
   const drawerOpen = !!(el('drawer') && !el('drawer').hidden);
   const modalOpen = !!(el('modalRoot') && !el('modalRoot').hidden);
   const fallbackOpen = !!(el('fallback') && !el('fallback').hidden);
-  // 账号栏面板悬浮在内容区之上，需隐藏原生 BrowserView 才能盖住网页
+  // 账号栏 / 更多工具面板悬浮在内容区之上，需隐藏原生 BrowserView 才能盖住网页
   const accountOpen = !!(el('accountPopover') && !el('accountPopover').hidden);
-  if (drawerOpen || modalOpen || fallbackOpen || accountOpen) return { bounds: base, hidden: true };
+  const toolMoreOpen = !!(el('toolMoreMenu') && !el('toolMoreMenu').hidden);
+  if (drawerOpen || modalOpen || fallbackOpen || accountOpen || toolMoreOpen)
+    return { bounds: base, hidden: true };
 
   const findBar = el('findBar');
   const stage = el('stage');
@@ -6761,6 +6763,8 @@ function toggleAccountPopover(force) {
   const willOpen = typeof force === 'boolean' ? force : pop.hidden;
   pop.hidden = !willOpen;
   btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  // 与「更多工具」菜单互斥：打开账号栏时先收起另一个，避免两个面板叠层
+  if (willOpen) toggleToolMoreMenu(false);
   // 面板覆盖内容区：同步隐藏原生 BrowserView，关闭后恢复（与 drawer 同一机制）
   applyContentViewLayout();
   if (willOpen) refreshAccountBar();
@@ -6812,6 +6816,56 @@ function bindAccountBar() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !pop.hidden) {
       toggleAccountPopover(false);
+      btn.focus();
+    }
+  });
+}
+
+/* ==================== 更多工具（工具栏 ⋯ 下拉菜单） ==================== */
+
+/** 打开/关闭「更多工具」菜单；与账号栏互斥，避免两个面板叠层 */
+function toggleToolMoreMenu(force) {
+  const menu = $('toolMoreMenu');
+  const btn = $('btnMore');
+  if (!menu || !btn) return;
+  const willOpen = typeof force === 'boolean' ? force : menu.hidden;
+  menu.hidden = !willOpen;
+  btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (willOpen) {
+    // 直接收起账号面板（不反向调用 toggleAccountPopover，避免互相递归）
+    const pop = $('accountPopover');
+    if (pop && !pop.hidden) {
+      pop.hidden = true;
+      const ab = $('btnAccount');
+      if (ab) ab.setAttribute('aria-expanded', 'false');
+    }
+  }
+  // 面板覆盖内容区：同步隐藏原生 BrowserView（与账号栏同一机制）
+  applyContentViewLayout();
+}
+
+/** 绑定「更多工具」菜单事件 */
+function bindToolMoreMenu() {
+  const btn = $('btnMore');
+  const menu = $('toolMoreMenu');
+  if (!btn || !menu) return;
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleToolMoreMenu();
+  });
+  // 菜单内点击不冒泡到 document 的「点外部关闭」；
+  // 点中任一工具后自动收起（按钮自身 handler 在 target 阶段已先执行）
+  menu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.target.closest('button')) toggleToolMoreMenu(false);
+  });
+  document.addEventListener('click', () => {
+    if (!menu.hidden) toggleToolMoreMenu(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.hidden) {
+      toggleToolMoreMenu(false);
       btn.focus();
     }
   });
@@ -9420,6 +9474,7 @@ function init() {
   setTheme(state.settings.theme);
   bindEvents();
   bindAccountBar();
+  bindToolMoreMenu();
   initAgentUI();
   initRoundtableUI();
   initDesktopUI();

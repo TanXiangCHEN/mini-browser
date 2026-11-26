@@ -845,6 +845,48 @@ export async function selfTest(deps) {
     }
     log("账号栏下拉：OK（展开渲染档案，头部×与底部收起均可收起）");
 
+    // 更多工具菜单：6 项折叠按钮仍在、glyph 层就位，点 ⋯ 展开后点空白 / Esc 均可收起
+    const toolMore = await deps.win.webContents.executeJavaScript(`(() => {
+      const btn = document.getElementById('btnMore');
+      const menu = document.getElementById('toolMoreMenu');
+      const r = {
+        hasBtn: !!btn,
+        hasMenu: !!menu,
+        beforeOpen: menu ? menu.hidden : null,
+        foldedIds: ['btnRoundtable','btnDesktop','btnGrabber','btnPrint','btnTranslate','btnReader']
+          .filter(id => !!document.getElementById(id)).length,
+        glyphCount: document.querySelectorAll('.navbar-tools .glyph').length
+      };
+      if (btn && menu) {
+        btn.click();
+        r.afterOpen = !menu.hidden;
+        r.expanded = btn.getAttribute('aria-expanded');
+        r.labelCount = menu.querySelectorAll('.tool-label').length;
+        document.body.click();
+        r.afterOutside = menu.hidden;
+        btn.click();
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        r.afterEsc = menu.hidden;
+      }
+      return r;
+    })()`);
+    log(`更多工具菜单：${JSON.stringify(toolMore)}`);
+    if (
+      !toolMore.hasBtn ||
+      !toolMore.hasMenu ||
+      toolMore.beforeOpen !== true ||
+      toolMore.foldedIds !== 6 ||
+      !(toolMore.glyphCount >= 10) ||
+      toolMore.afterOpen !== true ||
+      toolMore.expanded !== 'true' ||
+      toolMore.labelCount !== 6 ||
+      toolMore.afterOutside !== true ||
+      toolMore.afterEsc !== true
+    ) {
+      throw new Error("更多工具菜单契约失败：" + JSON.stringify(toolMore));
+    }
+    log("更多工具菜单：OK（6 项折叠、glyph 层就位、点空白与 Esc 均可收起）");
+
     // 设置栏整理（分类导航 / 跨分类搜索 / 折叠 / 重渲染状态保持）端到端
     const settingsNav = await deps.win.webContents.executeJavaScript(`(() => {
       openDrawer('settings');

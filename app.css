@@ -458,18 +458,24 @@ a:focus-visible {
   border-color: var(--accent);
 }
 /* 光与暗：工具栏彩色 emoji 统一去色，只留明度层级（悬停时提亮）。
-     语义与图形不变，去掉的是色相 —— 与主题开关共用一套「唯一冷光源」语言。 */
-.navbar-tools .icon-btn,
-.nav-cluster .icon-btn,
-.addr-scheme {
+     语义与图形不变，去掉的是色相 —— 与主题开关共用一套「唯一冷光源」语言。
+     关键：滤镜只落在图标字形 .glyph 上，不再落到整个按钮上 ——
+     否则父级 filter 会连子元素 .badge 的警示红一起抹成灰，角标看起来像「没显示全」。
+     角标本身沿用 .badge 的 var(--danger) 红色，无需额外声明。 */
+.navbar-tools .icon-btn .glyph,
+.nav-cluster .icon-btn .glyph,
+.addr-scheme .glyph,
+.tool-more-menu .icon-btn .glyph {
+  display: inline-block;
   filter: grayscale(1) contrast(0.88);
   opacity: 0.64;
   transition:
     opacity 0.18s,
     filter 0.18s;
 }
-.navbar-tools .icon-btn:hover,
-.nav-cluster .icon-btn:hover {
+.navbar-tools .icon-btn:hover .glyph,
+.nav-cluster .icon-btn:hover .glyph,
+.tool-more-menu .icon-btn:hover .glyph {
   filter: grayscale(1) contrast(1);
   opacity: 1;
 }
@@ -1926,6 +1932,55 @@ html[data-theme='dark'] .frames {
 .acct-foot .btn {
   flex: 1 1 0;
   font-size: 12px;
+}
+
+/* 更多工具菜单：折叠低频按钮，视觉语言与账号栏 popover 一致 */
+.tool-more-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 36px;
+  min-width: 152px;
+  padding: 6px;
+  background: var(--elev);
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  z-index: 41;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.tool-more-menu[hidden] {
+  display: none;
+}
+.tool-more-menu .icon-btn {
+  width: 100%;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 9px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 15px;
+}
+.tool-more-menu .icon-btn:hover:not(:disabled) {
+  background: var(--input);
+  border-color: transparent;
+}
+.tool-more-menu .tool-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12.5px;
+  color: var(--text);
+  white-space: nowrap;
+}
+.tool-more-menu .badge {
+  position: static;
+  top: auto;
+  right: auto;
+  margin-left: auto;
+  flex: 0 0 auto;
 }
 .switch input:checked + span::after {
   transform: translateX(18px);

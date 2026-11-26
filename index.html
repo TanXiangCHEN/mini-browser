@@ -82,7 +82,7 @@
             aria-label="后退"
             disabled
           >
-            ←
+            <span class="glyph">←</span>
           </button>
           <button
             class="icon-btn"
@@ -92,7 +92,7 @@
             aria-label="前进"
             disabled
           >
-            →
+            <span class="glyph">→</span>
           </button>
           <button
             class="icon-btn"
@@ -101,7 +101,7 @@
             title="刷新 (Ctrl+R)"
             aria-label="刷新"
           >
-            ⟳
+            <span class="glyph">⟳</span>
           </button>
           <button
             class="icon-btn"
@@ -110,13 +110,13 @@
             title="主页（新标签页）"
             aria-label="主页"
           >
-            ⌂
+            <span class="glyph">⌂</span>
           </button>
         </div>
         <span class="nav-divider" aria-hidden="true"></span>
 
         <form class="address" id="addrForm" autocomplete="off">
-          <span class="addr-scheme" id="addrScheme">🌐</span>
+          <span class="addr-scheme" id="addrScheme"><span class="glyph">🌐</span></span>
           <input
             class="addr-input"
             id="addrInput"
@@ -146,25 +146,7 @@
             title="AI 驾驶模式：让外部 AI 简洁地操控浏览器，并把每一步用中文显示出来"
             aria-label="AI 驾驶模式"
           >
-            🤖<span class="badge ag-live" id="agentBadge" hidden>ON</span>
-          </button>
-          <button
-            class="icon-btn"
-            id="btnRoundtable"
-            type="button"
-            title="AI 工作项目群：按工作项目建群，让本地 Agent 入群协作与汇报"
-            aria-label="AI 工作项目群"
-          >
-            🗣<span class="badge rt-live" id="roundtableBadge" hidden>ON</span>
-          </button>
-          <button
-            class="icon-btn"
-            id="btnDesktop"
-            type="button"
-            title="桌面操作（开发者演示）：受控记事本／资源管理器闭环，带审计与急停；默认关闭"
-            aria-label="桌面操作"
-          >
-            🖥<span class="badge ds-live" id="desktopBadge" hidden>ON</span>
+            <span class="glyph">🤖</span><span class="badge ag-live" id="agentBadge" hidden>ON</span>
           </button>
           <button
             class="icon-btn"
@@ -173,22 +155,13 @@
             title="在新窗口打开当前页"
             aria-label="在新窗口打开当前页"
           >
-            ↗
+            <span class="glyph">↗</span>
           </button>
           <button class="icon-btn" id="btnBookmarks" type="button" title="书签" aria-label="书签">
-            🔖
-          </button>
-          <button
-            class="icon-btn"
-            id="btnGrabber"
-            type="button"
-            title="资源拷贝：拖动网页里的图片 / 视频保存原文件"
-            aria-label="资源拷贝"
-          >
-            🧲<span class="badge" id="grabberBadge" hidden></span>
+            <span class="glyph">🔖</span>
           </button>
           <button class="icon-btn" id="btnDownloads" type="button" title="下载" aria-label="下载">
-            📥<span class="badge" id="downloadBadge" hidden></span>
+            <span class="glyph">📥</span><span class="badge" id="downloadBadge" hidden></span>
           </button>
           <button
             class="icon-btn"
@@ -197,7 +170,7 @@
             title="浏览历史"
             aria-label="浏览历史"
           >
-            🕘
+            <span class="glyph">🕘</span>
           </button>
           <button
             class="icon-btn"
@@ -206,7 +179,7 @@
             title="隐私防护"
             aria-label="隐私防护"
           >
-            🛡<span class="badge" id="privacyBadge" hidden></span>
+            <span class="glyph">🛡</span><span class="badge" id="privacyBadge" hidden></span>
           </button>
           <button
             class="icon-btn"
@@ -215,40 +188,16 @@
             title="密码保险库：填充当前站点登录"
             aria-label="密码保险库"
           >
-            🔑<span class="badge" id="vaultHintBadge" hidden></span>
-          </button>
-          <button
-            class="icon-btn"
-            id="btnPrint"
-            type="button"
-            title="打印 / 另存为 PDF (Ctrl+P)"
-            aria-label="打印"
-          >
-            🖨
-          </button>
-          <button
-            class="icon-btn"
-            id="btnTranslate"
-            type="button"
-            title="页面翻译"
-            aria-label="页面翻译"
-          >
-            译
-          </button>
-          <button
-            class="icon-btn"
-            id="btnReader"
-            type="button"
-            title="阅读模式（剥离正文，纯本地排版）"
-            aria-label="阅读模式"
-          >
-            📖
+            <span class="glyph">🔑</span><span class="badge" id="vaultHintBadge" hidden></span>
           </button>
           <button class="icon-btn" id="btnAccount" type="button" title="账号与档案" aria-label="账号与档案" aria-expanded="false" aria-haspopup="true">
-            👤<span class="badge acct-badge" id="accountBadge" hidden></span>
+            <span class="glyph">👤</span><span class="badge acct-badge" id="accountBadge" hidden></span>
+          </button>
+          <button class="icon-btn" id="btnMore" type="button" title="更多工具" aria-label="更多工具" aria-expanded="false" aria-haspopup="true">
+            <span class="glyph">⋯</span>
           </button>
           <button class="icon-btn" id="btnSettings" type="button" title="设置" aria-label="设置">
-            ⚙
+            <span class="glyph">⚙</span>
           </button>
         </div>
 
@@ -275,6 +224,28 @@
             <button class="btn ghost" id="acctMoreBtn" type="button">全部设置</button>
             <button class="btn ghost acct-collapse" id="acctCollapseBtn" type="button" title="收起账号栏" aria-label="收起账号栏">收起 ×</button>
           </div>
+        </div>
+
+        <!-- 更多工具：低频功能折叠在此，点工具栏 ⋯ 展开（按钮 id 保持不变，原有事件绑定不动） -->
+        <div class="tool-more-menu" id="toolMoreMenu" hidden role="menu" aria-label="更多工具">
+          <button class="icon-btn tool-more-item" id="btnRoundtable" type="button" role="menuitem" title="AI 工作项目群：按工作项目建群，让本地 Agent 入群协作与汇报" aria-label="AI 工作项目群">
+            <span class="glyph">🗣</span><span class="tool-label">工作项目群</span><span class="badge rt-live" id="roundtableBadge" hidden>ON</span>
+          </button>
+          <button class="icon-btn tool-more-item" id="btnDesktop" type="button" role="menuitem" title="桌面操作（开发者演示）：受控记事本／资源管理器闭环，带审计与急停；默认关闭" aria-label="桌面操作">
+            <span class="glyph">🖥</span><span class="tool-label">桌面操作</span><span class="badge ds-live" id="desktopBadge" hidden>ON</span>
+          </button>
+          <button class="icon-btn tool-more-item" id="btnGrabber" type="button" role="menuitem" title="资源拷贝：拖动网页里的图片 / 视频保存原文件" aria-label="资源拷贝">
+            <span class="glyph">🧲</span><span class="tool-label">资源拷贝</span><span class="badge" id="grabberBadge" hidden></span>
+          </button>
+          <button class="icon-btn tool-more-item" id="btnPrint" type="button" role="menuitem" title="打印 / 另存为 PDF (Ctrl+P)" aria-label="打印">
+            <span class="glyph">🖨</span><span class="tool-label">打印 / PDF</span>
+          </button>
+          <button class="icon-btn tool-more-item" id="btnTranslate" type="button" role="menuitem" title="页面翻译" aria-label="页面翻译">
+            <span class="glyph">译</span><span class="tool-label">页面翻译</span>
+          </button>
+          <button class="icon-btn tool-more-item" id="btnReader" type="button" role="menuitem" title="阅读模式（剥离正文，纯本地排版）" aria-label="阅读模式">
+            <span class="glyph">📖</span><span class="tool-label">阅读模式</span>
+          </button>
         </div>
       </div>
 
