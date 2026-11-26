@@ -11,6 +11,7 @@ import {
   DEFAULT_MIN_VEC_SCORE,
 } from './persistentStore';
 import { minVecScoreForQuery } from './vecConfig';
+import { indexChunkTexts } from './chunking';
 import type {
   BehaviorCtr,
   BehaviorRecord,
@@ -35,6 +36,8 @@ export interface PersistentIndexOptions {
   minFtsScore?: number;
   /** 向量候选的最低余弦分，低于该值直接丢弃（默认 DEFAULT_MIN_VEC_SCORE） */
   minVecScore?: number;
+  /** 块级证据额外门槛（缺省取 vecConfig 标定值；标定扫描时显式传） */
+  chunkVecMargin?: number;
   /**
    * embedding 模型指纹（如 `bge-small-zh-v1.5@512`）。
    * 与库内记录不一致时清空旧向量（保留正文与 FTS），避免用 384 维向量去比 512 维查询。
@@ -112,6 +115,7 @@ export class PersistentIndex {
         maxAliasesPerDoc: opts.maxAliasesPerDoc ?? 3,
         minFtsScore: opts.minFtsScore ?? DEFAULT_MIN_FTS_SCORE,
         minVecScore: opts.minVecScore ?? DEFAULT_MIN_VEC_SCORE,
+        ...(typeof opts.chunkVecMargin === 'number' ? { chunkVecMargin: opts.chunkVecMargin } : {}),
         embedModelId: opts.embedModelId ?? '',
         hnswMinNodes: opts.hnswMinNodes ?? DEFAULT_HNSW_MIN_NODES,
       },
@@ -163,6 +167,21 @@ export class PersistentIndex {
       } else if (this.embed) {
         // 真模型是异步推理；await 同步假向量也不会改变行为
         item.embedding = await this.embed(`${doc.title ?? ''} ${doc.body ?? ''}`.trim());
+      }
+      /**
+       * 正文逐块向量：一块一个。缺了这一步，正文 1000 字之后的细节
+       * 就永远进不了向量（整篇向量只看得到开头），实测 holdout4 深处档会掉到 59.63%。
+       * 调用方自带 chunkEmbeddings 时直接用，避免重复推理。
+       */
+      if (this.embed && !Array.isArray(doc.chunkEmbeddings)) {
+        const texts = indexChunkTexts(doc.body ?? '');
+        if (texts.length > 0) {
+          const chunkEmbeddings: number[][] = [];
+          for (const text of texts) {
+            chunkEmbeddings.push(await this.embed(text));
+          }
+          item.chunkEmbeddings = chunkEmbeddings;
+        }
       }
       prepared.push(item);
     }

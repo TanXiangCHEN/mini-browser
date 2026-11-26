@@ -60,6 +60,8 @@ import {
   type RecallSource,
 } from '../src/recall';
 import { parseQuery, type ParseConfig } from '../src/queryParser';
+import { indexChunkTexts } from '../src/recall/chunking';
+import { chunkVecMargin } from '../src/recall/vecConfig';
 import { CORPUS_VERSION, buildCorpusPages, type CorpusPage } from './buildCorpus';
 import { buildCorpusQueries, type EvalQuery } from './buildQueries';
 import { measureCorpusQuality, type CorpusQuality } from './corpusQuality';
@@ -858,6 +860,8 @@ async function runEval(opts: {
     maxAliasesPerDoc: 3,
     minFtsScore: opts.minFtsScore,
     minVecScore: opts.minVecScore,
+    // 块级证据的额外门槛走 vecConfig（可用 OMNIBOX_VEC_CHUNK_MARGIN 临时覆盖做标定扫描）
+    chunkVecMargin: chunkVecMargin(),
   });
   const localHint = createLocalHint({ hot, trie });
   const outcomes: QueryOutcome[] = [];
@@ -1002,11 +1006,28 @@ async function runEval(opts: {
       firstVisit: d.lastVisitMs - DAY_MS,
       lastVisit: d.lastVisitMs,
     }));
-    // 一次性批量推理出全部文档向量，避免 600 篇逐条 await 串行过模型
+    // 一次性批量推理出全部文档向量，避免 600 篇逐条 await 串行过模型。
+    // 两个层级各算各的：整篇向量（标题 + 正文开头）管标题锚点，
+    // 块向量管正文深处的细节——少了后者，holdout4 的深处档会掉到 59.63%。
     const embeddings = await embedBatch(
       storeDocs.map((d) => `${d.title ?? ''} ${d.body ?? ''}`.trim()),
     );
-    await index.upsertDocuments(storeDocs.map((d, i) => ({ ...d, embedding: embeddings[i] })));
+    const chunkPlans = storeDocs.map((d) => indexChunkTexts(d.body ?? ''));
+    const flatChunkTexts = chunkPlans.flat();
+    const flatChunkVecs = await embedBatch(flatChunkTexts);
+    let chunkCursor = 0;
+    const chunkEmbeddingsByDoc = chunkPlans.map((texts) => {
+      const slice = flatChunkVecs.slice(chunkCursor, chunkCursor + texts.length);
+      chunkCursor += texts.length;
+      return slice;
+    });
+    await index.upsertDocuments(
+      storeDocs.map((d, i) => ({
+        ...d,
+        embedding: embeddings[i],
+        chunkEmbeddings: chunkEmbeddingsByDoc[i],
+      })),
+    );
     await index.flush();
 
     // 行为日志当前为空 → CTR 取中性值；接入真实点击流后自动生效

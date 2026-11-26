@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PersistentIndex, type StoreDocument } from '../src/recall';
-import { chunkBody } from '../src/recall/chunking';
+import { chunkBody, INDEX_CHUNK_OPTIONS } from '../src/recall/chunking';
 
 const dirs: string[] = [];
 
@@ -110,7 +110,8 @@ const enCtx = (limit = 8) => ({
 });
 
 function chunksOf(body: string): ReturnType<typeof chunkBody> {
-  return chunkBody(body, { min: 200, max: 300 });
+  // 必须跟生产索引同一份参数：块长变了，跨块判定和 matchRanges 的切法都会跟着变
+  return chunkBody(body, INDEX_CHUNK_OPTIONS);
 }
 
 describe('跨块多词召回：分块与整篇并行', () => {

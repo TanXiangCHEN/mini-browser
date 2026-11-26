@@ -163,6 +163,28 @@ export const VEC_RELATIVE_MARGIN = 0.12;
 export const VEC_MARGIN_THRESHOLD = 0.12;
 
 /**
+ * 块级证据的额外门槛（加在分语种下限之上）。
+ *
+ * 为什么需要：块比整篇短得多，余弦天然更容易「贴脸」——同一句泛泛的
+ * 技术描述能同时贴上一个查询，而整篇向量因为掺了标题和上下文，分数会被拉低。
+ * 实测把正文逐块挂向量之后，holdout4 的深处档召回 59.63% → 91.74%，
+ * 但跨主题负例的误召回同时从 28.89% 涨到 68.89%：短块的「像」不等于「是」。
+ *
+ * 取值在 hard#1 + holdout2（标定集）上扫出来，holdout3 / holdout4 只用于判红绿。
+ */
+export const VEC_CHUNK_MARGIN = 0.06;
+
+/** 允许用环境变量做当次进程的临时覆盖（与 OMNIBOX_VEC_MIN_MAP 同一套做法） */
+export function chunkVecMargin(): number {
+  const raw = process.env.OMNIBOX_VEC_CHUNK_MARGIN;
+  if (typeof raw === 'string' && raw.trim() !== '') {
+    const v = Number(raw);
+    if (Number.isFinite(v) && v >= 0 && v <= 0.3) return v;
+  }
+  return VEC_CHUNK_MARGIN;
+}
+
+/**
  * 融合前对向量候选做门控：整条查询不可信就整批丢弃，可信则只留领先的一簇。
  * 其它通道原样保留，所以字面召回永远不受语义噪声影响。
  */

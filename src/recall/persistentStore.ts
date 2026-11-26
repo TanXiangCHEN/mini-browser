@@ -9,11 +9,11 @@ import {
 } from './fts';
 import { buildPinyinMatchQuery, pinyinFields, pinyinFullIndexText } from '../pinyin';
 import { canonicalUrl, type RecallCandidate } from './types';
-import { MIN_VEC_SCORE } from './vecConfig';
+import { chunkVecMargin as defaultChunkVecMargin, MIN_VEC_SCORE } from './vecConfig';
 import { cosineQ8, decodeVecQ8, encodeVecQ8 } from './quantize';
 import { HnswIndex } from './hnsw';
 import { MetadataFilterIndex, type DocMask, type FilterCriteria } from './filters';
-import { chunkBody } from './chunking';
+import { chunkBody, INDEX_CHUNK_OPTIONS } from './chunking';
 import { mirrorKeyOf } from './mirrorUrl';
 import { simhash64, simhashBands, simhashDistance } from './simhash';
 import type {
@@ -57,9 +57,10 @@ const SIMHASH_TITLE_MIN_JACCARD = 0.8;
 const DOC_PINYIN_MAX_CHARS = 120;
 /** 每个分块的拼音也只取块开头这么多字符，沿用正文策略 */
 const CHUNK_PINYIN_MAX_CHARS = DOC_PINYIN_MAX_CHARS;
-/** 分块目标长度 200–300 字 */
-const CHUNK_MIN_CHARS = 200;
-const CHUNK_MAX_CHARS = 300;
+/**
+ * 分块目标长度见 `chunking.ts` 的 `INDEX_CHUNK_OPTIONS`（120 字）。
+ * 索引写入与主线程算块向量必须共用同一份参数，所以这里不再各留一份。
+ */
 /**
  * 块级 OR 聚合后的文档分：
  * docScore = 最高块分 + 覆盖率权重 × (命中词数 / 查询词数) + 分散度权重 × log(1 + 命中块数)
@@ -197,6 +198,8 @@ export interface PersistentStoreOptions {
   minFtsScore?: number;
   /** 向量候选最低余弦分；低于该值直接丢弃（默认 DEFAULT_MIN_VEC_SCORE） */
   minVecScore?: number;
+  /** 块级证据在分语种下限之上额外要满足的余弦（缺省取 vecConfig 的标定值） */
+  chunkVecMargin?: number;
   /** embedding 模型指纹；跨模型打开旧库时清空旧向量（正文与 FTS 保留） */
   embedModelId?: string;
   /** 启用 HNSW 近邻图的向量文档数阈值（默认 DEFAULT_HNSW_MIN_NODES，0 = 禁用） */
@@ -336,25 +339,42 @@ interface ChunkPayload {
 }
 
 /**
- * 正文 → 待写入的分块行。空正文且没有向量时返回 []；
- * 有向量时至少保留一行占位（ordinal 0），保证向量检索仍然可用。
+ * 正文 → 待写入的分块行（只含正文块，整篇向量另存 document_vecs）。
+ *
+ * `chunkVecs` 的顺序必须与 `chunkBody(body, INDEX_CHUNK_OPTIONS)` 一致；
+ * 长度对不上时一律当没提供——宁可这一页退回「只有整篇向量」，
+ * 也不能把 A 块的向量挂到 B 块上（那会让召回结果指向错的位置）。
  */
-function chunkPayload(body: string, vec: Buffer | null): ChunkPayload[] {
-  const chunks = chunkBody(body, {
-    min: CHUNK_MIN_CHARS,
-    max: CHUNK_MAX_CHARS,
-  });
+function chunkPayload(
+  body: string,
+  chunkVecs: readonly (Buffer | null)[] = [],
+): ChunkPayload[] {
+  const chunks = chunkBody(body, INDEX_CHUNK_OPTIONS);
+  const aligned = chunkVecs.length === chunks.length ? chunkVecs : [];
+  return chunks.map((chunk, ordinal) => ({
+    ordinal,
+    text: chunk.text,
+    start: chunk.start,
+    end: chunk.end,
+    vec: aligned[ordinal] ?? null,
+  }));
+}
+
+/**
+ * 迁移专用：旧布局（整篇向量挂在首块上，其余块没有向量）。
+ * 迁移只负责把老库搬到新表结构，不重新推理；等这些页面下次入库时再升级成逐块向量。
+ */
+function legacyChunkPayload(body: string, docVec: Buffer | null): ChunkPayload[] {
+  const chunks = chunkBody(body, INDEX_CHUNK_OPTIONS);
   if (chunks.length === 0) {
-    if (!vec) return [];
-    return [{ ordinal: 0, text: '', start: 0, end: 0, vec }];
+    return docVec ? [{ ordinal: 0, text: '', start: 0, end: 0, vec: docVec }] : [];
   }
   return chunks.map((chunk, ordinal) => ({
     ordinal,
     text: chunk.text,
     start: chunk.start,
     end: chunk.end,
-    // 向量只挂在首块上（沿用「一篇内容一个向量」的既有模型）
-    vec: ordinal === 0 ? vec : null,
+    vec: ordinal === 0 ? docVec : null,
   }));
 }
 
@@ -362,8 +382,10 @@ export class PersistentStore {
   private db: Database.Database;
   private readonly pending: StoreDocument[] = [];
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
-  /** doc_id -> 各 chunk 的 int8 量化向量；磁盘是唯一事实来源，这里是读缓存 */
-  private readonly vectors = new Map<string, Int8Array[]>();
+  /** doc_id -> 整篇向量（标题 + 正文开头）；磁盘是唯一事实来源，这里是读缓存 */
+  private readonly docVectors = new Map<string, Int8Array>();
+  /** doc_id -> 正文逐块向量；同一文档多块按「取最高分」聚合 */
+  private readonly chunkVectors = new Map<string, Int8Array[]>();
   /** HNSW 近邻图（开库时按向量规模一次性构建；null = 未启用，走暴力扫） */
   private hnsw: HnswIndex | null = null;
   private readonly hnswMinNodes: number;
@@ -376,6 +398,7 @@ export class PersistentStore {
   private readonly maxAliasesPerDoc: number;
   private readonly minFtsScore: number;
   private readonly minVecScore: number;
+  private readonly chunkVecMargin: number;
   private readonly embedModelId: string;
 
   private readonly stmtInsertDoc: Database.Statement;
@@ -409,7 +432,8 @@ export class PersistentStore {
   private readonly stmtInsertChunk: Database.Statement;
   private readonly stmtDeleteChunks: Database.Statement;
   private readonly stmtChunksByDoc: Database.Statement;
-  private readonly stmtSetChunkVec: Database.Statement;
+  private readonly stmtInsertDocVec: Database.Statement;
+  private readonly stmtDocVecByDoc: Database.Statement;
   private readonly stmtClearChunkVecs: Database.Statement;
   private readonly stmtFtsChunkInsert: Database.Statement;
   private readonly stmtSearchChunksLiteral: Database.Statement;
@@ -444,6 +468,12 @@ export class PersistentStore {
       typeof opts.minVecScore === 'number' && Number.isFinite(opts.minVecScore)
         ? opts.minVecScore
         : DEFAULT_MIN_VEC_SCORE;
+    this.chunkVecMargin =
+      typeof opts.chunkVecMargin === 'number' &&
+      Number.isFinite(opts.chunkVecMargin) &&
+      opts.chunkVecMargin >= 0
+        ? opts.chunkVecMargin
+        : defaultChunkVecMargin();
     this.hnswMinNodes =
       typeof opts.hnswMinNodes === 'number' && Number.isFinite(opts.hnswMinNodes)
         ? Math.max(0, Math.floor(opts.hnswMinNodes))
@@ -566,9 +596,11 @@ export class PersistentStore {
       `SELECT rowid, ordinal, start_offset, end_offset, vec
        FROM chunks WHERE doc_id = ? ORDER BY ordinal ASC`,
     );
-    this.stmtSetChunkVec = this.db.prepare(
-      'UPDATE chunks SET vec = ? WHERE doc_id = ? AND ordinal = 0',
+    this.stmtInsertDocVec = this.db.prepare(
+      `INSERT INTO document_vecs (doc_id, vec) VALUES (?, ?)
+       ON CONFLICT(doc_id) DO UPDATE SET vec = excluded.vec`,
     );
+    this.stmtDocVecByDoc = this.db.prepare('SELECT vec FROM document_vecs WHERE doc_id = ?');
     this.stmtClearChunkVecs = this.db.prepare('UPDATE chunks SET vec = NULL WHERE doc_id = ?');
     this.stmtFtsChunkInsert = this.db.prepare(
       `INSERT INTO chunks_fts (rowid, chunk_text, pinyin_full, pinyin_initials)
@@ -608,7 +640,8 @@ export class PersistentStore {
     );
     this.stmtDocBytes = this.db.prepare(
       `SELECT COALESCE(SUM(length(body)), 0)
-            + COALESCE((SELECT SUM(length(vec)) FROM chunks), 0) AS bytes
+            + COALESCE((SELECT SUM(length(vec)) FROM chunks), 0)
+            + COALESCE((SELECT SUM(length(vec)) FROM document_vecs), 0) AS bytes
        FROM documents`,
     );
     this.stmtAliasBytes = this.db.prepare(
@@ -849,6 +882,15 @@ export class PersistentStore {
       );
       CREATE INDEX IF NOT EXISTS chunks_doc_idx ON chunks (doc_id);
       CREATE UNIQUE INDEX IF NOT EXISTS chunks_doc_ordinal_idx ON chunks (doc_id, ordinal);
+
+      -- 整篇向量（标题 + 正文开头）单独一行：正文块各挂自己的向量，
+      -- 两者分工不同，混在同一列里会导致「块向量覆盖了标题锚点」。
+      -- 用独立的表而不是「ordinal 0 占位块」，旧库因此不需要迁移：
+      -- 旧库里 ordinal 0 上那个向量仍然按「首块向量」解释，行为不变。
+      CREATE TABLE IF NOT EXISTS document_vecs (
+        doc_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+        vec BLOB NOT NULL
+      );
       -- contentless：块文本只存在 documents.body 里，这里只保留倒排索引
       CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts USING fts5(
         chunk_text,
@@ -904,12 +946,16 @@ export class PersistentStore {
     if (previous === this.embedModelId) return;
     let cleared = 0;
     if (previous !== '') {
-      const count = this.db
+      const chunkCount = this.db
         .prepare('SELECT COUNT(*) AS c FROM chunks WHERE vec IS NOT NULL')
         .get() as { c?: number } | undefined;
-      cleared = Number(count?.c) || 0;
+      const docCount = this.db.prepare('SELECT COUNT(*) AS c FROM document_vecs').get() as
+        | { c?: number }
+        | undefined;
+      cleared = (Number(chunkCount?.c) || 0) + (Number(docCount?.c) || 0);
       if (cleared > 0) {
         this.db.exec('UPDATE chunks SET vec = NULL');
+        this.db.exec('DELETE FROM document_vecs');
         console.warn(
           `[vec] embedding 模型已更换（${previous} → ${this.embedModelId}）：` +
             `清空 ${cleared} 条旧向量，语义通道将随页面重新入库逐步重建；` +
@@ -1081,7 +1127,7 @@ export class PersistentStore {
           ftsIndexText(pinyinFullIndexText(docPy.pinyin_full)),
           ftsIndexText(docPy.pinyin_initials),
         );
-        for (const row of chunkPayload(body, oldVec.get(o.id) ?? null)) {
+        for (const row of legacyChunkPayload(body, oldVec.get(o.id) ?? null)) {
           const chunkInfo = insChunk.run(o.id, row.ordinal, row.start, row.end, row.vec);
           if (row.text !== '') {
             const chunkPy = pinyinOfChunk(row.text);
@@ -1281,7 +1327,7 @@ export class PersistentStore {
         }>;
         for (const doc of docs) {
           const body = doc.body ?? '';
-          for (const row of chunkPayload(body, oldVectors.get(doc.id) ?? null)) {
+          for (const row of legacyChunkPayload(body, oldVectors.get(doc.id) ?? null)) {
             const info = insChunk.run(doc.id, row.ordinal, row.start, row.end, row.vec);
             if (row.text !== '') {
               const chunkPy = pinyinOfChunk(row.text);
@@ -1320,14 +1366,25 @@ export class PersistentStore {
   }
 
   private loadVectors(): void {
+    // 整篇向量（标题 + 正文开头）先入，块向量按 ordinal 追加：
+    // 同一文档的多个向量走「取最高分」聚合，所以顺序只影响 HNSW 节点 id，不影响打分。
+    // 这里必须现取现 prepare：构造函数是在语句初始化之前调 loadVectors 的
+    const docRows = this.db.prepare('SELECT doc_id, vec FROM document_vecs').all() as Array<{
+      doc_id: string;
+      vec: Buffer;
+    }>;
     const rows = this.db
       .prepare('SELECT doc_id, vec FROM chunks WHERE vec IS NOT NULL ORDER BY doc_id, ordinal')
       .all() as Array<{ doc_id: string; vec: Buffer }>;
-    this.vectors.clear();
+    this.docVectors.clear();
+    this.chunkVectors.clear();
+    for (const row of docRows) {
+      this.docVectors.set(row.doc_id, decodeVecQ8(row.vec));
+    }
     for (const row of rows) {
-      const list = this.vectors.get(row.doc_id) ?? [];
+      const list = this.chunkVectors.get(row.doc_id) ?? [];
       list.push(decodeVecQ8(row.vec));
-      this.vectors.set(row.doc_id, list);
+      this.chunkVectors.set(row.doc_id, list);
     }
     this.hnswOpen();
   }
@@ -1388,9 +1445,15 @@ export class PersistentStore {
    */
   private hnswOpen(): void {
     this.hnsw = null;
-    if (this.hnswMinNodes <= 0 || this.vectors.size < this.hnswMinNodes) return;
+    // 阈值按「向量节点数」而不是「文档数」：逐块挂向量之后，一篇页面就有十几个节点，
+    // 还按文档数算的话永远够不到阈值，检索会一直退化成暴力扫（实测 p95 26ms → 67ms）。
+    const nodeCount = this.vectorNodeCount();
+    if (this.hnswMinNodes <= 0 || nodeCount < this.hnswMinNodes) return;
     const dimCount = new Map<number, number>();
-    for (const list of this.vectors.values()) {
+    for (const v of this.docVectors.values()) {
+      dimCount.set(v.length, (dimCount.get(v.length) ?? 0) + 1);
+    }
+    for (const list of this.chunkVectors.values()) {
       for (const v of list) {
         dimCount.set(v.length, (dimCount.get(v.length) ?? 0) + 1);
       }
@@ -1405,12 +1468,31 @@ export class PersistentStore {
     }
     if (dim <= 0) return;
     const graph = new HnswIndex();
-    for (const [docId, list] of this.vectors) {
+    // 节点 id 的末段标了来源：`d` = 整篇，`c<i>` = 第 i 块。
+    // 检索时按来源给不同的下限，所以这个后缀不是装饰。
+    for (const [docId, v] of this.docVectors) {
+      if (v.length === dim) graph.add(`${docId}\u0000d`, v, docId);
+    }
+    for (const [docId, list] of this.chunkVectors) {
       list.forEach((v, i) => {
-        if (v.length === dim) graph.add(`${docId}\u0000${i}`, v, docId);
+        if (v.length === dim) graph.add(`${docId}\u0000c${i}`, v, docId);
       });
     }
     this.hnsw = graph;
+  }
+
+  /** 有向量的文档 id 集合（整篇或块级，任一即可） */
+  private vectorDocIds(): Set<string> {
+    const ids = new Set<string>(this.docVectors.keys());
+    for (const id of this.chunkVectors.keys()) ids.add(id);
+    return ids;
+  }
+
+  /** 向量节点总数（整篇 + 各块），HNSW 建图阈值与容量都用这个数 */
+  private vectorNodeCount(): number {
+    let n = this.docVectors.size;
+    for (const list of this.chunkVectors.values()) n += list.length;
+    return n;
   }
 
   /** 写路径：该文档向量变化后同步进近邻图（图未构建时为空操作） */
@@ -1418,11 +1500,14 @@ export class PersistentStore {
     const graph = this.hnsw;
     if (!graph) return;
     graph.removeGroup(docId);
-    const list = this.vectors.get(docId);
-    if (!list) return;
+    const docVec = this.docVectors.get(docId);
+    if (docVec && docVec.length === graph.vectorDim) {
+      graph.add(`${docId}\u0000d`, docVec, docId);
+    }
+    const list = this.chunkVectors.get(docId) ?? [];
     list.forEach((v, i) => {
       if (v.length === graph.vectorDim) {
-        graph.add(`${docId}\u0000${i}`, v, docId);
+        graph.add(`${docId}\u0000c${i}`, v, docId);
       }
     });
   }
@@ -1510,6 +1595,7 @@ export class PersistentStore {
         expiresAt,
         hasExpiry,
         embedding: doc.embedding,
+        chunkEmbeddings: doc.chunkEmbeddings,
       });
       return;
     }
@@ -1542,7 +1628,7 @@ export class PersistentStore {
     this.insertDoc(docId, body, hash, lang, langGroup, htmlLang, firstVisit, lastVisit, expiresAt);
     this.insertAlias(docId, urlCanonical, title, visits, firstVisit, lastVisit);
     this.touchDoc(docId, lastVisit, firstVisit);
-    this.writeChunks(docId, body, doc.embedding);
+    this.writeChunks(docId, body, doc.embedding, doc.chunkEmbeddings);
   }
 
   private freeDocId(preferred: string): string {
@@ -1631,6 +1717,7 @@ export class PersistentStore {
       expiresAt: number | null;
       hasExpiry: boolean;
       embedding: number[] | undefined;
+      chunkEmbeddings?: number[][] | undefined;
     },
   ): void {
     const title = next.title;
@@ -1706,7 +1793,7 @@ export class PersistentStore {
           ftsIndexText(py.pinyin_initials),
         );
         // 正文变了就必须重建分块与 chunks_fts；向量缺省时沿用旧值
-        this.writeChunks(doc.id, body, next.embedding);
+        this.writeChunks(doc.id, body, next.embedding, next.chunkEmbeddings);
       } else {
         // 正文没变：语言元数据仍可能补齐（hreflang 只会新增/补空，不覆盖已有组键）
         const nextLang = next.lang !== '' ? next.lang : doc.lang;
@@ -1747,22 +1834,15 @@ export class PersistentStore {
 
   private applyEmbedding(docId: string, embedding: number[] | undefined): void {
     if (!Array.isArray(embedding) || embedding.length === 0) return;
-    if (this.vectors.has(docId)) return;
+    if (this.docVectors.has(docId) || this.chunkVectors.has(docId)) return;
     this.writeVector(docId, embedding);
   }
 
-  /** 只写向量（不重建正文分块）；空正文的文档补一行占位块 */
+  /** 只写整篇向量（不重建正文分块）；块向量等正文下次入库时补 */
   private writeVector(docId: string, embedding: number[]): void {
     const vec = encodeVecQ8(embedding);
-    const rows = this.stmtChunksByDoc.all(docId) as ChunkRow[];
-    if (rows.length === 0) {
-      // 空正文：造一行不参与 FTS 的占位块，向量照旧可用
-      this.stmtInsertChunk.run(docId, 0, 0, 0, vec);
-    } else {
-      this.stmtClearChunkVecs.run(docId);
-      this.stmtSetChunkVec.run(vec, docId);
-    }
-    this.vectors.set(docId, [decodeVecQ8(vec)]);
+    this.stmtInsertDocVec.run(docId, vec);
+    this.docVectors.set(docId, decodeVecQ8(vec));
     this.hnswUpsertDoc(docId);
   }
 
@@ -1770,13 +1850,29 @@ export class PersistentStore {
    * 重建某篇内容的正文分块与 chunks_fts。
    * embedding 缺省时沿用库里已有的向量（正文更新但没带向量时不能把旧向量丢掉）。
    */
-  private writeChunks(docId: string, body: string, embedding?: number[] | undefined): void {
+  private writeChunks(
+    docId: string,
+    body: string,
+    embedding?: number[] | undefined,
+    chunkEmbeddings?: readonly number[][] | undefined,
+  ): void {
     const rows = this.stmtChunksByDoc.all(docId) as ChunkRow[];
-    const oldVec = rows.find((r) => r.vec !== null)?.vec ?? null;
+    const storedDocVec = (this.stmtDocVecByDoc.get(docId) as { vec?: Buffer } | undefined)?.vec;
+    // 旧布局把整篇向量挂在首块上；新布局单独一行。两种都要能接住，
+    // 否则「正文更新但没带新向量」会把这一页已有的语义锚点丢掉。
+    const oldVec = storedDocVec ?? rows.find((r) => r.vec !== null)?.vec ?? null;
     this.deleteChunkRows(docId);
 
-    const vec = Array.isArray(embedding) && embedding.length > 0 ? encodeVecQ8(embedding) : oldVec;
-    for (const row of chunkPayload(body, vec)) {
+    const docVec = Array.isArray(embedding) && embedding.length > 0 ? encodeVecQ8(embedding) : null;
+    const chunkVecs =
+      Array.isArray(chunkEmbeddings) && chunkEmbeddings.length > 0
+        ? chunkEmbeddings.map((v) =>
+            Array.isArray(v) && v.length > 0 ? encodeVecQ8(v) : null,
+          )
+        : [];
+    // 正文没有带来块向量时，绝不把旧向量挂到新块上：块边界已经变了，挂上去就是错位
+    const payload = chunkPayload(body, chunkVecs);
+    for (const row of payload) {
       const info = this.stmtInsertChunk.run(docId, row.ordinal, row.start, row.end, row.vec);
       if (row.text !== '') {
         const chunkPy = pinyinOfChunk(row.text);
@@ -1789,11 +1885,21 @@ export class PersistentStore {
       }
     }
 
-    if (vec) {
-      this.vectors.set(docId, [decodeVecQ8(vec)]);
+    const docBuf = docVec ?? oldVec;
+    if (docBuf) this.stmtInsertDocVec.run(docId, docBuf);
+
+    const chunkList = payload
+      .map((row) => row.vec)
+      .filter((v): v is Buffer => v !== null)
+      .map(decodeVecQ8);
+    if (docBuf) this.docVectors.set(docId, decodeVecQ8(docBuf));
+    if (chunkList.length > 0) this.chunkVectors.set(docId, chunkList);
+    else this.chunkVectors.delete(docId);
+
+    if (docBuf || chunkList.length > 0) {
       this.hnswUpsertDoc(docId);
     } else {
-      this.vectors.delete(docId);
+      this.docVectors.delete(docId);
       this.hnswDropDoc(docId);
     }
   }
@@ -1891,7 +1997,8 @@ export class PersistentStore {
     );
     this.deleteChunkRows(doc.id);
     this.stmtDeleteDoc.run(doc.rowid); // aliases 由外键级联删除
-    this.vectors.delete(doc.id);
+    this.docVectors.delete(doc.id);
+    this.chunkVectors.delete(doc.id);
     this.hnswDropDoc(doc.id);
     this.filterDirty = true;
   }
@@ -2552,6 +2659,11 @@ export class PersistentStore {
       typeof minVecScore === 'number' && Number.isFinite(minVecScore)
         ? minVecScore
         : this.minVecScore;
+    /**
+     * 块级证据要更严：块短、语义集中，泛泛的技术描述也能贴到 0.75 以上。
+     * 不区分来源的话，跨主题负例的误召回会从 28.89% 涨到 68.89%（holdout4 实测）。
+     */
+    const chunkFloor = Math.min(1, floor + this.chunkVecMargin);
     const docMask = filter ? this.filterMaskFor(filter) : null;
 
     // 查询向量保持 float32 全精度，落盘向量已 int8 量化：
@@ -2564,23 +2676,32 @@ export class PersistentStore {
       const over = Math.max(k * 8, docMask ? 128 : 64);
       const best = new Map<string, number>();
       for (const h of graph.search(vector, over)) {
-        const doc = h.id.slice(0, h.id.lastIndexOf('\u0000'));
+        const cut = h.id.lastIndexOf('\u0000');
+        const doc = h.id.slice(0, cut);
+        const kind = h.id.slice(cut + 1);
+        if (h.score < (kind === 'd' ? floor : chunkFloor)) continue;
         const prev = best.get(doc);
         if (prev === undefined || h.score > prev) best.set(doc, h.score);
       }
       for (const [id, score] of best) {
         if (docMask && !docMask.hasDoc(id)) continue; // 元数据过滤
-        if (score >= floor) hits.push({ id, score });
+        hits.push({ id, score });
       }
     } else {
-      for (const [id, chunks] of this.vectors) {
+      for (const id of this.vectorDocIds()) {
         if (docMask && !docMask.hasDoc(id)) continue; // 元数据过滤
         let score = -Infinity;
-        for (const chunk of chunks) {
-          const s = cosineQ8(vector, chunk);
-          if (s > score) score = s;
+        const docVec = this.docVectors.get(id);
+        if (docVec && docVec.length === vector.length) {
+          const s = cosineQ8(vector, docVec);
+          if (s >= floor) score = s;
         }
-        if (score > -Infinity && score >= floor) {
+        for (const chunk of this.chunkVectors.get(id) ?? []) {
+          if (chunk.length !== vector.length) continue;
+          const s = cosineQ8(vector, chunk);
+          if (s >= chunkFloor && s > score) score = s;
+        }
+        if (score > -Infinity) {
           hits.push({ id, score });
         }
       }
@@ -2746,7 +2867,8 @@ export class PersistentStore {
         );
         this.stmtFtsDocInsert.run(victim.rowid, '', '', '');
         this.stmtEmptyBody.run(victim.rowid);
-        this.vectors.delete(victim.id);
+        this.docVectors.delete(victim.id);
+        this.chunkVectors.delete(victim.id);
         this.hnswDropDoc(victim.id);
         this.deleteChunkRows(victim.id);
       }

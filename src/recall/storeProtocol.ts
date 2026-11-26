@@ -20,6 +20,16 @@ export interface StoreDocument {
   expiresAt?: number | null;
   /** 已有向量时直接用；缺失且主线程注入了 embed 时由主线程生成后传进来 */
   embedding?: number[];
+  /**
+   * 正文逐块向量，顺序与 `indexChunkTexts(body)` 严格一致。
+   *
+   * 和 `embedding` 并存、各有分工：
+   * - `embedding`（标题 + 正文开头）管「标题锚点」，也就是用户记得标题的那类查询；
+   * - `chunkEmbeddings` 管「正文深处的细节」，一块一个向量，查到了就说明细节真的进了索引。
+   *
+   * 缺省时只有整篇向量，行为与旧版完全一致（旧库 / 旧调用方不需要改）。
+   */
+  chunkEmbeddings?: number[][];
 }
 
 export interface StoreStats {

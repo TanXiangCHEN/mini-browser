@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { afterEach, describe, expect, it } from 'vitest';
 import { PersistentIndex, type StoreDocument } from '../src/recall';
-import { chunkBody } from '../src/recall/chunking';
+import { chunkBody, INDEX_CHUNK_OPTIONS } from '../src/recall/chunking';
 
 const dirs: string[] = [];
 
@@ -930,7 +930,7 @@ describe('正文分块索引', () => {
         }>;
         db.close();
 
-        const expected = chunkBody(body, { min: 200, max: 300 });
+        const expected = chunkBody(body, INDEX_CHUNK_OPTIONS);
         expect(rows.length).toBe(expected.length);
         expect(rows.length).toBeGreaterThan(1);
         expect(rows.map((r) => r.ordinal)).toEqual(rows.map((_, i) => i));
@@ -1000,7 +1000,7 @@ describe('正文分块索引', () => {
         end_offset: number;
       }>;
       db.close();
-      const expected = chunkBody(second, { min: 200, max: 300 });
+      const expected = chunkBody(second, INDEX_CHUNK_OPTIONS);
       expect(rows.length).toBe(expected.length);
       for (let i = 0; i < rows.length; i += 1) {
         expect(second.slice(rows[i].start_offset, rows[i].end_offset)).toBe(expected[i].text);

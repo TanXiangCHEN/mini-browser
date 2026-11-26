@@ -18,6 +18,7 @@ interface StoreWorkerData {
   maxAliasesPerDoc?: number;
   minFtsScore?: number;
   minVecScore?: number;
+  chunkVecMargin?: number;
   embedModelId?: string;
   hnswMinNodes?: number;
 }
@@ -43,6 +44,12 @@ const hnswMinNodes =
   typeof data.hnswMinNodes === 'number' && Number.isFinite(data.hnswMinNodes)
     ? Math.max(0, Math.floor(data.hnswMinNodes))
     : DEFAULT_HNSW_MIN_NODES;
+// 块级证据的额外门槛：缺省交给 PersistentStore 取 vecConfig 的标定值，
+// 这里只在主线程显式传了数值时覆盖（用于标定扫描）
+const chunkVecMargin =
+  typeof data.chunkVecMargin === 'number' && Number.isFinite(data.chunkVecMargin)
+    ? data.chunkVecMargin
+    : undefined;
 const embedModelId = typeof data.embedModelId === 'string' ? data.embedModelId : '';
 
 let store: PersistentStore | null = null;
@@ -63,6 +70,7 @@ function getStore(): PersistentStore {
       maxAliasesPerDoc,
       minFtsScore,
       minVecScore,
+      ...(chunkVecMargin === undefined ? {} : { chunkVecMargin }),
       hnswMinNodes,
       embedModelId,
     });

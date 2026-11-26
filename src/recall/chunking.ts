@@ -29,6 +29,24 @@ export interface ChunkOptions {
 const DEFAULT_MIN = 200;
 const DEFAULT_MAX = 300;
 
+/**
+ * 索引侧分块参数：**块长收到 120 字**。
+ *
+ * 为什么不是默认的 200–300：嵌入模型在 `demo/embed.ts` 里设了 `MAX_LENGTH = 128`，
+ * 而中文 1 字 ≈ 1 token。200–300 字的块喂进去会被 tokenizer 截尾，
+ * 块的后半段对向量不可见——「正文深处的细节搜不到」有一半是这么来的。
+ * 收到 120 字，一块 = 一个完整语义单元，截断这件事就不发生了（留 8 token 给标点/代码符号）。
+ *
+ * 索引写入（persistentStore）与主线程算块向量（persistentIndex / eval）必须用同一份参数，
+ * 否则「算的文本」和「存的块」会错位，所以这里只留一个常量。
+ */
+export const INDEX_CHUNK_OPTIONS: ChunkOptions = { min: 120, max: 120 };
+
+/** 索引侧正文 → 待嵌入的块文本（顺序与 chunks 表的 ordinal 严格对应） */
+export function indexChunkTexts(body: string): string[] {
+  return chunkBody(body, INDEX_CHUNK_OPTIONS).map((chunk) => chunk.text);
+}
+
 interface Span {
   start: number;
   end: number;
