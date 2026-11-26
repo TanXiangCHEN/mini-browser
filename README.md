@@ -162,8 +162,9 @@ UI 由 **`index.html` + `app.css` + `app.js` 三件套**组成，缺任一个打
    **verify-fast** 五个 job。其中 `verify-fast` 在 windows-latest 上跑 `verify:all:fast`（41 项），
    覆盖 AI 驾驶桥、MCP 工具、多 AI 圆桌、桌面控制器契约等；它不下载 Electron 二进制（fast 档不需要）。
    已配置 `origin` 远端（`github.com/TanXiangCHEN/mini-browser`）。
-4. **下载记录上限 100 条**，且面板无搜索。
-5. `electron/main.mjs` 约 6470 行，尚未拆分。
+4. **下载记录上限 1000 条**，面板支持按文件名 / 地址 / 失败原因搜索（`#dlSearch`）。
+5. `electron/main.mjs` 约 6170 行，自检代码已移出到 `electron/selftest/`（`self-test.mjs` 等），
+   主进程按域继续拆分仍是待办。
 
 ---
 
