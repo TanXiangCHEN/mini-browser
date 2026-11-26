@@ -1,0 +1,633 @@
+{
+  "generatedAt": "2026-11-26T07:00:55.192Z",
+  "mode": "ranker (min-max 归一化 + 多特征融合)",
+  "synthetic": false,
+  "corpusVersion": "corpus-v5-real-2026-11-10",
+  "corpus": {
+    "pages": 840,
+    "canonicalPages": 840,
+    "mirrors": 0,
+    "archives": 0,
+    "groups": 0,
+    "ambiguousPages": 0,
+    "source": "真实网页抓取（corpus.real.jsonl；非合成）"
+  },
+  "dataset": {
+    "corpus": {
+      "pages": 840,
+      "sha256": "2eb3450e3b05aa1f2fa1eb13953ea3593815c0cd90f15acacb2d348680ac4fc3"
+    },
+    "queries": {
+      "count": 238,
+      "sha256": "b99cdd1ced124b3fc632243fd67acba747730c3f6c7a72b5af0f962f842dc8b1"
+    }
+  },
+  "config": {
+    "useRanker": true,
+    "sourceNormalization": "perListMinMax",
+    "sourceScale": 1,
+    "matchWeight": null,
+    "matchQuality": "coverage",
+    "constantHot": false,
+    "minFtsScore": null,
+    "minVecScore": null,
+    "vecWeight": null,
+    "warmupPasses": 1,
+    "latencySamples": 5
+  },
+  "configNote": "ranker=on；源归一化=perListMinMax（权重×1）；match 权重=默认 3.0；匹配质量=coverage；vec 源权重=默认 0.05；延迟口径=整遍预热 1 次（结果丢弃）+ 5 次采样取 p95 中位数；热表特征=visits 按 URL 哈希合成；lastVisit 来自抓取页 updatedAt；语料=真实网页抓取（corpus.real.jsonl），查询=从真实页面文本派生（非用户日志）",
+  "runtime": {
+    "node": "v24.21.0",
+    "tsx": "4.23.15",
+    "platform": "win32",
+    "arch": "x64",
+    "implementationSha256": "28cf9a85044efb9fdc5fc90088f0f926a89ad5262999370757bd905df3532d55"
+  },
+  "queryCount": 238,
+  "positiveCount": 193,
+  "negativeCount": 45,
+  "metrics": {
+    "mrr": 0.756908462867012,
+    "recallAt10": 0.772020725388601,
+    "top1": 0.7461139896373057,
+    "zeroResultRate": 0.18652849740932642,
+    "falseRecallRate": 0.28888888888888886,
+    "p95LatencyMs": 14.609200000000783
+  },
+  "latencySamplesMs": [
+    14.375400000000809,
+    14.609200000000783,
+    14.132799999999406,
+    18.196799999999712,
+    16.08510000000024
+  ],
+  "warmupSamplesMs": [
+    15.374300000000403
+  ],
+  "metricsAcceptable": {
+    "mrr": 0.756908462867012,
+    "recallAt10": 0.772020725388601,
+    "top1": 0.7461139896373057,
+    "zeroResultRate": 0.18652849740932642,
+    "falseRecallRate": 0.28888888888888886,
+    "p95LatencyMs": 14.375400000000809
+  },
+  "byVariantAcceptable": {
+    "hold4DeepDetail": {
+      "mrr": 0.5695718654434251,
+      "recallAt10": 0.5963302752293578,
+      "top1": 0.5504587155963303,
+      "zeroResultRate": 0.3302752293577982,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 14.752600000000712
+    },
+    "hold4DeepOnly": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 10.181099999999788
+    },
+    "hold4DeepPair": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 11.776299999999537
+    },
+    "hold4NearMiss4": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "acceptableApplied": {},
+  "byVariant": {
+    "hold4DeepDetail": {
+      "mrr": 0.5695718654434251,
+      "recallAt10": 0.5963302752293578,
+      "top1": 0.5504587155963303,
+      "zeroResultRate": 0.3302752293577982,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 14.752600000000712
+    },
+    "hold4DeepOnly": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 10.181099999999788
+    },
+    "hold4DeepPair": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 11.776299999999537
+    },
+    "hold4NearMiss4": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "bySubset": {
+    "hold4DeepDetail.zh": {
+      "n": 15,
+      "positives": 15,
+      "literalUnreachable": 15,
+      "zeroResult": 4,
+      "hits": 10,
+      "mrr": 0.6666666666666666,
+      "top1": 0.6666666666666666,
+      "recallAt10": 0.6666666666666666
+    },
+    "hold4DeepOnly.zh": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 7,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4DeepPair.zh": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4NearMiss4.zh": {
+      "n": 7,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold4DeepDetail.en": {
+      "n": 14,
+      "positives": 14,
+      "literalUnreachable": 14,
+      "zeroResult": 4,
+      "hits": 10,
+      "mrr": 0.6785714285714286,
+      "top1": 0.6428571428571429,
+      "recallAt10": 0.7142857142857143
+    },
+    "hold4DeepOnly.en": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 6,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4DeepPair.en": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4NearMiss4.en": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold4DeepDetail.de": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 5,
+      "hits": 6,
+      "mrr": 0.5,
+      "top1": 0.5,
+      "recallAt10": 0.5
+    },
+    "hold4DeepOnly.de": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4DeepPair.de": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4NearMiss4.de": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold4DeepDetail.pt": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 8,
+      "hits": 4,
+      "mrr": 0.3333333333333333,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.3333333333333333
+    },
+    "hold4DeepOnly.pt": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4DeepPair.pt": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4NearMiss4.pt": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold4DeepDetail.ko": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 0.4375,
+      "top1": 0.3333333333333333,
+      "recallAt10": 0.5833333333333334
+    },
+    "hold4DeepOnly.ko": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4DeepPair.ko": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4NearMiss4.ko": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold4DeepDetail.ru": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 8,
+      "hits": 4,
+      "mrr": 0.27777777777777773,
+      "top1": 0.25,
+      "recallAt10": 0.3333333333333333
+    },
+    "hold4DeepOnly.ru": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4DeepPair.ru": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4NearMiss4.ru": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold4DeepDetail.fr": {
+      "n": 12,
+      "positives": 12,
+      "literalUnreachable": 12,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 0.9166666666666666,
+      "top1": 0.9166666666666666,
+      "recallAt10": 0.9166666666666666
+    },
+    "hold4DeepOnly.fr": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4DeepPair.fr": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4NearMiss4.fr": {
+      "n": 5,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold4DeepDetail.es": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 11,
+      "zeroResult": 3,
+      "hits": 8,
+      "mrr": 0.7272727272727273,
+      "top1": 0.7272727272727273,
+      "recallAt10": 0.7272727272727273
+    },
+    "hold4DeepOnly.es": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 5,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4DeepPair.es": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4NearMiss4.es": {
+      "n": 4,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold4DeepDetail.ja": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 9,
+      "zeroResult": 4,
+      "hits": 5,
+      "mrr": 0.5555555555555556,
+      "top1": 0.5555555555555556,
+      "recallAt10": 0.5555555555555556
+    },
+    "hold4DeepOnly.ja": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 4,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4DeepPair.ja": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 3,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold4NearMiss4.ja": {
+      "n": 4,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    }
+  },
+  "byAmbiguous": {
+    "false": {
+      "mrr": 0.756908462867012,
+      "recallAt10": 0.772020725388601,
+      "top1": 0.7461139896373057,
+      "zeroResultRate": 0.18652849740932642,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 14.375400000000809
+    },
+    "true": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "failures": [
+    {
+      "query": "DOM 事件 special key combinations that modify keyboard presses to rep",
+      "expectedUrl": "https://developer.mozilla.org/zh-TW/docs/Web/API/Document_Object_Model/Events",
+      "top": []
+    },
+    {
+      "query": "CSS 网格，逻辑值和书写模式 下面用两个段落展示一个简单的例子，第一个段落使用默认的 horizontal-tb，第二个段落使用 vertical-r",
+      "expectedUrl": "https://developer.mozilla.org/zh-CN/docs/Web/CSS/Guides/Grid_layout/Logical_values_and_writing_modes",
+      "top": []
+    },
+    {
+      "query": "Pointer Lock API and <table>) and provides functionality global to the docume",
+      "expectedUrl": "https://developer.mozilla.org/zh-TW/docs/Web/API/Pointer_Lock_API",
+      "top": [
+        "https://docs.python.org/3/c-api/concrete.html",
+        "https://docs.python.org/3/library/debug.html",
+        "https://docs.python.org/3/howto/functional.html"
+      ]
+    },
+    {
+      "query": "進階動畫 <canvas id=\"canvas\" style=\"border: 1px solid\" width=\"600\" he",
+      "expectedUrl": "https://developer.mozilla.org/zh-TW/docs/Web/API/Canvas_API/Tutorial/Advanced_animations",
+      "top": []
+    },
+    {
+      "query": "JSON.stringify() 注意 JSON 不是 JavaScript 严格意义上的子集，在 JSON 中不需要省略两条终线（Line separa",
+      "expectedUrl": "https://developer.mozilla.org/zh-CN/docs/Web/JavaScript/Reference/Global_Objects/JSON/stringify",
+      "top": []
+    },
+    {
+      "query": "Django Tutorial Part 3: Using The genre is a ManyToManyField, so that a book can have mult",
+      "expectedUrl": "https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Server-side/Django/Models",
+      "top": []
+    },
+    {
+      "query": "Socket Programming HOWTO with INET makes talking to arbitrary machines around the wor",
+      "expectedUrl": "https://docs.python.org/3/howto/sockets.html",
+      "top": []
+    },
+    {
+      "query": "7. Using Python on iOS $ python Platforms/Apple/testbed clone --platform iOS --fram",
+      "expectedUrl": "https://docs.python.org/3/using/ios.html",
+      "top": []
+    },
+    {
+      "query": "SubtleCrypto: sign() method This encoding was also proposed by the IEEE 1363-2000 standa",
+      "expectedUrl": "https://developer.mozilla.org/en-US/docs/Web/API/SubtleCrypto/sign",
+      "top": []
+    },
+    {
+      "query": "Verwendung der Storage Access API Wenn der Berechtigungszustand \"prompt\" ist, rufen wir docume",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/API/Storage_Access_API/Using",
+      "top": []
+    },
+    {
+      "query": "Firefox 126 Diese Funktionen sind in Firefox 126 neu verfügbar, aber sta",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Mozilla/Firefox/Releases/126",
+      "top": []
+    },
+    {
+      "query": "Temporal.PlainDate.prototype.add() Alle häufig unterstützen Kalender verwenden Wochen mit feste",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/JavaScript/Reference/Global_Objects/Temporal/PlainDate/add",
+      "top": []
+    },
+    {
+      "query": "Object.prototype.hasOwnProperty() Methode gibt false zurück, wenn die Eigenschaft vererbt wurd",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/JavaScript/Reference/Global_Objects/Object/hasOwnProperty",
+      "top": []
+    },
+    {
+      "query": "FetchEvent: respondWith() Methode Dies bedeutet beispielsweise, wenn ein Service Worker ein St",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/API/FetchEvent/respondWith",
+      "top": []
+    },
+    {
+      "query": "Element: insertAdjacentElement() Methode Wenn ein Kästchen ausgewählt ist und der Benutzer die Schalt",
+      "expectedUrl": "https://developer.mozilla.org/de/docs/Web/API/Element/insertAdjacentElement",
+      "top": [
+        "https://developer.mozilla.org/de/docs/Mozilla/Add-ons/WebExtensions/API/tabs/highlight"
+      ]
+    },
+    {
+      "query": "Form data validation Para navegadores legados, é possível usar um polyfill como H",
+      "expectedUrl": "https://developer.mozilla.org/pt-BR/docs/Learn_web_development/Extensions/Forms/Form_validation",
+      "top": []
+    },
+    {
+      "query": "Strict mode Primeiro, no strict mode, uma pequena lista de identificador",
+      "expectedUrl": "https://developer.mozilla.org/pt-BR/docs/Web/JavaScript/Reference/Strict_mode",
+      "top": []
+    },
+    {
+      "query": "Object.assign() No caso de erro, por exemplo, se uma propriedade não é writa",
+      "expectedUrl": "https://developer.mozilla.org/pt-BR/docs/Web/JavaScript/Reference/Global_Objects/Object/assign",
+      "top": []
+    },
+    {
+      "query": "Parâmetros Predefinidos Na segunda chamada aqui, mesmo se o segundo argumento é defi",
+      "expectedUrl": "https://developer.mozilla.org/pt-BR/docs/Web/JavaScript/Reference/Functions/Default_parameters",
+      "top": []
+    },
+    {
+      "query": "Introdução ao HTML Um excelente curso da Fundação Mozilla que explora e testa m",
+      "expectedUrl": "https://developer.mozilla.org/pt-BR/docs/Learn_web_development/Core/Structuring_content",
+      "top": []
+    }
+  ],
+  "baselineNote": "本基线使用 eval/corpus.real.jsonl：真实抓取的网页（MDN / Python docs），保留导航、代码块、多语言混排与模板句等原生噪声；查询集 eval/queries.real.jsonl 从这些真实页面的标题与正文派生，每条经字面唯一性探测后才保留，expectedUrl 即来源页。重要边界：查询仍是「从文档派生」，不是真实用户地址栏日志——本基线解决的是语料分布问题，没有解决查询分布问题，结论不得外推到真实流量。与 v3 合成语料基线的数字跨语料不可比：语料规模、查询条数、变体构成、分块数量全都不同。向量通道仍为同一本地 ONNX 模型（384 维 / 50 语言），阈值沿用 v3 标定值（MIN_VEC_SCORE=0.45、VEC_QUERY_FLOOR=0.65、VEC_RELATIVE_MARGIN=0.12、VEC_MARGIN_THRESHOLD=0.12）——刻意不做按本语料重新调参，避免对单一语料过拟合；若要评估阈值迁移性，应另跑 eval:calibrate:real 对照。延迟口径（本版基线重建时统一）：计时前完整预热 1 遍查询集（--warmup-passes 1，结果丢弃），再跑 5 遍独立延迟采样取 p95 中位数；模型加载与首次推理始终在计时区间外。预热只稳定「本进程内」状态，不能消除跨进程冷/热双峰（同态内抖动 ≤~4ms，跨进程冷/热相对差 ~40%）；该双峰来自每次评估启新进程的冷/热状态、非代码回归；--compare 对 p95 做模式感知（相对差三区带：≤30% 同态 / 30%–75% 中间带标不可判定 / >75% 严重劣化），不误判 FAIL。config.warmupPasses / config.latencySamples 随基线落盘。"
+}

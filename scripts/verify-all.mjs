@@ -32,6 +32,10 @@ const STEPS = [
   { name: 'eval:holdout2:gate', label: '第二留出集未劣化', slow: true },
   // 第三留出集：没参与过任何选点，第一次测量才是「换模型值不值」的独立答案
   { name: 'eval:holdout3:gate', label: '第三留出集未劣化（独立）', slow: true },
+  // 第四留出集：正文深处专项（标题锚点 + 1000 字之后的细节）。
+  // 这里只跑回归模式；「深处档达标」的验收要用 eval:holdout4:targets 单独跑，
+  // 因为它在 P1 落地前本来就是红的。
+  { name: 'eval:holdout4:gate', label: '第四留出集未劣化（深处专项）', slow: true },
   { name: 'verify:kernel', label: 'Web 内核验证', slow: true },
   { name: 'adblock:test', label: '去广告引擎', slow: false },
   { name: 'adblock:check', label: '去广告接线', slow: false },

@@ -1,0 +1,157 @@
+{
+  "generatedAt": "2026-11-26T06:59:25.581Z",
+  "source": "eval/corpus.real.jsonl（真实网页语料，逐字取词，无模板、无改写）",
+  "purpose": "只验收：不得参与阈值选点，也不得用来调排序权重；它是 P1 改动前后的对照尺",
+  "total": 238,
+  "positives": 193,
+  "negatives": 45,
+  "byVariant": {
+    "hold4DeepDetail": {
+      "total": 109,
+      "positives": 109
+    },
+    "hold4DeepOnly": {
+      "total": 47,
+      "positives": 47
+    },
+    "hold4DeepPair": {
+      "total": 37,
+      "positives": 37
+    },
+    "hold4NearMiss4": {
+      "total": 45,
+      "positives": 0
+    }
+  },
+  "quota": {
+    "zh": 34,
+    "en": 30,
+    "de": 26,
+    "pt": 26,
+    "ko": 26,
+    "ru": 26,
+    "fr": 26,
+    "es": 24,
+    "ja": 20
+  },
+  "ratio": {
+    "hold4DeepDetail": 0.45,
+    "hold4DeepOnly": 0.2,
+    "hold4DeepPair": 0.15,
+    "hold4NearMiss4": 0.2
+  },
+  "deepOffset": 1000,
+  "minBody": 1800,
+  "chunkParams": {
+    "min": 200,
+    "max": 300
+  },
+  "languages": {
+    "zh": {
+      "pages": 431,
+      "longPages": 98,
+      "kept": 34,
+      "variants": {
+        "hold4DeepDetail": 15,
+        "hold4DeepOnly": 7,
+        "hold4DeepPair": 5,
+        "hold4NearMiss4": 7
+      }
+    },
+    "en": {
+      "pages": 89,
+      "longPages": 61,
+      "kept": 30,
+      "variants": {
+        "hold4DeepDetail": 14,
+        "hold4DeepOnly": 6,
+        "hold4DeepPair": 5,
+        "hold4NearMiss4": 5
+      }
+    },
+    "de": {
+      "pages": 44,
+      "longPages": 27,
+      "kept": 26,
+      "variants": {
+        "hold4DeepDetail": 12,
+        "hold4DeepOnly": 5,
+        "hold4DeepPair": 4,
+        "hold4NearMiss4": 5
+      }
+    },
+    "pt": {
+      "pages": 46,
+      "longPages": 30,
+      "kept": 26,
+      "variants": {
+        "hold4DeepDetail": 12,
+        "hold4DeepOnly": 5,
+        "hold4DeepPair": 4,
+        "hold4NearMiss4": 5
+      }
+    },
+    "ko": {
+      "pages": 46,
+      "longPages": 27,
+      "kept": 26,
+      "variants": {
+        "hold4DeepDetail": 12,
+        "hold4DeepOnly": 5,
+        "hold4DeepPair": 4,
+        "hold4NearMiss4": 5
+      }
+    },
+    "ru": {
+      "pages": 46,
+      "longPages": 28,
+      "kept": 26,
+      "variants": {
+        "hold4DeepDetail": 12,
+        "hold4DeepOnly": 5,
+        "hold4DeepPair": 4,
+        "hold4NearMiss4": 5
+      }
+    },
+    "fr": {
+      "pages": 46,
+      "longPages": 33,
+      "kept": 26,
+      "variants": {
+        "hold4DeepDetail": 12,
+        "hold4DeepOnly": 5,
+        "hold4DeepPair": 4,
+        "hold4NearMiss4": 5
+      }
+    },
+    "es": {
+      "pages": 46,
+      "longPages": 35,
+      "kept": 24,
+      "variants": {
+        "hold4DeepDetail": 11,
+        "hold4DeepOnly": 5,
+        "hold4DeepPair": 4,
+        "hold4NearMiss4": 4
+      }
+    },
+    "ja": {
+      "pages": 46,
+      "longPages": 16,
+      "kept": 20,
+      "variants": {
+        "hold4DeepDetail": 9,
+        "hold4DeepOnly": 4,
+        "hold4DeepPair": 3,
+        "hold4NearMiss4": 4
+      }
+    }
+  },
+  "constraints": [
+    "ground truth 天然成立：正例逐字来自目标页，负例全语料 0 页同时命中",
+    "词面 AND 唯一：正例只有目标页同时含查询的全部词",
+    "与 real / addressbar / hard / holdout2 / holdout3 零重叠",
+    "正例整串字面不可达（不许照抄就能中）",
+    "深处口径：正文偏移 ≥ 1000 字（当前文档向量必然看不到）"
+  ]
+}
