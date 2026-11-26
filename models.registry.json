@@ -1,0 +1,26 @@
+{
+  "default": "bge-small-zh-v1.5",
+  "note": "模型本体不入库（.gitignore 忽略 models/）。这里是装机版必须满足的登记表：文件名、字节数、维度。engine:check 按这张表逐项核对，换模型只改一处。",
+  "models": {
+    "bge-small-zh-v1.5": {
+      "dim": 512,
+      "pooling": "mean",
+      "upstream": "BAAI/bge-small-zh-v1.5 (ONNX quantized)",
+      "files": {
+        "config.json": 716,
+        "tokenizer.json": 439125,
+        "onnx/model_quantized.onnx": 24010842
+      }
+    },
+    "multilingual-minilm": {
+      "dim": 384,
+      "pooling": "mean",
+      "upstream": "Xenova/paraphrase-multilingual-MiniLM-L12-v2 (ONNX quantized)",
+      "files": {
+        "config.json": 673,
+        "tokenizer.json": 17082913,
+        "onnx/model_quantized.onnx": 118308126
+      }
+    }
+  }
+}

@@ -13,7 +13,7 @@
  * 运行前需先 npm run build:engine。由 verify:all 统一调度。
  */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,12 +51,47 @@ const workerSrc = existsSync(workerJs) ? readFileSync(workerJs, 'utf8') : '';
 check('预编译产物不依赖 tsx loader', !/tsx\/esm|from ['"]tsx['"]/.test(serverSrc + workerSrc));
 check('预编译产物不含流程控制语句残留', !/\bimport\s*\(['"]tsx/.test(serverSrc + workerSrc));
 
-const modelDir = join(ENGINE, 'models', 'multilingual-minilm');
+// 模型登记表：换模型只改 models.registry.json，断言跟着走。
+// 旧写法是「onnx > 100MB」，23MB 的 bge 会直接判红——体积不是目的，**装对模型**才是。
+const registry = JSON.parse(readFileSync(join(ROOT, 'models.registry.json'), 'utf8'));
+const modelName = String(registry.default || '');
+const modelSpec = registry.models?.[modelName];
+check('登记表有默认模型', Boolean(modelName && modelSpec), modelName || '(空)');
+const modelDir = join(ENGINE, 'models', modelName);
+check(`模型目录与登记一致（${modelName}）`, existsSync(modelDir));
+
+let shippedModels = [];
+try {
+  shippedModels = readdirSync(join(ENGINE, 'models'), { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .map((e) => e.name);
+} catch {
+  shippedModels = [];
+}
 check(
-  'embedding 模型 onnx 存在',
-  sizeOf(join(modelDir, 'onnx', 'model_quantized.onnx')) > 100_000_000,
+  '只打包一个模型目录',
+  shippedModels.length === 1 && shippedModels[0] === modelName,
+  shippedModels.join(', ') || '(空)',
 );
-check('tokenizer.json 存在', sizeOf(join(modelDir, 'tokenizer.json')) > 1_000_000);
+
+if (modelSpec) {
+  for (const [rel, expected] of Object.entries(modelSpec.files || {})) {
+    const actual = sizeOf(join(modelDir, rel));
+    check(
+      `模型文件字节数与登记一致：${rel}`,
+      actual === Number(expected),
+      `${actual} vs ${expected}`,
+    );
+  }
+  const dimPath = join(modelDir, 'config.json');
+  let dim = 0;
+  try {
+    dim = Number(JSON.parse(readFileSync(dimPath, 'utf8')).hidden_size) || 0;
+  } catch {
+    dim = 0;
+  }
+  check(`模型维度与登记一致（${modelSpec.dim}）`, dim === Number(modelSpec.dim), `实际 ${dim}`);
+}
 
 check(
   'better-sqlite3 win32-x64 原生模块',
@@ -113,6 +148,10 @@ check(
 );
 check('主进程配置预编译 worker', /OMNIBOX_WORKER_FILE/.test(mainSrc));
 check('主进程配置模型路径', /OMNIBOX_MODEL_DIR/.test(mainSrc));
+check(
+  `主进程模型路径指向登记的默认模型（${modelName}）`,
+  mainSrc.includes(`"engine", "models", "${modelName}"`),
+);
 check('主进程不再跳过装机版引擎', !/打包版跳过本地检索引擎/.test(mainSrc));
 
 // ABI 兼容：用 Electron 以 node 模式加载引擎依赖并做一次 SQLite 读写
@@ -151,7 +190,6 @@ if (existsSync(electron) && existsSync(probe)) {
   check('Electron 可执行文件存在', false, electron);
 }
 
-import { readdirSync } from 'node:fs';
 function readdirSyncSafe(p) {
   return readdirSync(p);
 }
@@ -166,7 +204,7 @@ if (existsSync(electron) && sizeOf(serverJs) > 0) {
     ELECTRON_RUN_AS_NODE: '1',
     PORT: String(PORT),
     OMNIBOX_DATA_DIR: DATA,
-    OMNIBOX_MODEL_DIR: join(ENGINE, 'models', 'multilingual-minilm'),
+    OMNIBOX_MODEL_DIR: join(ENGINE, 'models', modelName),
     OMNIBOX_WORKER_FILE: join(ENGINE, 'storeWorker.mjs'),
     OMNIBOX_WORKER_PRECOMPILED: '1',
   };

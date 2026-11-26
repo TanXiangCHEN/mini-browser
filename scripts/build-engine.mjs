@@ -8,7 +8,7 @@
  *   release/engine/
  *     server.mjs                     ← esbuild 打包 demo/server.ts（TS → JS）
  *     storeWorker.mjs                ← esbuild 打包 src/recall/storeWorker.ts
- *     models/multilingual-minilm/    ← 本地 embedding 模型（130 MB）
+ *     models/<default>/              ← 本地 embedding 模型（见 models.registry.json）
  *     node_modules/                  ← 精简运行时依赖，只留 win32/x64
  *
  * 原生模块（better-sqlite3 / onnxruntime / tokenizers）均为 Node-API，
@@ -133,6 +133,21 @@ async function main() {
   rmSync(OUT, { recursive: true, force: true });
   mkdirSync(OUT, { recursive: true });
 
+  // 0) 模型登记表：万一有人只改了 demo/embed.ts 的默认目录，
+  //    这里会先撞上「登记表与源码不一致」，而不是打出一个半新的包。
+  const registry = JSON.parse(readFileSync(join(ROOT, 'models.registry.json'), 'utf8'));
+  const defaultModel = typeof registry.default === 'string' ? registry.default : '';
+  if (!defaultModel || !registry.models?.[defaultModel]) {
+    throw new Error(`models.registry.json 缺默认模型登记：${defaultModel || '(空)'}`);
+  }
+  const embedSrc = readFileSync(join(ROOT, 'demo', 'embed.ts'), 'utf8');
+  if (!embedSrc.includes(`'${defaultModel}'`)) {
+    throw new Error(
+      `demo/embed.ts 的默认模型目录与 models.registry.json 不一致（登记表：${defaultModel}）`,
+    );
+  }
+  console.log(`[engine]   默认模型：${defaultModel}`);
+
   // 1) 两个入口：server 与 worker。第三方包保持 external，随包携带精简 node_modules。
   const external = ['better-sqlite3', 'fastembed', 'undici'];
   for (const [entry, out] of [
@@ -153,9 +168,9 @@ async function main() {
   }
 
   // 2) 模型文件（config / tokenizer / onnx 全量）
-  const modelSrc = join(ROOT, 'models', 'multilingual-minilm');
+  const modelSrc = join(ROOT, 'models', defaultModel);
   if (!existsSync(modelSrc)) throw new Error(`缺少模型目录：${modelSrc}`);
-  const modelDst = join(OUT, 'models', 'multilingual-minilm');
+  const modelDst = join(OUT, 'models', defaultModel);
   rmSync(modelDst, { recursive: true, force: true });
   // 手写递归：Windows 上 cpSync(recursive) 复制大文件（118 MB onnx）会偶发 EIO
   const copyTree = (src, dst) => {
