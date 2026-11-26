@@ -11,7 +11,7 @@
 |---|---|
 | holdout3 | 194 条（145 正 / 49 负）全新构造；**第一次独立测量：R@10 65.52%、零结果 26.90%、误召回 14.29%**；门禁 16 行全 PASS |
 | ko/en 0.72 | 相对 0.70 **召回一条不掉、误召回各少一条**（hard 24%→22%、holdout2 31.25%→29.17%），已写回标定网格并重立基线 |
-| 0.1.61 | `release/MiniBrowser-0.1.61-20261126062507-nsis.exe`，**148.7 MB**（0.1.60 是 202.1 MB），清单 89/89，`security:check` 15 PASS / 2 WARN / 0 FAIL |
+| 0.1.61 | `release/MiniBrowser-0.1.61-20261126062507-nsis.exe`，**148.7 MB**（0.1.60 是 202.1 MB），清单 89/89，`security:check` 15 PASS / 2 WARN / 0 FAIL；**已覆盖安装并验过真实路径**（§3.1） |
 | 门禁 | `verify:all` **63/63**（新增第三留出集一道门） |
 
 一句话读法：**这张 0.70–0.85 的分语种表，在没见过的卷子上站住了**——
@@ -161,7 +161,38 @@ v2 里「打乱语序」那一档实测 **100%**，按「饱和档不许占大�
 体积对比：0.1.60 **202.1 MB** → 0.1.61 **148.7 MB**（−53.4 MB），
 来源就是引擎 183 MB → 77 MB 那次换模型。
 
-**未做**：没有覆盖安装 0.1.61（这一步会改本机已装版本，需单独确认）。
+### 3.1 真实安装覆盖验证（0.1.60 → 0.1.61）
+
+目标：不用 `win-unpacked` 交差，直接覆盖装到本机，验**装上去的那份**。
+
+| 环节 | 实测 |
+|---|---|
+| 安装前 | 已装 **0.1.60**，位于 `%LOCALAPPDATA%\Programs\omnibox-queryparser` |
+| 安装动作 | 静默 `/S`，退出码 **0**，耗时 **27.3s** |
+| 落盘版本 | `resources/app/package.json` = **0.1.61**；注册表 `DisplayVersion` = **0.1.61**（键 `13691f32-…`，per-user）；exe ProductVersion = **0.1.61.0** |
+| 包内引擎 | 只有一个模型目录 `bge-small-zh-v1.5` |
+| 文件一致性 | 已装 `resources/app` **2280 个文件** vs `release/win-unpacked/resources/app` **2280 个**，逐文件 SHA256 **0 差异** |
+
+三套验收改为指向真实安装路径（`CHECK_INSTALL_APP_DIR` / `CHECK_INSTALL_ELECTRON` + `CHECK_INSTALL_REQUIRE=1`，缺产物不许 SKIP）：
+
+| 门禁 | 结果 | 关键证据 |
+|---|---|---|
+| `installed:check` | **PASS** | 零 node_modules、`node:sqlite` 后端、首启落库、重开回读一致、令牌按会话重签仍封存 |
+| `installed:desktop` | **PASS** | 8 个桌面模块 + 4 个 agent 模块齐全；preload 8 方法；写操作只 pending、拒结算、审计脱敏 |
+| `installed:mcp` | **PASS** | 三工具可发现，只读调用成功且不含令牌 |
+
+真实启动取证（启动的是 `%LOCALAPPDATA%` 下那份 exe，CDP 读取）：
+
+| 观测 | 值 |
+|---|---|
+| 页面标题 / URL | `迷你浏览器 · Mini Browser` · `file:///…/Programs/omnibox-queryparser/resources/app/index.html` |
+| 渲染 | `readyState=complete`、DOM **217 节点**、外壳 tabbar 在、首屏非白屏 |
+| preload 桥 | `window.omnibox` 为 object，**150 个键** |
+| 运行版本 | 首启把 `adblock/adblock.json` 的 `lastAppVersion` 写成 **0.1.61**，并自动备份 `…-v0.1.60.json` |
+| 截图 | `.tmp/installed-0.1.61.png` |
+
+用户数据：首启只动会话态文件（`Preferences`、`adblock/*`、`privacy.json`、`reputation.json`、`*-shm` / `-wal`、`secrets.vault`）；
+`rt-groups/…/roundtable.db` 回读仍是 **19 条 events / 4 条 meta**，没有丢群存档。
 
 ---
 
@@ -223,7 +254,7 @@ v2 里「打乱语序」那一档实测 **100%**，按「饱和档不许占大�
 
 ## 8. 待办
 
-1. **覆盖安装 0.1.61 并验真实安装路径**（本轮只出包，没装）。
+1. **分发前补代码签名**：安装包目前未签名，`security:check` 的 WARN 就是它。
 2. **冻结 holdout3**：它现在有基线了，但绝不能再拿它调参；要改就从 holdout4 开始。
 3. **标题 + 远距细节的召回**：先看 `hold3TitleBodyFar` 里返回空的那 39 条，
    确认是分块切断了标题，还是查询向量被长正文稀释。
