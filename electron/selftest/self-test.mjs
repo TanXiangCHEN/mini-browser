@@ -1633,6 +1633,47 @@ export async function selfTest(deps) {
       if (!a.kbNav || !a.incognitoFn) throw new Error("键盘导航 / 无痕入口缺失");
       if (!a.reduceMQ) throw new Error("prefers-reduced-motion 无法检测");
 
+      // 标签组与垂直布局：自检结束立即还原，避免污染后面的多窗口断言
+      const groupLayout = await deps.win.webContents.executeJavaScript(`(() => {
+        const out = {};
+        try {
+          const beforeLayout = state.settings.tabLayout;
+          const beforeGroups = state.groups.length;
+          const tab = state.tabs[0];
+          if (!tab) return JSON.stringify({ error: '没有可用于分组的标签' });
+          const g = createTabGroup('自检组');
+          out.created = !!g && state.groups.length === beforeGroups + 1;
+          setTabGroup(tab.id, g.id);
+          renderTabs();
+          out.head = !!document.querySelector('#tabStrip .tab-group[data-group-id="' + g.id + '"]');
+          out.member = !!document.querySelector('#tabStrip .tab[data-id="' + tab.id + '"]');
+          toggleGroupCollapse(g.id);
+          out.collapsed = !document.querySelector('#tabStrip .tab[data-id="' + tab.id + '"]');
+          toggleGroupCollapse(g.id);
+          out.expanded = !!document.querySelector('#tabStrip .tab[data-id="' + tab.id + '"]');
+          state.settings.tabLayout = 'vertical';
+          applyTabLayout();
+          out.verticalClass = !!document.querySelector('.app.vertical-tabs');
+          out.verticalFlex = getComputedStyle(document.getElementById('tabStrip')).flexDirection;
+          out.stageShift = document.getElementById('stage').getBoundingClientRect().left >= 190;
+          state.settings.tabLayout = beforeLayout;
+          applyTabLayout();
+          out.restored = !document.querySelector('.app.vertical-tabs');
+          removeTabGroup(g.id);
+          out.clean = state.groups.length === beforeGroups &&
+            !document.querySelector('#tabStrip .tab-group');
+          return JSON.stringify(out);
+        } catch (e) { return JSON.stringify({ error: String(e) }); }
+      })()`);
+      log(`阶段2b 标签组与垂直布局：${groupLayout}`);
+      const gl = JSON.parse(groupLayout);
+      if (gl.error) throw new Error("标签组自检异常：" + gl.error);
+      if (!gl.created || !gl.head || !gl.member) throw new Error("标签组未正确创建/渲染");
+      if (!gl.collapsed || !gl.expanded) throw new Error("标签组折叠/展开失败");
+      if (!gl.verticalClass || gl.verticalFlex !== "column" || !gl.stageShift)
+        throw new Error("垂直布局未生效或未让出内容区");
+      if (!gl.restored || !gl.clean) throw new Error("布局/分组状态未正确还原");
+
       // 无痕会话隔离：两个分区必须是不同 session，且无痕是非持久化
       const sesA = session.fromPartition("persist:main");
       const sesB = session.fromPartition(INCOGNITO_PARTITION);

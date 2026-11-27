@@ -279,6 +279,110 @@ a:focus-visible {
 .tab.drop-right {
   box-shadow: 3px 0 0 var(--accent) inset;
 }
+
+/* 标签组：组头是治理控件，不占 tab 的 roving 焦点位 */
+.tab-group {
+  --group-color: var(--accent);
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--chrome-2);
+  color: var(--muted);
+  -webkit-app-region: no-drag;
+}
+.tab-group-dot {
+  flex: 0 0 auto;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--group-color);
+}
+.tab-group-name {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-xs);
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tab-group-count {
+  font-size: var(--fs-xs);
+  opacity: 0.65;
+}
+.tab-group.collapsed {
+  opacity: 0.72;
+}
+.tab-group.collapsed .tab-group-dot {
+  background: transparent;
+  box-shadow: 0 0 0 2px var(--group-color);
+}
+
+/* 垂直标签：tabbar 固定成左侧栏，.app 让出同等宽度。
+   原生内容视图按 #stage 实测矩形定位，因此自动跟随，不需要改主进程布局。 */
+.app.vertical-tabs {
+  padding-left: 196px;
+}
+.app.vertical-tabs .tabbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  z-index: 40;
+  width: 196px;
+  height: 100%;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 8px 6px 10px;
+  padding-right: 6px;
+  border-right: 1px solid var(--border);
+  border-bottom: 0;
+  -webkit-app-region: no-drag;
+}
+/* 顶部留一条可拖拽区：整条侧栏都 no-drag 会导致窗口无法用鼠标移动 */
+.app.vertical-tabs .tabbar::before {
+  content: '';
+  flex: 0 0 auto;
+  height: 22px;
+  -webkit-app-region: drag;
+}
+.app.vertical-tabs .tab-strip {
+  flex-direction: column;
+  align-items: stretch;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding-bottom: 0;
+}
+.app.vertical-tabs .tab {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+}
+.app.vertical-tabs .tab-group {
+  max-width: 100%;
+}
+.app.vertical-tabs #btnNewTab {
+  order: -1;
+  align-self: flex-start;
+}
+.app.vertical-tabs .tabbar-tools {
+  margin-top: auto;
+}
+.app.vertical-tabs .tab.drop-left {
+  box-shadow: 0 -3px 0 var(--accent) inset;
+}
+.app.vertical-tabs .tab.drop-right {
+  box-shadow: 0 3px 0 var(--accent) inset;
+}
 .tab-fav {
   flex: 0 0 auto;
   width: 16px;

@@ -164,15 +164,21 @@ const state = {
     engine: 'bing', // 默认搜索引擎
     openInNew: false, // 是否在新标签页打开链接（影响起始页/书签）
     theme: 'dark', // 主题：dark / light
+    tabLayout: 'horizontal', // 标签栏布局：horizontal（顶部）/ vertical（左侧）
     customEngines: [], // 自定义搜索引擎：[{key,name,query,alias,icon}]
     grabberEnabled: false, // 资源拷贝开关（UI 缓存；真实值以主进程 userData/grabber.json 为准）
   },
+  // 标签组：[{id,name,color,collapsed}]；成员关系存在 tab.groupId，删除组时自动解绑
+  groups: [],
   bookmarks: [], // 书签：[{url,title,time}]
   history: [], // 浏览历史：[{url,title,time}]，最新的在前
   shortcuts: DEFAULT_SHORTCUTS.map((s) => ({ ...s })), // 起始页快捷入口
   downloads: [], // 下载历史（已完成/失败）：[{id,filename,path,url,total,state,time}]
   grabberItems: [], // 资源拷贝记录：[{id,filename,url,kind,host,state,path,size,downloadId,time}]
 };
+
+/** 标签组调色板：固定值，避免从存档里读任意 CSS 字符串 */
+const GROUP_COLORS = ['#7c9cff', '#57c7a3', '#f2b366', '#e879a8', '#a98bff'];
 
 const GRABBER_LIMIT = 60;
 const GRABBER_STATE_LABEL = {
@@ -741,11 +747,19 @@ if (IS_ELECTRON) {
   if (window.omnibox.onPermissionCancel) {
     window.omnibox.onPermissionCancel((msg) => cancelPermissionPrompt(msg && msg.id));
   }
+  // 上次异常退出：标签已由 localStorage 恢复，这里只告知用户，避免误以为会话丢了
+  if (window.omnibox.onSessionRestored) {
+    window.omnibox.onSessionRestored((h) => {
+      const n = Number(h && h.count) || 0;
+      if (n > 0) toast('上次有 ' + n + ' 个页面异常退出，标签已从上次会话恢复');
+    });
+  }
   // 页面内检测到密码框 → 地址栏钥匙角标（只提示，不读取任何输入）
   if (window.omnibox.onVaultHint) {
     window.omnibox.onVaultHint((h) => {
       const b = $('vaultHintBadge');
       if (b) b.hidden = !(h && h.present);
+      if (b && h && h.present) b.title = '密码保险库 · Alt+V 填充';
     });
   }
   // 启动即以主进程配置为准（配置在 userData，重装 / 回滚都不丢）
@@ -811,6 +825,14 @@ if (IS_ELECTRON) {
       openDrawer('downloads');
       return;
     }
+    if (action === 'vault-quick-fill') {
+      quickFillVault();
+      return;
+    }
+    if (action === 'home') {
+      goHome();
+      return;
+    }
     if (action === 'clear-data') {
       openDrawer('privacy');
       return;
@@ -859,9 +881,12 @@ function persistNow() {
       histIdx: t.histIdx,
       // 固定状态必须持久化：否则重开浏览器后固定效果消失，用户会认为「固定没用」
       pinned: !!t.pinned,
+      // 标签组归属；组本身单独存，避免每个标签都复制一份组元数据
+      groupId: typeof t.groupId === 'string' ? t.groupId : '',
     })),
     activeId: state.activeId,
     settings: state.settings,
+    groups: state.groups,
     bookmarks: state.bookmarks,
     history: state.history,
     shortcuts: state.shortcuts,
@@ -890,7 +915,21 @@ function loadState() {
   if (SEARCH_ENGINES[s.engine]) state.settings.engine = s.engine;
   if (typeof s.openInNew === 'boolean') state.settings.openInNew = s.openInNew;
   if (s.theme === 'light' || s.theme === 'dark') state.settings.theme = s.theme;
+  if (s.tabLayout === 'vertical' || s.tabLayout === 'horizontal')
+    state.settings.tabLayout = s.tabLayout;
   if (typeof s.grabberEnabled === 'boolean') state.settings.grabberEnabled = s.grabberEnabled;
+  // 标签组：只接受形状合法的条目；颜色是固定调色板里的值，不读取任意 CSS
+  if (Array.isArray(data.groups)) {
+    state.groups = data.groups
+      .filter((g) => g && typeof g.id === 'string' && typeof g.name === 'string')
+      .slice(0, 32)
+      .map((g) => ({
+        id: g.id,
+        name: g.name.slice(0, 24),
+        color: GROUP_COLORS.includes(g.color) ? g.color : GROUP_COLORS[0],
+        collapsed: g.collapsed === true,
+      }));
+  }
   if (Array.isArray(s.customEngines)) {
     state.settings.customEngines = s.customEngines.filter(
       (e) => e && typeof e.key === 'string' && typeof e.query === 'string',
@@ -910,6 +949,7 @@ function loadState() {
         title: typeof t.title === 'string' && t.title ? t.title : url ? hostOf(url) : '新标签页',
         // 旧存档没有这个字段：布尔化即可，不能因为缺字段就把已有标签当成"已固定"
         pinned: t.pinned === true,
+        groupId: typeof t.groupId === 'string' && t.groupId ? t.groupId : '',
         hist: Array.isArray(t.hist)
           ? t.hist.filter((x) => typeof x === 'string')
           : url
@@ -1150,6 +1190,8 @@ function createTab(opts = {}) {
     // 固定标签：压成图标宽、不参与 Ctrl+Tab 循环、不被「关闭其他」波及。
     // 无痕标签也允许固定（与 Chrome 一致），否则用户找不到它。
     pinned: !!opts.pinned,
+    // 标签组：新建标签默认不进组，复制标签时沿用源标签的组
+    groupId: typeof opts.groupId === 'string' ? opts.groupId : '',
     url,
     kind,
     title: opts.title || (kind === 'page' && url ? hostOf(url) : '新标签页'),
@@ -1245,23 +1287,255 @@ function closeTab(id) {
 /** 标签节点缓存：tabId -> { root, fav, title, close, url, kind, text, active, loading }
  *  用于增量更新，避免每次 title/loading 事件都全量重建标签栏导致反复 reflow。 */
 const tabEls = new Map();
+/** 组头节点缓存：groupId -> {root,dot,name,count}；组头不是 tab，不参与 roving tabindex */
+const groupEls = new Map();
+
+function groupById(id) {
+  return state.groups.find((g) => g.id === id) || null;
+}
+
+function createTabGroup(name, color) {
+  if (state.groups.length >= 32) {
+    toast('最多创建 32 个标签组');
+    return null;
+  }
+  const g = {
+    id: 'grp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+    name: String(name || '').trim().slice(0, 24) || '新标签组',
+    color: GROUP_COLORS.includes(color)
+      ? color
+      : GROUP_COLORS[state.groups.length % GROUP_COLORS.length],
+    collapsed: false,
+  };
+  state.groups.push(g);
+  saveState();
+  return g;
+}
+
+function renameTabGroup(id, name) {
+  const g = groupById(id);
+  if (!g) return;
+  const next = String(name || '').trim().slice(0, 24);
+  if (!next) return;
+  g.name = next;
+  renderTabs();
+  saveState();
+}
+
+/** 解散组只解绑成员，不关闭任何标签——组是组织方式，不是容器 */
+function removeTabGroup(id) {
+  state.groups = state.groups.filter((g) => g.id !== id);
+  state.tabs.forEach((t) => {
+    if (t.groupId === id) t.groupId = '';
+  });
+  renderTabs();
+  saveState();
+  toast('已解散标签组，标签仍保留');
+}
+
+function toggleGroupCollapse(id) {
+  const g = groupById(id);
+  if (!g) return;
+  g.collapsed = !g.collapsed;
+  renderTabs();
+  applyContentViewLayout();
+  saveState();
+}
+
+/** 设置标签归属；加入组时自动展开，避免用户以为标签消失了 */
+function setTabGroup(tabId, groupId) {
+  const tab = getTab(tabId);
+  if (!tab) return;
+  const next = typeof groupId === 'string' && groupById(groupId) ? groupId : '';
+  tab.groupId = next;
+  const g = groupById(next);
+  if (g) g.collapsed = false;
+  renderTabs();
+  syncChrome();
+  saveState();
+}
+
+function createGroupEl(g) {
+  const root = document.createElement('div');
+  root.className = 'tab-group';
+  root.dataset.groupId = g.id;
+  const dot = document.createElement('i');
+  dot.className = 'tab-group-dot';
+  const name = document.createElement('button');
+  name.type = 'button';
+  name.className = 'tab-group-name';
+  name.addEventListener('click', () => toggleGroupCollapse(g.id));
+  name.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    openRenameGroupModal(g.id);
+  });
+  const count = document.createElement('span');
+  count.className = 'tab-group-count';
+  root.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    openGroupMenu(g.id, e.clientX, e.clientY);
+  });
+  root.append(dot, name, count);
+  const entry = { root, dot, name, count };
+  updateGroupEl(entry, g, 0);
+  return entry;
+}
+
+function updateGroupEl(entry, g, count) {
+  entry.root.style.setProperty('--group-color', g.color);
+  entry.root.classList.toggle('collapsed', !!g.collapsed);
+  entry.name.textContent = g.name;
+  entry.name.title = g.collapsed
+    ? '展开「' + g.name + '」'
+    : '折叠「' + g.name + '」· 双击重命名';
+  entry.name.setAttribute('aria-expanded', g.collapsed ? 'false' : 'true');
+  entry.count.textContent = String(count);
+}
+
+function openRenameGroupModal(id) {
+  const g = groupById(id);
+  if (!g) return;
+  openModal({
+    title: '重命名标签组',
+    okText: '保存',
+    bodyHTML:
+      '<label style="display:block;font-size:12px">组名<input name="groupName" maxlength="24" value="' +
+      g.name.replace(/[&<>"]/g, '') +
+      '" style="' +
+      p1InputStyle +
+      '"></label>',
+    onSubmit: (v) => {
+      renameTabGroup(id, v.groupName);
+    },
+  });
+}
+
+/** 标签右键菜单入口：加入已有组，或直接建一个新组并把当前标签放进去 */
+function openGroupAssignModal(tabId) {
+  const tab = getTab(tabId);
+  if (!tab) return;
+  const esc = (s) => String(s).replace(/[&<>"]/g, '');
+  const options = state.groups
+    .map(
+      (g) =>
+        '<option value="' +
+        g.id +
+        '"' +
+        (tab.groupId === g.id ? ' selected' : '') +
+        '>' +
+        esc(g.name) +
+        '</option>',
+    )
+    .join('');
+  openModal({
+    title: '标签组',
+    okText: '加入',
+    bodyHTML:
+      '<label style="display:block;margin-bottom:10px;font-size:12px">已有分组<select name="groupId" style="' +
+      p1InputStyle +
+      '"><option value="">（不分组）</option>' +
+      options +
+      '</select></label>' +
+      '<label style="display:block;font-size:12px">或新建分组<input name="newGroup" maxlength="24" placeholder="输入组名后优先新建" style="' +
+      p1InputStyle +
+      '"></label>',
+    onSubmit: (v) => {
+      const name = String(v.newGroup || '').trim();
+      if (name) {
+        const g = createTabGroup(name);
+        if (g) setTabGroup(tabId, g.id);
+      } else {
+        setTabGroup(tabId, v.groupId);
+      }
+    },
+  });
+}
+
+/** 组头右键菜单：重命名 / 折叠 / 解散；复用标签菜单的视觉与贴边逻辑 */
+function openGroupMenu(id, x, y) {
+  const g = groupById(id);
+  if (!g) return;
+  document.querySelector('.tab-menu')?.remove();
+  const menu = document.createElement('div');
+  menu.className = 'tab-menu';
+  const items = [
+    { label: '重命名标签组', run: () => openRenameGroupModal(id) },
+    { label: g.collapsed ? '展开标签组' : '折叠标签组', run: () => toggleGroupCollapse(id) },
+    { sep: true },
+    { label: '解散标签组（保留标签）', run: () => removeTabGroup(id) },
+  ];
+  items.forEach((it) => {
+    if (it.sep) {
+      const s = document.createElement('div');
+      s.className = 'tab-menu-sep';
+      menu.appendChild(s);
+      return;
+    }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tab-menu-item';
+    b.textContent = it.label;
+    b.addEventListener('click', () => {
+      menu.remove();
+      it.run();
+    });
+    menu.appendChild(b);
+  });
+  document.body.appendChild(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
+  menu.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
+}
 
 /** 增量重建标签栏 DOM：复用已有节点，只更新变化的属性，并按 state.tabs 顺序重排 */
 function renderTabs() {
   const strip = $('tabStrip');
   const ids = new Set(state.tabs.map((t) => t.id));
 
-  // 1) 移除已不存在的标签节点
+  // 1) 移除已不存在的标签节点与组头
   for (const [id, el] of tabEls) {
     if (!ids.has(id)) {
       el.root.remove();
       tabEls.delete(id);
     }
   }
+  const liveGroups = new Set(state.groups.map((g) => g.id));
+  for (const [gid, el] of groupEls) {
+    if (!liveGroups.has(gid)) {
+      el.root.remove();
+      groupEls.delete(gid);
+    }
+  }
 
-  // 2) 按 state.tabs 顺序创建/更新/重排（增量，复用已有节点）
+  // 2) 按 state.tabs 顺序创建/更新/重排；组头插在该组第一个标签之前
+  const counts = {};
+  state.tabs.forEach((t) => {
+    if (t.groupId) counts[t.groupId] = (counts[t.groupId] || 0) + 1;
+  });
   let prev = null;
+  let lastGroupId = '';
   for (const tab of state.tabs) {
+    const gid = tab.groupId || '';
+    const g = gid ? groupById(gid) : null;
+    if (g && gid !== lastGroupId) {
+      let ge = groupEls.get(gid);
+      if (!ge) {
+        ge = createGroupEl(g);
+        groupEls.set(gid, ge);
+      }
+      updateGroupEl(ge, g, counts[gid] || 0);
+      const target = prev ? prev.root.nextElementSibling : strip.firstChild;
+      if (ge.root !== target) strip.insertBefore(ge.root, target);
+      prev = ge;
+    }
+    lastGroupId = gid;
+
+    // 折叠组的成员保留状态与节点缓存，但不占 DOM；展开时由本函数重新插入
+    if (g && g.collapsed) {
+      tabEls.get(tab.id)?.root.remove();
+      continue;
+    }
+
     let entry = tabEls.get(tab.id);
     if (!entry) {
       entry = createTabEl(tab);
@@ -1564,6 +1838,11 @@ function openTabMenu(id, x, y) {
       label: tab.pinned ? '取消固定' : '固定标签页',
       run: () => toggleTabPin(id),
     },
+    {
+      label: tab.groupId ? '更换标签组…' : '新建标签组…',
+      run: () => openGroupAssignModal(id),
+    },
+    ...(tab.groupId ? [{ label: '从标签组移出', run: () => setTabGroup(id, '') }] : []),
     { sep: true },
     {
       label: '关闭其他标签页',
@@ -3444,6 +3723,13 @@ function setTheme(theme) {
   saveState();
 }
 
+/** 垂直标签只切 UI class；原生视图按 #stage 实测矩形定位，会自动让出左侧栏 */
+function applyTabLayout() {
+  const vertical = state.settings.tabLayout === 'vertical';
+  document.querySelector('.app')?.classList.toggle('vertical-tabs', vertical);
+  if (IS_ELECTRON) applyContentViewLayout();
+}
+
 /** 渲染抽屉：历史 / 书签 / 设置 */
 function renderPanel(kind) {
   panelKind = kind;
@@ -4909,6 +5195,13 @@ function renderSettingsPanel(body) {
           <button type="button" data-theme-set="dark" class="${state.settings.theme === 'dark' ? 'on' : ''}">深色</button>
         </div>
       </div>
+      <div class="set-row">
+        <div class="lbl">标签栏布局<small>左侧布局适合宽屏和大量标签；组头与拖拽在两种布局下都可用</small></div>
+        <div class="seg">
+          <button type="button" data-tab-layout="horizontal" class="${state.settings.tabLayout === 'horizontal' ? 'on' : ''}">顶部</button>
+          <button type="button" data-tab-layout="vertical" class="${state.settings.tabLayout === 'vertical' ? 'on' : ''}">左侧</button>
+        </div>
+      </div>
     </div>
 
     <div class="set-group">
@@ -5265,6 +5558,17 @@ function renderSettingsPanel(body) {
       body.querySelectorAll('[data-theme-set]').forEach((b) => {
         b.classList.toggle('on', b.dataset.themeSet === state.settings.theme);
       });
+    });
+  });
+
+  body.querySelectorAll('[data-tab-layout]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settings.tabLayout = btn.dataset.tabLayout === 'vertical' ? 'vertical' : 'horizontal';
+      applyTabLayout();
+      body.querySelectorAll('[data-tab-layout]').forEach((b) => {
+        b.classList.toggle('on', b.dataset.tabLayout === state.settings.tabLayout);
+      });
+      saveState();
     });
   });
 
@@ -6408,6 +6712,24 @@ function p1Toast(r, okText) {
 const p1InputStyle =
   'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:13px;box-sizing:border-box';
 
+/** Alt+V：站点匹配与注入都在主进程完成，UI 只拿到结果文案，不接触任何凭据。 */
+async function quickFillVault() {
+  if (!IS_ELECTRON || !window.omnibox.vaultQuickFill) {
+    toast('密码保险库仅桌面版可用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.vaultQuickFill();
+    if (!r) {
+      toast('填充失败');
+      return;
+    }
+    toast(r.ok ? '已填充当前站点凭据' : r.error || '当前页面没有可填充的凭据');
+  } catch {
+    toast('填充失败');
+  }
+}
+
 /** 工具栏 🔑：建立 / 解锁 / 列出当前站点可填充的账号。 */
 async function openVaultModal() {
   if (!IS_ELECTRON) {
@@ -6609,6 +6931,19 @@ async function openPrintModal() {
   });
   const foot = document.querySelector('#modalRoot .modal-foot');
   if (foot) {
+    const readOpts = () => {
+      const body = document.querySelector('#modalRoot .modal-body');
+      const val = (name) => {
+        const el = body && body.querySelector('[name="' + name + '"]');
+        return el ? el.value : '';
+      };
+      return {
+        pageSize: val('pageSize') || 'A4',
+        landscape: val('orientation') === 'landscape',
+        background: val('background') !== 'off',
+        margin: 0.4,
+      };
+    };
     const sys = document.createElement('button');
     sys.type = 'button';
     sys.className = 'btn';
@@ -6619,6 +6954,30 @@ async function openPrintModal() {
       closeModal();
     });
     foot.insertBefore(sys, foot.firstChild);
+    // 预览走独立窗口 + Chromium 内置 PDF 查看器；UI 的 CSP 禁止 frame-src，不能内嵌
+    const preview = document.createElement('button');
+    preview.type = 'button';
+    preview.className = 'btn';
+    preview.textContent = '预览';
+    preview.addEventListener('click', () => {
+      if (!window.omnibox.printPreview) {
+        toast('当前版本不支持预览');
+        return;
+      }
+      const opts = readOpts();
+      setPrintPrefs(opts);
+      window.omnibox
+        .printPreview(opts)
+        .then((r) => {
+          if (!r || !r.ok) {
+            toast(r && r.error ? r.error : '预览失败');
+            return;
+          }
+          closeModal();
+        })
+        .catch(() => toast('预览失败'));
+    });
+    foot.insertBefore(preview, sys);
   }
 }
 
@@ -7855,8 +8214,11 @@ function bindTabDrag() {
     const idx = ids.indexOf(item.dataset.id);
     if (idx < 0) return;
     let next = -1;
-    if (e.key === 'ArrowLeft') next = (idx - 1 + ids.length) % ids.length;
-    else if (e.key === 'ArrowRight') next = (idx + 1) % ids.length;
+    const vertical = !!document.querySelector('.app.vertical-tabs');
+    if (e.key === 'ArrowLeft' || (vertical && e.key === 'ArrowUp'))
+      next = (idx - 1 + ids.length) % ids.length;
+    else if (e.key === 'ArrowRight' || (vertical && e.key === 'ArrowDown'))
+      next = (idx + 1) % ids.length;
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = ids.length - 1;
     else return;
@@ -7903,7 +8265,11 @@ function bindTabDrag() {
     const item = e.target.closest('.tab');
     if (!item || item.dataset.id === dragTabId) return;
     const rect = item.getBoundingClientRect();
-    item.classList.add(e.clientX < rect.left + rect.width / 2 ? 'drop-left' : 'drop-right');
+    const vertical = !!document.querySelector('.app.vertical-tabs');
+    const before = vertical
+      ? e.clientY < rect.top + rect.height / 2
+      : e.clientX < rect.left + rect.width / 2;
+    item.classList.add(before ? 'drop-left' : 'drop-right');
   });
 
   strip.addEventListener('drop', (e) => {
@@ -7923,7 +8289,10 @@ function bindTabDrag() {
     }
 
     const rect = target.getBoundingClientRect();
-    const before = e.clientX < rect.left + rect.width / 2;
+    const vertical = !!document.querySelector('.app.vertical-tabs');
+    const before = vertical
+      ? e.clientY < rect.top + rect.height / 2
+      : e.clientX < rect.left + rect.width / 2;
     const moved = state.tabs.splice(from, 1)[0];
     if (from < to) to -= 1;
     if (!before) to += 1;
@@ -8108,6 +8477,13 @@ function bindEvents() {
     }
 
     if (mod && !e.altKey && !e.shiftKey) {
+      // Ctrl+1..9：跳到第 N 个标签（Chrome 标准，固定标签已排在前面）
+      if (/^[1-9]$/.test(key)) {
+        e.preventDefault();
+        const target = state.tabs[Number(key) - 1];
+        if (target) activateTab(target.id);
+        return;
+      }
       if (key === 't') {
         e.preventDefault();
         createTab({ activate: true });
@@ -8205,6 +8581,26 @@ function bindEvents() {
       return;
     }
 
+    if (e.key === 'F5') {
+      e.preventDefault();
+      reloadTab();
+      return;
+    }
+    if (e.altKey && !mod && !e.shiftKey && e.key === 'Home') {
+      e.preventDefault();
+      goHome();
+      return;
+    }
+    // Alt+V：当前站点一键填充（网页视图有焦点时由主进程同一语义转发）
+    if (e.altKey && !mod && !e.shiftKey && key === 'v') {
+      const tag = ((e.target && e.target.tagName) || '').toLowerCase();
+      // 输入框里不抢键：用户可能正在输入，填充目标应是网页表单而不是 UI 输入框
+      if (tag !== 'input' && tag !== 'textarea') {
+        e.preventDefault();
+        quickFillVault();
+      }
+      return;
+    }
     if (e.altKey && e.key === 'ArrowLeft') {
       e.preventDefault();
       goBack();
@@ -10457,6 +10853,7 @@ function init() {
   });
 
   setTheme(state.settings.theme);
+  applyTabLayout();
   bindEvents();
   bindAccountBar();
   bindZoomMenu();
