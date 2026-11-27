@@ -23,6 +23,7 @@ export const HUD_SOURCE = String.raw`
   var dot = doc.createElement("span");
   var head = doc.createElement("div");
   var step = doc.createElement("span");
+  var clock = doc.createElement("span");
   var title = doc.createElement("div");
   var detail = doc.createElement("div");
   var foot = doc.createElement("div");
@@ -43,6 +44,8 @@ export const HUD_SOURCE = String.raw`
   css(head, { display: "flex", alignItems: "center", gap: "8px", fontSize: "11px", letterSpacing: ".08em", color: "#9fb6d6", marginBottom: "8px" });
   css(dot, { width: "8px", height: "8px", borderRadius: "50%", background: "#4da3ff", display: "inline-block", boxShadow: "0 0 0 0 rgba(77,163,255,.7)", animation: "none" });
   css(step, { marginLeft: "auto", color: "#7f93ad", letterSpacing: "0", fontSize: "11px" });
+  /* 计时：长动作（wait / 等页面）期间画面是静止的，没有它就像卡死 */
+  css(clock, { color: "#6f829c", fontSize: "11px", fontVariantNumeric: "tabular-nums", marginLeft: "8px" });
   css(title, { fontSize: "15px", lineHeight: "1.45", fontWeight: "600", color: "#f2f7ff", wordBreak: "break-word" });
   css(detail, { fontSize: "11.5px", lineHeight: "1.5", color: "#93a6c0", marginTop: "5px", wordBreak: "break-all", display: "none" });
   css(foot, { fontSize: "10.5px", lineHeight: "1.4", color: "#6f829c", marginTop: "9px", paddingTop: "8px", borderTop: "1px solid rgba(255,255,255,.09)" });
@@ -57,6 +60,7 @@ export const HUD_SOURCE = String.raw`
   head.appendChild(dot);
   head.appendChild(doc.createTextNode("AI 正在操作这个浏览器"));
   head.appendChild(step);
+  head.appendChild(clock);
   foot.textContent = "每一步都记在浏览器里 · 想自己来，点顶部「我来接管」";
   box.appendChild(head);
   box.appendChild(title);
@@ -128,18 +132,37 @@ export const HUD_SOURCE = String.raw`
     else css(detail, { display: "none" });
     pulse(st === "running");
     if (p.highlight) highlight(p.highlight);
+    // 只有「正在做」才显示计时；完成/出错立刻停表，避免数字继续爬
+    if (timer2) { clearInterval(timer2); timer2 = null; }
+    if (st === "running" && p.at) {
+      tickClock(p.at);
+      timer2 = setInterval(function () { tickClock(p.at); }, 200);
+    } else {
+      clock.textContent = "";
+    }
+  }
+
+  var timer2 = null;
+  function tickClock(startAt) {
+    var sec = Math.max(0, (Date.now() - startAt) / 1000);
+    clock.textContent = sec < 1 ? "" : sec.toFixed(1) + "s";
   }
 
   function hide() {
     css(box, { opacity: "0", transform: "translateY(-8px)" });
     pulse(false);
+    if (timer2) { clearInterval(timer2); timer2 = null; }
+    clock.textContent = "";
     clearMark();
   }
 
   window.__mbAgentHud = {
     v: 1, show: show, hide: hide, highlight: highlight, clearMark: clearMark,
+    // 只读测试钩子：让自检能断言「计时到底有没有在跑」，不额外暴露能力
+    clockText: function () { return clock.textContent; },
     destroy: function () {
       if (timer) clearTimeout(timer);
+      if (timer2) { clearInterval(timer2); timer2 = null; }
       pulse(false);
       clearMark();
       try { box.remove(); cursor.remove(); } catch (e) {}

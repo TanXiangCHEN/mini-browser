@@ -74,8 +74,9 @@ function relExists(p) {
   return existsSync(join(ROOT, p));
 }
 
-const { describe, ACTION_SPECS, ACTION_NAMES, tokenEqual, isLoopbackHost, clip } =
+const { describe, ACTION_SPECS, ACTION_NAMES, tokenEqual, isLoopbackHost, clip, compactHelp, BROWSER_ACTIONS } =
   await import('../electron/agent/language.mjs');
+const { fail, recoverFrom, FAIL_CODES } = await import('../electron/agent/failure.mjs');
 const { HUD_SOURCE, hudCall } = await import('../electron/agent/hud.mjs');
 const { PAGE_HELPERS_SOURCE, pageCall } = await import('../electron/agent/page.mjs');
 const { normalizeAgentUrl, targetOf } = await import('../electron/agent/actions.mjs');
@@ -237,6 +238,63 @@ function staticChecks() {
       )
     );
   });
+  check('compact 帮助覆盖全部浏览器动作且显著小于完整字典', () => {
+    const c = compactHelp();
+    const text = JSON.stringify(c);
+    // 每个浏览器动作都要出现在 compact 签名里，否则 AI 会以为缺能力
+    const missing = BROWSER_ACTIONS.filter((a) => !c.acts.includes(a));
+    return (
+      missing.length === 0 &&
+      c.rules.length >= 2 &&
+      // 实测：完整 /help ≈1982 tokens，compact ≈150；这里用字节防止体积回潮
+      text.length < 500
+    );
+  });
+  check('失败分类齐全，且每个 hint 都是可提交的 action', () => {
+    const codes = Object.keys(FAIL_CODES);
+    const okCodes = ['NO_TARGET', 'NOT_READY', 'NEED_LOGIN', 'IN_FRAME', 'TIMEOUT', 'NO_PAGE'];
+    return (
+      okCodes.every((k) => codes.includes(k)) &&
+      codes.every((k) => {
+        const h = FAIL_CODES[k].hint;
+        return typeof h?.action === 'string' && h.action.length > 0;
+      }) &&
+      // 不可恢复的类别必须 retry=false，避免 AI 在登录墙上反复撞
+      FAIL_CODES.NEED_LOGIN.retry === false &&
+      FAIL_CODES.IN_FRAME.retry === false &&
+      FAIL_CODES.NOT_READY.retry === true
+    );
+  });
+  check('fail() 带 code / hint / retryable，普通 Error 也能兜底出建议', () => {
+    const e = fail('NO_TARGET', '找不到');
+    const plain = recoverFrom(new Error('随便一个错'));
+    return (
+      e.code === 'NO_TARGET' &&
+      e.hint.action === 'observe' &&
+      e.retryable === true &&
+      // 动作层抛普通 Error 时也要给 AI 一条能走的路
+      plain.hint.action === 'observe' &&
+      plain.code === 'FAILED'
+    );
+  });
+  check('AGENTS.md 与代码不漂移（动作名 / 安全红线 / 数字）', () => {
+    const doc = read('electron/agent/AGENTS.md');
+    // 1) 指引里必须列到每个浏览器动作（少一个，AI 就会以为没这个能力）
+    // 用字符串包含而不是 \b 正则：中文语境下 \b 的词边界不可靠，
+    // 会把 "goto(url|text)" 里的 goto 判为不存在（实测误报 19 个）。
+    const missing = BROWSER_ACTIONS.filter((a) => !doc.includes(a));
+    // 2) 安全红线必须在场（这几条是不能靠"模型自觉"的东西）
+    const redlines = [
+      '不能开启驾驶模式',
+      '不能绕过令牌',
+      '只监听 127.0.0.1',
+      '不能代替人确认',
+      '我来接管',
+    ].filter((t) => !doc.includes(t));
+    // 3) 关键数字必须与实测一致（改代码后忘了改文档，这里就红）
+    const nums = ['1982', '1504', '6558', '2345'].filter((n) => !doc.includes(n));
+    return missing.length === 0 && redlines.length === 0 && nums.length === 0;
+  });
   check('每个动作都有中文人话与图标', () => {
     for (const a of ACTION_NAMES) {
       const d = describe(a, {
@@ -357,14 +415,25 @@ async function bridgeChecks() {
       body: JSON.stringify({ action: 'click', ref: 3 }),
     });
     const s = bridge.publicState();
+    // 默认回精简报文（t 人话 / ok 1 / ms），不含 120 条时间线
     return (
       r.status === 200 &&
       r.json.ok === true &&
-      r.json.steps.length === 1 &&
+      typeof r.json.t === 'string' &&
+      r.json.steps === undefined &&
       /点击/.test(s.steps.at(-1).title) &&
       s.steps.at(-1).status === 'done' &&
       s.stats.ok === 1
     );
+  });
+  await acheck('POST /act?verbose=1 保留完整结构（供调试与自检）', async () => {
+    const r = await rawRequest(port, {
+      method: 'POST',
+      path: '/act?verbose=1',
+      headers: H(token),
+      body: JSON.stringify({ action: 'say', text: '调试用' }),
+    });
+    return r.json.ok && r.json.steps?.length === 1 && !!r.json.state?.steps;
   });
   await acheck('POST /act 批量按序执行', async () => {
     const r = await rawRequest(port, {
@@ -379,9 +448,11 @@ async function bridgeChecks() {
         ],
       }),
     });
+    // 批量回 steps 行（每步一行精简报文），不带 state
     return (
       r.json.ok &&
       r.json.steps.length === 3 &&
+      r.json.steps.every((x) => typeof x.t === 'string' && x.ok === 1) &&
       calls.at(-3).name === 'say' &&
       calls.at(-1).name === 'press'
     );
@@ -398,7 +469,9 @@ async function bridgeChecks() {
     return (
       r.status === 400 &&
       r.json.ok === false &&
-      r.json.steps.length === 1 &&
+      typeof r.json.err === 'string' &&
+      // hint 必须可直接作为下一动作提交，否则 AI 只能反复重试
+      r.json.hint?.action === 'observe' &&
       s.steps.at(-1).status === 'error' &&
       s.stats.failed === 1 &&
       s.stats.total === before + 1
@@ -557,7 +630,7 @@ function makeDom() {
   };
   const sandbox = {
     document,
-    location: { href: 'http://127.0.0.1/fixture.html' },
+    location: { href: 'http://127.0.0.1/fixture.html', hostname: '127.0.0.1', pathname: '/fixture.html', search: '' },
     console,
     setTimeout: () => 0,
     clearTimeout: () => {},
@@ -597,6 +670,58 @@ function scriptChecks() {
       r.items[0].tag === '按钮' &&
       r.items[0].name === '演示按钮' &&
       elements[0].getAttribute('data-mb-agent-ref') === '1'
+    );
+  });
+  check('observe 用一行紧凑格式给出编号（比 snapshot 省得多）', () => {
+    const { sandbox } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    const r = sandbox.__mbAgent.observe(60);
+    const snap = sandbox.__mbAgent.snapshot(60);
+    // 一行 "1 按钮 演示按钮|2 输入框 演示输入框|..."，不含 ref/tag/name 这些重复键
+    return (
+      typeof r.i === 'string' &&
+      r.i.includes('|') &&
+      r.i.startsWith('1 按钮 演示按钮') &&
+      r.n === 4 &&
+      // 同一份数据：紧凑编码体积必须显著小于 snapshot（否则改造没有意义）
+      JSON.stringify(r).length < JSON.stringify(snap).length &&
+      !('items' in r)
+    );
+  });
+  check('observe 无变化时不写 new（空字段主动省略，才省 token）', () => {
+    const { sandbox } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    const first = sandbox.__mbAgent.observe(60);
+    const second = sandbox.__mbAgent.observe(60);
+    // 页面没变：new 必须整个缺席，而不是给个空串占位
+    return first.new === undefined && second.new === undefined;
+  });
+  check('observe 有变化时只列新增项，不重发整页', () => {
+    const { sandbox, elements } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    sandbox.__mbAgent.observe(60);
+    // 模拟页面多了一个按钮
+    const extra = elements[0];
+    const copy = Object.create(Object.getPrototypeOf(extra));
+    Object.assign(copy, extra, { attrs: { 'aria-label': '新增按钮' }, innerText: '' });
+    elements.push(copy);
+    const second = sandbox.__mbAgent.observe(60, 1, true);
+    return typeof second.new === 'string' && second.new.includes('新增按钮') && second.n === 5;
+  });
+  check('probe 只取 4 个数的页面指纹', () => {
+    const { sandbox } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    const p = sandbox.__mbAgent.probe();
+    return (
+      typeof p.u === 'string' &&
+      typeof p.t === 'string' &&
+      typeof p.n === 'number' &&
+      p.n === 4 &&
+      JSON.stringify(p).length < 200
     );
   });
   check('click 按编号 / 文字 / 选择器都能命中', () => {
@@ -677,6 +802,18 @@ function scriptChecks() {
     const okOpen = box.style.opacity === '1' && title.textContent === '正在点击「登录」按钮';
     sandbox.__mbAgentHud.hide();
     return okOpen && box.style.opacity === '0';
+  });
+  check('HUD 进行中显示计时，完成后停表', () => {
+    const { sandbox } = makeDom();
+    vm.createContext(sandbox);
+    vm.runInContext(HUD_SOURCE, sandbox);
+    const t0 = Date.now() - 2400; // 假装这一步已经跑了 2.4 秒
+    sandbox.__mbAgentHud.show({ title: '正在等待页面', status: 'running', at: t0 });
+    const running = sandbox.__mbAgentHud.clockText();
+    sandbox.__mbAgentHud.show({ title: '完成', status: 'done', at: 0 });
+    const stopped = sandbox.__mbAgentHud.clockText();
+    // 进行中要给秒数（≥2.0s），完成必须清空（不是留着旧数字）
+    return /\d+\.\ds/.test(running) && parseFloat(running) >= 2 && stopped === '';
   });
   check('HUD 重复注入不会叠加 DOM', () => {
     const { sandbox, document } = makeDom();

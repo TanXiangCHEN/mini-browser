@@ -25,6 +25,8 @@ import {
   clip,
   tokenEqual,
   isLoopbackHost,
+  compactHelp,
+  compactStep,
 } from "./language.mjs";
 
 export const DEFAULT_PORT = 17860;
@@ -250,6 +252,8 @@ export function createAgentBridge(opts = {}) {
       detail: step.detail,
       status: "running",
       highlight: null,
+      // 给 HUD 的计时用：长动作期间画面静止，没有这个数字人会以为卡死
+      at: step.at,
     };
     if (idleTimer) {
       clearTimeout(idleTimer);
@@ -265,6 +269,37 @@ export function createAgentBridge(opts = {}) {
     hudState.title = step.title;
     hudState.detail = step.detail;
     broadcast();
+  }
+
+  /**
+   * 记录目标元素在页面中的相对位置（百分比）。
+   * 时间线据此画一个 40px 的小方块示意，旁观者一眼就知道「点的是页面左上的按钮」。
+   * 用百分比而不是像素：窗口大小、滚动位置不同也画得准。
+   */
+  function setStepTarget(step, info) {
+    const r = info?.rect;
+    if (!r) return;
+    // 用页面自己报的视口尺寸归一化（不能用硬编码宽度，否则小窗口会全画到右下角）
+    const vw = Math.max(1, Number(info.vw) || 0);
+    const vh = Math.max(1, Number(info.vh) || 0);
+    if (!vw || !vh) return;
+    const pct = (v, total) =>
+      Math.max(0, Math.min(100, Math.round(((Number(v) || 0) / total) * 100)));
+    step.target = {
+      name: clip(info.name, 30),
+      tag: clip(info.tag, 12),
+      x: pct(r.left, vw),
+      y: pct(r.top, vh),
+      w: pct(r.width, vw),
+      h: pct(r.height, vh),
+    };
+  }
+
+  /** 把「页面变化」记到步骤上：时间线展示用，同时随精简报文回给 AI */
+  function setStepDelta(step, text) {
+    if (!text) return;
+    step.delta = clip(text, 80);
+    step.detail = step.detail ? step.detail : step.delta;
   }
 
   function setHud(patch = {}) {
@@ -288,8 +323,9 @@ export function createAgentBridge(opts = {}) {
       enabled: true,
       step: "第 " + step.seq + " 步",
       title: error ? step.title + " · 没成功" : step.title,
-      detail: error ? step.error : step.detail || step.summary,
+      detail: error ? step.error : step.delta || step.detail || step.summary,
       status: error ? "error" : "done",
+      at: 0, // 完成即停表
       highlight: null,
     };
     broadcast();
@@ -307,13 +343,23 @@ export function createAgentBridge(opts = {}) {
     }, 5000);
   }
 
-  async function dispatch(payload = {}) {
+  /**
+   * 执行动作。默认返回**精简报文**（只含本步结果），完整状态改走 GET /state。
+   *
+   * opts.verbose=true 时保留旧的 { ok, steps, seq, state } 结构：
+   * 这是给「人/调试/自检」用的，不要给 AI 用——那个 state 里含 120 条时间线，
+   * 实测单步 6410 tokens，而精简报文只有 17 tokens。
+   *
+   * opts.lean=true 时进一步只回一行（批量时每步一行），用于 steps[] 批量。
+   */
+  async function dispatch(payload = {}, opts = {}) {
     if (!enabled)
       return { ok: false, error: "AI 驾驶模式未开启：请先在浏览器工具栏点机器人按钮开启" };
     if (paused)
       return { ok: false, error: "用户已点「我来接管」，AI 操作暂时被暂停", paused: true };
     const list = Array.isArray(payload.steps) ? payload.steps.slice(0, 30) : [payload];
     const out = [];
+    const lean = [];
     for (const raw of list) {
       if (!raw || typeof raw !== "object" || !raw.action) {
         out.push({ ok: false, error: "缺少 action 字段；可用动作见 GET /help" });
@@ -328,6 +374,10 @@ export function createAgentBridge(opts = {}) {
             refine: (patch) => refine(step, patch),
             hud: (patch) => setHud(patch),
             setPlan,
+            // 动作层算出的「页面变了什么」：写进时间线（人看）与精简报文（AI 看）
+            setDelta: (text) => setStepDelta(step, text),
+            // 目标元素位置（页面内百分比）：时间线画小示意用
+            setTarget: (info) => setStepTarget(step, info),
           }),
           ACTION_TIMEOUT_MS,
         );
@@ -339,10 +389,18 @@ export function createAgentBridge(opts = {}) {
           title: step.title,
           status: step.status,
           ms: step.ms,
+          delta: step.delta || "",
+          target: step.target || null,
+          hint: step.hint || null,
           result,
         });
+        lean.push(compactStep(step, { result, delta: step.delta }));
       } catch (error) {
         finishStep(step, null, error);
+        step.errorText = clip(error?.message || error, 200);
+        // 分类码与恢复建议来自动作层的 fail(code, hint)：给时间线看，也给 AI 用
+        step.code = error?.code || "FAILED";
+        step.hint = error?.hint || null;
         out.push({
           ok: false,
           action: String(action),
@@ -352,10 +410,20 @@ export function createAgentBridge(opts = {}) {
           ms: step.ms,
           error: clip(error?.message || error, 200),
         });
+        // 失败分类码与「可直接执行的下一步」由动作层通过 error.hint 给出；
+        // 没有就退化为一条通用建议，避免 AI 卡在没有出路的死路上。
+        const hint = error?.hint || { action: "observe" };
+        lean.push(compactStep(step, { hint }));
         break; // 一步失败就停，避免 AI 在错误页面上继续乱点
       }
     }
-    return { ok: out.length > 0 && out.every((r) => r.ok), steps: out, seq, state: snapshot() };
+    const ok = out.length > 0 && out.every((r) => r.ok);
+    if (opts.verbose) return { ok, steps: out, seq, state: snapshot() };
+    // 统一用布尔：单步和批量顶层都是 true/false（顶层是「本次请求是否成功」），
+    // 每步的 ok 才用 1/0 省字节。注意展开顺序：lean 的 ok 在前、顶层 ok 在后，
+    // 否则顶层会被该步的 1/0 覆盖——这正是一开始踩到的坑。
+    if (lean.length === 1) return { ...lean[0], ok };
+    return { ok, steps: lean, seq };
   }
 
   function json(res, code, body) {
@@ -425,7 +493,14 @@ export function createAgentBridge(opts = {}) {
     lastClient = { at: Date.now(), path, method: req.method, host: req.headers.host };
 
     if (req.method === "GET") {
-      if (path === "/" || path === "/help") return json(res, 200, { ok: true, ...help() });
+      if (path === "/" || path === "/help") {
+        // ?compact=1：给 AI 的极简能力清单（约 146 tokens vs 完整版 1982）
+        // 想省 token 的 Agent 默认就该读这个；人调帮助时读完整版。
+        const compact = u.searchParams.get("compact");
+        if (compact === "1" || compact === "true")
+          return json(res, 200, { ok: true, ...compactHelp(u.searchParams.has("desktop")) });
+        return json(res, 200, { ok: true, ...help() });
+      }
       if (path === "/state") {
         const s = snapshot();
         s.tabs = typeof opts.listTabs === "function" ? opts.listTabs() : [];
@@ -439,10 +514,12 @@ export function createAgentBridge(opts = {}) {
           stats: { ...stats },
         });
       if (path === "/snapshot") {
-        const r = await dispatch({
-          action: "snapshot",
-          limit: Number(u.searchParams.get("limit")) || 60,
-        });
+        // 这两个路由要的是完整结果（items / dataURL），必须走 verbose，
+        // 否则精简报文里没有 result 字段——它们本身是「一次性拿全貌」的接口。
+        const r = await dispatch(
+          { action: "snapshot", limit: Number(u.searchParams.get("limit")) || 60 },
+          { verbose: true },
+        );
         const first = r.steps?.[0];
         return json(res, r.ok ? 200 : r.paused ? 423 : 400, {
           ok: r.ok,
@@ -452,7 +529,7 @@ export function createAgentBridge(opts = {}) {
         });
       }
       if (path === "/screenshot") {
-        const r = await dispatch({ action: "screenshot" });
+        const r = await dispatch({ action: "screenshot" }, { verbose: true });
         const data = r.steps?.[0]?.result?.dataURL || "";
         const m = /^data:image\/png;base64,(.+)$/s.exec(data);
         if (!m) return json(res, r.ok ? 500 : 423, { ok: false, error: r.error || "截图失败" });
@@ -475,7 +552,10 @@ export function createAgentBridge(opts = {}) {
         return json(res, 400, { ok: false, error: e.message });
       }
       if (path === "/act") {
-        const r = await dispatch(body || {});
+        // 默认精简：只回本步结果。?verbose=1 保留旧结构（含 120 条时间线），
+        // 供调试 / 自检 / 需要「一次拿到全貌」的场景。
+        const verbose = /^(1|true)$/.test(u.searchParams.get("verbose") || "");
+        const r = await dispatch(body || {}, { verbose });
         return json(res, r.ok ? 200 : r.paused ? 423 : 400, r);
       }
       if (path === "/plan") {

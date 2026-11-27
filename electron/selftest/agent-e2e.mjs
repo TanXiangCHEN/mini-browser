@@ -70,20 +70,33 @@ export async function agentE2E({ agent, wc }) {
       actRes.status === 200 && acted.ok === true && acted.steps?.length === 5,
       `ok=${acted.ok} · ${acted.steps?.length} 步`,
     );
-    const snapStep = acted.steps?.find((s) => s.action === "snapshot");
-    check(
-      "页面元素被编号",
-      (snapStep?.result?.items?.length || 0) >= 2,
-      `${snapStep?.result?.items?.length} 项`,
-    );
-    const clickStep = acted.steps?.find((s) => s.action === "click");
+    // 批量现在是精简报文：每行 {a 动作名, t 人话, ok, r 数据类结果}。
+    // 断言不放松：仍要求"元素被编号"（数据类动作必须带回结果主体），
+    // 只是取值路径从 result.items 改为 r.items —— 这正是精简后该有的位置。
+    const snapStep = acted.steps?.find((s) => s.a === "snapshot");
+    const snapItems = snapStep?.r?.items?.length || 0;
+    check("页面元素被编号", snapItems >= 2, `${snapItems} 项`);
+    const clickStep = acted.steps?.find((s) => s.a === "click");
     check(
       "点击命中并把元素名写进人话",
-      !!clickStep?.ok && /点击「/.test(clickStep.title || ""),
-      clickStep?.title,
+      clickStep?.ok === 1 && /点击「/.test(clickStep.t || ""),
+      clickStep?.t,
     );
-    const typeStep = acted.steps?.find((s) => s.action === "type");
-    check("输入命中且文案可读", !!typeStep?.ok, typeStep?.title);
+    const typeStep = acted.steps?.find((s) => s.a === "type");
+    check("输入命中且文案可读", typeStep?.ok === 1, typeStep?.t);
+
+    // 目标位置：click 步骤必须带有归一化后的 rect（时间线据此画「点在哪」）
+    const tg = agent.publicState().steps.find((s) => s.action === "click" && s.target);
+    check(
+      "点击步骤记录了目标位置（0-100 归一化）",
+      !!tg &&
+        Number.isFinite(tg.target.x) &&
+        tg.target.x >= 0 &&
+        tg.target.x <= 100 &&
+        tg.target.y >= 0 &&
+        tg.target.y <= 100,
+      tg ? `x=${tg.target.x} y=${tg.target.y} ${tg.target.tag}` : "无",
+    );
 
     const state = agent.publicState();
     check(

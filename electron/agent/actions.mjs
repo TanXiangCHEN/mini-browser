@@ -8,6 +8,7 @@
  */
 import { PAGE_HELPERS_SOURCE, pageCall } from "./page.mjs";
 import { ACTION_NAMES, clip, hostLabel } from "./language.mjs";
+import { fail } from "./failure.mjs";
 
 const KEY_MAP = {
   enter: { keyCode: "Return", text: "\r" },
@@ -79,8 +80,21 @@ export function createAgentActions(deps = {}) {
 
   function needWc() {
     const wc = activeWc();
-    if (!wc) throw new Error("当前没有打开网页，请先 goto 打开一个页面");
+    if (!wc)
+      throw fail("NO_PAGE", "当前没有打开网页，请先 goto 打开一个页面", {
+        action: "goto",
+        url: "https://www.bing.com",
+      });
     return wc;
+  }
+
+  /** 页面是否正在跳转：正在加载时，找不到元素十有八九是"还没到"而不是"不存在" */
+  function isLoading(wc) {
+    try {
+      return !!wc && !wc.isDestroyed() && wc.isLoading();
+    } catch {
+      return false;
+    }
   }
 
   async function waitForWc(tabId, ms = 5000) {
@@ -111,8 +125,42 @@ export function createAgentActions(deps = {}) {
     });
   }
 
-  async function beforeVisibleAction(ctx, target) {
+  /** 动作前后各取一次轻量指纹，算出「页面变了什么」——给 UI 看，也给 AI 判断成没成 */
+  async function snapshotProbe(wc) {
+    if (!wc) return null;
+    try {
+      return await call(wc, "probe");
+    } catch {
+      return null;
+    }
+  }
+
+  /** 把前后两次指纹压成一句人话（只在真有变化时返回，避免每条都写"无变化"） */
+  function diffProbe(before, after) {
+    if (!before || !after) return "";
+    const parts = [];
+    if (before.u !== after.u) parts.push("地址变了");
+    if (before.t !== after.t) parts.push("标题变了");
+    if (after.n - before.n !== 0) parts.push("可点元素 " + before.n + "→" + after.n);
+    if (after.err && after.err !== before.err) parts.push("页面提示：" + after.err);
+    return parts.join("，");
+  }
+
+  async function beforeVisibleAction(ctx, target, wc) {
     ctx?.hud?.({ highlight: target });
+    // 顺手量一下目标在页面里的位置：给时间线画「目标在哪」的小示意，
+    // 让旁观者不用盯着页面也能知道 AI 点的是左上还是右下。
+    // highlight() 本来就返回 rect，原先这信息被整个丢掉了。
+    if (wc && target !== null && target !== undefined) {
+      try {
+        const h = await call(wc, "highlight", target);
+        if (h?.ok && h.rect && ctx?.setTarget) {
+          ctx.setTarget({ name: h.name, tag: h.tag, rect: h.rect, vw: h.vw, vh: h.vh });
+        }
+      } catch {
+        /* 量不到就跳过，不影响动作本身 */
+      }
+    }
     if (stepDelay > 0) await sleep(Math.min(stepDelay, 1200));
   }
 
@@ -124,10 +172,10 @@ export function createAgentActions(deps = {}) {
       case "newtab": {
         const url = normalizeAgentUrl(p.url);
         if (!deps.canNavigate?.(url))
-          throw new Error("这个地址不安全或协议不受支持：" + clip(url, 100));
+          throw fail("BAD_URL", "这个地址不安全或协议不受支持：" + clip(url, 100));
         const tabId = await deps.openInUI?.(url, !!p.newTab || action === "newtab");
         const wc = await waitForWc(tabId);
-        if (!wc) throw new Error("页面没能打开，请稍后重试");
+        if (!wc) throw fail("NOT_READY", "页面没能打开，请稍后重试");
         await waitLoad(wc);
         const title = wc.getTitle?.() || "";
         ctx.refine?.({
@@ -135,6 +183,8 @@ export function createAgentActions(deps = {}) {
           detail: clip(url, 160),
         });
         ctx.hud?.({}); // 新页面重新注入 HUD，保持播报连贯
+        const after = await snapshotProbe(wc);
+        if (ctx.setDelta) ctx.setDelta(after ? "打开后 " + after.n + " 个可点元素" : "");
         return { ok: true, url, tabId, title };
       }
 
@@ -142,6 +192,16 @@ export function createAgentActions(deps = {}) {
         const wc = needWc();
         const r = await call(wc, "snapshot", Number(p.limit) || 60);
         ctx.refine?.({ detail: "看到 " + r.count + " 个能点的地方，已编号" });
+        return r;
+      }
+
+      case "observe": {
+        const wc = needWc();
+        // 紧凑视图：编号体系与 snapshot 完全一致，只是输出压成一行
+        const r = await call(wc, "observe", Number(p.limit) || 60, p.from, !!p.delta);
+        ctx.refine?.({
+          detail: r.n + " 个可点元素" + (r.more ? "（还有 " + r.more + " 个未列出）" : ""),
+        });
         return r;
       }
 
@@ -153,14 +213,24 @@ export function createAgentActions(deps = {}) {
       case "click": {
         const wc = needWc();
         const target = targetOf(p);
-        await beforeVisibleAction(ctx, target);
-        const r = await call(wc, "click", target);
+        await beforeVisibleAction(ctx, target, wc);
+        const before = await snapshotProbe(wc);
+        let r;
+        try {
+          r = await call(wc, "click", target);
+        } catch (e) {
+          // 页面还在跳转时先等一等，而不是让 AI 反复重试
+          if (isLoading(wc)) throw fail("NOT_READY", "页面正在加载，稍后再点这个元素");
+          throw fail("NO_TARGET", "没找到要点的元素，先看看页面上有哪些可选项");
+        }
         ctx.refine?.({
           title: "点击「" + clip(r.name, 30) + "」",
           detail:
             r.tag + " · " + (typeof target === "number" ? "第 " + target + " 项" : "按名字找到"),
         });
         await sleep(120);
+        const ch = diffProbe(before, await snapshotProbe(wc));
+        if (ctx.setDelta) ctx.setDelta(ch);
         return r;
       }
 
@@ -169,8 +239,15 @@ export function createAgentActions(deps = {}) {
         const wc = needWc();
         const target = targetOf(p);
         const value = String(p.value ?? p.text ?? "");
-        await beforeVisibleAction(ctx, target);
-        const r = await call(wc, "type", target, value);
+        await beforeVisibleAction(ctx, target, wc);
+        const before = await snapshotProbe(wc);
+        let r;
+        try {
+          r = await call(wc, "type", target, value);
+        } catch (e) {
+          if (isLoading(wc)) throw fail("NOT_READY", "页面正在加载，稍后再输入");
+          throw fail("NO_TARGET", "没找到这个输入框，先看看页面上有哪些可选项");
+        }
         const shown = r.sensitive ? "••••••" : "「" + clip(value, 22) + "」";
         ctx.refine?.({
           title: "在「" + clip(r.name, 22) + "」里输入 " + shown,
@@ -179,6 +256,8 @@ export function createAgentActions(deps = {}) {
             : "输入了 " + value.length + " 个字",
         });
         await sleep(100);
+        const ch = diffProbe(before, await snapshotProbe(wc));
+        if (ctx.setDelta) ctx.setDelta(ch);
         return r;
       }
 
@@ -199,16 +278,16 @@ export function createAgentActions(deps = {}) {
 
       case "scroll": {
         const wc = needWc();
-        await beforeVisibleAction(ctx, null);
+        await beforeVisibleAction(ctx, null, wc);
         return await call(wc, "scroll", p.direction || "down", Number(p.amount) || 600);
       }
 
       case "highlight": {
         const wc = needWc();
         const target = targetOf(p);
-        await beforeVisibleAction(ctx, target);
+        await beforeVisibleAction(ctx, target, wc);
         const r = await call(wc, "highlight", target);
-        if (!r.ok) throw new Error("页面上没找到这个元素");
+        if (!r.ok) throw fail("NO_TARGET", "页面上没找到这个元素");
         ctx.refine?.({ title: "指向「" + clip(r.name, 30) + "」", detail: r.tag });
         await sleep(500);
         return r;

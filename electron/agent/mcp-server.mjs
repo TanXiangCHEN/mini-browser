@@ -26,6 +26,7 @@
  */
 import readline from "node:readline";
 import { resolveConnection } from "./discovery.mjs";
+import { compactHelp } from "./language.mjs";
 
 const SERVER_NAME = "mini-browser-desktop";
 const SERVER_VERSION = "1.0.0";
@@ -98,10 +99,15 @@ async function hubFetch(path, body) {
   return parsed;
 }
 
-/** 只取动作结果本体，去掉 bridge 的步骤包装，避免 Agent 读到一堆无关字段 */
+/**
+ * 只取动作结果本体，避免 Agent 读到一堆无关包装。
+ * bridge 默认回精简报文（单步是 {a,t,ok,r}），因此先取 r；
+ * 兼容旧的 verbose 形态（{steps:[{result}]}）与「无结果」的动作。
+ */
 function unwrap(r) {
+  if (r && r.r !== undefined) return r.r;
   const step = r?.steps?.[0];
-  return step?.result ?? r;
+  return step?.result ?? step?.r ?? r;
 }
 
 async function callDesktop(action, params = {}) {
@@ -223,9 +229,18 @@ async function dispatch(line) {
           protocolVersion: "2024-11-05",
           capabilities: { tools: {} },
           serverInfo: { name: SERVER_NAME, version: SERVER_VERSION },
+          // 把浏览器能力清单塞进 instructions：MCP 客户端会把它并入自己的系统提示，
+          // 省掉一次 GET /help 往返（完整版约 1982 tokens，这里约 150）。
           instructions:
-            "先调 desktop_status 确认桌面能力是否已由用户开启；desktop_notepad 只提交、需用户在浏览器确认，" +
-            "再用 desktop_result 取终态。本服务不能开启桌面模式、不能代替用户确认、不能急停。",
+            "浏览器操控：" +
+            compactHelp().acts +
+            "。" +
+            "规则：" +
+            compactHelp().rules.join("；") +
+            "。" +
+            "桌面能力：先调 desktop_status 确认是否已由用户开启；desktop_notepad 只提交、" +
+            "需用户在浏览器确认，再用 desktop_result 取终态。" +
+            "本服务不能开启桌面模式、不能代替用户确认、不能急停。",
         };
         break;
       case "ping":

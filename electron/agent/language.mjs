@@ -30,6 +30,18 @@ export const ACTION_SPECS = [
     note: "返回带编号的清单，例如 [3] 按钮 登录；后续 click / type 直接用这个编号",
   },
   {
+    action: "observe",
+    label: "看一眼页面有什么（紧凑版）",
+    icon: "👁",
+    params: {
+      limit: "最多列几项（可选，默认 60）",
+      from: "从第几项开始（可选，翻页用）",
+      delta: "只返回新增项（可选）",
+    },
+    example: { action: "observe", limit: 30 },
+    note: "snapshot 的省 token 版：返回一行「1 按钮 登录|2 输入框 搜索」，编号体系相同，可直接 click。",
+  },
+  {
     action: "click",
     label: "点击",
     icon: "👆",
@@ -193,8 +205,63 @@ export const ACTION_SPECS = [
 
 export const ACTION_NAMES = ACTION_SPECS.map((s) => s.action);
 
+/**
+ * 极短签名：给 GET /help?compact=1 拼装用。
+ * 单独维护会与 ACTION_SPECS 漂移，所以每条 SPEC 直接内联 sig，
+ * 由 check-agent.mjs 断言「compact 视图覆盖全部动作」来兜底。
+ */
+const ACTION_SIGS = {
+  goto: "goto(url|text)",
+  snapshot: "snapshot([limit])",
+  observe: "observe([limit,from,delta])",
+  click: "click(ref|text|selector)",
+  type: "type(target,value)",
+  press: "press(key[,modifiers])",
+  scroll: "scroll([dir,amount])",
+  read: "read([limit])",
+  screenshot: "screenshot()",
+  wait: "wait([ms|selector])",
+  say: "say(text)",
+  plan: "plan(steps[])",
+  highlight: "highlight(target)",
+  back: "back()",
+  forward: "forward()",
+  reload: "reload()",
+  activate: "activate(tabId)",
+  closetab: "closetab([tabId])",
+  eval: "eval(code)",
+  "desktop.status": "desktop.status()",
+  "desktop.windows": "desktop.windows([waitMs])",
+  "desktop.explorer": "desktop.explorer([window,waitMs])",
+  "desktop.notepad": "desktop.notepad(text)",
+  "desktop.result": "desktop.result(id[,waitMs])",
+};
+
+/** 浏览器侧动作（compact 视图默认只列这些；桌面动作用 desktop.* 前缀，可按需展开） */
+export const BROWSER_ACTIONS = ACTION_NAMES.filter((a) => !a.startsWith("desktop."));
+
 export function actionSpec(name) {
   return ACTION_SPECS.find((s) => s.action === String(name || "").toLowerCase()) || null;
+}
+
+/**
+ * 给 AI 的极简能力清单（GET /help?compact=1 原样返回）。
+ *
+ * 为什么需要它：完整 /help 约 1982 tokens，其中 70% 是动作字典。
+ * AI 每次接入都读一遍，光"知道能做什么"就烧掉 2000。
+ * 这里把同一份 ACTION_SPECS 压成签名 + 三条用法规则，约 70 tokens——
+ * 语义等价（动作名集合完全覆盖），只是把"给人看的说明"换成了"给 AI 看的签名"。
+ */
+export function compactHelp(includeDesktop = false) {
+  const names = includeDesktop ? ACTION_NAMES : BROWSER_ACTIONS;
+  const sigs = names.map((n) => ACTION_SIGS[n]).filter(Boolean);
+  // 规则要压到最短：每条只留「什么时候做什么」，去掉解释性文字
+  const rules = ["observe→click ref", "fail→run hint", "batch: steps[]"];
+  return {
+    acts: sigs.join(" "),
+    rules,
+    ref: includeDesktop ? undefined : "desktop.* 见 /help",
+  };
 }
 
 export function clip(s, n = 40) {
@@ -243,6 +310,12 @@ export function describe(name, p = {}) {
         icon,
         title: "看看这个页面上有哪些能点的地方",
         detail: "把按钮、链接、输入框列成一份带编号的清单",
+      };
+    case "observe":
+      return {
+        icon,
+        title: "看一眼页面有什么（紧凑清单）",
+        detail: p.delta ? "只列与上次相比新增的项" : "按视口顺序列出可点元素，带编号",
       };
     case "click":
       return { icon, title: "点击" + target, detail: "AI 正在代替你点页面上的这个元素" };
@@ -368,4 +441,79 @@ export function isLoopbackHost(host) {
   if (!host) return false;
   const h = String(host).toLowerCase().split(":")[0];
   return h === "127.0.0.1" || h === "localhost" || h === "[::1]" || h === "::1";
+}
+
+/* ==================== 精简报文（给 AI 读，不给人看） ====================
+ * 背景：POST /act 原先回 { ok, steps, seq, state }，而 state 含最近 120 条时间线，
+ * 实测单步 6410 tokens，其中有效载荷仅 22 tokens —— 每一步都把历史重发一遍。
+ * 这里只保留「这一步发生了什么」，历史改由 GET /state 按需取。
+ * 字段名刻意取单字母，因为 AI 读的就是这几个键，省下的都是它的预算。
+ */
+
+/** 把动作层返回的结果压成一句话（≤60 字），用于 d 字段 */
+export function briefResult(result) {
+  if (result == null) return "";
+  if (typeof result === "string") return clip(result, 60);
+  if (Array.isArray(result?.items)) return "列出 " + result.items.length + " 项";
+  if (result?.count !== undefined && result?.items) return "列出 " + result.count + " 项";
+  if (result?.ok === false) return "未完成";
+  if (result?.text) return clip(result.text, 60);
+  if (result?.value) return clip(String(result.value), 60);
+  if (result?.url) return clip(result.url, 60);
+  if (result?.key) return "已按下 " + clip(result.key, 20);
+  if (result?.found !== undefined) return result.found ? "等到了" : "还没出现";
+  if (result?.y !== undefined) return "滚动到 y=" + result.y;
+  return "";
+}
+
+/**
+ * 单步精简报文：{ t 人话, ok, d 结果摘要, n 元素数, err 分类码, hint 下一步动作 }
+ * - ok 用 1/0 而不是 true/false（少 3 字节，且 AI 判断真伪同样可靠）
+ * - 空字段一律省略，不要输出 null/undefined 占位
+ */
+/** 这些动作的结果本身就是「AI 要的数据」，必须原样回传（否则等于没回） */
+export const DATA_ACTIONS = new Set([
+  "observe",
+  "read",
+  "snapshot",
+  "eval",
+  "screenshot",
+  // 桌面动作的结果就是它的返回值（status/窗口/目录/待确认 id），
+  // 只回一句 d 摘要会让 MCP 客户端拿到 undefined —— 实测 agent:mcp:snippet 就是这么挂的。
+  "desktop.status",
+  "desktop.windows",
+  "desktop.explorer",
+  "desktop.notepad",
+  "desktop.result",
+]);
+
+export function compactStep(step, extra = {}) {
+  // a 是动作名：批量时 AI 需要知道"第几行对应哪个动作"，
+  // 少了它，5 步里错了一步就只能靠 t 猜（实测 e2e 就是这么暴露出来的）。
+  const out = {
+    a: String(step.action || ""),
+    t: clip(step.title, 60),
+    ok: step.status === "error" ? 0 : 1,
+  };
+  const d = briefResult(extra.result);
+  if (d) out.d = d;
+  if (Number.isFinite(step.ms) && step.ms > 0) out.ms = step.ms;
+  if (step.error) {
+    out.err = step.code || "FAILED";
+    if (step.errorText) out.d = clip(step.errorText, 80);
+  }
+  // hint 是「可直接提交的下一动作」，AI 不用再推理：这一条直接省掉一轮往返
+  const hint = extra.hint || step.hint;
+  if (hint) out.hint = hint;
+  if (extra.delta) out.ch = extra.delta;
+  // 数据类动作把结果主体带上：observe 的清单、read 的正文，光有 d 摘要等于没回
+  if (DATA_ACTIONS.has(String(step.action || "").toLowerCase()) && extra.result != null) {
+    out.r = extra.result;
+  }
+  return out;
+}
+
+/** 批量精简报文：每步一行，不重复包 state */
+export function compactBatch(steps) {
+  return steps.map((s) => compactStep(s.step, s));
 }

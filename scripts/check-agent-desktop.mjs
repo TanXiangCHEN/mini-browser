@@ -101,8 +101,10 @@ async function main() {
   // ⑤ 通过 HTTP /act 走同一条路径（真实外部 AI 的入口）
   await bridge.setEnabled(true);
   const H = { 'X-MB-Agent-Token': bridge.publicState().token, 'Content-Type': 'application/json' };
+  // 显式要 verbose：这里验的是「完整结果是否穿透到 HTTP 入口」，
+  // 精简报文只回 r / d，拿不到 desktop.status 的完整对象。
   const http = async (body) => {
-    const r = await fetch(bridge.baseUrl() + '/act', {
+    const r = await fetch(bridge.baseUrl() + '/act?verbose=1', {
       method: 'POST',
       headers: H,
       body: JSON.stringify(body),

@@ -183,6 +183,97 @@ export const PAGE_HELPERS_SOURCE = String.raw`
     return { ok: true, ref: t, name: label(el), length: v.length, value: sec ? "••••••" : clip(v, 60), sensitive: sec };
   }
 
+  /* ---------- observe：snapshot 的紧凑版（给 AI 读，省 token） ----------
+     为什么另外造一个而不是改 snapshot：
+       snapshot 每项 {ref, tag, name, sensitive} + 顶层 hint，60 项约 3774 字节；
+       observe 把它压成一行 "1 按钮 登录|2 输入框 搜索"，同 60 项约 1030 字节。
+     语义完全一致（编号同一套 map），只是输出形态不同。
+     增量：只回上次之后新增的项，放在 new 里——AI 连续操作时不必重读整页。 */
+  var lastSet = null;
+
+  function observe(limit, from, delta) {
+    limit = Math.max(1, Math.min(150, Number(limit) || 60));
+    from = Math.max(1, Number(from) || 1);
+    map = {};
+    var items = [];
+    var nodes = [];
+    try { nodes = Array.prototype.slice.call(doc.querySelectorAll(${JSON.stringify(SEL)})); } catch (e) { nodes = []; }
+    // 视口优先：AI 通常只关心眼前能点的东西，屏幕外的排到后面
+    var vh = 0;
+    try { vh = window.innerHeight || 800; } catch (e) {}
+    var vis = [];
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      if (!el || !visible(el)) continue;
+      var top = 0;
+      try { top = el.getBoundingClientRect().top; } catch (e) {}
+      vis.push({ el: el, inView: top >= -vh && top <= vh });
+    }
+    vis.sort(function (a, b) { return (b.inView ? 1 : 0) - (a.inView ? 1 : 0); });
+
+    var n = 0, total = 0;
+    for (var j = 0; j < vis.length; j++) {
+      var node = vis[j].el;
+      total += 1;
+      n += 1;
+      map[String(n)] = node;
+      mark(node, n);
+      if (n < from || items.length >= limit) continue;
+      var sec = sensitive(node);
+      // 用 | 分隔、省略字段名：省掉的就是「ref/tag/name」这些重复的键
+      items.push(n + " " + tagName(node) + " " + label(node) + (sec ? " !" : ""));
+    }
+
+    var sig = [];
+    for (var k = 0; k < items.length; k++) sig.push(items[k]);
+    var added = [];
+    if (lastSet) {
+      for (var m = 0; m < items.length; m++) {
+        if (lastSet.indexOf(items[m]) === -1) added.push(items[m]);
+      }
+    }
+    var setNow = sig.slice();
+
+    var out = {
+      p: clip((doc.title || "") + " · " + hostOf(), 70),
+      n: total,
+      i: items.join("|")
+    };
+    if (lastSet && (delta || added.length)) out.new = added.join("|");
+    if (items.length < total) out.more = total - items.length;
+    if (total === 0) out.i = "（没有可点的元素，可能是纯文页或还没加载完）";
+    lastSet = setNow;
+    return out;
+  }
+
+  /* ---------- probe：只取 4 个数的轻量页面指纹 ----------
+     用来判断「这一步到底成没成」：ok:true 只代表代码没抛错，
+     真正该看的是 URL/标题/元素数/有没有报错文案变了。
+     刻意不遍历可点元素（那是 snapshot 的活），长页面上也只要几毫秒。 */
+  function probe() {
+    var url = "", title = "", n = 0, err = "";
+    try { url = String(location.pathname || "") + String(location.search || ""); } catch (e) {}
+    try { title = clip(doc.title || "", 60); } catch (e) {}
+    try {
+      var nodes = doc.querySelectorAll(${JSON.stringify(SEL)});
+      for (var i = 0; i < nodes.length; i++) if (visible(nodes[i])) n += 1;
+    } catch (e) {}
+    try {
+      // 只认「当前可见的」错误提示，避免命中模板里的隐藏节点
+      var errs = doc.querySelectorAll("[role=alert], .error, .error-message, [aria-live=assertive]");
+      for (var j = 0; j < errs.length && j < 3; j++) {
+        if (!visible(errs[j])) continue;
+        var t = String(errs[j].innerText || errs[j].textContent || "").trim();
+        if (t) { err = clip(t, 60); break; }
+      }
+    } catch (e) {}
+    return { u: url, t: title, n: n, err: err };
+  }
+
+  function hostOf() {
+    try { return String(location.hostname || "").replace(/^www\./, ""); } catch (e) { return ""; }
+  }
+
   function read(limit) {
     limit = Math.max(200, Math.min(30000, Number(limit) || 6000));
     var t = "";
@@ -209,7 +300,9 @@ export const PAGE_HELPERS_SOURCE = String.raw`
     if (!el) return { ok: false };
     var r = { left: 0, top: 0, width: 0, height: 0 };
     try { r = el.getBoundingClientRect(); } catch (e) {}
-    return { ok: true, name: label(el), tag: tagName(el), rect: r };
+    var vw = 0, vh = 0;
+    try { vw = window.innerWidth || 0; vh = window.innerHeight || 0; } catch (e) {}
+    return { ok: true, name: label(el), tag: tagName(el), rect: r, vw: vw, vh: vh };
   }
 
   function clearMarks() {
@@ -222,7 +315,7 @@ export const PAGE_HELPERS_SOURCE = String.raw`
   }
 
   window.__mbAgent = {
-    v: V, snapshot: snapshot, click: click, type: type, read: read,
+    v: V, snapshot: snapshot, observe: observe, probe: probe, click: click, type: type, read: read,
     scroll: scroll, find: find, highlight: highlight, resolve: resolve,
     clearMarks: clearMarks, count: function () { return Object.keys(map).length; }
   };
