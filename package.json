@@ -109,6 +109,8 @@
     "settings:check": "node scripts/check-settings.mjs",
     "ui:tokens:check": "node scripts/check-ui-tokens.mjs",
     "account:check": "node scripts/check-account.mjs",
+    "crash:check": "node scripts/check-crash-reporting.mjs",
+    "flags:check": "node scripts/check-feature-flags.mjs",
     "build:omni": "node scripts/build-omni.mjs",
     "build:reputation": "node scripts/build-reputation.mjs",
     "security:check": "node scripts/check-security.mjs",
@@ -159,7 +161,7 @@
     "prettier": "^3.10.1",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "vitest": "^3.2.7"
   },
   "dependencies": {
     "@types/better-sqlite3": "^9.6.0",

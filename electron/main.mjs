@@ -136,7 +136,8 @@ import {
 import { createReputationEngine } from "./reputation/engine.mjs";
 import { registerUpdateIpc } from "./update-center.mjs";
 import { sourceCandidates } from "./update-channel.mjs";
-import { registerP1 } from "./p1/register.mjs";
+import { registerProductivity } from "./p1/main-wire.mjs";
+import { reportRendererGone } from "./p3/main-wire.mjs";
 import { markSessionCrash, consumeSessionCrash, cleanupStalePdfPreviews } from "./session/restore.mjs";
 import { createPdfPreview } from "./print/preview.mjs";
 import { registerAccount } from "./account/register.mjs";
@@ -3356,6 +3357,7 @@ function ensureView(tabId, url, opts = {}) {
     });
     // 只记偶发崩溃；killed（主动/系统回收）不算，写入失败绝不影响页面
     if (crashy) markSessionCrash(app.getPath("userData"), url, reason);
+    reportRendererGone(reason, details?.exitCode);
   });
 
   // 页面内 window.open / target=_blank → 新标签页（真浏览器行为）
@@ -5360,22 +5362,20 @@ registerUiHandler(
   { deny: DENY_OBJ },
 );
 
-// P1 日常可用项：本地密码保险库 / 打印 PDF（预览见 print/preview.mjs）/ 页面翻译
-const p1 = registerP1({
+// P1 日常可用项 + P3 崩溃上报 / 灰度开关：接线统一收在 main-wire.mjs
+const product = registerProductivity({
   ipcMain,
   dialog,
+  app,
   getWin: () => win,
   getActiveWc: () => tabViews.get(String(activeTabId))?.view?.webContents ?? null,
   sendToUI,
-  userData: app.getPath("userData"),
   getReputation: () => reputation,
   openPdfPreview: createPdfPreview({ BrowserWindow, fs: nodeFs, isHeadless: () => process.env.OMNIBOX_HEADLESS === "1" }),
   writeFile: writeFileSync,
   assertTrustedSender,
 });
-console.log(
-  `[p1] 已启用 · 保险库 ${p1.vault.getState().exists ? "已建立" : "待建立"} · 翻译 ${p1.translate.getConfig().offlineOnly ? "完全离线" : "含自建端点"}`,
-);
+void product.p3.flushOnStart();
 // 账号与档案：身份保险库 + 可插拔同步引擎，默认 offline（不发任何网络请求）。
 // 云同步只有在显式配置 mode=http + endpoint + token 后才会启用，避免破坏 local-first 承诺。
 const account = registerAccount({
@@ -6138,16 +6138,16 @@ app.whenReady().then(async () => {
   // 内置翻译端点：只听本机回环，POST 需 token；启动失败不影响浏览（自定义端点仍可用）
   try {
     const translator = createTranslator({
-      getConfig: () => p1.translate.getPrivateConfig(),
+      getConfig: () => product.translate.getPrivateConfig(),
       fetchImpl: globalThis.fetch,
     });
     translateEndpoint = await createTranslateServer({
       translator,
       token: newEndpointToken(),
-      getState: () => ({ builtin: !!p1.translate.getConfig().builtin }),
+      getState: () => ({ builtin: !!product.translate.getConfig().builtin }),
       logger: (m) => console.log(m),
     });
-    p1.translate.setBuiltinUrl(translateEndpoint.urlWithToken);
+    product.translate.setBuiltinUrl(translateEndpoint.urlWithToken);
   } catch (err) {
     console.log(`[translate] 内置端点不可用（不影响浏览）：${err?.message || err}`);
   }
@@ -6210,7 +6210,7 @@ app.whenReady().then(async () => {
   else if (process.env.OMNIBOX_PERF_SAMPLE === "1")
     void perfSampleRun({ app, win, perf, ensureView, wcOf });
   else if (process.env.OMNIBOX_TRANSLATE_E2E === "1")
-    void translateStandaloneE2E({ app, win, p1, ensureView, wcOf, waitUiReady });
+    void translateStandaloneE2E({ app, win, p1: product, ensureView, wcOf, waitUiReady });
   else if (process.env.OMNIBOX_DOWNLOAD_CLEANUP_E2E === "1")
     void downloadCleanupE2E({ app, win, downloads, join, nodeFs, waitUiReady });
   else if (process.env.OMNIBOX_ADBLOCK_TEST === "1")
@@ -6333,7 +6333,7 @@ function selfTestDeps() {
     wcOf,
     reader,
     // 引擎 / 翻译 / 信誉 / 分流域状态（均为对象或集合，传引用即可）
-    p1,
+    p1: product,
     reputation,
     translateEndpoint,
     grabberPure,

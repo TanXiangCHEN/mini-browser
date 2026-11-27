@@ -443,9 +443,12 @@ check('preload 暴露 P1 全部方法', () => {
 });
 
 check('main.mjs 注册 P1 并接入 Ctrl+P', () => {
-  // main.mjs 已按域拆分：自检代码在 electron/selftest/ 下，故读合并源码
+  // main.mjs 已按域拆分：自检代码在 electron/selftest/ 下，故读合并源码。
+  // P3 引入后 P1 的注册移到 p1/main-wire.mjs，主进程只保留一次统一接线调用。
   const s = readMainSource(ROOT);
-  ok(s.includes('registerP1'), '未注册 P1');
+  const wire = src('electron/p1/main-wire.mjs');
+  ok(s.includes('registerProductivity'), '主进程未接线 P1/P3');
+  ok(wire.includes('registerP1'), '接线模块未注册 P1');
   ok(s.includes('"print"'), '缺 Ctrl+P 转发');
   ok(s.includes('P1 IPC 往返'), '缺 selfTest 断言');
 });

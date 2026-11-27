@@ -193,6 +193,9 @@ const GRABBER_STATE_LABEL = {
 /** 主进程配置缓存（保存目录等）；面板打开时会再拉一次最新值 */
 let grabberConfigCache = { enabled: false, picker: true, dir: '' };
 
+/** P3 运行时状态：不进 localStorage，避免把上报配置与分桶结果混进用户档案快照 */
+let p3State = { crash: null, flags: [], installHash: '' };
+
 // 下载实时状态（内存，不持久化）：id -> {id,filename,path,url,received,total,speed,state,startTime}
 const liveDownloads = new Map();
 
@@ -3097,6 +3100,182 @@ function wireSuggestSettings() {
   endpoint.addEventListener('change', apply);
 }
 
+/** P3：启动时拉一次状态，不写 localStorage，避免把上报同意状态混进档案快照。 */
+async function initP3Status() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.flagsStatus) return;
+  try {
+    const [crash, flags] = await Promise.all([
+      typeof window.omnibox.crashStatus === 'function' ? window.omnibox.crashStatus() : null,
+      window.omnibox.flagsStatus(),
+    ]);
+    p3State = {
+      crash: crash && crash.ok ? crash : null,
+      flags: flags && Array.isArray(flags.flags) ? flags.flags : [],
+      installHash: String((flags && flags.installHash) || ''),
+    };
+    reflectP3Status();
+  } catch {
+    /* 状态读取失败不该影响浏览器主流程；面板会显示「读取失败」 */
+  }
+}
+
+function reflectP3Status() {
+  const toggle = $('crashEnabled');
+  const endpoint = $('crashEndpoint');
+  const statusEl = $('crashStatus');
+  if (!toggle || !endpoint || !statusEl) return;
+  const s = p3State.crash;
+  toggle.checked = !!(s && s.enabled);
+  endpoint.value = s && typeof s.endpoint === 'string' ? s.endpoint : '';
+  if (!s) {
+    statusEl.textContent = '状态读取失败（仅桌面版可用）';
+  } else if (!s.enabled) {
+    statusEl.textContent = `已关闭 · 本地 ${s.total || 0} 条 / 待发 ${s.pending || 0} 条 · 零外发`;
+  } else if (!s.hasEndpoint) {
+    statusEl.textContent = `已同意但未配置端点 · 本地 ${s.total || 0} 条 / 待发 ${s.pending || 0} 条 · 仍为零外发`;
+  } else {
+    statusEl.textContent = `已授权 · 累计上报 ${s.sentCount || 0} 条 / 待发 ${s.pending || 0} 条`;
+  }
+  const details = p3State.flags.find((f) => f.key === 'p3.crashDetails');
+  const detailsBtn = $('crashDetailsBtn');
+  if (detailsBtn) detailsBtn.hidden = !details || details.enabled !== true;
+  renderFlagList();
+}
+
+function renderFlagList() {
+  const host = $('flagList');
+  const hint = $('flagStatusHint');
+  if (!host) return;
+  if (hint) {
+    hint.textContent = p3State.installHash
+      ? `安装桶 ${p3State.installHash} · 按该标识稳定分桶；「自动」跟随灰度比例，用户选择优先。`
+      : '按安装 ID 稳定分桶；「自动」跟随灰度比例，用户选择优先。';
+  }
+  if (!p3State.flags.length) {
+    host.innerHTML = '<div class="flag-row">仅桌面版可用</div>';
+    return;
+  }
+  host.innerHTML = p3State.flags
+    .map((f) => {
+      const active = f.source === 'user' ? String(f.enabled) : 'auto';
+      const btn = (value, label) =>
+        `<button type="button" data-flag-value="${value}" class="${active === value ? 'on' : ''}">${label}</button>`;
+      const stage = { stable: '稳定', rollout: '放量', canary: '灰度', off: '关闭' }[f.stage] || f.stage;
+      return `<div class="flag-row" data-flag-key="${escapeHtml(f.key)}">
+        <div><b>${escapeHtml(f.description || f.key)}</b><small>${stage} · 灰度 ${f.rollout}% · 桶 ${f.bucket} · 当前${f.enabled ? '开' : '关'}</small></div>
+        <div class="seg" role="group" aria-label="${escapeHtml(f.key)} 覆盖">
+          ${btn('true', '开')}${btn('auto', '自动')}${btn('false', '关')}
+        </div>
+      </div>`;
+    })
+    .join('');
+}
+
+/** 设置面板每次重渲染都会重新绑控件；只作用于当前 body 中的节点。 */
+function wireP3Settings() {
+  const toggle = $('crashEnabled');
+  const endpoint = $('crashEndpoint');
+  const statusEl = $('crashStatus');
+  if (!toggle || !endpoint || !statusEl) return;
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.crashConfigure) {
+    toggle.disabled = true;
+    endpoint.disabled = true;
+    statusEl.textContent = '仅桌面版可用';
+    renderFlagList();
+    return;
+  }
+  void initP3Status();
+
+  const save = async () => {
+    try {
+      const s = await window.omnibox.crashConfigure({
+        enabled: toggle.checked,
+        endpoint: endpoint.value.trim(),
+      });
+      p3State.crash = s && s.ok ? s : null;
+      reflectP3Status();
+      toast(s && s.ok ? '崩溃上报设置已保存' : '保存失败：' + (s?.error || '未知错误'));
+    } catch (e) {
+      toast('保存失败：' + (e?.message || e));
+    }
+  };
+  toggle.addEventListener('change', save);
+  const saveBtn = $('crashSave');
+  if (saveBtn) saveBtn.addEventListener('click', save);
+
+  const flushBtn = $('crashFlush');
+  if (flushBtn)
+    flushBtn.addEventListener('click', async () => {
+      flushBtn.disabled = true;
+      try {
+        const r = await window.omnibox.crashFlush();
+        p3State.crash = await window.omnibox.crashStatus();
+        reflectP3Status();
+        toast(r?.ok ? (r.sent ? `已上报 ${r.sent} 条` : '没有需要上报的记录') : '上报失败：' + (r?.error || '未知错误'));
+      } finally {
+        flushBtn.disabled = false;
+      }
+    });
+
+  const clearBtn = $('crashClearBtn');
+  if (clearBtn)
+    clearBtn.addEventListener('click', async () => {
+      if (!confirm('清空本机全部崩溃记录？此操作不可恢复。')) return;
+      p3State.crash = await window.omnibox.crashClear();
+      const list = $('crashDetailList');
+      if (list) {
+        list.hidden = true;
+        list.textContent = '';
+      }
+      reflectP3Status();
+      toast('本地崩溃记录已清空');
+    });
+
+  const detailsBtn = $('crashDetailsBtn');
+  if (detailsBtn)
+    detailsBtn.addEventListener('click', async () => {
+      const r = await window.omnibox.crashList(50);
+      const list = $('crashDetailList');
+      if (!list) return;
+      list.textContent = (r?.events || [])
+        .map((e) =>
+          JSON.stringify({
+            at: new Date(e.at).toLocaleString('zh-CN'),
+            version: e.version,
+            process: e.process,
+            reason: e.reason,
+            errorClass: e.errorClass,
+            exitCode: e.exitCode,
+            cohorts: e.cohorts,
+            sent: e.sent,
+          }),
+        )
+        .join('\n') || '暂无本地记录';
+      list.hidden = false;
+    });
+
+  const flagList = $('flagList');
+  if (flagList)
+    flagList.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-flag-value]');
+      const row = btn && btn.closest('[data-flag-key]');
+      if (!btn || !row) return;
+      const value = btn.dataset.flagValue;
+      await window.omnibox.flagsSetOverride(
+        row.dataset.flagKey,
+        value === 'auto' ? null : value === 'true',
+      );
+      void initP3Status();
+    });
+  const resetBtn = $('flagResetBtn');
+  if (resetBtn)
+    resetBtn.addEventListener('click', async () => {
+      await window.omnibox.flagsResetOverrides();
+      void initP3Status();
+      toast('灰度开关已恢复默认分桶');
+    });
+}
+
 async function omniQuery(q) {
   const seq = ++omniSeq;
   if (omniAbort) {
@@ -4945,8 +5124,8 @@ const SETTINGS_CATS = [
   {
     key: 'security',
     label: '隐私安全',
-    desc: '广告过滤、本地信誉判定与加密保险库。判定与凭据都只留在本机，不上传。',
-    groups: ['去广告', '安全', '站点权限', '密码保险库'],
+    desc: '广告过滤、本地信誉判定、加密保险库与崩溃上报。默认只在本机判定与留痕。',
+    groups: ['去广告', '安全', '站点权限', '密码保险库', '稳定性与灰度'],
   },
   {
     key: 'tools',
@@ -5715,10 +5894,43 @@ function renderSettingsPanel(body) {
         <div class="lbl">云同步<small id="accountSyncHint">默认关闭。所有数据只在本机；未配置自建服务前不会发起任何网络请求。</small></div>
         <button class="btn ghost" id="accountSyncBtn" type="button">立即同步</button>
       </div>
+    </div>
+
+    <div class="set-group">
+      <h3>稳定性与灰度</h3>
+      <div class="set-row">
+        <div class="lbl">匿名崩溃上报<small id="crashPolicyHint">本地留痕始终开启；外发默认关闭，只有勾选并配置端点后才会发送脱敏事件。</small></div>
+        <label class="switch"><input type="checkbox" id="crashEnabled" aria-label="允许匿名崩溃上报"><span></span></label>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">上报端点<small>仅 https 或本机回路有效。留空 = 只在本机留痕，一个字节都不外发。</small></div>
+        <div class="set-actions">
+          <input id="crashEndpoint" type="url" placeholder="https://your-domain.example/api/crash" spellcheck="false" aria-label="崩溃上报端点">
+          <button class="btn" id="crashSave" type="button">保存</button>
+          <button class="btn ghost" id="crashFlush" type="button">立即上报</button>
+        </div>
+        <div class="sub" id="crashStatus">正在读取状态…</div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">本地崩溃记录<small id="crashRecordHint">明细只含版本、平台、原因、错误类名与灰度桶，不含网址或页面内容。</small></div>
+        <div class="set-actions">
+          <button class="btn ghost" id="crashDetailsBtn" type="button" hidden>查看记录</button>
+          <button class="btn ghost" id="crashClearBtn" type="button">清空记录</button>
+        </div>
+      </div>
+      <pre class="crash-detail" id="crashDetailList" hidden></pre>
+      <div class="set-row col">
+        <div class="lbl">灰度开关<small id="flagStatusHint">按安装 ID 稳定分桶；「自动」跟随灰度比例，用户选择优先。</small></div>
+        <div class="flag-list" id="flagList"></div>
+        <div class="set-actions">
+          <button class="btn ghost" id="flagResetBtn" type="button">恢复默认分桶</button>
+        </div>
+      </div>
     </div>`;
 
   // 先重组分组（只移动 DOM，不删除任何控件），再绑定下方所有控件事件
   setupSettingsNav(body);
+  wireP3Settings();
 
   $('panelClose').addEventListener('click', closeDrawer);
 
@@ -11098,6 +11310,7 @@ function init() {
   bindToolMoreMenu();
   initAgentUI();
   initSuggestStatus();
+  void initP3Status();
   initRoundtableUI();
   initDesktopUI();
   initPerfProbe();

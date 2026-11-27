@@ -2090,6 +2090,51 @@ html[data-theme='dark'] .frames {
 .set-row.col > .set-actions {
   margin-top: 0;
 }
+/* P3：崩溃状态与灰度分桶列表。全部沿用主题变量，浅 / 深色主题都可读。 */
+.crash-detail {
+  max-height: 220px;
+  overflow: auto;
+  margin: -2px 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--chrome-2);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.flag-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.flag-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--chrome-2);
+  min-width: 0;
+}
+.flag-row > div:first-child {
+  min-width: 0;
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+.flag-row small {
+  display: block;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  margin-top: 3px;
+}
+.flag-row .seg button {
+  padding: 5px 9px;
+}
 .ce-list {
   display: flex;
   flex-direction: column;

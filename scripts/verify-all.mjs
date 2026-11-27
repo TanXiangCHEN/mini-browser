@@ -59,6 +59,8 @@ const STEPS = [
   { name: 'settings:check', label: '设置栏分类与搜索', slow: false },
   { name: 'ui:tokens:check', label: '设计 token 收敛（字号/圆角/状态）', slow: false },
   { name: 'account:check', label: '账号与档案（离线优先 + 令牌边界）', slow: false },
+  { name: 'crash:check', label: '崩溃上报（白名单 + 默认零外发）', slow: false },
+  { name: 'flags:check', label: '灰度开关（确定性分桶 + 优先级）', slow: false },
   { name: 'proxy:check', label: '代理与分流', slow: false },
   { name: 'grabber:test', label: '资源拷贝', slow: false },
   { name: 'download:check', label: '下载进度与取消', slow: false },

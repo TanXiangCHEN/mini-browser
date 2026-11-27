@@ -62,7 +62,7 @@ const tpl = tplStart !== -1 && tplEnd > tplStart ? html.slice(tplStart, tplEnd) 
 const titles = Array.from(tpl.matchAll(/<div class="set-group">\s*<h3>([^<]+)/g))
   .map((m) => m[1].trim())
   .filter(Boolean);
-check(titles.length === 14, `渲染模板含 14 个设置分组（实得 ${titles.length}）`);
+check(titles.length === 15, `渲染模板含 15 个设置分组（实得 ${titles.length}）`);
 check(new Set(titles).size === titles.length, '分组标题无重复');
 
 const mapped = cats.flatMap((c) => c.groups);

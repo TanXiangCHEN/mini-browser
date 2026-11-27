@@ -768,6 +768,39 @@ export async function selfTest(deps) {
     if (!p1Panel.vault || !p1Panel.print || !p1Panel.translate)
       throw new Error("P1 设置面板分组未全部就位");
 
+    // 阶段 P3：崩溃上报与灰度开关的 IPC 往返 + 设置面板控件。
+    // 只做只读状态校验；不真的上报、不修改用户覆盖，避免自检改变发布状态。
+    const p3Ipc = await deps.win.webContents.executeJavaScript(`(async () => {
+      const cs = await window.omnibox.crashStatus();
+      const fs = await window.omnibox.flagsStatus();
+      const list = await window.omnibox.crashList(1);
+      const bad = await window.omnibox.flagsSetOverride('evil.key', true);
+      return {
+        crash: !!cs && typeof cs.enabled === 'boolean' && typeof cs.pending === 'number',
+        flags: !!fs && Array.isArray(fs.flags) && fs.flags.length >= 5 && typeof fs.installHash === 'string',
+        list: !!list && Array.isArray(list.events),
+        guarded: !!bad && bad.ok === false,
+        api: typeof window.omnibox.crashFlush === 'function' && typeof window.omnibox.flagsResetOverrides === 'function',
+      };
+    })()`);
+    log(`P3 IPC 往返：${JSON.stringify(p3Ipc)}`);
+    for (const [k, ok] of Object.entries(p3Ipc)) {
+      if (!ok) throw new Error("P3 自检失败项：" + k + " → " + JSON.stringify(p3Ipc));
+    }
+    const p3Panel = await deps.win.webContents.executeJavaScript(`(() => {
+      openDrawer('settings');
+      const r = {
+        crash: !!document.getElementById('crashEnabled'),
+        endpoint: !!document.getElementById('crashEndpoint'),
+        flags: !!document.getElementById('flagList'),
+      };
+      closeDrawer();
+      return r;
+    })()`);
+    log(`P3 设置面板控件：${JSON.stringify(p3Panel)}`);
+    if (!p3Panel.crash || !p3Panel.endpoint || !p3Panel.flags)
+      throw new Error("P3 设置面板分组未全部就位");
+
     // 开发者工具：UI 侧入口 + preload API 必须同时就位。
     // 这里只验接线，不真的打开 DevTools——自检进程多一个调试窗口会干扰后续断言。
     const devtoolsEntry = await deps.win.webContents.executeJavaScript(`(() => ({
@@ -1067,10 +1100,10 @@ export async function selfTest(deps) {
         emptyHidden, emptyShown, collapsed, expanded, kept };
     })()`);
     log(`设置栏导航：${JSON.stringify(settingsNav)}`);
-    // 14 组：新增「站点权限」分组 + 「账号与档案」分组（6 分类含全部）
+    // 15 组：新增「站点权限」「账号与档案」「稳定性与灰度」分组（6 分类含全部）
     if (
       settingsNav.tabs !== 6 ||
-      settingsNav.groups !== 14 ||
+      settingsNav.groups !== 15 ||
       settingsNav.defaultCat !== "general" ||
       !settingsNav.generalOn ||
       !settingsNav.switched ||

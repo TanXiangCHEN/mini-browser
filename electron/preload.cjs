@@ -292,4 +292,17 @@ contextBridge.exposeInMainWorld('omnibox', {
 
   // --- AI 驾驶当前页上下文：只读摘要，经主进程守卫，供侧栏展示 ---
   agentContext: () => ipcRenderer.invoke('agent:context'),
+
+  // --- P3 匿名崩溃上报：本地留痕默认开，外发必须用户显式同意 ---
+  crashStatus: () => ipcRenderer.invoke('crash:status'),
+  crashConfigure: (patch) => ipcRenderer.invoke('crash:configure', patch || {}),
+  crashList: (limit) => ipcRenderer.invoke('crash:list', { limit: Number(limit) || 20 }),
+  crashFlush: () => ipcRenderer.invoke('crash:flush'),
+  crashClear: () => ipcRenderer.invoke('crash:clear'),
+
+  // --- P3 灰度开关：只读状态 + 用户覆盖，均经主进程守卫 ---
+  flagsStatus: () => ipcRenderer.invoke('flags:status'),
+  flagsSetOverride: (key, value) =>
+    ipcRenderer.invoke('flags:set-override', { key, value: value === null ? null : !!value }),
+  flagsResetOverrides: () => ipcRenderer.invoke('flags:reset-overrides'),
 });
