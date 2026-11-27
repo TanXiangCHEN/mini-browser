@@ -339,6 +339,19 @@ function contentLayoutNow() {
   if (drawerOpen || modalOpen || fallbackOpen || accountOpen || zoomOpen || toolMoreOpen)
     return { bounds: base, hidden: true };
 
+  // AI 侧栏只占内容区右侧一条：原生视图缩掉这条宽度，页面在剩余区域重排，
+  // 而不是整块隐藏——这样「边看页面边看 AI 上下文」才成立。
+  const side = el('agentSide');
+  if (side && !side.hidden) {
+    const w = Math.round(side.getBoundingClientRect().width);
+    if (w > 0 && w < base.width) {
+      return {
+        bounds: { x: base.x, y: base.y, width: base.width - w, height: base.height },
+        hidden: false,
+      };
+    }
+  }
+
   const findBar = el('findBar');
   const stage = el('stage');
   if (!findBar || !stage || findBar.hidden) return { bounds: base, hidden: false };
@@ -435,7 +448,12 @@ if (IS_ELECTRON) {
       tab.hist.push(url);
       tab.histIdx = tab.hist.length - 1;
     }
-    if (tabId === state.activeId) syncChrome();
+    if (tabId === state.activeId) {
+      syncChrome();
+      // AI 侧栏跟随当前页导航刷新（只展示，不影响导航本身）
+      const side = $('agentSide');
+      if (side && !side.hidden) void refreshAgentSide();
+    }
     saveState();
   });
   // 音频状态：哪个标签在出声 / 是否静音
@@ -2821,6 +2839,11 @@ let omniAbort = null;
 let omniOnline = null; // null=未知；true/false 为引擎可达性（驱动降级）
 let omniRows = []; // 当前下拉的扁平行：{url, title, kind}
 let omniSelected = 0;
+// 联网建议：默认关闭（local-first 零请求承诺）。状态与主进程 suggest.json 对齐，
+// 只有 status.enabled===true 且用户正在输入时才会经 IPC 走主进程受控代理。
+let suggestOnlineEnabled = false;
+let suggestSeq = 0;
+let suggestCache = new Map(); // 查询词 → 建议文本数组，避免逐键请求
 
 /** 引擎的 engineHint（!g / !bd 等）映射到本浏览器的搜索引擎表 */
 function omniEngineFor(parse) {
@@ -2933,11 +2956,145 @@ function handleAddrInput(raw) {
     return;
   }
   showSuggestFor(q); // 即时本地命中（也是引擎不可达时的最终形态）
+  if (suggestOnlineEnabled) pullRemoteSuggest(q); // 可选联网建议：默认关，主进程受控代理
   if (omniOnline === false) return;
   clearTimeout(omniTimer);
   omniTimer = setTimeout(() => {
     omniQuery(q);
   }, OMNI_DEBOUNCE_MS);
+}
+
+/** 联网建议词 → 外跳搜索 URL：用当前输入前缀引擎，否则用默认引擎 */
+function remoteSuggestUrl(text, input) {
+  const engine = engineForInput(input) || allEngines()[state.settings.engine] || SEARCH_ENGINES.bing;
+  return engineUrl(engine, text);
+}
+
+/**
+ * 拉取并合并联网建议。仅在开关开启时发请求（走主进程 suggest:query，UI 不放宽 CSP）。
+ * 三层防护：查询词缓存、序号防抖、响应回来时输入框仍匹配——任一不满足就丢弃。
+ */
+async function pullRemoteSuggest(q) {
+  if (!suggestOnlineEnabled || !window.omnibox || !window.omnibox.suggestQuery) return;
+  const query = String(q || '').trim();
+  if (query.length < 2) return;
+  const seq = ++suggestSeq;
+  let texts = suggestCache.get(query);
+  if (!texts) {
+    try {
+      const r = await window.omnibox.suggestQuery(query);
+      if (seq !== suggestSeq || !r || !r.ok || !Array.isArray(r.items)) return;
+      texts = r.items.map((it) => it.text).filter(Boolean);
+      suggestCache.set(query, texts);
+      if (suggestCache.size > 100) suggestCache.delete(suggestCache.keys().next().value);
+    } catch {
+      return; // 联网建议失败是增强项失效，绝不影响本地建议与回车导航
+    }
+  }
+  if (seq !== suggestSeq) return;
+  appendRemoteSuggestRows(query, texts || []);
+}
+
+/** 把联网建议追加到当前下拉（不重建、不覆盖本地/引擎行），保留键盘选中态 */
+function appendRemoteSuggestRows(input, texts) {
+  const box = $('suggest');
+  if (box.hidden || document.activeElement !== $('addrInput')) return;
+  if ($('addrInput').value.trim() !== input) return;
+  const existing = new Set(omniRows.map((r) => r.url));
+  let added = 0;
+  for (const text of texts) {
+    const url = remoteSuggestUrl(text, input);
+    if (existing.has(url)) continue;
+    existing.add(url);
+    const idx = omniRows.length;
+    omniRows.push({ url, title: text, kind: '联网' });
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sg-item';
+    btn.setAttribute('data-omni', String(idx));
+    const fav = document.createElement('span');
+    fav.className = 'sg-fav';
+    fav.style.background = 'var(--accent)';
+    fav.textContent = '↗';
+    const main = document.createElement('span');
+    main.className = 'sg-main';
+    const t = document.createElement('span');
+    t.className = 'sg-t';
+    t.textContent = text;
+    const u = document.createElement('span');
+    u.className = 'sg-u';
+    u.textContent = input;
+    main.append(t, u);
+    const k = document.createElement('span');
+    k.className = 'sg-kind';
+    k.textContent = '联网';
+    btn.append(fav, main, k);
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', () => omniExecute(idx));
+    box.insertBefore(btn, box.querySelector('.sg-filters') || null);
+    added += 1;
+    if (added >= 6) break;
+  }
+  if (added) omniMarkSelected();
+}
+
+/** 启动时同步联网建议开关状态（默认关闭，用户不配置就零请求） */
+async function initSuggestStatus() {
+  if (!window.omnibox || !window.omnibox.suggestStatus) return;
+  try {
+    const s = await window.omnibox.suggestStatus();
+    suggestOnlineEnabled = !!(s && s.ok && s.enabled && s.hasEndpoint);
+    reflectSuggestStatus(s);
+  } catch {
+    suggestOnlineEnabled = false;
+  }
+}
+
+/** 把主进程状态回填到设置面板控件 */
+function reflectSuggestStatus(s) {
+  const toggle = $('suggestToggle');
+  const endpoint = $('suggestEndpoint');
+  const status = $('suggestStatus');
+  if (!toggle || !endpoint || !status) return;
+  const enabled = !!(s && s.ok && s.enabled);
+  toggle.checked = enabled;
+  endpoint.value = s && typeof s.endpoint === 'string' ? s.endpoint : '';
+  const usable = enabled && !!(s && s.hasEndpoint);
+  suggestOnlineEnabled = usable;
+  status.textContent = !enabled
+    ? '未启用 · 完全离线（零请求）'
+    : usable
+      ? '已启用 · 输入词经主进程代理查询'
+      : '已开启但未填服务地址 · 仍为零请求';
+}
+
+/** 设置面板接线：Web 模式禁用；改动写入主进程 suggest.json（永不存明文凭据） */
+function wireSuggestSettings() {
+  const toggle = $('suggestToggle');
+  const endpoint = $('suggestEndpoint');
+  const status = $('suggestStatus');
+  if (!toggle || !endpoint || !status) return;
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.suggestConfigure) {
+    toggle.disabled = true;
+    endpoint.disabled = true;
+    status.textContent = '仅桌面版可用';
+    return;
+  }
+  initSuggestStatus();
+  const apply = async () => {
+    try {
+      const s = await window.omnibox.suggestConfigure({
+        enabled: toggle.checked,
+        endpoint: endpoint.value.trim(),
+      });
+      reflectSuggestStatus(s);
+      toast(s && s.ok ? '联网建议设置已保存' : '保存失败：' + (s?.error || '未知错误'));
+    } catch (e) {
+      toast('保存失败：' + (e?.message || e));
+    }
+  };
+  toggle.addEventListener('change', apply);
+  endpoint.addEventListener('change', apply);
 }
 
 async function omniQuery(q) {
@@ -3205,6 +3362,10 @@ function showSuggestFor(query) {
   }
 
   const pool = [];
+  // 当前打开的标签优先：Chrome 式「输入即匹配已开页面」，纯本地、零请求。
+  state.tabs.forEach((t) => {
+    if (t.url && t.url !== 'about:blank') pool.push({ kind: '标签页', url: t.url, title: t.title || '' });
+  });
   state.history.forEach((h) => pool.push({ kind: '历史', url: h.url, title: h.title }));
   state.bookmarks.forEach((b) => pool.push({ kind: '书签', url: b.url, title: b.title }));
   state.shortcuts.forEach((s) => pool.push({ kind: '快捷', url: s.url, title: s.title }));
@@ -5217,6 +5378,15 @@ function renderSettingsPanel(body) {
           <span></span>
         </label>
       </div>
+      <div class="set-row col" id="suggestRow">
+        <div class="lbl">联网搜索建议<small>默认关闭：地址栏只从本机历史 / 书签 / 已开标签联想，不发任何网络请求。开启后需填写自建建议服务地址（https 或本机），输入词经主进程代理查询，点选仍走你选的搜索引擎。</small></div>
+        <label class="switch">
+          <input type="checkbox" id="suggestToggle">
+          <span></span>
+        </label>
+        <input id="suggestEndpoint" type="text" placeholder="建议服务地址，如 https://api.example.com/suggest?q=%s" spellcheck="false" aria-label="建议服务地址">
+        <div class="set-hint" id="suggestStatus">未启用 · 完全离线</div>
+      </div>
       <div class="set-row col">
         <div class="lbl">自定义搜索引擎<small>搜索地址用 %s 表示关键词（如 https://zh.wikipedia.org/wiki/%s）；前缀别名用于地址栏快捷切换（如 wk 维基）。</small></div>
         <div id="customEngineList" class="ce-list"></div>
@@ -5854,6 +6024,8 @@ function renderSettingsPanel(body) {
     saveState();
     toast(e.target.checked ? '链接将在新标签页打开' : '链接将在当前标签页打开');
   });
+
+  wireSuggestSettings();
 
   $('resetShortcuts').addEventListener('click', () => {
     if (!confirm('恢复为默认快捷入口？当前自定义的快捷方式会被覆盖。')) return;
@@ -8669,6 +8841,59 @@ function agentCloseTab(id) {
 }
 
 /** 把主进程推来的状态画到顶栏（也可能来自面板里的按钮操作） */
+/** 当前页上下文渲染到常驻侧栏（纯文本，escapeHtml 防注入） */
+function renderAgentSide(ctx) {
+  const body = $('agentSideBody');
+  if (!body) return;
+  if (!ctx || !ctx.ok) {
+    body.innerHTML =
+      '<div class="as-empty">' +
+      (ctx && ctx.reason === 'blank'
+        ? '当前是起始页，打开任意网页后即可读取上下文。'
+        : '暂时读不到当前页上下文。') +
+      '</div>';
+    return;
+  }
+  body.innerHTML =
+    '<span class="as-label">标题</span><span class="as-text">' +
+    escapeHtml(ctx.title || '（无标题）') +
+    '</span>' +
+    '<span class="as-label">网址</span><span class="as-url">' +
+    escapeHtml(ctx.url) +
+    '</span>' +
+    '<span class="as-label">正文摘要</span><span class="as-text">' +
+    escapeHtml(ctx.text ? ctx.text.slice(0, 600) : '（页面无可读正文）') +
+    '</span>';
+}
+
+/** 拉取一次当前页上下文并渲染；AI 模式关闭或主进程不可用时静默跳过 */
+async function refreshAgentSide() {
+  const side = $('agentSide');
+  if (!side || side.hidden) return;
+  if (!window.omnibox || !window.omnibox.agentContext) return;
+  try {
+    const ctx = await window.omnibox.agentContext();
+    renderAgentSide(ctx);
+  } catch {
+    renderAgentSide(null);
+  }
+}
+
+function showAgentSide() {
+  const side = $('agentSide');
+  if (!side || !side.dataset.userClosed) {
+    if (side) side.hidden = false;
+    void refreshAgentSide();
+  }
+  syncStageBounds();
+}
+
+function hideAgentSide() {
+  const side = $('agentSide');
+  if (side) side.hidden = true;
+  syncStageBounds();
+}
+
 function renderAgentBar(s) {
   const bar = $('agentBar');
   if (!bar) return;
@@ -8680,9 +8905,11 @@ function renderAgentBar(s) {
   if (btn) btn.classList.toggle('ag-on', on);
   if (badge) badge.hidden = !on;
   if (!on) {
+    hideAgentSide();
     syncStageBounds();
     return;
   }
+  showAgentSide();
 
   const cur = s.current;
   const running = !!(cur && cur.status === 'running');
@@ -9016,6 +9243,9 @@ async function toggleAgentMode() {
     agentStateCache = s;
     renderAgentBar(s);
     if (!on) {
+      const side = $('agentSide');
+      if (side) delete side.dataset.userClosed;
+      renderAgentBar(s); // 重新展开常驻侧栏
       toast('AI 驾驶模式已开启 · 本机控制服务已启动');
       openDrawer('agent');
     } else toast('AI 驾驶模式已关闭 · 服务已停止');
@@ -9032,6 +9262,14 @@ function initAgentUI() {
   }
   btn.addEventListener('click', toggleAgentMode);
   $('agentTimeline').addEventListener('click', () => openDrawer('agent'));
+  // 常驻侧栏：刷新 / 收起（收起后本次会话不再自动展开，直到重新开启 AI 模式）
+  $('agentSideRefresh')?.addEventListener('click', () => void refreshAgentSide());
+  $('agentSideClose')?.addEventListener('click', () => {
+    const side = $('agentSide');
+    if (side) side.dataset.userClosed = '1';
+    hideAgentSide();
+  });
+  $('agentSideExpand')?.addEventListener('click', () => openDrawer('agent'));
   $('agentPause').addEventListener('click', async () => {
     const paused = !(agentStateCache && agentStateCache.paused);
     try {
@@ -10859,6 +11097,7 @@ function init() {
   bindZoomMenu();
   bindToolMoreMenu();
   initAgentUI();
+  initSuggestStatus();
   initRoundtableUI();
   initDesktopUI();
   initPerfProbe();

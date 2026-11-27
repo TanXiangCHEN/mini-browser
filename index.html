@@ -424,6 +424,20 @@
       <!-- 内容区 -->
       <main class="stage" id="stage">
         <div class="frames" id="frames"></div>
+        <!-- AI 驾驶常驻侧栏：显示当前页上下文，原生视图按 stage 实测矩形自动让位 -->
+        <aside class="agent-side" id="agentSide" hidden aria-label="AI 当前页上下文">
+          <div class="as-head">
+            <span class="as-title">当前页上下文</span>
+            <button class="icon-btn" id="agentSideRefresh" type="button" title="刷新上下文" aria-label="刷新上下文">↻</button>
+            <button class="icon-btn" id="agentSideClose" type="button" title="收起侧栏" aria-label="收起侧栏">×</button>
+          </div>
+          <div class="as-body" id="agentSideBody">
+            <div class="as-empty">开启 AI 驾驶模式后，这里会显示当前页的标题、网址与正文摘要。</div>
+          </div>
+          <div class="as-foot">
+            <button class="btn ghost" id="agentSideExpand" type="button">在面板中查看完整记录</button>
+          </div>
+        </aside>
         <div class="findbar" id="findBar" hidden>
           <input
             class="find-input"

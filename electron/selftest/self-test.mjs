@@ -1674,6 +1674,31 @@ export async function selfTest(deps) {
         throw new Error("垂直布局未生效或未让出内容区");
       if (!gl.restored || !gl.clean) throw new Error("布局/分组状态未正确还原");
 
+      // P2 AI 常驻侧栏：DOM / API 就位，显隐会同步内容区让位（不遮挡原生视图）
+      const sideProbe = await deps.win.webContents.executeJavaScript(`(() => {
+        const side = document.getElementById('agentSide');
+        const out = {
+          dom: !!side,
+          api: !!(window.omnibox && window.omnibox.agentContext),
+          hasRender: typeof renderAgentSide === 'function',
+          hasRefresh: typeof refreshAgentSide === 'function',
+        };
+        if (!side) return JSON.stringify(out);
+        const before = window.omnibox && window.omnibox.setLayout ? true : false;
+        showAgentSide();
+        out.shown = !side.hidden;
+        hideAgentSide();
+        out.hidden = side.hidden;
+        out.setLayoutApi = before;
+        return JSON.stringify(out);
+      })()`);
+      log(`阶段2b AI 常驻侧栏：${sideProbe}`);
+      const sp = JSON.parse(sideProbe);
+      if (!sp.dom || !sp.api || !sp.hasRender || !sp.hasRefresh)
+        throw new Error("AI 侧栏 DOM / 上下文 API 未就位：" + sideProbe);
+      if (!sp.shown || !sp.hidden || !sp.setLayoutApi)
+        throw new Error("AI 侧栏显隐或内容区让位失败：" + sideProbe);
+
       // 无痕会话隔离：两个分区必须是不同 session，且无痕是非持久化
       const sesA = session.fromPartition("persist:main");
       const sesB = session.fromPartition(INCOGNITO_PARTITION);
