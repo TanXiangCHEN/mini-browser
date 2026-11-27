@@ -24,6 +24,7 @@ import net from 'node:net';
 import vm from 'node:vm';
 import { spawn } from 'node:child_process';
 import { readUiSource } from './ui-source.mjs';
+import { readPageContext, compactContext } from '../electron/agent/context.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const argv = process.argv.slice(2);
@@ -199,9 +200,24 @@ function staticChecks() {
       'agentConnectText',
       'agentCopyConnect',
       'onAgentState',
+      'agentContext',
     ])
       has(s, k + ':');
     return hasRe(s, /on\(\s*(['"])omnibox:agent-state\1\s*,\s*h\s*\)/);
+  });
+  check('P2 常驻侧栏：agent:context 走守卫 + UI 侧栏跟随导航', () => {
+    // IPC 注册在 p1/register.mjs（主进程零增行，行数契约 <6400）
+    const p1 = read('electron/p1/register.mjs');
+    has(p1, '"agent:context"');
+    has(p1, 'readPageContext(getActiveWc())');
+    has(p1, 'wrap('); // 走 assertTrustedSender 守卫
+    const ui = readUiSource(ROOT);
+    has(ui, 'id="agentSide"');
+    has(ui, 'function refreshAgentSide()');
+    has(ui, 'function showAgentSide()');
+    has(ui, 'function hideAgentSide()');
+    has(ui, 'renderAgentSide(ctx)');
+    return true;
   });
   check('脚本字符串可解析且自包含', () => {
     new Function(HUD_SOURCE); // eslint-disable-line no-new-func
@@ -936,6 +952,45 @@ if (!ONLY_E2E) {
   staticChecks();
   await bridgeChecks();
   scriptChecks();
+  // P2：当前页上下文读取器——纯函数级验证，不依赖 Electron
+  {
+    const empty = await readPageContext(null);
+    if (empty.ok !== false) {
+      failures.push('readPageContext(null) 应返回 ok=false');
+      console.log('  FAIL  P2 上下文：空 wc 防护');
+    } else {
+      pass += 1;
+      console.log('  ok  P2 上下文：空 wc 防护');
+    }
+    const fakeWc = {
+      isDestroyed: () => false,
+      getURL: () => 'https://example.com/a',
+      getTitle: () => '示例页面',
+      executeJavaScript: async () => '  一段  正文  摘要  ',
+    };
+    const ctx = await readPageContext(fakeWc);
+    const good =
+      ctx.ok &&
+      ctx.title === '示例页面' &&
+      ctx.url === 'https://example.com/a' &&
+      ctx.text.includes('一段') &&
+      compactContext(ctx).includes('example.com');
+    if (!good) {
+      failures.push('readPageContext 正常页读取 / compactContext 压缩');
+      console.log('  FAIL  P2 上下文：正常页读取与压缩');
+    } else {
+      pass += 1;
+      console.log('  ok  P2 上下文：正常页读取与压缩');
+    }
+    const blank = await readPageContext({ ...fakeWc, getURL: () => 'about:blank' });
+    if (blank.ok !== false || blank.reason !== 'blank') {
+      failures.push('readPageContext 起始页应返回 blank');
+      console.log('  FAIL  P2 上下文：起始页不读取');
+    } else {
+      pass += 1;
+      console.log('  ok  P2 上下文：起始页不读取');
+    }
+  }
 }
 if (WITH_E2E) await e2eChecks();
 

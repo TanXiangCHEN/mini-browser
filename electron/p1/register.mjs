@@ -12,6 +12,8 @@ import { writeFileSync as fsWriteFile, unlinkSync as fsUnlinkSync } from "node:f
 import { createVaultEngine } from "../vault/engine.mjs";
 import { renderPdf, pdfFileName } from "../print/engine.mjs";
 import { createTranslateEngine } from "../translate/engine.mjs";
+import { registerSuggest } from "../suggest/provider.mjs";
+import { readPageContext } from "../agent/context.mjs";
 
 export function registerP1({
   ipcMain,
@@ -282,5 +284,16 @@ export function registerP1({
     wrap(() => translate.testEndpoint()),
   );
 
-  return { vault, translate, currentUrl, currentTitle };
+  // --- 地址栏联网建议：默认离线零请求；仅在显式配置 endpoint 后走主进程受控代理 ---
+  // provider 只返回建议文本，外跳 URL 由渲染层用它自己的搜索引擎生成（主进程不猜引擎）。
+  const suggest = registerSuggest({ ipcMain, userData, assertTrustedSender });
+
+  // AI 侧栏的当前页上下文：只读活动标签的 title / url / 正文摘要，走可信 UI 守卫。
+  // 不读输入值 / cookie / 令牌，摘要有长度上限，渲染层只拿到纯数据用于展示。
+  ipcMain.handle(
+    "agent:context",
+    wrap(() => readPageContext(getActiveWc())),
+  );
+
+  return { vault, translate, suggest, currentUrl, currentTitle };
 }

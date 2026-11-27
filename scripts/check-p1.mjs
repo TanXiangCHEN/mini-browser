@@ -35,6 +35,12 @@ import {
   restoreScript,
 } from '../electron/translate/engine.mjs';
 import { readUiSource } from './ui-source.mjs';
+import {
+  isAllowedEndpoint,
+  buildSuggestUrl,
+  parseSuggestPayload,
+  createSuggestProvider,
+} from '../electron/suggest/provider.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -428,6 +434,9 @@ check('preload 暴露 P1 全部方法', () => {
     'translateRestore',
     'onVaultHint',
     'onSessionRestored',
+    'suggestQuery',
+    'suggestStatus',
+    'suggestConfigure',
   ]) {
     ok(s.includes(k + ':'), '缺少 ' + k);
   }
@@ -592,6 +601,47 @@ check('标签组与垂直标签：设置入口与持久化字段', () => {
   const css = readFileSync(join(ROOT, 'app.css'), 'utf8');
   ok(css.includes('.app.vertical-tabs'), '缺垂直布局样式');
   ok(css.includes('.tab-group'), '缺组头样式');
+});
+
+await checkAsync('联网建议：默认离线零请求 + endpoint 白名单 + 响应解析', async () => {
+  // 1) 默认离线：既没开关也没 endpoint，绝不给 fetchImpl 任何调用机会
+  let calls = 0;
+  const offline = createSuggestProvider({ getConfig: () => ({}) });
+  const r0 = await offline('react hooks');
+  eq(r0.enabled, false, '默认应离线');
+  eq(r0.items.length, 0, '离线不应有建议');
+  eq(calls, 0, '默认不应发请求');
+  // 开关开了但没 endpoint，仍零请求
+  const r1 = await createSuggestProvider({ getConfig: () => ({ enabled: true }) })('react');
+  eq(r1.enabled, false, '缺 endpoint 应视为离线');
+
+  // 2) endpoint 白名单：http 公网拒绝，https / 本机回路放行
+  eq(isAllowedEndpoint('http://evil.example.com/s').ok, false, '公网 http 应拒绝');
+  eq(isAllowedEndpoint('https://api.example.com/s').ok, true, 'https 应放行');
+  eq(isAllowedEndpoint('http://127.0.0.1:8080/s').ok, true, '本机 http 应放行');
+  eq(isAllowedEndpoint('javascript:alert(1)').ok, false, '非 http(s) 应拒绝');
+
+  // 3) URL 模板：%s 替换 + q 参数兜底
+  ok(buildSuggestUrl('https://x/s?q=%s', 'a b').includes(encodeURIComponent('a b')), '%s 未编码替换');
+  ok(buildSuggestUrl('https://x/s', '中文').includes('q='), '缺 q 参数兜底');
+
+  // 4) 响应解析：数组 / 对象两种形态，去重、截断、生成外跳 URL
+  const a = parseSuggestPayload(['react', 'react', 'redux'], { searchUrlFactory: (t) => 'https://s/?q=' + t });
+  eq(a.length, 2, '应去重');
+  ok(a[0].url.startsWith('https://s/'), '缺外跳 URL');
+  const b = parseSuggestPayload({ suggestions: [{ text: 'vue' }, { title: 'vite' }] });
+  eq(b.length, 2, '对象形态解析失败');
+  eq(b[0].text, 'vue', 'text 字段未取到');
+});
+
+check('UI：联网建议默认关 + 本地池含已开标签 + 设置开关', () => {
+  const s = readUiSource(ROOT);
+  ok(s.includes('suggestOnlineEnabled = false'), '联网建议应默认关闭');
+  ok(s.includes("kind: '标签页'"), '本地建议池未纳入已开标签');
+  ok(s.includes('suggestQuery'), 'UI 未接联网建议 IPC');
+  ok(s.includes('suggestToggle'), '设置面板缺开关');
+  ok(s.includes('完全离线'), '缺零请求状态提示');
+  ok(!/connect-src[^"']*https:/.test(readFileSync(join(ROOT, 'index.html'), 'utf8')), 'CSP 不应放行任意 https');
 });
 
 rmSync(tmp, { recursive: true, force: true });

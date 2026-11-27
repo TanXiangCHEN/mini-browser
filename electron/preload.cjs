@@ -284,4 +284,12 @@ contextBridge.exposeInMainWorld('omnibox', {
 
   // 开发者工具：仅 UI 可用，作用于当前活动标签；内容视图不暴露这个 API
   toggleDevTools: () => ipcRenderer.invoke('devtools:toggle'),
+
+  // --- 地址栏联网建议：默认离线零请求，配置与请求都走主进程受控代理 ---
+  suggestQuery: (input) => ipcRenderer.invoke('suggest:query', { input }),
+  suggestStatus: () => ipcRenderer.invoke('suggest:status'),
+  suggestConfigure: (patch) => ipcRenderer.invoke('suggest:configure', patch || {}),
+
+  // --- AI 驾驶当前页上下文：只读摘要，经主进程守卫，供侧栏展示 ---
+  agentContext: () => ipcRenderer.invoke('agent:context'),
 });
