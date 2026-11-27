@@ -9,7 +9,7 @@
  *
  * 运行：npm run p1:check
  */
-import { existsSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,6 +23,7 @@ import {
   buildFillScript,
 } from '../electron/vault/engine.mjs';
 import { normalizePrintOptions, pdfFileName, isPdf, renderPdf } from '../electron/print/engine.mjs';
+import { registerP1 } from '../electron/p1/register.mjs';
 import { lookup, dictionarySize } from '../electron/translate/dictionary.mjs';
 import {
   createTranslateEngine,
@@ -414,9 +415,11 @@ check('preload 暴露 P1 全部方法', () => {
     'vaultSetup',
     'vaultUnlock',
     'vaultFill',
+    'vaultQuickFill',
     'vaultGenerate',
     'printInfo',
     'printPdf',
+    'printPreview',
     'printDialog',
     'translateGet',
     'translateSet',
@@ -424,6 +427,7 @@ check('preload 暴露 P1 全部方法', () => {
     'translatePage',
     'translateRestore',
     'onVaultHint',
+    'onSessionRestored',
   ]) {
     ok(s.includes(k + ':'), '缺少 ' + k);
   }
@@ -461,6 +465,133 @@ check('index.html：工具栏入口 + 三个设置分组 + Ctrl+P', () => {
     ok(s.includes(k), '缺少 ' + k);
   }
   ok(s.includes("key === 'p'"), '缺 Ctrl+P 快捷键');
+});
+
+console.log('[P1] 新增入口：Alt+V 直填 / 打印预览 -----------------------');
+
+function makeP1Harness() {
+  const userData = join(tmp, 'p1-wiring');
+  mkdirSync(userData, { recursive: true });
+  const handlers = new Map();
+  let url = 'https://example.com/login';
+  const injectedScripts = [];
+  const previewFiles = [];
+  const wc = {
+    getURL: () => url,
+    getTitle: () => '示例页',
+    executeJavaScript: async (script) => {
+      injectedScripts.push(script);
+      return { ok: true, filled: ['username', 'password'] };
+    },
+    printToPDF: async () => Buffer.from('%PDF-1.4\n%mock\n%%EOF'),
+  };
+  const p1 = registerP1({
+    ipcMain: {
+      handle: (name, fn) => handlers.set(name, fn),
+      on: () => {},
+    },
+    getWin: () => null,
+    getActiveWc: () => wc,
+    sendToUI: () => {},
+    userData,
+    writeFile: (file, buf) => writeFileSync(file, buf),
+    openPdfPreview: async (file) => {
+      previewFiles.push(file);
+      return { ok: true };
+    },
+  });
+  return {
+    p1,
+    handlers,
+    injectedScripts,
+    previewFiles,
+    setUrl: (u) => {
+      url = u;
+    },
+  };
+}
+
+await checkAsync('Alt+V 直填：站点由主进程判定，跨站/多条不猜，返回值无明文', async () => {
+  const h = makeP1Harness();
+  ok(h.p1.vault.setup(MASTER).ok, '建库失败');
+  ok(
+    h.p1.vault.add({ url: 'https://example.com/login', username: 'alice', password: SECRET }).ok,
+    '新增条目失败',
+  );
+  const quick = h.handlers.get('vault:quick-fill');
+  ok(typeof quick === 'function', '未注册 vault:quick-fill');
+
+  h.setUrl('https://evil.com/login');
+  const cross = await quick({}, {});
+  eq(cross.ok, false, '跨站必须拒绝');
+  eq(h.injectedScripts.length, 0, '跨站不得注入脚本');
+
+  h.setUrl('https://example.com/login');
+  const hit = await quick({}, {});
+  eq(hit.ok, true, '本站应填充成功');
+  eq(h.injectedScripts.length, 1, '本站应注入一次脚本');
+  ok(!JSON.stringify(hit).includes(SECRET), '返回值不得包含明文密码');
+
+  h.p1.vault.add({ url: 'https://example.com/login', username: 'bob', password: 'another-secret' });
+  const ambiguous = await quick({}, {});
+  eq(ambiguous.ok, false, '多条凭据不得猜测');
+  eq(h.injectedScripts.length, 1, '多条时不得再次注入');
+});
+
+await checkAsync('打印预览：临时 PDF 落盘 + 交给主进程查看器，不把字节交给 UI', async () => {
+  const h = makeP1Harness();
+  const preview = h.handlers.get('print:preview');
+  ok(typeof preview === 'function', '未注册 print:preview');
+  const r = await preview({}, { pageSize: 'A4', margin: 0.4 });
+  eq(r.ok, true, '预览应成功');
+  ok(existsSync(r.path), '临时 PDF 未落盘');
+  eq(isPdf(readFileSync(r.path)), true, '临时文件内容应为 PDF');
+  eq(h.previewFiles.length, 1, '应交由主进程打开一次');
+  eq(h.previewFiles[0], r.path, '打开的应是同一个临时文件');
+  ok(!('buffer' in r), '返回值不得携带 PDF 字节');
+});
+
+check('主进程：异常退出留痕与打印预览窗口', () => {
+  const s = readMainSource(ROOT);
+  ok(s.includes('markSessionCrash'), '缺崩溃留痕');
+  ok(s.includes('consumeSessionCrash'), '缺启动消费留痕');
+  ok(s.includes('omnibox:session-restored'), '缺恢复提示通道');
+  ok(s.includes('createPdfPreview'), '缺打印预览接线');
+  const preview = readFileSync(join(ROOT, 'electron/print/preview.mjs'), 'utf8');
+  ok(preview.includes('plugins: true'), '预览窗口未启用 PDF 查看器');
+  const restore = readFileSync(join(ROOT, 'electron/session/restore.mjs'), 'utf8');
+  ok(restore.includes('cleanupStalePdfPreviews'), '缺过期预览清理');
+});
+
+check('UI：Alt+V 直填与预览按钮', () => {
+  const s = readUiSource(ROOT);
+  ok(s.includes("action === 'vault-quick-fill'"), '缺主进程转发处理');
+  ok(s.includes('quickFillVault'), '缺直填实现');
+  ok(s.includes('key === \'v\''), '缺 Alt+V 快捷键');
+  ok(s.includes("preview.textContent = '预览'"), '缺预览按钮');
+  ok(s.includes('标签已从上次会话恢复'), '缺会话恢复提示');
+});
+
+check('快捷键：Ctrl+1..9 / Alt+Home / F5 双焦点路径一致', () => {
+  const main = readMainSource(ROOT);
+  const ui = readUiSource(ROOT);
+  ok(main.includes('/^[1-9]$/.test(key)'), '主进程缺 Ctrl+1..9');
+  ok(ui.includes('/^[1-9]$/.test(key)'), 'UI 缺 Ctrl+1..9');
+  ok(main.includes('"home"'), '主进程缺 Alt+Home 转发');
+  ok(ui.includes("action === 'home'"), 'UI 缺 home 处理');
+  ok(main.includes('input.key === "F5"'), '主进程缺 F5');
+  ok(ui.includes("e.key === 'F5'"), 'UI 缺 F5');
+});
+
+check('标签组与垂直标签：设置入口与持久化字段', () => {
+  const ui = readUiSource(ROOT);
+  ok(ui.includes('data-tab-layout="vertical"'), '设置面板缺布局开关');
+  ok(ui.includes('applyTabLayout'), '缺布局应用函数');
+  ok(ui.includes('state.groups'), '缺标签组状态');
+  ok(ui.includes('groupId:'), '缺标签组归属持久化');
+  const css = readFileSync(join(ROOT, 'app.css'), 'utf8');
+  ok(css.includes('.app.vertical-tabs'), '缺垂直布局样式');
+  ok(css.includes('.tab-group'), '缺组头样式');
 });
 
 rmSync(tmp, { recursive: true, force: true });

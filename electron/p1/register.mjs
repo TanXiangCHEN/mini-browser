@@ -8,7 +8,7 @@
  * 避免被伪造的调用方骗出凭据或打印别的页面。
  */
 import { join } from "node:path";
-import { writeFileSync as fsWriteFile } from "node:fs";
+import { writeFileSync as fsWriteFile, unlinkSync as fsUnlinkSync } from "node:fs";
 import { createVaultEngine } from "../vault/engine.mjs";
 import { renderPdf, pdfFileName } from "../print/engine.mjs";
 import { createTranslateEngine } from "../translate/engine.mjs";
@@ -21,6 +21,7 @@ export function registerP1({
   sendToUI,
   userData,
   getReputation = () => null,
+  openPdfPreview = null,
   writeFile = null,
   fetchImpl = globalThis.fetch,
   assertTrustedSender = null,
@@ -143,6 +144,34 @@ export function registerP1({
       return { ok: !!r?.ok, filled: r?.filled || [], reason: r?.reason || "", site: verdict.site };
     }),
   );
+  /**
+   * Alt+V 一键填充：站点由主进程的当前标签决定，不信任渲染层传来的 URL。
+   * 只在「当前站点恰好一条凭据」时自动填；多条时要求用户显式选择，绝不猜。
+   * 明文密码只存在于注入脚本里，返回值仍不含任何凭据。
+   */
+  ipcMain.handle(
+    "vault:quick-fill",
+    wrap(async () => {
+      if (vault.getState().locked) return { ok: false, error: "保险库已锁定，请先解锁" };
+      const url = currentUrl();
+      const candidates = vault.matches(url);
+      if (!candidates.length)
+        return { ok: false, error: "当前站点没有已保存的凭据", site: vault.siteOf(url) };
+      if (candidates.length > 1)
+        return {
+          ok: false,
+          error: "当前站点有多条凭据，请点钥匙图标选择",
+          count: candidates.length,
+        };
+      const wc = getActiveWc();
+      if (!wc || typeof wc.executeJavaScript !== "function")
+        return { ok: false, error: "当前没有可用标签页" };
+      const verdict = vault.fillVerdict(url, candidates[0].id);
+      if (!verdict.ok) return verdict;
+      const r = await wc.executeJavaScript(verdict.script);
+      return { ok: !!r?.ok, filled: r?.filled || [], reason: r?.reason || "", site: verdict.site };
+    }),
+  );
 
   /** 内容脚本只上报「此页有密码框」，绝不上报用户输入。 */
   ipcMain.on("vault:login-detected", (event, payload) => {
@@ -192,6 +221,37 @@ export function registerP1({
       if (!wc || typeof wc.print !== "function") return { ok: false, error: "当前标签页不可打印" };
       wc.print({ silent: false, printBackground: opts.background !== false, deviceName: "" });
       return { ok: true };
+    }),
+  );
+  /**
+   * 打印预览：先把当前页渲染成 PDF 临时文件，再交给主进程用 Chromium 内置
+   * PDF 查看器打开。走独立窗口而不是 UI iframe —— UI 的 CSP 明确禁止 frame-src，
+   * 不能为了预览放宽它；也不会把 PDF 字节交给渲染进程。
+   */
+  ipcMain.handle(
+    "print:preview",
+    wrap(async (opts = {}) => {
+      const wc = getActiveWc();
+      const { buffer, options } = await renderPdf(wc, opts);
+      const file = join(userData, `print-preview-${process.pid}-${Date.now()}.pdf`);
+      (writeFile || fsWriteFile)(file, buffer);
+      const opened = typeof openPdfPreview === "function"
+        ? await openPdfPreview(file)
+        : { ok: true };
+      if (!opened?.ok) {
+        try {
+          fsUnlinkSync(file);
+        } catch {
+          /* 清理失败留待启动时的过期文件清理 */
+        }
+      }
+      return {
+        ok: !!opened?.ok,
+        error: opened?.error,
+        path: file,
+        size: buffer.length,
+        options,
+      };
     }),
   );
 

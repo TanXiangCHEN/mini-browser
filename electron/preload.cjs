@@ -150,10 +150,12 @@ contextBridge.exposeInMainWorld('omnibox', {
   vaultGenerate: (length, noSymbols) =>
     ipcRenderer.invoke('vault:generate', { length: length || 20, noSymbols: !!noSymbols }),
   vaultFill: (id) => ipcRenderer.invoke('vault:fill', { id }),
+  vaultQuickFill: () => ipcRenderer.invoke('vault:quick-fill'),
 
   // --- P1 日常可用项：打印 / 另存为 PDF ---
   printInfo: () => ipcRenderer.invoke('print:info'),
   printPdf: (opts) => ipcRenderer.invoke('print:pdf', opts || {}),
+  printPreview: (opts) => ipcRenderer.invoke('print:preview', opts || {}),
   printDialog: (opts) => ipcRenderer.invoke('print:dialog', opts || {}),
 
   // --- P1 日常可用项：页面翻译（划词离线 / 整页可选端点） ---
@@ -173,6 +175,7 @@ contextBridge.exposeInMainWorld('omnibox', {
   readerState: (tabId) => ipcRenderer.invoke('reader:state', { tabId: String(tabId || '') }),
 
   // --- 主进程 → UI 事件 ---
+  onSessionRestored: (h) => on('omnibox:session-restored', h),
   onVaultHint: (h) => on('omnibox:vault-hint', h),
   onReputationUpdate: (h) => on('omnibox:reputation-update', h),
   onPrivacyUpdate: (h) => on('omnibox:privacy-update', h),

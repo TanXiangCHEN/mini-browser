@@ -137,6 +137,8 @@ import { createReputationEngine } from "./reputation/engine.mjs";
 import { registerUpdateIpc } from "./update-center.mjs";
 import { sourceCandidates } from "./update-channel.mjs";
 import { registerP1 } from "./p1/register.mjs";
+import { markSessionCrash, consumeSessionCrash, cleanupStalePdfPreviews } from "./session/restore.mjs";
+import { createPdfPreview } from "./print/preview.mjs";
 import { registerAccount } from "./account/register.mjs";
 import { createTranslator } from "./translate/translator.mjs";
 import { createTranslateServer, newEndpointToken } from "./translate/server.mjs";
@@ -3344,13 +3346,16 @@ function ensureView(tabId, url, opts = {}) {
     // 崩溃与「被站点拒绝嵌入」是两件事，必须给不同 UI：原来复用同一张卡，
     // 用户会看到「这个页面可能不允许被嵌入」这种与事实不符的解释。
     const reason = String(details?.reason || "crashed");
+    const url = wc.getURL(), crashy = ["crashed", "oom", "abnormal-exit"].includes(reason);
     sendToUI("omnibox:tab-crash", {
       tabId,
       reason,
-      url: wc.getURL(),
+      url,
       // 只有 crash / oom 这类偶发原因才值得自动重试一次；killed 等属于主动行为
-      retryable: reason === "crashed" || reason === "oom" || reason === "abnormal-exit",
+      retryable: crashy,
     });
+    // 只记偶发崩溃；killed（主动/系统回收）不算，写入失败绝不影响页面
+    if (crashy) markSessionCrash(app.getPath("userData"), url, reason);
   });
 
   // 页面内 window.open / target=_blank → 新标签页（真浏览器行为）
@@ -3403,6 +3408,22 @@ function ensureView(tabId, url, opts = {}) {
         wc.toggleDevTools();
         return;
       }
+    }
+    // Alt+V 直填 / Alt+Home 主页 / F5 刷新 / Ctrl+1..9 跳标签（与 UI 焦点同语义）
+    if (input.alt && !ctrl && !input.shift && (key === "v" || input.key === "Home")) {
+      event.preventDefault();
+      sendToUI("omnibox:shortcut", key === "v" ? "vault-quick-fill" : "home");
+      return;
+    }
+    if (input.key === "F5") {
+      event.preventDefault();
+      wc.reload();
+      return;
+    }
+    if (ctrl && !input.alt && !input.shift && /^[1-9]$/.test(key)) {
+      event.preventDefault();
+      sendToUI("omnibox:shortcut", "switch-tab:" + (Number(key) - 1));
+      return;
     }
     // F11 全屏
     if (input.key === "F11") {
@@ -3726,6 +3747,8 @@ const STATE_FILE = join(app.getPath("userData"), "window-state.json");
 const PROXY_FILE = join(app.getPath("userData"), "proxy.json");
 /** 使用者自行维护的分流域名（相对内置清单「追加」，不覆盖） */
 const HOSTS_FILE = join(app.getPath("userData"), "proxy-hosts.json");
+/** 异常退出留痕：实现拆在 electron/session/restore.mjs，避免主进程回涨 */
+let pendingSessionRestore = null;
 
 function readProxySetting() {
   try {
@@ -3910,6 +3933,10 @@ function createWindow(opts = {}) {
     win.webContents.on("did-finish-load", () => {
       try {
         win.webContents.send("omnibox:window-ctx", { windowId: ctx.win.webContents.id });
+        if (pendingSessionRestore) {
+          win.webContents.send("omnibox:session-restored", pendingSessionRestore);
+          pendingSessionRestore = null;
+        }
       } catch {
         /* 忽略 */
       }
@@ -5333,7 +5360,7 @@ registerUiHandler(
   { deny: DENY_OBJ },
 );
 
-// P1 日常可用项：本地密码保险库 / 打印 PDF / 页面翻译
+// P1 日常可用项：本地密码保险库 / 打印 PDF（预览见 print/preview.mjs）/ 页面翻译
 const p1 = registerP1({
   ipcMain,
   dialog,
@@ -5342,6 +5369,7 @@ const p1 = registerP1({
   sendToUI,
   userData: app.getPath("userData"),
   getReputation: () => reputation,
+  openPdfPreview: createPdfPreview({ BrowserWindow, fs: nodeFs, isHeadless: () => process.env.OMNIBOX_HEADLESS === "1" }),
   writeFile: writeFileSync,
   assertTrustedSender,
 });
@@ -6104,6 +6132,8 @@ app.whenReady().then(async () => {
     mkdirSync(dir, { recursive: true });
     app.setPath("userData", dir);
   }
+  pendingSessionRestore = consumeSessionCrash(app.getPath("userData"));
+  cleanupStalePdfPreviews(app.getPath("userData"));
   Menu.setApplicationMenu(null); // 自绘 UI，不需要系统菜单
   // 内置翻译端点：只听本机回环，POST 需 token；启动失败不影响浏览（自定义端点仍可用）
   try {
