@@ -1,0 +1,1481 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>安装 Mini Browser · 本地安装中心</title>
+    <meta
+      name="description"
+      content="Mini Browser 本地安装中心：Windows 与 Android 安装包，取自本机构建产物。"
+    />
+    <style>
+      /* ==================== 设计语言：复刻浏览器起始页 ====================
+         同一套纸墨变量、字号阶梯与细线规则：
+         纸底 + 墨字 + 5% 幽灵衬线字；结构靠 1px 规则线与字距，不靠卡片与阴影。
+         与起始页的差异只有一处：这一页需要滚动阅读，所以底部状态条改为 sticky。 */
+      :root {
+        color-scheme: light;
+        --paper: #f4f1ea;
+        --paper-2: #ebe7de;
+        --ink: #1b1813;
+        --ink-2: #4e483e;
+        --ink-3: #6e685e;
+        --rule: rgba(27, 24, 19, 0.13);
+        --rule-2: rgba(27, 24, 19, 0.3);
+        --ghost: rgba(27, 24, 19, 0.052);
+        --chip: #1b1813;
+        --chip-ink: #f4f1ea;
+        --fs-xs: 11px;
+        --fs-sm: 12px;
+        --fs-md: 13px;
+        --fs-base: 14px;
+        --fs-lg: 15px;
+        --r-sm: 6px;
+        --r-md: 8px;
+        --r-pill: 999px;
+        --dur-2: 180ms;
+        --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+        --mono: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', monospace;
+        --serif: Georgia, 'Times New Roman', 'Songti SC', STSong, serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme='light']) {
+          color-scheme: dark;
+          --paper: #15130f;
+          --paper-2: #100e0b;
+          --ink: #f0ebe1;
+          --ink-2: #b7b0a3;
+          --ink-3: #8b8478;
+          --rule: rgba(240, 235, 225, 0.13);
+          --rule-2: rgba(240, 235, 225, 0.3);
+          --ghost: rgba(240, 235, 225, 0.048);
+          --chip: #f0ebe1;
+          --chip-ink: #15130f;
+        }
+      }
+      html[data-theme='dark'] {
+        color-scheme: dark;
+        --paper: #15130f;
+        --paper-2: #100e0b;
+        --ink: #f0ebe1;
+        --ink-2: #b7b0a3;
+        --ink-3: #8b8478;
+        --rule: rgba(240, 235, 225, 0.13);
+        --rule-2: rgba(240, 235, 225, 0.3);
+        --ghost: rgba(240, 235, 225, 0.048);
+        --chip: #f0ebe1;
+        --chip-ink: #15130f;
+      }
+      html[data-theme='light'] {
+        color-scheme: light;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+      }
+      body {
+        background: var(--paper);
+        color: var(--ink);
+        font-family:
+          'PingFang SC',
+          'Hiragino Sans GB',
+          'Microsoft YaHei',
+          system-ui,
+          -apple-system,
+          'Segoe UI',
+          sans-serif;
+        font-size: var(--fs-base);
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+        -webkit-tap-highlight-color: transparent;
+      }
+      a {
+        color: inherit;
+      }
+      button {
+        font: inherit;
+        color: inherit;
+      }
+      code {
+        font-family: var(--mono);
+      }
+      :focus-visible {
+        outline: 2px solid var(--ink);
+        outline-offset: 3px;
+      }
+
+      /* ---------- 纸纹与幽灵字 ---------- */
+      .grain {
+        position: fixed;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.15 0 0 0 -0.14'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+        background-size: 180px 180px;
+        opacity: 0.22;
+        mix-blend-mode: multiply;
+      }
+      html[data-theme='dark'] .grain {
+        opacity: 0.06;
+        mix-blend-mode: screen;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.15 0 0 0 -0.14'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+      }
+      @media (prefers-color-scheme: dark) {
+        html:not([data-theme='light']) .grain {
+          opacity: 0.06;
+          mix-blend-mode: screen;
+          background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.15 0 0 0 -0.14'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+        }
+      }
+      .ghost {
+        position: absolute;
+        left: 50%;
+        top: clamp(58px, 9vh, 110px);
+        transform: translateX(-50%);
+        z-index: 0;
+        font-family: var(--serif);
+        font-size: clamp(84px, 24vw, 380px);
+        font-weight: 400;
+        letter-spacing: 0.01em;
+        line-height: 0.82;
+        color: var(--ghost);
+        white-space: nowrap;
+        pointer-events: none;
+        user-select: none;
+      }
+
+      /* ---------- 骨架 ---------- */
+      .shell {
+        position: relative;
+        z-index: 2;
+        width: min(1180px, 100%);
+        margin: 0 auto;
+        padding: 0 clamp(20px, 4.4vw, 58px);
+      }
+
+      /* ---------- 顶栏 ---------- */
+      .top {
+        display: flex;
+        align-items: center;
+        gap: clamp(14px, 2vw, 26px);
+        padding: clamp(18px, 3.2vh, 30px) 0 clamp(10px, 1.6vh, 16px);
+      }
+      .logo {
+        flex: 0 0 auto;
+        font-size: 17px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+        color: var(--ink);
+        text-decoration: none;
+      }
+      .logo sup {
+        margin-left: 1px;
+        font-size: 0.5em;
+        font-weight: 700;
+        vertical-align: super;
+        opacity: 0.7;
+      }
+      .nav {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: clamp(16px, 2.4vw, 34px);
+      }
+      .nav a {
+        padding: 4px 0;
+        border-bottom: 1px solid transparent;
+        color: var(--ink-2);
+        font-size: var(--fs-md);
+        font-weight: 500;
+        letter-spacing: 0.02em;
+        text-decoration: none;
+        white-space: nowrap;
+        transition:
+          color var(--dur-2) var(--ease-out),
+          border-color var(--dur-2) var(--ease-out);
+      }
+      .nav a:hover {
+        color: var(--ink);
+        border-color: var(--rule-2);
+      }
+      .acts {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .live {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--ink-3);
+        font-size: var(--fs-xs);
+        letter-spacing: 0.1em;
+        white-space: nowrap;
+      }
+      .live i {
+        width: 5px;
+        height: 5px;
+        border-radius: 50%;
+        background: var(--ink-3);
+      }
+      .live.bad {
+        color: var(--ink-2);
+      }
+      .live.bad i {
+        background: var(--ink);
+      }
+      .orb {
+        width: 34px;
+        height: 34px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--rule-2);
+        border-radius: 50%;
+        background: transparent;
+        color: var(--ink);
+        font-size: var(--fs-base);
+        line-height: 1;
+        cursor: pointer;
+        transition:
+          background var(--dur-2) var(--ease-out),
+          color var(--dur-2) var(--ease-out),
+          border-color var(--dur-2) var(--ease-out);
+      }
+      .orb:hover {
+        background: var(--chip);
+        color: var(--chip-ink);
+        border-color: var(--chip);
+      }
+
+      /* ---------- 首屏 ---------- */
+      .hero {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: clamp(28px, 5vw, 80px);
+        padding: clamp(44px, 8vh, 92px) 0 clamp(30px, 5vh, 56px);
+      }
+      .lead {
+        min-width: 0;
+      }
+      .eyebrow {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin: 0;
+        color: var(--ink-3);
+        font-size: var(--fs-xs);
+        font-weight: 600;
+        letter-spacing: 0.26em;
+        text-transform: uppercase;
+      }
+      .eyebrow::before {
+        content: '';
+        flex: 0 0 auto;
+        width: 36px;
+        height: 1px;
+        background: var(--rule-2);
+      }
+      h1 {
+        margin: 16px 0 0;
+        font-size: clamp(36px, 6.4vw, 88px);
+        font-weight: 800;
+        line-height: 0.94;
+        letter-spacing: -0.042em;
+      }
+      h1 em {
+        display: block;
+        padding-left: 0.06em;
+        font-family: var(--serif);
+        font-style: italic;
+        font-weight: 400;
+        font-size: 0.92em;
+        letter-spacing: -0.016em;
+      }
+      .aside {
+        flex: 0 1 400px;
+        max-width: 400px;
+        padding-bottom: 6px;
+      }
+      .para {
+        margin: 0 0 20px;
+        color: var(--ink-2);
+        font-size: var(--fs-md);
+        line-height: 1.85;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        gap: 22px;
+        flex-wrap: wrap;
+      }
+      .solid {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        padding: 12px 20px;
+        border-radius: var(--r-pill);
+        background: var(--chip);
+        color: var(--chip-ink);
+        font-size: var(--fs-md);
+        font-weight: 600;
+        letter-spacing: 0.03em;
+        text-decoration: none;
+        transition:
+          transform 160ms ease,
+          opacity 160ms ease;
+      }
+      .solid:hover {
+        transform: translateY(-2px);
+        opacity: 0.9;
+      }
+      .solid .arw {
+        transition: transform var(--dur-2) var(--ease-out);
+      }
+      .solid:hover .arw {
+        transform: translateX(3px);
+      }
+      .solid[aria-disabled='true'] {
+        opacity: 0.42;
+        pointer-events: none;
+      }
+      .solid[data-state='busy'] {
+        opacity: 0.7;
+        pointer-events: none;
+      }
+      .link {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 0 3px;
+        border: 0;
+        border-bottom: 1px solid var(--rule-2);
+        background: none;
+        color: var(--ink);
+        font-size: var(--fs-md);
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        text-decoration: none;
+        transition: border-color var(--dur-2) var(--ease-out);
+      }
+      .link:hover {
+        border-color: var(--ink);
+      }
+      .sign {
+        margin: 24px 0 0;
+        color: var(--ink-3);
+        font-size: var(--fs-xs);
+        letter-spacing: 0.1em;
+        opacity: 0.85;
+      }
+
+      /* ---------- 功能区 ---------- */
+      .panel {
+        border-top: 1px solid var(--rule);
+        padding: clamp(34px, 5vh, 58px) 0 clamp(46px, 8vh, 88px);
+      }
+      .cols {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: clamp(30px, 4.6vw, 68px);
+      }
+      .platform {
+        min-width: 0;
+      }
+      .sec {
+        margin-top: clamp(34px, 5vh, 58px);
+      }
+      .sec-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 14px;
+        padding-bottom: 12px;
+        border-bottom: 1px solid var(--ink);
+      }
+      .sec-head h2 {
+        margin: 0;
+        font-size: var(--fs-xs);
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .cnt {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--ink-3);
+        font-size: var(--fs-xs);
+        letter-spacing: 0.08em;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      /* 「本机」标记：按 UA 认出当前设备该装哪个包 */
+      .you {
+        padding: 1px 6px;
+        border: 1px solid var(--rule-2);
+        border-radius: var(--r-pill);
+        font-style: normal;
+        font-size: 10px;
+        letter-spacing: 0.06em;
+        color: var(--ink-2);
+      }
+
+      /* 下载行：与起始页站点行同构（图标 + 名称 + 行尾动作 + 下发丝线） */
+      .dl-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 15px 0;
+        border-bottom: 1px solid var(--rule);
+        color: var(--ink);
+        text-decoration: none;
+        transition: border-color var(--dur-2) var(--ease-out);
+      }
+      .dl-row:hover {
+        border-color: var(--rule-2);
+      }
+      .dl-row[aria-disabled='true'] {
+        opacity: 0.45;
+        pointer-events: none;
+      }
+      .glyph {
+        flex: 0 0 auto;
+        width: 26px;
+        height: 26px;
+        display: grid;
+        place-items: center;
+        border: 1px solid var(--rule-2);
+        border-radius: var(--r-sm);
+        font-size: var(--fs-xs);
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .dl-text {
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        min-width: 0;
+      }
+      .dl-text b {
+        font-size: var(--fs-md);
+        font-weight: 500;
+        letter-spacing: 0.01em;
+      }
+      .dl-text small {
+        overflow: hidden;
+        color: var(--ink-3);
+        font-size: var(--fs-xs);
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dl-size {
+        margin-left: auto;
+        color: var(--ink-2);
+        font-size: var(--fs-sm);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+      .dl-go {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: var(--ink-2);
+        font-size: var(--fs-xs);
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+      }
+      .dl-row:hover .dl-go {
+        color: var(--ink);
+      }
+      /* 点击后就地给状态：连接中 / 已开始 / 重试，不另开浮层 */
+      .dl-row[data-state='busy'] .dl-go,
+      .dl-row[data-state='done'] .dl-go,
+      .dl-row[data-state='error'] .dl-go {
+        color: var(--ink);
+      }
+      .dl-row[data-state='done'] .dl-go {
+        opacity: 0.72;
+      }
+      .dl-row[data-state='error'] .dl-go {
+        border-bottom: 1px solid var(--rule-2);
+      }
+
+      .facts {
+        display: grid;
+        grid-template-columns: 82px minmax(0, 1fr);
+        gap: 7px 14px;
+        margin: 16px 0 0;
+        font-size: var(--fs-sm);
+      }
+      .facts dt {
+        padding-top: 1px;
+        color: var(--ink-3);
+        font-size: var(--fs-xs);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .facts dd {
+        margin: 0;
+        color: var(--ink-2);
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+      }
+      .facts dd.mono {
+        font-family: var(--mono);
+        font-size: var(--fs-xs);
+        line-height: 1.7;
+      }
+      .copy {
+        margin-left: 8px;
+        padding: 0 0 1px;
+        border: 0;
+        border-bottom: 1px solid var(--rule-2);
+        background: none;
+        color: var(--ink-3);
+        font-size: var(--fs-xs);
+        letter-spacing: 0.04em;
+        cursor: pointer;
+        vertical-align: 1px;
+        transition:
+          color var(--dur-2) var(--ease-out),
+          border-color var(--dur-2) var(--ease-out);
+      }
+      .copy:hover {
+        color: var(--ink);
+        border-color: var(--ink);
+      }
+
+      .steps {
+        margin: 18px 0 0;
+        padding: 0;
+        list-style: none;
+        counter-reset: s;
+      }
+      .steps li {
+        position: relative;
+        padding: 11px 0 11px 30px;
+        border-bottom: 1px solid var(--rule);
+        color: var(--ink-2);
+        font-size: var(--fs-md);
+        line-height: 1.75;
+      }
+      .steps li:last-child {
+        border-bottom: 0;
+      }
+      .steps li::before {
+        counter-increment: s;
+        content: counter(s, decimal-leading-zero);
+        position: absolute;
+        left: 0;
+        top: 13px;
+        color: var(--ink-3);
+        font-size: var(--fs-xs);
+        letter-spacing: 0.06em;
+        font-variant-numeric: tabular-nums;
+      }
+      .note {
+        margin: 14px 0 0;
+        padding-left: 12px;
+        border-left: 1px solid var(--rule-2);
+        color: var(--ink-3);
+        font-size: var(--fs-xs);
+        line-height: 1.75;
+      }
+      .note b {
+        color: var(--ink-2);
+        font-weight: 600;
+      }
+      .note code {
+        font-size: 10.5px;
+      }
+
+      /* ---------- 局域网 ---------- */
+      .lan-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 13px 0;
+        border-bottom: 1px solid var(--rule);
+      }
+      .lan-row .iface {
+        flex: 0 0 auto;
+        min-width: 54px;
+        color: var(--ink-3);
+        font-size: var(--fs-xs);
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+      .lan-row code {
+        min-width: 0;
+        color: var(--ink);
+        font-size: var(--fs-sm);
+        overflow-wrap: anywhere;
+      }
+      .lan-row .copy {
+        margin-left: auto;
+      }
+      .lan-empty {
+        margin: 0;
+        padding: 13px 0;
+        border-bottom: 1px solid var(--rule);
+        color: var(--ink-3);
+        font-size: var(--fs-md);
+      }
+
+      /* ---------- 说明 ---------- */
+      .faq details {
+        border-bottom: 1px solid var(--rule);
+      }
+      .faq summary {
+        padding: 13px 0;
+        cursor: pointer;
+        font-size: var(--fs-md);
+        font-weight: 600;
+        letter-spacing: 0.01em;
+        list-style: none;
+      }
+      .faq summary::-webkit-details-marker {
+        display: none;
+      }
+      .faq summary::before {
+        content: '＋';
+        display: inline-block;
+        width: 20px;
+        color: var(--ink-3);
+        font-weight: 400;
+      }
+      .faq details[open] summary::before {
+        content: '－';
+      }
+      .faq p {
+        margin: 0 0 14px 20px;
+        color: var(--ink-3);
+        font-size: var(--fs-sm);
+        line-height: 1.8;
+      }
+      .faq code {
+        color: var(--ink-2);
+        font-size: 10.5px;
+      }
+
+      /* ---------- 读取状态 ---------- */
+      .load-state {
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        margin: 0;
+        padding: 13px 0;
+        border-bottom: 1px solid var(--rule);
+        color: var(--ink-2);
+        font-size: var(--fs-md);
+      }
+      .load-state::before {
+        content: '';
+        flex: 0 0 auto;
+        width: 26px;
+        height: 26px;
+        border: 1px dashed var(--rule-2);
+        border-radius: var(--r-sm);
+      }
+      .load-state[hidden] {
+        display: none;
+      }
+      .load-state.error::before {
+        border-style: solid;
+        border-color: var(--ink-3);
+      }
+      .load-state button {
+        margin-left: 6px;
+        padding: 0 0 2px;
+        border: 0;
+        border-bottom: 1px solid var(--rule-2);
+        background: none;
+        color: var(--ink);
+        font-size: var(--fs-sm);
+        cursor: pointer;
+      }
+
+      /* ---------- 底部状态条（sticky，对应起始页 lb__hud） ---------- */
+      .hud {
+        position: sticky;
+        bottom: 0;
+        z-index: 5;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: clamp(16px, 2.6vw, 34px);
+        padding: 9px clamp(20px, 4.4vw, 58px);
+        border-top: 1px solid var(--rule);
+        background: var(--paper);
+        color: var(--ink-3);
+        font-size: var(--fs-xs);
+        letter-spacing: 0.14em;
+        font-variant-numeric: tabular-nums;
+      }
+      .hud .hd {
+        display: inline-flex;
+        align-items: baseline;
+        gap: 7px;
+        min-width: 0;
+      }
+      .hud .hd b {
+        color: var(--ink-2);
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .hud .hd--right {
+        margin-left: auto;
+        letter-spacing: 0.2em;
+      }
+
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: 52px;
+        transform: translate(-50%, 10px);
+        padding: 8px 16px;
+        border-radius: var(--r-pill);
+        background: var(--chip);
+        color: var(--chip-ink);
+        font-size: var(--fs-sm);
+        opacity: 0;
+        pointer-events: none;
+        transition:
+          opacity 160ms ease,
+          transform 160ms ease;
+        z-index: 9;
+      }
+      .toast.show {
+        opacity: 1;
+        transform: translate(-50%, 0);
+      }
+
+      /* ---------- 窄屏 ---------- */
+      @media (max-width: 980px) {
+        .cols {
+          grid-template-columns: 1fr;
+          gap: 40px;
+        }
+        /* 手机打开时把对应平台的区块提到前面，少滑一屏 */
+        html[data-device='android'] #android {
+          order: -1;
+        }
+        .hero {
+          align-items: flex-start;
+          flex-direction: column;
+          gap: 26px;
+        }
+        .aside {
+          flex: 0 0 auto;
+          max-width: 560px;
+        }
+      }
+      @media (max-width: 760px) {
+        .nav {
+          display: none;
+        }
+        .acts {
+          margin-left: auto;
+        }
+        h1 {
+          font-size: clamp(34px, 9vw, 54px);
+        }
+        .ghost {
+          top: 96px;
+        }
+        .hud .hd:nth-child(2) {
+          display: none;
+        }
+        .lan-row {
+          flex-wrap: wrap;
+        }
+        .lan-row .iface {
+          min-width: 0;
+        }
+      }
+      @media (max-width: 520px) {
+        .live span {
+          display: none;
+        }
+        .row {
+          gap: 16px;
+        }
+        .solid {
+          width: 100%;
+          justify-content: center;
+        }
+        .facts {
+          grid-template-columns: 70px minmax(0, 1fr);
+        }
+        .hud {
+          letter-spacing: 0.1em;
+        }
+        .hud .hd:first-child {
+          display: none;
+        }
+        .hud .hd--right {
+          margin-left: 0;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .solid,
+        .solid .arw,
+        .toast,
+        .copy,
+        .nav a,
+        .orb {
+          transition: none;
+        }
+        .solid:hover {
+          transform: none;
+        }
+      }
+      @media print {
+        .grain,
+        .ghost,
+        .nav,
+        .orb,
+        .copy,
+        .toast {
+          display: none !important;
+        }
+        .hud {
+          position: static;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="grain" aria-hidden="true"></div>
+    <div class="ghost" aria-hidden="true">install</div>
+
+    <div class="shell">
+      <header class="top">
+        <a class="logo" href="/">Mini Browser<sup>装</sup></a>
+        <nav class="nav" aria-label="页面导航">
+          <a href="#windows">Windows</a>
+          <a href="#android">Android</a>
+          <a href="#lan">局域网</a>
+          <a href="#notes">说明</a>
+        </nav>
+        <div class="acts">
+          <span class="live" id="liveState"
+            ><i aria-hidden="true"></i><span id="liveText">本机服务运行中</span></span
+          >
+          <button
+            class="orb"
+            id="themeBtn"
+            type="button"
+            title="切换深浅色"
+            aria-label="切换深浅色"
+          >
+            ◐
+          </button>
+        </div>
+      </header>
+
+      <main>
+        <section class="hero">
+          <div class="lead">
+            <p class="eyebrow">Install · 本地安装中心</p>
+            <h1>把这个浏览器，<em>装进你的机器。</em></h1>
+          </div>
+          <div class="aside">
+            <p class="para" id="heroPara">
+              安装包直接取自本机构建产物，不经过任何第三方。桌面版内置自检更新，手机端连同一 Wi-Fi
+              下载。
+            </p>
+            <div class="row">
+              <a class="solid" id="heroDownload" href="#" aria-disabled="true">
+                <span id="heroDownloadLabel">读取构建中…</span>
+                <span class="arw" aria-hidden="true">→</span>
+              </a>
+              <a class="link" id="heroAlt" href="#lan"
+                >手机安装 <span aria-hidden="true">↘</span></a
+              >
+            </div>
+            <p class="sign" id="heroSign">无遥测 · 本地档案 · 离线优先</p>
+          </div>
+        </section>
+
+        <p class="load-state" id="loadState" role="status">正在读取本机构建信息…</p>
+
+        <section class="panel">
+          <div class="cols">
+            <section class="platform" id="windows">
+              <div class="sec-head">
+                <h2>01 · Windows</h2>
+                <span class="cnt">
+                  <em class="you" data-for="windows" hidden>本机</em>
+                  <span id="winVersion">读取中…</span>
+                </span>
+              </div>
+              <a class="dl-row" id="winDownload" href="#" aria-disabled="true">
+                <span class="glyph" aria-hidden="true">W</span>
+                <span class="dl-text">
+                  <b>安装包</b>
+                  <small id="winFile">Windows 10 / 11 · x64</small>
+                </span>
+                <span class="dl-size" id="winSize">—</span>
+                <span class="dl-go">下载 <span aria-hidden="true">→</span></span>
+              </a>
+              <dl class="facts">
+                <dt>发布日期</dt>
+                <dd id="winDate">—</dd>
+                <dt>SHA-256</dt>
+                <dd class="mono">
+                  <span id="winSha">—</span>
+                  <button
+                    class="copy"
+                    type="button"
+                    data-copy="winSha"
+                    aria-label="复制 Windows 安装包 SHA-256"
+                  >
+                    复制
+                  </button>
+                </dd>
+              </dl>
+              <ol class="steps">
+                <li>
+                  点上方下载行保存 <code>.exe</code>；默认装进当前用户目录，不需要管理员权限。
+                </li>
+                <li>双击运行，按向导完成安装；已装旧版会原地覆盖升级。</li>
+                <li>书签、历史、设置与本地档案都会保留，不需要重新登录或迁移。</li>
+                <li>启动约 3 秒后自动自检更新，只有发现新构建才弹窗；也可在设置里手动自检。</li>
+              </ol>
+              <p class="note">
+                安装包已内置 <b>sha256 校验</b>；若从别处获得同一文件，请先核对上方指纹。
+              </p>
+            </section>
+
+            <section class="platform" id="android">
+              <div class="sec-head">
+                <h2>02 · Android</h2>
+                <span class="cnt">
+                  <em class="you" data-for="android" hidden>本机</em>
+                  <span id="andVersion">读取中…</span>
+                </span>
+              </div>
+              <a class="dl-row" id="andDownload" href="#" aria-disabled="true">
+                <span class="glyph" aria-hidden="true">A</span>
+                <span class="dl-text">
+                  <b>安装包</b>
+                  <small id="andFile">Android 6.0+ · app.minibrowser.stage0</small>
+                </span>
+                <span class="dl-size" id="andSize">—</span>
+                <span class="dl-go">下载 <span aria-hidden="true">→</span></span>
+              </a>
+              <dl class="facts">
+                <dt>构建时间</dt>
+                <dd id="andDate">—</dd>
+                <dt>SHA-256</dt>
+                <dd class="mono">
+                  <span id="andSha">—</span>
+                  <button
+                    class="copy"
+                    type="button"
+                    data-copy="andSha"
+                    aria-label="复制 Android 安装包 SHA-256"
+                  >
+                    复制
+                  </button>
+                </dd>
+              </dl>
+              <ol class="steps">
+                <li>手机连到与这台电脑相同的 Wi-Fi，打开下方局域网地址。</li>
+                <li>点下载行保存 APK，在系统提示里允许浏览器安装未知来源应用。</li>
+                <li>覆盖安装会保留 App 数据；首次打开按提示授予文件权限（资源拷贝需要）。</li>
+                <li>开发签名仅用于本机功能验证，不要在不可信网络分发。</li>
+              </ol>
+              <p class="note">
+                <b>开发签名</b> · 最低 Android 6.0；卸载不会删除已拷贝到
+                <code>Download/MiniBrowser</code> 的文件。
+              </p>
+            </section>
+          </div>
+
+          <section class="sec" id="lan">
+            <div class="sec-head">
+              <h2>03 · 手机与局域网</h2>
+              <span class="cnt" id="lanCount">检测中…</span>
+            </div>
+            <div id="lanList">
+              <p class="lan-empty">正在检测局域网地址…</p>
+            </div>
+            <p class="note">
+              手机上的
+              <code>127.0.0.1</code> 指的是手机自己；请用上面的局域网地址。打不开时先确认本机
+              <code>8899</code> 端口已放行，或用手机热点让电脑接入后重开本页。
+            </p>
+          </section>
+
+          <section class="sec" id="bundle">
+            <div class="sec-head">
+              <h2>04 · 离线合集</h2>
+              <span class="cnt"><span id="bundleDate">读取中…</span></span>
+            </div>
+            <a class="dl-row" id="bundleDownload" href="#" aria-disabled="true">
+              <span class="glyph" aria-hidden="true">Z</span>
+              <span class="dl-text">
+                <b>页面 + 两个安装包</b>
+                <small id="bundleFile">解压后双击 index.html，不需要服务</small>
+              </span>
+              <span class="dl-size" id="bundleSize">—</span>
+              <span class="dl-go">下载 <span aria-hidden="true">→</span></span>
+            </a>
+            <p class="note">
+              发给别人用这个：一个 zip 里带本页、Windows 安装包和
+              APK，对方解压即可安装，全程不联网。生成命令
+              <code>npm run bundle:install</code>。
+            </p>
+          </section>
+
+          <section class="sec faq" id="notes">
+            <div class="sec-head"><h2>05 · 还需要知道</h2></div>
+            <details>
+              <summary>数据存在哪里？</summary>
+              <p>
+                桌面版：<code>%APPDATA%\omnibox-queryparser</code>，书签 / 历史 / 设置 /
+                本地档案都在这里；升级安装不会清空。 安卓版：App 数据在系统应用目录，资源拷贝保存到
+                <code>Download/MiniBrowser</code>。
+              </p>
+            </details>
+            <details>
+              <summary>怎么卸载？</summary>
+              <p>
+                桌面版：Windows 设置 → 应用 → Mini Browser →
+                卸载。安卓版：长按桌面图标卸载，或在系统设置里卸载。 卸载不会自动删除
+                <code>Download/MiniBrowser</code> 里已拷贝的文件。
+              </p>
+            </details>
+            <details>
+              <summary>装坏了怎么回滚？</summary>
+              <p>
+                在开发机上执行 <code>npm run rollback</code>，会从最近三个可用版本里选择重新安装。
+              </p>
+            </details>
+            <details>
+              <summary>下载中断了怎么办？</summary>
+              <p>
+                回到本页再点一次下载即可：服务支持
+                <code>Range</code> 续传，浏览器会从中断处接上，不会从头再来。
+                如果行尾一直停在「连接中…」，说明服务没响应——确认终端里
+                <code>npm run install:web</code> 还在运行，或换个端口重启。
+              </p>
+            </details>
+            <details>
+              <summary>怎么核对安装包没下坏？</summary>
+              <p>
+                点上方 SHA-256 旁的「复制」拿到完整指纹，与下面的命令输出比对：桌面版
+                <code>Get-FileHash -Algorithm SHA256 &lt;文件&gt;</code>（或
+                <code>certutil -hashfile &lt;文件&gt; SHA256</code>）， 安卓版
+                <code>sha256sum &lt;文件&gt;</code>。一致即可放心安装。
+              </p>
+            </details>
+            <details>
+              <summary>这个页面怎么启动？</summary>
+              <p id="faqBoot">
+                在项目目录执行 <code>npm run install:web</code>，默认监听
+                <code>8899</code>；换端口用
+                <code>npm run install:web -- 9000</code
+                >。服务是只读的，只提供本页、构建信息和两个安装包。
+              </p>
+            </details>
+          </section>
+        </section>
+      </main>
+    </div>
+
+    <footer class="hud">
+      <span class="hd">安装中心 <b>install/index.html</b></span>
+      <span class="hd">服务 <b>scripts/install-server.mjs</b></span>
+      <span class="hd hd--right">生成于 <b id="generatedAt">—</b></span>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script>
+      (() => {
+        'use strict';
+        const $ = (id) => document.getElementById(id);
+        const state = $('loadState');
+        const THEME_KEY = 'mb.install.theme';
+        let toastTimer = 0;
+
+        /* ---------- 设备识别：手机打开时首屏按钮直接给 APK ---------- */
+        const DEVICE = /android/i.test(navigator.userAgent)
+          ? 'android'
+          : /windows/i.test(navigator.userAgent)
+            ? 'windows'
+            : 'other';
+        if (DEVICE === 'android') document.documentElement.dataset.device = 'android';
+        document.querySelectorAll('.you').forEach((el) => {
+          el.hidden = el.dataset.for !== DEVICE;
+        });
+
+        /* ---------- 离线包：打包后的页面自带清单，不依赖 /api/manifest ---------- */
+        const OFFLINE_DATA = (() => {
+          const el = $('manifestData');
+          if (!el) return null;
+          try {
+            const raw = el.textContent.trim();
+            return raw ? JSON.parse(raw) : null;
+          } catch (_) {
+            return null;
+          }
+        })();
+        const OFFLINE = !!OFFLINE_DATA;
+        if (OFFLINE) {
+          document.documentElement.dataset.offline = '';
+          // 离线包没有服务端：局域网段整块收掉，导航与底栏改成离线说法
+          const lanSec = $('lan');
+          if (lanSec) lanSec.hidden = true;
+          const bundleSec = $('bundle');
+          if (bundleSec) bundleSec.hidden = true;
+          const lanNav = document.querySelector('.nav a[href="#lan"]');
+          if (lanNav) lanNav.remove();
+          const hud = document.querySelectorAll('.hud .hd')[1];
+          if (hud) hud.innerHTML = '离线包 <b>双击 index.html 即可</b>';
+          const alt = $('heroAlt');
+          if (alt) {
+            alt.href = '#android';
+            alt.innerHTML = '手机安装 <span aria-hidden="true">↘</span>';
+          }
+          const boot = $('faqBoot');
+          if (boot) {
+            boot.textContent =
+              '本页是离线版：双击本文件即可打开，不需要启动服务，也不联网。要分享给同一 Wi-Fi 下的手机，请在开发机执行 npm run install:web 后让手机访问局域网地址。';
+          }
+        }
+
+        function formatSize(bytes) {
+          const n = Number(bytes) || 0;
+          return n ? (n / 1048576).toFixed(1) + ' MB' : '—';
+        }
+        function formatDate(iso) {
+          const s = String(iso || '').slice(0, 10);
+          return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '—';
+        }
+        function toast(text) {
+          const el = $('toast');
+          el.textContent = text;
+          el.classList.add('show');
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(() => el.classList.remove('show'), 1500);
+        }
+        function setLive(ok) {
+          const box = $('liveState');
+          const label = $('liveText');
+          if (!box || !label) return;
+          box.classList.toggle('bad', !ok);
+          label.textContent = ok ? '本机服务运行中' : '构建信息读取失败';
+        }
+        async function copyText(text) {
+          const value = String(text || '').trim();
+          if (!value || value === '—') return;
+          try {
+            await navigator.clipboard.writeText(value);
+          } catch (_) {
+            // 局域网 http 不是安全上下文，Clipboard API 不可用，退回选中 + execCommand
+            const ta = document.createElement('textarea');
+            ta.value = value;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+              document.execCommand('copy');
+            } catch (_) {}
+            ta.remove();
+          }
+          toast('已复制');
+        }
+
+        function fillPlatform(key, p, ids) {
+          const row = $(ids.download);
+          if (!p || !p.ok) {
+            $(ids.version).textContent = '未找到安装包';
+            $(ids.size).textContent = '—';
+            $(ids.date).textContent = '—';
+            $(ids.sha).textContent = (p && p.error) || '—';
+            $(ids.file).textContent = '请先执行 npm run build';
+            if (row) row.setAttribute('aria-disabled', 'true');
+            return false;
+          }
+          const sizeText = formatSize(p.size);
+          $(ids.version).textContent = p.version ? 'v' + p.version : 'build #' + p.buildSeq;
+          $(ids.size).textContent = sizeText;
+          $(ids.file).textContent = p.file || p.meta || '';
+          $(ids.date).textContent = formatDate(p.builtAt);
+          // 指纹只显示前 24 位，完整值留在 dataset / title 里，复制仍是全量
+          const sha = String(p.sha256 || '');
+          const shaEl = $(ids.sha);
+          shaEl.textContent = sha ? sha.slice(0, 24) + '…' : '—';
+          shaEl.title = sha;
+          shaEl.dataset.full = sha;
+          if (row) {
+            row.href = p.url;
+            row.dataset.file = p.file || '';
+            row.removeAttribute('aria-disabled');
+          }
+          return true;
+        }
+
+        /** 首屏主按钮：Windows 上给 exe，Android 上直接给 APK */
+        function setHero(p, key) {
+          const link = $('heroDownload');
+          const label = $('heroDownloadLabel');
+          const name = key === 'android' ? 'Android' : 'Windows';
+          if (!p || !p.ok) {
+            link.setAttribute('aria-disabled', 'true');
+            link.removeAttribute('href');
+            label.textContent = '暂无 ' + name + ' 安装包';
+            return;
+          }
+          link.href = p.url;
+          link.dataset.file = p.file || '';
+          link.removeAttribute('aria-disabled');
+          label.textContent = '下载 ' + name + ' 安装包 · ' + formatSize(p.size);
+          if (key === 'android') {
+            // 手机上：说明改成直接安装，次要入口换成桌面版（LAN 提示对本机没意义）
+            $('heroSign').textContent = '已识别 Android 设备 · 覆盖安装保留 App 数据';
+            $('heroPara').textContent =
+              '安装包直接取自本机构建产物，不经过任何第三方。点上方按钮下载 APK，允许未知来源后即可安装。';
+            $('heroAlt').href = '#windows';
+            $('heroAlt').innerHTML = '桌面版 Windows <span aria-hidden="true">↘</span>';
+          }
+        }
+
+        /** 离线合集（dist/ 下的 zip）：没生成时保持禁用，提示生成命令 */
+        function fillBundle(b) {
+          const row = $('bundleDownload');
+          if (!row) return;
+          if (!b || !b.ok) {
+            $('bundleSize').textContent = '—';
+            $('bundleDate').textContent = '尚未生成';
+            $('bundleFile').textContent = '执行 npm run bundle:install 生成';
+            row.setAttribute('aria-disabled', 'true');
+            return;
+          }
+          $('bundleSize').textContent = formatSize(b.size);
+          $('bundleDate').textContent = formatDate(b.builtAt);
+          $('bundleFile').textContent = b.file;
+          row.href = b.url;
+          row.dataset.file = b.file;
+          row.removeAttribute('aria-disabled');
+        }
+
+        function renderLan(lan) {
+          const host = $('lanList');
+          const count = $('lanCount');
+          host.innerHTML = '';
+          if (!lan || !lan.length) {
+            if (count) count.textContent = '0 个地址';
+            const p = document.createElement('p');
+            p.className = 'lan-empty';
+            p.textContent = '未检测到局域网地址；请确认已连上 Wi-Fi 或网线，然后刷新本页。';
+            host.appendChild(p);
+            return;
+          }
+          if (count) count.textContent = lan.length + ' 个地址';
+          lan.forEach((item) => {
+            const row = document.createElement('div');
+            row.className = 'lan-row';
+            const iface = document.createElement('span');
+            iface.className = 'iface';
+            iface.textContent = item.name || 'LAN';
+            const code = document.createElement('code');
+            code.textContent = item.url;
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'copy';
+            btn.textContent = '复制';
+            btn.setAttribute('aria-label', '复制局域网地址 ' + item.url);
+            btn.addEventListener('click', () => copyText(item.url));
+            row.append(iface, code, btn);
+            host.appendChild(row);
+          });
+        }
+
+        function render(data) {
+          const win = (data.platforms && data.platforms.windows) || {
+            ok: false,
+            error: '清单缺失',
+          };
+          const and = (data.platforms && data.platforms.android) || {
+            ok: false,
+            error: '清单缺失',
+          };
+          const winOk = fillPlatform('windows', win, {
+            version: 'winVersion',
+            size: 'winSize',
+            date: 'winDate',
+            sha: 'winSha',
+            file: 'winFile',
+            download: 'winDownload',
+          });
+          const andOk = fillPlatform('android', and, {
+            version: 'andVersion',
+            size: 'andSize',
+            date: 'andDate',
+            sha: 'andSha',
+            file: 'andFile',
+            download: 'andDownload',
+          });
+          if (!OFFLINE) renderLan(data.lan);
+          fillBundle(data.bundle);
+          setHero(DEVICE === 'android' ? and : win, DEVICE === 'android' ? 'android' : 'windows');
+          $('generatedAt').textContent = new Date(data.generatedAt).toLocaleString('zh-CN', {
+            hour12: false,
+          });
+          state.hidden = winOk || andOk;
+          if (!winOk && !andOk) {
+            state.hidden = false;
+            state.classList.add('error');
+            state.textContent = '没有找到可下载的安装包，请先在项目目录执行 npm run build。';
+            setLive(false);
+          }
+        }
+
+        async function load() {
+          if (OFFLINE) {
+            render(OFFLINE_DATA);
+            return;
+          }
+          state.hidden = false;
+          state.classList.remove('error');
+          state.textContent = '正在读取本机构建信息…';
+          setLive(true);
+          try {
+            const res = await fetch('/api/manifest', { cache: 'no-store' });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            render(data);
+          } catch (e) {
+            state.hidden = false;
+            state.classList.add('error');
+            state.textContent = '读取构建信息失败：' + ((e && e.message) || '未知错误');
+            setLive(false);
+            const retry = document.createElement('button');
+            retry.type = 'button';
+            retry.textContent = '重试';
+            retry.addEventListener('click', load);
+            state.appendChild(retry);
+          }
+        }
+
+        /* ---------- 深浅色：跟随系统，可手动覆盖并记住 ---------- */
+        const themeBtn = $('themeBtn');
+        function effectiveTheme() {
+          const forced = document.documentElement.dataset.theme;
+          if (forced === 'dark' || forced === 'light') return forced;
+          return window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches
+            ? 'dark'
+            : 'light';
+        }
+        function paintThemeBtn() {
+          const dark = effectiveTheme() === 'dark';
+          themeBtn.textContent = dark ? '☀' : '☾';
+          themeBtn.setAttribute('aria-label', dark ? '切换到浅色' : '切换到深色');
+          themeBtn.title = dark ? '切换到浅色' : '切换到深色';
+        }
+        try {
+          const saved = localStorage.getItem(THEME_KEY);
+          if (saved === 'dark' || saved === 'light') {
+            document.documentElement.dataset.theme = saved;
+          }
+        } catch (_) {}
+        paintThemeBtn();
+        themeBtn.addEventListener('click', () => {
+          const next = effectiveTheme() === 'dark' ? 'light' : 'dark';
+          document.documentElement.dataset.theme = next;
+          try {
+            localStorage.setItem(THEME_KEY, next);
+          } catch (_) {}
+          paintThemeBtn();
+        });
+
+        document.addEventListener('click', (ev) => {
+          const btn = ev.target.closest('[data-copy]');
+          if (!btn) return;
+          const target = $(btn.getAttribute('data-copy'));
+          if (!target) return;
+          copyText(target.dataset.full || target.textContent);
+        });
+
+        /* ---------- 下载：先 HEAD 确认可下，再交给浏览器原生下载 ----------
+           为什么不直接跳转：服务异常时 /download/* 返回的是 JSON（404），
+           跳过去会在新标签页里显示一段 JSON；先探一次可以把失败留在页内重试。 */
+        let hitting = false;
+        async function startDownload(link) {
+          if (hitting) return;
+          if (link.getAttribute('aria-disabled') === 'true') return;
+          const url = link.getAttribute('href');
+          if (!url || url === '#' || url.charAt(0) === '#') return;
+          const go = link.querySelector('.dl-go');
+          const label = link.querySelector('#heroDownloadLabel');
+          const idleGo = go ? go.innerHTML : '';
+          const idleLabel = label ? label.textContent : '';
+          hitting = true;
+          link.dataset.state = 'busy';
+          if (go) go.textContent = '连接中…';
+          if (label) label.textContent = '正在连接安装包…';
+          const reset = () => {
+            link.dataset.state = '';
+            if (go) go.innerHTML = idleGo;
+            if (label) label.textContent = idleLabel;
+          };
+          try {
+            // 离线包是 file:// 页面，fetch 不可用；安装包就在同目录，直接保存
+            if (!OFFLINE) {
+              const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+              if (!res.ok) throw new Error('HTTP ' + res.status);
+            }
+            const a = document.createElement('a');
+            a.href = url;
+            if (OFFLINE) a.download = link.dataset.file || '';
+            a.rel = 'noopener';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+            link.dataset.state = 'done';
+            if (go) go.textContent = '已开始下载';
+            if (label) label.textContent = '已开始下载 · 见浏览器下载列表';
+            toast(OFFLINE ? '已保存到下载目录' : '已开始下载 · 可在浏览器下载列表查看');
+            setTimeout(() => {
+              if (link.dataset.state === 'done') reset();
+            }, 9000);
+          } catch (e) {
+            link.dataset.state = 'error';
+            if (go) go.textContent = '重试 ↻';
+            if (label) label.textContent = '下载失败 · 点此重试';
+            toast('下载失败：' + ((e && e.message) || '连接出错'));
+            setTimeout(() => {
+              if (link.dataset.state === 'error') reset();
+            }, 9000);
+          } finally {
+            hitting = false;
+          }
+        }
+        document.addEventListener('click', (ev) => {
+          const link = ev.target.closest('#heroDownload, .dl-row');
+          if (!link) return;
+          // 带修饰键的点击（新标签页打开等）交回浏览器默认行为
+          if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
+          ev.preventDefault();
+          startDownload(link);
+        });
+
+        load();
+      })();
+    </script>
+  </body>
+</html>

@@ -58,6 +58,8 @@
     "app": "node scripts/start-app.mjs",
     "verify:kernel": "node scripts/verify-web-kernel.mjs",
     "app:web": "tsx demo/server.ts",
+    "install:web": "node scripts/install-server.mjs",
+    "bundle:install": "node scripts/build-install-bundle.mjs",
     "app:check": "node scripts/check-app.mjs",
     "grabber:test": "node electron/grabber/selftest.mjs",
     "download:check": "node scripts/check-download-progress.mjs",
