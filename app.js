@@ -1890,6 +1890,14 @@ function syncStage() {
   else hideFallback();
 }
 
+/** 地址栏前置图标：锁 / 地球 / 主页。统一 24×24、1.6px 线性描边，随 currentColor 变色 */
+const ADDR_SCHEME_ICONS = {
+  lock: '<span class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.6" y="10.6" width="12.8" height="8.4" rx="2"/><path d="M8.8 10.6V8.2a3.2 3.2 0 0 1 6.4 0v2.4"/></svg></span>',
+  globe:
+    '<span class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16"/><path d="M12 4c2.4 2.4 2.4 13.6 0 16"/><path d="M12 4c-2.4 2.4-2.4 13.6 0 16"/></svg></span>',
+  home: '<span class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4.6l8 6.6"/><path d="M6.6 10.2V19.2h10.8v-9"/></svg></span>',
+};
+
 /** 同步地址栏、按钮可用状态、收藏星标 */
 function syncChrome() {
   // 无痕状态透到 body，供地址栏描边等全局样式使用
@@ -1901,13 +1909,14 @@ function syncChrome() {
     addr.value = tab && tab.kind === 'page' ? tab.url : '';
   }
   const isPage = !!(tab && tab.kind === 'page');
-  $('addrScheme').textContent = isPage ? (tab.url.startsWith('https') ? '🔒' : '🌐') : '🏠';
+  $('addrScheme').innerHTML = ADDR_SCHEME_ICONS[
+    isPage ? (tab.url.startsWith('https') ? 'lock' : 'globe') : 'home'
+  ];
 
   const marked = isPage && isBookmarked(tab.url);
   const star = $('btnStar');
   star.disabled = !isPage;
   star.classList.toggle('on', marked);
-  star.textContent = marked ? '★' : '☆';
   star.title = marked ? '取消收藏' : '收藏当前页面';
 
   $('btnReload').disabled = !isPage;
@@ -3120,6 +3129,7 @@ function renderStartPage() {
               </svg>
             </span>
             <input id="startInput" type="text" placeholder="搜索，或输入网址" spellcheck="false" aria-label="搜索或输入网址">
+            <span class="lb__kind" id="startKind" data-kind="idle">等待输入</span>
             <button type="submit">搜索</button>
           </form>
         </div>
@@ -3152,6 +3162,31 @@ function renderStartPage() {
 
   /* ---------- 搜索 ---------- */
   const input = page.querySelector('#startInput');
+  // 类型角标：直接比对 normalizeInput 的结果，保证角标承诺的跳转方式与实际一致
+  const kindEl = page.querySelector('#startKind');
+  const syncKind = () => {
+    const raw = input.value.trim();
+    let kind = 'idle';
+    let label = '等待输入';
+    if (raw) {
+      const pref = parseEnginePrefix(raw);
+      if (pref) {
+        const eng = allEngines()[pref.key];
+        kind = 'engine';
+        label = '引擎 · ' + (eng ? eng.name : pref.key);
+      } else if (normalizeInput(raw) === searchUrl(raw)) {
+        kind = 'search';
+        label = '关键词搜索';
+      } else {
+        kind = 'url';
+        label = '直达地址';
+      }
+    }
+    kindEl.dataset.kind = kind;
+    kindEl.textContent = label;
+  };
+  input.addEventListener('input', syncKind);
+  syncKind();
   page.querySelector('#startForm').addEventListener('submit', (e) => {
     e.preventDefault();
     const url = normalizeInput(input.value);
@@ -4542,7 +4577,11 @@ function applySettingsNav() {
   const catsEl = $('settingsCats');
   if (catsEl)
     catsEl.querySelectorAll('[data-cat]').forEach((b) => {
-      b.classList.toggle('on', b.dataset.cat === cur.key);
+      const on = b.dataset.cat === cur.key;
+      b.classList.toggle('on', on);
+      // 选中态同时写入 aria-selected：视觉状态与无障碍语义同源，
+      // 读屏器才能知道当前在哪个分类（role=tab 的标准做法）。
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
   const descEl = $('settingsDesc');
   if (descEl)
@@ -6902,7 +6941,11 @@ function renderZoom(pct) {
   const steps = $('zoomSteps');
   if (steps) {
     steps.querySelectorAll('.zoom-step').forEach((b) => {
-      b.classList.toggle('active', Number(b.dataset.pct) === n);
+      const on = Number(b.dataset.pct) === n;
+      b.classList.toggle('active', on);
+      // 命中档位写入 aria-selected：读屏器可播报「当前 110%」，
+      // 不必依赖视觉高亮（高亮在暗色主题下对比度有限）。
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
   }
 }

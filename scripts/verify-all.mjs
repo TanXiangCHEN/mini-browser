@@ -55,6 +55,7 @@ const STEPS = [
   { name: 'reputation:check', label: '本地信誉防护', slow: false },
   { name: 'p1:check', label: 'P1 日常可用项', slow: false },
   { name: 'settings:check', label: '设置栏分类与搜索', slow: false },
+  { name: 'ui:tokens:check', label: '设计 token 收敛（字号/圆角/状态）', slow: false },
   { name: 'account:check', label: '账号与档案（离线优先 + 令牌边界）', slow: false },
   { name: 'proxy:check', label: '代理与分流', slow: false },
   { name: 'grabber:test', label: '资源拷贝', slow: false },
