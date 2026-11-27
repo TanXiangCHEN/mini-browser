@@ -669,22 +669,31 @@ export async function selfTest(deps) {
     log(
       `检查更新：updateAvailable=${upd.updateAvailable} · current=${JSON.stringify(upd.current)} · error=${upd.error || "无"}`,
     );
-    // 防漂移：本机已经发布过 latest.json 时，默认更新源必须能读到，不能报「源文件不存在」。
-    // 未打包 / 未发布通道的环境不做此断言，避免误伤纯源码自检。
-    let channelPublished = false;
-    try {
-      channelPublished = sourceCandidates(app.getPath("userData"), process.env).some((p) =>
-        existsSync(p),
-      );
-    } catch {
-      /* 取不到 userData 时退化为只记录 */
-    }
-    if (channelPublished && upd.error) {
-      throw new Error(
-        "本机更新通道已发布，但检查更新失败：" +
-          upd.error +
-          "（发布/运行时路径可能漂移，先跑 npm run update:publish）",
-      );
+    // 商店版（MSIX）：更新由 Store 管理，checkUpdate 必须零请求地返回 managedByStore，
+    // 不能读本机 latest.json 通道（W4 静态契约 + 这条运行时断言双重锁定）。
+    if (appMeta.storeBuild === true) {
+      if (upd.managedByStore !== true || upd.updateAvailable !== false || upd.error) {
+        throw new Error("商店版 update:check 未走 Store 管理模式：" + JSON.stringify(upd));
+      }
+      log("[selftest] 商店版更新：managedByStore=true，未读取更新源");
+    } else {
+      // 防漂移：本机已经发布过 latest.json 时，默认更新源必须能读到，不能报「源文件不存在」。
+      // 未打包 / 未发布通道的环境不做此断言，避免误伤纯源码自检。
+      let channelPublished = false;
+      try {
+        channelPublished = sourceCandidates(app.getPath("userData"), process.env).some((p) =>
+          existsSync(p),
+        );
+      } catch {
+        /* 取不到 userData 时退化为只记录 */
+      }
+      if (channelPublished && upd.error) {
+        throw new Error(
+          "本机更新通道已发布，但检查更新失败：" +
+            upd.error +
+            "（发布/运行时路径可能漂移，先跑 npm run update:publish）",
+        );
+      }
     }
     const hasApply = await deps.win.webContents.executeJavaScript(
       "typeof window.omnibox.applyUpdate === 'function'",

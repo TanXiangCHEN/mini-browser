@@ -134,7 +134,7 @@ import {
   classifyPermission,
 } from "./permissions.mjs";
 import { createReputationEngine } from "./reputation/engine.mjs";
-import { registerUpdateIpc } from "./update-center.mjs";
+import { registerUpdateIpc, isStoreBuild } from "./update-center.mjs";
 import { sourceCandidates } from "./update-channel.mjs";
 import { registerProductivity } from "./p1/main-wire.mjs";
 import { reportRendererGone } from "./p3/main-wire.mjs";
@@ -6067,10 +6067,10 @@ const isTestEnv =
   process.env.OMNIBOX_STARTUP_PROBE === "1";
 
 try {
-  if (!app.isDefaultProtocolClient(CAPTURE_PROTOCOL))
+  if (!isStoreBuild() && !app.isDefaultProtocolClient(CAPTURE_PROTOCOL))
     app.setAsDefaultProtocolClient(CAPTURE_PROTOCOL);
 } catch {
-  /* 某些环境（无注册表权限）注册失败可忽略，仅影响外部触发 */
+  /* 某些环境（无注册表权限）注册失败可忽略；商店版由 AppX manifest 声明协议，MSIX 下写注册表会被虚拟化回滚 */
 }
 
 /** 处理一个 deep link：校验后排队，并在窗口就绪时开标签；目标非法则静默忽略 */

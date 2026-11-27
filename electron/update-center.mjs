@@ -28,6 +28,10 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { statSync } from "node:fs";
 import { sourceCandidates, pickExisting, installerCandidates } from "./update-channel.mjs";
+import { isStoreBuild } from "./store-mode.mjs";
+
+// main.mjs 直接复用同一判定，避免两处各读一次构建标记
+export { isStoreBuild };
 
 const HERE = dirname(fileURLToPath(import.meta.url)); // electron/
 const APP_META_PATH = join(HERE, "version-meta.json");
@@ -41,9 +45,10 @@ export function readAppMeta() {
       version: m.version || "",
       builtAt: m.builtAt || "",
       channel: m.channel || "stable",
+      storeBuild: m.storeBuild === true,
     };
   } catch {
-    return { buildSeq: 0, version: "", builtAt: "", channel: "stable" };
+    return { buildSeq: 0, version: "", builtAt: "", channel: "stable", storeBuild: false };
   }
 }
 
@@ -65,6 +70,7 @@ function defaultSourceUrl() {
 }
 
 function getSourceUrl() {
+  if (isStoreBuild()) return "";
   try {
     const f = join(userDataDir(), "update.json");
     if (existsSync(f)) {
@@ -78,6 +84,7 @@ function getSourceUrl() {
 }
 
 function setSourceUrl(url) {
+  if (isStoreBuild()) return "";
   const dir = userDataDir();
   if (!dir) throw new Error("无法获取 userData 目录");
   mkdirSync(dir, { recursive: true });
@@ -150,6 +157,19 @@ function resolveInstaller(latest, manifestPath = "") {
 /** 检查更新：返回当前 / 最新 / 是否可更新（附带清单路径供相对解析） */
 async function checkUpdate() {
   const current = readAppMeta();
+  // 商店版：更新完全由 Microsoft Store 管理。提前返回，保证不读本地/远程更新源、
+  // 不发起任何请求，也不把安装包地址暴露给 UI（政策 10.2.2 + AppX 只能走商店更新）。
+  if (current.storeBuild) {
+    return {
+      current,
+      source: "",
+      manifestPath: "",
+      latest: null,
+      updateAvailable: false,
+      error: null,
+      managedByStore: true,
+    };
+  }
   let latest = null;
   let manifestPath = "";
   let error = null;
@@ -181,11 +201,16 @@ async function checkUpdate() {
       : null,
     updateAvailable: Boolean(updateAvailable),
     error,
+    managedByStore: false,
   };
 }
 
 /** 应用更新：sha256 校验 + 复用 rollback 的 /S 静默升级（detached spawn，随后退出当前进程） */
 async function applyUpdate() {
+  // 商店版永不下载、不校验外部安装包、不 spawn installer；任何调用都原样拒绝。
+  if (isStoreBuild()) {
+    return { ok: false, managedByStore: true, reason: "更新由 Microsoft Store 管理" };
+  }
   const info = await checkUpdate();
   if (info.error) throw new Error("检查更新失败：" + info.error);
   if (!info.updateAvailable || !info.latest) throw new Error("当前已是最新，无需更新");

@@ -134,7 +134,17 @@
 - 安装：自签证书需加入 **LocalMachine\Root** 才能通过 `Add-AppxPackage`（仅 CurrentUser Root + TrustedPeople 不够，报 `0x800B0109`）。按用户确认，临时导入 → 安装成功（`com.workbuddy.minibrowser.store_0.1.77.0_x64__5dyakqtnmssnm`）→ 启动出现窗口「迷你浏览器 · Mini Browser」→ 卸载 → 撤销机器根与用户 TrustedPeople；`CU_ROOT` 等原有条目保持不动。
 - **数据路径的重要修正**：full trust 打包桌面应用并没有把 `%APPDATA%\omnibox-queryparser` 隔离——实测 MSIX 版启动后直接读写了 NSIS 版已有的同一目录（DIPS-wal 时间戳更新）。因此 W7 的重点从「数据迁移」变成「验证新机器上首次创建的 userData 位置与权限」，工作量可下调。
 - 安全钩子：electron-builder 默认写 `release/win-unpacked`，会因清空 64 个文件触发本机批量删除保护。构建脚本改为按版本输出到 `release/store/<version>/`，避免删除任何既有目录；没有绕过安全钩子。
-- 已知遗留：默认图标是 electron-builder 示例占位图（W2 替换）；商店版自更新尚未关闭（W4）；`package:hash` 当前报 94/104，是此前 git 按 `.gitattributes` 把工作区源码行尾规范成 LF、而 0.1.76 产物仍是 CRLF 造成的历史漂移，与本次 MSIX 改动无关。
+- 已知遗留：默认图标是 electron-builder 示例占位图（W2 替换）；`package:hash` 当前报 94/104，是此前 git 按 `.gitattributes` 把工作区源码行尾规范成 LF、而 0.1.76 产物仍是 CRLF 造成的历史漂移，与本次 MSIX 改动无关。
+
+### W4+W5 实测结果（2026-11-27）
+
+**已完成**：商店构建标记烘焙、运行时关闭自更新、UI 隐藏更新入口、AppX manifest 协议声明。
+
+- **构建标记**：`scripts/build.mjs` 写 `storeBuild: false`，`scripts/build-store.mjs` 临时写 `true` 并在打包后还原；运行时 `electron/store-mode.mjs` 只读包内 `version-meta.json`，不依赖构建机环境变量（用户启动时没有构建机 env）。
+- **W4 自更新**：`update:check` 在请求前短路返回 `{ managedByStore: true, updateAvailable: false }`，`update:apply` 在 spawn 前拒绝，`getSourceUrl` / `setSourceUrl` 返回空且不写 `update.json`。设置面板隐藏「自检更新 / 立即更新 / 更新源 / 角标 / 启动自检 / 提醒设置」，显示「更新由 Microsoft Store 管理」。自检在商店版断言 `managedByStore`。
+- **W5 协议**：`main.mjs` 的 `setAsDefaultProtocolClient` 加 `isStoreBuild()` 守卫（行数仍 < 6400）；`build/appx-extensions.xml` 声明 `windows.protocol Name="minibrowser"`（与 `CAPTURE_PROTOCOL` 常量一致），经 `customExtensionsPath` 接入商店配置；`second-instance` / `open-url` / 首启 `argv` 三入口保留不变，NSIS 版行为零改动。
+- **契约**：`msix:check` 从 6 项扩到 11 项，锁住构建标记双轨写入、请求/spawn 短路顺序、UI 隐藏、manifest 协议名一致性；`verify:all:fast` 46/46，真机自检 PASS。
+- **真实构建验证**：产出 `release/store/0.1.78/MiniBrowser-0.1.78-Store.appx`（194.2 MB），解包确认 `AppxManifest.xml` 含协议扩展、包内 `electron/version-meta.json` 为 `storeBuild: true`。验证用临时提序的 `buildSeq.json` 与 `store-build.json` 已还原，0.1.76 更新通道未动。
 
 ## 6. 参考出处
 

@@ -5714,28 +5714,31 @@ function renderSettingsPanel(body) {
     </div>
 
     <div class="set-group">
-      <h3>更新 <span id="updateBadge" hidden style="margin-left:8px;padding:1px 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;vertical-align:middle">有更新</span></h3>
+      <h3>更新 <span id="updateBadge" class="store-managed-hide" hidden style="margin-left:8px;padding:1px 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;vertical-align:middle">有更新</span></h3>
       <div class="set-row">
         <div class="lbl">当前版本<small id="updateCurrent">读取中…</small></div>
       </div>
-      <div class="set-row">
+      <div class="set-row" id="storeUpdateNote" hidden>
+        <div class="lbl">更新方式<small>应用更新由 Microsoft Store 管理；请在商店的「库」页面检查更新。此处不读取更新源、不下载安装包。</small></div>
+      </div>
+      <div class="set-row store-managed-hide">
         <div class="lbl">更新源<small>latest.json 地址。默认本机通道（同机构建自动可见）；可改为 http(s) 静态托管地址实现远程更新。</small></div>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
           <input id="updateSource" type="text" placeholder="file://…/latest.json 或 https://…/latest.json" style="width:230px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
           <button class="btn" id="updateSourceSave" type="button">保存</button>
         </div>
       </div>
-      <div class="set-row">
+      <div class="set-row store-managed-hide">
         <div class="lbl">状态<small id="updateStatus">未检查</small></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
           <button class="btn" id="updateCheck" type="button">自检更新</button>
           <button class="btn primary" id="updateApply" type="button" hidden>立即更新</button>
         </div>
       </div>
-      <div class="set-row">
+      <div class="set-row store-managed-hide">
         <div class="lbl">启动自检<small>每次启动约 3 秒后自动检查一次；只有发现新构建才弹窗，检查失败静默不打扰。</small></div>
       </div>
-      <div class="set-row" id="updateSkipRow" hidden>
+      <div class="set-row store-managed-hide" id="updateSkipRow" hidden>
         <div class="lbl">提醒设置<small id="updateSkipHint"></small></div>
         <button class="btn ghost" id="updateResumeBtn" type="button">恢复提醒</button>
       </div>
@@ -6544,70 +6547,84 @@ function renderSettingsPanel(body) {
     if (ss) ss.disabled = true;
     updateStatus.textContent = '仅 Electron 模式可用';
   } else {
-    // 打开面板即填充当前 build + 更新源，并自动检查一次（闭环：打开设置就能看到角标）
-    window.omnibox
-      .appMeta()
-      .then((m) => {
-        if (!m) return;
+    // 商店版（MSIX）：更新由 Microsoft Store 管理，隐藏本地更新链路的一切控件，
+    // 不读更新源、不检查、不显示角标——主进程侧也会拒绝这些 IPC。
+    const applyStoreManagedUI = (m) => {
+      updateCurrent.textContent = fmtBuild(m);
+      const b = $('settingsBuild');
+      if (b) b.textContent = 'build #' + (m.buildSeq || 0);
+      const note = $('storeUpdateNote');
+      if (note) note.hidden = false;
+      for (const el of document.querySelectorAll('.store-managed-hide')) el.hidden = true;
+      syncUpdateDot(false);
+    };
+
+    const initUpdater = (m) => {
+      if (m && m.storeBuild) {
+        applyStoreManagedUI(m);
+        return;
+      }
+      if (m) {
         updateCurrent.textContent = fmtBuild(m);
         const b = $('settingsBuild');
         if (b) b.textContent = 'build #' + (m.buildSeq || 0);
-      })
-      .catch(() => {});
-    window.omnibox
-      .getUpdateSource()
-      .then((u) => {
-        if (updateSource) updateSource.value = u;
-      })
-      .catch(() => {});
-    window.omnibox
-      .checkUpdate()
-      .then(refreshUpdateUI)
-      .catch(() => {});
+      }
+      window.omnibox
+        .getUpdateSource()
+        .then((u) => {
+          if (updateSource) updateSource.value = u;
+        })
+        .catch(() => {});
+      window.omnibox
+        .checkUpdate()
+        .then(refreshUpdateUI)
+        .catch(() => {});
 
-    if (updateCheckBtn)
-      updateCheckBtn.addEventListener('click', async () => {
-        updateStatus.textContent = '自检中…';
-        // 手动自检一律弹窗回执（已是最新 / 失败也有明确结果），同时刷新面板状态
-        const info = await runManualUpdateSelfCheck();
-        if (info) refreshUpdateUI(info);
-      });
-    if (updateApplyBtn)
-      updateApplyBtn.addEventListener('click', async () => {
-        if (!confirm('立即升级到最新构建？应用将关闭并静默重装，规则与设置会保留。')) return;
-        updateStatus.textContent = '正在后台升级，应用即将重启…';
-        const r = await window.omnibox
-          .applyUpdate()
-          .catch((e) => ({ error: (e && e.message) || '升级失败' }));
-        if (r && r.error) {
-          updateStatus.textContent = '升级失败：' + r.error;
-          updateApplyBtn.hidden = false;
-        }
-      });
-    const updateSourceSave = $('updateSourceSave');
-    if (updateSourceSave)
-      updateSourceSave.addEventListener('click', async () => {
-        const u = ((updateSource && updateSource.value) || '').trim();
-        const saved = await window.omnibox.setUpdateSource(u).catch(() => null);
-        toast(saved ? '更新源已保存' : '更新源保存失败');
-        if (saved) {
-          updateSource.value = saved;
-          window.omnibox
-            .checkUpdate()
-            .then(refreshUpdateUI)
-            .catch(() => {});
-        }
-      });
+      if (updateCheckBtn)
+        updateCheckBtn.addEventListener('click', async () => {
+          updateStatus.textContent = '自检中…';
+          // 手动自检一律弹窗回执（已是最新 / 失败也有明确结果），同时刷新面板状态
+          const info = await runManualUpdateSelfCheck();
+          if (info) refreshUpdateUI(info);
+        });
+      if (updateApplyBtn)
+        updateApplyBtn.addEventListener('click', async () => {
+          if (!confirm('立即升级到最新构建？应用将关闭并静默重装，规则与设置会保留。')) return;
+          updateStatus.textContent = '正在后台升级，应用即将重启…';
+          const r = await window.omnibox
+            .applyUpdate()
+            .catch((e) => ({ error: (e && e.message) || '升级失败' }));
+          if (r && r.error) {
+            updateStatus.textContent = '升级失败：' + r.error;
+            updateApplyBtn.hidden = false;
+          }
+        });
+      const updateSourceSave = $('updateSourceSave');
+      if (updateSourceSave)
+        updateSourceSave.addEventListener('click', async () => {
+          const u = ((updateSource && updateSource.value) || '').trim();
+          const saved = await window.omnibox.setUpdateSource(u).catch(() => null);
+          toast(saved ? '更新源已保存' : '更新源保存失败');
+          if (saved) {
+            updateSource.value = saved;
+            window.omnibox
+              .checkUpdate()
+              .then(refreshUpdateUI)
+              .catch(() => {});
+          }
+        });
 
-    // 跳过提醒的恢复入口：随本地标记变化实时显隐（弹窗里点「跳过此版本」也会同步）
-    bindUpdateSkipListener();
-    refreshUpdateSkipRow();
-    const resumeUpdate = $('updateResumeBtn');
-    if (resumeUpdate)
-      resumeUpdate.addEventListener('click', () => {
-        clearSkippedUpdate();
-        toast('已恢复更新提醒');
-      });
+      // 跳过提醒的恢复入口：随本地标记变化实时显隐（弹窗里点「跳过此版本」也会同步）
+      bindUpdateSkipListener();
+      refreshUpdateSkipRow();
+      const resumeUpdate = $('updateResumeBtn');
+      if (resumeUpdate)
+        resumeUpdate.addEventListener('click', () => {
+          clearSkippedUpdate();
+          toast('已恢复更新提醒');
+        });
+    };
+    window.omnibox.appMeta().then(initUpdater).catch(() => initUpdater(null));
   }
 
   // ---- P1 日常可用项：密码保险库 / 打印 PDF / 页面翻译 ----

@@ -23,5 +23,7 @@ appx:
   languages:
     - zh-CN
     - en-US
+  # W5：商店版用 manifest 声明 minibrowser://，不用 setAsDefaultProtocolClient
+  customExtensionsPath: build/appx-extensions.xml
   capabilities:
     - runFullTrust

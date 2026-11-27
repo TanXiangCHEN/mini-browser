@@ -24,6 +24,7 @@ const require = createRequire(import.meta.url);
 const { has } = parseArgs(process.argv.slice(2));
 const dryRun = has('--dry-run');
 const PKG_PATH = join(ROOT, 'package.json');
+const META_PATH = join(ROOT, 'electron', 'version-meta.json');
 const CONFIG = 'electron-builder.store.yml';
 /** 每次构建生成临时配置，把输出目录改到按版本隔离的 release/store/<version>/ */
 const RUNTIME_CONFIG = join(ROOT, '.store-build.config.yml');
@@ -63,6 +64,28 @@ async function withPackageVersion(nextVersion, fn) {
     return await fn();
   } finally {
     writeFileSync(PKG_PATH, originalRaw, 'utf8');
+  }
+}
+
+/**
+ * 把商店标记烘焙进包内元数据：运行时 isStoreBuild() 只读这份文件，
+ * 不依赖构建机的环境变量。打包结束后还原源码文件，避免污染工作区。
+ */
+async function withStoreMeta(nextVersion, nextSeq, fn) {
+  const original = readFileSync(META_PATH, 'utf8');
+  const patched = {
+    ...JSON.parse(original),
+    buildSeq: nextSeq,
+    version: nextVersion,
+    builtAt: new Date().toISOString(),
+    channel: 'stable',
+    storeBuild: true,
+  };
+  writeFileSync(META_PATH, JSON.stringify(patched, null, 2) + '\n', 'utf8');
+  try {
+    return await fn();
+  } finally {
+    writeFileSync(META_PATH, original, 'utf8');
   }
 }
 
@@ -116,20 +139,23 @@ async function main() {
 
   const before = appxSnapshot(outDir);
   try {
-    await withPackageVersion(
-      version,
-      () =>
-        new Promise((resolve, reject) => {
-          const child = spawn(process.execPath, args, {
-            cwd: ROOT,
-            stdio: 'inherit',
-            env: { ...process.env, OMNIBOX_STORE_BUILD: '1' },
-          });
-          child.on('error', reject);
-          child.on('exit', (code) =>
-            code === 0 ? resolve() : reject(new Error(`electron-builder 退出码 ${code}`)),
-          );
-        }),
+    await withPackageVersion(version, () =>
+      withStoreMeta(
+        version,
+        nextSeq,
+        () =>
+          new Promise((resolve, reject) => {
+            const child = spawn(process.execPath, args, {
+              cwd: ROOT,
+              stdio: 'inherit',
+              env: { ...process.env, OMNIBOX_STORE_BUILD: '1' },
+            });
+            child.on('error', reject);
+            child.on('exit', (code) =>
+              code === 0 ? resolve() : reject(new Error(`electron-builder 退出码 ${code}`)),
+            );
+          }),
+      ),
     );
   } finally {
     rmSync(RUNTIME_CONFIG, { force: true });

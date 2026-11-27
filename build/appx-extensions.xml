@@ -1,0 +1,5 @@
+  <uap:Extension Category="windows.protocol">
+    <uap:Protocol Name="minibrowser">
+      <uap:DisplayName>Mini Browser</uap:DisplayName>
+    </uap:Protocol>
+  </uap:Extension>

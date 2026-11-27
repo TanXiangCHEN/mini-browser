@@ -173,7 +173,11 @@ async function main() {
   const builtAt = new Date().toISOString();
   writeFileSync(
     join(ROOT, 'electron', 'version-meta.json'),
-    JSON.stringify({ buildSeq: nextSeq, version, builtAt, channel: 'stable' }, null, 2) + '\n',
+    JSON.stringify(
+      { buildSeq: nextSeq, version, builtAt, channel: 'stable', storeBuild: false },
+      null,
+      2,
+    ) + '\n',
     'utf8',
   );
   console.log(`[build] 构建序号 buildSeq=${nextSeq}（上一次 ${nextSeq - 1}）`);

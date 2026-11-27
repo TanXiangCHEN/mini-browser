@@ -1,10 +1,12 @@
 /**
  * MSIX / Store 打样静态契约。
  *
- * 验证 W3+W9 打样的三件事：
+ * 验证四件事：
  *   1) appx 配置继承 NSIS 白名单、只打 appx、声明 runFullTrust；
  *   2) 商店构建脚本不会写 NSIS 发布链（manifest / latest / buildSeq / 自更新）；
- *   3) 签名脚本存在且不修改发布清单。
+ *   3) W4：运行时 + UI 双轨关闭自更新（managedByStore，零请求零 spawn）；
+ *   4) W5：协议由 AppX manifest 声明，运行时跳过注册表写入；
+ *   5) 签名脚本存在且不修改发布清单。
  *
  * --built 时追加检查 release/store-build.json 指向的产物存在且哈希吻合。
  */
@@ -92,6 +94,71 @@ check('签名脚本只签 appx 并回写独立元数据', () => {
   ok(/Get-AuthenticodeSignature/.test(signScript), '签名后未验证状态');
   ok(/store-build\.json/.test(signScript), '未回写 store-build.json');
   ok(!/manifest\.json|latest\.json/.test(signScript), '签名脚本触碰了 NSIS 发布清单');
+});
+
+// ---- W4：自更新关闭（构建标记 + 运行时 + UI 三层）----
+const modeModule = read('electron/store-mode.mjs');
+const updateSrc = read('electron/update-center.mjs');
+const uiSrc = read('app.js');
+const nsBuild = read('scripts/build.mjs');
+
+check('商店标记烘焙进包内元数据且双轨构建各自写入', () => {
+  ok(modeModule.includes('export function isStoreBuild()'), '缺运行时构建模式判定');
+  ok(modeModule.includes('version-meta.json'), '构建标记未从包内元数据读取');
+  ok(nsBuild.includes('storeBuild: false'), 'NSIS 构建未显式写 storeBuild: false');
+  ok(buildScript.includes('storeBuild: true'), '商店构建未写 storeBuild: true');
+  ok(buildScript.includes('withStoreMeta'), '商店构建没有还原元数据的包装');
+});
+
+check('商店版 update:check/apply 在请求与 spawn 之前短路', () => {
+  ok(updateSrc.includes('managedByStore: true'), '未返回 managedByStore 标记');
+  const checkAt = updateSrc.indexOf('async function checkUpdate');
+  const guardAt = updateSrc.indexOf('if (current.storeBuild)', checkAt);
+  const fetchAt = updateSrc.indexOf('fetchLatest(getSourceUrl())', checkAt);
+  ok(checkAt >= 0 && guardAt > checkAt && guardAt < fetchAt, 'checkUpdate 的商店短路不在请求之前');
+  const applyAt = updateSrc.indexOf('async function applyUpdate');
+  const applyGuardAt = updateSrc.indexOf('if (isStoreBuild())', applyAt);
+  const spawnAt = updateSrc.indexOf('spawn(exePath', applyAt);
+  ok(applyAt >= 0 && applyGuardAt > applyAt && applyGuardAt < spawnAt, 'applyUpdate 的商店短路不在 spawn 之前');
+  const sourceAt = updateSrc.indexOf('function getSourceUrl()');
+  const setSourceAt = updateSrc.indexOf('function setSourceUrl(');
+  ok(
+    updateSrc.slice(sourceAt, setSourceAt).includes('if (isStoreBuild()) return ""'),
+    'getSourceUrl 未对商店版返回空源',
+  );
+  ok(
+    updateSrc.slice(setSourceAt, setSourceAt + 500).includes('if (isStoreBuild()) return ""'),
+    'setSourceUrl 未阻止商店版写 update.json',
+  );
+});
+
+check('商店版设置面板隐藏更新入口并说明由商店管理', () => {
+  ok(uiSrc.includes('m.storeBuild'), 'UI 未读取商店构建标记');
+  ok(uiSrc.includes('store-managed-hide'), 'UI 没有商店版隐藏类');
+  ok(uiSrc.includes('Microsoft Store 管理'), 'UI 缺商店管理文案');
+  ok(/storeUpdateNote/.test(uiSrc), '缺商店版说明节点');
+});
+
+// ---- W5：协议注册（manifest 声明 + 运行时跳过注册表）----
+const extensions = read('build/appx-extensions.xml');
+const mainSrc = read('electron/main.mjs');
+const protocolSrc = read('electron/grabber/protocol.mjs');
+
+check('AppX manifest 声明抓包协议扩展', () => {
+  const name = /CAPTURE_PROTOCOL\s*=\s*"([^"]+)"/.exec(protocolSrc);
+  ok(name && name[1], '读不到 CAPTURE_PROTOCOL 常量');
+  ok(storeCfg.includes('customExtensionsPath: build/appx-extensions.xml'), '商店配置未接线扩展文件');
+  ok(/Category="windows\.protocol"/.test(extensions), 'manifest 未声明 windows.protocol');
+  ok(extensions.includes(`Name="${name[1]}"`), `manifest 协议名与 CAPTURE_PROTOCOL(${name[1]}) 不一致`);
+});
+
+check('运行时仅在非商店版写协议注册表', () => {
+  ok(mainSrc.includes('isStoreBuild() && !app.isDefaultProtocolClient'), 'main.mjs 未跳过商店版协议注册');
+  ok(
+    /!isStoreBuild\(\)[\s\S]{0,80}setAsDefaultProtocolClient/.test(mainSrc),
+    'isStoreBuild 守卫与 setAsDefaultProtocolClient 不在同一调用链',
+  );
+  ok(!/\bnsis\b/.test(extensions), '扩展文件意外含 NSIS 内容');
 });
 
 if (process.argv.includes('--built')) {
