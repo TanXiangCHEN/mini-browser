@@ -32,11 +32,16 @@
 .EXAMPLE
   .\scripts\sign-installer.ps1 -Mode pfx -PfxPath C:\certs\real.pfx -PfxPassword $secure -TimestampServer http://timestamp.digicert.com
   Legacy PFX mode; modern CA-issued keys are usually non-exportable.
+
+.EXAMPLE
+  .\scripts\sign-installer.ps1 -ManifestsOnly -Installer .\release\already-signed.exe
+  Only refresh release hashes after signing with a vendor's own tool.
 #>
 param(
   [string]$Installer,
   [string]$ReleaseDir,
   [ValidateSet('local', 'store', 'pfx')][string]$Mode = 'local',
+  [switch]$ManifestsOnly,
   [string]$Thumbprint,
   [string]$PfxPath,
   [System.Security.SecureString]$PfxPassword,
@@ -200,7 +205,17 @@ function Update-ReleaseManifests {
 
 $installer = Resolve-InstallerPath -Candidate $Installer
 $oldHash = Get-Sha256 $installer
-$oldSize = (Get-Item $installer).Length
+
+if ($ManifestsOnly) {
+  $newHash = Get-Sha256 $installer
+  $newSize = (Get-Item $installer).Length
+  $changes = Update-ReleaseManifests -InstallerPath $installer -OldHash $oldHash -NewHash $newHash -NewSize $newSize
+  Write-Host "Manifests refreshed for $installer"
+  Write-Host "SHA256: $newHash"
+  if ($changes.Count) { Write-Host "Updated: $($changes -join ', ')" }
+  return
+}
+
 $cert = if ($Mode -eq 'local') { Get-LocalCertificate }
 elseif ($Mode -eq 'store') { Get-StoreCertificate }
 else { Get-PfxCertificateFromUser }
