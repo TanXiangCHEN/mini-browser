@@ -1280,6 +1280,8 @@ function renderTabs() {
     activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   updateNavButtons();
+  // 起始页若正显示着，状态条上的标签数要跟着变（整页不重建，只改读数）
+  syncStartHud();
 }
 
 /** 创建单个标签节点（事件只绑定一次） */
@@ -3019,16 +3021,36 @@ function scheduleLiquidInit() {
   liquidInitHandle = setTimeout(run, 160);
 }
 
+/**
+ * 状态条的标签数就地更新。
+ *
+ * 标签数不进起始页的骨架签名：一进签名，开/关一个标签就要整页 innerHTML + 重跑粒子场
+ * （实测重建 ≈70ms，粒子再延后 160ms）。读数只需要改一个 <b>，没必要重画整页。
+ */
+function syncStartHud() {
+  const page = $('startPage');
+  if (!page) return;
+  // 不看 page.hidden：隐藏时改一个数字同样廉价，而「关闭标签 → 回到起始页」的
+  // 调用顺序是先 renderTabs 再切换可见性，加了判断反而会漏掉最后一次更新。
+  const el = page.querySelector('[data-hud="tabs"]');
+  const next = String(state.tabs.length);
+  if (el && el.textContent !== next) el.textContent = next;
+}
+
 function renderStartPage() {
   const page = $('startPage');
   const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
   const isDark = document.documentElement.dataset.theme !== 'light';
+  // 多窗口各有一份 UI；窗口号由 preload 注入，Web 模式下恒为 1
+  const winNo = String((window.omnibox && window.omnibox.windowId) || 1).padStart(2, '0');
 
   // 骨架缓存：切回起始页时若内容没变，就不整页重建 DOM、也不重跑粒子场。
   // 之前每次 syncStage 都 innerHTML + initLiquid()，是前台掉帧的主要来源之一。
   const startPageSig = JSON.stringify([
     state.settings.engine,
     isDark,
+    // 底部状态条的标签数不进签名：它一变就整页重建 + 重跑粒子场太贵。
+    // 标签数改由 syncStartHud() 就地改文字（见 renderTabs 末尾）。
     state.shortcuts.map((s) => s.url + '|' + s.title),
     state.history.slice(0, 6).map((h) => h.url + '|' + h.title),
   ]);
@@ -3043,11 +3065,13 @@ function renderStartPage() {
     state.shortcuts
       .map(
         (s) => `
-    <button class="lb__site" type="button" data-url="${escapeHtml(s.url)}" title="${escapeHtml(s.url)}">
-      ${favChipHtml(s.title, s.url, 'sc-icon')}
-      <span class="sc-name">${escapeHtml(s.title)}</span>
-      <span class="sc-del" role="button" data-del="${escapeHtml(s.url)}" title="删除快捷方式">×</span>
-    </button>`,
+    <div class="lb__site-wrap">
+      <button class="lb__site" type="button" data-url="${escapeHtml(s.url)}" title="${escapeHtml(s.url)}">
+        ${favChipHtml(s.title, s.url, 'sc-icon')}
+        <span class="sc-name">${escapeHtml(s.title)}</span>
+      </button>
+      <button class="lb__site-del" type="button" data-del="${escapeHtml(s.url)}" title="删除快捷方式" aria-label="删除快捷方式：${escapeHtml(s.title)}">×</button>
+    </div>`,
       )
       .join('') +
     `
@@ -3068,9 +3092,16 @@ function renderStartPage() {
         </button>`,
         )
         .join('')}</div>`
-    : `<p class="lb__empty">还没有浏览记录。在上方输入网址或搜索关键词，访问过的页面会出现在这里。</p>`;
+    : `<div class="lb__empty">
+        <span class="lb__empty-mark" aria-hidden="true"></span>
+        <span class="lb__empty-copy">还没有浏览记录
+          <span class="lb__empty-hint">在上方输入网址或搜索关键词，访问过的页面会出现在这里</span>
+        </span>
+      </div>`;
 
   page.innerHTML = `
+    <!-- 滚动层：状态条是它的兄弟节点，不参与滚动，也就遮不住任何内容 -->
+    <div class="start__scroll">
     <!-- ==================== 液态雕塑首屏 ==================== -->
     <section class="lb">
       <div class="lb__paper" aria-hidden="true"></div>
@@ -3110,6 +3141,13 @@ function renderStartPage() {
           <p class="lb__sign">by mini browser · local engine</p>
         </div>
       </div>
+
+      <aside class="lb__rail" aria-label="观测参数">
+        <div class="rp"><span class="rp__k">搜索源</span><span class="rp__v">${escapeHtml(engine.name)}</span></div>
+        <div class="rp"><span class="rp__k">主题</span><span class="rp__v">${isDark ? '暗' : '亮'}</span></div>
+        <div class="rp"><span class="rp__k">载体</span><span class="rp__v">${IS_ELECTRON ? '桌面' : 'Web'}</span></div>
+        <div class="rp"><span class="rp__k">窗口</span><span class="rp__v">${winNo}</span></div>
+      </aside>
 
       <div class="lb__hint" id="lbHint">移动指针 · 拨动墨迹</div>
     </section>
@@ -3153,7 +3191,17 @@ function renderStartPage() {
           ${recentHtml}
         </div>
       </div>
-    </section>`;
+    </section>
+    </div>
+
+    <!-- ==================== 底部状态条（只显示本机真实读数） ==================== -->
+    <footer class="lb__hud" aria-label="运行状态">
+      <span class="hd"><i>标签</i><b data-hud="tabs">${state.tabs.length}</b></span>
+      <span class="hd"><i>快捷</i><b>${state.shortcuts.length}</b></span>
+      <span class="hd"><i>历史</i><b>${state.history.length}</b></span>
+      <span class="hd"><i>模式</i><b>${IS_ELECTRON ? '桌面 · 本地' : 'Web · 本地'}</b></span>
+      <span class="hd hd--right"><i>WINDOW</i><b>${winNo}</b></span>
+    </footer>`;
 
   // 初始化粒子雕塑（每次重渲染都要重新绑定），但**不挡首帧**。
   // 实测这段粒子场构建 ≈70ms（约占首屏「窗口→首帧」的五分之一）：
@@ -3203,9 +3251,11 @@ function renderStartPage() {
     if (input) input.focus({ preventScroll: true });
   };
 
+  // 滚动发生在新加的滚动层上，不是 #startPage 本身
+  const scroller = page.querySelector('.start__scroll');
   page
     .querySelector('#lbLogo')
-    .addEventListener('click', () => page.scrollTo({ top: 0, behavior: 'smooth' }));
+    .addEventListener('click', () => scroller.scrollTo({ top: 0, behavior: 'smooth' }));
   page.querySelector('#lbStart').addEventListener('click', focusSearch);
   page.querySelector('#lbJumpSites').addEventListener('click', () => scrollTo('#lbSites'));
   page.querySelector('#lbTheme').addEventListener('click', () => {
@@ -3229,17 +3279,13 @@ function renderStartPage() {
   if (addBtn) addBtn.addEventListener('click', openShortcutModal);
 
   /* ---------- 快捷入口点击 / 删除 ---------- */
+  // 删除按钮是站点按钮的兄弟节点（不能再嵌在里面：<button> 内放交互元素是非法结构，
+  // 键盘也聚焦不到）。所以站点按钮只用处理自己，不需要再判断点没点到 × 上。
   page.querySelectorAll('.lb__site[data-url]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      if (e.target.closest('.sc-del')) return;
-      openUrl(btn.dataset.url);
-    });
+    btn.addEventListener('click', () => openUrl(btn.dataset.url));
   });
-  page.querySelectorAll('.sc-del').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      removeShortcut(btn.dataset.del);
-    });
+  page.querySelectorAll('.lb__site-del').forEach((btn) => {
+    btn.addEventListener('click', () => removeShortcut(btn.dataset.del));
   });
 
   /* ---------- 最近访问 ---------- */
@@ -4490,6 +4536,25 @@ function settingsGroupTitle(group) {
   return String((first && first.textContent) || h3.textContent || '').trim();
 }
 
+/** 把选中的分类胶囊滚进胶囊行的可视区（只横向、只动这一行）。
+ *  几何一律用视口矩形相减推导，不用 offsetLeft：胶囊的 offsetParent 是 sticky 的
+ *  .set-toolbar，不是滚动容器，拿它算会在容器已经滚过之后再次偏移。 */
+function revealCatButton(scroller, btn) {
+  if (!scroller || !btn) return;
+  const box = scroller.getBoundingClientRect();
+  const item = btn.getBoundingClientRect();
+  if (!box.width || !item.width) return;
+  // 换算成「相对滚动容器内容原点」的坐标，再加上容器当前已滚过的距离
+  const left = item.left - box.left + scroller.scrollLeft;
+  const right = item.right - box.left + scroller.scrollLeft;
+  const viewLeft = scroller.scrollLeft;
+  const viewRight = viewLeft + scroller.clientWidth;
+  // 留一点内边距，避免胶囊紧贴裁切边缘
+  const pad = 8;
+  if (left - pad < viewLeft) scroller.scrollLeft = Math.max(0, left - pad);
+  else if (right + pad > viewRight) scroller.scrollLeft = right + pad - scroller.clientWidth;
+}
+
 /** 把面板里平铺的分组移入分类容器；必须在绑定控件事件之前调用。 */
 function setupSettingsNav(body) {
   const host = $('settingsGroups');
@@ -4543,12 +4608,92 @@ function setupSettingsNav(body) {
   ).join('');
   catsEl.querySelectorAll('[data-cat]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      settingsUi.cat = btn.dataset.cat;
-      settingsUi.query = '';
-      searchEl.value = '';
-      applySettingsNav();
+      selectSettingsCat(btn.dataset.cat);
     });
   });
+
+  setupSettingsCatMenu();
+
+  /* ---- 左右滑动（保留并加强） ------------------------------------------
+     滑动本身有三种入口：触控板/触屏的原生横滑、滚轮、以及下面这套"按住整行拖"。
+     6px 滑轨只是可见性提示，不该是唯一能够滑的手段——鼠标用户抓不住那么细的条，
+     所以整行都可按住拖动；拖到位后松手不触发误点分类。 */
+  let dragFrom = null;
+  let dragMoved = false;
+  const canSlide = () => catsEl.scrollWidth - catsEl.clientWidth > 1;
+
+  catsEl.addEventListener('pointerdown', (e) => {
+    dragMoved = false;
+    // 触屏交给原生横滑，避免两套手势互相抢
+    if (e.pointerType === 'touch') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!canSlide()) return;
+    dragFrom = { x: e.clientX, left: catsEl.scrollLeft };
+  });
+
+  catsEl.addEventListener('pointermove', (e) => {
+    if (!dragFrom) return;
+    const dx = e.clientX - dragFrom.x;
+    // 先过一个小阈值再进入拖动，轻微手抖不该把点击吃掉
+    if (!dragMoved && Math.abs(dx) < 5) return;
+    if (!dragMoved) {
+      dragMoved = true;
+      catsEl.classList.add('dragging');
+      if (catsEl.setPointerCapture) {
+        try {
+          catsEl.setPointerCapture(e.pointerId);
+        } catch (_) {
+          /* 指针已释放时忽略 */
+        }
+      }
+    }
+    catsEl.scrollLeft = dragFrom.left - dx;
+    e.preventDefault();
+  });
+
+  const endDrag = () => {
+    dragFrom = null;
+    catsEl.classList.remove('dragging');
+  };
+  catsEl.addEventListener('pointerup', endDrag);
+  catsEl.addEventListener('pointercancel', endDrag);
+  catsEl.addEventListener('pointerleave', endDrag);
+
+  // 拖动结束后的那次 click 是"松手"的副产品，不是选择分类的意图；
+  // 用捕获阶段拦一次，然后复位标记让下一次正常点击生效。
+  catsEl.addEventListener(
+    'click',
+    (e) => {
+      if (!dragMoved) return;
+      e.stopPropagation();
+      e.preventDefault();
+      dragMoved = false;
+    },
+    true,
+  );
+
+  // 鼠标滚轮直接横滑胶囊行：横条很矮，用户多半不会去精准抓那 6px 滑轨；
+  // 只吃纵向滚轮且横向确有溢出时才接管，不拦截面板自身的纵向滚动。
+  catsEl.addEventListener(
+    'wheel',
+    (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (!canSlide()) return;
+      catsEl.scrollLeft += e.deltaY;
+      e.preventDefault();
+    },
+    { passive: false },
+  );
+
+  // 窗口变窄会让可滑宽度变大，选中那颗可能又被挤出视野；尺寸变化后重新定位一次。
+  // ResizeObserver 只在面板活着时存在，面板整体重建时随节点一起被丢弃。
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => {
+      const on = catsEl.querySelector('.set-cat-btn.on');
+      if (on) revealCatButton(catsEl, on);
+    });
+    ro.observe(catsEl);
+  }
 
   searchEl.value = settingsUi.query;
   searchEl.addEventListener('input', () => {
@@ -4564,6 +4709,80 @@ function setupSettingsNav(body) {
   });
 
   applySettingsNav();
+}
+
+/** 切到某个分类：清空搜索词，避免搜索态把新的分类页挡住。 */
+function selectSettingsCat(key) {
+  const searchEl = $('settingsSearch');
+  settingsUi.cat = key;
+  settingsUi.query = '';
+  if (searchEl) searchEl.value = '';
+  applySettingsNav();
+}
+
+/** 分类下拉的开关；与工具栏其它浮层一致：点外部 / Esc 收起。 */
+function toggleSettingsCatMenu(force) {
+  const menu = $('settingsCatMenu');
+  const btn = $('settingsCatMenuBtn');
+  if (!menu || !btn) return;
+  const willOpen = typeof force === 'boolean' ? force : menu.hidden;
+  menu.hidden = !willOpen;
+  btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (willOpen) syncSettingsCatMenu();
+}
+
+/** 下拉里复选态与胶囊行同源：选中项打勾并写 aria-checked。 */
+function syncSettingsCatMenu() {
+  const menu = $('settingsCatMenu');
+  if (!menu) return;
+  const cur = settingsUi.cat;
+  menu.querySelectorAll('[data-cat]').forEach((item) => {
+    const on = item.dataset.cat === cur;
+    item.classList.toggle('on', on);
+    item.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+}
+
+/** 构建分类下拉：分类多到一屏放不下时，下拉是比横滑更直接的入口。 */
+function setupSettingsCatMenu() {
+  const menu = $('settingsCatMenu');
+  const btn = $('settingsCatMenuBtn');
+  if (!menu || !btn) return;
+
+  menu.innerHTML = SETTINGS_TABS.map(
+    (c) =>
+      `<button type="button" class="set-cat-item" role="menuitemradio" data-cat="${c.key}" aria-checked="false">` +
+      `<span class="set-cat-name">${escapeHtml(c.label)}</span>` +
+      '<span class="set-cat-tick" aria-hidden="true">✓</span>' +
+      '</button>',
+  ).join('');
+
+  menu.querySelectorAll('[data-cat]').forEach((item) => {
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectSettingsCat(item.dataset.cat);
+      toggleSettingsCatMenu(false);
+    });
+  });
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleSettingsCatMenu();
+  });
+
+  // 点面板别处或按 Esc 收起；监听挂在 document 上，卸载时随面板重建一并丢弃旧节点监听。
+  document.addEventListener('click', (e) => {
+    if (menu.hidden) return;
+    if (e.target.closest('#settingsCatMenu, #settingsCatMenuBtn')) return;
+    toggleSettingsCatMenu(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || menu.hidden) return;
+    toggleSettingsCatMenu(false);
+    btn.focus();
+  });
+
+  syncSettingsCatMenu();
 }
 
 /** 统一应用「当前分类 + 搜索词 + 折叠状态」，是唯一的视图刷新入口。 */
@@ -4582,7 +4801,14 @@ function applySettingsNav() {
       // 选中态同时写入 aria-selected：视觉状态与无障碍语义同源，
       // 读屏器才能知道当前在哪个分类（role=tab 的标准做法）。
       b.setAttribute('aria-selected', on ? 'true' : 'false');
+      // 窄窗口里选中的分类可能整颗滑到可视区外（比如从「账号与档案」切回「常规」），
+      // 这里把它滚回视野，滚动只发生在胶囊行内部，不动整个面板。
+      if (on) revealCatButton(catsEl, b);
     });
+  // 下拉按钮的文字与菜单勾选也跟随同一状态，两处入口不会各说一套。
+  const catLabel = $('settingsCatBtnLabel');
+  if (catLabel) catLabel.textContent = searching ? '搜索结果' : cur.label;
+  syncSettingsCatMenu();
   const descEl = $('settingsDesc');
   if (descEl)
     descEl.textContent = searching
@@ -4661,6 +4887,12 @@ function renderSettingsPanel(body) {
       <div class="set-search">
         <input id="settingsSearch" type="search" placeholder="搜索设置项，如 代理 / 密码 / PDF" autocomplete="off" spellcheck="false" aria-label="搜索设置项">
         <span class="set-count" id="settingsCount"></span>
+        <div class="set-cat-pick">
+          <button type="button" class="set-cat-menu-btn" id="settingsCatMenuBtn" title="选择设置分类" aria-haspopup="menu" aria-expanded="false" aria-controls="settingsCatMenu">
+            <span id="settingsCatBtnLabel">分类</span><span class="set-cat-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="set-cat-menu" id="settingsCatMenu" role="menu" aria-label="设置分类" hidden></div>
+        </div>
       </div>
       <div class="set-cats" id="settingsCats"></div>
     </div>
@@ -4854,9 +5086,16 @@ function renderSettingsPanel(body) {
       <div class="set-row">
         <div class="lbl">状态<small id="updateStatus">未检查</small></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn" id="updateCheck" type="button">检查更新</button>
+          <button class="btn" id="updateCheck" type="button">自检更新</button>
           <button class="btn primary" id="updateApply" type="button" hidden>立即更新</button>
         </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">启动自检<small>每次启动约 3 秒后自动检查一次；只有发现新构建才弹窗，检查失败静默不打扰。</small></div>
+      </div>
+      <div class="set-row" id="updateSkipRow" hidden>
+        <div class="lbl">提醒设置<small id="updateSkipHint"></small></div>
+        <button class="btn ghost" id="updateResumeBtn" type="button">恢复提醒</button>
       </div>
     </div>
 
@@ -5640,11 +5879,10 @@ function renderSettingsPanel(body) {
 
     if (updateCheckBtn)
       updateCheckBtn.addEventListener('click', async () => {
-        updateStatus.textContent = '检查中…';
-        const info = await window.omnibox
-          .checkUpdate()
-          .catch((e) => ({ error: (e && e.message) || '检查失败' }));
-        refreshUpdateUI(info);
+        updateStatus.textContent = '自检中…';
+        // 手动自检一律弹窗回执（已是最新 / 失败也有明确结果），同时刷新面板状态
+        const info = await runManualUpdateSelfCheck();
+        if (info) refreshUpdateUI(info);
       });
     if (updateApplyBtn)
       updateApplyBtn.addEventListener('click', async () => {
@@ -5672,12 +5910,25 @@ function renderSettingsPanel(body) {
             .catch(() => {});
         }
       });
+
+    // 跳过提醒的恢复入口：随本地标记变化实时显隐（弹窗里点「跳过此版本」也会同步）
+    bindUpdateSkipListener();
+    refreshUpdateSkipRow();
+    const resumeUpdate = $('updateResumeBtn');
+    if (resumeUpdate)
+      resumeUpdate.addEventListener('click', () => {
+        clearSkippedUpdate();
+        toast('已恢复更新提醒');
+      });
   }
 
   // ---- P1 日常可用项：密码保险库 / 打印 PDF / 页面翻译 ----
   wireP1Settings(body);
   // ---- 站点权限：查看 / 撤销已记住的站点选择 ----
   wireSitePermissions(body);
+  // 本地档案只依赖 localStorage，网页模式同样要绑定（此前挂在 wireP1Settings 末尾，
+  // 而那里在非桌面版会提前 return，导致网页版设置里的档案列表恒为空）
+  bindAccountSettings();
 }
 
 /* ==================== 6.4 站点权限提示 ==================== */
@@ -5689,6 +5940,9 @@ function renderSettingsPanel(body) {
  */
 const permissionQueue = [];
 let permissionPromptActive = null;
+
+/** 自定义弹窗的收尾钩子：Esc / 点遮罩等走 closeModal 时也统一触发一次 */
+let modalCloseHook = null;
 
 function enqueuePermissionPrompt(req) {
   if (!req || req.id == null) return;
@@ -5839,10 +6093,293 @@ function closeModal() {
     respondPermissionPrompt('deny');
     return;
   }
+  const hook = modalCloseHook;
+  modalCloseHook = null;
+  if (hook) {
+    try {
+      hook();
+    } catch (_) {
+      /* 收尾失败不影响关闭 */
+    }
+  }
   const root = $('modalRoot');
   root.hidden = true;
   root.innerHTML = '';
+  // 自检弹窗给遮罩挂过 onclick；这里统一清掉，避免下次通用弹窗被旧处理器误关
+  root.onclick = null;
   applyContentViewLayout();
+}
+
+/* ==================== 6.5 自检更新弹窗 ====================
+ * 启动约 3.5s 后静默自检一次更新；只在「有新构建」时弹窗，检查失败不打扰。
+ * 弹窗内可「稍后提醒 / 跳过此版本 / 立即更新」，跳过只记住该 buildSeq，
+ * 出现更新的构建时仍会再次提醒。设置面板里的「自检更新」按钮复用同一弹窗。
+ */
+const UPDATE_SKIP_KEY = 'mini-browser.update.skip.v1';
+const UPDATE_SKIP_EVENT = 'mb:update-skip-changed';
+let updateDialogOpen = false;
+let startupUpdateTries = 0;
+
+/** 已跳过的构建号（0 表示未跳过） */
+function skippedUpdateBuild() {
+  try {
+    return Number(localStorage.getItem(UPDATE_SKIP_KEY)) || 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function notifyUpdateSkipChanged() {
+  try {
+    window.dispatchEvent(new CustomEvent(UPDATE_SKIP_EVENT));
+  } catch (_) {
+    /* 旧内核不支持 CustomEvent 时静默 */
+  }
+}
+
+function setSkippedUpdateBuild(buildSeq) {
+  try {
+    localStorage.setItem(UPDATE_SKIP_KEY, String(Number(buildSeq) || 0));
+  } catch (_) {}
+  notifyUpdateSkipChanged();
+}
+
+function clearSkippedUpdate() {
+  try {
+    localStorage.removeItem(UPDATE_SKIP_KEY);
+  } catch (_) {}
+  notifyUpdateSkipChanged();
+}
+
+/** 设置面板里的「已跳过某版本」行（面板未渲染时静默返回） */
+function refreshUpdateSkipRow() {
+  const row = $('updateSkipRow');
+  if (!row) return;
+  const seq = skippedUpdateBuild();
+  row.hidden = !seq;
+  const hint = $('updateSkipHint');
+  if (hint && seq) {
+    hint.textContent =
+      '已跳过 build #' + seq + ' 的启动提醒；出现更新的构建时仍会提示，可随时恢复。';
+  }
+}
+
+let updateSkipListenerBound = false;
+function bindUpdateSkipListener() {
+  if (updateSkipListenerBound) return;
+  updateSkipListenerBound = true;
+  window.addEventListener(UPDATE_SKIP_EVENT, refreshUpdateSkipRow);
+}
+
+/** 构建号 + 版本的可读写法（弹窗与设置共用口径） */
+function buildLabel(meta) {
+  const m = meta || {};
+  const seq = Number(m.buildSeq) || 0;
+  return 'build #' + seq + (m.version ? ' · v' + m.version : '');
+}
+
+function updateSizeLabel(bytes) {
+  const n = Number(bytes) || 0;
+  return n > 0 ? (n / 1048576).toFixed(1) + ' MB' : '';
+}
+
+/** 统一的安全检查包装：任何异常都收敛成 { error }，调用方只处理一种形状 */
+async function checkUpdateSafely() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.checkUpdate) {
+    return { error: '仅桌面版可用' };
+  }
+  try {
+    const info = await window.omnibox.checkUpdate();
+    return info || { error: '检查失败' };
+  } catch (e) {
+    return { error: (e && e.message) || '检查失败' };
+  }
+}
+
+/**
+ * 渲染自检更新弹窗。
+ * opts.manual=true 时即使已是最新 / 检查失败也弹窗（手动自检要有回执）；
+ * 启动自检只在 updateAvailable 时调用。
+ */
+function showUpdateDialog(info, opts = {}) {
+  // 权限询问有自己的队列与回传，优先级更高，避免互相覆盖
+  if (permissionPromptActive) return;
+  const root = $('modalRoot');
+  if (!root) return;
+
+  const current = (info && info.current) || {};
+  const latest = (info && info.latest) || null;
+  const error = info && info.error ? String(info.error) : '';
+  const available = !!(info && info.updateAvailable && latest);
+  const fmtDate = (s) => String(s || '').slice(0, 10);
+
+  let seal = '✓';
+  let sealClass = 'is-ok';
+  let kicker = '自检更新 · 检查完成';
+  let title = '已是最新';
+  let sub = '当前 ' + buildLabel(current);
+  let note = '';
+  let chips = [];
+  let stateText = '';
+
+  if (error) {
+    seal = '!';
+    sealClass = 'is-error';
+    kicker = '自检更新 · 检查失败';
+    title = '暂时无法完成自检';
+    sub = error;
+    note = '没有发起任何升级，数据未受影响。可稍后重试，或到「设置 → 网络与更新」更换更新源。';
+  } else if (available) {
+    seal = '新';
+    sealClass = '';
+    kicker = '自检更新 · 发现新构建';
+    title = latest.version ? 'v' + latest.version : 'build #' + (Number(latest.buildSeq) || 0);
+    sub = '当前 ' + buildLabel(current) + ' → 最新 ' + buildLabel(latest);
+    note =
+      '升级会关闭应用并静默重装，书签、历史、设置与本地档案都会保留；安装包会先做 sha256 校验，校验不过直接拒绝。';
+    // 构建号与版本已在副行里成对出现，chips 只留可核对的事实，避免重复占行
+    if (fmtDate(latest.builtAt)) chips.push('发布于 ' + fmtDate(latest.builtAt));
+    const size = updateSizeLabel(latest.size);
+    if (size) chips.push('安装包 ' + size);
+    chips.push(latest.channel === 'beta' ? '测试通道' : '稳定通道');
+  } else if (opts.manual) {
+    note = '启动时会自动再检查一次，无需手动操作。';
+  }
+
+  const chipsHTML = chips.length
+    ? `<div class="update-chips" aria-hidden="true">${chips
+        .map((c) => `<span class="update-chip">${MB_PURE.escapeHtml(c)}</span>`)
+        .join('')}</div>`
+    : '';
+
+  const foot = available
+    ? `<button class="btn ghost" id="updateLater" type="button">稍后提醒</button>
+       <button class="btn ghost" id="updateSkip" type="button">跳过此版本</button>
+       <button class="btn primary" id="updateNow" type="button">立即更新</button>`
+    : `<button class="btn ghost" id="updateLater" type="button">关闭</button>
+       <button class="btn" id="updateRetry" type="button">再检查一次</button>`;
+
+  root.hidden = false;
+  root.innerHTML = '';
+  updateDialogOpen = true;
+  modalCloseHook = () => {
+    updateDialogOpen = false;
+  };
+  const card = document.createElement('div');
+  card.className = 'modal update-modal' + (available ? ' is-available' : '');
+  card.setAttribute('role', 'dialog');
+  card.setAttribute('aria-modal', 'true');
+  card.setAttribute('aria-label', '自检更新');
+  card.innerHTML = `
+    <div class="update-hero">
+      <span class="update-seal ${sealClass}" aria-hidden="true">${seal}</span>
+      <span class="update-ident">
+        <span class="update-kicker">${MB_PURE.escapeHtml(kicker)}</span>
+        <strong class="update-title">${MB_PURE.escapeHtml(title)}</strong>
+        <span class="update-sub">${MB_PURE.escapeHtml(sub)}</span>
+      </span>
+    </div>
+    ${chipsHTML}
+    ${note ? `<p class="update-note">${MB_PURE.escapeHtml(note)}</p>` : ''}
+    <p class="update-state" id="updateDialogState" ${stateText ? '' : 'hidden'}></p>
+    <div class="modal-foot">${foot}</div>`;
+  root.appendChild(card);
+  applyContentViewLayout();
+
+  const close = () => {
+    if (updateDialogOpen) closeModal();
+  };
+  root.onclick = (e) => {
+    if (e.target === root) close();
+  };
+
+  const laterBtn = $('updateLater');
+  if (laterBtn) laterBtn.addEventListener('click', close);
+
+  const retryBtn = $('updateRetry');
+  if (retryBtn)
+    retryBtn.addEventListener('click', () => {
+      close();
+      runManualUpdateSelfCheck();
+    });
+
+  const skipBtn = $('updateSkip');
+  if (skipBtn)
+    skipBtn.addEventListener('click', () => {
+      const seq = Number(latest && latest.buildSeq) || 0;
+      setSkippedUpdateBuild(seq);
+      toast('已跳过 build #' + seq + '，下一个构建仍会提醒');
+      close();
+    });
+
+  const nowBtn = $('updateNow');
+  if (nowBtn)
+    nowBtn.addEventListener('click', async () => {
+      const stateEl = $('updateDialogState');
+      nowBtn.disabled = true;
+      if (skipBtn) skipBtn.disabled = true;
+      if (laterBtn) laterBtn.disabled = true;
+      if (stateEl) {
+        stateEl.hidden = false;
+        stateEl.classList.remove('is-error');
+        stateEl.textContent = '正在校验安装包并准备静默升级…';
+      }
+      try {
+        const r = await window.omnibox.applyUpdate();
+        if (r && r.error) throw new Error(r.error);
+        if (stateEl) stateEl.textContent = '校验通过，应用即将关闭并完成安装…';
+      } catch (e) {
+        if (stateEl) {
+          stateEl.classList.add('is-error');
+          stateEl.textContent =
+            '升级失败：' +
+            ((e && e.message) || '未知错误') +
+            '。可稍后重试，或到「设置 → 网络与更新」检查更新源与安装包。';
+        }
+        nowBtn.disabled = false;
+        if (skipBtn) skipBtn.disabled = false;
+        if (laterBtn) laterBtn.disabled = false;
+      }
+    });
+
+  setTimeout(() => {
+    const first = available ? $('updateNow') : $('updateLater');
+    if (first) first.focus();
+  }, 30);
+}
+
+/** 手动自检：检查 + 无论结果如何都弹窗回执（设置面板按钮用） */
+async function runManualUpdateSelfCheck() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.checkUpdate) {
+    toast('当前为网页模式，更新自检不可用');
+    return null;
+  }
+  const info = await checkUpdateSafely();
+  showUpdateDialog(info, { manual: true });
+  return info;
+}
+
+/**
+ * 启动自检：延迟 3.5s 后静默检查一次。
+ * 正在输入 / 有抽屉或弹窗时让位重试，最多 4 次；只有发现新构建且未跳过才弹窗。
+ */
+function scheduleStartupUpdateCheck(delay = 3500) {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.checkUpdate) return;
+  if (window.omnibox.selftest) return; // 自检 / E2E 环境不打扰自动化流程
+  setTimeout(async () => {
+    startupUpdateTries += 1;
+    const active = document.activeElement;
+    const typing = !!(active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
+    if (!$('modalRoot').hidden || typing || isDrawerOpen()) {
+      if (startupUpdateTries < 4) scheduleStartupUpdateCheck(6000);
+      return;
+    }
+    const info = await checkUpdateSafely();
+    if (!info || info.error || !info.updateAvailable || !info.latest) return;
+    if (Number(info.latest.buildSeq) === skippedUpdateBuild()) return;
+    if (permissionPromptActive) return;
+    showUpdateDialog(info, { manual: false });
+  }, delay);
 }
 
 /* ==================== 7·P1 日常可用项：保险库 / 打印 / 翻译 ==================== */
@@ -6603,11 +7140,21 @@ function wireP1Settings(body) {
       const st = $('translatePageState');
       if (st) st.textContent = r && r.ok ? '已还原原文' : (r && r.error) || '还原失败';
     });
-
-  bindAccountSettings();
 }
 
-/** 渲染档案列表到指定容器：当前档案高亮，非默认档案可重命名/删除（设置面板与账号栏共用） */
+/** 档案行的行内编辑 / 删除确认状态：同一时刻只允许一行处于该状态 */
+let profileEditingId = null;
+let profileConfirmId = null;
+
+/** 档案操作图标：与工具栏同源（24 视图、1.6 描边、currentColor） */
+const PROFILE_ICONS = {
+  rename:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 19.2h3.4L19 8.4l-3.4-3.4L4.8 15.8z" /><path d="M14.6 6l3.4 3.4" /></svg>',
+  remove:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.4 7.4h13.2" /><path d="M9.6 7.4V5.3h4.8v2.1" /><path d="M7.3 7.4l.9 11.3h7.6l.9-11.3" /></svg>',
+};
+
+/** 渲染档案列表到指定容器（设置面板与账号栏共用） */
 function renderProfileItems(host) {
   if (!host || !acc || !profileRegistry) return;
   const esc = (s) => MB_PURE.escapeHtml(s);
@@ -6615,12 +7162,49 @@ function renderProfileItems(host) {
     .map((p) => {
       const active = p.id === profileRegistry.activeId;
       const isDef = acc.isDefault(p.id);
-      return `<div class="profile-item${active ? ' active' : ''}" data-profile="${esc(p.id)}">
-        <span class="profile-name">${esc(p.name)}${active ? ' · 当前' : ''}</span>
+      const name = esc(p.name);
+      const pid = esc(p.id);
+
+      // 行内改名：输入框直接替换名称区，Enter 保存 / Esc 取消，不弹原生 prompt
+      if (profileEditingId === p.id) {
+        return `<div class="profile-item editing" data-profile="${pid}">
+          <input class="profile-edit" type="text" maxlength="${acc.NAME_MAX}" value="${name}" aria-label="档案新名称">
+          <span class="profile-ops">
+            <button class="profile-textbtn" type="button" data-profile-rename-save="${pid}">保存</button>
+            <button class="profile-textbtn" type="button" data-profile-rename-cancel="${pid}">取消</button>
+          </span>
+        </div>`;
+      }
+
+      // 行内删除确认：危险动作就地二次确认，并写明后果，不弹原生 confirm
+      if (profileConfirmId === p.id) {
+        return `<div class="profile-item confirming" data-profile="${pid}">
+          <span class="profile-main">
+            <span class="profile-name">${name}</span>
+            <span class="profile-meta danger">书签与历史一并删除</span>
+          </span>
+          <span class="profile-ops">
+            <button class="profile-textbtn danger" type="button" data-profile-remove-confirm="${pid}">删除</button>
+            <button class="profile-textbtn" type="button" data-profile-remove-cancel="${pid}">取消</button>
+          </span>
+        </div>`;
+      }
+
+      // 常态行：左半区整块即「切换」，右侧只留图标操作（安静态半透明，悬停加深）
+      // 只有「当前使用 / 主档案」带副行说明，其余档案不重复「独立档案」这类同义噪音
+      const meta = active ? '当前使用' : isDef ? '主档案' : '';
+      return `<div class="profile-item${active ? ' active' : ''}" data-profile="${pid}">
+        <button class="profile-main" type="button" data-profile-switch="${pid}"${active ? ' aria-current="true"' : ` title="切换到「${name}」"`}>
+          <span class="profile-name">${name}</span>
+          ${meta ? `<span class="profile-meta">${meta}</span>` : ''}
+        </button>
         <span class="profile-ops">
-          ${active ? '' : `<button type="button" data-profile-switch="${esc(p.id)}">切换</button>`}
-          <button type="button" data-profile-rename="${esc(p.id)}">改名</button>
-          ${isDef ? '' : `<button type="button" data-profile-remove="${esc(p.id)}">删除</button>`}
+          <button class="profile-op" type="button" data-profile-rename="${pid}" title="重命名" aria-label="重命名 ${name}">${PROFILE_ICONS.rename}</button>
+          ${
+            isDef || active
+              ? ''
+              : `<button class="profile-op danger" type="button" data-profile-remove="${pid}" title="删除档案" aria-label="删除 ${name}">${PROFILE_ICONS.remove}</button>`
+          }
         </span>
       </div>`;
     })
@@ -6631,6 +7215,59 @@ function renderProfileItems(host) {
 function renderProfileList() {
   renderProfileItems($('profileList'));
   renderProfileItems($('acctProfileList'));
+  updateProfileAddState();
+  // 进入行内改名后，把焦点放到当前可见的那个输入框（两处视图共用一份状态）
+  if (profileEditingId) requestAnimationFrame(focusProfileEditor);
+}
+
+/** 聚焦当前可见的档案改名输入框 */
+function focusProfileEditor() {
+  const pop = $('accountPopover');
+  const host = pop && !pop.hidden ? $('acctProfileList') : $('profileList');
+  const input = (host && host.querySelector('.profile-edit')) || document.querySelector('.profile-edit');
+  if (!input) return;
+  input.focus();
+  input.select();
+}
+
+/** 档案达到上限时禁用新建入口并说明原因（设置面板与账号栏同步） */
+function updateProfileAddState() {
+  if (!acc || !profileRegistry) return;
+  const full = profileRegistry.profiles.length >= acc.MAX_PROFILES;
+  const hint = full ? '已达 ' + acc.MAX_PROFILES + ' 个档案上限' : '新档案名称（最多 20 字）';
+  [
+    [$('acctNewName'), $('acctAddBtn')],
+    [$('profileNewName'), $('profileAddBtn')],
+  ].forEach(([input, btn]) => {
+    if (input) {
+      input.disabled = full;
+      input.placeholder = hint;
+      input.title = full ? hint : '';
+    }
+    if (btn) btn.disabled = full;
+  });
+  const count = $('acctCount');
+  if (count) count.textContent = profileRegistry.profiles.length + ' / ' + acc.MAX_PROFILES;
+}
+
+/** 档案列表键盘：改名输入框 Enter 保存、Esc 只退出改名（不连带收起面板） */
+function bindProfileListKeys(list) {
+  if (!list) return;
+  list.addEventListener('keydown', (ev) => {
+    const input = ev.target.closest && ev.target.closest('.profile-edit');
+    if (!input) return;
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      const item = input.closest('.profile-item');
+      const save = item && item.querySelector('[data-profile-rename-save]');
+      if (save && handleProfileAction(save)) renderProfileList();
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      profileEditingId = null;
+      renderProfileList();
+    }
+  });
 }
 
 /**
@@ -6639,12 +7276,11 @@ function renderProfileList() {
  */
 function handleProfileAction(btn) {
   if (!btn || !acc) return false;
-  const switchId = btn.dataset.profileSwitch;
-  const renameId = btn.dataset.profileRename;
-  const removeId = btn.dataset.profileRemove;
+  const ds = btn.dataset;
 
-  if (switchId) {
-    const next = acc.switchProfile(profileRegistry, switchId);
+  if (ds.profileSwitch) {
+    if (ds.profileSwitch === profileRegistry.activeId) return false;
+    const next = acc.switchProfile(profileRegistry, ds.profileSwitch);
     if (!next) return false;
     // 先存旧档案（含 250ms 防抖未落盘部分），再切注册表，然后整页重载：
     // init() 会重新 loadState() 读新键，所有标签视图/主题/角标天然重建，零状态残留。
@@ -6654,24 +7290,48 @@ function handleProfileAction(btn) {
     return false;
   }
 
-  if (renameId) {
-    const cur = acc.findProfile(profileRegistry, renameId);
-    const name = window.prompt('档案新名称（最多 20 字）：', cur ? cur.name : '');
-    if (name == null) return false;
-    const next = acc.renameProfile(profileRegistry, renameId, name);
+  if (ds.profileRename) {
+    profileEditingId = ds.profileRename;
+    profileConfirmId = null;
+    return true;
+  }
+
+  if (ds.profileRenameSave) {
+    const item = btn.closest('.profile-item');
+    const input = item && item.querySelector('.profile-edit');
+    const next = input ? acc.renameProfile(profileRegistry, ds.profileRenameSave, input.value) : null;
+    profileEditingId = null;
     if (!next) {
       toast('改名失败：名称为空或重复');
-      return false;
+      return true;
     }
     saveProfileRegistry(next);
     return true;
   }
 
-  if (removeId) {
-    if (!window.confirm('删除该档案？该档案的书签与历史会一并删除，且不可恢复。')) return false;
-    const next = acc.removeProfile(profileRegistry, removeId);
-    if (!next) return false;
-    try { localStorage.removeItem(acc.storageKeyFor(removeId)); } catch (_) {}
+  if (ds.profileRenameCancel) {
+    profileEditingId = null;
+    return true;
+  }
+
+  if (ds.profileRemove) {
+    profileConfirmId = ds.profileRemove;
+    profileEditingId = null;
+    return true;
+  }
+
+  if (ds.profileRemoveCancel) {
+    profileConfirmId = null;
+    return true;
+  }
+
+  if (ds.profileRemoveConfirm) {
+    const next = acc.removeProfile(profileRegistry, ds.profileRemoveConfirm);
+    profileConfirmId = null;
+    if (!next) return true;
+    try {
+      localStorage.removeItem(acc.storageKeyFor(ds.profileRemoveConfirm));
+    } catch (_) {}
     persistNow();
     saveProfileRegistry(next);
     toast('已删除档案');
@@ -6691,9 +7351,11 @@ function addProfileFromInput(inputEl) {
   // 先保存当前档案，避免 250ms 防抖丢数据
   persistNow();
   saveProfileRegistry(res.reg);
+  profileEditingId = null;
+  profileConfirmId = null;
   inputEl.value = '';
   renderProfileList();
-  toast('已新建档案，点"切换"进入');
+  toast('已新建档案，切换到该档案即可进入');
 }
 
 /** 导出当前档案的可同步快照（历史刻意排除：隐私敏感且量大） */
@@ -6718,13 +7380,23 @@ async function bindAccountSettings() {
   renderProfileList();
 
   const addBtn = $('profileAddBtn');
-  if (addBtn) addBtn.addEventListener('click', () => addProfileFromInput($('profileNewName')));
+  const addInput = $('profileNewName');
+  if (addBtn) addBtn.addEventListener('click', () => addProfileFromInput(addInput));
+  if (addInput)
+    addInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && addBtn && !addBtn.disabled) {
+        ev.preventDefault();
+        addBtn.click();
+      }
+    });
 
   const list = $('profileList');
-  if (list)
+  if (list) {
     list.addEventListener('click', (ev) => {
       if (handleProfileAction(ev.target.closest('button'))) renderProfileList();
     });
+    bindProfileListKeys(list);
+  }
 
   // 云同步状态由主进程驱动；未配置时明确显示离线，不做任何请求
   const hint = $('accountSyncHint');
@@ -6774,8 +7446,8 @@ async function refreshAccountBar() {
   const cur = acc.findProfile(profileRegistry, activeProfileId());
   const name = cur ? cur.name : '默认档案';
   if (nameEl) nameEl.textContent = name;
-  if (avatar) avatar.textContent = name ? name.slice(0, 1) : '👤';
-  renderProfileItems($('acctProfileList'));
+  if (avatar) avatar.textContent = Array.from(name)[0] || '默';
+  renderProfileList();
 
   // 同步状态完全由主进程驱动；未配置时明确显示离线，不做任何请求
   let st = null;
@@ -6790,6 +7462,7 @@ async function refreshAccountBar() {
       : configured
         ? '已配置服务 · 未登录'
         : '本地 · 数据只在本机';
+    statusEl.dataset.state = connected ? 'connected' : configured ? 'configured' : 'local';
   }
   if (badge) {
     badge.hidden = !connected;
@@ -6809,10 +7482,17 @@ function toggleAccountPopover(force) {
   if (willOpen) {
     toggleToolMoreMenu(false);
     toggleZoomMenu(false);
+    // 面板右缘对齐头像按钮，而不是贴窗口右边（面板在窗口缩放后仍「长在」按钮上）
+    const rect = btn.getBoundingClientRect();
+    pop.style.right = Math.max(10, window.innerWidth - rect.right) + 'px';
   }
   // 面板覆盖内容区：同步隐藏原生 BrowserView，关闭后恢复（与 drawer 同一机制）
   applyContentViewLayout();
-  if (willOpen) refreshAccountBar();
+  if (willOpen) {
+    refreshAccountBar();
+    // 打开后把焦点移入面板，键盘用户不必先 Tab 过整条工具栏
+    requestAnimationFrame(() => pop.focus({ preventScroll: true }));
+  }
 }
 
 /** 绑定账号栏事件（工具栏头像按钮 + 下拉面板） */
@@ -6827,21 +7507,28 @@ function bindAccountBar() {
   });
   const close = $('acctClose');
   if (close) close.addEventListener('click', () => toggleAccountPopover(false));
-  // 底部收起按钮：与头部 × 共用同一收起逻辑
-  const collapse = $('acctCollapseBtn');
-  if (collapse) collapse.addEventListener('click', () => toggleAccountPopover(false));
 
   // 面板内点击不冒泡到 document 的"点外部关闭"
   pop.addEventListener('click', (e) => e.stopPropagation());
 
   const addBtn = $('acctAddBtn');
-  if (addBtn) addBtn.addEventListener('click', () => addProfileFromInput($('acctNewName')));
+  const addInput = $('acctNewName');
+  if (addBtn) addBtn.addEventListener('click', () => addProfileFromInput(addInput));
+  if (addInput)
+    addInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && addBtn && !addBtn.disabled) {
+        ev.preventDefault();
+        addBtn.click();
+      }
+    });
 
   const list = $('acctProfileList');
-  if (list)
+  if (list) {
     list.addEventListener('click', (ev) => {
       if (handleProfileAction(ev.target.closest('button'))) renderProfileList();
     });
+    bindProfileListKeys(list);
+  }
 
   const syncBtn = $('acctSyncBtn');
   if (syncBtn) syncBtn.addEventListener('click', () => runAccountSync(syncBtn));
@@ -6856,6 +7543,12 @@ function bindAccountBar() {
   // 点空白处关闭
   document.addEventListener('click', () => {
     if (!pop.hidden) toggleAccountPopover(false);
+  });
+  // 窗口尺寸变化时重新贴合头像按钮（面板是绝对定位，不跟随工具栏自动收缩）
+  window.addEventListener('resize', () => {
+    if (pop.hidden) return;
+    const rect = btn.getBoundingClientRect();
+    pop.style.right = Math.max(10, window.innerWidth - rect.right) + 'px';
   });
   // Esc 关闭
   document.addEventListener('keydown', (e) => {
@@ -6980,6 +7673,20 @@ async function applyZoom(action) {
     if (s && s.ok) renderZoom(s.percent);
   } catch (_) {
     // 页面正好在关闭 / 导航：下一次 zoom-changed 或 refreshZoom 会纠正
+  }
+}
+
+/** 打开/关闭当前标签的开发者工具。Web 模式没有原生视图，明确降级而不假装成功。 */
+async function toggleDevTools() {
+  const api = window.omnibox;
+  if (!IS_ELECTRON || !api || typeof api.toggleDevTools !== 'function') {
+    toast('开发者工具仅桌面版可用');
+    return;
+  }
+  try {
+    await api.toggleDevTools();
+  } catch (_) {
+    toast('开发者工具打开失败，请重试');
   }
 }
 
@@ -7302,6 +8009,7 @@ function bindEvents() {
   $('btnPrint').addEventListener('click', openPrintModal);
   $('btnTranslate').addEventListener('click', openTranslateModal);
   $('btnReader').addEventListener('click', () => toggleReaderMode());
+  $('btnDevTools').addEventListener('click', toggleDevTools);
   $('backdrop').addEventListener('click', closeDrawer);
 
   // 地址栏
@@ -7472,6 +8180,12 @@ function bindEvents() {
       createIncognitoTab();
       return;
     }
+    // F12 / Ctrl+Shift+I：开发者工具（网页有焦点时由主进程同一语义处理）
+    if (e.key === 'F12' || (mod && e.shiftKey && !e.altKey && key === 'i')) {
+      e.preventDefault();
+      toggleDevTools();
+      return;
+    }
     // Ctrl+N：新建窗口（独立标签表与独立的逐窗口存储键）
     if (mod && !e.shiftKey && !e.altKey && key === 'n') {
       e.preventDefault();
@@ -7587,9 +8301,37 @@ function renderAgentBar(s) {
       ? 'AI 已暂停，现在由你操作浏览器'
       : cur
         ? running
-          ? '第 ' + cur.seq + ' 步 · ' + cur.title
+          ? cur.title
           : '✓ ' + cur.title
         : '等待外部 AI 的指令…';
+  }
+
+  /* 任务进度：有清单时显示「第 N/M 步」与进度条，没有清单就退回「第 N 步」。
+     这一步是「旁观者在第几屏之外也知道还剩多少」的关键，比单纯报当前动作有用。 */
+  const plan = Array.isArray(s.plan) ? s.plan : [];
+  const done = plan.filter((p) => p.done).length;
+  const stepNo = $('agentStepNo');
+  if (stepNo) {
+    if (cur) {
+      stepNo.hidden = false;
+      stepNo.textContent = plan.length
+        ? '第 ' + Math.min(done + 1, plan.length) + '/' + plan.length + ' 步'
+        : '第 ' + cur.seq + ' 步';
+    } else {
+      stepNo.hidden = true;
+      stepNo.textContent = '';
+    }
+  }
+  const progress = $('agentProgress');
+  const fill = $('agentProgressFill');
+  if (progress && fill) {
+    const total = plan.length;
+    progress.hidden = !(total > 0 && !s.paused);
+    if (total > 0) {
+      const pct = Math.round((done / total) * 100);
+      fill.style.width = pct + '%';
+      progress.title = '已完成 ' + done + ' / ' + total + ' 步';
+    }
   }
   const sub = $('agentSub');
   if (sub) {
@@ -7622,6 +8364,27 @@ function agentTime(ts) {
   } catch (e) {
     return '';
   }
+}
+
+/**
+ * 把 AI 的恢复建议（hint，一个可直接提交的 action）翻成人话。
+ * 面板里不能直接显示 {"action":"observe"}，旁观者看不懂；
+ * 但也不能丢信息——它是 AI 下一步真正会做的事，人有权知道。
+ */
+function describeHint(hint) {
+  const a = String((hint && hint.action) || '');
+  const map = {
+    observe: '先重新看一眼页面有哪些可点项',
+    snapshot: '先重新看一眼页面有哪些可点项',
+    wait: '等页面加载完再试',
+    scroll: '把页面往下滚一点再找',
+    goto: '先打开一个网页',
+    say: '向人说明情况并停下',
+    read: '改为读取页面文字',
+  };
+  const text = map[a] || (a ? '换一种方式试：' + a : '换一种方式试');
+  const extra = hint && hint.ms ? '（约 ' + hint.ms + ' 毫秒）' : '';
+  return text + extra;
 }
 
 /** 抽屉：连接信息 + 任务清单 + 完整时间线 */
@@ -7676,6 +8439,27 @@ function renderAgentPanel(body) {
             '</div>' +
             (st.detail || st.summary || st.error
               ? '<div class="ag-step-detail">' + esc(st.error || st.summary || st.detail) + '</div>'
+              : '') +
+            // 目标位置示意：40px 小方块，标出 AI 点的是页面哪个位置
+            (st.target
+              ? '<div class="ag-target"><span class="ag-target-box">' +
+                '<i style="left:' + Number(st.target.x || 0) + '%;top:' + Number(st.target.y || 0) +
+                '%;width:' + Math.max(6, Number(st.target.w || 0)) + '%;height:' +
+                Math.max(5, Number(st.target.h || 0)) + '%"></i></span>' +
+                '<span class="ag-target-name" title="' + esc(st.target.name) + '">' +
+                esc(st.target.tag) + ' · ' + esc(st.target.name) + '</span></div>'
+              : '') +
+            // 页面变化：AI 点完之后到底发生了什么（人最想知道的「然后呢」）
+            (st.delta
+              ? '<div class="ag-step-delta"><span class="ag-delta-k">变化</span>' +
+                esc(st.delta) +
+                '</div>'
+              : '') +
+            // 失败时给一条能走的下一步，而不是只甩一句错误
+            (st.status === 'error' && st.hint
+              ? '<div class="ag-step-hint"><span class="ag-hint-k">建议</span>' +
+                esc(describeHint(st.hint)) +
+                '</div>'
               : '') +
             '<div class="ag-step-meta"><span>' +
             esc(agentTime(st.at)) +
@@ -9691,6 +10475,9 @@ function init() {
     syncStage();
     syncChrome();
   }
+
+  // 启动自检更新：延后到首屏稳定后，仅在发现新构建时弹窗（自检 / E2E 环境自动跳过）
+  scheduleStartupUpdateCheck();
 }
 
 /* ==================== 7.7 设置页：站点权限 ==================== */

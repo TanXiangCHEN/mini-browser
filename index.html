@@ -249,7 +249,7 @@
                 <path d="M16.4 7.6l2.6 2.6" /></svg
             ></span><span class="badge" id="vaultHintBadge" hidden></span>
           </button>
-          <button class="icon-btn" id="btnAccount" type="button" title="账号与档案" aria-label="账号与档案" aria-expanded="false" aria-haspopup="true">
+          <button class="icon-btn" id="btnAccount" type="button" title="账号与档案" aria-label="账号与档案" aria-expanded="false" aria-haspopup="dialog">
             <span class="glyph"
               ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
                 <circle cx="12" cy="8.6" r="3.6" />
@@ -279,17 +279,19 @@
         </div>
 
         <!-- 账号栏：点工具栏头像弹出的轻量面板（数据仍全在本机，云同步默认关闭） -->
-        <div class="acct-popover" id="accountPopover" hidden role="dialog" aria-label="账号与档案">
+        <div class="acct-popover" id="accountPopover" hidden role="dialog" aria-label="账号与档案" tabindex="-1">
           <div class="acct-head">
-            <span class="acct-avatar" id="acctAvatar">👤</span>
+            <span class="acct-avatar" id="acctAvatar" aria-hidden="true">默</span>
             <span class="acct-ident">
               <strong id="acctActiveName">默认档案</strong>
-              <small id="acctStatus">本地 · 数据只在本机</small>
+              <span class="acct-status" id="acctStatus" data-state="local">本地 · 数据只在本机</span>
             </span>
-            <button class="icon-btn acct-x" id="acctClose" type="button" title="收起账号栏" aria-label="收起账号栏">×</button>
+            <button class="acct-x" id="acctClose" type="button" title="收起账号栏" aria-label="收起账号栏">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.8 6.8l10.4 10.4" /><path d="M17.2 6.8L6.8 17.2" /></svg>
+            </button>
           </div>
           <div class="acct-body">
-            <div class="acct-subtitle">本地档案 <small>互相隔离的数据空间</small></div>
+            <div class="acct-subtitle"><span>本地档案</span><small id="acctCount">1 / 12</small></div>
             <div id="acctProfileList" class="acct-list"></div>
             <div class="acct-add">
               <input id="acctNewName" type="text" placeholder="新档案名称（最多 20 字）" maxlength="20" aria-label="新档案名称">
@@ -299,7 +301,6 @@
           <div class="acct-foot">
             <button class="btn ghost" id="acctSyncBtn" type="button">立即同步</button>
             <button class="btn ghost" id="acctMoreBtn" type="button">全部设置</button>
-            <button class="btn ghost acct-collapse" id="acctCollapseBtn" type="button" title="收起账号栏" aria-label="收起账号栏">收起 ×</button>
           </div>
         </div>
 
@@ -367,6 +368,14 @@
                 <path d="M12 6.6v12" /></svg
             ></span><span class="tool-label">阅读模式</span>
           </button>
+          <button class="icon-btn tool-more-item" id="btnDevTools" type="button" role="menuitem" title="开发者工具 (F12 / Ctrl+Shift+I)" aria-label="开发者工具">
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8.4 7.2 4.6 12l3.8 4.8" />
+                <path d="M15.6 7.2 19.4 12l-3.8 4.8" />
+                <path d="M13.2 5.6 10.8 18.4" /></svg
+            ></span><span class="tool-label">开发者工具</span>
+          </button>
         </div>
       </div>
 
@@ -377,7 +386,13 @@
           ><span id="agentModeText">AI 驾驶中</span></span
         >
         <div class="ag-main">
-          <div class="ag-title" id="agentTitle">等待外部 AI 的指令…</div>
+          <div class="ag-title-row">
+            <div class="ag-title" id="agentTitle">等待外部 AI 的指令…</div>
+            <span class="ag-stepno" id="agentStepNo" hidden></span>
+          </div>
+          <div class="ag-progress" id="agentProgress" hidden>
+            <i id="agentProgressFill"></i>
+          </div>
           <div class="ag-sub" id="agentSub">
             外部 AI 的每一步都会显示在这里；点「我来接管」可随时自己操作
           </div>

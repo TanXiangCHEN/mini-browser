@@ -21,6 +21,18 @@ const WINDOW_ID = (() => {
   }
 })();
 
+/**
+ * 自检 / E2E 模式标记：由主进程按 SELFTEST_MODE 注入。
+ * 渲染层据此关闭「启动自检更新弹窗」，避免自动化流程被意外模态框打断。
+ */
+const IS_SELFTEST = (() => {
+  try {
+    return (process.argv || []).some((a) => String(a) === '--mb-selftest=1');
+  } catch {
+    return false;
+  }
+})();
+
 /** 事件订阅统一收口：返回取消函数，避免 UI 侧泄漏监听 */
 function on(channel, handler) {
   const wrapped = (_event, payload) => handler(payload);
@@ -34,6 +46,8 @@ contextBridge.exposeInMainWorld('omnibox', {
   platform: process.platform,
   // 页面脚本执行前即可读（app.js 用来选 localStorage 键）
   windowId: WINDOW_ID,
+  // 自检 / E2E 环境（app.js 用来跳过启动自检更新弹窗）
+  selftest: IS_SELFTEST,
 
   // --- 视图生命周期 ---
   // incognito=true 时主进程用非持久化分区（纯内存会话）
@@ -264,4 +278,7 @@ contextBridge.exposeInMainWorld('omnibox', {
   zoomReset: () => ipcRenderer.invoke('zoom:reset'),
   // 主进程在快捷键 / 滚轮 / 切标签 / 导航后回推最新档位
   onZoomChanged: (h) => on('omnibox:zoom-changed', h),
+
+  // 开发者工具：仅 UI 可用，作用于当前活动标签；内容视图不暴露这个 API
+  toggleDevTools: () => ipcRenderer.invoke('devtools:toggle'),
 });

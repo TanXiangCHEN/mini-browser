@@ -73,14 +73,11 @@ for (const [sel, label] of STATE_SELECTORS) {
 // 每条豁免都是「非文字层级的符号字形」或「特定排版语境」，理由必须写清。
 const EXEMPTIONS = [
   { sel: '.lb__logo', value: '17px', why: 'logo 字标：品牌符号，字重 800 + 字距 -0.02em，不参与文字阶梯' },
-  { sel: '.lb__kind', value: '10.5px', why: '液态区等宽 kind 标签，字距 0.14em 需极小字号才不撑破 min-width:5.4em' },
   { sel: '.gb-thumb', value: '20px', why: '缩略图空态图标字形（emoji 兜底），非文本排版' },
   { sel: '.gb-paste-row label small', value: '10.5px', why: '粘贴区字符计数，需极小字号才不挤占输入框' },
   { sel: '.gb-paste-hint', value: '10.5px', why: '粘贴区提示文字，紧凑两行布局' },
   { sel: '.fb-icon', value: '24px', why: '失败页盾形 emoji 图标，符号本身的大小' },
   { sel: '.fb-card h3', value: '17px', why: '失败页标题，字标级' },
-  { sel: '.acct-avatar', value: '17px', why: '头像 emoji 字形' },
-  { sel: '.acct-x', value: '19px', why: '收起按钮的 × 符号字形，非文字' },
   { sel: '.rt-remove', value: '17px', why: '圆桌成员移除 × 符号' },
   { sel: '.rt-member-close', value: '17px', why: '圆桌成员关闭 × 符号' },
   { sel: '.ce-del', value: '16px', why: '删除按钮 × 符号字形' },

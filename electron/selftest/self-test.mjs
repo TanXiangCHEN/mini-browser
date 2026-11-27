@@ -768,6 +768,15 @@ export async function selfTest(deps) {
     if (!p1Panel.vault || !p1Panel.print || !p1Panel.translate)
       throw new Error("P1 设置面板分组未全部就位");
 
+    // 开发者工具：UI 侧入口 + preload API 必须同时就位。
+    // 这里只验接线，不真的打开 DevTools——自检进程多一个调试窗口会干扰后续断言。
+    const devtoolsEntry = await deps.win.webContents.executeJavaScript(`(() => ({
+      api: typeof window.omnibox.toggleDevTools === 'function',
+      item: !!document.getElementById('btnDevTools'),
+    }))()`);
+    log(`开发者工具入口：${JSON.stringify(devtoolsEntry)}`);
+    if (!devtoolsEntry.api || !devtoolsEntry.item) throw new Error("开发者工具入口未接通");
+
     // 账号与档案面板：新建/切换控件就位，且本地档案注册表可读（默认档案向后兼容）
     const accountPanel = await deps.win.webContents.executeJavaScript(`(() => {
       openDrawer('settings');
@@ -814,15 +823,11 @@ export async function selfTest(deps) {
         const closeBtn = document.getElementById('acctClose');
         if (closeBtn) closeBtn.click();
         r.afterClose = pop.hidden;
-        r.hasCollapse = !!document.getElementById('acctCollapseBtn');
-        // 再展开一次，验证底部收起按钮同样能收
-        if (r.afterClose && btn && r.hasCollapse) {
-          btn.click();
-          r.reopened = !pop.hidden;
-          const collapseBtn = document.getElementById('acctCollapseBtn');
-          if (collapseBtn) collapseBtn.click();
-          r.afterCollapse = pop.hidden;
-        }
+        // 再展开一次，验证同一入口可反复开合；Esc 也能收起
+        btn.click();
+        r.reopened = !pop.hidden;
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        r.afterEsc = pop.hidden;
       }
       return r;
     })()`);
@@ -837,15 +842,79 @@ export async function selfTest(deps) {
       accountBar.expanded !== 'true' ||
       !(accountBar.renderedItems >= 1) ||
       accountBar.afterClose !== true ||
-      accountBar.hasCollapse !== true ||
       accountBar.reopened !== true ||
-      accountBar.afterCollapse !== true
+      accountBar.afterEsc !== true
     ) {
       throw new Error("账号栏下拉契约失败：" + JSON.stringify(accountBar));
     }
-    log("账号栏下拉：OK（展开渲染档案，头部×与底部收起均可收起）");
+    log("账号栏下拉：OK（展开渲染档案，头部×与 Esc 均可收起）");
 
-    // 更多工具菜单：6 项折叠按钮仍在、glyph 层就位，点 ⋯ 展开后点空白 / Esc 均可收起
+    // 自检更新弹窗：新构建 → 三动作（稍后 / 跳过 / 立即更新）；跳过写入本地标记；
+    // 已是最新 → 只有关闭 / 再检查；Esc 可收起并触发收尾钩子
+    const updateDialog = await deps.win.webContents.executeJavaScript(`(() => {
+      const root = document.getElementById('modalRoot');
+      const availableInfo = {
+        current: { buildSeq: 69, version: '0.1.69', builtAt: '2026-11-26' },
+        latest: { buildSeq: 70, version: '0.1.70', builtAt: '2026-11-27', size: 73400320, channel: 'stable' },
+        updateAvailable: true,
+        error: null
+      };
+      const r = { before: root.hidden };
+      showUpdateDialog(availableInfo, { manual: false });
+      r.opened = !root.hidden;
+      r.actions = ['updateLater', 'updateSkip', 'updateNow'].every((id) => !!document.getElementById(id));
+      r.hasVersion = root.textContent.includes('v0.1.70');
+      r.chips = root.querySelectorAll('.update-chip').length;
+      const skip = document.getElementById('updateSkip');
+      if (skip) skip.click();
+      r.skipStored = localStorage.getItem('mini-browser.update.skip.v1');
+      r.closedBySkip = root.hidden;
+      localStorage.removeItem('mini-browser.update.skip.v1');
+
+      showUpdateDialog(availableInfo, { manual: false });
+      const later = document.getElementById('updateLater');
+      if (later) later.click();
+      r.closedByLater = root.hidden;
+
+      showUpdateDialog(availableInfo, { manual: false });
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      r.closedByEsc = root.hidden;
+
+      showUpdateDialog({
+        current: { buildSeq: 70, version: '0.1.70', builtAt: '2026-11-27' },
+        latest: { buildSeq: 70, version: '0.1.70', builtAt: '2026-11-27', size: 0, channel: 'stable' },
+        updateAvailable: false,
+        error: null
+      }, { manual: true });
+      r.latestTitle = (root.querySelector('.update-title') || {}).textContent || '';
+      r.noSkipWhenLatest = !document.getElementById('updateSkip');
+      r.hasRetry = !!document.getElementById('updateRetry');
+      const closeLatest = document.getElementById('updateLater');
+      if (closeLatest) closeLatest.click();
+      r.closedLatest = root.hidden;
+      return r;
+    })()`);
+    log(`自检更新弹窗：${JSON.stringify(updateDialog)}`);
+    if (
+      updateDialog.before !== true ||
+      updateDialog.opened !== true ||
+      updateDialog.actions !== true ||
+      updateDialog.hasVersion !== true ||
+      !(updateDialog.chips >= 3) ||
+      updateDialog.skipStored !== "70" ||
+      updateDialog.closedBySkip !== true ||
+      updateDialog.closedByLater !== true ||
+      updateDialog.closedByEsc !== true ||
+      updateDialog.latestTitle.indexOf("已是最新") < 0 ||
+      updateDialog.noSkipWhenLatest !== true ||
+      updateDialog.hasRetry !== true ||
+      updateDialog.closedLatest !== true
+    ) {
+      throw new Error("自检更新弹窗契约失败：" + JSON.stringify(updateDialog));
+    }
+    log("自检更新弹窗：OK（新构建三动作 / 跳过落盘 / Esc 收起 / 已是最新仅回执）");
+
+    // 更多工具菜单：7 项折叠按钮仍在、glyph 层就位，点 ⋯ 展开后点空白 / Esc 均可收起
     const toolMore = await deps.win.webContents.executeJavaScript(`(() => {
       const btn = document.getElementById('btnMore');
       const menu = document.getElementById('toolMoreMenu');
@@ -853,7 +922,7 @@ export async function selfTest(deps) {
         hasBtn: !!btn,
         hasMenu: !!menu,
         beforeOpen: menu ? menu.hidden : null,
-        foldedIds: ['btnRoundtable','btnDesktop','btnGrabber','btnPrint','btnTranslate','btnReader']
+        foldedIds: ['btnRoundtable','btnDesktop','btnGrabber','btnPrint','btnTranslate','btnReader','btnDevTools']
           .filter(id => !!document.getElementById(id)).length,
         glyphCount: document.querySelectorAll('.navbar-tools .glyph').length
       };
@@ -875,17 +944,17 @@ export async function selfTest(deps) {
       !toolMore.hasBtn ||
       !toolMore.hasMenu ||
       toolMore.beforeOpen !== true ||
-      toolMore.foldedIds !== 6 ||
+      toolMore.foldedIds !== 7 ||
       !(toolMore.glyphCount >= 10) ||
       toolMore.afterOpen !== true ||
       toolMore.expanded !== 'true' ||
-      toolMore.labelCount !== 6 ||
+      toolMore.labelCount !== 7 ||
       toolMore.afterOutside !== true ||
       toolMore.afterEsc !== true
     ) {
       throw new Error("更多工具菜单契约失败：" + JSON.stringify(toolMore));
     }
-    log("更多工具菜单：OK（6 项折叠、glyph 层就位、点空白与 Esc 均可收起）");
+    log("更多工具菜单：OK（7 项折叠、glyph 层就位、点空白与 Esc 均可收起）");
 
     // 页面缩放：按钮/档位菜单渲染 + IPC 往返 + 加减/重置 + 与更多菜单互斥 + Esc 收起
     const zoomUi = await deps.win.webContents.executeJavaScript(`(async () => {
@@ -1066,6 +1135,145 @@ export async function selfTest(deps) {
       throw new Error("设置栏多行编辑项仍有挤压 / 溢出：" + JSON.stringify(rulesLayout));
     }
     log("设置栏多行编辑布局（说明 / 输入框 / 按钮各占整行，按钮不竖排）：OK");
+
+    // 设置栏分类横滑与下拉（真机几何）：滑轨必须真的可见、可滑，下拉必须能直达分类
+    const catsUi = await deps.win.webContents.executeJavaScript(`(() => {
+      openDrawer('settings');
+      const row = document.getElementById('settingsCats');
+      const btn = document.getElementById('settingsCatMenuBtn');
+      const menu = document.getElementById('settingsCatMenu');
+      const label = () => document.getElementById('settingsCatBtnLabel').textContent;
+      const onCat = () => { const b = row.querySelector('.set-cat-btn.on'); return b ? b.dataset.cat : ''; };
+
+      // 横向溢出与滚动条：scrollHeight 比 clientHeight 多出的部分就是滑轨占位
+      const overflow = row.scrollWidth - row.clientWidth;
+      const railH = row.offsetHeight - row.clientHeight;
+      const beforeScroll = row.scrollLeft;
+      row.scrollLeft = row.scrollWidth;
+      const slidTo = row.scrollLeft;
+      row.scrollLeft = 0;
+
+      const beforeOpen = menu.hidden;
+      btn.click();
+      const opened = !menu.hidden;
+      const expanded = btn.getAttribute('aria-expanded');
+      const items = menu.querySelectorAll('.set-cat-item').length;
+      const scrollable = overflow > 0;
+
+      // 滚轮横滑：只吃纵向滚轮，且必须真的移动胶囊行
+      const wheelBefore = row.scrollLeft;
+      row.dispatchEvent(new WheelEvent('wheel', { deltaY: 60, bubbles: true, cancelable: true }));
+      const wheelAfter = row.scrollLeft;
+
+      // 按住整行拖：鼠标用户抓不住 6px 滑轨，这条路径必须独立于滚动条成立。
+      // 用真实的 pointerdown/move/up 序列，并断言拖动不会误触发分类切换。
+      const dragFixture = () => {
+        const r = row.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width - 20), y: Math.round(r.top + r.height / 2) };
+      };
+      const pe = (type, x, y) =>
+        new PointerEvent(type, {
+          pointerId: 1,
+          pointerType: 'mouse',
+          isPrimary: true,
+          button: type === 'pointermove' ? -1 : 0,
+          buttons: type === 'pointerup' ? 0 : 1,
+          clientX: x,
+          clientY: y,
+          bubbles: true,
+          cancelable: true,
+        });
+      row.scrollLeft = 0;
+      const dragCatBefore = onCat();
+      const at = dragFixture();
+      row.dispatchEvent(pe('pointerdown', at.x, at.y));
+      row.dispatchEvent(pe('pointermove', at.x - 40, at.y));
+      row.dispatchEvent(pe('pointermove', at.x - 90, at.y));
+      const dragClassOn = row.classList.contains('dragging');
+      const dragCursor = getComputedStyle(row).cursor;
+      const dragScroll = row.scrollLeft;
+      row.dispatchEvent(pe('pointerup', at.x - 90, at.y));
+      const dragClassOff = !row.classList.contains('dragging');
+      const dragCatAfter = onCat();
+      // 反向再拖回起点，确认两个方向都能滑
+      row.dispatchEvent(pe('pointerdown', at.x - 90, at.y));
+      row.dispatchEvent(pe('pointermove', at.x + 20, at.y));
+      row.dispatchEvent(pe('pointermove', at.x + 90, at.y));
+      row.dispatchEvent(pe('pointerup', at.x + 90, at.y));
+      const dragBackScroll = row.scrollLeft;
+      // 松手产生的那次 click 必须被吞掉（否则拖完会误切分类）
+      const ghostClick = new MouseEvent('click', { bubbles: true, cancelable: true });
+      row.dispatchEvent(ghostClick);
+      const ghostBlocked = ghostClick.defaultPrevented;
+      const dragCatFinal = onCat();
+      row.scrollLeft = 0;
+
+      menu.querySelector('[data-cat="account"]').click();
+      const picked = onCat();
+      const menuClosed = menu.hidden;
+      const accountShown = !document.querySelector('.set-cat[data-cat="account"]').hidden;
+      const labelSync = label();
+      const checked = menu.querySelector('[data-cat="account"]').getAttribute('aria-checked');
+
+      // 切到最右侧分类后，选中的胶囊应仍在可视区内（偏移量必须按视口矩形算，
+      // 不能拿 offsetLeft：它的 offsetParent 是 sticky 工具栏而非滚动容器）
+      const ensureVisible = () => {
+        const sel = row.querySelector('.set-cat-btn.on');
+        const rr = row.getBoundingClientRect();
+        const sr = sel.getBoundingClientRect();
+        return sr.left >= rr.left - 1 && sr.right <= rr.right + 1;
+      };
+      const inView = ensureVisible();
+
+      btn.click();
+      document.body.click();
+      const afterOutside = menu.hidden;
+      btn.click();
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const afterEsc = menu.hidden;
+
+      document.querySelector('#settingsCats [data-cat="general"]').click();
+      const backLabel = label();
+      closeDrawer();
+      return { overflow, railH, beforeScroll, slidTo, beforeOpen, opened, expanded, items, scrollable,
+        wheelBefore, wheelAfter, picked, menuClosed, accountShown, labelSync, checked, inView,
+        dragClassOn, dragCursor, dragScroll, dragClassOff, dragCatBefore, dragCatAfter,
+        dragBackScroll, ghostBlocked, dragCatFinal,
+        afterOutside, afterEsc, backLabel };
+    })()`);
+    log(`设置栏分类横滑与下拉：${JSON.stringify(catsUi)}`);
+    if (
+      catsUi.beforeOpen !== true ||
+      !catsUi.opened ||
+      catsUi.expanded !== "true" ||
+      catsUi.items !== 6 ||
+      catsUi.slidTo <= 0 ||
+      catsUi.wheelAfter <= catsUi.wheelBefore ||
+      catsUi.picked !== "account" ||
+      !catsUi.menuClosed ||
+      !catsUi.accountShown ||
+      catsUi.labelSync !== "账号与档案" ||
+      catsUi.checked !== "true" ||
+      catsUi.dragCatBefore !== "general" ||
+      catsUi.dragCatAfter !== "general" ||
+      catsUi.dragCatFinal !== "general" ||
+      catsUi.dragScroll <= 0 ||
+      catsUi.dragBackScroll >= catsUi.dragScroll ||
+      !catsUi.dragClassOn ||
+      !catsUi.dragClassOff ||
+      catsUi.dragCursor !== "grabbing" ||
+      !catsUi.ghostBlocked ||
+      !catsUi.inView ||
+      !catsUi.afterOutside ||
+      !catsUi.afterEsc ||
+      catsUi.backLabel !== "常规" ||
+      catsUi.railH < 1
+    ) {
+      throw new Error("设置栏分类横滑 / 下拉契约失败：" + JSON.stringify(catsUi));
+    }
+    log(
+      "设置栏分类横滑与下拉：OK（滑轨可见 + 整行按住左右拖 + 滚轮横滑 + 下拉直达 6 分类 + 点空白/Esc 收起）",
+    );
 
     const p1Inject = readFileSync(CONTENT_PRELOAD, "utf8");
     if (!p1Inject.includes("vault:login-detected") || !p1Inject.includes("translate:lookup")) {

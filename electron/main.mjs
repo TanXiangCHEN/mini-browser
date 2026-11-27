@@ -3398,6 +3398,11 @@ function ensureView(tabId, url, opts = {}) {
         sendToUI("omnibox:shortcut", "switch-tab-prev");
         return;
       }
+      if (key === "i") {
+        event.preventDefault();
+        wc.toggleDevTools();
+        return;
+      }
     }
     // F11 全屏
     if (input.key === "F11") {
@@ -3878,7 +3883,11 @@ function createWindow(opts = {}) {
        * 必须在 additionalArguments 里给：app.js 顶部的 STORAGE_KEY 依赖这个值，
        * 而那时 DOM 脚本还没机会向主进程异步询问。
        */
-      additionalArguments: ["--mb-window-id=" + String(windowContexts.size + 1)],
+      additionalArguments: [
+        "--mb-window-id=" + String(windowContexts.size + 1),
+        // 自检 / E2E 下告知渲染层：不要弹「启动自检更新」模态框，避免打断自动化流程
+        ...(SELFTEST_MODE ? ["--mb-selftest=1"] : []),
+      ],
       // UI 层也开沙箱：preload.cjs 只 require("electron")，用到的 process.platform
       // 由 Electron 的沙箱 polyfill 提供；不暴露任何 Node 能力给 index.html。
       // 由 scripts/check-security.mjs 断言所有 webPreferences 均为 sandbox:true。
@@ -4588,6 +4597,27 @@ ipcMain.on("tab:forward", (_e, { tabId }) => {
   const wc = tabViews.get(String(tabId))?.view.webContents;
   if (wc && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
 });
+
+/**
+ * 开发者工具入口。只作用于当前活动标签（或显式传入的 tabId），且只接受可信 UI。
+ * 网页内容侧的 preload 没有这个 API；F12 / Ctrl+Shift+I 由各自 before-input-event 直接处理。
+ * 返回真实开关状态，UI 无需自行维护一份可能漂移的标记。
+ */
+registerUiHandler(
+  "devtools:toggle",
+  (_e, { tabId } = {}) => {
+    const id = tabId === undefined || tabId === null ? activeTabId : String(tabId);
+    const wc = wcOf(tabViews.get(String(id)));
+    if (!wc) return { ok: false, open: false };
+    try {
+      wc.toggleDevTools();
+      return { ok: true, open: wc.isDevToolsOpened() };
+    } catch {
+      return { ok: false, open: false };
+    }
+  },
+  { deny: DENY_OBJ },
+);
 
 /**
  * UI 遮罩层可见性。原生视图永远盖在 UI 之上（WebContentsView 是独立图层，

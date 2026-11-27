@@ -1535,15 +1535,171 @@ html[data-theme='dark'] .frames {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
+/* 分类导航：一屏放不下时可横向滑动。
+   窄窗口里「账号与档案」会被右边缘截断——若把滚动条整条隐藏，用户看不出还能滑，
+   所以留一条常驻细滑轨：滑块本身也是"后面还有内容"的唯一可见证据。
+   Firefox 走 scrollbar-width/color，Chromium（Electron 内置）走 ::-webkit-scrollbar，
+   两套都写，避免只在大端生效。 */
 .set-cats {
   display: flex;
   gap: 6px;
   overflow-x: auto;
-  scrollbar-width: none;
+  overflow-y: hidden;
   padding-bottom: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  overscroll-behavior-x: contain;
+  /* 整行可按住左右拖：光标给出"可以抓"的信号，拖动时切换成抓紧态 */
+  cursor: grab;
+  user-select: none;
+}
+.set-cats.dragging {
+  cursor: grabbing;
+  /* 拖动期间不吸附，手指/鼠标的位移与内容一一对应 */
+  scroll-behavior: auto;
+}
+/* 整行拖拽时别让胶囊自身的 hover 抢走视觉焦点 */
+.set-cats.dragging .set-cat-btn {
+  pointer-events: none;
+}
+@media (hover: none) {
+  /* 触屏走原生横滑，不需要 grab 光标 */
+  .set-cats {
+    cursor: auto;
+  }
 }
 .set-cats::-webkit-scrollbar {
+  display: block;
+  height: 6px;
+}
+.set-cats::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: var(--r-pill);
+}
+.set-cats::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+.set-cats::-webkit-scrollbar-track {
+  background: transparent;
+}
+/* 分类下拉：胶囊行放不下时，下拉是直达入口（不必去抓那条细滑轨）。
+   按钮贴在搜索框右侧，是一个"当前分类 + ▾"的窄触发区，不抢搜索框的宽度。 */
+.set-cat-pick {
+  position: relative;
+  flex: 0 0 auto;
+}
+.set-cat-menu-btn {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  max-width: 132px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--elev);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out);
+}
+.set-cat-menu-btn:hover {
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+.set-cat-menu-btn[aria-expanded='true'] {
+  color: var(--text);
+  border-color: var(--accent);
+  background: var(--input);
+}
+.set-cat-menu-btn span#settingsCatBtnLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.set-cat-caret {
+  flex: 0 0 auto;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.set-cat-menu-btn[aria-expanded='true'] .set-cat-caret {
+  transform: rotate(180deg);
+}
+.set-cat-menu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 5;
+  min-width: 168px;
+  padding: 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--elev);
+  box-shadow: var(--shadow);
+  animation: setMenuIn var(--dur-2) var(--ease-out);
+}
+.set-cat-menu[hidden] {
   display: none;
+}
+@keyframes setMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .set-cat-menu {
+    animation: none;
+  }
+}
+.set-cat-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  text-align: left;
+  cursor: pointer;
+}
+.set-cat-item:hover {
+  background: var(--chrome-2);
+  color: var(--text);
+}
+.set-cat-item.on {
+  color: var(--text);
+  background: var(--ring);
+  font-weight: 600;
+}
+.set-cat-name {
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.set-cat-tick {
+  flex: 0 0 auto;
+  color: var(--accent);
+  opacity: 0;
+  font-size: var(--fs-sm);
+  line-height: 1;
+}
+.set-cat-item.on .set-cat-tick {
+  opacity: 1;
 }
 .set-cat-btn {
   position: relative;
@@ -1818,6 +1974,9 @@ html[data-theme='dark'] .frames {
 .ce-form button {
   flex: 0 0 auto;
 }
+/* ---------- 档案行（设置面板与账号栏共用） ----------
+   一行 = 左侧「名称 + 状态」整块按钮（点整行即切换）+ 右侧两个图标操作。
+   当前档案用左侧墨线 + 极淡 accent 底标识，不再靠文字「· 当前」抢空间。 */
 .profile-list {
   display: flex;
   flex-direction: column;
@@ -1826,38 +1985,150 @@ html[data-theme='dark'] .frames {
 .profile-item {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 9px;
+  gap: 4px;
+  padding: 5px 6px 5px 9px;
   border: 1px solid var(--border);
   border-radius: var(--r-md);
   background: var(--input);
   font-size: var(--fs-sm);
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out);
+}
+.profile-item:hover {
+  border-color: var(--border-strong);
 }
 .profile-item.active {
-  border-color: var(--accent, #4c8bf5);
+  border-color: var(--border-strong);
+  background: linear-gradient(90deg, var(--ring) 0%, transparent 68%), var(--input);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+.profile-item.editing {
+  border-color: var(--border-strong);
+}
+.profile-item.confirming {
+  border-color: var(--danger);
+}
+/* 左半区：整块可点，内部两行（名称 / 状态） */
+.profile-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 2px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.profile-item.active .profile-main {
+  cursor: default;
 }
 .profile-name {
-  flex: 1 1 auto;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--fs-sm);
+  color: var(--text);
 }
+.profile-meta {
+  font-size: var(--fs-xs);
+  line-height: 1.2;
+  color: var(--muted);
+}
+.profile-item.active .profile-meta {
+  color: var(--accent);
+}
+.profile-meta.danger {
+  color: var(--danger);
+}
+/* 右半区：图标操作，安静态只占位不抢眼；悬停 / 键盘聚焦时浮现 */
 .profile-ops {
   flex: 0 0 auto;
   display: flex;
-  gap: 5px;
+  align-items: center;
+  gap: 2px;
 }
-.profile-ops button {
+.profile-op {
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
+    opacity var(--dur-1) var(--ease-out);
+}
+.profile-op svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.profile-op:hover {
+  color: var(--text);
+  background: var(--elev);
+  border-color: var(--border);
+}
+.profile-op.danger:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+/* 行内编辑框与文字按钮：改名 / 删除确认都留在原地，不弹原生对话框 */
+.profile-edit {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: var(--elev);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ring);
+}
+/* 输入框已用「accent 描边 + 光环」表达焦点，不再叠加全局 2px 焦点框（否则三圈） */
+.profile-edit:focus-visible {
+  outline: none;
+}
+.profile-textbtn {
+  height: 26px;
+  padding: 0 9px;
   border: 1px solid var(--border);
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--text);
-  border-radius: var(--r-sm);
-  padding: 3px 8px;
   font-size: var(--fs-xs);
+  white-space: nowrap;
   cursor: pointer;
 }
-.profile-ops button:hover {
-  background: var(--hover, rgba(127, 127, 127, 0.12));
+.profile-textbtn:hover {
+  background: var(--elev);
+  border-color: var(--border-strong);
+}
+.profile-textbtn.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+.profile-textbtn.danger:hover {
+  background: var(--danger);
+  color: #fff;
 }
 
 /* ---------- 账号栏：工具栏头像弹出的轻量面板 ---------- */
@@ -1877,9 +2148,9 @@ html[data-theme='dark'] .frames {
 }
 .acct-popover {
   position: absolute;
-  top: calc(100% + 4px);
+  top: calc(100% + 6px);
   right: 10px;
-  width: 320px;
+  width: 336px;
   max-width: calc(100vw - 20px);
   background: var(--elev);
   border: 1px solid var(--border-strong);
@@ -1888,120 +2159,217 @@ html[data-theme='dark'] .frames {
   z-index: 40;
   overflow: hidden;
   font-size: var(--fs-md);
+  transform-origin: top right;
+  animation: acctPop var(--dur-2) var(--ease-out);
+  outline: none;
+}
+/* 面板本身只是焦点容器（tabindex=-1），焦点环交给内部控件；
+   全局 [tabindex]:focus-visible 的特异度与 .acct-popover:focus-visible 相同，
+   必须带上属性选择器才压得住那条 2px accent 框 */
+.acct-popover[tabindex]:focus,
+.acct-popover[tabindex]:focus-visible {
+  outline: none;
+  /* 全局规则还带着 border-radius: var(--r-sm)，聚焦时会把弹窗圆角压小 */
+  border-radius: var(--r-lg);
 }
 .acct-popover[hidden] {
   display: none;
+}
+@keyframes acctPop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .acct-popover {
+    animation: none;
+  }
 }
 .acct-head {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 12px 10px;
+  padding: 12px 12px 11px;
   border-bottom: 1px solid var(--border);
   background: linear-gradient(180deg, var(--chrome-2), transparent);
 }
+/* 印章式头像：方章比圆形更贴合「档案 / 印记」语义，也避免与站点圆头像混淆 */
 .acct-avatar {
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
-  font-size: 17px;
-  border-radius: 50%;
+  font-size: var(--fs-lg);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--accent);
+  border-radius: var(--r-lg);
   background: var(--input);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border-strong);
+  box-shadow: inset 0 0 0 1px var(--chrome-2);
 }
 .acct-ident {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
 }
 .acct-ident strong {
-  font-size: var(--fs-md);
+  font-size: var(--fs-lg);
   font-weight: 600;
+  letter-spacing: 0.01em;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.acct-ident small {
+/* 状态胶囊：圆点是状态的唯一颜色载体，文字保持中性 */
+.acct-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--muted);
   font-size: var(--fs-xs);
+  line-height: 1.2;
 }
-/* 收起按钮：给出明确的可点击外观（边框+底色+hover），避免只像一个灰 × */
+.acct-status::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+.acct-status[data-state='configured']::before {
+  background: var(--accent);
+}
+.acct-status[data-state='connected']::before {
+  background: var(--accent-2, #2ee6b6);
+  box-shadow: 0 0 0 3px rgba(46, 230, 182, 0.16);
+}
+/* 收起按钮：安静态只留一个细 ×，悬停才出现边界，不与档案操作抢注意力 */
 .acct-x {
   flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
-  font-size: 19px;
-  line-height: 1;
-  border: 1px solid var(--border);
-  background: var(--input);
-  border-radius: var(--r-md);
-  color: var(--text);
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  border-radius: var(--r-sm);
+  color: var(--muted);
   cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
+  transition:
+    color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out);
+}
+.acct-x svg {
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
 }
 .acct-x:hover {
-  background: var(--chrome-2);
-  border-color: var(--border-strong);
-}
-.acct-collapse {
-  flex: 0 0 auto !important;
-  white-space: nowrap;
+  color: var(--text);
+  background: var(--input);
+  border-color: var(--border);
 }
 .acct-body {
-  padding: 10px 12px 12px;
+  padding: 11px 12px 12px;
 }
 .acct-subtitle {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.acct-subtitle > span {
   font-size: var(--fs-sm);
   font-weight: 600;
-  margin-bottom: 8px;
+  letter-spacing: 0.02em;
 }
 .acct-subtitle small {
   color: var(--muted);
   font-weight: 400;
   font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
 }
 .acct-list {
   display: flex;
   flex-direction: column;
   gap: 5px;
-  max-height: 210px;
+  max-height: 234px;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
-.acct-list .profile-item {
-  font-size: var(--fs-sm);
-  padding: 6px 8px;
+/* 账号栏里操作按钮默认半透明（保留可发现性），鼠标进入行或键盘聚焦时加深 */
+.acct-list .profile-op {
+  opacity: 0.45;
+}
+.acct-list .profile-item:hover .profile-op,
+.acct-list .profile-item:focus-within .profile-op {
+  opacity: 1;
+}
+@media (hover: none) {
+  .acct-list .profile-op {
+    opacity: 1;
+  }
 }
 .acct-add {
   display: flex;
   gap: 6px;
-  margin-top: 9px;
+  margin-top: 10px;
 }
 .acct-add input {
   flex: 1 1 auto;
   min-width: 0;
+  height: 32px;
+  padding: 0 9px;
   background: var(--input);
   border: 1px solid var(--border);
   color: var(--text);
-  border-radius: var(--r-md);
-  padding: 6px 8px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-sm);
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+.acct-add input:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.acct-add input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.acct-add .btn {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 13px;
   font-size: var(--fs-sm);
 }
 .acct-foot {
   display: flex;
   gap: 6px;
-  padding: 9px 12px;
+  padding: 10px 12px;
   border-top: 1px solid var(--border);
   background: var(--chrome-2);
 }
 .acct-foot .btn {
   flex: 1 1 0;
+  height: 32px;
   font-size: var(--fs-sm);
 }
 
@@ -2245,6 +2613,99 @@ html[data-theme='dark'] .frames {
   color: var(--danger);
 }
 
+/* ==================== 自检更新弹窗 ====================
+   沿用 chrome 的方章 + 发丝线语言：左侧「新 / ✓ / !」印章说明结果，
+   右侧版本标题；下方 chips 只放可核对的事实（构建号、日期、体积、通道）。 */
+.update-modal {
+  width: min(440px, 100%);
+}
+.update-hero {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 18px 0;
+}
+.update-seal {
+  flex: 0 0 auto;
+  width: 42px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--input);
+  color: var(--accent);
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.update-seal.is-ok {
+  color: var(--accent-2, #2ee6b6);
+}
+.update-seal.is-error {
+  color: var(--danger);
+}
+.update-ident {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.update-kicker {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.12em;
+  color: var(--muted);
+}
+.update-title {
+  font-size: var(--fs-xl);
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.update-sub {
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.update-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 12px 18px 0;
+}
+.update-chip {
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.update-note {
+  margin: 0;
+  padding: 12px 18px 0;
+  font-size: var(--fs-sm);
+  line-height: 1.65;
+  color: var(--muted);
+}
+.update-state {
+  margin: 0;
+  padding: 10px 18px 0;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  color: var(--text);
+}
+.update-state.is-error {
+  color: var(--danger);
+}
+.update-modal .modal-foot {
+  flex-wrap: wrap;
+}
+.update-modal .modal-foot .btn {
+  min-width: 84px;
+}
+
 /* ==================== 响应式 ==================== */
 @media (max-width: 760px) {
   .tabbar {
@@ -2319,9 +2780,6 @@ html[data-theme='dark'] .frames {
   .lb__site .sc-name {
     font-size: var(--fs-sm);
   }
-  .lb__site .sc-del {
-    opacity: 1;
-  }
   .dr-time {
     display: none;
   }
@@ -2367,7 +2825,9 @@ html[data-theme='dark'] .frames {
   position: absolute;
   inset: 0;
   z-index: 3;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   --paper: #f4f1ea;
   --paper-2: #ebe7de;
   --ink: #1b1813;
@@ -2378,9 +2838,19 @@ html[data-theme='dark'] .frames {
   --ghost: rgba(27, 24, 19, 0.052);
   --chip: #1b1813;
   --chip-ink: #f4f1ea;
+  /* 文字光晕：首屏墨迹会漂到顶栏与眉标下方，纯色字压在亮带上会糊掉。
+     光晕取纸色（深色主题取墨底），只在字形周边压一圈，不改变整体明暗。 */
+  --halo: rgba(244, 241, 234, 0.92);
   background: var(--paper);
   color: var(--ink);
   padding: 0;
+}
+/* 起始页真正的滚动层。状态条是这个滚动层之外的兄弟节点，
+   所以它既不参与滚动，也不可能盖住署名、最近访问等任何内容。 */
+.start__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
   overflow-x: hidden;
 }
 html[data-theme='dark'] .start {
@@ -2394,6 +2864,7 @@ html[data-theme='dark'] .start {
   --ghost: rgba(240, 235, 225, 0.048);
   --chip: #f0ebe1;
   --chip-ink: #15130f;
+  --halo: rgba(15, 13, 10, 0.92);
 }
 
 /* ---------- 首屏骨架 ---------- */
@@ -2473,6 +2944,19 @@ html[data-theme='dark'] .lb__paper {
   height: 100%;
 }
 
+/* ---------- 文字压亮带时的可读性 ----------
+   墨迹是一整幅 canvas，会漂到顶栏、眉标与提示语下方；这几处都是 11–13px 的小字，
+   压在亮带上会被吞掉（1024 宽的「书签」、矮窗口的眉标都实测过）。
+   只给贴在字形周边的小字加纸色光晕；大标题与说明段落留白充足，加了反而脏。 */
+.lb__logo,
+.lb__nav button,
+.lb__eyebrow,
+.lb__hint {
+  text-shadow:
+    0 0 2px var(--halo),
+    0 1px 3px var(--halo);
+}
+
 /* ---------- 顶栏 ---------- */
 .lb__top {
   position: relative;
@@ -2481,6 +2965,17 @@ html[data-theme='dark'] .lb__paper {
   align-items: center;
   gap: clamp(14px, 2vw, 26px);
   padding: clamp(18px, 3.2vh, 30px) clamp(20px, 4.4vw, 58px);
+}
+/* 顶栏纸底：墨迹会漂到顶栏，矮窗口下导航正好落在亮带峰值上（实测「书签」整字糊掉）。
+   只给顶栏铺一层向下淡出的纸色，墨迹从纸边之后才浮现 —— 不切硬边，也不改构图。
+   z-index:-1 落在顶栏自己的层叠上下文里：盖住 canvas（z2），又压不住顶栏文字。 */
+.lb__top::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 -26px;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--paper) 0%, var(--paper) 62%, transparent 100%);
 }
 .lb__logo {
   flex: 0 0 auto;
@@ -2663,7 +3158,7 @@ html[data-theme='dark'] .lb__paper {
   opacity: 0.9;
 }
 .lb__solid .arw {
-  transition: transform var(--dur-2) var(--ease-out) ease;
+  transition: transform var(--dur-2) var(--ease-out);
 }
 .lb__solid:hover .arw {
   transform: translateX(3px);
@@ -2692,6 +3187,103 @@ html[data-theme='dark'] .lb__paper {
   letter-spacing: 0.1em;
   color: var(--ink-3);
   opacity: 0.85;
+}
+
+/* ---------- 右侧参数轨（只读数，不做入口） ----------
+   入口仍然留在顶栏与功能区，参数轨只复述「当前是什么状态」：
+   搜索源 / 主题 / 载体 / 窗口。窄于 1280px 整条隐藏，避免压住右下说明文字。 */
+.lb__rail {
+  position: absolute;
+  z-index: 6;
+  right: clamp(20px, 4.4vw, 58px);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-right: 14px;
+  border-right: 1px solid var(--rule);
+  text-align: right;
+  pointer-events: none;
+}
+.lb__rail .rp {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+}
+.lb__rail .rp__k {
+  font-size: var(--fs-xs);
+  letter-spacing: 0.18em;
+  color: var(--ink-3);
+}
+.lb__rail .rp__v {
+  font-size: var(--fs-sm);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (max-width: 1280px) {
+  .lb__rail {
+    display: none;
+  }
+}
+/* 中等宽度（≤1360）：右栏说明固定 400px 会把主标题挤成四行。
+   说明块收到 320px、间距收紧后，标题两行都放得下，字号也只降一档。
+   分两档是因为可用宽度随窗口线性变窄，单一档位在 900 出头仍会挤行。 */
+@media (max-width: 1360px) {
+  .lb__foot {
+    gap: 36px;
+  }
+  .lb__aside {
+    flex: 0 1 320px;
+    max-width: 320px;
+  }
+  .lb__title {
+    font-size: clamp(44px, 7.2vw, 112px);
+  }
+}
+@media (max-width: 1180px) {
+  .lb__title {
+    font-size: clamp(44px, 6.9vw, 90px);
+  }
+}
+
+/* ---------- 底部状态条 ----------
+   滚动层之外的常驻条：不 sticky、不浮层，只吃掉自己的高度。
+   数值全部取自本机状态：标签数 / 快捷数 / 历史条数 / 载体。不造 FPS、不造坐标。 */
+.lb__hud {
+  flex: 0 0 auto;
+  z-index: 7;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: clamp(16px, 2.6vw, 34px);
+  padding: 9px clamp(20px, 4.4vw, 58px);
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.14em;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.lb__hud .hd {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+}
+.lb__hud .hd i {
+  font-style: normal;
+}
+.lb__hud .hd b {
+  font-weight: 600;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.lb__hud .hd--right {
+  margin-left: auto;
+  letter-spacing: 0.2em;
 }
 
 /* 交互提示 */
@@ -2766,16 +3358,23 @@ html[data-theme='dark'] .lb__paper {
   text-transform: uppercase;
   color: var(--ink);
 }
+/* 搜索是主入口：标题升一级、去掉全大写。
+   三条栏目标题原本同字重同字号，页面被切成等重的三段，主入口反而不突出。 */
+.lb__sec:first-child .lb__sec-head h2 {
+  font-size: var(--fs-lg);
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
 .lb__sec-head .cnt {
   font-size: var(--fs-xs);
-  letter-spacing: 0.16em;
+  letter-spacing: 0.1em;
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
 .lb__sec-head .acts {
   display: flex;
   align-items: baseline;
-  gap: 18px;
+  gap: 14px;
 }
 .lb__sec-head button {
   background: none;
@@ -2835,11 +3434,14 @@ html[data-theme='dark'] .lb__paper {
   text-align: right;
   white-space: nowrap;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 10.5px;
+  font-size: var(--fs-xs);
   letter-spacing: 0.14em;
   font-variant-numeric: tabular-nums;
   color: var(--ink-3);
-  transition: color 0.16s;
+  /* 与右侧按钮之间立一道细线：两者原本紧挨着，看起来像一个控件的两半 */
+  padding-right: 12px;
+  border-right: 1px solid var(--rule);
+  transition: color var(--dur-1) var(--ease-out);
 }
 .lb__kind[data-kind='url'],
 .lb__kind[data-kind='engine'] {
@@ -2914,7 +3516,8 @@ html[data-theme='dark'] .lb__paper {
   width: 100%;
   /* 站点卡是 <button>：不显式给字号会落到 UA 的 13.3333px，脱离字号阶梯 */
   font-size: var(--fs-md);
-  padding: 13px 0;
+  /* 右侧留出删除按钮的位置：它绝对定位在行尾，标题跑满整行会被 × 压住末字 */
+  padding: 13px 24px 13px 0;
   border: 0;
   border-bottom: 1px solid var(--rule);
   background: transparent;
@@ -2945,13 +3548,21 @@ html[data-theme='dark'] .lb__paper {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.lb__site .sc-del {
+/* 删除按钮：站点按钮的兄弟节点。
+   原先它是 <button> 里套的 span[role=button] —— HTML 非法嵌套、键盘聚焦不到。
+   现在它是真 <button>，定位挂在包裹层上；悬停或键盘聚焦时才浮现。 */
+.lb__site-wrap {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+.lb__site-del {
   position: absolute;
-  right: 2px;
+  right: 0;
   top: 50%;
   transform: translateY(-50%);
-  width: 20px;
-  height: 20px;
+  width: 24px;
+  height: 24px;
   border: 0;
   border-radius: 50%;
   background: transparent;
@@ -2967,18 +3578,38 @@ html[data-theme='dark'] .lb__paper {
     background 0.16s,
     color 0.16s;
 }
-.lb__site:hover .sc-del,
-.lb__site .sc-del:focus {
+.lb__site-wrap:hover .lb__site-del,
+.lb__site-del:focus-visible {
   opacity: 1;
 }
-.lb__site .sc-del:hover {
+.lb__site-del:hover {
   background: var(--chip);
   color: var(--chip-ink);
+}
+/* 纸面上的焦点环用墨色（全局是蓝调 accent，落在起始页像贴了块塑料） */
+.lb__site:focus-visible,
+.lb__site-del:focus-visible {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 3px;
+}
+/* 触屏没有悬停：删除入口常显但压暗，否则永远点不到 */
+@media (hover: none) {
+  .lb__site-del {
+    opacity: 0.55;
+  }
+}
+/* 窄屏同理（这一条必须排在基础规则之后，否则被同权重的 opacity:0 覆盖） */
+@media (max-width: 760px) {
+  .lb__site-del {
+    opacity: 1;
+  }
 }
 .lb__site--add {
   color: var(--ink-3);
   font-size: var(--fs-md);
   justify-content: flex-start;
+  /* 它是个动作而不是一条数据：不参与条目下划线的节奏，悬停时才浮出一条线 */
+  border-bottom-color: transparent;
 }
 .lb__site--add:hover {
   color: var(--ink);
@@ -3044,11 +3675,34 @@ html[data-theme='dark'] .lb__paper {
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
+/* 空态沿用列表的行节律（同款下划线 + 24px 占位标记），
+   而不是一段孤零零的灰字：空的时候版面依然成立，也不会显得像出错。 */
 .lb__empty {
-  padding: 24px 4px;
-  color: var(--ink-3);
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 13px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.lb__empty-mark {
+  flex: 0 0 auto;
+  /* 与站点图标同宽（26px），空态的行首才和真实列表对得上 */
+  width: 26px;
+  height: 26px;
+  border: 1px dashed var(--rule-2);
+  border-radius: var(--r-sm);
+}
+.lb__empty-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
   font-size: var(--fs-md);
-  line-height: 1.85;
+  color: var(--ink-2);
+}
+.lb__empty-hint {
+  font-size: var(--fs-sm);
+  color: var(--ink-3);
 }
 
 /* ---------- 窄屏 ---------- */
@@ -3059,18 +3713,26 @@ html[data-theme='dark'] .lb__paper {
   .lb__logo {
     margin-right: auto;
   }
+  /* 窄屏收成「标题 + 一个行动点」：说明段、落款、次要入口全部收起。
+     手机竖屏下把四行说明摆在标题下面，只会把首屏撑长、行动点被挤出视口。 */
   .lb__foot {
     flex-direction: column;
     align-items: flex-start;
-    gap: 26px;
+    gap: 22px;
+  }
+  .lb__para,
+  .lb__sign,
+  .lb__link {
+    display: none;
   }
   .lb__aside {
     flex: 0 1 auto;
     max-width: none;
     width: 100%;
+    padding-bottom: 0;
   }
   .lb__title {
-    font-size: clamp(40px, 11vw, 74px);
+    font-size: clamp(40px, 11vw, 66px);
   }
   .lb__ghost {
     font-size: clamp(96px, 32vw, 200px);
@@ -3251,7 +3913,7 @@ html[data-theme='dark'] .lb__paper {
   display: block;
   height: 100%;
   background: var(--accent);
-  transition: width 0.25s;
+  transition: width var(--dur-3) var(--ease-out);
 }
 .gb-actions {
   display: flex;
@@ -3323,6 +3985,39 @@ html[data-theme='dark'] .lb__paper {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+.ag-title-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.ag-stepno {
+  flex: 0 0 auto;
+  font-size: var(--fs-xs);
+  color: var(--accent);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  padding: 1px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--ring);
+}
+/* 任务进度条：只占用标题下一行的 3px，不挤压播报文字 */
+.ag-progress {
+  height: 3px;
+  margin: 5px 0 3px;
+  border-radius: var(--r-pill);
+  background: var(--border);
+  overflow: hidden;
+}
+.ag-progress i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: var(--r-pill);
+  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  transition: width var(--dur-3) var(--ease-out);
 }
 .ag-title {
   font-size: var(--fs-lg);
@@ -3541,6 +4236,84 @@ html[data-theme='dark'] .lb__paper {
   display: flex;
   gap: 9px;
   flex-wrap: wrap;
+}
+/* 目标位置示意：40px 迷你页面，蓝色小块标出 AI 点的是哪个位置。
+   窄窗口隐藏——那时空间只够放文字，示意反而挤掉关键信息。 */
+.ag-target {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 4px;
+}
+.ag-target-box {
+  position: relative;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--input);
+  overflow: hidden;
+}
+.ag-target-box i {
+  position: absolute;
+  min-width: 4px;
+  min-height: 3px;
+  border-radius: var(--r-sm);
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--ring);
+}
+.ag-target-name {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 760px) {
+  .ag-target-box {
+    display: none;
+  }
+}
+/* 页面变化：用绿色左边线表示「确实动了」，与失败的红色形成对照 */
+.ag-step-delta {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin-top: 4px;
+  padding: 3px 7px;
+  border-left: 2px solid var(--accent-2);
+  background: var(--elev);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  line-height: 1.5;
+}
+/* 恢复建议：琥珀色，表示「可以这样继续」，不是错误本身 */
+.ag-step-hint {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  margin-top: 4px;
+  padding: 3px 7px;
+  border-left: 2px solid #d99a2b;
+  background: var(--elev);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+  font-size: var(--fs-xs);
+  color: var(--text);
+  line-height: 1.5;
+}
+.ag-delta-k,
+.ag-hint-k {
+  flex: 0 0 auto;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.ag-delta-k {
+  color: var(--accent-2);
+}
+.ag-hint-k {
+  color: #d99a2b;
 }
 .ag-step.error .ag-step-title {
   color: var(--danger);

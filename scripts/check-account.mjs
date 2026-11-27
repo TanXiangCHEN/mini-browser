@@ -81,8 +81,8 @@ check(app.includes('function bindAccountBar()') && app.includes('bindAccountBar(
 check(app.includes('function toggleAccountPopover(') && app.includes('applyContentViewLayout();'), '面板切换同步内容视图层级');
 check(app.includes('const accountOpen') && app.includes("el('accountPopover')"), '内容视图让位识别账号栏');
 check(app.includes('function refreshAccountBar()') && app.includes("window.omnibox.accountStatus()"), '账号栏状态由主进程驱动');
-check(html.includes('id="acctClose"') && html.includes('id="acctCollapseBtn"'), '账号栏头部×与底部收起双入口就位');
-check(/acctCollapseBtn[\s\S]{0,120}toggleAccountPopover\(false\)/.test(app), '底部收起按钮绑定收起逻辑');
+check(html.includes('id="acctClose"'), '账号栏头部收起入口就位');
+check(!html.includes('id="acctCollapseBtn"'), '账号栏不再保留重复的底部收起按钮');
 
 // --- 5. 工具栏「更多工具」与图标角标去色 ----------------------------------
 const css = read('app.css');
@@ -102,6 +102,15 @@ check(
 check(css.includes('.navbar-tools .icon-btn .glyph') && css.includes('.addr-scheme .glyph'), '灰度滤镜下移到 glyph 层');
 check(html.includes('class="glyph"'), '图标本体已包 glyph 层');
 check(css.includes('var(--danger, #e5484d)'), '角标沿用 danger 警示红');
+check(css.includes('.profile-main') && css.includes('.profile-edit'), '档案行整块可点 + 行内改名样式就位');
+check(
+  app.includes('data-profile-rename-save') && app.includes('data-profile-remove-confirm'),
+  '改名/删除改为行内确认，不弹原生对话框',
+);
+const profileActions = app.slice(app.indexOf('function handleProfileAction('), app.indexOf('/** 新建档案'));
+check(!/window\.(prompt|confirm)\(/.test(profileActions), '档案操作不再调用原生 prompt/confirm');
+check(app.includes('function updateProfileAddState()') && app.includes('MAX_PROFILES'), '档案上限提示就位');
+check(html.includes('id="acctCount"'), '账号栏显示档案数量');
 
 const failed = failures.length;
 console.log(`\n[account] ${total - failed}/${total} 项通过`);

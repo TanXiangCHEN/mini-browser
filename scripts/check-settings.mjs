@@ -108,6 +108,45 @@ check(
   '检查更新的三种结果都会同步分类角标',
 );
 
+// --- 3b. 分类下拉与横向滑轨 ------------------------------------------------
+// 胶囊行一屏放不下时，光能滑不够：滚动条被隐藏就没人知道能滑，也没有直达入口。
+// 这里锁两件事：滑轨常驻可见、下拉菜单齐全且与胶囊行共享同一状态源。
+check(
+  !/\.set-cats[^{]*\{[^}]*scrollbar-width:\s*none/.test(html) &&
+    !/\.set-cats::?-?[^{]*\{[^}]*display:\s*none/.test(html),
+  '分类行不再隐藏滚动条（可横向滑动这件事本身要可见）',
+);
+check(
+  /\.set-cats::-webkit-scrollbar\s*\{[^}]*height:\s*[^;]+;/.test(html),
+  '分类行滚动条有明确高度（不会退化成 0 高不可见）',
+);
+check(has('class="set-cats" id="settingsCats"'), '分类容器可溢出横滑');
+check(
+  has('id="settingsCatMenu"') && has('id="settingsCatMenuBtn"'),
+  '分类下拉的按钮与菜单容器齐全',
+);
+check(
+  has('aria-haspopup="menu"') && has('aria-controls="settingsCatMenu"'),
+  '下拉按钮声明 menu 语义并指向受控菜单',
+);
+['.set-cat-menu-btn', '.set-cat-menu', '.set-cat-item', '.set-cat-tick'].forEach((cls) =>
+  check(has(cls), `下拉样式类 ${cls} 已定义`),
+);
+check(has('function selectSettingsCat(key)'), '分类切换是单一入口（胶囊与下拉共用）');
+check(has('function toggleSettingsCatMenu(force)'), '下拉可显式开合（点外部 / Esc 收起）');
+check(
+  /role="menuitemradio"/.test(html) && has('aria-checked'),
+  '下拉项带 menuitemradio 与选中语义',
+);
+check(
+  html.indexOf('setupSettingsCatMenu();') > html.indexOf("catsEl.querySelectorAll('[data-cat]')"),
+  '下拉在胶囊渲染之后构建',
+);
+check(
+  has('function setupSettingsNav(body)') && has('function applySettingsNav()'),
+  '下拉与胶囊同由 applySettingsNav 刷新',
+);
+
 // --- 4. 调用顺序与状态保持 -------------------------------------------------
 check(
   tplEnd > tplStart && html.slice(tplEnd, tplEnd + 40).includes('setupSettingsNav'),
@@ -176,6 +215,16 @@ check(
   (html.match(/class="set-actions"/g) || []).length >= 2,
   '多行编辑项按钮组使用统一 set-actions 容器',
 );
+
+// --- 6. 自检更新弹窗 --------------------------------------------------------
+check(has('function showUpdateDialog(info, opts = {})'), '自检更新弹窗渲染函数存在');
+check(has('function scheduleStartupUpdateCheck(delay = 3500)'), '启动自检更新调度存在');
+check(has('mini-browser.update.skip.v1'), '「跳过此版本」本地标记键存在');
+check(has('id="updateSkipRow"') && has('id="updateResumeBtn"'), '设置面板提供跳过提醒的恢复入口');
+check(has('window.omnibox.selftest'), '自检 / E2E 环境跳过启动更新弹窗');
+check(has('.update-modal'), '自检更新弹窗样式已定义');
+check(has('function runManualUpdateSelfCheck()'), '手动自检（设置按钮）复用同一弹窗');
+check(has('modalCloseHook'), 'Esc / 遮罩关闭会触发弹窗收尾钩子');
 
 console.log(
   `[settings] ${total - failures.length}/${total} 项通过 · 分类 ${cats.length} 个 · 分组 ${titles.length} 个`,
