@@ -25,12 +25,19 @@
   .\scripts\sign-installer.ps1 -Installer .\release\MiniBrowser-0.1.76-20261127133930-nsis.exe
 
 .EXAMPLE
+  .\scripts\sign-installer.ps1 -Mode store -Thumbprint A43D...
+  Uses a certificate already installed in Cert:\CurrentUser\My (hardware token
+  or cloud signing client). No self-trust import is performed.
+
+.EXAMPLE
   .\scripts\sign-installer.ps1 -Mode pfx -PfxPath C:\certs\real.pfx -PfxPassword $secure -TimestampServer http://timestamp.digicert.com
+  Legacy PFX mode; modern CA-issued keys are usually non-exportable.
 #>
 param(
   [string]$Installer,
   [string]$ReleaseDir,
-  [ValidateSet('local', 'pfx')][string]$Mode = 'local',
+  [ValidateSet('local', 'store', 'pfx')][string]$Mode = 'local',
+  [string]$Thumbprint,
   [string]$PfxPath,
   [System.Security.SecureString]$PfxPassword,
   [string]$TimestampServer,
@@ -81,6 +88,19 @@ function Get-LocalCertificate {
     $cert = Import-PfxCertificate -FilePath $cfg.pfx -Password $password -CertStoreLocation 'Cert:\CurrentUser\My'
   }
   Ensure-LocalTrust -Certificate $cert
+  return $cert
+}
+
+function Get-StoreCertificate {
+  if (-not $Thumbprint) {
+    $configPath = Join-Path $SigningDir 'cert.json'
+    if (Test-Path $configPath) {
+      $Thumbprint = [string](Read-Json -Path $configPath).thumbprint
+    }
+  }
+  if (-not $Thumbprint) { throw '-Mode store requires -Thumbprint (or cert.json).' }
+  $cert = Get-Item -Path "Cert:\CurrentUser\My\$Thumbprint" -ErrorAction SilentlyContinue
+  if (-not $cert) { throw "Certificate not found in CurrentUser\My: $Thumbprint" }
   return $cert
 }
 
@@ -181,7 +201,9 @@ function Update-ReleaseManifests {
 $installer = Resolve-InstallerPath -Candidate $Installer
 $oldHash = Get-Sha256 $installer
 $oldSize = (Get-Item $installer).Length
-$cert = if ($Mode -eq 'local') { Get-LocalCertificate } else { Get-PfxCertificateFromUser }
+$cert = if ($Mode -eq 'local') { Get-LocalCertificate }
+elseif ($Mode -eq 'store') { Get-StoreCertificate }
+else { Get-PfxCertificateFromUser }
 
 $signArgs = @{
   FilePath      = $installer
