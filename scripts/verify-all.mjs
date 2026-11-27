@@ -114,6 +114,7 @@ const STEPS = [
   { name: 'download:cleanup:check', label: '下载清理纯函数自检', slow: false },
   { name: 'download:cleanup:e2e', label: '删除未完成拷贝真实浏览器', slow: true },
   { name: 'build:check', label: '打包配置 dry-run', slow: false },
+  { name: 'msix:check', label: 'MSIX 打样静态契约', slow: false },
   { name: 'app:check', label: 'Electron 端到端', slow: true },
 ];
 

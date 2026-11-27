@@ -1,0 +1,27 @@
+# Microsoft Store / MSIX 专用打包配置（打样版）
+#
+# 继承 NSIS 主配置的文件白名单、asar=false、electronDist 等约定，
+# 只覆盖目标格式与 AppX 身份。不要直接改 electron-builder.yml 里的 NSIS 字段。
+#
+# 当前 publisher 对齐本机自签名证书 Subject，仅用于本地打样 / sideload。
+# 正式提交商店前，改为 Partner Center 分配的 Publisher 身份（W8），
+# 由微软重签，届时不需要本地证书。
+extends: ./electron-builder.yml
+
+artifactName: 'MiniBrowser-${version}-Store.${ext}'
+
+win:
+  target:
+    - appx
+
+appx:
+  applicationId: MiniBrowser
+  identityName: com.workbuddy.minibrowser.store
+  publisher: 'CN=Mini Browser Local Signing (Internal Testing)'
+  publisherDisplayName: Mini Browser
+  displayName: Mini Browser
+  languages:
+    - zh-CN
+    - en-US
+  capabilities:
+    - runFullTrust

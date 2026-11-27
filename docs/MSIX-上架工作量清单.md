@@ -1,0 +1,146 @@
+# Mini Browser → Microsoft Store（MSIX）工作量清单
+
+> 2026-11-27 基于当前仓库（main @ 4a38421，0.1.76）实读代码 + 官方文档核对。
+> 目标：列出「把现有 Electron NSIS 工程改成可提交商店的 MSIX 包」的全部工作项、涉及文件、验收标准与风险。
+
+## 0. 结论先行
+
+**可行，但需要一次双轨改造**：保留 NSIS 版自用/官网分发，新增独立的商店版构建开关。代码改造约 **10–14 人时**，外加用户本人完成开发者账号与材料（约 30 分钟 + 审核 1–2 工作日），以及微软认证 1–3 工作日。
+
+三个必须先解决的代码点：
+1. **自更新闭环**（下载 exe + `spawn /S`）在商店版必须彻底关闭；
+2. **`setAsDefaultProtocolClient`** 在 MSIX 下不可靠，要改为 manifest 声明；
+3. **userData 路径变化**（MSIX 目录虚拟化 + 重定向）会让商店版与 NSIS 版数据隔离，需要验证或迁移方案。
+
+一个最大的审核不确定点：商店对「Electron 桌面浏览器」的认证尺度（政策允许，但需按浏览器类目审）。
+
+---
+
+## 1. 已核实的事实（决定方案的约束）
+
+| 项目 | 现状 | 影响 |
+|---|---|---|
+| Electron / Chromium | `^45.3.2`，Chromium **156** | 满足商店政策 **10.2.1**：浏览器须用 Chromium/Gecko，且落后不超过 2 个大版本。无需升级引擎。 |
+| electron-builder | `^26.18.0` | 原生支持 `appx`/MSIX target（`node_modules/app-builder-lib/out/targets/AppxTarget.js` 已确认）。 |
+| Windows SDK | 本机**未安装** | electron-builder 自动下载 `winCodeSign-2.6.0` 工具包（含 `makeappx.exe`、`makepri.exe`、`signtool.exe`），本机缓存为空，首次构建需联网下载。无需手动装 SDK。 |
+| 能力声明 | `runFullTrust` 必需 | 唯一必需的受限能力，提交时须在 Partner Center 提供用途说明。`internetClient` / `privateNetworkClientServer` 对 full trust / mediumIL 桌面应用通常不需要；`broadFileSystemAccess` 应避免（受限审批且难以说明必要性）。 |
+| 版本号 | `package.json` 为 0.0.1，`scripts/build.mjs` 构建期临时改写为 `0.1.<buildSeq>` | appx 版本由 package.json 派生 → 自动得到 `0.1.76.0` 四段格式，随 buildSeq 递增。**不要绕过 build.mjs 直接调 builder**。 |
+| 签名 | 已有本地自签证书；`sign-installer.ps1` 只处理 EXE | 本地测试需给 `.appx` 签名（`Set-AuthenticodeSignature` 可用现有证书）；**商店提交由微软重签**，不需要 OV 证书。 |
+| 包内容 | `asar: false`，`engine/**/*` 含约 2900 个散列文件，NSIS 包约 149 MB | MakeAppx 会逐文件生成 mapping，首次构建耗时需实测；商店包体积无硬红线，但认证时间会随体积增长。 |
+| 自更新 | `electron/update-center.mjs` 拉 `latest.json` → 下载 exe → `spawn(exe, ["/S"])`；UI 有「检查更新/立即更新」 | electron-builder 明确：AppX 更新只能走商店，`electron-updater`/自写更新器不支持。政策 **10.2.2** 也禁止下载代码改变功能。商店版必须关闭。 |
+| 政策 10.2.5 | 原文约束对象是**游戏与 Xbox 产品**，不是所有 PC 应用 | 关闭自更新的主要依据是技术限制 + 10.2.2 + 商店惯例，引用政策时不要错引 10.2.5。 |
+| 隐私政策 | 政策 10.5.1 | Desktop Bridge / Win32 产品**必须**有隐私政策并在 Partner Center 填 URL。项目有匿名崩溃上报、账号档案、联网建议源，需在政策中逐项说明（含默认关闭状态与 opt-in）。 |
+
+---
+
+## 2. 工作分解（W1–W10）
+
+### W1 · 开发者账号与名称预留（用户本人）
+- 动作：从 `https://storedeveloper.microsoft.com` 入口注册（个人账号现在免费）；准备微软账号、政府证件、自拍；预留应用名称（建议备选名：Mini Browser / MiniBrowser / 迷你浏览器，主名可能已被占用）。
+- 验收：Partner Center 能看到应用列表且名称已预留。
+- 工作量：用户约 30 分钟 + 审核 1–2 工作日。阻塞 W8/W10。
+
+### W2 · MSIX 图标与商店素材
+- 动作：新增 `build/appx/` 目录，提供 4 张**必需**图标：`StoreLogo.png` 50×50、`Square44x44Logo.png` 44×44、`Square150x150Logo.png` 150×150、`Wide310x150Logo.png` 310×150（可选 scale-200 变体）；项目当前无 `build/` 目录，只有 `.screenshots/`，必须从现有视觉体系导出。商店截图建议 1366×768（已有 `.screenshots/p3-hero-1366x768-veil.png` 可复用）。
+- 验收：不打图标时 electron-builder 会用示例占位图——**必须替换**，否则认证会判为占位素材。
+- 工作量：1–2 小时。
+
+### W3 · 双轨构建配置（核心）
+- 文件：`electron-builder.store.yml`（新增）、`scripts/build-store.mjs`（新增）、`package.json`。
+- 动作：
+  - `electron-builder.store.yml` 通过 `extends: ./electron-builder.yml` 继承白名单与 `asar: false`，只覆盖 `win.target: [appx]`、`appx.applicationId` / `identityName` / `publisher` / `publisherDisplayName` / `languages` / `capabilities: [runFullTrust]`。`publisher` 当前对齐本机自签名证书 Subject，仅用于打样；正式提交改为 Partner Center 身份（W8），扩展 `customExtensionsPath` 留到 W5 协议改造。
+  - 实现时选择**独立脚本** `scripts/build-store.mjs` 而不是给 `scripts/build.mjs` 加分支：NSIS 构建脚本深度耦合 manifest / latest / buildSeq / 回滚清单，独立脚本更容易静态证明「商店构建不触碰发布链」。它复用同一套版本注入与前置安全门禁，产物写入 `release/store-build.json`。
+  - `package.json` 增加 `build:store` / `store:sign` / `msix:check` 脚本，静态门禁接入 `verify:all:fast`。
+- 验收：`npm run build:store -- --dry-run` 通过；实际构建产出 `.appx`，版本 `0.1.N.0`；NSIS 路径不受影响。
+- 工作量：2–3 小时。
+
+### W4 · 商店版关闭自更新（必做）
+- 文件：`electron/update-center.mjs`、`electron/p1/main-wire.mjs`（或对应 IPC 注册处）、`app.js`（约 6495–6560 行更新面板）、`index.html`、`electron/selftest/self-test.mjs`（约 663–686、890–918 行）。
+- 动作：引入明确的构建期常量（例：`process.env.OMNIBOX_STORE_BUILD === '1'` 经构建脚本注入）。商店版：
+  - `update:check` / `update:apply` 返回 `managedByStore: true`，不发起任何请求、不下载、不 spawn installer；
+  - 设置面板隐藏「检查更新 / 立即更新 / 更新源」相关控件与角标，文案改为「更新由 Microsoft Store 管理」；
+  - 自检断言商店版**不产生** `updates/latest.json` 写入，且无 `spawn(exe, ["/S"])` 调用路径。
+- 验收：新增 `msix:check` 静态契约（禁止商店版出现自更新路径）+ 真机商店包里点击设置无任何下载行为。
+- 工作量：2–3 小时。
+
+### W5 · 协议注册与深链
+- 文件：`electron/main.mjs`（约 6070–6071 行 `setAsDefaultProtocolClient`）、`build/appx-extensions.xml`（新增）。
+- 动作：商店版跳过 `setAsDefaultProtocolClient`（HKCU 写入在 MSIX 下被虚拟化/回滚）；在 manifest extension 声明 `windows.protocol` 处理 `minibrowser://`（`CAPTURE_PROTOCOL` 实际值见 `electron/grabber/protocol.mjs`）。保持 NSIS 版原行为不变。
+- 验收：商店版安装后 `start ms-browser:<protocol>://...` 能唤起应用并正确解析 `open-url`；NSIS 版回归自测通过。
+- 工作量：1–2 小时（难点在真机验证）。
+
+### W6 · 外部进程依赖审查（审核风险）
+- 文件：`electron/roundtable/adapters.mjs`（约 227 行 `spawn(command)`，默认示例 `rea / codex / opencode`）、`electron/desktop/agent-notepad-runner.mjs`（约 35 行 `spawn("notepad.exe")`）、`electron/main.mjs`（`shell.openExternal` / `shell.openPath` 约 3367、4036、4225、4378 行）。
+- 动作：商店版默认禁用/隐藏「命令行模型适配器」配置入口（需要用户自行安装未随包分发的 CLI，政策 10.2.4 要求在元数据开头披露依赖）；或保留但在商店描述中明确披露依赖。notepad 打开属于系统应用调用，风险较低，但需要实测认证是否接受。
+- 验收：认证注意事项中列出所有外部依赖；商店版截图/描述与功能一致。
+- 工作量：1–2 小时 + 认证反馈迭代。
+
+### W7 · userData 路径、数据隔离与迁移
+- 文件：`electron/main.mjs`（约 30 处 `app.getPath("userData")`）、`app/account-profiles.cjs`、`electron/account/vault.mjs`、`electron/update-center.mjs`。
+- 动作：MSIX 下 AppData 新建文件重定向到 per-user/per-package 私有位置，且写包内文件被禁止。逐项验证：标签快照、档案注册表、DPAPI vault、去广告/隐私/信誉规则、播放缓存、崩溃队列能否读写；确认商店版与 NSIS 版数据不互通（微软文档说打包版可读到未打包版已有数据，但必须实测）。决定是否提供一次性导入向导；若不做，在商店描述中说明「商店版为独立数据目录」。
+- 验收：真机安装商店版 → 首启 → 写入设置 → 关闭重开回读；与 NSIS 版数据互不干扰（或导入成功）。
+- 工作量：3–4 小时。
+
+### W8 · 隐私政策与提交元数据
+- 动作：撰写隐私政策（建议托管在 GitHub Pages 或项目站点），逐项说明：崩溃上报（默认关、字段白名单、需用户显式同意 + 配置 endpoint）、账号档案（localStorage 快照、可选云同步默认 offline）、联网建议源/翻译（默认离线、可配置 endpoint）、AI 侧栏只读当前页摘要、下载与媒体缓存本地存储。准备 Partner Center 素材：描述、功能声明、年龄分级问卷、`runFullTrust` 用途说明、截图、支持 URL。
+- 验收：政策 URL 可公开访问；所有默认关闭项与 opt-in 机制在政策与 UI 中一致。
+- 工作量：2–3 小时（用户需确认文案与主体信息）。
+
+### W9 · 本地打包、签名与真机验证
+- 文件：新增 `scripts/sign-appx.ps1`（或扩展 `scripts/sign-installer.ps1`）、`scripts/check-security.mjs`、`scripts/verify-all.mjs`。
+- 动作：用本机自签证书给测试 `.appx` 签名（`Set-AuthenticodeSignature` 已验证可用于 EXE，appx 需实测），加入当前用户 TrustedPeople/Root 后 `Add-AppxPackage` 安装；跑一次改造版 `app:check`（自检契约在商店包中需认可新的数据路径与模式）。新增 `msix:check` 静态门禁并入 `verify:all:fast`。
+- 验收：真机 `Add-AppxPackage` 成功、启动无错误、自检 PASS、卸载干净；`verify:all:fast` 全绿。
+- 工作量：2–3 小时（首次工具包下载另计）。
+
+### W10 · 提交与认证迭代
+- 动作：Partner Center 上传 `.appx`（商店会用自己的证书重签）；填写 10.2.1 引擎说明（Chromium 156，随 Electron 45 升级维护）、`runFullTrust` 说明、外部依赖披露；审核反馈按需整改。
+- 验收：应用上架；商店版检查更新入口显示「由商店管理」。
+- 工作量：人工 1–2 小时 + 认证 1–3 工作日/轮。
+
+---
+
+## 3. 风险与红线
+
+| 风险 | 说明 | 处理 |
+|---|---|---|
+| 自更新被商店判为动态下载代码 | 政策 10.2.2；electron-builder 明确 AppX 不支持外部更新器 | W4 彻底关闭，并用静态门禁证明 |
+| 协议注册失败 | MSIX 注册表虚拟化，`setAsDefaultProtocolClient` 有效性不保证 | W5 manifest extension + 真机深链测试 |
+| 外部 CLI 依赖未披露 | 政策 10.2.4 要求披露非集成软件 | W6 隐藏入口或披露 |
+| 隐私政策缺失 | 政策 10.5.1：Desktop Bridge/Win32 必须有 | W8 |
+| 数据目录不互通 | 用户从 NSIS 版升级到商店版可能「设置丢失」 | W7 明确迁移或公告 |
+| 引擎版本落后 | 政策 10.2.1 要求落后不超过 2 个大版本 | 建立 Electron 大版本升级节奏（当前 Chromium 156，余量充足） |
+| 审核节奏不匹配 | 项目当前每两天一版，商店审核 1–3 工作日 | 商店版降频；NSIS 版继续快速迭代 |
+| 占位图标 / 描述与功能不符 | 常见认证失败原因 | W2、W6 对照截图与描述逐项核对 |
+
+**不要做**：提交 NSIS/EXE 到商店；在商店版内引导官网下载 exe；申请 `broadFileSystemAccess`；签名后再改包；绕过 `build.mjs` 直接调 builder 导致版本变成 0.0.1。
+
+---
+
+## 4. 推荐执行顺序
+
+1. **先打样（去风险）**：W3 + W9 的最小版本——不改 UI，只让 `.appx` 能构建、签名、安装、启动。若工具链或认证前置卡住，后面的代码改造就不用做。
+2. **再做合规改造**：W4（自更新）→ W5（协议）→ W7（数据）→ W6（外部依赖）。
+3. **并行准备外部材料**：W1（用户本人）+ W2 + W8。
+4. **最后提交**：W10。
+
+下一步若要动手，我建议从打样开始：新增 `electron-builder.store.yml` 与 `--store` 构建路径，先产出可安装的测试包；这一步不涉及用户隐私/政策承诺，可独立验证。
+
+## 5. W3+W9 打样实测结果（2026-11-27）
+
+**已完成**：`electron-builder.store.yml`、`scripts/build-store.mjs`、`scripts/sign-appx.ps1`、`scripts/check-msix.mjs`，以及 `package.json` / `scripts/verify-all.mjs` 接线。
+
+- 构建：`npm run build:store` 产出 `release/store/0.1.77/MiniBrowser-0.1.77-Store.appx`（194.2 MB），版本四段 `0.1.77.0`；未写 `manifest.json` / `latest.json` / `buildSeq.json`，NSIS 发布链未动。
+- 工具链：本机无 SDK 也能打 appx——electron-builder 自动下载 `winCodeSign-2.6.0`（含 MakeAppx）。但该包自带的 signtool 在本机 Windows build 26200 签 AppX 会报 `A required function is not present`；PowerShell `Set-AuthenticodeSignature` 则报 `SIP_SUBJECTINFO` 错误。最终从 NuGet 获取 **Windows SDK BuildTools 10.0.26100.1**（22 MB，放在 `%USERPROFILE%\.minibrowser-signing\sdk-tools`，不进仓库），用其 x64 signtool 签名成功，验证状态 `Valid`。
+- 安装：自签证书需加入 **LocalMachine\Root** 才能通过 `Add-AppxPackage`（仅 CurrentUser Root + TrustedPeople 不够，报 `0x800B0109`）。按用户确认，临时导入 → 安装成功（`com.workbuddy.minibrowser.store_0.1.77.0_x64__5dyakqtnmssnm`）→ 启动出现窗口「迷你浏览器 · Mini Browser」→ 卸载 → 撤销机器根与用户 TrustedPeople；`CU_ROOT` 等原有条目保持不动。
+- **数据路径的重要修正**：full trust 打包桌面应用并没有把 `%APPDATA%\omnibox-queryparser` 隔离——实测 MSIX 版启动后直接读写了 NSIS 版已有的同一目录（DIPS-wal 时间戳更新）。因此 W7 的重点从「数据迁移」变成「验证新机器上首次创建的 userData 位置与权限」，工作量可下调。
+- 安全钩子：electron-builder 默认写 `release/win-unpacked`，会因清空 64 个文件触发本机批量删除保护。构建脚本改为按版本输出到 `release/store/<version>/`，避免删除任何既有目录；没有绕过安全钩子。
+- 已知遗留：默认图标是 electron-builder 示例占位图（W2 替换）；商店版自更新尚未关闭（W4）；`package:hash` 当前报 94/104，是此前 git 按 `.gitattributes` 把工作区源码行尾规范成 LF、而 0.1.76 产物仍是 CRLF 造成的历史漂移，与本次 MSIX 改动无关。
+
+## 6. 参考出处
+
+- Electron Windows Store Guide：https://www.electronjs.org/docs/latest/tutorial/windows-store-guide
+- electron-builder appx 配置：https://www.electron.build/appx
+- MSIX 打包应用的运行时行为（文件系统/注册表虚拟化）：https://learn.microsoft.com/en-us/windows/msix/desktop/desktop-to-uwp-behind-the-scenes
+- 应用能力声明（runFullTrust / 受限能力审批）：https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/app-capability-declarations
+- Microsoft Store Policies 7.20（2026-09-15 发布，2026-10-22 生效；10.2.1 / 10.2.2 / 10.5.1）：https://learn.microsoft.com/en-us/windows/apps/publish/store-policies
+- Electron 45 发布说明（Chromium 156.0.8078.48）：https://electronjs.org/blog/electron-45-0
