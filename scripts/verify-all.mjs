@@ -39,6 +39,8 @@ const STEPS = [
   // 第五留出集：块覆盖标定集。它参与过「短文 16 / 长文 32」的选点，
   // 所以这里只守回归，不把「锚点 ≥90%」当成新验收线。
   { name: 'eval:holdout5:gate', label: '第五留出集未劣化（块覆盖标定）', slow: true },
+  // 第六留出集：短查询精确排序卷。Recall@10 天然饱和，故用 Top1 / MRR 判读。
+  { name: 'eval:holdout6:gate', label: '第六留出集未劣化（短查询排序）', slow: true },
   { name: 'verify:kernel', label: 'Web 内核验证', slow: true },
   { name: 'adblock:test', label: '去广告引擎', slow: false },
   { name: 'adblock:check', label: '去广告接线', slow: false },

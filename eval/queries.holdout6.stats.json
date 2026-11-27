@@ -1,0 +1,97 @@
+{
+  "generatedAt": "2026-11-27T12:47:51.344Z",
+  "source": "eval/corpus.real.jsonl（真实网页语料，逐字取词，无模板、无改写）",
+  "purpose": "独立验收集：短查询歧义消解（2~5 实词），测排序而非深处覆盖",
+  "total": 160,
+  "positives": 128,
+  "negatives": 32,
+  "byVariant": {
+    "hold6Short": {
+      "total": 80,
+      "positives": 80
+    },
+    "hold6Ambiguous": {
+      "total": 48,
+      "positives": 48
+    },
+    "hold6NearMiss": {
+      "total": 32,
+      "positives": 0
+    }
+  },
+  "quota": {
+    "zh": 36,
+    "en": 30,
+    "es": 20,
+    "fr": 16,
+    "pt": 14,
+    "de": 14,
+    "ko": 12,
+    "ru": 10,
+    "ja": 8
+  },
+  "ratio": {
+    "hold6Short": 0.5,
+    "hold6Ambiguous": 0.3,
+    "hold6NearMiss": 0.2
+  },
+  "queryLength": "2~5 实词 / 中文 4~10 字片段",
+  "constraints": [
+    "ground truth 天然成立：正例词面 AND 全语料唯一，负例全语料 0 页同时命中",
+    "与 real / addressbar / hard / holdout2~5 零重叠（query 与页面双重排除）",
+    "歧义档要求 ≥1 页部分命中（只中部分词），考验部分匹配里的排序",
+    "不用长查询：不 overlap holdout4/5 的深处覆盖维度"
+  ],
+  "partialMatches": {
+    "n": 128,
+    "p50": 121,
+    "p90": 463
+  },
+  "languages": {
+    "zh": {
+      "pages": 431,
+      "available": 407,
+      "kept": 36
+    },
+    "en": {
+      "pages": 89,
+      "available": 73,
+      "kept": 30
+    },
+    "es": {
+      "pages": 46,
+      "available": 34,
+      "kept": 20
+    },
+    "fr": {
+      "pages": 46,
+      "available": 38,
+      "kept": 16
+    },
+    "pt": {
+      "pages": 46,
+      "available": 40,
+      "kept": 14
+    },
+    "de": {
+      "pages": 44,
+      "available": 42,
+      "kept": 14
+    },
+    "ko": {
+      "pages": 46,
+      "available": 43,
+      "kept": 12
+    },
+    "ru": {
+      "pages": 46,
+      "available": 44,
+      "kept": 10
+    },
+    "ja": {
+      "pages": 46,
+      "available": 44,
+      "kept": 8
+    }
+  }
+}
