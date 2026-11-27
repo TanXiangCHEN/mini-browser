@@ -104,8 +104,26 @@ function Get-StoreCertificate {
     }
   }
   if (-not $Thumbprint) { throw '-Mode store requires -Thumbprint (or cert.json).' }
+  $Thumbprint = $Thumbprint -replace '\s', ''
   $cert = Get-Item -Path "Cert:\CurrentUser\My\$Thumbprint" -ErrorAction SilentlyContinue
   if (-not $cert) { throw "Certificate not found in CurrentUser\My: $Thumbprint" }
+
+  # Fail fast on certificates that cannot sign, e.g. a CA root or a public
+  # certificate without a private key. Cloud signing clients (SimplySign,
+  # hardware tokens) expose the key through a KSP/CSP, so HasPrivateKey stays
+  # true while the key itself is never exportable.
+  if (-not $cert.HasPrivateKey) {
+    throw "Certificate has no private key (not a signing certificate): $($cert.Subject)"
+  }
+  $now = Get-Date
+  if ($cert.NotAfter -lt $now -or $cert.NotBefore -gt $now) {
+    throw "Certificate is outside its validity window: $($cert.NotBefore) .. $($cert.NotAfter)"
+  }
+  $eku = @($cert.EnhancedKeyUsageList | ForEach-Object { [string]$_.ObjectId })
+  if ($eku.Count -and ($eku -notcontains '1.3.6.1.5.5.7.3.3') -and ($eku -notcontains '2.5.29.37.0')) {
+    throw "Certificate lacks code signing EKU (1.3.6.1.5.5.7.3.3): $($cert.Subject)"
+  }
+  Write-Host "Store certificate: $($cert.Subject) (key via KSP/CSP, not exportable)"
   return $cert
 }
 
