@@ -134,7 +134,7 @@
 - 安装：自签证书需加入 **LocalMachine\Root** 才能通过 `Add-AppxPackage`（仅 CurrentUser Root + TrustedPeople 不够，报 `0x800B0109`）。按用户确认，临时导入 → 安装成功（`com.workbuddy.minibrowser.store_0.1.77.0_x64__5dyakqtnmssnm`）→ 启动出现窗口「迷你浏览器 · Mini Browser」→ 卸载 → 撤销机器根与用户 TrustedPeople；`CU_ROOT` 等原有条目保持不动。
 - **数据路径的重要修正**：full trust 打包桌面应用并没有把 `%APPDATA%\omnibox-queryparser` 隔离——实测 MSIX 版启动后直接读写了 NSIS 版已有的同一目录（DIPS-wal 时间戳更新）。因此 W7 的重点从「数据迁移」变成「验证新机器上首次创建的 userData 位置与权限」，工作量可下调。
 - 安全钩子：electron-builder 默认写 `release/win-unpacked`，会因清空 64 个文件触发本机批量删除保护。构建脚本改为按版本输出到 `release/store/<version>/`，避免删除任何既有目录；没有绕过安全钩子。
-- 已知遗留：默认图标是 electron-builder 示例占位图（W2 替换）；`package:hash` 当前报 94/104，是此前 git 按 `.gitattributes` 把工作区源码行尾规范成 LF、而 0.1.76 产物仍是 CRLF 造成的历史漂移，与本次 MSIX 改动无关。
+- 已知遗留：默认图标是 electron-builder 示例占位图（W2 已替换，见下）；`package:hash` 当前报 94/104，是此前 git 按 `.gitattributes` 把工作区源码行尾规范成 LF、而 0.1.76 产物仍是 CRLF 造成的历史漂移，与本次 MSIX 改动无关。
 
 ### W4+W5 实测结果（2026-11-27）
 
@@ -145,6 +145,16 @@
 - **W5 协议**：`main.mjs` 的 `setAsDefaultProtocolClient` 加 `isStoreBuild()` 守卫（行数仍 < 6400）；`build/appx-extensions.xml` 声明 `windows.protocol Name="minibrowser"`（与 `CAPTURE_PROTOCOL` 常量一致），经 `customExtensionsPath` 接入商店配置；`second-instance` / `open-url` / 首启 `argv` 三入口保留不变，NSIS 版行为零改动。
 - **契约**：`msix:check` 从 6 项扩到 11 项，锁住构建标记双轨写入、请求/spawn 短路顺序、UI 隐藏、manifest 协议名一致性；`verify:all:fast` 46/46，真机自检 PASS。
 - **真实构建验证**：产出 `release/store/0.1.78/MiniBrowser-0.1.78-Store.appx`（194.2 MB），解包确认 `AppxManifest.xml` 含协议扩展、包内 `electron/version-meta.json` 为 `storeBuild: true`。验证用临时提序的 `buildSeq.json` 与 `store-build.json` 已还原，0.1.76 更新通道未动。
+
+### W2 实测结果（2026-11-28）
+
+**已完成**：用真实品牌图标替换 electron-builder 示例占位图，商店与 NSIS 双轨同时受益。
+
+- **视觉源**：项目无现成桌面品牌图标（Android 那份是 Android Studio 默认机器人模板，不可用）。改为从 `app.css` 的品牌色（深墨 `--bg` #0b0e13、蓝 `--accent` #4da3ff、青绿 `--accent-2` #2ee6b6）程序化生成：深墨圆角底 + 蓝青渐变的抽象「M / 页角」折线 + 青绿速度线。
+- **生成脚本**：`scripts/build-icons.mjs` 零外部依赖（自带 PNG 编码器 + CRC32 + ICO 容器），4× 超采样抗锯齿。产出 `build/icon.png`(256²)、`build/icon.ico`(16/32/48/64/128/256)、`build/appx/{StoreLogo 50², Square44x44Logo 44², Square150x150Logo 150², Wide310x150Logo 310×150}`。`--check` 只校验不重写，`npm run icons:check` 已接入 fast 门禁。
+- **踩坑**：① 首版 `coverage()` 用 `0.5 - d` 固定尺度，线宽 0.046 时中心覆盖率仅 0.55，主形半透明与渐变背景糊成一片——改为「二值判定 + 4× 超采样」后折线清晰；② 宽幅版右侧装饰线被 `mainBox` 边界提前 return 掉，把装饰线绘制移到裁剪之前修复。
+- **接线**：无需改构建配置——electron-builder 默认从 `build/icon.*` 取 NSIS 图标、从 `build/appx/` 取 AppX 资源。`check-msix` 增加图标静态契约（12 项），锁住尺寸、ICON 结构，并禁止引用 `SampleAppx` 占位图。
+- **真实构建验证**：产出 `release/store/0.1.79/MiniBrowser-0.1.79-Store.appx`（194.1 MB），构建日志不再出现 “default Electron icon is used / placeholder” 警告；解包比对 4 张 `assets/*.png` 哈希与本地生成源图全部一致，manifest 的 Logo 引用正确。验证用临时提序的构建状态已还原，0.1.76 更新通道未动。
 
 ## 6. 参考出处
 

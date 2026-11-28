@@ -61,12 +61,18 @@ check('appx 目标与身份字段齐全', () => {
 check('只声明 runFullTrust 能力', () => {
   const capBlock = storeCfg.slice(storeCfg.indexOf('capabilities:'));
   ok(/-\s*runFullTrust/.test(capBlock), '缺 runFullTrust');
-  ok(!/broadFileSystemAccess|documentsLibrary|internetClientServer/.test(storeCfg), '含不必要/受限能力');
+  ok(
+    !/broadFileSystemAccess|documentsLibrary|internetClientServer/.test(storeCfg),
+    '含不必要/受限能力',
+  );
 });
 
 check('NSIS 主配置未被商店构建改写', () => {
   ok(/win:\s*\n\s*target:\s*\n\s*-\s*nsis/.test(baseCfg), 'NSIS 目标被改动');
-  ok(/artifactName: 'MiniBrowser-\$\{version\}-Setup\.\$\{ext\}'/.test(baseCfg), 'NSIS 产物命名被改动');
+  ok(
+    /artifactName: 'MiniBrowser-\$\{version\}-Setup\.\$\{ext\}'/.test(baseCfg),
+    'NSIS 产物命名被改动',
+  );
 });
 
 check('商店构建不触碰 NSIS 发布链与自更新', () => {
@@ -119,7 +125,10 @@ check('商店版 update:check/apply 在请求与 spawn 之前短路', () => {
   const applyAt = updateSrc.indexOf('async function applyUpdate');
   const applyGuardAt = updateSrc.indexOf('if (isStoreBuild())', applyAt);
   const spawnAt = updateSrc.indexOf('spawn(exePath', applyAt);
-  ok(applyAt >= 0 && applyGuardAt > applyAt && applyGuardAt < spawnAt, 'applyUpdate 的商店短路不在 spawn 之前');
+  ok(
+    applyAt >= 0 && applyGuardAt > applyAt && applyGuardAt < spawnAt,
+    'applyUpdate 的商店短路不在 spawn 之前',
+  );
   const sourceAt = updateSrc.indexOf('function getSourceUrl()');
   const setSourceAt = updateSrc.indexOf('function setSourceUrl(');
   ok(
@@ -147,18 +156,64 @@ const protocolSrc = read('electron/grabber/protocol.mjs');
 check('AppX manifest 声明抓包协议扩展', () => {
   const name = /CAPTURE_PROTOCOL\s*=\s*"([^"]+)"/.exec(protocolSrc);
   ok(name && name[1], '读不到 CAPTURE_PROTOCOL 常量');
-  ok(storeCfg.includes('customExtensionsPath: build/appx-extensions.xml'), '商店配置未接线扩展文件');
+  ok(
+    storeCfg.includes('customExtensionsPath: build/appx-extensions.xml'),
+    '商店配置未接线扩展文件',
+  );
   ok(/Category="windows\.protocol"/.test(extensions), 'manifest 未声明 windows.protocol');
-  ok(extensions.includes(`Name="${name[1]}"`), `manifest 协议名与 CAPTURE_PROTOCOL(${name[1]}) 不一致`);
+  ok(
+    extensions.includes(`Name="${name[1]}"`),
+    `manifest 协议名与 CAPTURE_PROTOCOL(${name[1]}) 不一致`,
+  );
 });
 
 check('运行时仅在非商店版写协议注册表', () => {
-  ok(mainSrc.includes('isStoreBuild() && !app.isDefaultProtocolClient'), 'main.mjs 未跳过商店版协议注册');
+  ok(
+    mainSrc.includes('isStoreBuild() && !app.isDefaultProtocolClient'),
+    'main.mjs 未跳过商店版协议注册',
+  );
   ok(
     /!isStoreBuild\(\)[\s\S]{0,80}setAsDefaultProtocolClient/.test(mainSrc),
     'isStoreBuild 守卫与 setAsDefaultProtocolClient 不在同一调用链',
   );
   ok(!/\bnsis\b/.test(extensions), '扩展文件意外含 NSIS 内容');
+});
+
+// ---- W2：真实图标（不得回退到 electron-builder 的 SampleAppx 占位图）----
+const REQUIRED_ICONS = {
+  'build/icon.png': [256, 256],
+  'build/appx/StoreLogo.png': [50, 50],
+  'build/appx/Square44x44Logo.png': [44, 44],
+  'build/appx/Square150x150Logo.png': [150, 150],
+  'build/appx/Wide310x150Logo.png': [310, 150],
+};
+function pngSize(rel) {
+  const p = join(ROOT, rel);
+  ok(existsSync(p), `缺少图标 ${rel}`);
+  const buf = readFileSync(p);
+  ok(
+    buf.length >= 24 && buf.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+    `${rel} 不是合法 PNG`,
+  );
+  return [buf.readUInt32BE(16), buf.readUInt32BE(20)];
+}
+
+check('商店与 NSIS 图标为真实素材且尺寸正确', () => {
+  for (const [rel, [w, h]] of Object.entries(REQUIRED_ICONS)) {
+    const [aw, ah] = pngSize(rel);
+    ok(aw === w && ah === h, `${rel} 尺寸应为 ${w}×${h}，实际 ${aw}×${ah}`);
+  }
+  const icoPath = join(ROOT, 'build/icon.ico');
+  ok(existsSync(icoPath), '缺少 build/icon.ico');
+  const ico = readFileSync(icoPath);
+  ok(ico.readUInt16LE(0) === 0 && ico.readUInt16LE(2) === 1, 'build/icon.ico 不是合法 ICON');
+  ok(ico.readUInt16LE(4) >= 6, 'build/icon.ico 尺寸条目少于 6 个');
+  // 校验图标可再生成：生成器存在且四个 appx 图标都由它声明
+  const gen = read('scripts/build-icons.mjs');
+  for (const name of Object.keys(REQUIRED_ICONS).filter((n) => n.includes('/appx/'))) {
+    ok(gen.includes(name), `图标生成器未声明 ${name}`);
+  }
+  ok(/SampleAppx/.test(gen) === false, '生成器意外引用了 SampleAppx 占位图素材');
 });
 
 if (process.argv.includes('--built')) {

@@ -117,6 +117,8 @@
     "package:hash": "node scripts/check-security.mjs --package-strict",
     "msix:check": "node scripts/check-msix.mjs",
     "msix:check:built": "node scripts/check-msix.mjs --built",
+    "icons:check": "node scripts/build-icons.mjs --check",
+    "icons:build": "node scripts/build-icons.mjs",
     "verify:all": "node scripts/verify-all.mjs",
     "verify:all:fast": "node scripts/verify-all.mjs --fast",
     "proxy:check": "node scripts/check-proxy-hosts.mjs",
