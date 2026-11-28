@@ -316,7 +316,7 @@ check('公开页与 Markdown 唯一真相源一致', () => {
 const urlIdx = process.argv.indexOf('--url');
 const publicUrl = urlIdx >= 0 ? process.argv[urlIdx + 1] : '';
 if (!publicUrl) {
-  warnings.push('政策公开 URL 未实测：URL 已回填但仓库仍私有 / Pages 未启用，待公开后运行 --url <https://...> 验收');
+  warnings.push('政策公开 URL 本轮未实测：需用 --url https://tanxiangchen.github.io/mini-browser/privacy/ 验收');
 } else {
   await checkAsync(`政策 URL 可匿名访问：${publicUrl}`, async () => {
     const u = new URL(publicUrl);

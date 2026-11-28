@@ -1,6 +1,6 @@
 # MiniBrowser · 隐私政策（Microsoft Store 提交版）
 
-> 状态：文案已完成；支持 URL 与政策 URL 已于 2026-11-28 回填（见文末「提交前必须替换」），**发布主体信息仍待 W1 回填**且公开 URL 待匿名实测。
+> 状态：文案已完成；支持 URL 与政策 URL 已回填并匿名实测通过（2026-11-28，见文末「提交前必须替换」），**发布主体信息仍待 W1 回填**。
 > 依据：2026-11-28 实读仓库代码与 W3–W7 实测结论；与 `docs/MSIX-提交元数据.md` 配套。
 > 可托管页面：`docs/privacy/index.html`（纯静态、零外部资源，可直接发布到 GitHub Pages 或任意静态站点）。
 
@@ -158,7 +158,7 @@ MiniBrowser is a **local-first** desktop browser. Our baseline: **we do not mone
 - 支持 URL：`https://github.com/TanXiangCHEN/mini-browser/issues`
 - 政策 URL：`https://tanxiangchen.github.io/mini-browser/privacy/`
 
-发布步骤零成本备选：仓库设为公开 → GitHub Settings → Pages → Source 选 `main / docs` → 访问 `https://tanxiangchen.github.io/mini-browser/privacy/`。**当前仓库仍为私有（2026-11-28 匿名 API 返回 404），两个 URL 尚不可匿名访问；`--url` 实测通过前不要提交。**
+发布步骤零成本备选（2026-11-28 已完成）：仓库已设为 Public → GitHub Settings → Pages → Source 选 `main / docs` → 政策页 `https://tanxiangchen.github.io/mini-browser/privacy/` 匿名 HTTP 200，与本地生成文件一致，`--url` 验收 28/28 通过。剩余阻塞只有 Partner Center 身份字段。
 
 ## 官方出处
 

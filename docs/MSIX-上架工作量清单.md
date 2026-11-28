@@ -189,7 +189,8 @@
 - **隐私政策**：新增 `docs/MSIX-隐私政策.md`（中英双语逐项覆盖崩溃上报、档案与云同步、建议源、翻译、AI 侧栏、下载缓存、权限、儿童、删除权、联系方式），所有默认关闭项与 opt-in 顺序按代码实读写入；新增 `docs/privacy/index.html` 自包含静态页（零脚本、零外链、深浅色适配），由 `scripts/build-privacy-site.mjs` 从 Markdown 唯一真相源生成，`--check` 锁住产物一致性，公开页不含任何内部占位符。
 - **提交元数据**：新增 `docs/MSIX-提交元数据.md`，含身份字段、中英短/长描述（W6 依赖披露段放在描述开头）、功能声明、`runFullTrust` 用途说明（中英）、年龄分级问卷建议答案、截图清单、类别/关键词/发布说明、提交前总检查清单。
 - **门禁**：新增 `scripts/check-store-metadata.mjs` 共 26 项，覆盖政策双语覆盖度、政策↔代码默认值静态一致、运行时反证（未同意零请求、建议空配置离线）、元数据字段完整、披露段与 W6 文档逐字一致、截图存在性与尺寸、占位符不外泄、公开页自包含；`store:meta:check` 接入 `verify:all:fast`（49 项）。
-- **诚实待办（2026-11-28 W1 部分回填）**：支持 URL 与政策 URL 已回填到政策/元数据文档并新增逐字一致性断言；**仓库仍为私有**（匿名 API 404）、Pages 未启用，因此脚本仍以 `[WARN]` 明示「政策 URL 未实测」，不把它算作通过。W1 身份四项（显示名 / 发布者 / Identity / Publisher ID）只能由 Partner Center 分配，仍待用户回填。W10 提交前必须：用户本人把仓库改 Public + Pages 选 `main / docs` → 运行 `node scripts/check-store-metadata.mjs --url https://tanxiangchen.github.io/mini-browser/privacy/` 匿名实测 → 替换剩余 `{{...}}` 身份占位符 → 用真实身份重打 AppX。
+- **W1 公开 URL 已闭环（2026-11-28）**：支持 URL 与政策 URL 已回填；仓库已设为 Public，Pages 从 `main / docs` 发布；政策页匿名 HTTP 200（18971 字节，与本地生成文件一致），`node scripts/check-store-metadata.mjs --url https://tanxiangchen.github.io/mini-browser/privacy/` **28/28 通过、0 待办**。不带 `--url` 运行时仍会 WARN「本轮未实测」，这是刻意设计，不是失败。
+- **剩余阻塞**：W1 身份四项（显示名 / 发布者 / Identity / Publisher ID）只能由 Partner Center 分配。W10 提交前必须：替换剩余 `{{...}}` 身份占位符 → 用真实身份重打 AppX → 提交审核。
 - **实测**：`npm run store:meta:check` 26/26 + 1 WARN；`npm run verify:all:fast` 49/49。
 
 ## 6. 参考出处

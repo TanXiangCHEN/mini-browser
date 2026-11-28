@@ -57,15 +57,14 @@
 
 身份四项仍未回填，因为只能由 Partner Center 分配，助手无法代查。`electron-builder.store.yml` 的身份字段仍是打样用的本地自签证书信息，**不能用于正式提交**。
 
-### 3.1 仓库公开（需你本人在网页执行）
+### 3.1 仓库公开与 Pages（2026-11-28 已完成并实测）
 
-助手侧无可用接口：GitHub 工具集不含修改仓库可见性的操作，本机凭据读取被安全策略拦截。请依次操作：
+- 仓库已设为 **Public**：匿名 REST API 返回 `visibility: public` / `private: false`，raw README HTTP 200。
+- GitHub Pages 已启用：Source = `Deploy from a branch`，分支 `main`、目录 `/docs`。
+- 政策页 `https://tanxiangchen.github.io/mini-browser/privacy/` 匿名 HTTP **200**，18971 字节，与本地 `docs/privacy/index.html` 一致；内容含中英标题、无 `{{...}}` 占位符。
+- 验收命令：`node scripts/check-store-metadata.mjs --url https://tanxiangchen.github.io/mini-browser/privacy/` → **28/28 通过、0 待办**。
 
-1. 打开 <https://github.com/TanXiangCHEN/mini-browser/settings>，滚到 **Danger Zone** → **Change repository visibility** → **Make public**，按提示输入仓库名确认。
-2. 打开 <https://github.com/TanXiangCHEN/mini-browser/settings/pages> → **Build and deployment** → Source 选 **Deploy from a branch** → 分支 `main`、目录 `/docs` → Save。
-3. 告诉我已完成，我运行 `node scripts/check-store-metadata.mjs --url https://tanxiangchen.github.io/mini-browser/privacy/` 做匿名实测。
-
-公开前安全审计已做：661 个跟踪文件无密钥/令牌/PFX/凭据文件，git 历史无敏感路径，`.workbuddy/`、签名材料、本机运行数据均在忽略列表中。公开会同时暴露完整提交历史，请确认上述结论后操作。
+公开前安全审计已做：661 个跟踪文件无密钥/令牌/PFX/凭据文件，git 历史无敏感路径，`.workbuddy/`、签名材料、本机运行数据均在忽略列表中。
 
 ## 4. 阻塞关系
 
