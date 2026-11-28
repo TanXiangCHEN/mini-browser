@@ -9524,6 +9524,8 @@ function initAgentUI() {
  * 状态推送只在原位更新「状态 / 等待 / 记录」三块，不重建输入框，避免打字丢焦点。
  */
 let roundtableStateCache = null;
+// W6：商店版隐藏外部 CLI 智能体入口（构建标记由 appMeta 异步给出，NSIS 版恒 false）
+let storeManagedUi = false;
 let rtLastBubbleCount = 0;
 let rtChatStickBottom = true;
 let rtLastTypingKey = '';
@@ -9668,6 +9670,7 @@ function rtGuestCard(p) {
   const a = p.adapter || 'mock';
   const http = a === 'openai-http' || a === 'ollama-http';
   const opts = Object.keys(RT_ADAPTER_NAMES)
+    .filter((k) => !(storeManagedUi && k === 'cli'))
     .map(
       (k) =>
         '<option value="' +
@@ -9711,6 +9714,10 @@ function rtGuestCard(p) {
       ' · 主端点健康：' +
       ((p.routing || [])[0]?.healthy ? '是' : '冷却中') +
       '</div>';
+  } else if (storeManagedUi && a === 'cli') {
+    // 商店版：旧存档里可能残留 CLI 嘉宾，只提示不可用，不渲染任何配置入口
+    detail =
+      '<div class="rt-hint">Microsoft Store 版不支持启动外部命令行程序，该嘉宾不会发言。</div>';
   } else if (a === 'cli') {
     detail =
       '<label class="rt-label">命令<input class="rt-input" data-field="command" value="' +
@@ -9911,6 +9918,7 @@ function rtMembersHtml(s) {
     '</div>' +
     '<div class="rt-members-add"><span>添加成员</span><div class="rt-presets">' +
     Object.keys(RT_PRESETS)
+      .filter((k) => !(storeManagedUi && k === 'cli'))
       .map(
         (k) =>
           '<button class="ag-btn" data-rt-preset="' +
@@ -10025,6 +10033,7 @@ function renderRoundtablePanel(body) {
     '<div class="ag-sec"><h3>群成员 <span class="ag-count" id="rtGuestCount"></span></h3><div id="rtGuests"></div>' +
     '<div class="rt-presets">' +
     Object.keys(RT_PRESETS)
+      .filter((k) => !(storeManagedUi && k === 'cli'))
       .map(
         (k) =>
           '<button class="ag-btn" data-rt-preset="' +
@@ -10048,6 +10057,7 @@ function renderRoundtablePanel(body) {
     (rtSafetyOpen ? '' : ' hidden') +
     '>协作桥只监听 127.0.0.1，每次开启都换新令牌；' +
     'API Key 与嘉宾令牌不会显示在页面状态里，只能通过「复制接入信息」一次性拿到。模型端点限制为本机地址；命令行智能体不使用 shell。' +
+    (storeManagedUi ? 'Microsoft Store 版不提供命令行智能体接入。' : '') +
     '点「关闭协作」或退出浏览器都会立即停服。</div>' +
     '</div>' +
     '</div>' +
@@ -11328,6 +11338,14 @@ function init() {
   initAgentUI();
   initSuggestStatus();
   void initP3Status();
+  // W6：商店版 UI 过滤外部 CLI 入口；失败按非商店版处理，不阻塞启动。
+  if (IS_ELECTRON && window.omnibox && window.omnibox.appMeta)
+    void window.omnibox
+      .appMeta()
+      .then((m) => {
+        storeManagedUi = !!(m && m.storeBuild);
+      })
+      .catch(() => {});
   initRoundtableUI();
   initDesktopUI();
   initPerfProbe();

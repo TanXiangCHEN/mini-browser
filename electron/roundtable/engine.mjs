@@ -26,8 +26,11 @@ function clampRound(n) {
 }
 
 /** 配置清洗：隐藏字段沿用旧值（UI 回传 ****** 表示「没改」） */
-function sanitizeParticipant(input, old = {}) {
-  const adapter = ADAPTER_TYPES.includes(input?.adapter) ? input.adapter : old.adapter || "mock";
+function sanitizeParticipant(input, old = {}, policy = {}) {
+  const requested = ADAPTER_TYPES.includes(input?.adapter) ? input.adapter : old.adapter || "mock";
+  if (requested === "cli" && policy.allowCli === false)
+    throw new Error("Microsoft Store 版不支持配置命令行智能体");
+  const adapter = requested;
   const endpoint = sanitizeText(input?.endpoint ?? old.endpoint ?? "", 300);
   if (
     (adapter === "openai-http" || adapter === "ollama-http") &&
@@ -262,6 +265,9 @@ export function createRoundtable(opts = {}) {
     (typeof opts.userDataDir === "function" ? opts.userDataDir() : opts.userDataDir) ||
     process.cwd();
   const onLog = opts.onLog || (() => {});
+  // W6：商店版禁用外部 CLI 智能体。默认允许，保证 NSIS / 测试行为不变。
+  const allowCli = opts.allowCli !== false;
+  const cliPolicy = { allowCli };
   const store = createRoundtableStore(dir(), { onLog });
   const vault = createSecretVault(dir(), { onLog });
   const emit = opts.emit || (() => {});
@@ -468,7 +474,7 @@ export function createRoundtable(opts = {}) {
       const oldById = new Map(cfg.participants.map((p) => [p.id, p]));
       cfg.participants = patch.participants.map((p) => {
         const old = oldById.get(String(p?.id || ""));
-        const next = sanitizeParticipant(p, old || {});
+        const next = sanitizeParticipant(p, old || {}, cliPolicy);
         oldById.delete(next.id);
         return next;
       });
@@ -480,7 +486,7 @@ export function createRoundtable(opts = {}) {
 
   function addParticipant(input = {}) {
     if (cfg.participants.length >= 12) throw new Error("圆桌最多 12 位嘉宾");
-    const p = sanitizeParticipant(input, {});
+    const p = sanitizeParticipant(input, {}, cliPolicy);
     cfg.participants.push(p);
     save();
     safeEmit();
@@ -940,6 +946,7 @@ export function createRoundtable(opts = {}) {
                 signal,
                 fetch: fetchImpl,
                 root,
+                allowCli,
                 turn: stats.turns,
                 onDelta: (delta) => {
                   if (!delta || paused || ctl.signal.aborted || !host.streaming) return;

@@ -39,6 +39,7 @@
 - 动作：从 `https://storedeveloper.microsoft.com` 入口注册（个人账号现在免费）；准备微软账号、政府证件、自拍；预留应用名称（建议备选名：Mini Browser / MiniBrowser / 迷你浏览器，主名可能已被占用）。
 - 验收：Partner Center 能看到应用列表且名称已预留。
 - 工作量：用户约 30 分钟 + 审核 1–2 工作日。阻塞 W8/W10。
+- **助手侧准备已完成**：`docs/MSIX-W1-开发者账号与名称预留.md` 列出逐步操作、名称优先级与回填字段；实名注册/预留仍须用户本人执行（见第 5 节）。
 
 ### W2 · MSIX 图标与商店素材
 - 动作：新增 `build/appx/` 目录，提供 4 张**必需**图标：`StoreLogo.png` 50×50、`Square44x44Logo.png` 44×44、`Square150x150Logo.png` 150×150、`Wide310x150Logo.png` 310×150（可选 scale-200 变体）；项目当前无 `build/` 目录，只有 `.screenshots/`，必须从现有视觉体系导出。商店截图建议 1366×768（已有 `.screenshots/p3-hero-1366x768-veil.png` 可复用）。
@@ -74,6 +75,7 @@
 - 动作：商店版默认禁用/隐藏「命令行模型适配器」配置入口（需要用户自行安装未随包分发的 CLI，政策 10.2.4 要求在元数据开头披露依赖）；或保留但在商店描述中明确披露依赖。notepad 打开属于系统应用调用，风险较低，但需要实测认证是否接受。
 - 验收：认证注意事项中列出所有外部依赖；商店版截图/描述与功能一致。
 - 工作量：1–2 小时 + 认证反馈迭代。
+- **已完成**：商店版 CLI 适配器从 UI、配置层、调度层三层禁用；逐项披露文档 `docs/MSIX-外部依赖披露.md`（含中英双语元数据，见第 5 节）。
 
 ### W7 · userData 路径、数据隔离与迁移
 - 文件：`electron/main.mjs`（约 30 处 `app.getPath("userData")`）、`app/account-profiles.cjs`、`electron/account/vault.mjs`、`electron/update-center.mjs`。
@@ -155,6 +157,20 @@
 - **踩坑**：① 首版 `coverage()` 用 `0.5 - d` 固定尺度，线宽 0.046 时中心覆盖率仅 0.55，主形半透明与渐变背景糊成一片——改为「二值判定 + 4× 超采样」后折线清晰；② 宽幅版右侧装饰线被 `mainBox` 边界提前 return 掉，把装饰线绘制移到裁剪之前修复。
 - **接线**：无需改构建配置——electron-builder 默认从 `build/icon.*` 取 NSIS 图标、从 `build/appx/` 取 AppX 资源。`check-msix` 增加图标静态契约（12 项），锁住尺寸、ICON 结构，并禁止引用 `SampleAppx` 占位图。
 - **真实构建验证**：产出 `release/store/0.1.79/MiniBrowser-0.1.79-Store.appx`（194.1 MB），构建日志不再出现 “default Electron icon is used / placeholder” 警告；解包比对 4 张 `assets/*.png` 哈希与本地生成源图全部一致，manifest 的 Logo 引用正确。验证用临时提序的构建状态已还原，0.1.76 更新通道未动。
+
+### W1 + W6 进展（2026-11-28）
+
+**W6 已完成（代码侧）**：
+- 三层禁用 CLI：① UI 过滤适配器下拉与两处预设按钮（`storeManagedUi` 来自 `appMeta().storeBuild`），旧存档里的 CLI 嘉宾只显示「不支持」提示；② `engine.mjs` 的 `setConfig` / `addParticipant` 拒绝 `cli`；③ `invokeAdapter` 在 `spawn` 前检查 `ctx.allowCli === false`，`groups.mjs` 由 `isStoreBuild()` 注入该策略。NSIS 版默认行为不变。
+- 自检新增运行时反证：商店版用不存在的命令调用 CLI 适配器，必须被策略拒绝（`[selftest] 商店版外部 CLI：已禁止启动`）；商店版圆桌预设从 6 个变 5 个。
+- 披露清单比原计划更全：除 CLI 外，还覆盖 ffmpeg（PATH 可选发现）、本机模型服务（回环、用户自装）、notepad.exe / 资源管理器 / 系统浏览器（Windows 自带）、PowerShell / icacls（内部权限处理，只走固定脚本）、NSIS 自更新（商店版已关闭）。`docs/MSIX-外部依赖披露.md` 含可直接粘贴到 Partner Center 的中英文描述开头。
+- `msix:check` 从 12 项扩到 15 项，新增 CLI 三层禁用顺序、UI 过滤、披露文档覆盖度三组断言。
+- **真实商店包验证**：产出 `release/store/0.1.80/MiniBrowser-0.1.80-Store.appx`（194.1 MB），包内 `version-meta.json` 为 `storeBuild: true`、CLI 守卫与三处 UI 过滤均已进包；直接以 Electron 运行包内 `electron/main.mjs` 自检，圆桌预设 `presets=5`、`cliUiBlocked=true`、日志出现 `[selftest] 商店版外部 CLI：已禁止启动` 与 `managedByStore=true`，`结论：PASS`。验证用临时提序状态已还原，0.1.76 更新通道未动。
+
+**W1 已完成（助手侧材料）／待办（用户本人）**：
+- 新增 `docs/MSIX-W1-开发者账号与名称预留.md`：免费个人账号注册入口、实名材料清单、Partner Center → 新建产品 → MSIX/PWA 应用 → 检查可用性 → 保留名称的逐步流程、4 个候选名与风险、回填字段。
+- 核实约束：名称最多预留 3 个月，3 个月未发布会释放；可同时预留多个；商店搜索查不到不等于可预留（可能被他人预留未发布），以 Partner Center 绿勾为准。
+- **仍未做**：用户本人注册账号、完成实名审核、预留名称并回填 Publisher / Identity 信息；在此之前 `electron-builder.store.yml` 的身份字段仍是打样用自签证书信息，不可用于正式提交。W8/W10 继续被阻塞。
 
 ## 6. 参考出处
 

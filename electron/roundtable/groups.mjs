@@ -12,6 +12,7 @@ import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRoundtable } from "./engine.mjs";
+import { isStoreBuild } from "../store-mode.mjs";
 
 const REGISTRY = "roundtable-groups.json";
 const LEGACY_STORE = "roundtable.json";
@@ -159,6 +160,8 @@ export function createRoundtableGroups(opts = {}) {
   function makeEngine(group) {
     const e = createRoundtable({
       ...opts,
+      // W6：商店版不启动用户自装的 CLI 智能体；测试可显式传 allowCli 覆盖。
+      allowCli: opts.allowCli !== undefined ? opts.allowCli : !isStoreBuild(),
       userDataDir: () => storeDir(group),
       emit: (s) => {
         const meta = summaryFromState(s);

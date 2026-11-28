@@ -37,6 +37,8 @@ import {
 import { join } from "node:path";
 import { buildPac, mergeHosts, toPacUrl } from "../proxy/pac.mjs";
 import { sourceCandidates } from "../update-channel.mjs";
+import { isStoreBuild } from "../store-mode.mjs";
+import { invokeAdapter } from "../roundtable/adapters.mjs";
 
 export async function selfTest(deps) {
   const {
@@ -294,6 +296,9 @@ export async function selfTest(deps) {
     // 多 AI 圆桌：入口 / 面板 / 嘉宾预设都要在真实 Electron UI 里可渲染
     const rtUi = JSON.parse(
       await deps.win.webContents.executeJavaScript(`(async () => {
+      const storeBuild = ${isStoreBuild() ? "true" : "false"};
+      // 商店版标记可能还在异步读取，自检里显式对齐后再断言 UI 过滤
+      if (storeBuild) storeManagedUi = true;
       const btn = document.getElementById('btnRoundtable');
       const hasApi = !!(window.omnibox && typeof window.omnibox.roundtableState === 'function');
       if (btn) btn.click();
@@ -342,7 +347,9 @@ export async function selfTest(deps) {
       const settingsShown = !!(panel && panel.querySelector('[data-rt-pane="settings"]') && !panel.querySelector('[data-rt-pane="settings"]').hidden);
       // 预设按钮文字不能为空（曾因 RT_PRESETS key 与适配器名不匹配渲染成空标签）
       const presetBtns = panel ? [...panel.querySelectorAll('[data-rt-preset]')] : [];
-      const presetLabelsFull = presetBtns.length === 6 && presetBtns.every(b => b.textContent.trim().length > 2);
+      const expectedPresets = storeBuild ? 5 : 6;
+      const presetLabelsFull = presetBtns.length === expectedPresets && presetBtns.every(b => b.textContent.trim().length > 2);
+      const cliPresetAbsent = !presetBtns.some(b => b.dataset.rtPreset === 'cli');
       // 运行中「开始」应禁用，「停止」应可用
       const startDisabled = !!(panel && panel.querySelector('#rtStart') && panel.querySelector('#rtStart').disabled);
       const stopEnabled = !!(panel && panel.querySelector('#rtStop') && !panel.querySelector('#rtStop').disabled);
@@ -385,6 +392,8 @@ export async function selfTest(deps) {
       const envAllowlistUi = !!(cliEnvInput && cliEnvInput.value.includes('ANTHROPIC_API_KEY'));
       const envAllowlistScoped = !(mockCard && mockCard.querySelector('[data-field="envAllowlist"]'));
       const envAllowlistHint = !!(cliCard && /NODE_OPTIONS/.test(cliCard.innerText));
+      // W6：商店版里注入的 CLI 嘉宾只保留只读提示，不能有命令/参数/白名单配置入口
+      const cliUiBlocked = storeBuild ? !cliCard && cliPresetAbsent : !!cliCard;
 
       // P4：端口被占后退回临时端口，状态卡要把实际端口和回退原因显示出来
       // 状态卡在「群设置」页，需先切到该页 innerText 才会包含其文本
@@ -411,7 +420,7 @@ export async function selfTest(deps) {
         tabs, statusBar, chatDefault, settingsShown, presetLabelsFull, startDisabled, stopEnabled,
         safetyCollapsed, safetyExpanded,
         groupChips, groupAdd, groupNameField, membersShown, memberRole, memberEditor,
-        envAllowlistUi, envAllowlistScoped, envAllowlistHint, portFallbackUi,
+        envAllowlistUi, envAllowlistScoped, envAllowlistHint, cliUiBlocked, portFallbackUi,
       };
       closeDrawer();
       return JSON.stringify(out);
@@ -422,7 +431,7 @@ export async function selfTest(deps) {
       rtUi.btn &&
       rtUi.hasApi &&
       rtUi.open &&
-      rtUi.presets === 6 &&
+      rtUi.presets === (isStoreBuild() ? 5 : 6) &&
       rtUi.start &&
       rtUi.chat &&
       rtUi.avatarHue &&
@@ -449,13 +458,30 @@ export async function selfTest(deps) {
       rtUi.membersShown &&
       rtUi.memberRole &&
       rtUi.memberEditor &&
-      rtUi.envAllowlistUi &&
       rtUi.envAllowlistScoped &&
-      rtUi.envAllowlistHint &&
+      rtUi.cliUiBlocked &&
+      (isStoreBuild() || (rtUi.envAllowlistUi && rtUi.envAllowlistHint)) &&
       rtUi.portFallbackUi
     )
       log("圆桌面板渲染：OK");
     else log("圆桌面板渲染：异常");
+
+    // W6 运行时证据：商店版即使拿到旧 CLI 配置，也不允许启动外部进程。
+    // 用一个绝不存在的命令名：若守卫失效会走 spawn 并返回「启动失败」，断言会失败。
+    if (isStoreBuild()) {
+      let blocked = false;
+      try {
+        await invokeAdapter(
+          { adapter: "cli", command: "__mb_store_guard_probe__", args: [] },
+          "probe",
+          { allowCli: false },
+        );
+      } catch (e) {
+        blocked = /Microsoft Store/.test(String(e?.message || e));
+      }
+      if (!blocked) throw new Error("商店版 CLI 适配器仍能启动外部进程");
+      log("[selftest] 商店版外部 CLI：已禁止启动");
+    }
 
     // 代理配置现状（空 = 跟随系统代理）
     log(`代理：${readProxySetting() || process.env.OMNIBOX_PROXY || "(未设置，跟随系统代理)"}`);

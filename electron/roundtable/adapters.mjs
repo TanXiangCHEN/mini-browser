@@ -318,6 +318,10 @@ function mockAdapter(p, prompt, ctx) {
  * ctx: { signal, fetch, root, turn, onDelta? } —— onDelta 收到增量文本，仅用于 UI 打字机。
  */
 export async function invokeAdapter(p, prompt, ctx) {
+  // W6：商店版由调用方传 allowCli:false，命令行智能体一律不启动（即便存档里还留着旧配置）。
+  // 守卫放在分发前，比任何 CLI spawn 都先执行，静态门禁也锁这个顺序。
+  if (p.adapter === "cli" && ctx?.allowCli === false)
+    throw new Error("Microsoft Store 版不支持启动外部命令行程序");
   switch (p.adapter) {
     case "openai-http":
     case "ollama-http":

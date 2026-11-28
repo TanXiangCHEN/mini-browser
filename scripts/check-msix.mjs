@@ -6,7 +6,8 @@
  *   2) 商店构建脚本不会写 NSIS 发布链（manifest / latest / buildSeq / 自更新）；
  *   3) W4：运行时 + UI 双轨关闭自更新（managedByStore，零请求零 spawn）；
  *   4) W5：协议由 AppX manifest 声明，运行时跳过注册表写入；
- *   5) 签名脚本存在且不修改发布清单。
+ *   5) W6：外部 CLI 依赖三层禁用且有 Partner Center 披露文案；
+ *   6) 签名脚本存在且不修改发布清单。
  *
  * --built 时追加检查 release/store-build.json 指向的产物存在且哈希吻合。
  */
@@ -214,6 +215,67 @@ check('商店与 NSIS 图标为真实素材且尺寸正确', () => {
     ok(gen.includes(name), `图标生成器未声明 ${name}`);
   }
   ok(/SampleAppx/.test(gen) === false, '生成器意外引用了 SampleAppx 占位图素材');
+});
+
+// ---- W6：外部依赖（CLI 三层禁用 + 披露文档）----
+const adaptersSrc = read('electron/roundtable/adapters.mjs');
+const engineSrc = read('electron/roundtable/engine.mjs');
+const groupsSrc = read('electron/roundtable/groups.mjs');
+const selftestSrc = read('electron/selftest/self-test.mjs');
+const disclosure = read('docs/MSIX-外部依赖披露.md');
+
+check('商店版运行时与配置层均拒绝外部 CLI', () => {
+  const invokeAt = adaptersSrc.indexOf('export async function invokeAdapter');
+  const guardAt = adaptersSrc.indexOf('ctx?.allowCli === false', invokeAt);
+  const cliCaseAt = adaptersSrc.indexOf('case "cli":', invokeAt);
+  ok(
+    invokeAt >= 0 && guardAt > invokeAt && guardAt < cliCaseAt,
+    'CLI 守卫未在分发到 cliAdapter 之前',
+  );
+  ok(adaptersSrc.includes('child = spawn(command, args'), 'CLI 适配器已无 spawn 路径');
+  ok(engineSrc.includes('const allowCli = opts.allowCli !== false'), '引擎缺 allowCli 策略');
+  ok(
+    engineSrc.includes('sanitizeParticipant(input, {}, cliPolicy)'),
+    'addParticipant 未带 CLI 策略',
+  );
+  ok(engineSrc.includes('sanitizeParticipant(p, old || {}, cliPolicy)'), 'setConfig 未带 CLI 策略');
+  ok(
+    /invokeWithFallback\(p, prompt, \{[\s\S]{0,120}allowCli/.test(engineSrc),
+    '调度上下文未传递 allowCli',
+  );
+  ok(groupsSrc.includes('import { isStoreBuild } from "../store-mode.mjs"'), '分组层未读构建标记');
+  ok(
+    groupsSrc.includes('allowCli: opts.allowCli !== undefined ? opts.allowCli : !isStoreBuild()'),
+    '分组层未把商店标记传给引擎',
+  );
+});
+
+check('商店版 UI 隐藏 CLI 入口且自检有运行时反证', () => {
+  ok(uiSrc.includes('let storeManagedUi = false'), 'UI 缺商店模式标记');
+  ok(
+    (uiSrc.match(/\.filter\(\(k\) => !\(storeManagedUi && k === 'cli'\)\)/g) || []).length >= 3,
+    'UI 未同时过滤适配器下拉与两处预设按钮',
+  );
+  ok(uiSrc.includes('Microsoft Store 版不提供命令行智能体接入'), 'UI 缺商店版披露文案');
+  ok(selftestSrc.includes('cliUiBlocked'), '自检未覆盖 CLI 入口隐藏');
+  ok(selftestSrc.includes('__mb_store_guard_probe__'), '自检缺商店版 spawn 反证');
+});
+
+check('外部依赖披露文档覆盖全部非随包依赖', () => {
+  for (const term of [
+    '10.2.4',
+    'REA',
+    'ffmpeg',
+    'Ollama',
+    'PowerShell',
+    'icacls',
+    'notepad.exe',
+    'Microsoft Store 版本不提供外部命令行智能体接入',
+  ]) {
+    ok(disclosure.includes(term), `披露文档缺 ${term}`);
+  }
+  ok(/English \(for Partner Center\)/.test(disclosure), '缺可直接粘贴的英文元数据');
+  ok(!/先安装|必须安装/.test(disclosure.split('## 2.')[0]), '描述开头误称依赖为必需软件');
 });
 
 if (process.argv.includes('--built')) {
