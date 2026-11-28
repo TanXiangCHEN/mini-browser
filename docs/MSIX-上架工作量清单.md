@@ -172,6 +172,16 @@
 - 核实约束：名称最多预留 3 个月，3 个月未发布会释放；可同时预留多个；商店搜索查不到不等于可预留（可能被他人预留未发布），以 Partner Center 绿勾为准。
 - **仍未做**：用户本人注册账号、完成实名审核、预留名称并回填 Publisher / Identity 信息；在此之前 `electron-builder.store.yml` 的身份字段仍是打样用自签证书信息，不可用于正式提交。W8/W10 继续被阻塞。
 
+### W7 实测结果（2026-11-28）
+
+**已完成**：新机器首启验证脚本 + 数据隔离结论（工作量按 W3+W9 修正下调）。
+
+- **结论：数据互通，不做导入向导**。full trust 打包应用读写真实 `%APPDATA%\omnibox-queryparser`，商店版与 NSIS 版共用同一份 userData 与同一套运行时代码（22 处 `app.getPath("userData")`）。W3+W9 的「未隔离」实测在本轮再次确认：真实 userData 下 `account/`、`adblock/`、`crash/`、`engine-data/` 等落盘点齐全。`check-first-run.mjs` 静态锁住「商店版不按构建类型改 userData 路径」，防止后续改造意外破坏该结论。
+- **验证脚本**：新增 `scripts/check-first-run.mjs`，用 `mkdtempSync` 模拟一台全新机器（userData 不存在），逐项验证每个落盘点「首启从零创建 → 写入 → 关闭重开回读」：vault（DPAPI 密文、重开解密、0600）、flags（安装 ID 稳定 + 覆盖回读）、crash（队列回读 + 默认零外发）、adblock、privacy、reputation、permissions、roundtable（SQLite）、playback-cache。沙箱断言确保没有一处写入真实 userData 或仓库目录。
+- **权限位说明**：Windows 上 Node `stat().mode` 恒报 666（NTFS 用 ACL 而非 POSIX 位），故运行期只断言「落盘存在且可读」，0600 收紧由源码静态检查（`store.mjs` / `vault.mjs` 的 `chmodSync 0o600`）+ 代码内 icacls 兜底保证，不在 Windows 上误报。
+- **门禁**：`first-run:check` 接入 `verify:all:fast`（48 项）；`--built` 模式追加解包扫描（包内 8 个数据模块齐全）。
+- **真机闭环**：构建 0.1.81 AppX（194.1 MB），用包内 Electron 运行时（`ELECTRON_RUN_AS_NODE`）加载包内 `electron/*` 模块，在全新临时目录里跑六类数据首启写入 → 重开回读全部一致，证明打包产物首启无缺模块、node:sqlite 后端可用。验证用临时提序的 `buildSeq.json` / `store-build.json` 已还原，0.1.76 更新通道未动。
+
 ## 6. 参考出处
 
 - Electron Windows Store Guide：https://www.electronjs.org/docs/latest/tutorial/windows-store-guide

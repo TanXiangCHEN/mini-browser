@@ -116,6 +116,7 @@ const STEPS = [
   { name: 'build:check', label: '打包配置 dry-run', slow: false },
   { name: 'icons:check', label: '商店 / NSIS 图标真实素材', slow: false },
   { name: 'msix:check', label: 'MSIX 打样静态契约', slow: false },
+  { name: 'first-run:check', label: '新机器首启（全落盘点创建/回读/隔离）', slow: false },
   { name: 'app:check', label: 'Electron 端到端', slow: true },
 ];
 
