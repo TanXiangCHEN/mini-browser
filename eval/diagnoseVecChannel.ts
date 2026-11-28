@@ -115,9 +115,12 @@ function loadDb(dbPath: string): {
     }
     const vecDims: Record<string, number> = {};
     for (const row of db
-      .prepare('select length(vec) as len, count(*) as n from chunks where vec is not null group by len')
+      .prepare(
+        'select length(vec) as len, count(*) as n from chunks where vec is not null group by len',
+      )
       .all() as Array<{ len: number; n: number }>) {
-      vecDims[String(Math.max(0, row.len - 4))] = (vecDims[String(Math.max(0, row.len - 4))] ?? 0) + row.n;
+      vecDims[String(Math.max(0, row.len - 4))] =
+        (vecDims[String(Math.max(0, row.len - 4))] ?? 0) + row.n;
     }
     return { docs, docVecs, chunkVecs, vecDims };
   } finally {
@@ -252,9 +255,13 @@ async function main(): Promise<void> {
   );
   await index.ready();
 
-  console.log(`\n库：${mode} · ${docs.length} 篇 · doc 向量 ${docVecs.size} · 有块向量的文档 ${chunkVecs.size} · ` +
-    `块向量总数 ${[...chunkVecs.values()].reduce((a, b) => a + b.length, 0)}`);
-  console.log(`库内块向量维度分布：${JSON.stringify(vecDims)}（当前查询维度 ${(await embed('维度探测')).length}）`);
+  console.log(
+    `\n库：${mode} · ${docs.length} 篇 · doc 向量 ${docVecs.size} · 有块向量的文档 ${chunkVecs.size} · ` +
+      `块向量总数 ${[...chunkVecs.values()].reduce((a, b) => a + b.length, 0)}`,
+  );
+  console.log(
+    `库内块向量维度分布：${JSON.stringify(vecDims)}（当前查询维度 ${(await embed('维度探测')).length}）`,
+  );
   console.log(
     `门控：有效下限 = store 分语种 floor（en 0.72 / zh 0.75 …）+ 块 0.06；` +
       `gate 只做 best - ${VEC_RELATIVE_MARGIN} 的相对裁剪（已无查询级绝对下限）`,
@@ -296,7 +303,12 @@ async function main(): Promise<void> {
         const chunkOk = cs !== undefined && cs >= chunkFloor;
         if (!docOk && !chunkOk) continue;
         const score = docOk && (!chunkOk || ds! >= cs!) ? ds! : cs!;
-        survivors.push({ url: d.url, title: d.title, score, from: docOk && score === ds ? 'doc' : 'chunk' });
+        survivors.push({
+          url: d.url,
+          title: d.title,
+          score,
+          from: docOk && score === ds ? 'doc' : 'chunk',
+        });
       }
       survivors.sort((a, b) => b.score - a.score);
 
@@ -309,7 +321,9 @@ async function main(): Promise<void> {
       const fts = await index.fts.search(query, ftsCtx);
       const trieHits = await trie.search(query, ftsCtx);
 
-      console.log(`\n=== ${JSON.stringify(query)} · lang=${lang} · docFloor=${fmt(floor)} · chunkFloor=${fmt(chunkFloor)} ===`);
+      console.log(
+        `\n=== ${JSON.stringify(query)} · lang=${lang} · docFloor=${fmt(floor)} · chunkFloor=${fmt(chunkFloor)} ===`,
+      );
       console.log('  doc 向量原始 top5：');
       for (const row of docScores.slice(0, 5)) {
         console.log(
@@ -351,9 +365,19 @@ async function main(): Promise<void> {
       }
       console.log(
         `  对照：fts ${fts.length} 条` +
-          (fts.length > 0 ? `（${fts.slice(0, 3).map((c) => c.title).join(' | ')}）` : '') +
+          (fts.length > 0
+            ? `（${fts
+                .slice(0, 3)
+                .map((c) => c.title)
+                .join(' | ')}）`
+            : '') +
           ` · trie ${trieHits.length} 条` +
-          (trieHits.length > 0 ? `（${trieHits.slice(0, 3).map((c) => c.title).join(' | ')}）` : ''),
+          (trieHits.length > 0
+            ? `（${trieHits
+                .slice(0, 3)
+                .map((c) => c.title)
+                .join(' | ')}）`
+            : ''),
       );
     }
 
@@ -363,7 +387,7 @@ async function main(): Promise<void> {
       ['react hooks', 'React Hooks 官方文档'],
       ['前端状态管理', 'React Hooks 官方文档'],
       ['静态类型检查', 'TypeScript: JavaScript With Syntax For Types.'],
-      ['浏览器渲染原理', 'Newest \'browser\' Questions - Stack Overflow'],
+      ['浏览器渲染原理', "Newest 'browser' Questions - Stack Overflow"],
       ['react hooks', '中华美食菜谱'],
     ];
     for (const [a, b] of probes) {
@@ -385,7 +409,9 @@ async function main(): Promise<void> {
       const nb = norm(vb);
       let dot = 0;
       for (let i = 0; i < va.length; i += 1) dot += va[i] * vb[i];
-      console.log(`  加检索指令前缀：cos(${JSON.stringify(a)}, ${JSON.stringify(b)}) = ${fmt(dot / (na * nb))}`);
+      console.log(
+        `  加检索指令前缀：cos(${JSON.stringify(a)}, ${JSON.stringify(b)}) = ${fmt(dot / (na * nb))}`,
+      );
     }
 
     // 词面 vs 语义：文档两两余弦与 token Jaccard 的相关性

@@ -61,12 +61,19 @@ const clampRollout = (value) => {
 
 /** env 变量名：p3.crashDetails → OMNIBOX_FLAG_P3_CRASH_DETAILS */
 export function envKeyFor(key) {
-  return "OMNIBOX_FLAG_" + String(key).toUpperCase().replace(/[^A-Z0-9]+/g, "_");
+  return (
+    "OMNIBOX_FLAG_" +
+    String(key)
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, "_")
+  );
 }
 
 /** 稳定分桶：sha256 前 4 字节，均匀且可跨进程复现 */
 export function bucketFor(installId, key) {
-  const digest = createHash("sha256").update(`${String(installId)}|${String(key)}`).digest();
+  const digest = createHash("sha256")
+    .update(`${String(installId)}|${String(key)}`)
+    .digest();
   return digest.readUInt32BE(0) % 10_000;
 }
 

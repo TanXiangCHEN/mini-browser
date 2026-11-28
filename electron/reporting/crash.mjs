@@ -69,12 +69,8 @@ export function sanitizeCohorts(input) {
 export function sanitizeCrashEvent(input = {}, ctx = {}) {
   const at = clampInt(ctx.now ?? Date.now(), 0, Number.MAX_SAFE_INTEGER, Date.now());
   const version = String(ctx.version ?? "0.0.0").slice(0, 64);
-  const reason = REASONS.has(String(input?.reason || ""))
-    ? String(input.reason)
-    : "other";
-  const processName = PROCESSES.has(String(input?.process || ""))
-    ? String(input.process)
-    : "other";
+  const reason = REASONS.has(String(input?.reason || "")) ? String(input.reason) : "other";
+  const processName = PROCESSES.has(String(input?.process || "")) ? String(input.process) : "other";
   const errorClass = ERROR_CLASSES.has(String(input?.errorClass || ""))
     ? String(input.errorClass)
     : "";

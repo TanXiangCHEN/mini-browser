@@ -35,7 +35,11 @@ function isTableSep(line) {
   return /^\s*\|[\s:|-]+\|\s*$/.test(line);
 }
 function cells(line) {
-  return line.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map((x) => x.trim());
+  return line
+    .replace(/^\s*\|/, '')
+    .replace(/\|\s*$/, '')
+    .split('|')
+    .map((x) => x.trim());
 }
 
 function markdownToHtml(md) {
@@ -80,7 +84,11 @@ function markdownToHtml(md) {
         rows.push(cells(body[i]));
         i++;
       }
-      out.push('<table><thead><tr>' + head.map((c) => `<th>${inline(c)}</th>`).join('') + '</tr></thead><tbody>');
+      out.push(
+        '<table><thead><tr>' +
+          head.map((c) => `<th>${inline(c)}</th>`).join('') +
+          '</tr></thead><tbody>',
+      );
       for (const r of rows) {
         out.push('<tr>' + head.map((_, k) => `<td>${inline(r[k] || '')}</td>`).join('') + '</tr>');
       }
@@ -147,7 +155,9 @@ ${content}
 
 if (CHECK) {
   if (!existsSync(OUT)) {
-    console.error('[privacy-site] FAIL 缺少 docs/privacy/index.html，请先运行 node scripts/build-privacy-site.mjs');
+    console.error(
+      '[privacy-site] FAIL 缺少 docs/privacy/index.html，请先运行 node scripts/build-privacy-site.mjs',
+    );
     process.exit(1);
   }
   const current = readFileSync(OUT, 'utf8');
@@ -159,5 +169,7 @@ if (CHECK) {
 } else {
   mkdirSync(dirname(OUT), { recursive: true });
   writeFileSync(OUT, html, 'utf8');
-  console.log(`[privacy-site] 已生成 ${OUT.slice(ROOT.length + 1)}（${Buffer.byteLength(html)} bytes）`);
+  console.log(
+    `[privacy-site] 已生成 ${OUT.slice(ROOT.length + 1)}（${Buffer.byteLength(html)} bytes）`,
+  );
 }

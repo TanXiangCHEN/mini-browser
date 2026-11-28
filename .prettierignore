@@ -20,6 +20,7 @@ _*.json
 _*.txt
 
 # 生成物（机器产出，格式化会破坏与源文件的对应关系）
+docs/privacy/index.html
 electron/omni/engine.js
 electron/reputation/blocklist.json
 # 装机版引擎产物（scripts/build-engine.mjs 用 esbuild 打出，本机存在、CI 不存在）

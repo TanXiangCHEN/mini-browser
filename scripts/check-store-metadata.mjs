@@ -87,7 +87,13 @@ const CLAIMS = [
   {
     name: '账号档案：localStorage 快照 + 默认离线 + 历史不同步',
     zh: ['账号档案注册表', 'localStorage', 'offline', '浏览历史刻意不同步', 'DPAPI'],
-    en: ['Profile registry', 'localStorage', 'offline', 'browsing history is deliberately excluded', 'DPAPI'],
+    en: [
+      'Profile registry',
+      'localStorage',
+      'offline',
+      'browsing history is deliberately excluded',
+      'DPAPI',
+    ],
   },
   {
     name: '联网建议 / 翻译：默认离线，端点由用户配置',
@@ -162,7 +168,10 @@ check('代码默认：地址栏建议零请求 + 页面上下文只读摘要', (
   ok(suggestSrc.includes('if (cfg.enabled !== true || !cfg.endpoint)'), '建议未默认离线');
   ok(contextSrc.includes('CONTEXT_TEXT_LIMIT = 1200'), '摘要上限不是 1200');
   ok(contextSrc.includes('innerText'), '上下文未取可见正文');
-  ok(!/input|\.value\b/i.test(contextSrc.slice(contextSrc.indexOf('executeJavaScript'))), '上下文疑似读取输入值');
+  ok(
+    !/input|\.value\b/i.test(contextSrc.slice(contextSrc.indexOf('executeJavaScript'))),
+    '上下文疑似读取输入值',
+  );
 });
 check('代码默认：缓存 7 天 / 2 GiB + 隐私档 hardened', () => {
   ok(cacheSrc.includes('7 * 24 * 60 * 60 * 1000'), 'TTL 不是 7 天');
@@ -240,7 +249,8 @@ check('外部依赖披露段与 W6 文档逐字一致', () => {
   const line = '本应用可独立完成浏览、标签管理、下载、广告过滤与本地数据管理，无需安装额外软件。';
   has(disclosure, line, '披露文档');
   has(meta, line, '提交元数据');
-  const enLine = 'This app performs all core browsing, tab management, downloads, content filtering and local data management without additional software.';
+  const enLine =
+    'This app performs all core browsing, tab management, downloads, content filtering and local data management without additional software.';
   has(disclosure, enLine, '披露文档');
   has(meta, enLine, '提交元数据');
 });
@@ -261,6 +271,12 @@ check('截图清单引用的素材真实存在', () => {
     .map((m) => (m[1].startsWith('.screenshots/') ? m[1] : `.screenshots/${m[1]}`))
     .filter((p, i, arr) => arr.indexOf(p) === i);
   ok(listed.length >= 4, `截图清单不足 4 张（${listed.length}）`);
+  // .screenshots/ 被 gitignore：干净 clone（含 CI）没有素材。
+  // 清单完整性仍校验，逐张存在性/尺寸只在素材在场时校验，提交前由本地门禁兜住。
+  if (!existsSync(join(ROOT, '.screenshots'))) {
+    warnings.push('截图素材不在场（.screenshots/ 被 gitignore）：跳过逐张校验，提交前需本地核对');
+    return;
+  }
   for (const rel of listed) {
     ok(existsSync(join(ROOT, rel)), `截图不存在 ${rel}`);
     const buf = readFileSync(join(ROOT, rel));
@@ -303,10 +319,14 @@ check('公开托管页自包含（无外链脚本/字体/图片）', () => {
   has(siteHtml, 'Privacy Policy', '公开页');
 });
 check('公开页与 Markdown 唯一真相源一致', () => {
-  const r = spawnSync(process.execPath, [join(ROOT, 'scripts', 'build-privacy-site.mjs'), '--check'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-  });
+  const r = spawnSync(
+    process.execPath,
+    [join(ROOT, 'scripts', 'build-privacy-site.mjs'), '--check'],
+    {
+      cwd: ROOT,
+      encoding: 'utf8',
+    },
+  );
   assert.equal(r.status, 0, (r.stdout || '') + (r.stderr || ''));
 });
 
@@ -316,7 +336,9 @@ check('公开页与 Markdown 唯一真相源一致', () => {
 const urlIdx = process.argv.indexOf('--url');
 const publicUrl = urlIdx >= 0 ? process.argv[urlIdx + 1] : '';
 if (!publicUrl) {
-  warnings.push('政策公开 URL 本轮未实测：需用 --url https://tanxiangchen.github.io/mini-browser/privacy/ 验收');
+  warnings.push(
+    '政策公开 URL 本轮未实测：需用 --url https://tanxiangchen.github.io/mini-browser/privacy/ 验收',
+  );
 } else {
   await checkAsync(`政策 URL 可匿名访问：${publicUrl}`, async () => {
     const u = new URL(publicUrl);

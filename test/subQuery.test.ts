@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  SUBQUERY_MIN_CHARS,
-  splitQueryHalves,
-  subQueryFloor,
-} from '../src/recall/subQuery';
+import { SUBQUERY_MIN_CHARS, splitQueryHalves, subQueryFloor } from '../src/recall/subQuery';
 
 describe('长查询拆半（子查询校验）', () => {
   it('短查询不拆：拆开只会把同一个概念切碎', () => {
@@ -12,8 +8,7 @@ describe('长查询拆半（子查询校验）', () => {
   });
 
   it('中英混合长查询在标点/空格附近拆成两半', () => {
-    const query =
-      'DOM 事件 special key combinations that modify keyboard presses to rep';
+    const query = 'DOM 事件 special key combinations that modify keyboard presses to rep';
     const halves = splitQueryHalves(query);
     expect(halves).not.toBeNull();
     const [head, tail] = halves!;

@@ -37,11 +37,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { embed, embedBatch, warmupEmbedder } from '../demo/embed';
-import {
-  MIN_VEC_SCORE,
-  MIN_VEC_SCORE_BY_LANG,
-  gateVecCandidates,
-} from '../src/recall/vecConfig';
+import { MIN_VEC_SCORE, MIN_VEC_SCORE_BY_LANG, gateVecCandidates } from '../src/recall/vecConfig';
 import { DAY_MS, SEED_ENTRIES, type SeedEntry } from '../demo/seedData';
 import {
   HotIndex,

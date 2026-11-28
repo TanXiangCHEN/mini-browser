@@ -11,11 +11,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { printGateRows } from './holdoutCli';
-import {
-  bucketStats,
-  evaluateHoldout5Gate,
-  evaluateHoldout5Targets,
-} from './holdout5Gate';
+import { bucketStats, evaluateHoldout5Gate, evaluateHoldout5Targets } from './holdout5Gate';
 import type { BaselineFile } from './gate';
 import type { ReportLike } from './holdout2Gate';
 

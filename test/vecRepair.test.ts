@@ -38,7 +38,12 @@ function withDb<T>(dbPath: string, fn: (db: Database.Database) => T): T {
 }
 
 async function seed(dbPath: string): Promise<void> {
-  const index = new PersistentIndex({ dbPath, embed: baseEmbed, embedModelId: MODEL, embedDim: DIM });
+  const index = new PersistentIndex({
+    dbPath,
+    embed: baseEmbed,
+    embedModelId: MODEL,
+    embedDim: DIM,
+  });
   try {
     await index.ready();
     const now = Date.now();
@@ -85,21 +90,45 @@ describe('旧向量维度修复与旧布局兼容', () => {
         db.prepare("UPDATE meta SET value = ? WHERE key = 'embed_model'").run(MODEL);
       });
       expect(
-        withDb(dbPath, (db) =>
-          (db
-            .prepare("SELECT COUNT(*) AS c FROM chunks WHERE doc_id='doc-stale' AND length(vec) != ?")
-            .get(4 + DIM) as { c: number }).c,
+        withDb(
+          dbPath,
+          (db) =>
+            (
+              db
+                .prepare(
+                  "SELECT COUNT(*) AS c FROM chunks WHERE doc_id='doc-stale' AND length(vec) != ?",
+                )
+                .get(4 + DIM) as { c: number }
+            ).c,
         ),
       ).toBeGreaterThan(0);
 
-      const index = new PersistentIndex({ dbPath, embed: baseEmbed, embedModelId: MODEL, embedDim: DIM });
+      const index = new PersistentIndex({
+        dbPath,
+        embed: baseEmbed,
+        embedModelId: MODEL,
+        embedDim: DIM,
+      });
       try {
         await index.ready();
         // 维度不符的行已置空；计划已失效
         const staleLeft = withDb(dbPath, (db) => ({
-          chunk: (db.prepare("SELECT COUNT(*) AS c FROM chunks WHERE doc_id='doc-stale' AND vec IS NOT NULL").get() as { c: number }).c,
-          doc: (db.prepare("SELECT COUNT(*) AS c FROM document_vecs WHERE doc_id='doc-stale'").get() as { c: number }).c,
-          plan: (db.prepare("SELECT value FROM meta WHERE key='chunk_plan'").get() as { value?: string } | undefined)?.value,
+          chunk: (
+            db
+              .prepare(
+                "SELECT COUNT(*) AS c FROM chunks WHERE doc_id='doc-stale' AND vec IS NOT NULL",
+              )
+              .get() as { c: number }
+          ).c,
+          doc: (
+            db
+              .prepare("SELECT COUNT(*) AS c FROM document_vecs WHERE doc_id='doc-stale'")
+              .get() as { c: number }
+          ).c,
+          plan: (
+            db.prepare("SELECT value FROM meta WHERE key='chunk_plan'").get() as
+              { value?: string } | undefined
+          )?.value,
         }));
         expect(staleLeft.chunk).toBe(0);
         expect(staleLeft.doc).toBe(0);
@@ -113,11 +142,24 @@ describe('旧向量维度修复与旧布局兼容', () => {
 
       const after = withDb(dbPath, (db) => ({
         chunk: db
-          .prepare("SELECT length(vec) - 4 AS dim, COUNT(*) AS c FROM chunks WHERE doc_id='doc-stale' AND vec IS NOT NULL GROUP BY dim")
+          .prepare(
+            "SELECT length(vec) - 4 AS dim, COUNT(*) AS c FROM chunks WHERE doc_id='doc-stale' AND vec IS NOT NULL GROUP BY dim",
+          )
           .all() as Array<{ dim: number; c: number }>,
-        doc: (db.prepare("SELECT length(vec) - 4 AS dim FROM document_vecs WHERE doc_id='doc-stale'").get() as { dim: number } | undefined)?.dim,
-        keep: (db.prepare("SELECT COUNT(*) AS c FROM chunks WHERE doc_id='doc-keep' AND vec IS NOT NULL").get() as { c: number }).c,
-        plan: (db.prepare("SELECT value FROM meta WHERE key='chunk_plan'").get() as { value?: string } | undefined)?.value,
+        doc: (
+          db
+            .prepare("SELECT length(vec) - 4 AS dim FROM document_vecs WHERE doc_id='doc-stale'")
+            .get() as { dim: number } | undefined
+        )?.dim,
+        keep: (
+          db
+            .prepare("SELECT COUNT(*) AS c FROM chunks WHERE doc_id='doc-keep' AND vec IS NOT NULL")
+            .get() as { c: number }
+        ).c,
+        plan: (
+          db.prepare("SELECT value FROM meta WHERE key='chunk_plan'").get() as
+            { value?: string } | undefined
+        )?.value,
       }));
       expect(after.chunk.length).toBe(1);
       expect(after.chunk[0].dim).toBe(DIM);
@@ -167,9 +209,11 @@ describe('旧向量维度修复与旧布局兼容', () => {
       const copied = withDb(
         dbPath,
         (db) =>
-          (db
-            .prepare("SELECT COUNT(*) AS c FROM document_vecs WHERE doc_id='doc-keep'")
-            .get() as { c: number }).c,
+          (
+            db.prepare("SELECT COUNT(*) AS c FROM document_vecs WHERE doc_id='doc-keep'").get() as {
+              c: number;
+            }
+          ).c,
       );
       expect(copied).toBe(1);
     },

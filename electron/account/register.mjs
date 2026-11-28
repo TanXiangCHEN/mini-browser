@@ -12,7 +12,12 @@
  */
 import { join } from "node:path";
 import { createIdentityVault } from "./vault.mjs";
-import { createHttpAdapter, createMemoryAdapter, mergeSnapshots, pruneTombstones } from "./sync.mjs";
+import {
+  createHttpAdapter,
+  createMemoryAdapter,
+  mergeSnapshots,
+  pruneTombstones,
+} from "./sync.mjs";
 
 export function registerAccount({
   ipcMain,

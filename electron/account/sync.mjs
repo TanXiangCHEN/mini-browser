@@ -60,7 +60,8 @@ function mergeList(local, remote, tombstones) {
     const url = byUrl(item);
     if (!url || deleted.has(url)) continue;
     const prev = out.get(url);
-    if (!prev || (Number(item.time) || 0) >= (Number(prev.time) || 0)) out.set(url, { ...item, url });
+    if (!prev || (Number(item.time) || 0) >= (Number(prev.time) || 0))
+      out.set(url, { ...item, url });
   }
   return Array.from(out.values()).sort((a, b) => (Number(b.time) || 0) - (Number(a.time) || 0));
 }
@@ -76,14 +77,10 @@ export function mergeSnapshots(local, remote) {
 
   const tombstones = {
     bookmarks: Array.from(
-      new Set(
-        [].concat((local.tombstones?.bookmarks) || [], (remote.tombstones?.bookmarks) || []),
-      ),
+      new Set([].concat(local.tombstones?.bookmarks || [], remote.tombstones?.bookmarks || [])),
     ),
     shortcuts: Array.from(
-      new Set(
-        [].concat((local.tombstones?.shortcuts) || [], (remote.tombstones?.shortcuts) || []),
-      ),
+      new Set([].concat(local.tombstones?.shortcuts || [], remote.tombstones?.shortcuts || [])),
     ),
   };
 

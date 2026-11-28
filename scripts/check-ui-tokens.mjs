@@ -72,9 +72,17 @@ for (const [sel, label] of STATE_SELECTORS) {
 // 用「选择器 + 值」匹配而非行号：行号随文件编辑漂移，选择器稳定。
 // 每条豁免都是「非文字层级的符号字形」或「特定排版语境」，理由必须写清。
 const EXEMPTIONS = [
-  { sel: '.lb__logo', value: '17px', why: 'logo 字标：品牌符号，字重 800 + 字距 -0.02em，不参与文字阶梯' },
+  {
+    sel: '.lb__logo',
+    value: '17px',
+    why: 'logo 字标：品牌符号，字重 800 + 字距 -0.02em，不参与文字阶梯',
+  },
   { sel: '.gb-thumb', value: '20px', why: '缩略图空态图标字形（emoji 兜底），非文本排版' },
-  { sel: '.gb-paste-row label small', value: '10.5px', why: '粘贴区字符计数，需极小字号才不挤占输入框' },
+  {
+    sel: '.gb-paste-row label small',
+    value: '10.5px',
+    why: '粘贴区字符计数，需极小字号才不挤占输入框',
+  },
   { sel: '.gb-paste-hint', value: '10.5px', why: '粘贴区提示文字，紧凑两行布局' },
   { sel: '.fb-icon', value: '24px', why: '失败页盾形 emoji 图标，符号本身的大小' },
   { sel: '.fb-card h3', value: '17px', why: '失败页标题，字标级' },
@@ -94,8 +102,6 @@ const EXEMPTIONS = [
   { sel: '.ag-safety', value: '13px', why: 'AI 驾驶安全提示正文' },
   { sel: '.rt-empty-mark::after', value: '2px', why: '圆桌空态标记的细横线，刻意锐角' },
 ];
-
-
 
 // --- 4. 收集硬编码字号 / 圆角 ---------------------------------------------
 // 只统计「声明行」，跳过注释行与 token 定义块（:root 内的 var 定义不算硬编码）。
@@ -159,14 +165,7 @@ const hardFonts = fontHits.filter((h) => !isExempt(h));
 const hardRadii = radiusHits.filter((h) => h.value !== '50%' && !isExempt(h));
 
 // 允许的例外：百分比、无单位、calc/var/clamp 表达式、等宽字体专属值
-const ALLOWED_PATTERNS = [
-  /^clamp\(/,
-  /^calc\(/,
-  /^var\(/,
-  /%$/,
-  /^0$/,
-  /^\d*\.?\d+em$/,
-];
+const ALLOWED_PATTERNS = [/^clamp\(/, /^calc\(/, /^var\(/, /%$/, /^0$/, /^\d*\.?\d+em$/];
 
 const isAllowed = (h) => {
   const v = h.value;
@@ -213,7 +212,6 @@ for (const e of EXEMPTIONS) {
   );
   check(hit, `豁免条目仍有效：${e.sel} / ${e.value}`);
 }
-
 
 // --- 6. 收敛度统计（信息项，不参与判定）-----------------------------------
 const stat = (arr) => {

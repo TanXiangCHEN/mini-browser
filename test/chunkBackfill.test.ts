@@ -50,7 +50,12 @@ const SHORT = bodyOf('shallowzulu', 30); // 约 2100 字 → 短文档 16
 
 const docs = [
   { id: 'doc-long', url: 'https://long.example.com/a', title: 'Deep alpha long page', body: LONG },
-  { id: 'doc-short', url: 'https://short.example.com/b', title: 'Shallow zulu short page', body: SHORT },
+  {
+    id: 'doc-short',
+    url: 'https://short.example.com/b',
+    title: 'Shallow zulu short page',
+    body: SHORT,
+  },
 ];
 
 function ordinalsOf(body: string, limit?: number): number[] {
@@ -101,157 +106,149 @@ function retrofitLongTo16(dbPath: string): void {
 }
 
 describe('老库块向量按新分档迁移', () => {
-  it(
-    '按 16 建的块向量会补到长文 32，短文保持 16；重复运行幂等',
-    { timeout: 40000 },
-    async () => {
-      const dir = makeDir();
-      const dbPath = join(dir, 'index.db');
+  it('按 16 建的块向量会补到长文 32，短文保持 16；重复运行幂等', { timeout: 40000 }, async () => {
+    const dir = makeDir();
+    const dbPath = join(dir, 'index.db');
 
-      const first = new PersistentIndex({ dbPath, embed });
-      try {
-        await first.ready();
-        await first.upsertDocuments(docs);
-      } finally {
-        await first.close();
-      }
+    const first = new PersistentIndex({ dbPath, embed });
+    try {
+      await first.ready();
+      await first.upsertDocuments(docs);
+    } finally {
+      await first.close();
+    }
 
-      // 把长文退回「16 块向量」的旧状态（新分档的采样点与 16 档只有部分重合，必须整体重写）
-      const oldLong = new Set(ordinalsOf(LONG, 16));
-      retrofitLongTo16(dbPath);
-      expect(oldLong.size).toBe(16);
-      expect(rowsOf(dbPath, 'doc-long').filter((r) => r.vec !== null)).toHaveLength(16);
+    // 把长文退回「16 块向量」的旧状态（新分档的采样点与 16 档只有部分重合，必须整体重写）
+    const oldLong = new Set(ordinalsOf(LONG, 16));
+    retrofitLongTo16(dbPath);
+    expect(oldLong.size).toBe(16);
+    expect(rowsOf(dbPath, 'doc-long').filter((r) => r.vec !== null)).toHaveLength(16);
 
-      const second = new PersistentIndex({ dbPath, embed });
-      try {
-        await second.ready();
-        expect(await second.reindexChunkVectors()).toBe(1);
-      } finally {
-        await second.close();
-      }
+    const second = new PersistentIndex({ dbPath, embed });
+    try {
+      await second.ready();
+      expect(await second.reindexChunkVectors()).toBe(1);
+    } finally {
+      await second.close();
+    }
 
-      const expectedLong = new Set(ordinalsOf(LONG));
-      const longRows = rowsOf(dbPath, 'doc-long');
-      expect(expectedLong.size).toBe(32);
-      expect(longRows.filter((r) => r.vec !== null).map((r) => r.ordinal)).toEqual(
-        [...expectedLong].sort((a, b) => a - b),
+    const expectedLong = new Set(ordinalsOf(LONG));
+    const longRows = rowsOf(dbPath, 'doc-long');
+    expect(expectedLong.size).toBe(32);
+    expect(longRows.filter((r) => r.vec !== null).map((r) => r.ordinal)).toEqual(
+      [...expectedLong].sort((a, b) => a - b),
+    );
+    // 短文本来就在 16 档，迁移不应碰它
+    expect(rowsOf(dbPath, 'doc-short').filter((r) => r.vec !== null)).toHaveLength(16);
+
+    // 计划指纹已落盘：再开一次不应重复重建
+    const third = new PersistentIndex({ dbPath, embed });
+    try {
+      await third.ready();
+      expect(await third.reindexChunkVectors()).toBe(0);
+    } finally {
+      await third.close();
+    }
+  });
+
+  it('旧分块边界（非 120 字）会按当前参数重建 offset 与字面块', { timeout: 40000 }, async () => {
+    const dir = makeDir();
+    const dbPath = join(dir, 'index.db');
+
+    const first = new PersistentIndex({ dbPath, embed });
+    try {
+      await first.ready();
+      await first.upsertDocuments([docs[0]]);
+    } finally {
+      await first.close();
+    }
+
+    mutateDb(dbPath, (db) => {
+      db.prepare('DELETE FROM chunks WHERE doc_id = ?').run('doc-long');
+      const legacy = chunkBody(LONG, { min: 200, max: 300 });
+      const insert = db.prepare(
+        'INSERT INTO chunks (doc_id, ordinal, start_offset, end_offset, vec) VALUES (?, ?, ?, ?, ?)',
       );
-      // 短文本来就在 16 档，迁移不应碰它
-      expect(rowsOf(dbPath, 'doc-short').filter((r) => r.vec !== null)).toHaveLength(16);
+      legacy.forEach((chunk, ordinal) =>
+        insert.run('doc-long', ordinal, chunk.start, chunk.end, null),
+      );
+      db.prepare(
+        "UPDATE meta SET value = 'chunks:120-120:16:legacy' WHERE key = 'chunk_plan'",
+      ).run();
+    });
 
-      // 计划指纹已落盘：再开一次不应重复重建
-      const third = new PersistentIndex({ dbPath, embed });
-      try {
-        await third.ready();
-        expect(await third.reindexChunkVectors()).toBe(0);
-      } finally {
-        await third.close();
-      }
-    },
-  );
+    const second = new PersistentIndex({ dbPath, embed });
+    try {
+      await second.ready();
+      expect(await second.reindexChunkVectors()).toBe(1);
+    } finally {
+      await second.close();
+    }
 
-  it(
-    '旧分块边界（非 120 字）会按当前参数重建 offset 与字面块',
-    { timeout: 40000 },
-    async () => {
-      const dir = makeDir();
-      const dbPath = join(dir, 'index.db');
+    const current = chunkBody(LONG, INDEX_CHUNK_OPTIONS);
+    const rows = rowsOf(dbPath, 'doc-long');
+    expect(rows.map((r) => r.start_offset)).toEqual(current.map((c) => c.start));
+    expect(rows.map((r) => r.end_offset)).toEqual(current.map((c) => c.end));
+    expect(rows.filter((r) => r.vec !== null).map((r) => r.ordinal)).toEqual(
+      ordinalsOf(LONG).sort((a, b) => a - b),
+    );
+  });
 
-      const first = new PersistentIndex({ dbPath, embed });
-      try {
-        await first.ready();
-        await first.upsertDocuments([docs[0]]);
-      } finally {
-        await first.close();
-      }
+  it('取件后正文被改写：旧批次向量整批丢弃，本轮不落指纹', { timeout: 40000 }, async () => {
+    const dir = makeDir();
+    const dbPath = join(dir, 'index.db');
 
-      mutateDb(dbPath, (db) => {
-        db.prepare('DELETE FROM chunks WHERE doc_id = ?').run('doc-long');
-        const legacy = chunkBody(LONG, { min: 200, max: 300 });
-        const insert = db.prepare(
-          'INSERT INTO chunks (doc_id, ordinal, start_offset, end_offset, vec) VALUES (?, ?, ?, ?, ?)',
-        );
-        legacy.forEach((chunk, ordinal) => insert.run('doc-long', ordinal, chunk.start, chunk.end, null));
-        db.prepare("UPDATE meta SET value = 'chunks:120-120:16:legacy' WHERE key = 'chunk_plan'").run();
+    const first = new PersistentIndex({ dbPath, embed });
+    try {
+      await first.ready();
+      await first.upsertDocuments(docs);
+    } finally {
+      await first.close();
+    }
+    retrofitLongTo16(dbPath);
+
+    const second = new PersistentIndex({ dbPath, embed });
+    try {
+      await second.ready();
+      const rpc = second as unknown as { send<T>(req: StoreRequestBody): Promise<T> };
+      const batch = await rpc.send<ChunkRebuildBatch>({ type: 'chunkRebuild.next', limit: 8 });
+      expect(batch.docs.map((doc) => doc.id)).toEqual(['doc-long']);
+
+      // 取件之后正文被改写：正常 upsert 会按新分档重写分块与 32 条向量
+      const edited = `${LONG}\n\n${paragraph('deepalphaedited', 999)}`;
+      await second.upsertDocuments([{ ...docs[0], body: edited }]);
+      await second.flush();
+      expect(rowsOf(dbPath, 'doc-long').filter((row) => row.vec !== null)).toHaveLength(32);
+
+      // 用取件时的旧 simhash 回写：必须整批丢弃，不能把 32 条覆盖成 1 条
+      await rpc.send<number>({
+        type: 'chunkRebuild.apply',
+        docs: [
+          {
+            id: 'doc-long',
+            simhash: batch.docs[0].simhash,
+            vectors: [[9, 9, 9]] as Array<number[] | null>,
+            docVector: null,
+          },
+        ],
       });
+      expect(rowsOf(dbPath, 'doc-long').filter((row) => row.vec !== null)).toHaveLength(32);
 
-      const second = new PersistentIndex({ dbPath, embed });
-      try {
-        await second.ready();
-        expect(await second.reindexChunkVectors()).toBe(1);
-      } finally {
-        await second.close();
-      }
+      const result = await rpc.send<ChunkRebuildResult>({ type: 'chunkRebuild.finish' });
+      expect(result.complete).toBe(false);
 
-      const current = chunkBody(LONG, INDEX_CHUNK_OPTIONS);
-      const rows = rowsOf(dbPath, 'doc-long');
-      expect(rows.map((r) => r.start_offset)).toEqual(current.map((c) => c.start));
-      expect(rows.map((r) => r.end_offset)).toEqual(current.map((c) => c.end));
-      expect(rows.filter((r) => r.vec !== null).map((r) => r.ordinal)).toEqual(
-        ordinalsOf(LONG).sort((a, b) => a - b),
-      );
-    },
-  );
+      // 再走公开入口：正文已是新分档，扫描无待办，落指纹收尾
+      expect(await second.reindexChunkVectors()).toBe(0);
+    } finally {
+      await second.close();
+    }
 
-  it(
-    '取件后正文被改写：旧批次向量整批丢弃，本轮不落指纹',
-    { timeout: 40000 },
-    async () => {
-      const dir = makeDir();
-      const dbPath = join(dir, 'index.db');
-
-      const first = new PersistentIndex({ dbPath, embed });
-      try {
-        await first.ready();
-        await first.upsertDocuments(docs);
-      } finally {
-        await first.close();
-      }
-      retrofitLongTo16(dbPath);
-
-      const second = new PersistentIndex({ dbPath, embed });
-      try {
-        await second.ready();
-        const rpc = second as unknown as { send<T>(req: StoreRequestBody): Promise<T> };
-        const batch = await rpc.send<ChunkRebuildBatch>({ type: 'chunkRebuild.next', limit: 8 });
-        expect(batch.docs.map((doc) => doc.id)).toEqual(['doc-long']);
-
-        // 取件之后正文被改写：正常 upsert 会按新分档重写分块与 32 条向量
-        const edited = `${LONG}\n\n${paragraph('deepalphaedited', 999)}`;
-        await second.upsertDocuments([{ ...docs[0], body: edited }]);
-        await second.flush();
-        expect(rowsOf(dbPath, 'doc-long').filter((row) => row.vec !== null)).toHaveLength(32);
-
-        // 用取件时的旧 simhash 回写：必须整批丢弃，不能把 32 条覆盖成 1 条
-        await rpc.send<number>({
-          type: 'chunkRebuild.apply',
-          docs: [
-            {
-              id: 'doc-long',
-              simhash: batch.docs[0].simhash,
-              vectors: [[9, 9, 9]] as Array<number[] | null>,
-              docVector: null,
-            },
-          ],
-        });
-        expect(rowsOf(dbPath, 'doc-long').filter((row) => row.vec !== null)).toHaveLength(32);
-
-        const result = await rpc.send<ChunkRebuildResult>({ type: 'chunkRebuild.finish' });
-        expect(result.complete).toBe(false);
-
-        // 再走公开入口：正文已是新分档，扫描无待办，落指纹收尾
-        expect(await second.reindexChunkVectors()).toBe(0);
-      } finally {
-        await second.close();
-      }
-
-      const third = new PersistentIndex({ dbPath, embed });
-      try {
-        await third.ready();
-        expect(await third.reindexChunkVectors()).toBe(0);
-      } finally {
-        await third.close();
-      }
-    },
-  );
+    const third = new PersistentIndex({ dbPath, embed });
+    try {
+      await third.ready();
+      expect(await third.reindexChunkVectors()).toBe(0);
+    } finally {
+      await third.close();
+    }
+  });
 });

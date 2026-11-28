@@ -41,7 +41,9 @@ describe('P3 模块存在且可被纯 Node 导入', () => {
   });
   it('未同意时 flush 直接跳过，不构造请求', () => {
     const src = read('electron/reporting/crash.mjs');
-    expect(src).toMatch(/if \(!cfg\.enabled \|\| !cfg\.endpoint\) return \{ ok: true, skipped: "offline", sent: 0 \}/);
+    expect(src).toMatch(
+      /if \(!cfg\.enabled \|\| !cfg\.endpoint\) return \{ ok: true, skipped: "offline", sent: 0 \}/,
+    );
   });
 });
 
@@ -105,7 +107,7 @@ describe('P3 UI 与门禁', () => {
   it('npm scripts 与 verify:all 覆盖两个新门禁', () => {
     expect(PKG.scripts['crash:check']).toBe('node scripts/check-crash-reporting.mjs');
     expect(PKG.scripts['flags:check']).toBe('node scripts/check-feature-flags.mjs');
-    for (const s of ['{ name: \'crash:check\'', '{ name: \'flags:check\'']) {
+    for (const s of ["{ name: 'crash:check'", "{ name: 'flags:check'"]) {
       expect(VERIFY).toContain(s);
     }
   });

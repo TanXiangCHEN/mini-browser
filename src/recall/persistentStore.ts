@@ -13,7 +13,12 @@ import { chunkVecMargin as defaultChunkVecMargin, MIN_VEC_SCORE } from './vecCon
 import { cosineQ8WithNorm, decodeVecQ8, encodeVecQ8, vecNorm8 } from './quantize';
 import { HnswIndex } from './hnsw';
 import { MetadataFilterIndex, type DocMask, type FilterCriteria } from './filters';
-import { chunkBody, chunkEmbeddingTexts, chunkPlanFingerprint, INDEX_CHUNK_OPTIONS } from './chunking';
+import {
+  chunkBody,
+  chunkEmbeddingTexts,
+  chunkPlanFingerprint,
+  INDEX_CHUNK_OPTIONS,
+} from './chunking';
 import { mirrorKeyOf } from './mirrorUrl';
 import { simhash64, simhashBands, simhashDistance } from './simhash';
 import type {
@@ -390,10 +395,7 @@ function bigrams(text: string): string[] {
  * 长度对不上时一律当没提供——宁可这一页退回「只有整篇向量」，
  * 也不能把 A 块的向量挂到 B 块上（那会让召回结果指向错的位置）。
  */
-function chunkPayload(
-  body: string,
-  chunkVecs: readonly (Buffer | null)[] = [],
-): ChunkPayload[] {
+function chunkPayload(body: string, chunkVecs: readonly (Buffer | null)[] = []): ChunkPayload[] {
   const chunks = chunkBody(body, INDEX_CHUNK_OPTIONS);
   // 允许稀疏块向量：短文/长文按统一分档后只给采样到的 ordinal，其余块只进字面索引
   const aligned = chunkVecs.length <= chunks.length ? chunkVecs : [];
@@ -538,8 +540,7 @@ export class PersistentStore {
         ? Math.max(0, Math.floor(opts.hnswMinNodes))
         : DEFAULT_HNSW_MIN_NODES;
     this.db = this.openWithRecovery();
-    this.embedModelId =
-      typeof opts.embedModelId === 'string' ? opts.embedModelId.trim() : '';
+    this.embedModelId = typeof opts.embedModelId === 'string' ? opts.embedModelId.trim() : '';
     this.embedDim =
       typeof opts.embedDim === 'number' && Number.isFinite(opts.embedDim) && opts.embedDim > 0
         ? Math.floor(opts.embedDim)
@@ -1015,8 +1016,7 @@ export class PersistentStore {
         .prepare('SELECT COUNT(*) AS c FROM chunks WHERE vec IS NOT NULL')
         .get() as { c?: number } | undefined;
       const docCount = this.db.prepare('SELECT COUNT(*) AS c FROM document_vecs').get() as
-        | { c?: number }
-        | undefined;
+        { c?: number } | undefined;
       cleared = (Number(chunkCount?.c) || 0) + (Number(docCount?.c) || 0);
       if (cleared > 0) {
         this.db.exec('UPDATE chunks SET vec = NULL');
@@ -1078,16 +1078,13 @@ export class PersistentStore {
       )
       .run(4 + this.embedDim);
     if (info.changes > 0) {
-      console.log(
-        `[vec] 旧布局兼容：${info.changes} 篇的整篇向量从 chunk 0 迁入 document_vecs`,
-      );
+      console.log(`[vec] 旧布局兼容：${info.changes} 篇的整篇向量从 chunk 0 迁入 document_vecs`);
     }
   }
 
   private readMeta(key: string): string {
     const row = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as
-      | { value?: string }
-      | undefined;
+      { value?: string } | undefined;
     return typeof row?.value === 'string' ? row.value : '';
   }
 
@@ -1185,7 +1182,10 @@ export class PersistentStore {
           .get(docId, 4 + this.embedDim) !== undefined
       );
     }
-    return this.db.prepare('SELECT 1 AS ok FROM document_vecs WHERE doc_id = ? LIMIT 1').get(docId) !== undefined;
+    return (
+      this.db.prepare('SELECT 1 AS ok FROM document_vecs WHERE doc_id = ? LIMIT 1').get(docId) !==
+      undefined
+    );
   }
 
   private needsChunkRebuild(docId: string, body: string, title: string): boolean {
@@ -2266,9 +2266,7 @@ export class PersistentStore {
     const docVec = Array.isArray(embedding) && embedding.length > 0 ? encodeVecQ8(embedding) : null;
     const chunkVecs =
       Array.isArray(chunkEmbeddings) && chunkEmbeddings.length > 0
-        ? chunkEmbeddings.map((v) =>
-            Array.isArray(v) && v.length > 0 ? encodeVecQ8(v) : null,
-          )
+        ? chunkEmbeddings.map((v) => (Array.isArray(v) && v.length > 0 ? encodeVecQ8(v) : null))
         : [];
     // 正文没有带来块向量时，绝不把旧向量挂到新块上：块边界已经变了，挂上去就是错位
     const payload = chunkPayload(body, chunkVecs);
@@ -2743,7 +2741,8 @@ export class PersistentStore {
       const coverage = totalTerms === 0 ? 0 : doc.terms.size / totalTerms;
       // 覆盖率下限：短查询必须覆盖全部词条；长查询（标题 + 正文片段）允许缺两成，
       // 否则一个截断词就能让整篇返空（见 MIN_TERM_COVERAGE_LONG 的注释）。
-      const minCoverage = totalTerms >= LONG_TERM_COUNT ? MIN_TERM_COVERAGE_LONG : MIN_TERM_COVERAGE;
+      const minCoverage =
+        totalTerms >= LONG_TERM_COUNT ? MIN_TERM_COVERAGE_LONG : MIN_TERM_COVERAGE;
       if (totalTerms > 1 && coverage < minCoverage) continue;
       if (docMask && !docMask.hasDoc(docId)) continue; // 元数据过滤
       const score =

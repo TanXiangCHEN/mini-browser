@@ -134,7 +134,9 @@ function main(): number {
 
   console.log('\n== 分语种召回曲线（Recall@10） ==');
   console.log(
-    `语种   集合      n  ${GRID.map((t) => `t=${t.toFixed(2)}`).map((s) => s.padStart(9)).join('')}`,
+    `语种   集合      n  ${GRID.map((t) => `t=${t.toFixed(2)}`)
+      .map((s) => s.padStart(9))
+      .join('')}`,
   );
   for (const lang of LANGS) {
     for (const [name, set] of [
@@ -201,8 +203,7 @@ function main(): number {
     primarySet: 'eval/queries.holdout2.jsonl',
     corpus: 'eval/corpus.real.jsonl',
     grid: GRID,
-    rule:
-      'holdout2 零损失优先；hard#1 允许掉 1 条；取两集合都满足的最高阈值；兜底 0.70',
+    rule: 'holdout2 零损失优先；hard#1 允许掉 1 条；取两集合都满足的最高阈值；兜底 0.70',
     globalFallback: MIN_VEC_SCORE,
     map,
     decisions,

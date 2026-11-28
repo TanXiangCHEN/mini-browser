@@ -579,7 +579,7 @@ check('UI：Alt+V 直填与预览按钮', () => {
   const s = readUiSource(ROOT);
   ok(s.includes("action === 'vault-quick-fill'"), '缺主进程转发处理');
   ok(s.includes('quickFillVault'), '缺直填实现');
-  ok(s.includes('key === \'v\''), '缺 Alt+V 快捷键');
+  ok(s.includes("key === 'v'"), '缺 Alt+V 快捷键');
   ok(s.includes("preview.textContent = '预览'"), '缺预览按钮');
   ok(s.includes('标签已从上次会话恢复'), '缺会话恢复提示');
 });
@@ -625,11 +625,16 @@ await checkAsync('联网建议：默认离线零请求 + endpoint 白名单 + �
   eq(isAllowedEndpoint('javascript:alert(1)').ok, false, '非 http(s) 应拒绝');
 
   // 3) URL 模板：%s 替换 + q 参数兜底
-  ok(buildSuggestUrl('https://x/s?q=%s', 'a b').includes(encodeURIComponent('a b')), '%s 未编码替换');
+  ok(
+    buildSuggestUrl('https://x/s?q=%s', 'a b').includes(encodeURIComponent('a b')),
+    '%s 未编码替换',
+  );
   ok(buildSuggestUrl('https://x/s', '中文').includes('q='), '缺 q 参数兜底');
 
   // 4) 响应解析：数组 / 对象两种形态，去重、截断、生成外跳 URL
-  const a = parseSuggestPayload(['react', 'react', 'redux'], { searchUrlFactory: (t) => 'https://s/?q=' + t });
+  const a = parseSuggestPayload(['react', 'react', 'redux'], {
+    searchUrlFactory: (t) => 'https://s/?q=' + t,
+  });
   eq(a.length, 2, '应去重');
   ok(a[0].url.startsWith('https://s/'), '缺外跳 URL');
   const b = parseSuggestPayload({ suggestions: [{ text: 'vue' }, { title: 'vite' }] });
@@ -644,7 +649,10 @@ check('UI：联网建议默认关 + 本地池含已开标签 + 设置开关', ()
   ok(s.includes('suggestQuery'), 'UI 未接联网建议 IPC');
   ok(s.includes('suggestToggle'), '设置面板缺开关');
   ok(s.includes('完全离线'), '缺零请求状态提示');
-  ok(!/connect-src[^"']*https:/.test(readFileSync(join(ROOT, 'index.html'), 'utf8')), 'CSP 不应放行任意 https');
+  ok(
+    !/connect-src[^"']*https:/.test(readFileSync(join(ROOT, 'index.html'), 'utf8')),
+    'CSP 不应放行任意 https',
+  );
 });
 
 rmSync(tmp, { recursive: true, force: true });

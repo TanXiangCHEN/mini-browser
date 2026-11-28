@@ -52,9 +52,7 @@ function main(): number {
   printGateRows('第二留出集（相对基线 + 绝对红线）', rows);
 
   if (failed) {
-    console.log(
-      '\n结论：存在越线项。先看「绝对 ·」那几行——相对基线可以重立，绝对红线不能。',
-    );
+    console.log('\n结论：存在越线项。先看「绝对 ·」那几行——相对基线可以重立，绝对红线不能。');
     return 1;
   }
   console.log('\n结论：相对基线与绝对红线都在界内。');

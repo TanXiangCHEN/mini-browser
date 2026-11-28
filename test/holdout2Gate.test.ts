@@ -76,7 +76,10 @@ describe('第二留出集门禁', () => {
 
   it('误召回超过绝对上限失败（哪怕基线也是同样差）', () => {
     const bad = metrics({ falseRecallRate: HOLDOUT2_FLOORS.falseRecallMax + 0.05 });
-    const { rows, failed } = evaluateHoldout2Gate(baseline({ metrics: bad }), report({ metrics: bad }));
+    const { rows, failed } = evaluateHoldout2Gate(
+      baseline({ metrics: bad }),
+      report({ metrics: bad }),
+    );
     expect(failed).toBe(true);
     expect(rows.find((r) => r.label === '绝对 · 误召回上限')?.ok).toBe(false);
   });

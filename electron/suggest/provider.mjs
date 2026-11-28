@@ -198,31 +198,52 @@ export function registerSuggest({
   const handler = createSuggestProvider({ getConfig: readConfig, searchUrlFactory });
   const trusted = (event) =>
     typeof assertTrustedSender !== "function" ? { ok: true } : assertTrustedSender(event);
-  const guard =
-    (fn) =>
-    async (event, arg) => {
-      if (!trusted(event).ok) return deny;
-      try {
-        return await fn(arg || {});
-      } catch (e) {
-        return { ok: false, error: e?.message || String(e) };
-      }
-    };
+  const guard = (fn) => async (event, arg) => {
+    if (!trusted(event).ok) return deny;
+    try {
+      return await fn(arg || {});
+    } catch (e) {
+      return { ok: false, error: e?.message || String(e) };
+    }
+  };
 
-  ipcMain.handle("suggest:query", guard(({ input }) => handler(input)));
-  ipcMain.handle("suggest:status", guard(() => {
-    const cfg = readConfig();
-    // 不外泄 endpoint 以外的信息；密码类字段永不进入配置
-    return { ok: true, enabled: cfg.enabled, hasEndpoint: !!cfg.endpoint, endpoint: cfg.endpoint };
-  }));
-  ipcMain.handle("suggest:configure", guard((patch) => {
-    const cfg = patch && patch.endpoint && String(patch.endpoint) !== ""
-      ? isAllowedEndpoint(patch.endpoint)
-      : { ok: true };
-    if (!cfg.ok) return { ok: false, error: cfg.reason };
-    const next = writeConfig({ enabled: !!patch?.enabled, endpoint: String(patch?.endpoint || "") });
-    return { ok: true, enabled: next.enabled, hasEndpoint: !!next.endpoint, endpoint: next.endpoint };
-  }));
+  ipcMain.handle(
+    "suggest:query",
+    guard(({ input }) => handler(input)),
+  );
+  ipcMain.handle(
+    "suggest:status",
+    guard(() => {
+      const cfg = readConfig();
+      // 不外泄 endpoint 以外的信息；密码类字段永不进入配置
+      return {
+        ok: true,
+        enabled: cfg.enabled,
+        hasEndpoint: !!cfg.endpoint,
+        endpoint: cfg.endpoint,
+      };
+    }),
+  );
+  ipcMain.handle(
+    "suggest:configure",
+    guard((patch) => {
+      const cfg =
+        patch && patch.endpoint && String(patch.endpoint) !== ""
+          ? isAllowedEndpoint(patch.endpoint)
+          : { ok: true };
+      if (!cfg.ok) return { ok: false, error: cfg.reason };
+      const next = writeConfig({
+        enabled: !!patch?.enabled,
+        endpoint: String(patch?.endpoint || ""),
+      });
+      return {
+        ok: true,
+        enabled: next.enabled,
+        hasEndpoint: !!next.endpoint,
+        endpoint: next.endpoint,
+      };
+    }),
+  );
 
   // 环境变量只能作为默认离线配置的初始种子，仍受 isAllowedEndpoint 校验
   if (env.SUGGEST_ENDPOINT) {

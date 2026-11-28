@@ -316,17 +316,25 @@ function main(): void {
           let madeMiss = false;
           for (let k = 0; k < others.length && !madeMiss; k += 1) {
             const other = others[(k + attempt) % others.length].page;
-            const a = termsOf(titleHead(page.title)).filter((t) => t.length >= 3).slice(0, 2);
-            const b = termsOf(titleHead(other.title)).filter((t) => t.length >= 3).slice(0, 2);
+            const a = termsOf(titleHead(page.title))
+              .filter((t) => t.length >= 3)
+              .slice(0, 2);
+            const b = termsOf(titleHead(other.title))
+              .filter((t) => t.length >= 3)
+              .slice(0, 2);
             if (a.length < 1 || b.length < 1) continue;
             const terms = [...new Set([...a, ...b])];
             if (terms.length < 3 || andHitCount(index, terms) !== 0) continue;
-            madeMiss = push(page, {
-              query: terms.join(' '),
-              terms,
-              note: `跨主题负例：${hostOf(page.url)} × ${hostOf(other.url)}`,
-              partial: 0,
-            }, variant);
+            madeMiss = push(
+              page,
+              {
+                query: terms.join(' '),
+                terms,
+                note: `跨主题负例：${hostOf(page.url)} × ${hostOf(other.url)}`,
+                partial: 0,
+              },
+              variant,
+            );
           }
           if (madeMiss) made += 1;
           continue;

@@ -19,7 +19,10 @@ import type { BaselineFile, Metrics } from './gate';
 
 export interface Report6Like {
   metrics: Metrics;
-  bySubset?: Record<string, { positives?: number; hits?: number; top1?: number; mrr?: number; zeroResult?: number }>;
+  bySubset?: Record<
+    string,
+    { positives?: number; hits?: number; top1?: number; mrr?: number; zeroResult?: number }
+  >;
   dataset?: { corpus: { sha256: string }; queries: { count: number; sha256: string } };
 }
 
@@ -52,7 +55,9 @@ const signedPct = (v: number): string => {
   return `${p >= 0 ? '+' : ''}${p.toFixed(2)}pp`;
 };
 function poolStats(bySubset: Report6Like['bySubset'], variant: string) {
-  let n = 0, top1Sum = 0, mrrSum = 0;
+  let n = 0,
+    top1Sum = 0,
+    mrrSum = 0;
   for (const [key, v] of Object.entries(bySubset ?? {})) {
     if (!key.startsWith(`${variant}.`)) continue;
     const positives = Number(v?.positives) || 0;
@@ -89,32 +94,74 @@ export function evaluateHoldout6Gate(
 
   const lower = (label: string, before: number, after: number, drop: number, basis: string) =>
     rows.push({
-      label, before, after, unit: 'percent',
-      changeText: signedPct(after - before), basis, ok: after >= before - drop,
+      label,
+      before,
+      after,
+      unit: 'percent',
+      changeText: signedPct(after - before),
+      basis,
+      ok: after >= before - drop,
     });
   const higher = (label: string, before: number, after: number, rise: number, basis: string) =>
     rows.push({
-      label, before, after, unit: 'percent',
-      changeText: signedPct(after - before), basis, ok: after <= before + rise,
+      label,
+      before,
+      after,
+      unit: 'percent',
+      changeText: signedPct(after - before),
+      basis,
+      ok: after <= before + rise,
     });
   const floor = (label: string, after: number, min: number) =>
     rows.push({
-      label, before: min, after, unit: 'percent',
+      label,
+      before: min,
+      after,
+      unit: 'percent',
       changeText: after >= min ? '在线上' : '破线',
-      basis: `绝对红线 ≥ ${(min * 100).toFixed(0)}%`, ok: after >= min,
+      basis: `绝对红线 ≥ ${(min * 100).toFixed(0)}%`,
+      ok: after >= min,
     });
   const ceiling = (label: string, after: number, max: number) =>
     rows.push({
-      label, before: max, after, unit: 'percent',
+      label,
+      before: max,
+      after,
+      unit: 'percent',
       changeText: after <= max ? '在线内' : '越线',
-      basis: `绝对上限 ≤ ${(max * 100).toFixed(0)}%`, ok: after <= max,
+      basis: `绝对上限 ≤ ${(max * 100).toFixed(0)}%`,
+      ok: after <= max,
     });
 
   // 相对基线
-  lower('Top1 vs 基线', base.top1 ?? 0, latest.metrics.top1, HOLDOUT6_RELATIVE.top1DropAbs, '相对允许 ≤2pp');
-  lower('MRR vs 基线', base.mrr ?? 0, latest.metrics.mrr, HOLDOUT6_RELATIVE.mrrDropAbs, '相对允许 ≤2pp');
-  higher('零结果 vs 基线', base.zeroResultRate ?? 0, latest.metrics.zeroResultRate, HOLDOUT6_RELATIVE.zeroRiseAbs, '相对允许 ≤2pp');
-  higher('误召回 vs 基线', base.falseRecallRate ?? 0, latest.metrics.falseRecallRate, HOLDOUT6_RELATIVE.falseRiseAbs, '相对允许 ≤2pp');
+  lower(
+    'Top1 vs 基线',
+    base.top1 ?? 0,
+    latest.metrics.top1,
+    HOLDOUT6_RELATIVE.top1DropAbs,
+    '相对允许 ≤2pp',
+  );
+  lower(
+    'MRR vs 基线',
+    base.mrr ?? 0,
+    latest.metrics.mrr,
+    HOLDOUT6_RELATIVE.mrrDropAbs,
+    '相对允许 ≤2pp',
+  );
+  higher(
+    '零结果 vs 基线',
+    base.zeroResultRate ?? 0,
+    latest.metrics.zeroResultRate,
+    HOLDOUT6_RELATIVE.zeroRiseAbs,
+    '相对允许 ≤2pp',
+  );
+  higher(
+    '误召回 vs 基线',
+    base.falseRecallRate ?? 0,
+    latest.metrics.falseRecallRate,
+    HOLDOUT6_RELATIVE.falseRiseAbs,
+    '相对允许 ≤2pp',
+  );
 
   // 绝对地板
   floor('绝对 · Top1', latest.metrics.top1, HOLDOUT6_FLOORS.top1);
@@ -124,16 +171,27 @@ export function evaluateHoldout6Gate(
 
   // 歧义档专项：这卷最敏感的子集，单列出来防「大盘被简单档稀释」
   const amb = poolStats(latest.bySubset, 'hold6Ambiguous');
-  const baseAmb = poolStats((baseline as BaselineFile & { bySubset?: Report6Like['bySubset'] }).bySubset, 'hold6Ambiguous');
+  const baseAmb = poolStats(
+    (baseline as BaselineFile & { bySubset?: Report6Like['bySubset'] }).bySubset,
+    'hold6Ambiguous',
+  );
   rows.push({
     label: `歧义档 · Top1（n=${amb.n}）`,
-    before: HOLDOUT6_FLOORS.top1, after: amb.top1, unit: 'percent',
+    before: HOLDOUT6_FLOORS.top1,
+    after: amb.top1,
+    unit: 'percent',
     changeText: amb.top1 >= HOLDOUT6_FLOORS.top1 ? '在线上' : '破线',
     basis: `排序题真正敏感的子集，≥ ${(HOLDOUT6_FLOORS.top1 * 100).toFixed(0)}%`,
     ok: amb.n > 0 && amb.top1 >= HOLDOUT6_FLOORS.top1,
   });
   if (baseAmb.n > 0)
-    lower('歧义档 · Top1 vs 基线', baseAmb.top1, amb.top1, HOLDOUT6_RELATIVE.top1DropAbs, '相对允许 ≤2pp');
+    lower(
+      '歧义档 · Top1 vs 基线',
+      baseAmb.top1,
+      amb.top1,
+      HOLDOUT6_RELATIVE.top1DropAbs,
+      '相对允许 ≤2pp',
+    );
 
   return { rows, failed: rows.some((r) => !r.ok) };
 }

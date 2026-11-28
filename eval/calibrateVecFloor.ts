@@ -122,8 +122,7 @@ function main(): void {
     corpus: 'eval/corpus.real.jsonl',
     sets: setNames,
     grid,
-    note:
-      '统一下限（所有语种同值，块 +chunkMargin）。仅供拐点判读，不等于生产分语种表；未改默认值。',
+    note: '统一下限（所有语种同值，块 +chunkMargin）。仅供拐点判读，不等于生产分语种表；未改默认值。',
     rows,
   };
   const outPath = join(EVAL, 'calibration.vec-floor.json');

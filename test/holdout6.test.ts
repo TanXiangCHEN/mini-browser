@@ -5,7 +5,11 @@ import { describe, expect, it } from 'vitest';
 import { evaluateHoldout6Gate, type Report6Like } from '../eval/holdout6Gate';
 import type { BaselineFile } from '../eval/gate';
 
-const EVAL_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'eval');
+const TEST_DIR = dirname(fileURLToPath(import.meta.url));
+const EVAL_DIR = join(TEST_DIR, '..', 'eval');
+// 门禁区分度测试用固定 fixture，不读 eval/latest.*.json：
+// 那类文件被 .gitignore 排除，CI 干净 clone 上没有，会让测试在 CI 必然 ENOENT。
+const FIXTURES_DIR = join(TEST_DIR, 'fixtures');
 
 interface Page {
   url: string;
@@ -82,8 +86,12 @@ describe('holdout6 短查询排序卷约束', () => {
 
   it('与全部旧卷查询零重叠、与 holdout5 目标页零复用', () => {
     const prior = [
-      'queries.real.jsonl', 'queries.addressbar.jsonl', 'queries.hard.jsonl',
-      'queries.holdout2.jsonl', 'queries.holdout3.jsonl', 'queries.holdout4.jsonl',
+      'queries.real.jsonl',
+      'queries.addressbar.jsonl',
+      'queries.hard.jsonl',
+      'queries.holdout2.jsonl',
+      'queries.holdout3.jsonl',
+      'queries.holdout4.jsonl',
       'queries.holdout5.jsonl',
     ];
     for (const name of prior) {
@@ -102,8 +110,12 @@ describe('holdout6 短查询排序卷约束', () => {
 });
 
 describe('holdout6 门禁区分度', () => {
-  const baseline = JSON.parse(readFileSync(join(EVAL_DIR, 'baseline.holdout6.json'), 'utf8')) as BaselineFile;
-  const latest = JSON.parse(readFileSync(join(EVAL_DIR, 'latest.holdout6.json'), 'utf8')) as Report6Like;
+  const baseline = JSON.parse(
+    readFileSync(join(EVAL_DIR, 'baseline.holdout6.json'), 'utf8'),
+  ) as BaselineFile;
+  const latest = JSON.parse(
+    readFileSync(join(FIXTURES_DIR, 'holdout6-latest.json'), 'utf8'),
+  ) as Report6Like;
 
   it('正常结果应全绿', () => {
     const { failed } = evaluateHoldout6Gate(baseline, latest);

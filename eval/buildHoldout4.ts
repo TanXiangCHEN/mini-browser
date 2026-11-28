@@ -502,7 +502,12 @@ function main(): void {
   for (const [lang, quota] of Object.entries(QUOTA)) {
     const all = byLang.get(lang) ?? [];
     const pool = all.filter((x) => x.page.body.length >= MIN_BODY);
-    const row = { pages: all.length, longPages: pool.length, kept: 0, variants: {} as Record<string, number> };
+    const row = {
+      pages: all.length,
+      longPages: pool.length,
+      kept: 0,
+      variants: {} as Record<string, number>,
+    };
     stats[lang] = row;
     if (pool.length === 0) {
       console.warn(`[holdout4] ${lang} 没有 ≥${MIN_BODY} 字的长页，跳过`);

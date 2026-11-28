@@ -6,7 +6,14 @@
  *
  * 纯 Node 可导入（依赖全部注入），便于门禁直接测文件往返。
  */
-import { existsSync, readFileSync, writeFileSync, unlinkSync, readdirSync, statSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  unlinkSync,
+  readdirSync,
+  statSync,
+} from "node:fs";
 import { join } from "node:path";
 
 const RE_FILE = (dir) => join(dir, "session-restore.json");

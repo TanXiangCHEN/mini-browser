@@ -26,7 +26,8 @@ function check(name, fn) {
   }
 }
 const eq = (a, b, what) => {
-  if (a !== b) throw new Error(`${what || '值'} 期望 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}`);
+  if (a !== b)
+    throw new Error(`${what || '值'} 期望 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}`);
 };
 const ok = (v, what) => {
   if (!v) throw new Error(what || '断言失败');
@@ -41,7 +42,11 @@ const newDir = () => {
 console.log('[P3] 灰度 feature flag ---------------------------------');
 
 check('分桶稳定：同 ID 同 key 恒定，跨 key 独立', () => {
-  eq(bucketFor('install-1', 'p3.crashDetails'), bucketFor('install-1', 'p3.crashDetails'), '同 ID 同 key');
+  eq(
+    bucketFor('install-1', 'p3.crashDetails'),
+    bucketFor('install-1', 'p3.crashDetails'),
+    '同 ID 同 key',
+  );
   ok(
     bucketFor('install-1', 'p3.crashDetails') !== bucketFor('install-1', 'ai.pageContext'),
     '不同 key 不应完全同步',
@@ -74,7 +79,11 @@ check('用户覆盖优先级最高，且可持久化', () => {
   eq(first.isEnabled('omnibox.remoteSuggest'), false, '用户关掉');
   const second = createFlagManager({ dir });
   eq(second.isEnabled('omnibox.remoteSuggest'), false, '重启后仍关闭');
-  eq(second.status().flags.find((f) => f.key === 'omnibox.remoteSuggest').source, 'user', '来源标记');
+  eq(
+    second.status().flags.find((f) => f.key === 'omnibox.remoteSuggest').source,
+    'user',
+    '来源标记',
+  );
   second.resetOverrides();
   eq(createFlagManager({ dir }).isEnabled('omnibox.remoteSuggest'), true, '重置后恢复');
 });

@@ -64,11 +64,7 @@ interface HoldQuery extends EvalQuery {
   host: string;
 }
 
-type Variant =
-  | 'hold5DeepAnchor'
-  | 'hold5DeepRecall'
-  | 'hold5DeepPair5'
-  | 'hold5NearMiss5';
+type Variant = 'hold5DeepAnchor' | 'hold5DeepRecall' | 'hold5DeepPair5' | 'hold5NearMiss5';
 
 /** 配额按「≥3000 字长页」的实际数量定：长页少的语种不硬凑 */
 const QUOTA: Record<string, number> = {
@@ -314,7 +310,11 @@ function makeDeepRecall(
     if (!avoidsTitle(page, query)) continue;
     if (literalPages(index, query) !== 0) continue;
     if (!isAndUnique(index, idx, picked)) continue;
-    return { query, terms: picked, note: `正文第 ${sentence.at} 字（块 ${sentence.chunk}）的实词倒序` };
+    return {
+      query,
+      terms: picked,
+      note: `正文第 ${sentence.at} 字（块 ${sentence.chunk}）的实词倒序`,
+    };
   }
   return null;
 }
@@ -511,10 +511,7 @@ function main(): void {
       row.variants[variant] = (row.variants[variant] || 0) + 1;
       const m = candidate.note.match(/块 (\d+)/);
       if (m && variant !== 'hold5NearMiss5') {
-        const total = Math.max(
-          1,
-          chunkBody(page.body, { min: CHUNK_MIN, max: CHUNK_MAX }).length,
-        );
+        const total = Math.max(1, chunkBody(page.body, { min: CHUNK_MIN, max: CHUNK_MAX }).length);
         chunkPositions.push({ chunk: Number(m[1]), total });
       }
       return true;
@@ -579,9 +576,7 @@ function main(): void {
     if (q.expectedUrl !== null) row.positives += 1;
     byVariant[q.variant] = row;
   }
-  const posSorted = chunkPositions
-    .map((p) => p.chunk / p.total)
-    .sort((a, b) => a - b);
+  const posSorted = chunkPositions.map((p) => p.chunk / p.total).sort((a, b) => a - b);
   const pct = (v: number): number => Math.round(v * 1000) / 10;
   writeFileSync(
     STATS_PATH,

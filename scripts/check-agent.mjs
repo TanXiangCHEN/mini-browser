@@ -75,8 +75,16 @@ function relExists(p) {
   return existsSync(join(ROOT, p));
 }
 
-const { describe, ACTION_SPECS, ACTION_NAMES, tokenEqual, isLoopbackHost, clip, compactHelp, BROWSER_ACTIONS } =
-  await import('../electron/agent/language.mjs');
+const {
+  describe,
+  ACTION_SPECS,
+  ACTION_NAMES,
+  tokenEqual,
+  isLoopbackHost,
+  clip,
+  compactHelp,
+  BROWSER_ACTIONS,
+} = await import('../electron/agent/language.mjs');
 const { fail, recoverFrom, FAIL_CODES } = await import('../electron/agent/failure.mjs');
 const { HUD_SOURCE, hudCall } = await import('../electron/agent/hud.mjs');
 const { PAGE_HELPERS_SOURCE, pageCall } = await import('../electron/agent/page.mjs');
@@ -646,7 +654,12 @@ function makeDom() {
   };
   const sandbox = {
     document,
-    location: { href: 'http://127.0.0.1/fixture.html', hostname: '127.0.0.1', pathname: '/fixture.html', search: '' },
+    location: {
+      href: 'http://127.0.0.1/fixture.html',
+      hostname: '127.0.0.1',
+      pathname: '/fixture.html',
+      search: '',
+    },
     console,
     setTimeout: () => 0,
     clearTimeout: () => {},

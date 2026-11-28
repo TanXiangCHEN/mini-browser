@@ -22,6 +22,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const ENGINE = join(ROOT, 'engine');
 
+// engine/ 是 npm run build:engine 生成并被 gitignore 的装机产物。
+// 干净 clone（含 CI）没有它：这是环境前提缺失，不是代码回归。
+// verify-all 把退出码 78 识别为 SKIP，既不误红也不冒充通过。
+if (!existsSync(ENGINE)) {
+  console.log('[engine] SKIP · engine/ 预编译产物不在场（需先 npm run build:engine）');
+  process.exit(78);
+}
+
 let passed = 0;
 let failed = 0;
 function check(name, ok, detail = '') {

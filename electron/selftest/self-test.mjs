@@ -866,7 +866,7 @@ export async function selfTest(deps) {
       !accountPanel.add ||
       !accountPanel.sync ||
       !accountPanel.hasApi ||
-      accountPanel.defaultKey !== 'mini-browser.v1'
+      accountPanel.defaultKey !== "mini-browser.v1"
     ) {
       throw new Error("账号与档案面板契约失败：" + JSON.stringify(accountPanel));
     }
@@ -907,7 +907,7 @@ export async function selfTest(deps) {
       !accountBar.listHost ||
       !accountBar.beforeSync ||
       accountBar.afterOpen !== true ||
-      accountBar.expanded !== 'true' ||
+      accountBar.expanded !== "true" ||
       !(accountBar.renderedItems >= 1) ||
       accountBar.afterClose !== true ||
       accountBar.reopened !== true ||
@@ -1015,7 +1015,7 @@ export async function selfTest(deps) {
       toolMore.foldedIds !== 7 ||
       !(toolMore.glyphCount >= 10) ||
       toolMore.afterOpen !== true ||
-      toolMore.expanded !== 'true' ||
+      toolMore.expanded !== "true" ||
       toolMore.labelCount !== 7 ||
       toolMore.afterOutside !== true ||
       toolMore.afterEsc !== true
@@ -1081,10 +1081,10 @@ export async function selfTest(deps) {
       zoomUi.beforeOpen !== true ||
       zoomUi.getOk !== true ||
       !(zoomUi.incPct > zoomUi.decPct) ||
-      zoomUi.labelAfterInc !== zoomUi.incPct + '%' ||
-      zoomUi.afterReset !== '100%' ||
+      zoomUi.labelAfterInc !== zoomUi.incPct + "%" ||
+      zoomUi.afterReset !== "100%" ||
       zoomUi.afterOpen !== true ||
-      zoomUi.expanded !== 'true' ||
+      zoomUi.expanded !== "true" ||
       zoomUi.moreCollapsed !== true ||
       zoomUi.afterOutside !== true ||
       zoomUi.afterEsc !== true

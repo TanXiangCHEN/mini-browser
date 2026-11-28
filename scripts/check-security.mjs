@@ -574,6 +574,12 @@ function checkPackedNodeModules(unpacked) {
 
 function checkArtifacts() {
   checkPackageHash();
+  // 干净 clone（含 CI）没有 release/：产物类校验的前提不在场，
+  // 应记为 INFO 跳过，而不是让 readdirSync 抛异常把整个门禁判红。
+  if (!existsSync(RELEASE)) {
+    rec('INFO', '产物状态', 'release/ 不在场（干净 clone / CI），跳过安装包与签名校验');
+    return;
+  }
   const exes = readdirSync(RELEASE)
     .filter((f) => /\.exe$/i.test(f))
     .map((f) => ({

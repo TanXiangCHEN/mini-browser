@@ -1322,7 +1322,10 @@ function createTabGroup(name, color) {
   }
   const g = {
     id: 'grp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
-    name: String(name || '').trim().slice(0, 24) || '新标签组',
+    name:
+      String(name || '')
+        .trim()
+        .slice(0, 24) || '新标签组',
     color: GROUP_COLORS.includes(color)
       ? color
       : GROUP_COLORS[state.groups.length % GROUP_COLORS.length],
@@ -1336,7 +1339,9 @@ function createTabGroup(name, color) {
 function renameTabGroup(id, name) {
   const g = groupById(id);
   if (!g) return;
-  const next = String(name || '').trim().slice(0, 24);
+  const next = String(name || '')
+    .trim()
+    .slice(0, 24);
   if (!next) return;
   g.name = next;
   renderTabs();
@@ -1406,9 +1411,7 @@ function updateGroupEl(entry, g, count) {
   entry.root.style.setProperty('--group-color', g.color);
   entry.root.classList.toggle('collapsed', !!g.collapsed);
   entry.name.textContent = g.name;
-  entry.name.title = g.collapsed
-    ? '展开「' + g.name + '」'
-    : '折叠「' + g.name + '」· 双击重命名';
+  entry.name.title = g.collapsed ? '展开「' + g.name + '」' : '折叠「' + g.name + '」· 双击重命名';
   entry.name.setAttribute('aria-expanded', g.collapsed ? 'false' : 'true');
   entry.count.textContent = String(count);
 }
@@ -2211,9 +2214,8 @@ function syncChrome() {
     addr.value = tab && tab.kind === 'page' ? tab.url : '';
   }
   const isPage = !!(tab && tab.kind === 'page');
-  $('addrScheme').innerHTML = ADDR_SCHEME_ICONS[
-    isPage ? (tab.url.startsWith('https') ? 'lock' : 'globe') : 'home'
-  ];
+  $('addrScheme').innerHTML =
+    ADDR_SCHEME_ICONS[isPage ? (tab.url.startsWith('https') ? 'lock' : 'globe') : 'home'];
 
   const marked = isPage && isBookmarked(tab.url);
   const star = $('btnStar');
@@ -2969,7 +2971,8 @@ function handleAddrInput(raw) {
 
 /** 联网建议词 → 外跳搜索 URL：用当前输入前缀引擎，否则用默认引擎 */
 function remoteSuggestUrl(text, input) {
-  const engine = engineForInput(input) || allEngines()[state.settings.engine] || SEARCH_ENGINES.bing;
+  const engine =
+    engineForInput(input) || allEngines()[state.settings.engine] || SEARCH_ENGINES.bing;
   return engineUrl(engine, text);
 }
 
@@ -3160,7 +3163,8 @@ function renderFlagList() {
       const active = f.source === 'user' ? String(f.enabled) : 'auto';
       const btn = (value, label) =>
         `<button type="button" data-flag-value="${value}" class="${active === value ? 'on' : ''}">${label}</button>`;
-      const stage = { stable: '稳定', rollout: '放量', canary: '灰度', off: '关闭' }[f.stage] || f.stage;
+      const stage =
+        { stable: '稳定', rollout: '放量', canary: '灰度', off: '关闭' }[f.stage] || f.stage;
       return `<div class="flag-row" data-flag-key="${escapeHtml(f.key)}">
         <div><b>${escapeHtml(f.description || f.key)}</b><small>${stage} · 灰度 ${f.rollout}% · 桶 ${f.bucket} · 当前${f.enabled ? '开' : '关'}</small></div>
         <div class="seg" role="group" aria-label="${escapeHtml(f.key)} 覆盖">
@@ -3211,7 +3215,13 @@ function wireP3Settings() {
         const r = await window.omnibox.crashFlush();
         p3State.crash = await window.omnibox.crashStatus();
         reflectP3Status();
-        toast(r?.ok ? (r.sent ? `已上报 ${r.sent} 条` : '没有需要上报的记录') : '上报失败：' + (r?.error || '未知错误'));
+        toast(
+          r?.ok
+            ? r.sent
+              ? `已上报 ${r.sent} 条`
+              : '没有需要上报的记录'
+            : '上报失败：' + (r?.error || '未知错误'),
+        );
       } finally {
         flushBtn.disabled = false;
       }
@@ -3237,20 +3247,21 @@ function wireP3Settings() {
       const r = await window.omnibox.crashList(50);
       const list = $('crashDetailList');
       if (!list) return;
-      list.textContent = (r?.events || [])
-        .map((e) =>
-          JSON.stringify({
-            at: new Date(e.at).toLocaleString('zh-CN'),
-            version: e.version,
-            process: e.process,
-            reason: e.reason,
-            errorClass: e.errorClass,
-            exitCode: e.exitCode,
-            cohorts: e.cohorts,
-            sent: e.sent,
-          }),
-        )
-        .join('\n') || '暂无本地记录';
+      list.textContent =
+        (r?.events || [])
+          .map((e) =>
+            JSON.stringify({
+              at: new Date(e.at).toLocaleString('zh-CN'),
+              version: e.version,
+              process: e.process,
+              reason: e.reason,
+              errorClass: e.errorClass,
+              exitCode: e.exitCode,
+              cohorts: e.cohorts,
+              sent: e.sent,
+            }),
+          )
+          .join('\n') || '暂无本地记录';
       list.hidden = false;
     });
 
@@ -3543,7 +3554,8 @@ function showSuggestFor(query) {
   const pool = [];
   // 当前打开的标签优先：Chrome 式「输入即匹配已开页面」，纯本地、零请求。
   state.tabs.forEach((t) => {
-    if (t.url && t.url !== 'about:blank') pool.push({ kind: '标签页', url: t.url, title: t.title || '' });
+    if (t.url && t.url !== 'about:blank')
+      pool.push({ kind: '标签页', url: t.url, title: t.title || '' });
   });
   state.history.forEach((h) => pool.push({ kind: '历史', url: h.url, title: h.title }));
   state.bookmarks.forEach((b) => pool.push({ kind: '书签', url: b.url, title: b.title }));
@@ -6624,7 +6636,10 @@ function renderSettingsPanel(body) {
           toast('已恢复更新提醒');
         });
     };
-    window.omnibox.appMeta().then(initUpdater).catch(() => initUpdater(null));
+    window.omnibox
+      .appMeta()
+      .then(initUpdater)
+      .catch(() => initUpdater(null));
   }
 
   // ---- P1 日常可用项：密码保险库 / 打印 PDF / 页面翻译 ----
@@ -7984,7 +7999,8 @@ function renderProfileList() {
 function focusProfileEditor() {
   const pop = $('accountPopover');
   const host = pop && !pop.hidden ? $('acctProfileList') : $('profileList');
-  const input = (host && host.querySelector('.profile-edit')) || document.querySelector('.profile-edit');
+  const input =
+    (host && host.querySelector('.profile-edit')) || document.querySelector('.profile-edit');
   if (!input) return;
   input.focus();
   input.select();
@@ -8059,7 +8075,9 @@ function handleProfileAction(btn) {
   if (ds.profileRenameSave) {
     const item = btn.closest('.profile-item');
     const input = item && item.querySelector('.profile-edit');
-    const next = input ? acc.renameProfile(profileRegistry, ds.profileRenameSave, input.value) : null;
+    const next = input
+      ? acc.renameProfile(profileRegistry, ds.profileRenameSave, input.value)
+      : null;
     profileEditingId = null;
     if (!next) {
       toast('改名失败：名称为空或重复');
@@ -8103,7 +8121,12 @@ function handleProfileAction(btn) {
 /** 新建档案（设置面板与账号栏共用） */
 function addProfileFromInput(inputEl) {
   if (!acc || !inputEl) return;
-  const res = acc.addProfile(profileRegistry, inputEl.value || '', new Date().toISOString(), Math.random());
+  const res = acc.addProfile(
+    profileRegistry,
+    inputEl.value || '',
+    new Date().toISOString(),
+    Math.random(),
+  );
   if (!res) {
     toast('新建失败：名称为空/重复，或已达档案上限');
     return;
@@ -8212,7 +8235,9 @@ async function refreshAccountBar() {
   // 同步状态完全由主进程驱动；未配置时明确显示离线，不做任何请求
   let st = null;
   if (window.omnibox && window.omnibox.accountStatus) {
-    try { st = await window.omnibox.accountStatus(); } catch (_) {}
+    try {
+      st = await window.omnibox.accountStatus();
+    } catch (_) {}
   }
   const connected = !!(st && st.ok && st.endpointConfigured && st.signedIn);
   const configured = !!(st && st.ok && st.endpointConfigured);
@@ -8407,7 +8432,9 @@ function renderZoom(pct) {
 function refreshZoom() {
   if (!IS_ELECTRON || typeof window.omnibox.zoomGet !== 'function') return;
   Promise.resolve(window.omnibox.zoomGet())
-    .then((s) => { if (s && s.ok) renderZoom(s.percent); })
+    .then((s) => {
+      if (s && s.ok) renderZoom(s.percent);
+    })
     .catch(() => {});
 }
 
@@ -8417,7 +8444,11 @@ async function applyZoom(action) {
   if (!IS_ELECTRON || !api || typeof api.zoomGet !== 'function') {
     // Web 模式：iframe 用 CSS zoom 降级，保证功能不空白
     if (action.type === 'reset') zoomPercentValue = 100;
-    else if (action.type === 'by') zoomPercentValue = Math.min(250, Math.max(50, zoomPercentValue + (action.delta > 0 ? 10 : -10)));
+    else if (action.type === 'by')
+      zoomPercentValue = Math.min(
+        250,
+        Math.max(50, zoomPercentValue + (action.delta > 0 ? 10 : -10)),
+      );
     else zoomPercentValue = Math.min(250, Math.max(50, Number(action.percent) || 100));
     renderZoom(zoomPercentValue);
     // Web 模式：只对当前标签的 iframe 生效，避免影响其它标签
@@ -8527,7 +8558,9 @@ function bindZoomMenu() {
 
   // 主进程回推：网页视图有焦点时的 Ctrl+±/0、滚轮、切标签、导航都会走这里
   if (IS_ELECTRON && typeof window.omnibox.onZoomChanged === 'function') {
-    window.omnibox.onZoomChanged((s) => { if (s && s.ok) renderZoom(s.percent); });
+    window.omnibox.onZoomChanged((s) => {
+      if (s && s.ok) renderZoom(s.percent);
+    });
   }
   refreshZoom();
 }
@@ -9295,11 +9328,22 @@ function renderAgentPanel(body) {
             // 目标位置示意：40px 小方块，标出 AI 点的是页面哪个位置
             (st.target
               ? '<div class="ag-target"><span class="ag-target-box">' +
-                '<i style="left:' + Number(st.target.x || 0) + '%;top:' + Number(st.target.y || 0) +
-                '%;width:' + Math.max(6, Number(st.target.w || 0)) + '%;height:' +
-                Math.max(5, Number(st.target.h || 0)) + '%"></i></span>' +
-                '<span class="ag-target-name" title="' + esc(st.target.name) + '">' +
-                esc(st.target.tag) + ' · ' + esc(st.target.name) + '</span></div>'
+                '<i style="left:' +
+                Number(st.target.x || 0) +
+                '%;top:' +
+                Number(st.target.y || 0) +
+                '%;width:' +
+                Math.max(6, Number(st.target.w || 0)) +
+                '%;height:' +
+                Math.max(5, Number(st.target.h || 0)) +
+                '%"></i></span>' +
+                '<span class="ag-target-name" title="' +
+                esc(st.target.name) +
+                '">' +
+                esc(st.target.tag) +
+                ' · ' +
+                esc(st.target.name) +
+                '</span></div>'
               : '') +
             // 页面变化：AI 点完之后到底发生了什么（人最想知道的「然后呢」）
             (st.delta

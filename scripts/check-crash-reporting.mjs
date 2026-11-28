@@ -31,7 +31,8 @@ async function checkAsync(name, fn) {
   }
 }
 const eq = (a, b, what) => {
-  if (a !== b) throw new Error(`${what || '值'} 期望 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}`);
+  if (a !== b)
+    throw new Error(`${what || '值'} 期望 ${JSON.stringify(b)}，实际 ${JSON.stringify(a)}`);
 };
 const ok = (v, what) => {
   if (!v) throw new Error(what || '断言失败');
@@ -63,7 +64,15 @@ check('事件白名单：URL / 标题 / 堆栈 / 消息 / cookie 全部丢弃', 
     { version: '0.1.76', platform: 'win32', arch: 'x64', installId: 'install-abc', now: 1000 },
   );
   const text = JSON.stringify(e);
-  for (const needle of ['secret.example', '内部文档', 'alice', 'password', 'session', '信用卡', 'evil.example']) {
+  for (const needle of [
+    'secret.example',
+    '内部文档',
+    'alice',
+    'password',
+    'session',
+    '信用卡',
+    'evil.example',
+  ]) {
     ok(!text.includes(needle), `事件里不应出现 ${needle}`);
   }
   eq(e.reason, 'crashed', '原因');
@@ -85,7 +94,14 @@ check('未知原因 / 进程归一化，避免把自由文本写进事件', () =
 check('默认本地留痕：写盘但零请求', async () => {
   const dir = newDir('default');
   let calls = 0;
-  const r = createCrashReporter({ dir, installId: 'abc', fetchImpl: async () => { calls += 1; return response(); } });
+  const r = createCrashReporter({
+    dir,
+    installId: 'abc',
+    fetchImpl: async () => {
+      calls += 1;
+      return response();
+    },
+  });
   r.record({ process: 'renderer', reason: 'oom' });
   ok(existsSync(join(dir, 'crash-events.jsonl')), '事件文件存在');
   eq(r.status().pending, 1, '待上报条数');
@@ -97,7 +113,10 @@ await checkAsync('默认 / 未同意时 flush 仍零请求', async () => {
   let calls = 0;
   const r = createCrashReporter({
     dir,
-    fetchImpl: async () => { calls += 1; return response(); },
+    fetchImpl: async () => {
+      calls += 1;
+      return response();
+    },
     env: { OMNIBOX_CRASH_ENDPOINT: 'https://report.example/v1' },
   });
   r.record({ process: 'renderer', reason: 'crashed' });
@@ -120,13 +139,21 @@ check('同进程同原因 60 秒内去重，每小时限流', () => {
     r.record({ process: 'main', reason: 'uncaught-exception', errorClass: 'TypeError' });
   }
   clock += 61_000;
-  eq(r.record({ process: 'main', reason: 'uncaught-exception' }).suppressed, 'rate-limit', '每小时上限');
+  eq(
+    r.record({ process: 'main', reason: 'uncaught-exception' }).suppressed,
+    'rate-limit',
+    '每小时上限',
+  );
   ok(r.status().total <= 10, '总条数不超过上限');
 });
 
 check('配置校验：远端 http 拒绝，本机回路允许', () => {
   const r = createCrashReporter({ dir: newDir('endpoint') });
-  eq(r.configure({ enabled: true, endpoint: 'http://report.example/v1' }).ok, false, '远端 http 被拒');
+  eq(
+    r.configure({ enabled: true, endpoint: 'http://report.example/v1' }).ok,
+    false,
+    '远端 http 被拒',
+  );
   const s = r.configure({ enabled: true, endpoint: 'http://127.0.0.1:8787/crash' });
   eq(s.ok, true, '本机 http 允许');
   eq(s.enabled, true, '同意状态');

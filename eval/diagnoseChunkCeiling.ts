@@ -74,9 +74,7 @@ async function main(): Promise<void> {
   await warmupEmbedder();
 
   // A. 现状：一文档一向量（与 eval/runEval.ts 完全同口径）
-  const docVecs = await embedBatch(
-    pages.map((p) => `${p.title ?? ''} ${p.body ?? ''}`.trim()),
-  );
+  const docVecs = await embedBatch(pages.map((p) => `${p.title ?? ''} ${p.body ?? ''}`.trim()));
 
   // B. 设想：正文逐块向量（生产分块参数）
   const chunkTexts: string[] = [];
@@ -198,7 +196,9 @@ async function main(): Promise<void> {
 
   const pct = (n: number, d: number): string => (d > 0 ? `${((n / d) * 100).toFixed(1)}%` : '—');
   console.log('\n== 向量通道单独召回（R@10 / 零结果率）==');
-  console.log('档位'.padEnd(18) + 'n'.padStart(4) + '   现状'.padStart(14) + '   逐块'.padStart(14));
+  console.log(
+    '档位'.padEnd(18) + 'n'.padStart(4) + '   现状'.padStart(14) + '   逐块'.padStart(14),
+  );
   for (const [variant, list] of summary) {
     const n = list.length;
     const docHit = list.filter((r) => r.docHit).length;

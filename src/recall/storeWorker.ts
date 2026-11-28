@@ -111,13 +111,7 @@ function handle(req: StoreRequest): unknown {
       return getStore().searchHost(req.host, req.limit);
 
     case 'searchVec':
-      return getStore().searchVec(
-        req.vector,
-        req.limit,
-        req.filter,
-        req.minVecScore,
-        req.checks,
-      );
+      return getStore().searchVec(req.vector, req.limit, req.filter, req.minVecScore, req.checks);
 
     case 'cleanup':
       getStore().cleanup(req.now);

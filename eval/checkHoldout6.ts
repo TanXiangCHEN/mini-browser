@@ -49,8 +49,12 @@ function main(): number {
   const { rows, failed } = evaluateHoldout6Gate(baseline, latest);
   printGateRows('第六留出集（短查询精确排序）', rows);
 
-  console.log('\n口径：Recall@10 在这卷天然饱和（短查询目标总能进前 10），故只用 Top1 / MRR / 误召回判读。');
-  console.log(`  Top1 ${(latest.metrics.top1 * 100).toFixed(2)}% · MRR ${latest.metrics.mrr.toFixed(4)} · 误召回 ${(latest.metrics.falseRecallRate * 100).toFixed(2)}%`);
+  console.log(
+    '\n口径：Recall@10 在这卷天然饱和（短查询目标总能进前 10），故只用 Top1 / MRR / 误召回判读。',
+  );
+  console.log(
+    `  Top1 ${(latest.metrics.top1 * 100).toFixed(2)}% · MRR ${latest.metrics.mrr.toFixed(4)} · 误召回 ${(latest.metrics.falseRecallRate * 100).toFixed(2)}%`,
+  );
 
   if (failed) {
     console.log('\n结论：存在越线项。先看「绝对 ·」与「相对基线」那几行。');

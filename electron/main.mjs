@@ -138,7 +138,11 @@ import { registerUpdateIpc, isStoreBuild } from "./update-center.mjs";
 import { sourceCandidates } from "./update-channel.mjs";
 import { registerProductivity } from "./p1/main-wire.mjs";
 import { reportRendererGone } from "./p3/main-wire.mjs";
-import { markSessionCrash, consumeSessionCrash, cleanupStalePdfPreviews } from "./session/restore.mjs";
+import {
+  markSessionCrash,
+  consumeSessionCrash,
+  cleanupStalePdfPreviews,
+} from "./session/restore.mjs";
 import { createPdfPreview } from "./print/preview.mjs";
 import { registerAccount } from "./account/register.mjs";
 import { createTranslator } from "./translate/translator.mjs";
@@ -1593,17 +1597,9 @@ async function fetchSessionBuffer(url, ctx = {}, opts = {}) {
   // 熔断期内根本不发起 Chromium 请求 —— 只走 Node https，慢但稳，
   // 不再拿已经崩过一次的网络服务去撞同一堵墙。
   const circuitOpen = chromiumCircuitOpen(hostKey);
-  // 惰性启动：熔断期不会被调用，因此熔断时一条 Chromium 请求都不会发出。
-  // 注意：Chromium 的失败在这里就地记账，不依赖外层 catch —— 竞速时 Node 抢先
-  // 赢了的话外层根本看不到 Chromium 的错误，可靠度统计就会漏记。
-  // 硬超时：不依赖 abort。实测 Chromium 网络服务卡死时，abort 收到后 251 秒
-  // 才生效（ERR_FAILED），界面会一直停在「0 B 已下载 · 等待响应 Ns」。
-  //
-  // 快速失败重试（实测 2026-11-22 深夜，纯 Chromium 单通道跑 hhls.jfly.xyz 103 片）：
-  //   分片 21/22/23 报 net::ERR_CONNECTION_RESET —— 连接被 CDN 主动掐断。
-  //   这是**快速失败**（不是超时），重发一次通常就好了：
-  //   CDN 掐你一条连接，换条新的再连一次通常就正常了。
-  //   没有重试的话，这几片会直接被判失败，整片拷贝就缺了这几段。
+  // 惰性启动：熔断期不调用，故一条 Chromium 请求都不会发出；失败就地记账（竞速时外层 catch 看不到）。
+  // 硬超时不依赖 abort：实测网络服务卡死时 abort 251 秒才生效（ERR_FAILED），界面一直停在等待响应。
+  // 快速失败重试（2026-11-22，hhls.jfly.xyz 103 片中 21/22/23 报 ERR_CONNECTION_RESET）：CDN 掐连接，换条重发即可；缺省 2 次。
   const chromiumRetries = Math.max(0, Number(opts.chromiumRetries ?? 2)) | 0;
   const startChromium = () =>
     withHardTimeout(
@@ -2218,16 +2214,14 @@ async function assembleStream(payload, ctx, id, onEvent, opts = {}) {
     );
   };
 
-  // 清单 / 嗅探分组里常混有图片序列、字幕、子清单：它们不是可拼接的视频分片，
-  // 一律在下载前剔除；剔完为空就明确报错，而不是把文本拼成「.mp4」。
+  // 清单 / 嗅探分组常混图片序列、字幕、子清单：下载前一律剔除，剔完为空就报错，而不是把文本拼成「.mp4」。
   //
   // 但「扩展名」不能当唯一依据：真实故障（2026-11-22 · rerege.tattoo 商品视频）
   // 里，站点把 **MPEG-TS 分片伪装成 `.jpg`**——清单 240 条全是 i0.jpg…i239.jpg，
   // 但每个文件都是标准 TS（188 字节包、0x47 同步字节、含 H.264 + AAC）。
   // 只看扩展名会把它们整批当成图片剔掉，用户只看到「只有图片 / 清单 / 字幕」。
   //
-  // 所以这里改成两层：
-  //   1) URL 层先剔掉字幕 / 清单 / 网页 / 样式（没有伪装动机）；
+  // 两层处理：1) URL 层先剔掉字幕 / 清单 / 网页 / 样式（没有伪装动机）；
   //   2) 剔完为空时，**下载第一片用字节说话**——是 TS / fMP4 就放行整组，
   //      确认是图片才报错。字节是唯一可靠真相，扩展名只是表象。
   const onlyMediaSegments = async (list, what) => {
@@ -3347,7 +3341,8 @@ function ensureView(tabId, url, opts = {}) {
     // 崩溃与「被站点拒绝嵌入」是两件事，必须给不同 UI：原来复用同一张卡，
     // 用户会看到「这个页面可能不允许被嵌入」这种与事实不符的解释。
     const reason = String(details?.reason || "crashed");
-    const url = wc.getURL(), crashy = ["crashed", "oom", "abnormal-exit"].includes(reason);
+    const url = wc.getURL(),
+      crashy = ["crashed", "oom", "abnormal-exit"].includes(reason);
     sendToUI("omnibox:tab-crash", {
       tabId,
       reason,
@@ -3713,7 +3708,8 @@ function startEngine() {
     engineProc.on("exit", (code, signal) => {
       const tail = stderrTail.join("").trim();
       engineLog(
-        `[exit] code=${code ?? "-"} signal=${signal || "-"}` + (tail ? `\n--- stderr tail ---\n${tail}` : ""),
+        `[exit] code=${code ?? "-"} signal=${signal || "-"}` +
+          (tail ? `\n--- stderr tail ---\n${tail}` : ""),
       );
     });
   } catch (err) {
@@ -5371,7 +5367,11 @@ const product = registerProductivity({
   getActiveWc: () => tabViews.get(String(activeTabId))?.view?.webContents ?? null,
   sendToUI,
   getReputation: () => reputation,
-  openPdfPreview: createPdfPreview({ BrowserWindow, fs: nodeFs, isHeadless: () => process.env.OMNIBOX_HEADLESS === "1" }),
+  openPdfPreview: createPdfPreview({
+    BrowserWindow,
+    fs: nodeFs,
+    isHeadless: () => process.env.OMNIBOX_HEADLESS === "1",
+  }),
   writeFile: writeFileSync,
   assertTrustedSender,
 });

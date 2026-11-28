@@ -59,9 +59,7 @@ function main(): number {
     : evaluateHoldout4Gate(baseline, latest);
 
   printGateRows(
-    TARGETS_MODE
-      ? '第四留出集（深处专项 · 验收模式）'
-      : '第四留出集（深处专项 · 回归模式）',
+    TARGETS_MODE ? '第四留出集（深处专项 · 验收模式）' : '第四留出集（深处专项 · 回归模式）',
     rows,
   );
 

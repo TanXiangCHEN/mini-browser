@@ -1,0 +1,413 @@
+{
+  "generatedAt": "2026-11-27T12:55:43.241Z",
+  "mode": "ranker (min-max 归一化 + 多特征融合)",
+  "synthetic": false,
+  "corpusVersion": "corpus-v5-real-2026-11-10",
+  "corpus": {
+    "pages": 840,
+    "canonicalPages": 840,
+    "mirrors": 0,
+    "archives": 0,
+    "groups": 0,
+    "ambiguousPages": 0,
+    "source": "真实网页抓取（corpus.real.jsonl；非合成）"
+  },
+  "dataset": {
+    "corpus": {
+      "pages": 840,
+      "sha256": "2eb3450e3b05aa1f2fa1eb13953ea3593815c0cd90f15acacb2d348680ac4fc3"
+    },
+    "queries": {
+      "count": 160,
+      "sha256": "5e4bf97a1341aafe693bafaf41c793a75902470a9d268b23aa8d78a7859ee336"
+    }
+  },
+  "config": {
+    "useRanker": true,
+    "sourceNormalization": "perListMinMax",
+    "sourceScale": 1,
+    "matchWeight": null,
+    "matchQuality": "coverage",
+    "constantHot": false,
+    "minFtsScore": null,
+    "minVecScore": null,
+    "vecWeight": null,
+    "warmupPasses": 1,
+    "latencySamples": 5
+  },
+  "configNote": "ranker=on；源归一化=perListMinMax（权重×1）；match 权重=默认 3.0；匹配质量=coverage；vec 源权重=默认 0.05；延迟口径=整遍预热 1 次（结果丢弃）+ 5 次采样取 p95 中位数；热表特征=visits 按 URL 哈希合成；lastVisit 来自抓取页 updatedAt；语料=真实网页抓取（corpus.real.jsonl），查询=从真实页面文本派生（非用户日志）",
+  "runtime": {
+    "node": "v22.22.2",
+    "tsx": "4.23.15",
+    "platform": "win32",
+    "arch": "x64",
+    "implementationSha256": "7b20edaf14295a4f18e9b131369e08edebb386a0be184815224ddd8f8f9b0425"
+  },
+  "queryCount": 160,
+  "positiveCount": 128,
+  "negativeCount": 32,
+  "metrics": {
+    "mrr": 0.99609375,
+    "recallAt10": 1,
+    "top1": 0.9921875,
+    "zeroResultRate": 0,
+    "falseRecallRate": 0.125,
+    "p95LatencyMs": 18.410700000007637
+  },
+  "latencySamplesMs": [
+    23.054699999993318, 16.865300000004936, 18.77620000000752, 17.64910000000964, 18.410700000007637
+  ],
+  "warmupSamplesMs": [19.678700000004028],
+  "metricsAcceptable": {
+    "mrr": 0.99609375,
+    "recallAt10": 1,
+    "top1": 0.9921875,
+    "zeroResultRate": 0,
+    "falseRecallRate": 0.125,
+    "p95LatencyMs": 23.054699999993318
+  },
+  "byVariantAcceptable": {
+    "hold6Short": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 23.38310000000638
+    },
+    "hold6Ambiguous": {
+      "mrr": 0.9895833333333334,
+      "recallAt10": 1,
+      "top1": 0.9791666666666666,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 20.602499999993597
+    },
+    "hold6NearMiss": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "acceptableApplied": {},
+  "byVariant": {
+    "hold6Short": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 23.38310000000638
+    },
+    "hold6Ambiguous": {
+      "mrr": 0.9895833333333334,
+      "recallAt10": 1,
+      "top1": 0.9791666666666666,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 20.602499999993597
+    },
+    "hold6NearMiss": {
+      "mrr": 0,
+      "recallAt10": 0,
+      "top1": 0,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 0
+    }
+  },
+  "bySubset": {
+    "hold6Short.zh": {
+      "n": 18,
+      "positives": 18,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 18,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6Ambiguous.zh": {
+      "n": 11,
+      "positives": 11,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 11,
+      "mrr": 0.9545454545454546,
+      "top1": 0.9090909090909091,
+      "recallAt10": 1
+    },
+    "hold6NearMiss.zh": {
+      "n": 7,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold6Short.en": {
+      "n": 15,
+      "positives": 15,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 15,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6Ambiguous.en": {
+      "n": 9,
+      "positives": 9,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 9,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6NearMiss.en": {
+      "n": 6,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold6Short.es": {
+      "n": 10,
+      "positives": 10,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 10,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6Ambiguous.es": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6NearMiss.es": {
+      "n": 4,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold6Short.fr": {
+      "n": 8,
+      "positives": 8,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 8,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6Ambiguous.fr": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6NearMiss.fr": {
+      "n": 3,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold6Short.pt": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6Ambiguous.pt": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6NearMiss.pt": {
+      "n": 3,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold6Short.de": {
+      "n": 7,
+      "positives": 7,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 7,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6Ambiguous.de": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6NearMiss.de": {
+      "n": 3,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold6Short.ko": {
+      "n": 6,
+      "positives": 6,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 6,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6Ambiguous.ko": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6NearMiss.ko": {
+      "n": 2,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold6Short.ru": {
+      "n": 5,
+      "positives": 5,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 5,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6Ambiguous.ru": {
+      "n": 3,
+      "positives": 3,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 3,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6NearMiss.ru": {
+      "n": 2,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    },
+    "hold6Short.ja": {
+      "n": 4,
+      "positives": 4,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 4,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6Ambiguous.ja": {
+      "n": 2,
+      "positives": 2,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 2,
+      "mrr": 1,
+      "top1": 1,
+      "recallAt10": 1
+    },
+    "hold6NearMiss.ja": {
+      "n": 2,
+      "positives": 0,
+      "literalUnreachable": 0,
+      "zeroResult": 0,
+      "hits": 0,
+      "mrr": 0,
+      "top1": 0,
+      "recallAt10": 0
+    }
+  },
+  "byAmbiguous": {
+    "false": {
+      "mrr": 1,
+      "recallAt10": 1,
+      "top1": 1,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 23.38310000000638
+    },
+    "true": {
+      "mrr": 0.9895833333333334,
+      "recallAt10": 1,
+      "top1": 0.9791666666666666,
+      "zeroResultRate": 0,
+      "falseRecallRate": 0,
+      "p95LatencyMs": 20.602499999993597
+    }
+  },
+  "failures": []
+}

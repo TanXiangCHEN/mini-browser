@@ -237,9 +237,8 @@ export function registerP1({
       const { buffer, options } = await renderPdf(wc, opts);
       const file = join(userData, `print-preview-${process.pid}-${Date.now()}.pdf`);
       (writeFile || fsWriteFile)(file, buffer);
-      const opened = typeof openPdfPreview === "function"
-        ? await openPdfPreview(file)
-        : { ok: true };
+      const opened =
+        typeof openPdfPreview === "function" ? await openPdfPreview(file) : { ok: true };
       if (!opened?.ok) {
         try {
           fsUnlinkSync(file);

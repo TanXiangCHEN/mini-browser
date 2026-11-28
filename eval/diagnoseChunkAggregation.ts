@@ -100,7 +100,10 @@ async function main(): Promise<void> {
   });
 
   const ruleNames = Object.keys(RULES);
-  const results: Record<string, Record<string, { pos: number; hit: number; neg: number; false: number }>> = {};
+  const results: Record<
+    string,
+    Record<string, { pos: number; hit: number; neg: number; false: number }>
+  > = {};
   for (const rule of ruleNames) results[rule] = {};
 
   for (const set of sets) {
@@ -109,7 +112,9 @@ async function main(): Promise<void> {
     for (const q of set.queries) {
       const vec = await embedBatch([q.query]).then((v) => v[0]);
       const floor = minVecScoreForQuery(q.query);
-      const target = q.expectedUrl ? urlToDoc.get(canonicalUrl(q.expectedUrl) || q.expectedUrl) : undefined;
+      const target = q.expectedUrl
+        ? urlToDoc.get(canonicalUrl(q.expectedUrl) || q.expectedUrl)
+        : undefined;
 
       // 每条查询对全库算一次 top1/top2 块分 + 整篇分
       const scoresByRule: Record<string, Array<{ doc: number; score: number }>> = {};

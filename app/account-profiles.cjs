@@ -110,7 +110,7 @@
   }
 
   function findProfile(reg, id) {
-    return (reg && reg.profiles || []).find((p) => p && p.id === id) || null;
+    return ((reg && reg.profiles) || []).find((p) => p && p.id === id) || null;
   }
 
   /** 新建档案：满了或重名返回 null，由 UI 决定提示文案 */

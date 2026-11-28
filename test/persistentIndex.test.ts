@@ -855,7 +855,9 @@ describe('落盘持久化：schema 与向量', () => {
       embedModelId: 'model-a@2',
     });
     await first.ready();
-    await first.upsertDocuments([{ id: 'a', url: 'https://a.com/', title: 'alpha', embedding: [1, 0] }]);
+    await first.upsertDocuments([
+      { id: 'a', url: 'https://a.com/', title: 'alpha', embedding: [1, 0] },
+    ]);
     expect((await first.vec.search('array', ctx())).length).toBe(1);
     await first.close();
 
