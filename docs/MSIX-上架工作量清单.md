@@ -182,6 +182,16 @@
 - **门禁**：`first-run:check` 接入 `verify:all:fast`（48 项）；`--built` 模式追加解包扫描（包内 8 个数据模块齐全）。
 - **真机闭环**：构建 0.1.81 AppX（194.1 MB），用包内 Electron 运行时（`ELECTRON_RUN_AS_NODE`）加载包内 `electron/*` 模块，在全新临时目录里跑六类数据首启写入 → 重开回读全部一致，证明打包产物首启无缺模块、node:sqlite 后端可用。验证用临时提序的 `buildSeq.json` / `store-build.json` 已还原，0.1.76 更新通道未动。
 
+### W8 进展（2026-11-28）
+
+**助手侧材料与验证已完成；公开 URL 与主体信息仍由 W1 阻塞。**
+
+- **隐私政策**：新增 `docs/MSIX-隐私政策.md`（中英双语逐项覆盖崩溃上报、档案与云同步、建议源、翻译、AI 侧栏、下载缓存、权限、儿童、删除权、联系方式），所有默认关闭项与 opt-in 顺序按代码实读写入；新增 `docs/privacy/index.html` 自包含静态页（零脚本、零外链、深浅色适配），由 `scripts/build-privacy-site.mjs` 从 Markdown 唯一真相源生成，`--check` 锁住产物一致性，公开页不含任何内部占位符。
+- **提交元数据**：新增 `docs/MSIX-提交元数据.md`，含身份字段、中英短/长描述（W6 依赖披露段放在描述开头）、功能声明、`runFullTrust` 用途说明（中英）、年龄分级问卷建议答案、截图清单、类别/关键词/发布说明、提交前总检查清单。
+- **门禁**：新增 `scripts/check-store-metadata.mjs` 共 26 项，覆盖政策双语覆盖度、政策↔代码默认值静态一致、运行时反证（未同意零请求、建议空配置离线）、元数据字段完整、披露段与 W6 文档逐字一致、截图存在性与尺寸、占位符不外泄、公开页自包含；`store:meta:check` 接入 `verify:all:fast`（49 项）。
+- **诚实待办**：仓库当前为私有，`docs/privacy/index.html` 尚无公开 https URL；W1 的应用名/发布者/支持 URL 也未回填。脚本以 `[WARN]` 明示「政策 URL 未实测」，不把它算作通过。W10 提交前必须：仓库公开 → 发布 Pages → 用 `node scripts/check-store-metadata.mjs --url <https://...>` 实测匿名可访问 → 替换元数据中所有 `{{...}}` 占位符 → 重打 AppX（身份字段来自 Partner Center）。
+- **实测**：`npm run store:meta:check` 26/26 + 1 WARN；`npm run verify:all:fast` 49/49。
+
 ## 6. 参考出处
 
 - Electron Windows Store Guide：https://www.electronjs.org/docs/latest/tutorial/windows-store-guide
