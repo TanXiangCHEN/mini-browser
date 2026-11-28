@@ -7,7 +7,7 @@
  *   2) 政策承诺与代码真实默认值一致（静态源码 + 纯 Node 运行时反证）；
  *   3) Partner Center 元数据字段齐全，外部依赖披露段与 W6 文档一致；
  *   4) 公开托管页由 Markdown 唯一真相源生成，且不含任何内部占位符；
- *   5) 可选：给定 --url 时实测政策 URL 可匿名访问（W1 未回填前只报 WARN）。
+ *   5) 可选：给定 --url 时实测政策 URL 可匿名访问（仓库未公开前只报 WARN）。
  *
  * 用法：
  *   npm run store:meta:check
@@ -270,15 +270,29 @@ check('截图清单引用的素材真实存在', () => {
     ok(w >= 600 && h >= 600, `${rel} 尺寸过小 ${w}x${h}`);
   }
 });
-check('W1 阻塞占位符只在维护者文档，不进公开页', () => {
+check('W1 身份占位符只在维护者文档，不进公开页', () => {
   const placeholders = [...policy.matchAll(/\{\{[A-Z_]+\}\}/g)].map((m) => m[0]);
-  ok(placeholders.length >= 3, '政策文档未列出待回填占位符');
+  ok(placeholders.length >= 1, '政策文档未列出 W1 身份占位符');
+  // W1 已回填的 URL 不应再是占位符，但仍必须在政策与元数据里逐字一致
+  for (const p of ['{{SUPPORT_URL}}', '{{PRIVACY_URL}}']) {
+    ok(!policy.includes(p), `政策文档仍残留已回填占位符 ${p}`);
+    ok(!meta.includes(p), `提交元数据仍残留已回填占位符 ${p}`);
+  }
   for (const p of placeholders) {
     has(meta, p, '提交元数据');
     ok(!siteHtml.includes(p), `公开页泄露占位符 ${p}`);
   }
   ok(!siteHtml.includes('W1 阻塞'), '公开页泄露内部提交状态');
   ok(!siteHtml.includes('提交前必须替换'), '公开页泄露维护者章节');
+});
+check('W1 已回填 URL 在政策与元数据中逐字一致', () => {
+  const support = 'https://github.com/TanXiangCHEN/mini-browser/issues';
+  const privacyUrl = 'https://tanxiangchen.github.io/mini-browser/privacy/';
+  for (const u of [support, privacyUrl]) {
+    has(policy, u, '隐私政策');
+    has(meta, u, '提交元数据');
+    ok(!siteHtml.includes(u), '公开页不应暴露内部 URL 清单');
+  }
 });
 check('公开托管页自包含（无外链脚本/字体/图片）', () => {
   ok(siteHtml.startsWith('<!doctype html>'), '缺 doctype');
@@ -302,7 +316,7 @@ check('公开页与 Markdown 唯一真相源一致', () => {
 const urlIdx = process.argv.indexOf('--url');
 const publicUrl = urlIdx >= 0 ? process.argv[urlIdx + 1] : '';
 if (!publicUrl) {
-  warnings.push('政策公开 URL 未实测：W1 未回填且仓库私有，待发布后运行 --url <https://...> 验收');
+  warnings.push('政策公开 URL 未实测：URL 已回填但仓库仍私有 / Pages 未启用，待公开后运行 --url <https://...> 验收');
 } else {
   await checkAsync(`政策 URL 可匿名访问：${publicUrl}`, async () => {
     const u = new URL(publicUrl);

@@ -2,7 +2,8 @@
 
 > 整理时间：2026-11-28。依据仓库实读 + W1–W7 实测结论。
 > 与 `docs/MSIX-隐私政策.md`、`docs/MSIX-外部依赖披露.md` 配套使用。
-> **W1 阻塞字段**（应用名 / 发布者 / 支持 URL / 隐私政策 URL）用 `{{...}}` 标注，提交前必须替换。
+> **W1 阻塞字段**（应用名 / 发布者 / Identity / Publisher ID）用 `{{...}}` 标注，提交前必须替换。
+> 支持 URL 与隐私政策 URL 已于 2026-11-28 回填（W1 第 3 节），等待仓库公开 + Pages 发布后实测。
 
 ---
 
@@ -13,8 +14,8 @@
 | 显示名称 | `{{PRODUCT_NAME}}`（候选见 W1 文档） | Partner Center 预留绿勾后填入 |
 | Publisher display name | `{{PUBLISHER_NAME}}` | W1 注册后填入 |
 | Identity name / Publisher ID | `{{IDENTITY_NAME}}` / `{{PUBLISHER_ID}}` | W1 预留后回填到 `electron-builder.store.yml` 并重打 AppX |
-| 支持 URL | `{{SUPPORT_URL}}` | 公开可访问；建议 GitHub Issues 或项目主页 |
-| 隐私政策 URL | `{{PRIVACY_URL}}` | 发布 `docs/privacy/index.html` 后填 https 地址 |
+| 支持 URL | `https://github.com/TanXiangCHEN/mini-browser/issues` | 已回填；仓库公开后需匿名实测 |
+| 隐私政策 URL | `https://tanxiangchen.github.io/mini-browser/privacy/` | 已回填；Pages 发布后需匿名实测 |
 | 类别 | Productivity / Browsers（以 Partner Center 实际下拉为准） | 主类选浏览器/生产力，勿选游戏 |
 | 定价 | Free | 个人开发者账号免费 |
 

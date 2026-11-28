@@ -52,9 +52,20 @@
 - [ ] Publisher display name（发布者显示名）
 - [ ] Publisher ID / Identity name（Partner Center 分配，形如 `CN=...` 与 `xxxxx.xxxxx`）
 - [ ] 预留日期（判断 3 个月有效期）
-- [ ] 支持网址（若已有，例如 GitHub Issues 或项目主页）
+- [x] **支持网址**：`https://github.com/TanXiangCHEN/mini-browser/issues`（2026-11-28 已回填；仓库公开后可匿名访问）
+- [x] **隐私政策网址**：`https://tanxiangchen.github.io/mini-browser/privacy/`（2026-11-28 已回填路径；须仓库公开 + Pages 启用后实测）
 
-我会据此更新 `electron-builder.store.yml` 的 `identityName` / `publisher` / `publisherDisplayName`，并把名称写进 Partner Center 描述与披露文档；**在那之前商店配置里的身份仍是打样用的本地自签证书信息，不能用于正式提交**。
+身份四项仍未回填，因为只能由 Partner Center 分配，助手无法代查。`electron-builder.store.yml` 的身份字段仍是打样用的本地自签证书信息，**不能用于正式提交**。
+
+### 3.1 仓库公开（需你本人在网页执行）
+
+助手侧无可用接口：GitHub 工具集不含修改仓库可见性的操作，本机凭据读取被安全策略拦截。请依次操作：
+
+1. 打开 <https://github.com/TanXiangCHEN/mini-browser/settings>，滚到 **Danger Zone** → **Change repository visibility** → **Make public**，按提示输入仓库名确认。
+2. 打开 <https://github.com/TanXiangCHEN/mini-browser/settings/pages> → **Build and deployment** → Source 选 **Deploy from a branch** → 分支 `main`、目录 `/docs` → Save。
+3. 告诉我已完成，我运行 `node scripts/check-store-metadata.mjs --url https://tanxiangchen.github.io/mini-browser/privacy/` 做匿名实测。
+
+公开前安全审计已做：661 个跟踪文件无密钥/令牌/PFX/凭据文件，git 历史无敏感路径，`.workbuddy/`、签名材料、本机运行数据均在忽略列表中。公开会同时暴露完整提交历史，请确认上述结论后操作。
 
 ## 4. 阻塞关系
 
