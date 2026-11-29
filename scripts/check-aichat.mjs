@@ -1269,7 +1269,11 @@ await acheck('API 调用优化：相同失败动作第 3 次不再执行，直�
               {
                 delta: {
                   tool_calls: [
-                    { index: 0, id: 'f' + round, function: { name: 'click', arguments: '{"ref":99}' } },
+                    {
+                      index: 0,
+                      id: 'f' + round,
+                      function: { name: 'click', arguments: '{"ref":99}' },
+                    },
                   ],
                 },
               },
@@ -1319,10 +1323,14 @@ check('模型模板：供应商分组、自动档在模型列表内，DeepSeek �
     throw new Error('供应商模板表为空或过少');
   const ds = AI_CHAT_PROVIDERS.find((p) => p.id === 'deepseek');
   if (!ds || ds.models.length < 2) throw new Error('DeepSeek 未列出同一 Key 下的多模型');
-  if (!ds.models.some((m) => m.id === 'deepseek-flash')) throw new Error('DeepSeek 缺 V4.1-Flash 快省档');
-  if (!ds.models.some((m) => m.id === 'deepseek-v4-pro')) throw new Error('DeepSeek 缺 V4-Pro 强推理档');
-  if (!ds.models.some((m) => m.id === 'deepseek-chat')) throw new Error('DeepSeek 旧别名应保留兼容');
-  if (!ds.models.some((m) => m.id === 'deepseek-reasoner')) throw new Error('DeepSeek 旧推理别名应保留兼容');
+  if (!ds.models.some((m) => m.id === 'deepseek-flash'))
+    throw new Error('DeepSeek 缺 V4.1-Flash 快省档');
+  if (!ds.models.some((m) => m.id === 'deepseek-v4-pro'))
+    throw new Error('DeepSeek 缺 V4-Pro 强推理档');
+  if (!ds.models.some((m) => m.id === 'deepseek-chat'))
+    throw new Error('DeepSeek 旧别名应保留兼容');
+  if (!ds.models.some((m) => m.id === 'deepseek-reasoner'))
+    throw new Error('DeepSeek 旧推理别名应保留兼容');
   if (ds.autoModel !== 'deepseek-flash') throw new Error('DeepSeek 自动档应用快省模型');
   for (const p of AI_CHAT_PROVIDERS) {
     const v = validateEndpoint(p.endpoint);
@@ -1349,7 +1357,8 @@ check('DeepSeek 模型说明：版本名只写在文案，API 用正确 ID，并
   if (!/更慢更贵|不支持图片/.test(pro.note)) throw new Error('强推理档缺取舍提示');
   // 带日期的版本名是展示名，不是 API ID：写进 model 会 400
   for (const bad of ['deepseek-v4-1-flash-1017', 'deepseek-v4-pro-0813'])
-    if (AI_CHAT_PRESETS.some((p) => p.model === bad)) throw new Error(`${bad} 不能作为 API 模型 ID`);
+    if (AI_CHAT_PRESETS.some((p) => p.model === bad))
+      throw new Error(`${bad} 不能作为 API 模型 ID`);
   return true;
 });
 
@@ -1419,16 +1428,24 @@ await acheck('多连接：密钥分别加密保存，切换连接不重填 Key�
         modelMode: 'auto',
         autoModel: 'deepseek-chat',
         model: 'deepseek-chat',
-        models: [{ id: 'deepseek-chat', label: '通用' }, { id: 'deepseek-reasoner', label: '推理' }],
+        models: [
+          { id: 'deepseek-chat', label: '通用' },
+          { id: 'deepseek-reasoner', label: '推理' },
+        ],
       },
       activeId: 'deepseek',
     });
     if (!r.ok || r.state.connections.length !== 2) throw new Error('添加 DeepSeek 连接失败');
     if (r.state.connections.some((c) => !c.hasKey)) throw new Error('连接密钥未分别保存');
-    if (r.state.connections.find((c) => c.id === 'deepseek').keyId !==
-        'e9178f33-afea-4471-9f4e-112f9a2209f1') throw new Error('连接标识未保存');
-    if (JSON.stringify(r.state).includes('sk-glm-secret-123456') ||
-        JSON.stringify(r.state).includes('sk-ds-secret-654321'))
+    if (
+      r.state.connections.find((c) => c.id === 'deepseek').keyId !==
+      'e9178f33-afea-4471-9f4e-112f9a2209f1'
+    )
+      throw new Error('连接标识未保存');
+    if (
+      JSON.stringify(r.state).includes('sk-glm-secret-123456') ||
+      JSON.stringify(r.state).includes('sk-ds-secret-654321')
+    )
       throw new Error('publicState 泄露明文 Key');
     let s = cfg.secrets();
     if (s.endpoint !== 'https://api.deepseek.com/v1' || s.apiKey !== 'sk-ds-secret-654321')
@@ -1436,13 +1453,16 @@ await acheck('多连接：密钥分别加密保存，切换连接不重填 Key�
     const back = cfg.update({ activeId: 'glm' });
     if (!back.ok || cfg.secrets().apiKey !== 'sk-glm-secret-123456')
       throw new Error('切回 GLM 后密钥丢失');
-    const mode = cfg.update({ connection: { id: 'deepseek', modelMode: 'manual', model: 'deepseek-reasoner' } });
+    const mode = cfg.update({
+      connection: { id: 'deepseek', modelMode: 'manual', model: 'deepseek-reasoner' },
+    });
     const dsc = mode.state.connections.find((c) => c.id === 'deepseek');
     const glmc = mode.state.connections.find((c) => c.id === 'glm');
     if (dsc.model !== 'deepseek-reasoner') throw new Error('另一条连接的手动模型未生效');
     if (glmc.modelMode !== 'auto' || glmc.model !== 'glm-4.7-flash')
       throw new Error('修改一条连接影响了另一条');
-    if (cfg.secrets().apiKey !== 'sk-glm-secret-123456') throw new Error('改模式不应改当前连接密钥');
+    if (cfg.secrets().apiKey !== 'sk-glm-secret-123456')
+      throw new Error('改模式不应改当前连接密钥');
     return true;
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -1488,11 +1508,20 @@ await acheck('旧配置零迁移：单份 endpoint/model/keyRef 自动变成 pri
   const dir = mkdtempSync(join(tmpdir(), 'aichat-migrate-'));
   try {
     const cfg = createAiChatConfig({ dir });
-    cfg.update({ endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: 'sk-legacy-test-123' });
+    cfg.update({
+      endpoint: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat',
+      apiKey: 'sk-legacy-test-123',
+    });
     const raw = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'));
     writeFileSync(
       join(dir, 'config.json'),
-      JSON.stringify({ version: 1, endpoint: raw.connections[0].endpoint, model: raw.connections[0].model, keyRef: raw.connections[0].keyRef }),
+      JSON.stringify({
+        version: 1,
+        endpoint: raw.connections[0].endpoint,
+        model: raw.connections[0].model,
+        keyRef: raw.connections[0].keyRef,
+      }),
       'utf8',
     );
     const migrated = createAiChatConfig({ dir });

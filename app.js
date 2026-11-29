@@ -10192,10 +10192,11 @@ function renderAiChatConfig(cfg) {
     '</div>';
 
   const done = $('aiCfgDone');
-  if (done) done.addEventListener('click', () => {
-    delete box.dataset.collapsed;
-    renderAiChatConfig(c);
-  });
+  if (done)
+    done.addEventListener('click', () => {
+      delete box.dataset.collapsed;
+      renderAiChatConfig(c);
+    });
   box.querySelectorAll('[data-use]').forEach((btn) => {
     btn.addEventListener('click', () => void apply({ activeId: btn.dataset.use }));
   });
@@ -10203,42 +10204,48 @@ function renderAiChatConfig(cfg) {
     btn.addEventListener('click', () => {
       const id = btn.dataset.del;
       const conn = conns.find((x) => x.id === id);
-      if (!window.confirm('删除连接「' + (conn ? conn.label : id) + '」？密钥密文仍会保留在本机。')) return;
+      if (!window.confirm('删除连接「' + (conn ? conn.label : id) + '」？密钥密文仍会保留在本机。'))
+        return;
       void apply({ removeConnectionId: id });
     });
   });
   if (active) {
     box.querySelectorAll('[data-mode]').forEach((btn) => {
-      btn.addEventListener('click', () =>
-        void apply({ connection: { id: active.id, modelMode: btn.dataset.mode } }),
+      btn.addEventListener(
+        'click',
+        () => void apply({ connection: { id: active.id, modelMode: btn.dataset.mode } }),
       );
     });
     const applyAuto = $('aiCfgApplyAuto');
-    if (applyAuto) applyAuto.addEventListener('click', () => {
-      const v = $('aiCfgAutoModel').value.trim();
-      if (!v) return setErr('请填写自动使用的模型名');
-      void apply({ connection: { id: active.id, autoModel: v } });
-    });
+    if (applyAuto)
+      applyAuto.addEventListener('click', () => {
+        const v = $('aiCfgAutoModel').value.trim();
+        if (!v) return setErr('请填写自动使用的模型名');
+        void apply({ connection: { id: active.id, autoModel: v } });
+      });
     const applyModel = $('aiCfgApplyModel');
-    if (applyModel) applyModel.addEventListener('click', () => {
-      const sel = $('aiCfgModelSelect');
-      const chosen = sel ? sel.value : '';
-      const v = chosen === '__custom__' || !chosen ? $('aiCfgModelCustom').value.trim() : chosen;
-      if (!v) return setErr('请选择或填写模型名');
-      const models = (active.models || []).filter((m) => m.id !== v);
-      models.push({ id: v, label: v, note: '自定义' });
-      void apply({ connection: { id: active.id, modelMode: 'manual', model: v, models } });
-    });
+    if (applyModel)
+      applyModel.addEventListener('click', () => {
+        const sel = $('aiCfgModelSelect');
+        const chosen = sel ? sel.value : '';
+        const v = chosen === '__custom__' || !chosen ? $('aiCfgModelCustom').value.trim() : chosen;
+        if (!v) return setErr('请选择或填写模型名');
+        const models = (active.models || []).filter((m) => m.id !== v);
+        models.push({ id: v, label: v, note: '自定义' });
+        void apply({ connection: { id: active.id, modelMode: 'manual', model: v, models } });
+      });
     const select = $('aiCfgModelSelect');
-    if (select) select.addEventListener('change', () => {
-      const custom = $('aiCfgModelCustom');
-      if (custom) custom.style.display = select.value === '__custom__' ? '' : 'none';
-      const noteEl = $('aiCfgModelNote');
-      if (noteEl)
-        noteEl.textContent = select.value === '__custom__'
-          ? '自定义模型名：请确认该端点支持此 ID。'
-          : modelNote(select.value);
-    });
+    if (select)
+      select.addEventListener('change', () => {
+        const custom = $('aiCfgModelCustom');
+        if (custom) custom.style.display = select.value === '__custom__' ? '' : 'none';
+        const noteEl = $('aiCfgModelNote');
+        if (noteEl)
+          noteEl.textContent =
+            select.value === '__custom__'
+              ? '自定义模型名：请确认该端点支持此 ID。'
+              : modelNote(select.value);
+      });
   }
 
   let pickedProvider = null;
@@ -10261,38 +10268,44 @@ function renderAiChatConfig(cfg) {
     });
   });
   const addSave = $('aiCfgAddSave');
-  if (addSave) addSave.addEventListener('click', () => {
-    const endpoint = $('aiCfgEndpoint').value.trim();
-    const autoModel = $('aiCfgModel').value.trim();
-    const others = $('aiCfgModelsInput').value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
-    const key = $('aiCfgKey').value;
-    if (!endpoint) return setErr('请填写 API 地址');
-    if (!autoModel) return setErr('请填写自动 / 默认模型名');
-    const loopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(endpoint);
-    if (!key && !loopback) return setErr('请填写 API Key（本机回环服务可留空）');
-    const ids = [...new Set([autoModel, ...others])];
-    const models = ids.map((id) => {
-      const pm = presets.find((p) => p.model === id);
-      return { id, label: pm ? pm.short || pm.label : id, note: pm ? pm.note : '' };
-    });
-    const id = 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-    void apply(
-      {
-        connection: {
-          id,
-          label: pickedProvider ? pickedProvider.label : autoModel,
-          endpoint,
-          apiKey: key,
-          modelMode: 'auto',
-          autoModel,
-          model: autoModel,
-          models,
+  if (addSave)
+    addSave.addEventListener('click', () => {
+      const endpoint = $('aiCfgEndpoint').value.trim();
+      const autoModel = $('aiCfgModel').value.trim();
+      const others = $('aiCfgModelsInput')
+        .value.split(/[,，]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const key = $('aiCfgKey').value;
+      if (!endpoint) return setErr('请填写 API 地址');
+      if (!autoModel) return setErr('请填写自动 / 默认模型名');
+      const loopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(
+        endpoint,
+      );
+      if (!key && !loopback) return setErr('请填写 API Key（本机回环服务可留空）');
+      const ids = [...new Set([autoModel, ...others])];
+      const models = ids.map((id) => {
+        const pm = presets.find((p) => p.model === id);
+        return { id, label: pm ? pm.short || pm.label : id, note: pm ? pm.note : '' };
+      });
+      const id = 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      void apply(
+        {
+          connection: {
+            id,
+            label: pickedProvider ? pickedProvider.label : autoModel,
+            endpoint,
+            apiKey: key,
+            modelMode: 'auto',
+            autoModel,
+            model: autoModel,
+            models,
+          },
+          activeId: id,
         },
-        activeId: id,
-      },
-      true,
-    );
-  });
+        true,
+      );
+    });
 }
 
 /** 抽屉面板：配置区 + 快捷指令 + 聊天流 + 输入条 */

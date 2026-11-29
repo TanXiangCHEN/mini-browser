@@ -212,34 +212,51 @@ function normalizeModels(value) {
   const out = [];
   const seen = new Set();
   for (const m of value.slice(0, MAX_MODELS)) {
-    const id = String(m?.id ?? m?.model ?? "").trim().slice(0, MAX_MODEL);
+    const id = String(m?.id ?? m?.model ?? "")
+      .trim()
+      .slice(0, MAX_MODEL);
     if (!id || seen.has(id)) continue;
     seen.add(id);
     out.push({
       id,
-      label: String(m?.label || id).trim().slice(0, MAX_LABEL),
-      note: String(m?.note || "").trim().slice(0, 300),
+      label: String(m?.label || id)
+        .trim()
+        .slice(0, MAX_LABEL),
+      note: String(m?.note || "")
+        .trim()
+        .slice(0, 300),
     });
   }
   return out;
 }
 
 function normalizeConnection(raw) {
-  const id = String(raw?.id || "").trim().slice(0, 64);
+  const id = String(raw?.id || "")
+    .trim()
+    .slice(0, 64);
   if (!ID_RE.test(id)) return null;
   return {
     id,
-    label: String(raw?.label || "").trim().slice(0, MAX_LABEL) || id,
+    label:
+      String(raw?.label || "")
+        .trim()
+        .slice(0, MAX_LABEL) || id,
     endpoint: String(raw?.endpoint || "")
       .trim()
       .slice(0, MAX_ENDPOINT)
       .replace(/\/+$/, ""),
     keyRef: String(raw?.keyRef || "").slice(0, 200),
-    keyId: String(raw?.keyId || "").trim().slice(0, 120),
+    keyId: String(raw?.keyId || "")
+      .trim()
+      .slice(0, 120),
     models: normalizeModels(raw?.models),
-    autoModel: String(raw?.autoModel || "").trim().slice(0, MAX_MODEL),
+    autoModel: String(raw?.autoModel || "")
+      .trim()
+      .slice(0, MAX_MODEL),
     modelMode: raw?.modelMode === "manual" ? "manual" : "auto",
-    model: String(raw?.model || "").trim().slice(0, MAX_MODEL),
+    model: String(raw?.model || "")
+      .trim()
+      .slice(0, MAX_MODEL),
   };
 }
 
@@ -291,8 +308,11 @@ export function createAiChatConfig({ dir, onLog } = {}) {
     try {
       writeFileSync(
         file,
-        JSON.stringify({ version: 2, activeId: cache.activeId, connections: cache.connections }, null, 2) +
-          "\n",
+        JSON.stringify(
+          { version: 2, activeId: cache.activeId, connections: cache.connections },
+          null,
+          2,
+        ) + "\n",
         "utf8",
       );
     } catch (e) {
@@ -352,7 +372,8 @@ export function createAiChatConfig({ dir, onLog } = {}) {
       connections: cache.connections.map((c) => ({ ...c, models: [...c.models] })),
     };
 
-    const legacy = patch.endpoint !== undefined || patch.model !== undefined || patch.apiKey !== undefined;
+    const legacy =
+      patch.endpoint !== undefined || patch.model !== undefined || patch.apiKey !== undefined;
     if (legacy) {
       let c = next.connections.find((x) => x.id === next.activeId);
       if (!c) {
@@ -374,7 +395,9 @@ export function createAiChatConfig({ dir, onLog } = {}) {
 
     if (patch.connection && typeof patch.connection === "object") {
       const p = patch.connection;
-      let id = String(p.id || "").trim().slice(0, 64);
+      let id = String(p.id || "")
+        .trim()
+        .slice(0, 64);
       if (!id) id = "c-" + Date.now().toString(36);
       if (!ID_RE.test(id)) return { ok: false, error: "连接标识只能用字母、数字、下划线和连字符" };
       let c = next.connections.find((x) => x.id === id);
@@ -428,7 +451,11 @@ export function createAiChatConfig({ dir, onLog } = {}) {
   function secrets() {
     const active = activeConn();
     return active
-      ? { endpoint: active.endpoint, model: effectiveModel(active), apiKey: vault.open(active.keyRef) }
+      ? {
+          endpoint: active.endpoint,
+          model: effectiveModel(active),
+          apiKey: vault.open(active.keyRef),
+        }
       : { endpoint: "", model: "", apiKey: "" };
   }
 

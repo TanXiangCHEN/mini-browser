@@ -63,13 +63,31 @@ const PROVIDERS: Provider[] = [
     note: '同一 Key 可切换快省 / 强推理模型。',
     models: [
       { id: 'deepseek-flash', label: 'V4.1-Flash-1017（快省）', note: '日常对话、看图默认用' },
-      { id: 'deepseek-v4-pro', label: 'V4-Pro-0813（强推理）', note: '复杂推理/代码才用，更慢更贵' },
+      {
+        id: 'deepseek-v4-pro',
+        label: 'V4-Pro-0813（强推理）',
+        note: '复杂推理/代码才用，更慢更贵',
+      },
       { id: 'deepseek-chat', label: 'deepseek-chat（旧名）' },
       { id: 'deepseek-reasoner', label: 'deepseek-reasoner（旧名）' },
     ],
   },
-  { id: 'kimi', label: 'Kimi', endpoint: 'https://api.moonshot.cn/v1', autoModel: 'moonshot-v1-8k', note: '', models: [{ id: 'moonshot-v1-8k', label: '8k' }] },
-  { id: 'ollama', label: 'Ollama', endpoint: 'http://127.0.0.1:11434/v1', autoModel: 'qwen2.5:7b', note: '', models: [{ id: 'qwen2.5:7b', label: '7b' }] },
+  {
+    id: 'kimi',
+    label: 'Kimi',
+    endpoint: 'https://api.moonshot.cn/v1',
+    autoModel: 'moonshot-v1-8k',
+    note: '',
+    models: [{ id: 'moonshot-v1-8k', label: '8k' }],
+  },
+  {
+    id: 'ollama',
+    label: 'Ollama',
+    endpoint: 'http://127.0.0.1:11434/v1',
+    autoModel: 'qwen2.5:7b',
+    note: '',
+    models: [{ id: 'qwen2.5:7b', label: '7b' }],
+  },
 ];
 
 const CONNS: Conn[] = [
@@ -183,7 +201,9 @@ describe('AI Chat 多连接模型选择栏', () => {
     expect(h.el('aiCfgModel').value).toBe('glm-4.7-flash');
     expect(h.el('aiCfgModelsInput').value).toContain('glm-5.3-flash');
     expect(h.el('aiCfgKey').value).toBe(keyBefore);
-    expect((h.doc.getElementById('aiCfgPresetNote') as unknown as HTMLElement).textContent).toContain('免费');
+    expect(
+      (h.doc.getElementById('aiCfgPresetNote') as unknown as HTMLElement).textContent,
+    ).toContain('免费');
   });
 
   it('已就绪收起态显示当前连接/模式/掩码，点模型名展开连接列表', () => {
@@ -198,7 +218,9 @@ describe('AI Chat 多连接模型选择栏', () => {
     h.click('#aiCfgPick');
     const uses = h.box.querySelectorAll('[data-use]');
     expect(uses.length).toBe(CONNS.length);
-    expect((h.box.querySelector('.ai-cfg-conn.active') as unknown as HTMLElement).textContent).toContain('智谱 GLM');
+    expect(
+      (h.box.querySelector('.ai-cfg-conn.active') as unknown as HTMLElement).textContent,
+    ).toContain('智谱 GLM');
   });
 
   it('点已存密钥的连接一键切换，只传 activeId 不传 Key', async () => {
@@ -228,7 +250,9 @@ describe('AI Chat 多连接模型选择栏', () => {
     expect(h.calls[0].connection).toMatchObject({ id: 'glm', modelMode: 'manual' });
     const select = h.el('aiCfgModelSelect') as unknown as HTMLSelectElement;
     expect(select).not.toBeNull();
-    expect((h.box.querySelector('.ai-cfg-manual') as unknown as HTMLElement).getAttribute('style')).toContain('display:flex');
+    expect(
+      (h.box.querySelector('.ai-cfg-manual') as unknown as HTMLElement).getAttribute('style'),
+    ).toContain('display:flex');
     expect(select.options.length).toBe(PROVIDERS[0].models.length + 1); // 模型 + 自定义项
     expect(Array.from(select.options).some((o) => o.value === 'glm-5.3-flash')).toBe(true);
   });
@@ -243,9 +267,11 @@ describe('AI Chat 多连接模型选择栏', () => {
     const note = h.el('aiCfgModelNote') as unknown as HTMLElement;
     expect(note.textContent).toContain('复杂推理');
     select.value = 'deepseek-flash';
-    const EventCtor = (h.doc.defaultView as unknown as {
-      Event: new (type: string) => Event;
-    }).Event;
+    const EventCtor = (
+      h.doc.defaultView as unknown as {
+        Event: new (type: string) => Event;
+      }
+    ).Event;
     select.dispatchEvent(new EventCtor('change'));
     expect(note.textContent).toContain('日常对话');
   });
