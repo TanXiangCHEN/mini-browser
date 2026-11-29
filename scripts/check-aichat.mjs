@@ -1314,13 +1314,16 @@ check('UI：token 用量在状态行与对话栏展示，且仅在有数据时�
 
 /* ==================== 多连接 + 同一 Key 下自动/手动选模型 ==================== */
 
-check('模型模板：供应商分组、自动档在模型列表内，DeepSeek 含通用 / 推理两档', () => {
+check('模型模板：供应商分组、自动档在模型列表内，DeepSeek 含快省 / 强推理两档', () => {
   if (!Array.isArray(AI_CHAT_PROVIDERS) || AI_CHAT_PROVIDERS.length < 4)
     throw new Error('供应商模板表为空或过少');
   const ds = AI_CHAT_PROVIDERS.find((p) => p.id === 'deepseek');
   if (!ds || ds.models.length < 2) throw new Error('DeepSeek 未列出同一 Key 下的多模型');
-  if (!ds.models.some((m) => m.id === 'deepseek-chat')) throw new Error('DeepSeek 缺通用档');
-  if (!ds.models.some((m) => m.id === 'deepseek-reasoner')) throw new Error('DeepSeek 缺推理档');
+  if (!ds.models.some((m) => m.id === 'deepseek-flash')) throw new Error('DeepSeek 缺 V4.1-Flash 快省档');
+  if (!ds.models.some((m) => m.id === 'deepseek-v4-pro')) throw new Error('DeepSeek 缺 V4-Pro 强推理档');
+  if (!ds.models.some((m) => m.id === 'deepseek-chat')) throw new Error('DeepSeek 旧别名应保留兼容');
+  if (!ds.models.some((m) => m.id === 'deepseek-reasoner')) throw new Error('DeepSeek 旧推理别名应保留兼容');
+  if (ds.autoModel !== 'deepseek-flash') throw new Error('DeepSeek 自动档应用快省模型');
   for (const p of AI_CHAT_PROVIDERS) {
     const v = validateEndpoint(p.endpoint);
     if (!v.ok) throw new Error(`供应商 ${p.id} 端点非法：${v.error}`);
@@ -1330,6 +1333,23 @@ check('模型模板：供应商分组、自动档在模型列表内，DeepSeek �
   }
   const glm = AI_CHAT_PROVIDERS.find((p) => p.id === 'glm');
   if (glm.autoModel !== 'glm-4.7-flash') throw new Error('智谱自动档应优先免费模型');
+  return true;
+});
+
+check('DeepSeek 模型说明：版本名只写在文案，API 用正确 ID，并按任务给出选型建议', () => {
+  const flash = AI_CHAT_PRESETS.find((p) => p.id === 'deepseek-flash');
+  const pro = AI_CHAT_PRESETS.find((p) => p.id === 'deepseek-v4-pro');
+  if (!flash || !pro) throw new Error('缺少 DeepSeek 两档模板');
+  if (flash.model !== 'deepseek-flash' || pro.model !== 'deepseek-v4-pro')
+    throw new Error('API 模型 ID 必须是 deepseek-flash / deepseek-v4-pro');
+  if (!/V4\.1-Flash-1017/.test(flash.label) || !/V4-Pro-0813/.test(pro.label))
+    throw new Error('文案未标出模型版本名');
+  if (!/日常|看图|操作网页/.test(flash.note)) throw new Error('快省档缺适用场景说明');
+  if (!/复杂推理|代码|数学/.test(pro.note)) throw new Error('强推理档缺适用场景说明');
+  if (!/更慢更贵|不支持图片/.test(pro.note)) throw new Error('强推理档缺取舍提示');
+  // 带日期的版本名是展示名，不是 API ID：写进 model 会 400
+  for (const bad of ['deepseek-v4-1-flash-1017', 'deepseek-v4-pro-0813'])
+    if (AI_CHAT_PRESETS.some((p) => p.model === bad)) throw new Error(`${bad} 不能作为 API 模型 ID`);
   return true;
 });
 

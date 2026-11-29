@@ -59,11 +59,13 @@ const PROVIDERS: Provider[] = [
     id: 'deepseek',
     label: 'DeepSeek',
     endpoint: 'https://api.deepseek.com/v1',
-    autoModel: 'deepseek-chat',
-    note: '同一 Key 可切换通用 / 推理模型。',
+    autoModel: 'deepseek-flash',
+    note: '同一 Key 可切换快省 / 强推理模型。',
     models: [
-      { id: 'deepseek-chat', label: 'deepseek-chat（通用）' },
-      { id: 'deepseek-reasoner', label: 'deepseek-reasoner（推理）' },
+      { id: 'deepseek-flash', label: 'V4.1-Flash-1017（快省）', note: '日常对话、看图默认用' },
+      { id: 'deepseek-v4-pro', label: 'V4-Pro-0813（强推理）', note: '复杂推理/代码才用，更慢更贵' },
+      { id: 'deepseek-chat', label: 'deepseek-chat（旧名）' },
+      { id: 'deepseek-reasoner', label: 'deepseek-reasoner（旧名）' },
     ],
   },
   { id: 'kimi', label: 'Kimi', endpoint: 'https://api.moonshot.cn/v1', autoModel: 'moonshot-v1-8k', note: '', models: [{ id: 'moonshot-v1-8k', label: '8k' }] },
@@ -91,8 +93,8 @@ const CONNS: Conn[] = [
     maskedKey: 'sk-***xyz',
     ready: true,
     modelMode: 'manual',
-    model: 'deepseek-reasoner',
-    autoModel: 'deepseek-chat',
+    model: 'deepseek-v4-pro',
+    autoModel: 'deepseek-flash',
     models: PROVIDERS[1].models,
   },
 ];
@@ -231,6 +233,23 @@ describe('AI Chat 多连接模型选择栏', () => {
     expect(Array.from(select.options).some((o) => o.value === 'glm-5.3-flash')).toBe(true);
   });
 
+  it('手动档显示所选模型的适用场景，切换 DeepSeek 快省/强推理即时更新说明', async () => {
+    const h = makeHarness(true);
+    h.cfg.activeId = 'deepseek';
+    h.render(h.cfg);
+    h.click('#aiCfgPick');
+    const select = h.el('aiCfgModelSelect') as unknown as HTMLSelectElement;
+    expect(select.value).toBe('deepseek-v4-pro');
+    const note = h.el('aiCfgModelNote') as unknown as HTMLElement;
+    expect(note.textContent).toContain('复杂推理');
+    select.value = 'deepseek-flash';
+    const EventCtor = (h.doc.defaultView as unknown as {
+      Event: new (type: string) => Event;
+    }).Event;
+    select.dispatchEvent(new EventCtor('change'));
+    expect(note.textContent).toContain('日常对话');
+  });
+
   it('添加连接：模板预填后填写 Key，一次性提交连接与 activeId', async () => {
     const h = makeHarness();
     h.render(h.cfg);
@@ -242,10 +261,10 @@ describe('AI Chat 多连接模型选择栏', () => {
     const patch = h.calls[0];
     const conn = patch.connection as Record<string, unknown>;
     expect(conn.endpoint).toBe('https://api.deepseek.com/v1');
-    expect(conn.autoModel).toBe('deepseek-chat');
+    expect(conn.autoModel).toBe('deepseek-flash');
     expect(conn.modelMode).toBe('auto');
     expect(conn.apiKey).toBe('sk-user-secret');
     expect(patch.activeId).toBe(conn.id);
-    expect((conn.models as Model[]).map((m) => m.id)).toContain('deepseek-reasoner');
+    expect((conn.models as Model[]).map((m) => m.id)).toContain('deepseek-v4-pro');
   });
 });

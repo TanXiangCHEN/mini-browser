@@ -10005,6 +10005,12 @@ function renderAiChatConfig(cfg) {
   const presets = Array.isArray(c.presets) ? c.presets : [];
   const active = conns.find((x) => x.id === c.activeId) || null;
   const modeText = (x) => (x && x.modelMode === 'manual' ? '手动' : '自动');
+  const modelNote = (id) => {
+    const m = (active?.models || []).find((x) => x.id === id);
+    if (m?.note) return m.note;
+    const p = presets.find((x) => x.model === id);
+    return p?.note || '自定义模型名：请确认该端点支持此 ID。';
+  };
   const setErr = (msg) => {
     const el = $('aiCfgErr');
     if (el) el.textContent = msg || '';
@@ -10117,7 +10123,7 @@ function renderAiChatConfig(cfg) {
       (autoMode ? '' : ' on') +
       '" data-mode="manual" type="button">手动选择</button>' +
       '</div>' +
-      '<div class="ai-cfg-mode-note">自动 = 用该服务推荐档（智谱优先免费）；手动 = 从同一 Key 下指定模型。切换即时保存。</div>' +
+      '<div class="ai-cfg-mode-note">自动 = 用该服务推荐档（智谱优先免费、DeepSeek 优先快省）；手动 = 同一 Key 下按任务挑模型，下方附适用场景。切换即时保存。</div>' +
       '<div class="ai-cfg-auto" style="display:' +
       (autoMode ? 'flex' : 'none') +
       '">' +
@@ -10134,6 +10140,9 @@ function renderAiChatConfig(cfg) {
       '</select>' +
       '<input id="aiCfgModelCustom" type="text" spellcheck="false" placeholder="自定义模型名" style="display:none">' +
       '<button class="btn ghost" id="aiCfgApplyModel" type="button">应用</button>' +
+      '</div>' +
+      '<div class="ai-cfg-model-note" id="aiCfgModelNote">' +
+      esc(modelNote(active.model)) +
       '</div>' +
       '</div>';
   }
@@ -10224,6 +10233,11 @@ function renderAiChatConfig(cfg) {
     if (select) select.addEventListener('change', () => {
       const custom = $('aiCfgModelCustom');
       if (custom) custom.style.display = select.value === '__custom__' ? '' : 'none';
+      const noteEl = $('aiCfgModelNote');
+      if (noteEl)
+        noteEl.textContent = select.value === '__custom__'
+          ? '自定义模型名：请确认该端点支持此 ID。'
+          : modelNote(select.value);
     });
   }
 

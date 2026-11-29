@@ -5413,6 +5413,16 @@ body.ai-chat-fullscreen .chat-side {
   flex: 1 1 auto;
   min-width: 0;
 }
+.ai-cfg-model-note {
+  margin-top: 6px;
+  padding: 7px 9px;
+  border-left: 2px solid var(--accent);
+  border-radius: var(--r-sm);
+  background: var(--chrome);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  line-height: 1.55;
+}
 .ai-quick {
   flex: 0 0 auto;
   display: flex;
