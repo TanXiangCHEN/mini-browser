@@ -7,9 +7,11 @@
  *
  * 常用：
  *   npm run build                 # NSIS 安装版
+ *   npm run build:signed         # 签名版（默认用本机自签名证书，仅供内测）
  *   npm run build:portable       # 免安装单文件
  *   npm run build:check          # dry-run，只验证配置与命令
  *   npm run build -- --keep 8    # 保留最近 8 个版本
+ *   npm run build -- --sign --sign-mode store   # 用商店/硬件证书签名
  *
  * 打包前自动跑 P0 安全门禁（scripts/check-security.mjs --gate）：
  * 沙箱被关、白名单回退、运行文件缺失、UA 与内核版本不一致时直接阻断。
@@ -55,6 +57,10 @@ const require = createRequire(import.meta.url);
 const { has, value } = parseArgs(process.argv.slice(2));
 const portable = has('--portable');
 const dryRun = has('--dry-run');
+/** 签名：默认关；--sign 时在写清单哈希之前签，避免签名改哈希导致通道校验失败 */
+const sign = has('--sign');
+const signMode = value('--sign-mode', 'local');
+const SIGN_MODES = new Set(['local', 'store', 'pfx']);
 /**
  * 保留策略：默认只留最近 3 个可回滚版本。
  *
@@ -128,6 +134,39 @@ function runSecurityGate() {
       '安全门禁未通过，已阻断打包。先跑 npm run security:check 看明细；' +
         '确需临时绕过请显式追加 --skip-security-check。',
     );
+  }
+}
+
+/**
+ * 安装包签名（可选）：必须在计算 sha256 / 写清单之前完成。
+ * scripts/sign-installer.ps1 会自检证书链并在签名后同步清单哈希；
+ * 这里传 -Installer 指向刚重命名的产物，因此它不会误改旧版本的清单。
+ */
+function runSigning(installerPath) {
+  if (!SIGN_MODES.has(signMode)) {
+    throw new Error(`未知签名模式 ${signMode}；可选：${[...SIGN_MODES].join(' / ')}`);
+  }
+  if (process.platform !== 'win32') throw new Error('安装包签名仅支持 Windows');
+  const script = join(ROOT, 'scripts', 'sign-installer.ps1');
+  if (!existsSync(script)) throw new Error(`缺少签名脚本：${script}`);
+  console.log(`[build] 签名安装包（mode=${signMode}）…`);
+  const r = spawnSync(
+    'powershell',
+    [
+      '-NoProfile',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      script,
+      '-Installer',
+      installerPath,
+      '-Mode',
+      signMode,
+    ],
+    { cwd: ROOT, stdio: 'inherit', env: { ...process.env } },
+  );
+  if (r.error || r.status !== 0) {
+    throw new Error(`安装包签名失败：${r.error?.message || `退出码 ${r.status}`}`);
   }
 }
 
@@ -277,6 +316,8 @@ async function main() {
   const finalName = `MiniBrowser-${version}-${stamp}-${target}.exe`;
   renameSync(join(RELEASE, produced), join(RELEASE, finalName));
   const finalPath = join(RELEASE, finalName);
+  // 签名会改变文件哈希，必须早于 digest / manifest / latest 的写入
+  if (sign) runSigning(finalPath);
   const digest = await sha256(finalPath);
   const size = statSync(finalPath).size;
 
