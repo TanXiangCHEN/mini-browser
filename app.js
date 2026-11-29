@@ -2181,7 +2181,7 @@ function syncStage() {
     if (isStart) {
       window.omnibox.activate(null, layout.bounds);
       if (tab) renderStartPage();
-      if (window.resumeLiquid) window.resumeLiquid();
+      if ($('startPage').dataset.view === 'browse' && window.resumeLiquid) window.resumeLiquid();
       return;
     }
     if (tab.needsLoad && tab.url) {
@@ -2201,7 +2201,7 @@ function syncStage() {
   if (isStart) {
     hideFallback();
     if (tab) renderStartPage();
-    if (window.resumeLiquid) window.resumeLiquid();
+    if ($('startPage').dataset.view === 'browse' && window.resumeLiquid) window.resumeLiquid();
     return;
   }
 
@@ -3688,8 +3688,43 @@ function syncStartHud() {
   if (el && el.textContent !== next) el.textContent = next;
 }
 
+/** 起始页视图模式：ai（默认，一屏）/ browse（液态首屏 + 功能区）。
+ *  与档案快照无关，属于设备级 UI 偏好；不进 startPageSig，切换时不重建 DOM。 */
+const START_VIEW_KEY = 'mini-browser.start-view.v1';
+function readStartView() {
+  try {
+    return localStorage.getItem(START_VIEW_KEY) === 'browse' ? 'browse' : 'ai';
+  } catch (_) {
+    return 'ai';
+  }
+}
+function applyStartView(view) {
+  const next = view === 'browse' ? 'browse' : 'ai';
+  const page = $('startPage');
+  if (page) page.dataset.view = next;
+  try {
+    localStorage.setItem(START_VIEW_KEY, next);
+  } catch (_) {}
+  if (page) {
+    page.querySelectorAll('[data-start-view]').forEach((btn) => {
+      const on = btn.dataset.startView === next;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+  // 粒子场只在浏览模式跑：AI 模式立即停帧，省电且不抢主线程
+  if (next === 'ai') {
+    if (window.__liquid && typeof window.__liquid.stop === 'function') window.__liquid.stop();
+  } else if (window.resumeLiquid) {
+    window.resumeLiquid();
+  }
+  if (typeof syncStartHud === 'function') syncStartHud();
+}
+
 function renderStartPage() {
   const page = $('startPage');
+  // 首次构建时把持久化的视图模式落到 DOM 上，供模板生成初始选中态
+  if (!page.dataset.view) page.dataset.view = readStartView();
   const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
   const isDark = document.documentElement.dataset.theme !== 'light';
   // 多窗口各有一份 UI；窗口号由 preload 注入，Web 模式下恒为 1
@@ -3706,7 +3741,7 @@ function renderStartPage() {
     state.history.slice(0, 6).map((h) => h.url + '|' + h.title),
   ]);
   if (page.dataset.built === '1' && page.dataset.sig === startPageSig) {
-    if (window.resumeLiquid) window.resumeLiquid();
+    if (page.dataset.view === 'browse' && window.resumeLiquid) window.resumeLiquid();
     return;
   }
   page.dataset.built = '1';
@@ -3751,10 +3786,17 @@ function renderStartPage() {
       </div>`;
 
   page.innerHTML = `
+    <!-- 模式切换条：滚动层之外的兄弟节点，固定在顶部，不随内容滚动 -->
+    <div class="start__modeswitch" role="tablist" aria-label="起始页模式">
+      <span class="start__modeswitch-track">
+        <button class="start__mode${page.dataset.view === 'browse' ? '' : ' on'}" type="button" role="tab" data-start-view="ai" aria-selected="${page.dataset.view === 'browse' ? 'false' : 'true'}"><i aria-hidden="true"></i>AI 模式</button>
+        <button class="start__mode${page.dataset.view === 'browse' ? ' on' : ''}" type="button" role="tab" data-start-view="browse" aria-selected="${page.dataset.view === 'browse' ? 'true' : 'false'}"><i aria-hidden="true"></i>浏览模式</button>
+      </span>
+    </div>
     <!-- 滚动层：状态条是它的兄弟节点，不参与滚动，也就遮不住任何内容 -->
     <div class="start__scroll">
     <!-- ==================== AI 首屏：参考 Tabbit 新标签页，数据仍全在本机 ==================== -->
-    <section class="ai-hero" id="aiHero" aria-label="AI 起始页">
+    <section class="ai-hero" id="aiHero" data-view-pane="ai" aria-label="AI 起始页">
       <div class="ai-hero__glow" aria-hidden="true"></div>
       <div class="ai-hero__mark" aria-hidden="true"><img src="app/brand.png" alt="" /></div>
       <h1 class="ai-hero__title">问网页，也问本机</h1>
@@ -3786,7 +3828,7 @@ function renderStartPage() {
       </div>
     </section>
     <!-- ==================== 液态雕塑首屏 ==================== -->
-    <section class="lb">
+    <section class="lb" data-view-pane="browse">
       <div class="lb__paper" aria-hidden="true"></div>
           <div class="lb__ghost" aria-hidden="true">MINI</div>
       <div class="lb__stage" aria-hidden="true"><canvas id="lbCanvas"></canvas></div>
@@ -3836,7 +3878,7 @@ function renderStartPage() {
     </section>
 
     <!-- ==================== 功能区 ==================== -->
-    <section class="lb__panel">
+    <section class="lb__panel" data-view-pane="browse">
       <div class="lb__panel-in">
         <div class="lb__sec">
           <div class="lb__sec-head">
@@ -3886,10 +3928,35 @@ function renderStartPage() {
       <span class="hd hd--right"><i>WINDOW</i><b>${winNo}</b></span>
     </footer>`;
 
-  // 初始化粒子雕塑（每次重渲染都要重新绑定），但**不挡首帧**。
-  // 实测这段粒子场构建 ≈70ms（约占首屏「窗口→首帧」的五分之一）：
-  // 它是纯装饰，用户先看到完整的搜索框/快捷入口更重要，粒子晚三两帧出现即可。
-  scheduleLiquidInit();
+  // 粒子雕塑只在浏览模式排期初始化：AI 模式是一屏表单，粒子场既看不到也会空转。
+  // 切到浏览模式时再调 scheduleLiquidInit()；停帧在同函数里的 applyStartView('ai') 完成。
+  if (page.dataset.view === 'browse') scheduleLiquidInit();
+
+  /* ---------- 模式切换 ---------- */
+  const modeButtons = page.querySelectorAll('[data-start-view]');
+  modeButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const view = btn.dataset.startView;
+      if (view === page.dataset.view) return;
+      applyStartView(view);
+      if (view === 'browse') scheduleLiquidInit();
+      const scroller = page.querySelector('.start__scroll');
+      if (scroller) scroller.scrollTop = 0;
+    });
+  });
+  // 左右方向键在 tablist 内切换模式，符合 role=tablist 键盘约定
+  const switcher = page.querySelector('.start__modeswitch');
+  if (switcher) {
+    switcher.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const next = page.dataset.view === 'ai' ? 'browse' : 'ai';
+      applyStartView(next);
+      if (next === 'browse') scheduleLiquidInit();
+      const target = page.querySelector(`[data-start-view="${next}"]`);
+      if (target) target.focus({ preventScroll: true });
+    });
+  }
 
   /* ---------- 搜索 ---------- */
   const input = page.querySelector('#startInput');

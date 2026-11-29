@@ -3171,8 +3171,9 @@ html[data-theme='dark'] .lb__paper {
 .lb__eyebrow,
 .lb__hint {
   text-shadow:
-    0 0 2px var(--halo),
-    0 1px 3px var(--halo);
+    0 0 3px var(--halo),
+    0 0 6px var(--halo),
+    0 1px 4px var(--halo);
 }
 
 /* ---------- 顶栏 ---------- */
@@ -3184,17 +3185,8 @@ html[data-theme='dark'] .lb__paper {
   gap: clamp(14px, 2vw, 26px);
   padding: clamp(18px, 3.2vh, 30px) clamp(20px, 4.4vw, 58px);
 }
-/* 顶栏纸底：墨迹会漂到顶栏，矮窗口下导航正好落在亮带峰值上（实测「书签」整字糊掉）。
-   只给顶栏铺一层向下淡出的纸色，墨迹从纸边之后才浮现 —— 不切硬边，也不改构图。
-   z-index:-1 落在顶栏自己的层叠上下文里：盖住 canvas（z2），又压不住顶栏文字。 */
-.lb__top::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 -26px;
-  z-index: -1;
-  pointer-events: none;
-  background: linear-gradient(to bottom, var(--paper) 0%, var(--paper) 62%, transparent 100%);
-}
+/* 顶栏保持透明，让彩色墨迹一路铺到最上方；文字可读性交给上面 .lb__logo /
+   .lb__nav button 的 --halo 字形光晕，不再用整条纸底遮罩切断彩带。 */
 .lb__logo {
   flex: 0 0 auto;
   display: inline-flex;
@@ -6783,6 +6775,96 @@ html[data-theme='light'] {
 }
 
 /* ---- 新标签页 AI 首屏 ---- */
+/* ---- 起始页模式切换：固定条 + 互斥视图 ---- */
+/* 透明浮层：不占流、不铺深色纸条，直接浮在视图内容之上 */
+.start__modeswitch {
+  position: absolute;
+  top: var(--sp-2);
+  left: 25%;
+  z-index: 8;
+  display: flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+/* 紧凑玻璃分段控件：外壳一层玻璃底 + 内描边，选中项用主题色柔光浮起 */
+.start__modeswitch-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-pill);
+  background: var(--ghost);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.start__mode {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 3px var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink-3);
+  font-size: var(--fs-xs);
+  line-height: 1.4;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+.start__mode i {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: currentColor;
+  opacity: 0.55;
+}
+.start__mode[data-start-view='ai'] i {
+  background: var(--warm);
+}
+.start__mode[data-start-view='browse'] i {
+  background: var(--brand);
+}
+.start__mode:hover {
+  color: var(--ink);
+  background: var(--paper);
+}
+.start__mode:active {
+  transform: translateY(1px);
+}
+.start__mode:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+.start__mode.on {
+  border-color: transparent;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14);
+}
+.start__mode[data-start-view='ai'].on {
+  background: linear-gradient(135deg, var(--warm), var(--warm-strong));
+  color: var(--warm-ink);
+  box-shadow: 0 2px 10px var(--warm-ring);
+}
+.start__mode[data-start-view='browse'].on {
+  background: linear-gradient(135deg, var(--brand), var(--brand-strong));
+  color: var(--brand-ink);
+  box-shadow: 0 2px 10px var(--brand-ring);
+}
+.start__mode.on i {
+  background: currentColor;
+  opacity: 1;
+}
+/* 两个视图互斥：AI 模式只留一屏表单，浏览模式保留液态首屏 + 功能区 */
+.start[data-view='ai'] .lb[data-view-pane],
+.start[data-view='ai'] .lb__panel[data-view-pane],
+.start[data-view='browse'] .ai-hero[data-view-pane] {
+  display: none;
+}
+
 .ai-hero {
   position: relative;
   min-height: 100%;
@@ -6991,6 +7073,44 @@ html[data-theme='light'] {
   .ai-hero__quick button {
     min-width: 0;
     flex: 1 1 42%;
+  }
+}
+/* 矮屏（含常见 768 高窗口）：压缩成真正的一屏，不再往下滚 */
+@media (max-height: 820px) {
+  .ai-hero {
+    gap: var(--sp-2);
+    padding-top: var(--sp-3);
+    padding-bottom: var(--sp-3);
+  }
+  .ai-hero__mark {
+    width: 64px;
+    height: 64px;
+  }
+  .ai-hero__mark img {
+    width: 48px;
+    height: 48px;
+  }
+  .ai-hero__title {
+    font-size: clamp(24px, 2.6vw, 34px);
+  }
+  .ai-hero__sub {
+    font-size: var(--fs-sm);
+    line-height: 1.5;
+  }
+  .ai-hero__input {
+    height: 36px;
+  }
+  .ai-hero__promos {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .ai-hero__promos button {
+    padding: var(--sp-1) var(--sp-2);
+    line-height: 1.35;
+  }
+  .ai-hero__quick button {
+    min-width: 0;
+    height: 48px;
+    flex: 1 1 0;
   }
 }
 

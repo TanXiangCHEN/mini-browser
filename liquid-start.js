@@ -1365,6 +1365,11 @@
   }
 
   function init() {
+    // AI 模式起始页是一屏表单，看不到粒子雕塑：直接从源头不初始化，
+    // 避免 DOMContentLoaded 自动启动后空转抢主线程。切到浏览模式再显式调用。
+    var hostEl = document.getElementById('startPage');
+    if (hostEl && hostEl.dataset.view === 'ai') return;
+
     if (S.teardown) {
       S.teardown();
       S.teardown = null;
