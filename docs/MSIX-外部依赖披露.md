@@ -16,6 +16,7 @@
 |---|---|---|---|---|
 | **命令行智能体 CLI**（REA / Codex / OpenCode 等任意用户指定命令） | 用户在圆桌面板添加「命令行智能体」嘉宾 | 否，用户自装 | **已禁用**：预设按钮与适配器下拉隐藏；`roundtable:add`/`config` 拒绝 `cli`；调度层 `allowCli=false` 时不进入 `spawn` | `electron/roundtable/adapters.mjs`、`engine.mjs`、`groups.mjs`、`app.js` |
 | **本机模型服务**（Ollama `http://127.0.0.1:11434`、OpenAI 兼容端点） | 用户主动配置「本地模型 / 兼容模型」嘉宾 | 否，用户自装 | 可选，默认关闭；端点强制回环地址，API Key 只经系统 DPAPI 加密落盘 | `electron/roundtable/adapters.mjs`、`electron/roundtable/secrets.mjs` |
+| **用户自行配置的 OpenAI 兼容端点 / 本机模型服务**（内置 AI 对话） | 用户在聊天侧栏填写 API 地址与模型名 | 否，用户自装或自购 | 可选，默认未配置；公网必须 https、回环可 http，API Key 经 DPAPI / AES-256-GCM 加密，聊天记录只在内存 | `electron/aichat/config.mjs`、`electron/aichat/client.mjs` |
 | **ffmpeg.exe** | 抓取媒体时按 PATH 查找；找不到就降级 | 否 | 可选；应用不下载、不安装 | `electron/main.mjs` 的 `findFfmpeg()` / `runFfmpeg()` |
 | **notepad.exe** | 用户在 AI 面板执行「隔离记事本演示」 | Windows 自带 | 可用；只操作应用自建临时文件，不读取用户文档 | `electron/desktop/agent-notepad-runner.mjs` |
 | **Windows 资源管理器** | 用户点「打开下载目录 / 定位下载文件 / 打开抓取目录」 | Windows 自带 | 可用；路径经白名单校验后才交给 `shell.openPath` | `electron/main.mjs` 的 `download:open` / `download:reveal` / `grabber:open-dir` |
@@ -30,12 +31,12 @@
 ### 中文
 
 > 本应用可独立完成浏览、标签管理、下载、广告过滤与本地数据管理，无需安装额外软件。
-> 可选功能说明：①「AI 圆桌」可连接您自行安装的本机模型服务（Ollama 或 OpenAI 兼容端点，仅限 127.0.0.1）；Microsoft Store 版本不提供外部命令行智能体接入。②媒体解析仅在您机器上已装有 ffmpeg 时自动启用，缺失时自动降级。③记事本、文件管理器与系统浏览器调用使用 Windows 自带组件，且均由您主动触发。④所有更新由 Microsoft Store 管理，本应用不下载或执行安装程序。
+> 可选功能说明：①「AI 圆桌」与「内置 AI 对话」可连接您自行配置的 OpenAI 兼容端点（公网仅 https）或本机模型服务（Ollama，127.0.0.1）；Microsoft Store 版本不提供外部命令行智能体接入。内置 AI 对话的聊天记录只保存在内存，关闭浏览器即清空。②媒体解析仅在您机器上已装有 ffmpeg 时自动启用，缺失时自动降级。③记事本、文件管理器与系统浏览器调用使用 Windows 自带组件，且均由您主动触发。④所有更新由 Microsoft Store 管理，本应用不下载或执行安装程序。
 
 ### English (for Partner Center)
 
 > This app performs all core browsing, tab management, downloads, content filtering and local data management without additional software.
-> Optional features: (1) the AI roundtable can connect to a local model service you install yourself (Ollama or an OpenAI-compatible endpoint on 127.0.0.1 only); the Microsoft Store build does not launch external CLI agents. (2) Media parsing is automatically enabled only if FFmpeg is already installed on your device, and gracefully degrades otherwise. (3) Notepad, File Explorer and the default browser are Windows built-in components, invoked only by your explicit action. (4) All updates are managed by the Microsoft Store; the app never downloads or executes an installer.
+> Optional features: (1) the AI roundtable and the built-in AI chat can connect to an OpenAI-compatible endpoint you configure yourself (https required for public hosts) or a local model service you install yourself (Ollama, 127.0.0.1); the Microsoft Store build does not launch external CLI agents. Built-in AI chat history stays in memory and is cleared when the browser closes. (2) Media parsing is automatically enabled only if FFmpeg is already installed on your device, and gracefully degrades otherwise. (3) Notepad, File Explorer and the default browser are Windows built-in components, invoked only by your explicit action. (4) All updates are managed by the Microsoft Store; the app never downloads or executes an installer.
 
 ## 4. 提交前自查
 
