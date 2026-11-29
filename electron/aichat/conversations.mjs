@@ -139,6 +139,7 @@ export function createConversationSet({ factory, onEvent, onLog } = {}) {
       running: !!c.session?.state?.().running,
       workEnabled: !!c.session?.state?.().workEnabled,
       messageCount: Number(c.session?.state?.().messageCount) || 0,
+      usage: c.session?.state?.().usage || { prompt: 0, completion: 0, calls: 0 },
       linkedTabs: c.session?.linkedTabList?.() || [],
     }));
   }

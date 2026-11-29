@@ -1,12 +1,20 @@
 /**
- * 内置 AI 对话 · 配置存储
+ * 内置 AI 对话 · 配置存储（多连接）
  *
- * 存什么：OpenAI 兼容端点（baseUrl）、模型名、API Key。
+ * 存什么：一条连接 = 一个 OpenAI 兼容端点 + 一个 API Key + 该 Key 下可选的多个模型。
+ * 为什么按连接存：同一个 Key 常能接多个模型（智谱 GLM-4.7/5.3、DeepSeek chat/reasoner），
+ * 用户会来回切换；把 Key 和模型绑在一起存，切换时不用重新粘贴密钥。
+ *
  * 怎么存：
- *   - 配置文件 userData/aichat/config.json 里只有 endpoint / model / vault 引用；
+ *   - 配置文件 userData/aichat/config.json 只存 endpoint / model / vault 引用；
  *   - API Key 明文只进密钥保险库（复用圆桌的 DPAPI / AES-GCM 保险库），
- *     独立子目录，避免与圆桌的 secrets.vault 互相覆盖；
+ *     一条连接一个 keyRef，切换连接不影响其他密钥；
  *   - 渲染层只能拿到 maskedKey（脱敏显示），永远拿不到明文。
+ *
+ * 模型选择两种模式：
+ *   - auto（自动）：用该连接的 autoModel（供应商推荐档，智谱优先免费）；
+ *   - manual（手动）：用用户在该连接模型列表里指定的 model。
+ * 模式切换与连接切换都不需要重新填 Key。
  *
  * 端点校验（与圆桌「仅回环」不同，这里允许公网 https——用户自己的密钥自己的配置）：
  *   - 公网必须 https（明文 http 会把 API Key 泄露给链路）；
@@ -19,6 +27,10 @@ import { createSecretVault } from "../roundtable/secrets.mjs";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]", "0.0.0.0"]);
 const MAX_ENDPOINT = 300;
 const MAX_MODEL = 120;
+const MAX_LABEL = 60;
+const MAX_CONNECTIONS = 20;
+const MAX_MODELS = 30;
+const ID_RE = /^[a-z0-9_-]{1,64}$/i;
 
 /**
  * 一键配置模板：只预填 endpoint + model，API Key 仍由用户自己填进保险库。
@@ -37,6 +49,8 @@ const MAX_MODEL = 120;
 export const AI_CHAT_PRESETS = [
   {
     id: "glm-4.7-flash",
+    provider: "glm",
+    short: "GLM-4.7-Flash（免费）",
     label: "智谱 GLM-4.7-Flash（免费）",
     endpoint: "https://open.bigmodel.cn/api/paas/v4",
     model: "glm-4.7-flash",
@@ -44,6 +58,8 @@ export const AI_CHAT_PRESETS = [
   },
   {
     id: "glm-5.3-flash",
+    provider: "glm",
+    short: "GLM-5.3-Flash（低价）",
     label: "智谱 GLM-5.3-Flash（低价）",
     endpoint: "https://open.bigmodel.cn/api/paas/v4",
     model: "glm-5.3-flash",
@@ -51,13 +67,26 @@ export const AI_CHAT_PRESETS = [
   },
   {
     id: "deepseek",
-    label: "DeepSeek",
+    provider: "deepseek",
+    short: "deepseek-chat（通用）",
+    label: "DeepSeek Chat",
     endpoint: "https://api.deepseek.com/v1",
     model: "deepseek-chat",
-    note: "国内直连，单价低；新用户额度会过期。",
+    note: "通用对话模型，国内直连、单价低；新用户额度会过期。",
+  },
+  {
+    id: "deepseek-reasoner",
+    provider: "deepseek",
+    short: "deepseek-reasoner（推理）",
+    label: "DeepSeek Reasoner",
+    endpoint: "https://api.deepseek.com/v1",
+    model: "deepseek-reasoner",
+    note: "同一 DeepSeek Key 可用；推理更强、响应更慢，计费以官网为准。",
   },
   {
     id: "kimi",
+    provider: "kimi",
+    short: "moonshot-v1-8k",
     label: "Kimi（月之暗面）",
     endpoint: "https://api.moonshot.cn/v1",
     model: "moonshot-v1-8k",
@@ -65,10 +94,56 @@ export const AI_CHAT_PRESETS = [
   },
   {
     id: "ollama",
+    provider: "ollama",
+    short: "qwen2.5:7b",
     label: "Ollama（本机模型）",
     endpoint: "http://127.0.0.1:11434/v1",
     model: "qwen2.5:7b",
     note: "本机回环、无需 Key；模型名按本地已拉取的改。",
+  },
+];
+
+/** 供应商 = 一个 Key 对应的一组模型；autoModel 是「自动选择」时用的推荐档 */
+function providerModels(providerId) {
+  return AI_CHAT_PRESETS.filter((p) => p.provider === providerId).map((p) => ({
+    id: p.model,
+    label: p.short || p.label,
+    note: p.note || "",
+  }));
+}
+
+export const AI_CHAT_PROVIDERS = [
+  {
+    id: "glm",
+    label: "智谱 GLM",
+    endpoint: "https://open.bigmodel.cn/api/paas/v4",
+    autoModel: "glm-4.7-flash",
+    note: "同一 Key 可切换免费 / 低价模型；自动模式优先用免费档。",
+    models: providerModels("glm"),
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    endpoint: "https://api.deepseek.com/v1",
+    autoModel: "deepseek-chat",
+    note: "同一 Key 可切换通用 / 推理模型；自动模式用通用档。",
+    models: providerModels("deepseek"),
+  },
+  {
+    id: "kimi",
+    label: "Kimi（月之暗面）",
+    endpoint: "https://api.moonshot.cn/v1",
+    autoModel: "moonshot-v1-8k",
+    note: "同一 Key 下可改其他 moonshot 模型名。",
+    models: providerModels("kimi"),
+  },
+  {
+    id: "ollama",
+    label: "Ollama（本机模型）",
+    endpoint: "http://127.0.0.1:11434/v1",
+    autoModel: "qwen2.5:7b",
+    note: "本机回环无需 Key；按本地已拉取的模型改名字。",
+    models: providerModels("ollama"),
   },
 ];
 
@@ -98,6 +173,58 @@ export function maskKey(key) {
   return s.slice(0, 3) + "***" + s.slice(-3);
 }
 
+function isLoopback(endpoint) {
+  try {
+    return LOOPBACK.has(new URL(String(endpoint || "")).hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+/** 自动模式用推荐档；手动模式用用户指定档；两者都允许自由填写模型名兜底 */
+export function effectiveModel(conn) {
+  if (!conn) return "";
+  if (conn.modelMode === "auto")
+    return String(conn.autoModel || conn.models?.[0]?.id || conn.model || "").slice(0, MAX_MODEL);
+  return String(conn.model || conn.autoModel || conn.models?.[0]?.id || "").slice(0, MAX_MODEL);
+}
+
+function normalizeModels(value) {
+  if (!Array.isArray(value)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const m of value.slice(0, MAX_MODELS)) {
+    const id = String(m?.id ?? m?.model ?? "").trim().slice(0, MAX_MODEL);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      label: String(m?.label || id).trim().slice(0, MAX_LABEL),
+      note: String(m?.note || "").trim().slice(0, 300),
+    });
+  }
+  return out;
+}
+
+function normalizeConnection(raw) {
+  const id = String(raw?.id || "").trim().slice(0, 64);
+  if (!ID_RE.test(id)) return null;
+  return {
+    id,
+    label: String(raw?.label || "").trim().slice(0, MAX_LABEL) || id,
+    endpoint: String(raw?.endpoint || "")
+      .trim()
+      .slice(0, MAX_ENDPOINT)
+      .replace(/\/+$/, ""),
+    keyRef: String(raw?.keyRef || "").slice(0, 200),
+    keyId: String(raw?.keyId || "").trim().slice(0, 120),
+    models: normalizeModels(raw?.models),
+    autoModel: String(raw?.autoModel || "").trim().slice(0, MAX_MODEL),
+    modelMode: raw?.modelMode === "manual" ? "manual" : "auto",
+    model: String(raw?.model || "").trim().slice(0, MAX_MODEL),
+  };
+}
+
 export function createAiChatConfig({ dir, onLog } = {}) {
   if (!dir) throw new Error("aichat config 需要 dir");
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
@@ -105,17 +232,38 @@ export function createAiChatConfig({ dir, onLog } = {}) {
   const vault = createSecretVault(dir, { onLog });
   const log = typeof onLog === "function" ? onLog : () => {};
 
-  let cache = { endpoint: "", model: "", keyRef: "" };
+  let cache = { version: 2, activeId: "", connections: [] };
 
   function load() {
     try {
       if (!existsSync(file)) return;
       const raw = JSON.parse(readFileSync(file, "utf8"));
-      cache = {
-        endpoint: String(raw?.endpoint || "").slice(0, MAX_ENDPOINT),
-        model: String(raw?.model || "").slice(0, MAX_MODEL),
-        keyRef: String(raw?.keyRef || ""),
-      };
+      if (Array.isArray(raw?.connections)) {
+        const conns = raw.connections
+          .slice(0, MAX_CONNECTIONS)
+          .map(normalizeConnection)
+          .filter(Boolean);
+        const activeId = String(raw?.activeId || "");
+        cache = {
+          version: 2,
+          connections: conns,
+          activeId: conns.some((c) => c.id === activeId) ? activeId : conns[0]?.id || "",
+        };
+        return;
+      }
+      // 旧版单份配置 → 一条 primary 连接，keyRef 直接复用，用户零迁移
+      if (raw?.endpoint) {
+        const c = normalizeConnection({
+          id: "primary",
+          label: "原有配置",
+          endpoint: raw.endpoint,
+          keyRef: raw.keyRef,
+          model: raw.model,
+          modelMode: "manual",
+          models: [],
+        });
+        if (c) cache = { version: 2, activeId: "primary", connections: [c] };
+      }
     } catch (e) {
       log("读取 AI 对话配置失败：" + (e?.message || e));
     }
@@ -123,48 +271,136 @@ export function createAiChatConfig({ dir, onLog } = {}) {
 
   function persist() {
     try {
-      writeFileSync(file, JSON.stringify({ version: 1, ...cache }, null, 2) + "\n", "utf8");
+      writeFileSync(
+        file,
+        JSON.stringify({ version: 2, activeId: cache.activeId, connections: cache.connections }, null, 2) +
+          "\n",
+        "utf8",
+      );
     } catch (e) {
       log("写入 AI 对话配置失败：" + (e?.message || e));
     }
   }
 
+  function activeConn() {
+    return cache.connections.find((c) => c.id === cache.activeId) || null;
+  }
+
   /** 给 UI 的脱敏视图：永远不含明文 key */
   function publicState() {
-    const key = vault.open(cache.keyRef);
-    // 回环端点（Ollama / LM Studio）通常不需要 key；公网端点必须有 key 才算就绪
-    let loopback = false;
-    try {
-      loopback = LOOPBACK.has(new URL(cache.endpoint).hostname.toLowerCase());
-    } catch {
-      loopback = false;
-    }
+    const active = activeConn();
+    const key = active ? vault.open(active.keyRef) : "";
     return {
-      endpoint: cache.endpoint,
-      model: cache.model,
+      version: 2,
+      endpoint: active?.endpoint || "",
+      model: effectiveModel(active),
       hasKey: !!key,
       maskedKey: maskKey(key),
-      ready: !!(cache.endpoint && cache.model && (key || loopback)),
+      ready: !!(active?.endpoint && effectiveModel(active) && (key || isLoopback(active.endpoint))),
+      activeId: cache.activeId,
+      connections: cache.connections.map((c) => {
+        const k = vault.open(c.keyRef);
+        return {
+          id: c.id,
+          label: c.label,
+          endpoint: c.endpoint,
+          keyId: c.keyId,
+          hasKey: !!k,
+          maskedKey: maskKey(k),
+          ready: !!(c.endpoint && effectiveModel(c) && (k || isLoopback(c.endpoint))),
+          modelMode: c.modelMode,
+          model: effectiveModel(c),
+          autoModel: c.autoModel,
+          models: c.models,
+        };
+      }),
       presets: AI_CHAT_PRESETS,
+      providers: AI_CHAT_PROVIDERS,
     };
   }
 
   /**
-   * 更新配置。apiKey 传 undefined 不动、空串清除、非空覆盖。
+   * 更新配置。支持三类操作，可一次传多个：
+   *   - 旧式 endpoint/model/apiKey：作用于当前连接（兼容旧调用方）；
+   *   - activeId：切换当前连接（不碰任何 Key）；
+   *   - connection：新增或更新一条连接，apiKey undefined=不动/空串=清除/非空=覆盖；
+   *   - removeConnectionId：删除一条连接（保险库密文保留，避免误删不可恢复）。
    * 返回 { ok, error?, state? }——校验失败不落盘。
    */
   function update(patch = {}) {
-    const next = { ...cache };
-    if (patch.endpoint !== undefined) {
-      const v = validateEndpoint(patch.endpoint);
-      if (!v.ok) return { ok: false, error: v.error };
-      next.endpoint = String(patch.endpoint).trim().replace(/\/+$/, "");
+    const next = {
+      version: 2,
+      activeId: cache.activeId,
+      connections: cache.connections.map((c) => ({ ...c, models: [...c.models] })),
+    };
+
+    const legacy = patch.endpoint !== undefined || patch.model !== undefined || patch.apiKey !== undefined;
+    if (legacy) {
+      let c = next.connections.find((x) => x.id === next.activeId);
+      if (!c) {
+        c = normalizeConnection({ id: "primary", label: "原有配置", models: [] });
+        next.connections.push(c);
+        next.activeId = "primary";
+      }
+      if (patch.endpoint !== undefined) {
+        const v = validateEndpoint(patch.endpoint);
+        if (!v.ok) return { ok: false, error: v.error };
+        c.endpoint = String(patch.endpoint).trim().replace(/\/+$/, "");
+      }
+      if (patch.model !== undefined) c.model = String(patch.model).trim().slice(0, MAX_MODEL);
+      if (patch.apiKey !== undefined) {
+        const k = String(patch.apiKey).trim();
+        c.keyRef = k ? vault.seal(k) : "";
+      }
     }
-    if (patch.model !== undefined) next.model = String(patch.model).trim().slice(0, MAX_MODEL);
-    if (patch.apiKey !== undefined) {
-      const k = String(patch.apiKey).trim();
-      next.keyRef = k ? vault.seal(k) : "";
+
+    if (patch.connection && typeof patch.connection === "object") {
+      const p = patch.connection;
+      let id = String(p.id || "").trim().slice(0, 64);
+      if (!id) id = "c-" + Date.now().toString(36);
+      if (!ID_RE.test(id)) return { ok: false, error: "连接标识只能用字母、数字、下划线和连字符" };
+      let c = next.connections.find((x) => x.id === id);
+      if (!c) {
+        if (next.connections.length >= MAX_CONNECTIONS)
+          return { ok: false, error: "连接数量已达上限（20）" };
+        c = normalizeConnection({ id, label: id, models: [] });
+        next.connections.push(c);
+      }
+      if (p.label !== undefined) c.label = String(p.label).trim().slice(0, MAX_LABEL) || id;
+      if (p.keyId !== undefined) c.keyId = String(p.keyId).trim().slice(0, 120);
+      if (p.endpoint !== undefined) {
+        const v = validateEndpoint(p.endpoint);
+        if (!v.ok) return { ok: false, error: v.error };
+        c.endpoint = String(p.endpoint).trim().replace(/\/+$/, "");
+      }
+      if (p.models !== undefined) c.models = normalizeModels(p.models);
+      if (p.autoModel !== undefined) c.autoModel = String(p.autoModel).trim().slice(0, MAX_MODEL);
+      if (p.modelMode !== undefined) c.modelMode = p.modelMode === "manual" ? "manual" : "auto";
+      if (p.model !== undefined) c.model = String(p.model).trim().slice(0, MAX_MODEL);
+      // 只接受明文 apiKey 并当场 seal；不接收 UI 传来的 keyRef，防伪造引用
+      if (p.apiKey !== undefined) {
+        const k = String(p.apiKey).trim();
+        c.keyRef = k ? vault.seal(k) : "";
+      }
     }
+
+    if (patch.removeConnectionId !== undefined) {
+      const id = String(patch.removeConnectionId);
+      const i = next.connections.findIndex((c) => c.id === id);
+      if (i >= 0) next.connections.splice(i, 1);
+      if (next.activeId === id) next.activeId = next.connections[0]?.id || "";
+    }
+
+    if (patch.activeId !== undefined) {
+      const id = String(patch.activeId || "");
+      if (!next.connections.some((c) => c.id === id))
+        return { ok: false, error: "要切换的连接不存在" };
+      next.activeId = id;
+    }
+
+    if (!next.connections.some((c) => c.id === next.activeId))
+      next.activeId = next.connections[0]?.id || "";
+
     cache = next;
     persist();
     return { ok: true, state: publicState() };
@@ -172,7 +408,10 @@ export function createAiChatConfig({ dir, onLog } = {}) {
 
   /** 给主进程内部用：含明文 key，绝不交给渲染层 */
   function secrets() {
-    return { endpoint: cache.endpoint, model: cache.model, apiKey: vault.open(cache.keyRef) };
+    const active = activeConn();
+    return active
+      ? { endpoint: active.endpoint, model: effectiveModel(active), apiKey: vault.open(active.keyRef) }
+      : { endpoint: "", model: "", apiKey: "" };
   }
 
   load();

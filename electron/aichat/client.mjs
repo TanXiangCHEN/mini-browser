@@ -149,7 +149,7 @@ export function chatCompletionsUrl(endpoint) {
  *   onDelta(text) 正文增量；onRetry(info) 每次限流重试前回调（供 UI 提示）。
  * @returns {Promise<{ text, toolCalls: [{id,name,args}], finishReason }>}
  */
-export async function chatCompletion(p, { onDelta, onRetry } = {}) {
+export async function chatCompletion(p, { onDelta, onRetry, onUsage } = {}) {
   const url = chatCompletionsUrl(p.endpoint);
   const body = {
     model: p.model,
@@ -157,6 +157,9 @@ export async function chatCompletion(p, { onDelta, onRetry } = {}) {
     stream: true,
     temperature: p.temperature ?? 0.7,
   };
+  // 请求 usage：OpenAI 兼容端点在流末尾回 token 计数（不认识的字段端点会忽略，
+  // 不会导致请求失败）。仅在调用方要统计时附加，避免给老端点增加无谓字段。
+  if (typeof onUsage === "function") body.stream_options = { include_usage: true };
   if (Array.isArray(p.tools) && p.tools.length) {
     body.tools = p.tools;
     body.tool_choice = "auto";
@@ -228,10 +231,23 @@ export async function chatCompletion(p, { onDelta, onRetry } = {}) {
     let text = "";
     let finishReason = "";
     const acc = [];
+    const reportUsage = (json) => {
+      if (typeof onUsage !== "function") return;
+      const u = json?.usage;
+      if (u && Number.isFinite(Number(u.prompt_tokens || u.total_tokens))) {
+        try {
+          onUsage({
+            prompt: Number(u.prompt_tokens || 0),
+            completion: Number(u.completion_tokens || 0),
+          });
+        } catch {}
+      }
+    };
 
     if (!contentType.includes("text/event-stream")) {
       // 端点忽略 stream：整块 JSON
       const json = await res.json().catch(() => null);
+      reportUsage(json);
       text = String(contentDeltaOf(json) || "");
       finishReason = String(json?.choices?.[0]?.finish_reason || "");
       for (const t of toolCallsFromMessage(json)) acc.push(t);
@@ -259,6 +275,7 @@ export async function chatCompletion(p, { onDelta, onRetry } = {}) {
           } catch {
             continue; // 容忍半行 / 心跳垃圾
           }
+          reportUsage(json);
           const delta = contentDeltaOf(json);
           if (delta) {
             text += delta;

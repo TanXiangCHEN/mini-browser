@@ -1,13 +1,12 @@
 //
-// AI Chat 配置模板的渲染契约：一键预填地址/模型名，但绝不触碰 Key。
+// AI Chat 多连接模型选择栏的渲染契约：
+//   - 供应商模板预填地址/模型，不写 Key；
+//   - 已存密钥的连接一点即切，不需要重新填 Key；
+//   - 同一 Key 下自动/手动选模型，切换即时保存；
+//   - Key 明文只通过 IPC 交给主进程保险库，渲染层不留副本。
 //
-// 为什么抽函数体跑而不是整页加载：app.js 是普通脚本，依赖数十个全局与
-// window.omnibox IPC，整页 happy-dom 加载脆弱且慢。这里用 new Function 把
-// renderAiChatConfig 的**真实源码**连同最小桩注入执行——测的仍是 app.js 里的
-// 实际代码，复制粘贴式的断言会被格式改动蒙混过去，这种方式不会。
-//
-// presets 数据本身的合法性（GLM 端点/模型名/publicState 带出）由
-// scripts/check-aichat.mjs 验证；这里只测「app.js 能把 presets 渲染成按钮并预填」。
+// 仍用 new Function 抽 app.js 里 renderAiChatConfig 的真实源码执行，
+// 避免复制实现导致测试自欺。
 //
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -18,42 +17,83 @@ import { describe, expect, it } from 'vitest';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const appSrc = readFileSync(join(ROOT, 'app.js'), 'utf8');
 
-interface Preset {
+interface Model {
+  id: string;
+  label: string;
+  note?: string;
+}
+interface Provider {
   id: string;
   label: string;
   endpoint: string;
-  model: string;
+  autoModel: string;
   note: string;
+  models: Model[];
+}
+interface Conn {
+  id: string;
+  label: string;
+  endpoint: string;
+  hasKey: boolean;
+  maskedKey: string;
+  ready: boolean;
+  modelMode: 'auto' | 'manual';
+  model: string;
+  autoModel: string;
+  models: Model[];
 }
 
-const PRESETS: Preset[] = [
+const PROVIDERS: Provider[] = [
   {
-    id: 'glm-4.7-flash',
-    label: '智谱 GLM-4.7-Flash（免费）',
+    id: 'glm',
+    label: '智谱 GLM',
     endpoint: 'https://open.bigmodel.cn/api/paas/v4',
-    model: 'glm-4.7-flash',
-    note: '国内直连、OpenAI 兼容、支持工具调用；单价标免费，以官网控制台为准。',
-  },
-  {
-    id: 'glm-5.3-flash',
-    label: '智谱 GLM-5.3-Flash（低价）',
-    endpoint: 'https://open.bigmodel.cn/api/paas/v4',
-    model: 'glm-5.3-flash',
-    note: '更强但非免费：输入约 0.8 元 / 输出约 2.8 元每百万 Tokens，以官网为准。',
+    autoModel: 'glm-4.7-flash',
+    note: '同一 Key 可切换免费 / 低价模型；自动模式优先用免费档。',
+    models: [
+      { id: 'glm-4.7-flash', label: 'GLM-4.7-Flash（免费）' },
+      { id: 'glm-5.3-flash', label: 'GLM-5.3-Flash（低价）' },
+    ],
   },
   {
     id: 'deepseek',
     label: 'DeepSeek',
     endpoint: 'https://api.deepseek.com/v1',
-    model: 'deepseek-chat',
-    note: '国内直连，单价低。',
+    autoModel: 'deepseek-chat',
+    note: '同一 Key 可切换通用 / 推理模型。',
+    models: [
+      { id: 'deepseek-chat', label: 'deepseek-chat（通用）' },
+      { id: 'deepseek-reasoner', label: 'deepseek-reasoner（推理）' },
+    ],
+  },
+  { id: 'kimi', label: 'Kimi', endpoint: 'https://api.moonshot.cn/v1', autoModel: 'moonshot-v1-8k', note: '', models: [{ id: 'moonshot-v1-8k', label: '8k' }] },
+  { id: 'ollama', label: 'Ollama', endpoint: 'http://127.0.0.1:11434/v1', autoModel: 'qwen2.5:7b', note: '', models: [{ id: 'qwen2.5:7b', label: '7b' }] },
+];
+
+const CONNS: Conn[] = [
+  {
+    id: 'glm',
+    label: '智谱 GLM',
+    endpoint: 'https://open.bigmodel.cn/api/paas/v4',
+    hasKey: true,
+    maskedKey: 'd51***8Ve',
+    ready: true,
+    modelMode: 'auto',
+    model: 'glm-4.7-flash',
+    autoModel: 'glm-4.7-flash',
+    models: PROVIDERS[0].models,
   },
   {
-    id: 'ollama',
-    label: 'Ollama（本机模型）',
-    endpoint: 'http://127.0.0.1:11434/v1',
-    model: 'qwen2.5:7b',
-    note: '本机回环、无需 Key。',
+    id: 'deepseek',
+    label: 'DeepSeek',
+    endpoint: 'https://api.deepseek.com/v1',
+    hasKey: true,
+    maskedKey: 'sk-***xyz',
+    ready: true,
+    modelMode: 'manual',
+    model: 'deepseek-reasoner',
+    autoModel: 'deepseek-chat',
+    models: PROVIDERS[1].models,
   },
 ];
 
@@ -66,29 +106,48 @@ function extractRenderFn(): string {
   return appSrc.slice(start, end);
 }
 
-function makeHarness() {
+function makeHarness(ready = false) {
   const win = new Window({ url: 'http://localhost/' });
   const doc = win.document;
   doc.body.innerHTML = '<div id="aiChatCfg"></div>';
   const box = doc.getElementById('aiChatCfg')!;
   const cfg = {
-    endpoint: '',
-    model: '',
-    hasKey: false,
-    maskedKey: '',
-    ready: false,
-    presets: PRESETS,
+    version: 2,
+    endpoint: CONNS[0].endpoint,
+    model: CONNS[0].model,
+    hasKey: true,
+    maskedKey: CONNS[0].maskedKey,
+    ready,
+    activeId: 'glm',
+    connections: CONNS,
+    providers: PROVIDERS,
+    presets: [],
   };
   const $ = (id: string) => doc.getElementById(id);
   const escapeHtml = (v: unknown) => String(v ?? '');
   const toast = (_m: string) => {};
+  const calls: Record<string, unknown>[] = [];
 
   const fnSource = extractRenderFn();
   (win as unknown as { omnibox: unknown }).omnibox = {
-    aiChatConfigSet: async (patch: Record<string, unknown>) => ({
-      ok: true,
-      state: { ...cfg, ...patch },
-    }),
+    aiChatConfigSet: async (patch: Record<string, unknown>) => {
+      calls.push(patch);
+      if (patch.activeId) cfg.activeId = String(patch.activeId);
+      if (patch.connection) {
+        const p = patch.connection as Record<string, unknown>;
+        const i = cfg.connections.findIndex((c) => c.id === p.id);
+        if (i >= 0) {
+          cfg.connections[i] = {
+            ...cfg.connections[i],
+            ...(p.modelMode ? { modelMode: p.modelMode as 'auto' | 'manual' } : {}),
+            ...(p.model ? { model: String(p.model) } : {}),
+            ...(p.autoModel ? { autoModel: String(p.autoModel) } : {}),
+            ...(p.models ? { models: p.models as Model[] } : {}),
+          };
+        }
+      }
+      return { ok: true, state: cfg };
+    },
   };
   const factory = new Function(
     'window',
@@ -100,31 +159,93 @@ function makeHarness() {
   );
   const render = factory(win, $, escapeHtml, toast, null) as (c: typeof cfg) => void;
   const el = (id: string) => doc.getElementById(id) as unknown as HTMLInputElement;
-  return { doc, box, cfg, render, el };
+  const click = (sel: string) => (box.querySelector(sel) as unknown as HTMLElement).click();
+  const settle = () => new Promise((r) => setTimeout(r, 0));
+  return { doc, box, cfg, render, el, click, calls, settle };
 }
 
-describe('AI Chat 配置模板渲染', () => {
-  it('未就绪时渲染全部模板按钮，GLM-4.7-Flash 免费模板在首位', () => {
+describe('AI Chat 多连接模型选择栏', () => {
+  it('未就绪时渲染全部供应商模板，智谱在首位，点模板只预填不写 Key', () => {
     const h = makeHarness();
     h.render(h.cfg);
     const btns = h.box.querySelectorAll('.ai-cfg-preset');
-    expect(btns.length).toBe(PRESETS.length);
+    expect(btns.length).toBe(PROVIDERS.length);
     const first = btns[0] as unknown as HTMLElement;
-    expect(first.textContent).toContain('GLM-4.7-Flash');
+    expect(first.textContent).toContain('智谱 GLM');
     expect(first.getAttribute('data-model')).toBe('glm-4.7-flash');
     expect(first.getAttribute('data-endpoint')).toBe('https://open.bigmodel.cn/api/paas/v4');
-  });
 
-  it('点模板只预填地址与模型，不写 Key 输入框', () => {
-    const h = makeHarness();
-    h.render(h.cfg);
     const keyBefore = h.el('aiCfgKey').value;
-    const glmBtn = h.box.querySelector('.ai-cfg-preset') as unknown as HTMLElement;
-    glmBtn.click();
+    first.click();
     expect(h.el('aiCfgEndpoint').value).toBe('https://open.bigmodel.cn/api/paas/v4');
     expect(h.el('aiCfgModel').value).toBe('glm-4.7-flash');
+    expect(h.el('aiCfgModelsInput').value).toContain('glm-5.3-flash');
     expect(h.el('aiCfgKey').value).toBe(keyBefore);
-    const note = h.doc.getElementById('aiCfgPresetNote') as unknown as HTMLElement;
-    expect(note.textContent).toContain('以官网控制台为准');
+    expect((h.doc.getElementById('aiCfgPresetNote') as unknown as HTMLElement).textContent).toContain('免费');
+  });
+
+  it('已就绪收起态显示当前连接/模式/掩码，点模型名展开连接列表', () => {
+    const h = makeHarness(true);
+    h.render(h.cfg);
+    const line = h.box.querySelector('.ai-cfg-line') as unknown as HTMLElement;
+    expect(line.textContent).toContain('智谱 GLM');
+    expect(line.textContent).toContain('自动');
+    expect(line.textContent).toContain('d51***8Ve');
+    expect(h.box.querySelector('[data-use]')).toBeNull();
+
+    h.click('#aiCfgPick');
+    const uses = h.box.querySelectorAll('[data-use]');
+    expect(uses.length).toBe(CONNS.length);
+    expect((h.box.querySelector('.ai-cfg-conn.active') as unknown as HTMLElement).textContent).toContain('智谱 GLM');
+  });
+
+  it('点已存密钥的连接一键切换，只传 activeId 不传 Key', async () => {
+    const h = makeHarness(true);
+    h.render(h.cfg);
+    h.click('#aiCfgPick');
+    h.click('[data-use="deepseek"]');
+    await h.settle();
+    expect(h.calls.length).toBe(1);
+    expect(h.calls[0].activeId).toBe('deepseek');
+    expect(h.calls[0].apiKey).toBeUndefined();
+    expect(h.calls[0].connection).toBeUndefined();
+  });
+
+  it('同一 Key 下自动/手动切换即时保存，手动档列出两个模型', async () => {
+    const h = makeHarness(true);
+    h.render(h.cfg);
+    h.click('#aiCfgPick');
+    const autoWrap = h.box.querySelector('.ai-cfg-auto') as unknown as HTMLElement;
+    const manualWrap = h.box.querySelector('.ai-cfg-manual') as unknown as HTMLElement;
+    expect(autoWrap.getAttribute('style')).toContain('display:flex');
+    expect(manualWrap.getAttribute('style')).toContain('display:none');
+
+    const manual = h.box.querySelector('[data-mode="manual"]') as unknown as HTMLElement;
+    manual.click();
+    await h.settle();
+    expect(h.calls[0].connection).toMatchObject({ id: 'glm', modelMode: 'manual' });
+    const select = h.el('aiCfgModelSelect') as unknown as HTMLSelectElement;
+    expect(select).not.toBeNull();
+    expect((h.box.querySelector('.ai-cfg-manual') as unknown as HTMLElement).getAttribute('style')).toContain('display:flex');
+    expect(select.options.length).toBe(PROVIDERS[0].models.length + 1); // 模型 + 自定义项
+    expect(Array.from(select.options).some((o) => o.value === 'glm-5.3-flash')).toBe(true);
+  });
+
+  it('添加连接：模板预填后填写 Key，一次性提交连接与 activeId', async () => {
+    const h = makeHarness();
+    h.render(h.cfg);
+    h.click('[data-provider="deepseek"]');
+    (h.el('aiCfgKey') as unknown as HTMLInputElement).value = 'sk-user-secret';
+    h.click('#aiCfgAddSave');
+    await h.settle();
+    expect(h.calls.length).toBe(1);
+    const patch = h.calls[0];
+    const conn = patch.connection as Record<string, unknown>;
+    expect(conn.endpoint).toBe('https://api.deepseek.com/v1');
+    expect(conn.autoModel).toBe('deepseek-chat');
+    expect(conn.modelMode).toBe('auto');
+    expect(conn.apiKey).toBe('sk-user-secret');
+    expect(patch.activeId).toBe(conn.id);
+    expect((conn.models as Model[]).map((m) => m.id)).toContain('deepseek-reasoner');
   });
 });

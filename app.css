@@ -5244,6 +5244,175 @@ body.ai-chat-fullscreen .chat-side {
   color: var(--muted);
   line-height: 1.6;
 }
+/* 多连接模型选择：收起态一键展开，展开态直接点连接切换 */
+.ai-cfg-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ai-cfg-mode-tag {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-strong);
+  color: var(--accent);
+}
+.ai-cfg-chev {
+  flex: 0 0 auto;
+  color: var(--muted);
+}
+.ai-cfg-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  color: var(--text);
+}
+.ai-cfg-hint,
+.ai-cfg-subhead {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.ai-cfg-subhead b {
+  color: var(--text);
+}
+.ai-cfg-conns {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 168px;
+  overflow-y: auto;
+}
+.ai-cfg-conn {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--chrome);
+}
+.ai-cfg-conn.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.ai-cfg-conn-use {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.ai-cfg-conn-name {
+  font-size: var(--fs-sm);
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-cfg-conn-meta {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-cfg-conn-del {
+  flex: 0 0 auto;
+  width: 26px;
+  border: 0;
+  border-left: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.ai-cfg-conn-del:hover {
+  color: var(--danger);
+}
+.ai-cfg-empty {
+  padding: 8px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.ai-cfg-models,
+.ai-cfg-add {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.ai-cfg-mode {
+  display: flex;
+  gap: 6px;
+}
+.ai-cfg-mode-btn {
+  flex: 1 1 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--chrome);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.ai-cfg-mode-btn.on {
+  border-color: var(--accent);
+  background: var(--elev);
+  color: var(--accent);
+  font-weight: 700;
+}
+.ai-cfg-mode-note {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  line-height: 1.5;
+}
+.ai-cfg-auto,
+.ai-cfg-manual {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.ai-cfg-auto label {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.ai-cfg-form select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 7px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--chrome);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.ai-cfg-manual input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .ai-quick {
   flex: 0 0 auto;
   display: flex;

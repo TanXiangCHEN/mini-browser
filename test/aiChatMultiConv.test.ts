@@ -219,11 +219,115 @@ describe('AI Chat 限流重试提示', () => {
       '$',
       'aiChatConvs',
       'aiChatWork',
+      'aiChatTurnUsage',
       `${extractFn('restoreAiChatSub')}\nreturn restoreAiChatSub;`,
     ) as (...args: unknown[]) => () => void;
-    const restore = make($, { active: { title: '总结本页' } }, false);
+    const restore = make($, { active: { title: '总结本页' } }, false, null);
     sub.textContent = '模型繁忙，1.2s 后自动重试（1/3）';
     restore();
     expect(sub.textContent).toBe('总结本页');
+  });
+
+  it('本轮 token 用量在状态行显示，千位用 k 缩写', () => {
+    const win = new Window({ url: 'http://localhost/' });
+    const doc = win.document;
+    const sub = doc.createElement('span');
+    sub.id = 'aiChatSub';
+    doc.body.appendChild(sub);
+    const $ = (id: string) => doc.getElementById(id);
+    const make = new Function(
+      '$',
+      'aiChatConvs',
+      'aiChatWork',
+      'aiChatTurnUsage',
+      `${extractFn('restoreAiChatSub')}\nreturn restoreAiChatSub;`,
+    ) as (...args: unknown[]) => () => void;
+    const small = make($, { active: { title: '对话' } }, false, { prompt: 120, completion: 30 });
+    small();
+    expect(sub.textContent).toBe('对话 · 本轮 150 tokens');
+    const large = make($, { active: { title: '对话' } }, false, { prompt: 1800, completion: 200 });
+    large();
+    expect(sub.textContent).toBe('对话 · 本轮 2.0k tokens');
+    const none = make($, { active: { title: '对话' } }, false, { prompt: 0, completion: 0 });
+    none();
+    expect(sub.textContent).toBe('对话');
+  });
+});
+
+describe('AI Chat 工作模式终答落条', () => {
+  it('done 带回正式结论时，即使已有过渡话术也单独成条', () => {
+    const win = new Window({ url: 'http://localhost/' });
+    const doc = win.document;
+    const log = doc.createElement('div');
+    log.id = 'aiChatLog';
+    doc.body.appendChild(log);
+    const sub = doc.createElement('span');
+    sub.id = 'aiChatSub';
+    doc.body.appendChild(sub);
+    const $ = (id: string) => doc.getElementById(id);
+
+    const pushed: Array<{ kind: string; text: string }> = [];
+    const state: Record<string, unknown> = {
+      aiChatActiveId: 'c1',
+      aiChatConvs: { activeId: 'c1', active: { title: '对话' } },
+      aiConvUnread: new Map<string, number>(),
+      aiChatStreamEntry: { kind: 'ai', text: '我来帮你查看接口文档…' },
+      aiChatRunning: true,
+      aiChatWork: true,
+    };
+
+    const make = new Function(
+      'state',
+      'window',
+      '$',
+      'renderAiConvBar',
+      'applyAiLinkedTab',
+      'clearAiLinkedTabs',
+      'pushAiChatEntry',
+      'renderAiChatLog',
+      'aiChatLog',
+      'isAiChatOpen',
+      'aiChatScrollToEnd',
+      'restoreAiChatSub',
+      'syncAiChatComposer',
+      'syncAiChatButton',
+      `let { aiChatActiveId, aiChatConvs, aiConvUnread, aiChatStreamEntry, aiChatRunning, aiChatWork, aiChatTurnUsage } = state;
+       ${extractFn('handleAiChatEvent')}
+       return function (ev) {
+         handleAiChatEvent(ev);
+         return { aiChatStreamEntry, aiChatRunning };
+       };`,
+    ) as (...args: unknown[]) => (ev: unknown) => {
+      aiChatStreamEntry: unknown;
+      aiChatRunning: boolean;
+    };
+
+    const run = make(
+      state,
+      { omnibox: { windowId: 1 } },
+      $,
+      () => {},
+      () => {},
+      () => {},
+      (e: { kind: string; text: string }) => pushed.push(e),
+      () => {},
+      [],
+      () => true,
+      () => {},
+      () => {},
+      () => {},
+      () => {},
+    );
+    const after = run({
+      windowId: 1,
+      convId: 'c1',
+      type: 'done',
+      text: '结论：可用模型为 deepseek-chat 与 deepseek-reasoner',
+    });
+    expect(after.aiChatRunning).toBe(false);
+    expect(after.aiChatStreamEntry).toBeNull();
+    expect(pushed.length).toBe(1);
+    expect(pushed[0].kind).toBe('ai');
+    expect(pushed[0].text).toContain('结论');
   });
 });

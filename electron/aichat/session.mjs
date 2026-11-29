@@ -36,19 +36,24 @@ const COMPACT_SYSTEM =
   "把下面的历史对话压成一段简体中文摘要，保留：用户想做什么、已确认的事实/数据、" +
   "已完成的操作与结论、仍未解决的问题。去掉寒暄和重复。只输出摘要正文，不要标题、不要解释。";
 
-/** 工具表（OpenAI tools schema）——名字与描述直接决定模型会不会用对 */
+/**
+ * 工具表（OpenAI tools schema）——名字与描述直接决定模型会不会用对。
+ *
+ * token 优化：这份 schema 在【每一轮工具循环】都会随请求重发，6 轮 = 6 份。
+ * 所以描述一律压到「够模型选对」的最短口径，细节交给 WORK_SUFFIX 的流程说明；
+ * 工具名与参数结构保持不变（自检契约依赖），只精简自然语言描述。
+ */
 export const TOOL_DEFS = [
   {
     type: "function",
     function: {
       name: "navigate",
-      description:
-        "打开网址或搜索关键词。newTab=true 时新开一个标签页（适合同时对照多个网页），默认在当前标签页打开",
+      description: "打开网址或搜索词；newTab=true 时新标签打开",
       parameters: {
         type: "object",
         properties: {
-          url: { type: "string", description: "完整网址或搜索词" },
-          newTab: { type: "boolean", description: "是否新开标签页，默认 false" },
+          url: { type: "string", description: "网址或搜索词" },
+          newTab: { type: "boolean", description: "新标签，默认 false" },
         },
         required: ["url"],
       },
@@ -58,11 +63,10 @@ export const TOOL_DEFS = [
     type: "function",
     function: {
       name: "observe",
-      description:
-        "查看当前页面上有哪些可点击/可输入的元素（返回带编号的紧凑清单，点击前先调用它拿编号）",
+      description: "列出页面可点/可输入元素（带编号）；点击前先调用拿编号",
       parameters: {
         type: "object",
-        properties: { limit: { type: "number", description: "最多列几项，默认 60" } },
+        properties: { limit: { type: "number", description: "最多几项，默认 60" } },
       },
     },
   },
@@ -70,14 +74,13 @@ export const TOOL_DEFS = [
     type: "function",
     function: {
       name: "click",
-      description:
-        "点击页面元素。优先用 observe 返回的编号 ref；也可用可见文字 text 或 CSS 选择器 selector",
+      description: "点击元素；优先用 observe 编号 ref，也可 text / selector",
       parameters: {
         type: "object",
         properties: {
-          ref: { type: "number", description: "observe 清单里的元素编号" },
-          text: { type: "string", description: "元素上的可见文字" },
-          selector: { type: "string", description: "CSS 选择器（兜底）" },
+          ref: { type: "number", description: "元素编号" },
+          text: { type: "string", description: "可见文字" },
+          selector: { type: "string", description: "CSS 选择器" },
         },
       },
     },
@@ -86,15 +89,14 @@ export const TOOL_DEFS = [
     type: "function",
     function: {
       name: "type_text",
-      description:
-        "在输入框里输入文字。目标同 click（ref/text/selector 三选一），value 是要输入的内容",
+      description: "在输入框输入文字；目标 ref / text / selector 三选一",
       parameters: {
         type: "object",
         properties: {
           ref: { type: "number" },
           text: { type: "string" },
           selector: { type: "string" },
-          value: { type: "string", description: "要输入的文字" },
+          value: { type: "string", description: "输入内容" },
         },
         required: ["value"],
       },
@@ -104,7 +106,7 @@ export const TOOL_DEFS = [
     type: "function",
     function: {
       name: "press",
-      description: "按一个键，如 Enter / Tab / Escape",
+      description: "按键（Enter / Tab / Escape）",
       parameters: {
         type: "object",
         properties: { key: { type: "string" } },
@@ -116,7 +118,7 @@ export const TOOL_DEFS = [
     type: "function",
     function: {
       name: "scroll",
-      description: "滚动页面（懒加载列表要先滚动再 observe）",
+      description: "滚动页面；懒加载列表先滚动再 observe",
       parameters: {
         type: "object",
         properties: {
@@ -130,10 +132,10 @@ export const TOOL_DEFS = [
     type: "function",
     function: {
       name: "read_page",
-      description: "读取当前页面正文文字（用于总结、提取信息）",
+      description: "读取当前页正文（总结、提取信息）",
       parameters: {
         type: "object",
-        properties: { limit: { type: "number", description: "最多读多少字，默认 3000" } },
+        properties: { limit: { type: "number", description: "最多字数，默认 3000" } },
       },
     },
   },
@@ -141,7 +143,7 @@ export const TOOL_DEFS = [
     type: "function",
     function: {
       name: "wait",
-      description: "等待页面加载稳定，单位毫秒，最多 10000",
+      description: "等待加载稳定，毫秒，上限 10000",
       parameters: {
         type: "object",
         properties: { ms: { type: "number" } },
@@ -152,7 +154,7 @@ export const TOOL_DEFS = [
     type: "function",
     function: {
       name: "go_back",
-      description: "后退到上一个页面",
+      description: "后退",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -160,7 +162,7 @@ export const TOOL_DEFS = [
     type: "function",
     function: {
       name: "go_forward",
-      description: "前进到下一个页面",
+      description: "前进",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -168,7 +170,7 @@ export const TOOL_DEFS = [
     type: "function",
     function: {
       name: "reload",
-      description: "刷新当前页面",
+      description: "刷新当前页",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -196,12 +198,51 @@ function pickTarget(a) {
   return {};
 }
 
-/** 工具结果 → 回灌给模型的紧凑 JSON（省 token，也是驾驶模式的精简口径） */
-function compactToolResult(result) {
+/**
+ * 工具结果 → 回灌给模型的紧凑 JSON（省 token，也是驾驶模式的精简口径）。
+ *
+ * 关键：不同工具的结果价值密度差很多——
+ *   - read_page 的正文是最大头，且结论常在末尾，所以保留「头 + 尾」而不是只截头；
+ *   - observe 的清单是编号表，尾部可能才是目标元素，同样头尾保留；
+ *   - click / type / navigate 只需知道成功与否 + 点到了什么，字段白名单即可。
+ * 一律用「先结构化挑字段、再限量」，不靠 JSON 字符串硬切（硬切会切出半截 JSON，
+ * 模型读不懂还会重试，反而更费 token）。
+ */
+const TOOL_FIELDS = {
+  navigate: ["ok", "url", "tabId", "title"],
+  click: ["ok", "ref", "tag", "name", "sensitive"],
+  type_text: ["ok", "name", "length", "value", "sensitive"],
+  press: ["ok"],
+  scroll: ["ok", "direction", "amount"],
+  wait: ["ok", "found", "selector", "waited"],
+  go_back: ["ok"],
+  go_forward: ["ok"],
+  reload: ["ok"],
+};
+
+/** 长文本头尾保留：前半 + 省略标记 + 后半（结论常在末尾） */
+function headTail(s, limit) {
+  const text = String(s ?? "");
+  if (text.length <= limit) return text;
+  const head = Math.floor(limit * 0.6);
+  const tail = limit - head;
+  return text.slice(0, head) + `\n…（中间省略 ${text.length - limit} 字）…\n` + text.slice(-tail);
+}
+
+export function compactToolResult(result, name) {
   let out = result;
-  // read 的正文是大头，单独收口
-  if (result && typeof result === "object" && typeof result.text === "string") {
-    out = { ...result, text: result.text.slice(0, TOOL_RESULT_LIMIT) };
+  if (result && typeof result === "object") {
+    if (name === "read_page" && typeof result.text === "string") {
+      out = { ...result, text: headTail(result.text, 2600) };
+    } else if (name === "observe" && typeof result.text === "string") {
+      out = { ...result, text: headTail(result.text, 2200) };
+    } else if (TOOL_FIELDS[name]) {
+      const picked = {};
+      for (const k of TOOL_FIELDS[name]) {
+        if (result[k] !== undefined) picked[k] = result[k];
+      }
+      out = picked;
+    }
   }
   let s;
   try {
@@ -209,7 +250,9 @@ function compactToolResult(result) {
   } catch {
     s = String(out);
   }
-  return s.length > TOOL_RESULT_LIMIT ? s.slice(0, TOOL_RESULT_LIMIT) + "…" : s;
+  return s.length > TOOL_RESULT_LIMIT
+    ? s.slice(0, TOOL_RESULT_LIMIT - 20) + "…（结果过长已截断）"
+    : s;
 }
 
 function clipText(s, n) {
@@ -217,12 +260,26 @@ function clipText(s, n) {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
+/** token 用量的空壳：端点不回 usage 时保持 0，不猜数字 */
+function emptyUsage() {
+  return { prompt: 0, completion: 0, calls: 0 };
+}
+
+/** 动作签名：同一工具 + 同一参数视为同一动作，用于失败去重 */
+function actionKey(name, args) {
+  try {
+    return name + ":" + JSON.stringify(args || {});
+  } catch {
+    return name + ":" + String(args);
+  }
+}
+
 /**
  * 上下文压缩：把较早的对话轮次交给模型压成一段摘要，替换这些消息。
  * 纯函数（chatFn 注入），便于自检注入假模型；失败时抛错由调用方回退到裁剪。
  * @returns {Promise<{ ok, before, after, messages }>}
  */
-export async function compactMessages(messages, chatFn, cfg) {
+export async function compactMessages(messages, chatFn, cfg, signal) {
   if (!Array.isArray(messages) || messages.length <= COMPACT_KEEP) {
     return {
       ok: false,
@@ -252,6 +309,7 @@ export async function compactMessages(messages, chatFn, cfg) {
     endpoint: cfg.endpoint,
     apiKey: cfg.apiKey || "",
     model: cfg.model,
+    signal,
     messages: [
       { role: "system", content: COMPACT_SYSTEM },
       { role: "user", content: digest },
@@ -276,11 +334,52 @@ const CHAT_SYSTEM =
   "回答用简体中文（除非用户用别的语言），直接给结论，适度分点，不要写空话。";
 
 const WORK_SUFFIX =
-  "\n\n当前是「工作模式」：你可以调用工具操作浏览器（打开网页、看页面元素、点击、输入、滚动、读正文等）。" +
-  "工作方法：先 navigate 打开目标页 → observe 看有哪些可点元素 → 用编号 click / type_text 操作 → " +
-  "需要内容时 read_page。一次只调必要的工具；失败时读返回的 err 与 hint 决定下一步，不要重复同一个失败动作。" +
-  "涉及登录、支付、提交表单的最终确认时停下来用文字告知用户，不要替用户做不可逆操作。" +
-  "任务完成后用一段中文总结你做了什么、结果是什么。";
+  "\n\n工作模式：调用工具操作浏览器。流程 navigate → observe 取编号 → click / type_text → read_page。" +
+  "每轮只调必要的工具；失败时读 err / hint 换方案，不要重复同一个失败动作。" +
+  "登录 / 支付 / 提交表单等不可逆操作先停下用文字告知用户。" +
+  "完成后用一段中文总结做了什么、结果是什么。";
+
+/**
+ * 折叠历史里的工具结果：一轮工具循环会产生 N 条 tool 消息，每条可能上千字，
+ * 下一轮请求会把它们全部重发——6 轮下来同一份结果被传 5、6 次，是最大的 token 浪费。
+ * 策略：只保留最近一轮的完整结果，更早的压成「工具名: 结论」短条（失败保留错误码），
+ * tool_call_id 与消息顺序原样保留，不破坏 OpenAI 的 tool 配对契约。
+ */
+export function foldOldToolResults(messages) {
+  if (!Array.isArray(messages)) return messages;
+  // 找最后一条 assistant（含 tool_calls）的位置：它之后的 tool 消息属于最近一轮，保留原文
+  let lastAssistant = -1;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i]?.role === "assistant" && Array.isArray(messages[i].tool_calls)) {
+      lastAssistant = i;
+      break;
+    }
+  }
+  if (lastAssistant < 0) return messages;
+  return messages.map((m, i) => {
+    if (i >= lastAssistant || m?.role !== "tool") return m;
+    const raw = String(m.content ?? "");
+    if (raw.length <= 160) return m;
+    let name = "工具";
+    try {
+      const o = JSON.parse(raw);
+      if (o && typeof o === "object") name = o.name || o.action || (o.title ? "navigate" : "工具");
+    } catch {
+      /* 非 JSON 结果：直接摘要 */
+    }
+    let outcome = "";
+    try {
+      const o = JSON.parse(raw);
+      if (o) {
+        outcome =
+          o.err || o.error || o.msg || o.title || o.url || o.name || o.text?.slice?.(0, 80) || "";
+      }
+    } catch {
+      outcome = raw.slice(0, 80);
+    }
+    return { ...m, content: `[${name}] ${clipText(outcome, 90)}（历史结果已折叠）` };
+  });
+}
 
 export function createAiChatSession(deps = {}) {
   const emit = typeof deps.onEvent === "function" ? deps.onEvent : () => {};
@@ -291,6 +390,8 @@ export function createAiChatSession(deps = {}) {
   let workEnabled = false; // 工作模式：默认关，只能 UI 开启
   let abortCtrl = null;
   const linkedTabs = new Map(); // tabId -> { title, url }：本轮对话读过/操作过的网页
+  const failures = new Map(); // 失败动作签名 -> 次数：防止模型对同一个错误反复重试烧 token
+  let usage = emptyUsage(); // 本会话累计 token（端点支持 usage 时才有数据）
 
   /** 把当前活动标签登记为「参与本对话」，推给 UI 画特效。tabId 由注入的 deps.tabId 提供 */
   function linkCurrentTab(reason) {
@@ -398,12 +499,14 @@ export function createAiChatSession(deps = {}) {
     running = true;
     abortCtrl = new AbortController();
     const signal = abortCtrl.signal;
+    // 每个回合单独计量：usage 事件带本回合与累计两个口径，方便 UI 显示「这一条花了多少」
+    const usageStart = { ...usage };
 
     try {
       // 0) 自动上下文压缩：历史过长时先压成摘要；失败/被中断则回退到裁剪，绝不影响本轮对话
       if (messages.length >= COMPACT_THRESHOLD) {
         try {
-          const r = await compactMessages(messages, chatCompletion, cfg);
+          const r = await compactMessages(messages, chatCompletion, cfg, signal);
           if (r.ok && !signal.aborted) {
             messages = r.messages;
             log(`上下文已自动压缩：${r.before} → ${r.after} 条`);
@@ -441,10 +544,13 @@ export function createAiChatSession(deps = {}) {
 
       // 2) 对话 + 工具循环
       let finalText = "";
-      for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+      let needSummary = false; // 工具轮次用尽后，必须再要一次纯文字结论
+      for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         if (signal.aborted) break;
         const useTools = workEnabled && typeof deps.runAction === "function";
         const system = CHAT_SYSTEM + (useTools ? WORK_SUFFIX : "");
+        // 每轮请求前折叠更早的工具结果：同一份长正文不再被重复传 5、6 次
+        messages = foldOldToolResults(messages);
         let r;
         try {
           r = await chatCompletion(
@@ -452,12 +558,29 @@ export function createAiChatSession(deps = {}) {
               endpoint: cfg.endpoint,
               apiKey: cfg.apiKey || "",
               model: cfg.model,
+              signal, // 用户点「停止」时真正中断在途 HTTP 请求
               messages: [{ role: "system", content: system }, ...messages],
               tools: useTools ? TOOL_DEFS : undefined,
+              // 工具轮要的是「选对工具」，低温度更稳、少废话；纯对话保持自然度
+              temperature: useTools ? 0.2 : 0.7,
             },
             {
               onDelta: (d) => emit({ type: "delta", text: d }),
               onRetry: (info) => emit({ type: "retry", ...info }),
+              onUsage: (u) => {
+                usage.prompt += u.prompt;
+                usage.completion += u.completion;
+                usage.calls += 1;
+                emit({
+                  type: "usage",
+                  turn: {
+                    prompt: usage.prompt - usageStart.prompt,
+                    completion: usage.completion - usageStart.completion,
+                    calls: usage.calls - usageStart.calls,
+                  },
+                  total: { ...usage },
+                });
+              },
             },
           );
         } catch (e) {
@@ -478,6 +601,7 @@ export function createAiChatSession(deps = {}) {
         if (!r.toolCalls.length) {
           messages.push({ role: "assistant", content: r.text || "" });
           trimHistory();
+          needSummary = false;
           break;
         }
 
@@ -495,11 +619,26 @@ export function createAiChatSession(deps = {}) {
         for (const call of r.toolCalls) {
           if (signal.aborted) break;
           const title = actionTitle(call.name, call.args);
+          const key = actionKey(call.name, call.args);
+          // 同一失败动作连续出现 2 次以上：不再白跑动作层，直接把「换方案」提示回灌，
+          // 否则模型会对着同一个错误反复重试，既烧 token 又拖长任务
+          const repeatFail = (failures.get(key) || 0) >= 2;
+          if (repeatFail) {
+            const hint = JSON.stringify({
+              ok: false,
+              err: "REPEATED_FAILURE",
+              msg: "这个动作已经连续失败 2 次，不要再试同样的参数。请改用 observe 重新确认元素，或换一种方式，否则直接说明卡在哪里。",
+            });
+            messages.push({ role: "tool", tool_call_id: call.id, content: hint });
+            emit({ type: "notice", text: `已跳过重复失败的动作：${title}` });
+            continue;
+          }
           emit({ type: "action", phase: "run", title });
           let payload;
           try {
             const result = await runTool(call);
-            payload = compactToolResult(result);
+            failures.delete(key); // 成功即清零，允许后续同名不同参的正常重试
+            payload = compactToolResult(result, call.name);
             // 工具返回的 tabId 更准确（navigate 新开页时 activeWc 可能还没切过去）
             const toolTabId = result && typeof result === "object" ? result.tabId : null;
             if (toolTabId) {
@@ -517,6 +656,7 @@ export function createAiChatSession(deps = {}) {
             emit({ type: "action", phase: "ok", title });
           } catch (e) {
             const msg = String(e?.message || e);
+            failures.set(key, (failures.get(key) || 0) + 1);
             payload = JSON.stringify({
               ok: false,
               err: e?.code || "FAILED",
@@ -529,11 +669,61 @@ export function createAiChatSession(deps = {}) {
         }
         trimHistory();
 
-        if (round === MAX_TOOL_ROUNDS) {
-          emit({ type: "notice", text: "已达到单次任务的操作轮次上限（6 轮）" });
+        if (round === MAX_TOOL_ROUNDS - 1) {
+          needSummary = true;
+          emit({
+            type: "notice",
+            text: "已达到单次任务的操作轮次上限（6 轮），正在整理结论…",
+          });
         }
       }
 
+      // 4) 工具轮次用尽时强制收尾。旧实现直接 done：最后一次若只返回 tool_calls，
+      //    finalText 还是上一轮那句过渡话术，UI 就表现为「动作跑完但没有回答」。
+      if (!signal.aborted && needSummary) {
+        const summaryPrompt =
+          "已达到单次任务的操作轮次上限，请立即基于上面已获取的信息用简体中文总结结论，" +
+          "不要再调用工具。如果信息不足，直说还缺什么。";
+        messages.push({ role: "user", content: summaryPrompt });
+        try {
+          const r = await chatCompletion(
+            {
+              endpoint: cfg.endpoint,
+              apiKey: cfg.apiKey || "",
+              model: cfg.model,
+              signal,
+              messages: [{ role: "system", content: CHAT_SYSTEM }, ...foldOldToolResults(messages)],
+              temperature: 0.4,
+            },
+            {
+              onDelta: (d) => emit({ type: "delta", text: d }),
+              onRetry: (info) => emit({ type: "retry", ...info }),
+              onUsage: (u) => {
+                usage.prompt += u.prompt;
+                usage.completion += u.completion;
+                usage.calls += 1;
+                emit({
+                  type: "usage",
+                  turn: {
+                    prompt: usage.prompt - usageStart.prompt,
+                    completion: usage.completion - usageStart.completion,
+                    calls: usage.calls - usageStart.calls,
+                  },
+                  total: { ...usage },
+                });
+              },
+            },
+          );
+          finalText = r.text || finalText || "已达到操作轮次上限，未能生成文字总结。";
+          messages.push({ role: "assistant", content: finalText });
+          trimHistory();
+        } catch (e) {
+          log("工具轮次上限后的总结请求失败：" + (e?.message || e));
+          finalText = finalText || "已完成 6 轮操作，但整理结论时模型请求失败，可再问我一次。";
+          emit({ type: "notice", text: "整理结论失败：" + String(e?.message || e) });
+        }
+      }
+      if (!finalText) finalText = "已完成操作，但没有生成文字总结。";
       emit({ type: "done", text: finalText });
       return { ok: true, text: finalText };
     } catch (e) {
@@ -557,6 +747,9 @@ export function createAiChatSession(deps = {}) {
   function clear() {
     if (running) stop();
     messages = [];
+    failures.clear();
+    usage = emptyUsage();
+    emit({ type: "usage", turn: { ...usage }, total: { ...usage } });
     if (linkedTabs.size) {
       linkedTabs.clear();
       emit({ type: "tab-unlink-all" });
@@ -610,6 +803,7 @@ export function createAiChatSession(deps = {}) {
       messageCount: messages.length,
       toolsAvailable: typeof deps.runAction === "function",
       linkedTabs: [...linkedTabs.values()],
+      usage: { ...usage },
     };
   }
 

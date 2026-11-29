@@ -8,7 +8,7 @@
  *   3) 接线：main.mjs / preload.cjs / index.html / app.js 真的连起来了，
  *      且 CSP 没有为模型端点开口（connect-src 不收外部主机——LLM 流量只走主进程）。
  */
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -19,6 +19,8 @@ import {
   maskKey,
   createAiChatConfig,
   AI_CHAT_PRESETS,
+  AI_CHAT_PROVIDERS,
+  effectiveModel,
 } from '../electron/aichat/config.mjs';
 import {
   contentDeltaOf,
@@ -36,6 +38,8 @@ import {
   PAGE_TEXT_LIMIT,
   compactMessages,
   COMPACT_THRESHOLD,
+  compactToolResult,
+  foldOldToolResults,
 } from '../electron/aichat/session.mjs';
 import { createAiChatWindows } from '../electron/aichat/windows.mjs';
 import { createConversationSet, clampTitle } from '../electron/aichat/conversations.mjs';
@@ -162,6 +166,7 @@ async function withMockServer(handler, fn) {
   try {
     await fn(`http://127.0.0.1:${port}/v1`);
   } finally {
+    server.closeAllConnections?.(); // 「停止」测试里故意不响应，主动断开避免挂住
     await new Promise((r) => server.close(r));
   }
 }
@@ -491,6 +496,110 @@ await acheck('会话：工作模式工具循环（tool_calls → 动作层 → �
   return true;
 });
 
+await acheck('会话：工具轮次跑满后强制纯文字收尾，不再执行第 7 轮工具', async () => {
+  const events = [];
+  const actionsRun = [];
+  let requestCount = 0;
+  let handlerError = null;
+  await withMockServer(
+    (req, res) => {
+      readJson(req, res, (parsed) => {
+        try {
+          requestCount += 1;
+          if (requestCount === 7) {
+            if ('tools' in parsed) throw new Error('收尾总结不应再带 tools');
+            if (!String(parsed.messages?.at(-1)?.content || '').includes('操作轮次上限'))
+              throw new Error('收尾提示未进历史');
+            sseReply(res, [
+              {
+                choices: [
+                  { delta: { content: '结论：可用模型为 deepseek-chat 与 deepseek-reasoner' } },
+                ],
+              },
+            ]);
+            return;
+          }
+          if (!Array.isArray(parsed.tools) || !parsed.tools.length)
+            throw new Error('工具轮应带 tools');
+          sseReply(res, [
+            {
+              choices: [
+                {
+                  delta: {
+                    tool_calls: [
+                      {
+                        index: 0,
+                        id: 't' + requestCount,
+                        function: { name: 'observe', arguments: '{}' },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+            { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+          ]);
+        } catch (e) {
+          handlerError = e;
+          res.writeHead(500).end('handler: ' + (e?.message || e));
+        }
+      });
+    },
+    async (base) => {
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        activeWc: () => null,
+        runAction: async (name) => {
+          actionsRun.push(name);
+          return { ok: true, elements: [] };
+        },
+        onEvent: (ev) => events.push(ev),
+      });
+      session.setWorkEnabled(true);
+      const r = await session.send({ text: '列出可用模型', withPage: false });
+      if (!r.ok) throw new Error('send 失败：' + r.error);
+      if (!/deepseek-chat/.test(r.text)) throw new Error('未拿到正式结论：' + r.text);
+    },
+  );
+  if (handlerError) throw handlerError;
+  if (requestCount !== 7)
+    throw new Error('应 6 轮工具 + 1 次总结 = 7 次请求，实际 ' + requestCount);
+  if (actionsRun.length !== 6) throw new Error('不应执行第 7 次工具，实际 ' + actionsRun.length);
+  if (!events.some((e) => e.type === 'notice' && /轮次上限/.test(e.text || '')))
+    throw new Error('缺轮次上限提示');
+  const done = events.find((e) => e.type === 'done');
+  if (!done || !/deepseek-chat/.test(done.text || '')) throw new Error('done 未带正式结论');
+  return true;
+});
+
+await acheck('停止按钮：AbortSignal 真能中断在途模型请求', async () => {
+  await withMockServer(
+    (req) => {
+      // 故意不响应，等客户端中断；关闭阶段会主动断开连接
+      req.on('error', () => {});
+      req.on('aborted', () => {});
+    },
+    async (base) => {
+      const events = [];
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        activeWc: () => null,
+        runAction: async () => ({}),
+        onEvent: (ev) => events.push(ev),
+      });
+      const p = session.send({ text: '测试停止', withPage: false });
+      await new Promise((r) => setTimeout(r, 60));
+      session.stop();
+      const r = await p;
+      if (r.ok !== false || !/已停止/.test(r.error || ''))
+        throw new Error('停止后应返回已停止：' + JSON.stringify(r));
+      if (!events.some((e) => e.type === 'error' && /已停止/.test(e.text || '')))
+        throw new Error('缺已停止错误事件');
+    },
+  );
+  return true;
+});
+
 await acheck('会话：对话模式（未开工作模式）不带 tools', async () => {
   let sawTools = null;
   await withMockServer(
@@ -709,7 +818,19 @@ check('上下文压缩：阈值与保留条数为单一常量，自动/手动共
   has(s, 'export const COMPACT_THRESHOLD = 16');
   hasRe(s, /messages\.length >= COMPACT_THRESHOLD/); // 自动触发
   hasRe(s, /async function compact\(\)/); // 手动触发
-  has(s, 'compactMessages(messages, chatCompletion, cfg)'); // 共用同一实现
+  has(s, 'compactMessages(messages, chatCompletion, cfg, signal)'); // 共用同一实现，且可被停止中断
+  return true;
+});
+
+check('工作模式收尾：轮次上限后强制纯文字总结，停止信号贯穿整条链路', () => {
+  const s = read('electron/aichat/session.mjs');
+  has(s, 'let needSummary = false;');
+  has(s, 'round < MAX_TOOL_ROUNDS');
+  has(s, 'signal, // 用户点「停止」时真正中断在途 HTTP 请求');
+  has(s, 'messages.push({ role: "user", content: summaryPrompt })');
+  has(s, 'if (!finalText) finalText = "已完成操作，但没有生成文字总结。"');
+  const app = read('app.js');
+  has(app, 'aiChatStreamEntry.text !== ev.text'); // 正式结论与过渡话术不同时单独成条
   return true;
 });
 
@@ -1013,6 +1134,379 @@ check('app.css：聊天样式块与 token 收敛（无硬编码颜色）', () =>
   const seg = s.slice(s.indexOf('内置 AI 对话'), s.indexOf('打字指示器'));
   const hexes = seg.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
   if (hexes.length) throw new Error('聊天样式出现硬编码颜色：' + hexes.join(','));
+  return true;
+});
+
+/* ==================== API 调用优化（省 token / 提质量） ==================== */
+
+check('工具结果裁剪：read_page 头尾保留、click 只留关键字段、不切出半截 JSON', () => {
+  const long = Array.from({ length: 100 }, (_, i) => '第' + i + '行内容').join('\n');
+  const page = compactToolResult({ ok: true, text: long, title: 'T' }, 'read_page');
+  if (!page.includes('第0行内容') || !page.includes('第99行内容'))
+    throw new Error('read_page 应同时保留头尾（结论常在末尾）');
+  if (page.length > 4200) throw new Error('read_page 未限量：' + page.length);
+  const click = compactToolResult(
+    { ok: true, ref: 3, tag: 'button', name: '登录', huge: 'x'.repeat(5000) },
+    'click',
+  );
+  const o = JSON.parse(click); // 必须仍是完整 JSON，不能字符串硬切
+  if (o.ok !== true || o.ref !== 3 || o.name !== '登录') throw new Error('click 字段丢失');
+  if ('huge' in o) throw new Error('click 未剔除冗余字段');
+  return true;
+});
+
+check('历史工具结果折叠：只压旧轮次、保留最近一轮与 tool 配对', () => {
+  const long = 'x'.repeat(500);
+  const mk = (id, content) => ({ role: 'tool', tool_call_id: id, content });
+  const messages = [
+    { role: 'user', content: 'q' },
+    { role: 'assistant', content: null, tool_calls: [{ id: 'a' }] },
+    mk('a', JSON.stringify({ ok: true, url: 'https://a.test', text: long })),
+    { role: 'assistant', content: null, tool_calls: [{ id: 'b' }] },
+    mk('b', JSON.stringify({ ok: true, text: long })),
+  ];
+  const out = foldOldToolResults(messages);
+  if (out.length !== messages.length) throw new Error('折叠不应改变消息条数');
+  if (out[2].content.length >= 160) throw new Error('旧工具结果未折叠');
+  if (!out[2].content.includes('历史结果已折叠')) throw new Error('旧结果缺折叠标记');
+  if (out[2].tool_call_id !== 'a' || out[2].role !== 'tool') throw new Error('tool 配对被破坏');
+  if (out[4].content !== messages[4].content) throw new Error('最近一轮结果应保留原文');
+  return true;
+});
+
+await acheck('API 调用优化：工具轮低温度、usage 被统计并推给 UI', async () => {
+  const events = [];
+  const usageEvents = [];
+  let requestCount = 0;
+  let handlerError = null;
+  await withMockServer(
+    (req, res) => {
+      readJson(req, res, (parsed) => {
+        try {
+          requestCount += 1;
+          if (parsed.temperature !== 0.2)
+            throw new Error('工具轮温度应为 0.2，实际 ' + parsed.temperature);
+          if (!parsed.stream_options?.include_usage)
+            throw new Error('缺 stream_options.include_usage');
+          if (requestCount === 1) {
+            sseReply(res, [
+              {
+                choices: [
+                  {
+                    delta: {
+                      tool_calls: [
+                        { index: 0, id: 'u1', function: { name: 'read_page', arguments: '{}' } },
+                      ],
+                    },
+                  },
+                ],
+              },
+              {
+                choices: [{ delta: {}, finish_reason: 'tool_calls' }],
+                usage: { prompt_tokens: 120, completion_tokens: 30 },
+              },
+            ]);
+          } else {
+            // 第二轮给终答，只带 usage 不带工具，让循环自然结束
+            sseReply(res, [
+              {
+                choices: [{ delta: { content: '读完了' } }],
+                usage: { prompt_tokens: 200, completion_tokens: 10 },
+              },
+            ]);
+          }
+        } catch (e) {
+          handlerError = e;
+          res.writeHead(500).end('handler: ' + (e?.message || e));
+        }
+      });
+    },
+    async (base) => {
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        activeWc: () => null,
+        runAction: async () => ({ ok: true, text: '正文' }),
+        onEvent: (ev) => {
+          events.push(ev);
+          if (ev.type === 'usage') usageEvents.push(ev);
+        },
+      });
+      session.setWorkEnabled(true);
+      const p = session.send({ text: '读一下', withPage: false });
+      const r = await p;
+      if (!r.ok) throw new Error('send 失败：' + r.error);
+    },
+  );
+  if (handlerError) throw handlerError;
+  if (requestCount !== 2) throw new Error('应正好两轮请求，实际 ' + requestCount);
+  if (usageEvents.length !== 2) throw new Error('应有 2 次 usage，实际 ' + usageEvents.length);
+  const first = usageEvents[0];
+  if (first.turn.prompt !== 120 || first.turn.completion !== 30)
+    throw new Error('首轮 usage 数值不对：' + JSON.stringify(first.turn));
+  const last = usageEvents.at(-1);
+  if (last.turn.prompt !== 320 || last.turn.completion !== 40)
+    throw new Error('累计口径不对：' + JSON.stringify(last.turn));
+  if (!events.some((e) => e.type === 'usage' && e.total)) throw new Error('usage 缺累计口径');
+  return true;
+});
+
+await acheck('API 调用优化：相同失败动作第 3 次不再执行，直接回灌换方案提示', async () => {
+  const events = [];
+  let actions = 0;
+  let round = 0;
+  await withMockServer(
+    (req, res) => {
+      readJson(req, res, (parsed) => {
+        round += 1;
+        if (round >= 5) {
+          res.writeHead(500).end('too many rounds');
+          return;
+        }
+        // 每轮都要求点同一个不存在的元素
+        sseReply(res, [
+          {
+            choices: [
+              {
+                delta: {
+                  tool_calls: [
+                    { index: 0, id: 'f' + round, function: { name: 'click', arguments: '{"ref":99}' } },
+                  ],
+                },
+              },
+            ],
+          },
+          { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+        ]);
+      });
+    },
+    async (base) => {
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        activeWc: () => null,
+        runAction: async () => {
+          actions += 1;
+          const e = new Error('找不到元素');
+          e.code = 'NO_TARGET';
+          throw e;
+        },
+        onEvent: (ev) => events.push(ev),
+      });
+      session.setWorkEnabled(true);
+      const p = session.send({ text: '点第 99 项', withPage: false });
+      await new Promise((r) => setTimeout(r, 20));
+      session.stop();
+      await p;
+    },
+  );
+  if (actions > 2) throw new Error('重复失败动作仍被执行 ' + actions + ' 次');
+  if (!events.some((e) => e.type === 'notice' && /重复失败/.test(e.text || '')))
+    throw new Error('缺跳过重复失败的提示');
+  return true;
+});
+
+check('UI：token 用量在状态行与对话栏展示，且仅在有数据时显示', () => {
+  const s = read('app.js');
+  has(s, "ev.type === 'usage'");
+  has(s, '本轮 ${k(u.prompt + u.completion)} tokens');
+  has(s, '已用 ${used >= 1000');
+  return true;
+});
+
+/* ==================== 多连接 + 同一 Key 下自动/手动选模型 ==================== */
+
+check('模型模板：供应商分组、自动档在模型列表内，DeepSeek 含通用 / 推理两档', () => {
+  if (!Array.isArray(AI_CHAT_PROVIDERS) || AI_CHAT_PROVIDERS.length < 4)
+    throw new Error('供应商模板表为空或过少');
+  const ds = AI_CHAT_PROVIDERS.find((p) => p.id === 'deepseek');
+  if (!ds || ds.models.length < 2) throw new Error('DeepSeek 未列出同一 Key 下的多模型');
+  if (!ds.models.some((m) => m.id === 'deepseek-chat')) throw new Error('DeepSeek 缺通用档');
+  if (!ds.models.some((m) => m.id === 'deepseek-reasoner')) throw new Error('DeepSeek 缺推理档');
+  for (const p of AI_CHAT_PROVIDERS) {
+    const v = validateEndpoint(p.endpoint);
+    if (!v.ok) throw new Error(`供应商 ${p.id} 端点非法：${v.error}`);
+    if (!p.models.some((m) => m.id === p.autoModel))
+      throw new Error(`供应商 ${p.id} 的自动档不在可选模型内`);
+    if (JSON.stringify(p).includes('apiKey')) throw new Error('供应商模板不应携带 apiKey');
+  }
+  const glm = AI_CHAT_PROVIDERS.find((p) => p.id === 'glm');
+  if (glm.autoModel !== 'glm-4.7-flash') throw new Error('智谱自动档应优先免费模型');
+  return true;
+});
+
+await acheck('模型选择：自动用推荐档、手动用指定档，改回自动不丢手动选项', async () => {
+  if (effectiveModel({ modelMode: 'auto', autoModel: 'a', model: 'b', models: [] }) !== 'a')
+    throw new Error('自动档未取推荐模型');
+  if (effectiveModel({ modelMode: 'manual', autoModel: 'a', model: 'b', models: [] }) !== 'b')
+    throw new Error('手动档未取指定模型');
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-mode-'));
+  try {
+    const cfg = createAiChatConfig({ dir });
+    let r = cfg.update({
+      connection: {
+        id: 'glm',
+        label: '智谱 GLM',
+        endpoint: 'https://open.bigmodel.cn/api/paas/v4',
+        apiKey: 'sk-auto-test-123456',
+        modelMode: 'auto',
+        autoModel: 'glm-4.7-flash',
+        model: 'glm-4.7-flash',
+        models: [
+          { id: 'glm-4.7-flash', label: '免费' },
+          { id: 'glm-5.3-flash', label: '低价' },
+        ],
+      },
+      activeId: 'glm',
+    });
+    if (!r.ok || cfg.secrets().model !== 'glm-4.7-flash') throw new Error('自动档未生效');
+    r = cfg.update({ connection: { id: 'glm', modelMode: 'manual', model: 'glm-5.3-flash' } });
+    if (!r.ok || cfg.secrets().model !== 'glm-5.3-flash') throw new Error('手动档未生效');
+    r = cfg.update({ connection: { id: 'glm', modelMode: 'auto' } });
+    if (!r.ok || cfg.secrets().model !== 'glm-4.7-flash') throw new Error('改回自动档未生效');
+    const saved = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'));
+    if (saved.connections[0].model !== 'glm-5.3-flash') throw new Error('手动选项被覆盖丢失');
+    if (cfg.secrets().apiKey !== 'sk-auto-test-123456') throw new Error('切模式不应改动密钥');
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await acheck('多连接：密钥分别加密保存，切换连接不重填 Key，改一条不影响另一条', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-conns-'));
+  try {
+    const cfg = createAiChatConfig({ dir });
+    let r = cfg.update({
+      connection: {
+        id: 'glm',
+        label: '智谱 GLM',
+        endpoint: 'https://open.bigmodel.cn/api/paas/v4',
+        apiKey: 'sk-glm-secret-123456',
+        modelMode: 'auto',
+        autoModel: 'glm-4.7-flash',
+        model: 'glm-4.7-flash',
+        models: [{ id: 'glm-4.7-flash', label: '免费' }],
+      },
+      activeId: 'glm',
+    });
+    if (!r.ok) throw new Error('添加 GLM 连接失败');
+    r = cfg.update({
+      connection: {
+        id: 'deepseek',
+        label: 'DeepSeek',
+        keyId: 'e9178f33-afea-4471-9f4e-112f9a2209f1',
+        endpoint: 'https://api.deepseek.com/v1',
+        apiKey: 'sk-ds-secret-654321',
+        modelMode: 'auto',
+        autoModel: 'deepseek-chat',
+        model: 'deepseek-chat',
+        models: [{ id: 'deepseek-chat', label: '通用' }, { id: 'deepseek-reasoner', label: '推理' }],
+      },
+      activeId: 'deepseek',
+    });
+    if (!r.ok || r.state.connections.length !== 2) throw new Error('添加 DeepSeek 连接失败');
+    if (r.state.connections.some((c) => !c.hasKey)) throw new Error('连接密钥未分别保存');
+    if (r.state.connections.find((c) => c.id === 'deepseek').keyId !==
+        'e9178f33-afea-4471-9f4e-112f9a2209f1') throw new Error('连接标识未保存');
+    if (JSON.stringify(r.state).includes('sk-glm-secret-123456') ||
+        JSON.stringify(r.state).includes('sk-ds-secret-654321'))
+      throw new Error('publicState 泄露明文 Key');
+    let s = cfg.secrets();
+    if (s.endpoint !== 'https://api.deepseek.com/v1' || s.apiKey !== 'sk-ds-secret-654321')
+      throw new Error('切换后生效的不是 DeepSeek 连接');
+    const back = cfg.update({ activeId: 'glm' });
+    if (!back.ok || cfg.secrets().apiKey !== 'sk-glm-secret-123456')
+      throw new Error('切回 GLM 后密钥丢失');
+    const mode = cfg.update({ connection: { id: 'deepseek', modelMode: 'manual', model: 'deepseek-reasoner' } });
+    const dsc = mode.state.connections.find((c) => c.id === 'deepseek');
+    const glmc = mode.state.connections.find((c) => c.id === 'glm');
+    if (dsc.model !== 'deepseek-reasoner') throw new Error('另一条连接的手动模型未生效');
+    if (glmc.modelMode !== 'auto' || glmc.model !== 'glm-4.7-flash')
+      throw new Error('修改一条连接影响了另一条');
+    if (cfg.secrets().apiKey !== 'sk-glm-secret-123456') throw new Error('改模式不应改当前连接密钥');
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await acheck('删除连接：活动连接自动回退，其余密钥完好，明文不落盘', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-delconn-'));
+  try {
+    const cfg = createAiChatConfig({ dir });
+    for (const p of [
+      { id: 'a', key: 'sk-a-secret-123456', model: 'a-model' },
+      { id: 'b', key: 'sk-b-secret-654321', model: 'b-model' },
+    ]) {
+      const r = cfg.update({
+        connection: {
+          id: p.id,
+          label: p.id.toUpperCase(),
+          endpoint: 'https://api.deepseek.com/v1',
+          apiKey: p.key,
+          modelMode: 'manual',
+          model: p.model,
+          models: [{ id: p.model, label: p.model }],
+        },
+      });
+      if (!r.ok) throw new Error('准备连接失败');
+    }
+    cfg.update({ activeId: 'a' });
+    const r = cfg.update({ removeConnectionId: 'a' });
+    if (!r.ok || r.state.connections.length !== 1 || r.state.activeId !== 'b')
+      throw new Error('删除活动连接后未正确回退');
+    if (cfg.secrets().apiKey !== 'sk-b-secret-654321') throw new Error('剩余连接密钥丢失');
+    const disk = readFileSync(join(dir, 'config.json'), 'utf8');
+    if (disk.includes('sk-a-secret-123456') || disk.includes('sk-b-secret-654321'))
+      throw new Error('明文 Key 落盘');
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await acheck('旧配置零迁移：单份 endpoint/model/keyRef 自动变成 primary 连接', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-migrate-'));
+  try {
+    const cfg = createAiChatConfig({ dir });
+    cfg.update({ endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat', apiKey: 'sk-legacy-test-123' });
+    const raw = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'));
+    writeFileSync(
+      join(dir, 'config.json'),
+      JSON.stringify({ version: 1, endpoint: raw.connections[0].endpoint, model: raw.connections[0].model, keyRef: raw.connections[0].keyRef }),
+      'utf8',
+    );
+    const migrated = createAiChatConfig({ dir });
+    const st = migrated.publicState();
+    if (st.connections.length !== 1 || st.connections[0].id !== 'primary')
+      throw new Error('旧配置未迁移为 primary 连接');
+    if (st.connections[0].modelMode !== 'manual') throw new Error('旧配置应保持原模型');
+    if (!st.ready || migrated.secrets().apiKey !== 'sk-legacy-test-123')
+      throw new Error('迁移后密钥或模型不可用');
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check('多连接 UI / IPC：一键切换、自动手动、新增入口接线且不泄露明文', () => {
+  const app = read('app.js');
+  has(app, "box.querySelectorAll('[data-use]')");
+  has(app, "box.querySelectorAll('[data-mode]')");
+  has(app, 'apply({ activeId: btn.dataset.use })');
+  has(app, 'removeConnectionId: id');
+  has(app, 'aiCfgAddSave');
+  has(app, 'connection: { id: active.id, modelMode: btn.dataset.mode }');
+  if (/aiCfgKey[\s\S]{0,200}localStorage/.test(app)) throw new Error('Key 不应落到 localStorage');
+  const wire = read('electron/aichat/wire.mjs');
+  has(wire, 'activeId: patch.activeId');
+  has(wire, 'connection: patch.connection');
+  has(wire, 'removeConnectionId: patch.removeConnectionId');
+  const css = read('app.css');
+  has(css, '.ai-cfg-conn.active');
+  has(css, '.ai-cfg-mode-btn.on');
+  const cfg = read('electron/aichat/config.mjs');
+  has(cfg, 'if (p.apiKey !== undefined)');
+  has(cfg, '不接收 UI 传来的 keyRef');
   return true;
 });
 

@@ -89,7 +89,16 @@ export function registerAiChat({
   registerUiHandler(
     "aichat:config-set",
     uiHandler(async (patch = {}) =>
-      config.update({ endpoint: patch.endpoint, model: patch.model, apiKey: patch.apiKey }),
+      config.update({
+        // 旧式单连接字段（兼容旧调用方）
+        endpoint: patch.endpoint,
+        model: patch.model,
+        apiKey: patch.apiKey,
+        // 多连接：切换不重填 Key；新增/更新连接时 apiKey 只在这里入保险库
+        activeId: patch.activeId,
+        connection: patch.connection,
+        removeConnectionId: patch.removeConnectionId,
+      }),
     ),
   );
   /** 按 convId 取会话；不传则取活动对话（兼容旧调用方） */

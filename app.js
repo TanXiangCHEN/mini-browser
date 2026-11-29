@@ -9643,6 +9643,7 @@ let aiChatCfgCache = null;
 let aiChatStreamEntry = null; // 正在流式追加的 ai 条目
 let aiChatConvs = null; // 主进程同步过来的多对话状态 {activeId, conversations, active}
 let aiChatActiveId = null; // 当前查看的对话 id
+let aiChatTurnUsage = null; // 本回合 token 用量（端点支持 usage 时才有）
 let aiChatFullscreen = false; // 全屏对话工作模式
 /** 被 AI 读取/操作过的标签（tabId -> {title,url,reason}），用于标签特效 */
 const aiLinkedTabs = new Map();
@@ -9677,7 +9678,11 @@ function renderAiConvBar() {
     chip.className = 'ai-conv-chip' + (c.id === aiChatActiveId ? ' active' : '');
     chip.dataset.id = c.id;
     const unread = aiConvUnread.get(c.id) || 0;
-    chip.title = c.title + (unread ? ' · ' + unread + ' 条新消息' : '');
+    const used = c.usage ? (Number(c.usage.prompt) || 0) + (Number(c.usage.completion) || 0) : 0;
+    chip.title =
+      c.title +
+      (used ? ` · 已用 ${used >= 1000 ? (used / 1000).toFixed(1) + 'k' : used} tokens` : '') +
+      (unread ? ' · ' + unread + ' 条新消息' : '');
     const name = document.createElement('span');
     name.className = 'ai-conv-name';
     name.textContent = c.title;
@@ -9988,104 +9993,291 @@ function syncAiChatComposer() {
   }
 }
 
-/** 配置区：已就绪时收成一行；未就绪时展开表单 */
+/** 配置区：一行显示当前模型；展开后可切换已存密钥的连接、自动/手动选模型 */
 function renderAiChatConfig(cfg) {
   aiChatCfgCache = cfg || aiChatCfgCache;
   const c = aiChatCfgCache || {};
   const box = $('aiChatCfg');
   if (!box) return;
   const esc = (v) => escapeHtml(String(v == null ? '' : v));
+  const conns = Array.isArray(c.connections) ? c.connections : [];
+  const providers = Array.isArray(c.providers) ? c.providers : [];
+  const presets = Array.isArray(c.presets) ? c.presets : [];
+  const active = conns.find((x) => x.id === c.activeId) || null;
+  const modeText = (x) => (x && x.modelMode === 'manual' ? '手动' : '自动');
+  const setErr = (msg) => {
+    const el = $('aiCfgErr');
+    if (el) el.textContent = msg || '';
+  };
+  const apply = async (patch, collapse) => {
+    setErr('');
+    try {
+      const r = await window.omnibox.aiChatConfigSet(patch);
+      if (!r || r.ok === false) {
+        setErr((r && r.error) || '保存失败');
+        return false;
+      }
+      if (collapse) delete box.dataset.collapsed;
+      else box.dataset.collapsed = '0';
+      renderAiChatConfig(r.state);
+      return true;
+    } catch (e) {
+      setErr(String(e?.message || e));
+      return false;
+    }
+  };
+
+  // 收起态：点模型名直接展开列表，切换已存密钥的连接只需一次点击
   if (c.ready && box.dataset.collapsed !== '0') {
     box.innerHTML =
       '<div class="ai-cfg-line">' +
-      '<span class="ai-cfg-ok">●</span> ' +
+      '<span class="ai-cfg-ok">●</span>' +
+      '<button class="ai-cfg-pick" id="aiCfgPick" type="button" title="点击切换已保存的模型（无需重填密钥）">' +
       '<span class="ai-cfg-model">' +
-      esc(c.model) +
+      esc((active ? active.label + ' · ' : '') + (c.model || '')) +
+      '</span>' +
+      '<span class="ai-cfg-mode-tag">' +
+      modeText(active) +
       '</span>' +
       '<span class="ai-cfg-key">' +
       esc(c.maskedKey || '') +
       '</span>' +
+      '<span class="ai-cfg-chev">▾</span>' +
+      '</button>' +
       '<button class="btn ghost" id="aiChatCfgEdit" type="button">设置</button>' +
       '</div>';
-    $('aiChatCfgEdit').addEventListener('click', () => {
+    const open = () => {
       box.dataset.collapsed = '0';
       renderAiChatConfig(c);
-    });
+    };
+    $('aiCfgPick').addEventListener('click', open);
+    $('aiChatCfgEdit').addEventListener('click', open);
     return;
   }
-  const presets = Array.isArray(c.presets) ? c.presets : [];
-  const presetRow = presets.length
-    ? '<div class="ai-cfg-presets"><span>快速模板</span><div class="ai-cfg-preset-list">' +
-      presets
+
+  const connList = conns.length
+    ? conns
         .map(
-          (p) =>
-            '<button class="ai-cfg-preset" type="button" data-endpoint="' +
-            esc(p.endpoint) +
-            '" data-model="' +
-            esc(p.model) +
-            '" data-note="' +
-            esc(p.note || '') +
-            '" title="' +
-            esc(p.note || '') +
+          (x) =>
+            '<div class="ai-cfg-conn' +
+            (x.id === c.activeId ? ' active' : '') +
+            '" data-id="' +
+            esc(x.id) +
             '">' +
-            esc(p.label) +
-            '</button>',
+            '<button class="ai-cfg-conn-use" data-use="' +
+            esc(x.id) +
+            '" type="button" title="切换到这条连接（密钥已保存）">' +
+            '<span class="ai-cfg-conn-name">' +
+            esc(x.label) +
+            '</span>' +
+            '<span class="ai-cfg-conn-meta">' +
+            esc(x.model) +
+            ' · ' +
+            modeText(x) +
+            ' · ' +
+            esc(x.hasKey ? x.maskedKey || '已保存密钥' : '未填 Key') +
+            (x.keyId ? ' · ID ' + esc(x.keyId.slice(0, 8)) : '') +
+            '</span>' +
+            '</button>' +
+            '<button class="ai-cfg-conn-del" data-del="' +
+            esc(x.id) +
+            '" type="button" title="删除这条连接">×</button>' +
+            '</div>',
         )
-        .join('') +
-      '</div><div class="ai-cfg-preset-note" id="aiCfgPresetNote"></div></div>'
-    : '';
+        .join('')
+    : '<div class="ai-cfg-empty">还没有保存的模型连接，在下方添加。</div>';
+
+  let modelRows = '';
+  if (active) {
+    const models = Array.isArray(active.models) ? active.models : [];
+    const autoMode = active.modelMode !== 'manual';
+    const opts =
+      models
+        .map(
+          (m) =>
+            '<option value="' +
+            esc(m.id) +
+            '"' +
+            (m.id === active.model ? ' selected' : '') +
+            '>' +
+            esc(m.label || m.id) +
+            '</option>',
+        )
+        .join('') + '<option value="__custom__">自定义模型名…</option>';
+    modelRows =
+      '<div class="ai-cfg-models">' +
+      '<div class="ai-cfg-subhead">当前连接 · <b>' +
+      esc(active.label) +
+      '</b></div>' +
+      '<div class="ai-cfg-mode">' +
+      '<button class="ai-cfg-mode-btn' +
+      (autoMode ? ' on' : '') +
+      '" data-mode="auto" type="button">自动选择</button>' +
+      '<button class="ai-cfg-mode-btn' +
+      (autoMode ? '' : ' on') +
+      '" data-mode="manual" type="button">手动选择</button>' +
+      '</div>' +
+      '<div class="ai-cfg-mode-note">自动 = 用该服务推荐档（智谱优先免费）；手动 = 从同一 Key 下指定模型。切换即时保存。</div>' +
+      '<div class="ai-cfg-auto" style="display:' +
+      (autoMode ? 'flex' : 'none') +
+      '">' +
+      '<label>自动使用的模型<input id="aiCfgAutoModel" type="text" spellcheck="false" value="' +
+      esc(active.autoModel || active.model || '') +
+      '"></label>' +
+      '<button class="btn ghost" id="aiCfgApplyAuto" type="button">应用</button>' +
+      '</div>' +
+      '<div class="ai-cfg-manual" style="display:' +
+      (autoMode ? 'none' : 'flex') +
+      '">' +
+      '<select id="aiCfgModelSelect">' +
+      opts +
+      '</select>' +
+      '<input id="aiCfgModelCustom" type="text" spellcheck="false" placeholder="自定义模型名" style="display:none">' +
+      '<button class="btn ghost" id="aiCfgApplyModel" type="button">应用</button>' +
+      '</div>' +
+      '</div>';
+  }
+
   box.innerHTML =
     '<div class="ai-cfg-form">' +
-    presetRow +
-    '<label>API 地址<input id="aiCfgEndpoint" type="text" spellcheck="false" placeholder="https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1" value="' +
-    esc(c.endpoint || '') +
-    '"></label>' +
-    '<label>模型<input id="aiCfgModel" type="text" spellcheck="false" placeholder="deepseek-chat / qwen2.5:7b …" value="' +
-    esc(c.model || '') +
-    '"></label>' +
-    '<label>API Key' +
-    (c.hasKey ? '（当前 ' + esc(c.maskedKey) + '，留空保持不变）' : '') +
-    '<input id="aiCfgKey" type="password" spellcheck="false" placeholder="sk-…" value=""></label>' +
+    '<div class="ai-cfg-head"><span>模型与密钥</span><span class="ai-cfg-hint">点连接即可切换</span></div>' +
+    '<div class="ai-cfg-conns">' +
+    connList +
+    '</div>' +
+    modelRows +
+    '<div class="ai-cfg-add">' +
+    '<div class="ai-cfg-subhead">添加模型服务（每个服务单独保存密钥）</div>' +
+    '<div class="ai-cfg-preset-list">' +
+    providers
+      .map(
+        (p) =>
+          '<button class="ai-cfg-preset" type="button" data-provider="' +
+          esc(p.id) +
+          '" data-endpoint="' +
+          esc(p.endpoint) +
+          '" data-model="' +
+          esc(p.autoModel) +
+          '" data-note="' +
+          esc(p.note || '') +
+          '" title="' +
+          esc(p.note || '') +
+          '">' +
+          esc(p.label) +
+          '</button>',
+      )
+      .join('') +
+    '</div>' +
+    '<div class="ai-cfg-preset-note" id="aiCfgPresetNote"></div>' +
+    '<label>API 地址<input id="aiCfgEndpoint" type="text" spellcheck="false" placeholder="https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1" value=""></label>' +
+    '<label>自动 / 默认模型<input id="aiCfgModel" type="text" spellcheck="false" placeholder="deepseek-chat / qwen2.5:7b …" value=""></label>' +
+    '<label>其他模型（逗号分隔，可选）<input id="aiCfgModelsInput" type="text" spellcheck="false" placeholder="deepseek-reasoner, 其他模型名"></label>' +
+    '<label>API Key<input id="aiCfgKey" type="password" spellcheck="false" placeholder="sk-…（本机回环服务可留空）" value=""></label>' +
     '<div class="ai-cfg-actions">' +
-    '<button class="btn primary" id="aiCfgSave" type="button">保存</button>' +
+    '<button class="btn primary" id="aiCfgAddSave" type="button">添加连接</button>' +
+    '<button class="btn ghost" id="aiCfgDone" type="button">收起</button>' +
     '<span class="ai-cfg-err" id="aiCfgErr"></span>' +
     '</div>' +
-    '<div class="ai-cfg-note">支持任意 OpenAI 兼容端点。点上方模板预填地址与模型名，只需再填自己的 Key。' +
-    'Key 只存在本机加密保险库，不会出现在聊天内容里；免费额度与模型名以各平台官网为准。</div>' +
+    '</div>' +
+    '<div class="ai-cfg-note">同一个 Key 能接多个模型：自动用推荐档，手动由你指定。切换连接或模式都不用重新填 Key；' +
+    'Key 只存本机加密保险库，不会出现在聊天内容里。价格与模型名以各平台官网为准。</div>' +
     '</div>';
+
+  const done = $('aiCfgDone');
+  if (done) done.addEventListener('click', () => {
+    delete box.dataset.collapsed;
+    renderAiChatConfig(c);
+  });
+  box.querySelectorAll('[data-use]').forEach((btn) => {
+    btn.addEventListener('click', () => void apply({ activeId: btn.dataset.use }));
+  });
+  box.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.del;
+      const conn = conns.find((x) => x.id === id);
+      if (!window.confirm('删除连接「' + (conn ? conn.label : id) + '」？密钥密文仍会保留在本机。')) return;
+      void apply({ removeConnectionId: id });
+    });
+  });
+  if (active) {
+    box.querySelectorAll('[data-mode]').forEach((btn) => {
+      btn.addEventListener('click', () =>
+        void apply({ connection: { id: active.id, modelMode: btn.dataset.mode } }),
+      );
+    });
+    const applyAuto = $('aiCfgApplyAuto');
+    if (applyAuto) applyAuto.addEventListener('click', () => {
+      const v = $('aiCfgAutoModel').value.trim();
+      if (!v) return setErr('请填写自动使用的模型名');
+      void apply({ connection: { id: active.id, autoModel: v } });
+    });
+    const applyModel = $('aiCfgApplyModel');
+    if (applyModel) applyModel.addEventListener('click', () => {
+      const sel = $('aiCfgModelSelect');
+      const chosen = sel ? sel.value : '';
+      const v = chosen === '__custom__' || !chosen ? $('aiCfgModelCustom').value.trim() : chosen;
+      if (!v) return setErr('请选择或填写模型名');
+      const models = (active.models || []).filter((m) => m.id !== v);
+      models.push({ id: v, label: v, note: '自定义' });
+      void apply({ connection: { id: active.id, modelMode: 'manual', model: v, models } });
+    });
+    const select = $('aiCfgModelSelect');
+    if (select) select.addEventListener('change', () => {
+      const custom = $('aiCfgModelCustom');
+      if (custom) custom.style.display = select.value === '__custom__' ? '' : 'none';
+    });
+  }
+
+  let pickedProvider = null;
   box.querySelectorAll('.ai-cfg-preset').forEach((btn) => {
     btn.addEventListener('click', () => {
       const ep = $('aiCfgEndpoint');
       const model = $('aiCfgModel');
+      const list = $('aiCfgModelsInput');
       if (ep) ep.value = btn.dataset.endpoint || '';
       if (model) model.value = btn.dataset.model || '';
+      pickedProvider = providers.find((x) => x.id === btn.dataset.provider) || null;
+      if (list && pickedProvider)
+        list.value = (pickedProvider.models || [])
+          .map((m) => m.id)
+          .filter((id) => id !== pickedProvider.autoModel)
+          .join(', ');
       const noteEl = $('aiCfgPresetNote');
       if (noteEl) noteEl.textContent = btn.dataset.note || '';
-      const errEl = $('aiCfgErr');
-      if (errEl) errEl.textContent = '';
+      setErr('');
     });
   });
-  $('aiCfgSave').addEventListener('click', async () => {
-    const errEl = $('aiCfgErr');
-    if (errEl) errEl.textContent = '';
-    const patch = {
-      endpoint: $('aiCfgEndpoint').value,
-      model: $('aiCfgModel').value,
-    };
+  const addSave = $('aiCfgAddSave');
+  if (addSave) addSave.addEventListener('click', () => {
+    const endpoint = $('aiCfgEndpoint').value.trim();
+    const autoModel = $('aiCfgModel').value.trim();
+    const others = $('aiCfgModelsInput').value.split(/[,，]/).map((s) => s.trim()).filter(Boolean);
     const key = $('aiCfgKey').value;
-    if (key) patch.apiKey = key;
-    try {
-      const r = await window.omnibox.aiChatConfigSet(patch);
-      if (!r?.ok) {
-        if (errEl) errEl.textContent = r?.error || '保存失败';
-        return;
-      }
-      delete box.dataset.collapsed;
-      renderAiChatConfig(r.state);
-      toast('AI 配置已保存');
-    } catch (e) {
-      if (errEl) errEl.textContent = String(e?.message || e);
-    }
+    if (!endpoint) return setErr('请填写 API 地址');
+    if (!autoModel) return setErr('请填写自动 / 默认模型名');
+    const loopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(endpoint);
+    if (!key && !loopback) return setErr('请填写 API Key（本机回环服务可留空）');
+    const ids = [...new Set([autoModel, ...others])];
+    const models = ids.map((id) => {
+      const pm = presets.find((p) => p.model === id);
+      return { id, label: pm ? pm.short || pm.label : id, note: pm ? pm.note : '' };
+    });
+    const id = 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    void apply(
+      {
+        connection: {
+          id,
+          label: pickedProvider ? pickedProvider.label : autoModel,
+          endpoint,
+          apiKey: key,
+          modelMode: 'auto',
+          autoModel,
+          model: autoModel,
+          models,
+        },
+        activeId: id,
+      },
+      true,
+    );
   });
 }
 
@@ -10244,8 +10436,15 @@ async function aiChatSendCurrent() {
 /** 恢复状态行为「对话标题 · 工作模式」；done/error 时覆盖掉限流重试的临时提示 */
 function restoreAiChatSub() {
   const sub = $('aiChatSub');
-  if (sub)
-    sub.textContent = (aiChatConvs?.active?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
+  if (!sub) return;
+  let label = (aiChatConvs?.active?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
+  // 只在模型真的回了 usage 时显示，避免给不支持的端点显示假的「0 tokens」
+  const u = aiChatTurnUsage;
+  if (u && (u.prompt || u.completion)) {
+    const k = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
+    label += ` · 本轮 ${k(u.prompt + u.completion)} tokens`;
+  }
+  sub.textContent = label;
 }
 
 function handleAiChatEvent(ev) {
@@ -10312,6 +10511,18 @@ function handleAiChatEvent(ev) {
     }
     return;
   }
+  if (ev.type === 'usage') {
+    // token 统计：记到本对话，done 时写进状态行；端点不回 usage 时全 0，不显示
+    if (ev.convId && ev.convId !== aiChatActiveId) return;
+    const t = ev.turn || {};
+    if ((Number(t.prompt) || 0) + (Number(t.completion) || 0) > 0) {
+      aiChatTurnUsage = { prompt: Number(t.prompt) || 0, completion: Number(t.completion) || 0 };
+    }
+    if (ev.total && aiChatConvs && aiChatConvs.active) {
+      aiChatConvs.active.usage = ev.total;
+    }
+    return;
+  }
   if (ev.type === 'work') {
     // 端点不支持工具时主进程自动降级，开关要跟着回到「对话模式」
     aiChatWork = !!ev.workEnabled;
@@ -10364,14 +10575,21 @@ function handleAiChatEvent(ev) {
     return;
   }
   if (ev.type === 'done') {
-    if (aiChatStreamEntry && !aiChatStreamEntry.text && ev.text) {
-      aiChatStreamEntry.text = ev.text; // 非流式端点的整块回包兜底
-      if (isAiChatOpen()) renderAiChatLog();
+    if (ev.text) {
+      if (!aiChatStreamEntry) {
+        pushAiChatEntry({ kind: 'ai', text: ev.text });
+      } else if (!aiChatStreamEntry.text) {
+        aiChatStreamEntry.text = ev.text; // 非流式端点的整块回包兜底
+        if (isAiChatOpen()) renderAiChatLog();
+      } else if (aiChatStreamEntry.text !== ev.text) {
+        // 工作模式：前面是过渡话术，done 带回的是工具执行后的正式结论，必须单独成条。
+        pushAiChatEntry({ kind: 'ai', text: ev.text });
+      }
     }
-    if (!aiChatStreamEntry && ev.text) pushAiChatEntry({ kind: 'ai', text: ev.text });
     aiChatStreamEntry = null;
     aiChatRunning = false;
-    restoreAiChatSub();
+    restoreAiChatSub(); // 先把本轮 token 写进状态行
+    aiChatTurnUsage = null; // 下一轮重新计数
     syncAiChatComposer();
     syncAiChatButton();
     return;
