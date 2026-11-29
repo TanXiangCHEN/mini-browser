@@ -419,7 +419,11 @@ function applyContentViewLayout() {
     height: bounds.height,
     hidden,
   };
-  window.omnibox.setLayout(bounds, hidden);
+  // 布局同步是"尽力而为"：IPC/桥接异常不能中断调用方后续的状态保存
+  // （典型场景：切换标签栏布局时抛错 → saveState 没跑 → 重启又回旧布局）。
+  try {
+    window.omnibox.setLayout(bounds, hidden);
+  } catch (_) {}
 }
 
 /** 合并高频布局变化（窗口缩放 / 退出全屏 / 地址栏高度变化）后再上报。
@@ -6180,7 +6184,8 @@ function renderSettingsPanel(body) {
       body.querySelectorAll('[data-tab-layout]').forEach((b) => {
         b.classList.toggle('on', b.dataset.tabLayout === state.settings.tabLayout);
       });
-      saveState();
+      // 布局是"切了就该记住"的偏好：立即落盘，避免防抖窗口内退出导致回退
+      persistNow();
     });
   });
 
@@ -13330,6 +13335,16 @@ function init() {
     if (t.hist.length && t.histIdx < 0) t.histIdx = t.hist.length - 1;
     if (t.histIdx >= t.hist.length) t.histIdx = t.hist.length - 1;
   });
+
+  // 一次性收敛：历史版本遗留的左侧垂直标签栏按用户明确要求带回顶部横置。
+  // 只执行一次，之后完全尊重用户在设置里的选择；标记单独存，不污染档案快照。
+  const LAYOUT_MIGRATED_KEY = 'mini-browser.tab-layout-horizontal.v1';
+  try {
+    if (localStorage.getItem(LAYOUT_MIGRATED_KEY) !== '1') {
+      state.settings.tabLayout = 'horizontal';
+      localStorage.setItem(LAYOUT_MIGRATED_KEY, '1');
+    }
+  } catch (_) {}
 
   setTheme(state.settings.theme);
   applyTabLayout();

@@ -778,6 +778,22 @@ html[data-theme='light'] .lp-switch--sm .lp-switch__arrow {
   position: relative;
   z-index: 12;
 }
+/* 垂直标签栏模式下 .tabbar 退到左侧，顶行由 .navbar 顶上；
+   系统 caption buttons 仍钉在窗口右上角，若不在这里让位，
+   最右侧的功能键会被关闭栏盖住。与 .tabbar 同一套 WCO 计算；
+   Web 模式 env 不生效，表达式退化为原 10px。 */
+.app.vertical-tabs .navbar {
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
+  /* 横置时整条 Tab 栏是拖拽区；垂直后顶行换成 navbar，必须接管拖拽，
+     否则窗口顶部无处可拖。交互控件单独 no-drag，保留点击。 */
+  -webkit-app-region: drag;
+}
+.app.vertical-tabs .navbar .nav-cluster,
+.app.vertical-tabs .navbar .address,
+.app.vertical-tabs .navbar .navbar-tools,
+.app.vertical-tabs .navbar .nav-divider {
+  -webkit-app-region: no-drag;
+}
 .nav-cluster {
   display: flex;
   align-items: center;
