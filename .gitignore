@@ -27,6 +27,8 @@ eval/queries.calib-*.jsonl
 _ast*.json
 _ast*.mjs
 _*.txt
+# 图标修图的中间备份（只留最终源图与成品）
+build/ai-icon/_tmp/
 # CDP 调试 profile（浏览器运行时数据，绝不可入库）
 .cdp-*/
 # 桌面能力实测的临时审计目录（会含本机路径）

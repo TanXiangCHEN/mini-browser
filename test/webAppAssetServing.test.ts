@@ -52,6 +52,13 @@ describe('/app 页面资源托管', () => {
     expect(server).toContain(`'${url}'`);
   });
 
+  it('二进制页面资源（如品牌图标）必须按 Buffer 读，不能被 utf8 解码破坏', () => {
+    // PAGE_ASSETS 首次托管二进制资源（app/brand.png）时踩过：服务端 readFileSync(...,'utf8')
+    // 会把 PNG 的高位字节替换成 U+FFFD（EF BF BD），浏览器收到破图。这里断言二进制分支存在。
+    expect(server).toMatch(/isBinary\s*=\s*\/\^image\\\/\//);
+    expect(server).toMatch(/readFileSync\(full\)\s*:\s*readFileSync\(full,\s*['"]utf8['"]\)/);
+  });
+
   it('页面脚本顺序：ui-pure 必须排在 app.js 之前', () => {
     const pureAt = html.indexOf('app/ui-pure.cjs');
     const appAt = html.indexOf('src="app.js"');

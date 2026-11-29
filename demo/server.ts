@@ -914,6 +914,8 @@ const PAGE_ASSETS: Record<string, { file: string; type: string }> = {
     file: 'electron/omni/engine.js',
     type: 'text/javascript; charset=utf-8',
   },
+  // 起始页 logo + favicon 共用的品牌水晶图标（Web 完整模式也需要托管）
+  '/app/brand.png': { file: 'app/brand.png', type: 'image/png' },
 };
 
 /**
@@ -1067,7 +1069,10 @@ async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
       sendJson(res, 404, { ok: false, error: file + ' 不存在' });
       return;
     }
-    const body = readFileSync(full, 'utf8');
+    // 文本资源（js/css/cjs）按 utf8 读；二进制资源（png 等图片）必须按 Buffer 读，
+    // 否则 utf8 解码会把高位字节替换成 U+FFFD（EF BF BD），图片直接损坏成破图。
+    const isBinary = /^image\//.test(pageAsset.type);
+    const body = isBinary ? readFileSync(full) : readFileSync(full, 'utf8');
     res.writeHead(200, {
       'content-type': pageAsset.type,
       'content-length': Buffer.byteLength(body),

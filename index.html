@@ -33,10 +33,7 @@
     />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>迷你浏览器 · Mini Browser</title>
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234da3ff'/%3E%3Ctext x='32' y='45' font-size='34' font-weight='900' text-anchor='middle' fill='%23fff' font-family='Arial'%3EM%3C/text%3E%3C/svg%3E"
-    />
+    <link rel="icon" type="image/png" href="app/brand.png" />
     <script src="liquid-start.js"></script>
     <!-- 地址栏本地解析引擎（纯 TS 编译，由 scripts/build-omni.mjs 生成）：提供拼音变体与输入分类，供打包版联想使用 -->
     <script defer src="electron/omni/engine.js"></script>
@@ -165,6 +162,22 @@
 
         <span class="nav-divider" aria-hidden="true"></span>
         <div class="navbar-tools">
+          <button
+            class="icon-btn"
+            id="btnAiChat"
+            type="button"
+            title="AI 对话：就当前打开的网页提问，或开启工作模式让 AI 帮你操作浏览器"
+            aria-label="AI 对话"
+          >
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4.6 6.2c0-1.3 1.1-2.4 2.4-2.4h10c1.3 0 2.4 1.1 2.4 2.4v7.2c0 1.3-1.1 2.4-2.4 2.4H9.8l-4 3.6c-.4.3-1 .1-1-.5v-3H6.4c-1.3 0-2.4-1.1-2.4-2.4z"
+                />
+                <path d="M8.2 9h7.6" />
+                <path d="M8.2 12h4.6" /></svg
+            ></span>
+          </button>
           <button
             class="icon-btn"
             id="btnAgent"
@@ -562,6 +575,11 @@
               在面板中查看完整记录
             </button>
           </div>
+        </aside>
+        <!-- 内置 AI 对话侧栏：参考 Tabbit Chat——网页在左、对话在右，边读边聊；
+             与抽屉不同，它只让内容区缩掉一条宽度，不打断浏览 -->
+        <aside class="chat-side" id="chatSide" hidden aria-label="AI 对话">
+          <div class="chat-side-body" id="chatSideBody"></div>
         </aside>
         <div class="findbar" id="findBar" hidden>
           <input
