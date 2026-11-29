@@ -3753,6 +3753,38 @@ function renderStartPage() {
   page.innerHTML = `
     <!-- 滚动层：状态条是它的兄弟节点，不参与滚动，也就遮不住任何内容 -->
     <div class="start__scroll">
+    <!-- ==================== AI 首屏：参考 Tabbit 新标签页，数据仍全在本机 ==================== -->
+    <section class="ai-hero" id="aiHero" aria-label="AI 起始页">
+      <div class="ai-hero__glow" aria-hidden="true"></div>
+      <div class="ai-hero__mark" aria-hidden="true"><img src="app/brand.png" alt="" /></div>
+      <h1 class="ai-hero__title">问网页，也问本机</h1>
+      <p class="ai-hero__sub">输入关键词搜索，或直接把问题交给 AI。当前页可作上下文，数据只留在这台设备。</p>
+      <form class="ai-hero__composer" id="aiHeroForm" autocomplete="off">
+        <input class="ai-hero__input" id="aiHeroInput" type="text" placeholder="就当前网页提问，或输入网址 / 关键词搜索" aria-label="AI 搜索或提问" spellcheck="false" />
+        <div class="ai-hero__row">
+          <div class="ai-hero__modes" role="group" aria-label="提问方式">
+            <button class="ai-hero__mode on" type="button" data-hero-mode="page" id="aiHeroPage" title="把当前网页作为上下文" aria-pressed="true">@</button>
+            <button class="ai-hero__mode" type="button" data-hero-mode="chat" id="aiHeroChat" title="直接提问，不引用网页" aria-pressed="false">对话</button>
+            <button class="ai-hero__mode" type="button" data-hero-mode="prompt" id="aiHeroPrompt" title="从本机妙招模板里选一条" aria-pressed="false">妙招</button>
+          </div>
+          <span class="ai-hero__context" id="aiHeroContext" hidden title="点击切换到普通对话"></span>
+          <span class="ai-hero__grow"></span>
+          <button class="ai-hero__model" id="aiHeroModel" type="button">未配置模型 · 点击设置</button>
+          <button class="ai-hero__send" id="aiHeroSend" type="submit" aria-label="发送">↑</button>
+        </div>
+      </form>
+      <div class="ai-hero__promos">
+        <button type="button" data-ai-prompt="体验本地任务：用一句话描述你想让 AI 在本机上完成的事。">本地任务 · 一句话描述，AI 在本机执行</button>
+        <button type="button" data-ai-prompt="网页问答 Skill：总结当前页并给出可验证的出处。">网页问答 Skill · 边读边问，答案可回溯</button>
+        <button type="button" data-ai-prompt="为什么选择本地优先：说明数据留在本机的好处。">本地优先 · 标签与历史不离开设备</button>
+      </div>
+      <div class="ai-hero__quick">
+        <button type="button" data-hero-action="chats">全部对话</button>
+        <button type="button" data-hero-action="prompts">妙招广场</button>
+        <button type="button" data-hero-action="work">工作模式</button>
+        <button type="button" data-hero-action="new">新增对话</button>
+      </div>
+    </section>
     <!-- ==================== 液态雕塑首屏 ==================== -->
     <section class="lb">
       <div class="lb__paper" aria-hidden="true"></div>
@@ -3891,6 +3923,102 @@ function renderStartPage() {
     const url = normalizeInput(input.value);
     if (url) navigateActiveUrl(url);
   });
+
+  /* ---------- AI 首屏 ---------- */
+  syncAiHeroModel();
+  const hero = page.querySelector('#aiHero');
+  if (hero) {
+    let heroMode = 'page';
+    let heroWithPage = true;
+    const heroInput = page.querySelector('#aiHeroInput');
+    const heroModes = Array.from(hero.querySelectorAll('[data-hero-mode]'));
+    const contextChip = page.querySelector('#aiHeroContext');
+    const applyHeroMode = (mode) => {
+      heroMode = mode;
+      heroWithPage = mode === 'page';
+      hero.dataset.mode = mode;
+      for (const m of heroModes) {
+        const on = m.dataset.heroMode === mode;
+        m.classList.toggle('on', on);
+        m.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      if (heroInput) {
+        heroInput.placeholder =
+          mode === 'chat'
+            ? '直接向 AI 提问（不引用网页）'
+            : mode === 'prompt'
+              ? '输入关键词，或从妙招广场选一条'
+              : '就当前网页提问，或输入网址 / 关键词搜索';
+      }
+      syncAiHeroContext();
+    };
+    applyHeroMode('page');
+    for (const btn of heroModes) {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.heroMode;
+        applyHeroMode(mode);
+        if (mode === 'prompt') {
+          openAiChat();
+          toggleAiPalette(true);
+          return;
+        }
+        heroInput?.focus({ preventScroll: true });
+      });
+    }
+    // 上下文胶囊只在真的拿到活动标签时出现；点它等于关掉“引用当前页”
+    contextChip?.addEventListener('click', () => {
+      applyHeroMode('chat');
+      heroInput?.focus({ preventScroll: true });
+    });
+    page.querySelector('#aiHeroForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = (heroInput?.value || '').trim();
+      if (!raw) {
+        if (heroMode === 'prompt') {
+          openAiChat();
+          toggleAiPalette(true);
+        }
+        return;
+      }
+      const url = normalizeInput(raw);
+      if (url && url !== searchUrl(raw)) {
+        navigateActiveUrl(url);
+        return;
+      }
+      void submitAiHero(raw, heroWithPage);
+    });
+    page.querySelector('#aiHeroModel').addEventListener('click', () => {
+      openAiChat();
+      const cfg = $('aiChatCfg');
+      if (cfg) {
+        cfg.dataset.collapsed = '0';
+        renderAiChatConfig(aiChatCfgCache);
+      }
+    });
+    for (const btn of hero.querySelectorAll('[data-ai-prompt]')) {
+      btn.addEventListener('click', () => void submitAiHero(btn.dataset.aiPrompt, heroWithPage));
+    }
+    for (const btn of hero.querySelectorAll('[data-hero-action]')) {
+      btn.addEventListener('click', () => {
+        const action = btn.dataset.heroAction;
+        if (action === 'chats') {
+          openAiChat();
+          if (!aiChatFullscreen) toggleAiChatFullscreen();
+        } else if (action === 'prompts') {
+          openAiChat();
+          toggleAiPalette(true);
+        } else if (action === 'work') {
+          openAiChat();
+          const toggle = $('aiChatWorkToggle');
+          if (toggle && !toggle.disabled && !aiChatWork) toggle.click();
+          else toast(aiChatWork ? '工作模式已开启' : '请先关闭 AI 驾驶模式');
+        } else if (action === 'new') {
+          openAiChat();
+          void createAiConversation();
+        }
+      });
+    }
+  }
 
   /* ---------- 顶栏动作 ---------- */
   const scrollTo = (sel) => {
@@ -5777,7 +5905,7 @@ function renderSettingsPanel(body) {
     </div>
 
     <div class="set-group">
-      <h3>密码保险库</h3>
+      <h3>密码保险库<span id="vaultSection" aria-hidden="true"></span></h3>
       <div class="set-row">
         <div class="lbl">状态<small id="vaultState">读取中…</small></div>
         <button class="btn" id="vaultToggle" type="button">解锁</button>
@@ -8254,6 +8382,17 @@ async function runAccountSync(btn) {
     toast('当前为网页模式，云同步不可用');
     return;
   }
+  // 双保险：按钮状态由 applyAccountSyncState 驱动，这里再查一次事实，避免旧缓存误发请求
+  let st = accountStatusCache;
+  if (!st) {
+    try {
+      st = await window.omnibox.accountStatus();
+    } catch (_) {}
+  }
+  if (!(st && st.ok && st.endpointConfigured && st.signedIn)) {
+    toast('云同步未启用（数据只在本机）');
+    return;
+  }
   btn.disabled = true;
   try {
     const r = await window.omnibox.accountSync(exportSyncSnapshot());
@@ -8269,7 +8408,141 @@ async function runAccountSync(btn) {
 
 /* ==================== 账号栏（工具栏头像下拉面板） ==================== */
 
-/** 刷新账号栏头部：当前档案名、徽标、同步状态、档案列表 */
+/** 最近一次主进程账号状态：同步按钮、说明文案与同步动作共用同一份事实 */
+let accountStatusCache = null;
+
+/** 档案创建时间格式化：坏数据回落「创建于本机」，不显示 Invalid Date */
+function formatProfileCreated(ts) {
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return '创建于本机';
+  try {
+    const d = new Date(n);
+    if (Number.isNaN(d.getTime())) return '创建于本机';
+    return (
+      '创建于 ' +
+      d.getFullYear() +
+      '-' +
+      String(d.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(d.getDate()).padStart(2, '0')
+    );
+  } catch (_) {
+    return '创建于本机';
+  }
+}
+
+/** 用户中心四项统计与宫格角标：全部读当前档案的真实数据，不写死 */
+function updateAccountStats() {
+  const convCount =
+    aiChatConvs && Array.isArray(aiChatConvs.conversations) ? aiChatConvs.conversations.length : 0;
+  const values = {
+    Bookmarks: state.bookmarks.length,
+    History: state.history.length,
+    Chat: convCount,
+    Shortcuts: state.shortcuts.length,
+  };
+  for (const [key, value] of Object.entries(values)) {
+    const el = $('acctStat' + key);
+    if (el) el.textContent = String(value);
+  }
+  const projectCount =
+    typeof rtGroups === 'function' ? rtGroups().length : roundtableStateCache ? 1 : 0;
+  const badges = {
+    acctTileBookmarks: values.Bookmarks,
+    acctTileHistory: values.History,
+    acctTileChat: values.Chat,
+    acctTilePrompts: Array.isArray(AI_PROMPT_PRESETS) ? AI_PROMPT_PRESETS.length : 0,
+    acctTileGroups: state.groups.length,
+    acctTileDownloads: state.downloads.length,
+    acctTileProjects: projectCount,
+  };
+  for (const [id, value] of Object.entries(badges)) {
+    const el = $(id);
+    if (!el) continue;
+    el.hidden = !value;
+    el.textContent = value > 99 ? '99+' : String(value);
+  }
+  const subs = {
+    acctSubChat: values.Chat + ' 个本地会话',
+    acctSubPrompts:
+      (Array.isArray(AI_PROMPT_PRESETS) ? AI_PROMPT_PRESETS.length : 0) + ' 条本机模板',
+    acctSubBookmarks: values.Bookmarks + ' 条收藏',
+    acctSubGroups: state.groups.length + ' 个分组',
+    acctSubHistory: values.History + ' 条记录',
+    acctSubDownloads: state.downloads.length + ' 个文件',
+    acctSubProjects: projectCount + ' 个项目群',
+  };
+  for (const [id, text] of Object.entries(subs)) {
+    const el = $(id);
+    if (el) el.textContent = text;
+  }
+  const hint = $('acctOverviewHint');
+  if (hint) hint.textContent = window.omnibox ? '只统计这台设备' : '网页演示 · 只读统计';
+  void refreshVaultBadge();
+}
+
+/** 密码入口角标：真实读取保险库状态，只写状态文字，不暴露任何条目或密码 */
+async function refreshVaultBadge() {
+  const badge = $('acctTileVault');
+  const tile = badge && badge.closest('.acct-tile');
+  if (!badge || !tile) return;
+  const sub = $('acctSubVault');
+  const fallback = () => {
+    badge.hidden = true;
+    tile.title = window.omnibox ? '密码保险库 · 尚未建立' : '密码保险库 · 桌面端可用';
+    if (sub) sub.textContent = window.omnibox ? '尚未建立保险库' : '桌面端可用';
+  };
+  if (!window.omnibox || !window.omnibox.vaultGet) {
+    fallback();
+    return;
+  }
+  try {
+    const st = await window.omnibox.vaultGet();
+    if (!st || !st.exists) {
+      fallback();
+    } else if (st.locked) {
+      badge.hidden = false;
+      badge.textContent = '锁';
+      tile.title = '密码保险库已锁定 · ' + (st.count || 0) + ' 条登录';
+      if (sub) sub.textContent = '已锁定 · ' + (st.count || 0) + ' 条登录';
+    } else {
+      badge.hidden = false;
+      badge.textContent = st.count > 99 ? '99+' : String(st.count || 0);
+      tile.title = '密码保险库已解锁 · ' + (st.count || 0) + ' 条登录';
+      if (sub) sub.textContent = '已解锁 · ' + (st.count || 0) + ' 条登录';
+    }
+  } catch (_) {
+    fallback();
+  }
+}
+
+/** 同步区完全由主进程状态驱动：未配置时按钮禁用且写明原因，不发任何请求 */
+function applyAccountSyncState(st) {
+  accountStatusCache = st;
+  const configured = !!(st && st.ok && st.endpointConfigured);
+  const connected = configured && !!st.signedIn;
+  const btn = $('acctSyncBtn');
+  if (btn) {
+    btn.disabled = !connected;
+    btn.textContent = connected ? '立即同步' : configured ? '等待登录' : '同步未启用';
+    btn.title = connected
+      ? '同步书签 / 设置 / 快捷入口，历史不同步'
+      : configured
+        ? '已配置服务，请先登录'
+        : '未配置同步服务，数据只在本机';
+  }
+  const hint = $('acctSyncHint');
+  if (hint) {
+    hint.dataset.state = connected ? 'connected' : configured ? 'configured' : 'local';
+    hint.textContent = connected
+      ? '已连接 · 只同步书签/设置/快捷入口，历史不同步'
+      : configured
+        ? '已配置服务但未登录 · 数据仍只在本机'
+        : '未配置同步服务 · 数据只在本机';
+  }
+}
+
+/** 刷新账号栏头部：当前档案名、创建时间、徽标、统计、同步状态、档案列表 */
 async function refreshAccountBar() {
   const nameEl = $('acctActiveName');
   const statusEl = $('acctStatus');
@@ -8279,9 +8552,13 @@ async function refreshAccountBar() {
 
   const cur = acc.findProfile(profileRegistry, activeProfileId());
   const name = cur ? cur.name : '默认档案';
-  if (nameEl) nameEl.textContent = name;
+  // 正在就地改名时不要覆盖输入框
+  if (nameEl && !nameEl.parentElement?.querySelector('.acct-name-input')) nameEl.textContent = name;
   if (avatar) avatar.textContent = Array.from(name)[0] || '默';
+  const created = $('acctCreated');
+  if (created) created.textContent = formatProfileCreated(cur && cur.createdAt);
   renderProfileList();
+  updateAccountStats();
 
   // 同步状态完全由主进程驱动；未配置时明确显示离线，不做任何请求
   let st = null;
@@ -8290,6 +8567,7 @@ async function refreshAccountBar() {
       st = await window.omnibox.accountStatus();
     } catch (_) {}
   }
+  applyAccountSyncState(st);
   const connected = !!(st && st.ok && st.endpointConfigured && st.signedIn);
   const configured = !!(st && st.ok && st.endpointConfigured);
   if (statusEl) {
@@ -8303,6 +8581,176 @@ async function refreshAccountBar() {
   if (badge) {
     badge.hidden = !connected;
     badge.classList.toggle('on', connected);
+  }
+  const localStat = $('acctLocalStat');
+  if (localStat)
+    localStat.textContent = `历史 ${state.history.length} 条 · 快捷 ${state.shortcuts.length} 个`;
+  syncAiHeroModel();
+}
+
+/** 点头像旁的名字就地改名：Enter 保存 / Esc 取消 / 失焦保存，复用档案注册表校验 */
+function startHeaderRename() {
+  const btn = $('acctActiveName');
+  const ident = btn && btn.parentElement;
+  if (!btn || !ident || !acc || !profileRegistry || ident.querySelector('.acct-name-input')) return;
+  const cur = acc.findProfile(profileRegistry, activeProfileId());
+  const input = document.createElement('input');
+  input.className = 'acct-name-input';
+  input.type = 'text';
+  input.maxLength = acc.NAME_MAX;
+  input.value = cur ? cur.name : '默认档案';
+  input.setAttribute('aria-label', '档案名称');
+  btn.hidden = true;
+  ident.insertBefore(input, btn.nextSibling);
+  input.focus();
+  input.select();
+  const finish = (save) => {
+    if (!input.isConnected) return;
+    if (save) {
+      const next = acc.renameProfile(profileRegistry, activeProfileId(), input.value);
+      if (next) {
+        saveProfileRegistry(next);
+        toast('档案已重命名');
+      } else toast('名称不能为空，也不能与已有档案重名');
+    }
+    input.remove();
+    btn.hidden = false;
+    void refreshAccountBar();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      finish(true);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      finish(false);
+    }
+  });
+  input.addEventListener('blur', () => finish(true), { once: true });
+}
+
+/** 导出当前档案的本地数据快照（JSON）；不含历史，与云同步范围一致 */
+function exportCurrentProfile() {
+  if (!acc || !profileRegistry) return;
+  const cur = acc.findProfile(profileRegistry, activeProfileId());
+  if (!cur) return;
+  let data = {};
+  try {
+    data = JSON.parse(localStorage.getItem(currentStorageKey()) || '{}') || {};
+  } catch (_) {}
+  const payload = {
+    format: 'mini-browser-profile',
+    version: 1,
+    profile: { name: cur.name },
+    exportedAt: new Date().toISOString(),
+    data,
+  };
+  try {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
+    );
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'minibrowser-' + String(cur.name).replace(/[\\/:*?"<>|]/g, '_') + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    toast('已导出「' + cur.name + '」的本地数据');
+  } catch (_) {
+    toast('导出失败，当前环境不支持文件下载');
+  }
+}
+
+/** 导入档案 JSON：校验格式与大小，生成为新档案（不覆盖任何现有档案） */
+async function importProfileFile(file) {
+  if (!file || !acc || !profileRegistry) return;
+  if (file.size > 5 * 1024 * 1024) {
+    toast('文件过大，档案快照最多 5 MB');
+    return;
+  }
+  let parsed = null;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch (_) {
+    toast('文件不是有效的 JSON');
+    return;
+  }
+  if (
+    !parsed ||
+    parsed.format !== 'mini-browser-profile' ||
+    !parsed.data ||
+    typeof parsed.data !== 'object' ||
+    Array.isArray(parsed.data)
+  ) {
+    toast('不是迷你浏览器档案快照');
+    return;
+  }
+  const baseName = acc.sanitizeName(parsed.profile && parsed.profile.name) || '导入的档案';
+  let name = baseName;
+  let n = 2;
+  while (profileRegistry.profiles.some((p) => p && p.name === name))
+    name = (baseName + ' ' + n++).slice(0, acc.NAME_MAX);
+  const added = acc.addProfile(profileRegistry, name, new Date().toISOString(), Math.random());
+  if (!added) {
+    toast('档案已达上限，请先删除一个再导入');
+    return;
+  }
+  const key = acc.withWindowSuffix(acc.storageKeyFor(added.id), MB_WINDOW_ID);
+  try {
+    localStorage.setItem(key, JSON.stringify(parsed.data));
+  } catch (_) {
+    toast('导入失败，本地存储空间不足');
+    return;
+  }
+  saveProfileRegistry(added.reg);
+  renderProfileList();
+  toast('已导入为「' + name + '」，可在列表中切换');
+}
+
+/** 用户中心磁贴：只连到已有能力，未做的绝不伪装成已开通 */
+function handleAccountAction(action) {
+  if (action === 'chat') {
+    openAiChat();
+    if (!aiChatFullscreen) toggleAiChatFullscreen();
+  } else if (action === 'prompts') {
+    openAiChat();
+    toggleAiPalette(true);
+  } else if (action === 'bookmarks') {
+    openDrawer('bookmarks');
+  } else if (action === 'shortcuts') {
+    const tab = typeof activeTab === 'function' ? activeTab() : null;
+    if (tab && tab.kind === 'start') {
+      const box = document.querySelector('.lb__sites');
+      if (box && typeof box.scrollIntoView === 'function')
+        box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      else toast('常用站点已在起始页');
+    } else {
+      createTab({});
+      toast('已打开新标签页，可查看常用站点');
+    }
+  } else if (action === 'groups') {
+    if (state.activeId) openGroupAssignModal(state.activeId);
+    else toast('先打开一个标签页，再把它加入分组');
+  } else if (action === 'history') {
+    openDrawer('history');
+  } else if (action === 'downloads') {
+    openDrawer('downloads');
+  } else if (action === 'vault') {
+    openDrawer('settings');
+    requestAnimationFrame(() => {
+      const section = $('vaultSection');
+      if (section && typeof section.scrollIntoView === 'function')
+        section.scrollIntoView({ block: 'start' });
+    });
+  } else if (action === 'projects') {
+    openDrawer('roundtable');
+  } else if (action === 'privacy') {
+    openDrawer('privacy');
+  } else if (action === 'settings') {
+    openDrawer('settings');
   }
 }
 
@@ -8344,8 +8792,55 @@ function bindAccountBar() {
   const close = $('acctClose');
   if (close) close.addEventListener('click', () => toggleAccountPopover(false));
 
+  // 头像旁的名字可就地改名，复用档案注册表的重名校验
+  const nameBtn = $('acctActiveName');
+  if (nameBtn) nameBtn.addEventListener('click', () => startHeaderRename());
+
+  // 数据概览、宫格、信息卡共用一套入口分发，避免同一动作被绑定两次
+  const handleEntryClick = (e) => {
+    const tile = e.target.closest('[data-acct-action]');
+    if (!tile) return;
+    toggleAccountPopover(false);
+    handleAccountAction(tile.dataset.acctAction);
+  };
+  for (const selector of ['.acct-stats', '#acctGrid', '.acct-cards']) {
+    const host = pop.querySelector(selector);
+    if (host) host.addEventListener('click', handleEntryClick);
+  }
+
+  // 档案快照导出 / 导入：导入只生成新档案，绝不覆盖已有数据
+  const exportBtn = $('acctExportBtn');
+  if (exportBtn) exportBtn.addEventListener('click', exportCurrentProfile);
+  const importBtn = $('acctImportBtn');
+  const importFile = $('acctImportFile');
+  if (importBtn && importFile) importBtn.addEventListener('click', () => importFile.click());
+  if (importFile)
+    importFile.addEventListener('change', async () => {
+      const file = importFile.files && importFile.files[0];
+      importFile.value = '';
+      if (file) await importProfileFile(file);
+    });
+
   // 面板内点击不冒泡到 document 的"点外部关闭"
   pop.addEventListener('click', (e) => e.stopPropagation());
+
+  // Tab 在面板内循环，不让焦点跑到被面板遮住的工具栏/地址栏
+  pop.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const items = Array.from(
+      pop.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex="0"]'),
+    ).filter((el) => !el.hidden && !el.closest('[hidden]'));
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
 
   const addBtn = $('acctAddBtn');
   const addInput = $('acctNewName');
@@ -9129,6 +9624,8 @@ function bindEvents() {
  * agentCloseTab，让导航继续走 UI 自己的历史、地址栏与持久化逻辑。
  */
 let agentStateCache = { enabled: false, paused: false, steps: [], plan: [], stats: {} };
+/** 外部驾驶的动作镜像到当前 AI 对话；seq -> aiChatLog 里的同一条 action，避免重复刷屏 */
+const agentStepEntries = new Map();
 
 /** 供主进程调用：在当前标签或新标签打开地址，返回标签 id */
 function agentOpenUrl(url, newTab) {
@@ -9192,14 +9689,12 @@ async function refreshAgentSide() {
   }
 }
 
+/**
+ * 驾驶侧栏已并入 AI 对话：这里保留函数与 DOM 只为兼容旧契约，不再单独展开面板。
+ * 当前页上下文由对话的「引用当前页」承担，外部驾驶的每一步写进同一条对话。
+ */
 function showAgentSide() {
-  const side = $('agentSide');
-  if (!side || !side.dataset.userClosed) {
-    if (side) side.hidden = false;
-    void refreshAgentSide();
-  }
-  syncChatSideOffset();
-  syncStageBounds();
+  hideAgentSide();
 }
 
 function hideAgentSide() {
@@ -9209,24 +9704,47 @@ function hideAgentSide() {
   syncStageBounds();
 }
 
-/** AI 对话侧栏与驾驶侧栏共存时：对话栏坐到驾驶栏左边（都吸附 stage 右缘，右缘 = 驾驶栏宽度） */
+/** 驾驶侧栏不再与对话栏并排占位，对话栏直接吸附 stage 右缘 */
 function syncChatSideOffset() {
   const chat = $('chatSide');
-  const ag = $('agentSide');
   if (!chat) return;
-  let right = 0;
-  if (ag && !ag.hidden) {
-    const w = Math.round(ag.getBoundingClientRect().width);
-    if (w > 0) right = w;
+  chat.style.right = '';
+}
+
+/** 外部驾驶的每一步写进当前 AI 对话；同一 seq 只更新原条目，不重复刷屏 */
+function mirrorAgentIntoChat(s) {
+  if (!s || !s.enabled) return;
+  const steps = Array.isArray(s.steps) ? s.steps : [];
+  for (const st of steps.slice().sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0))) {
+    const seq = Number(st.seq) || 0;
+    if (!seq) continue;
+    const failed = st.status === 'error' || st.ok === false;
+    const phase = failed ? 'fail' : st.status === 'done' ? 'ok' : 'run';
+    const text = String(st.title || st.summary || '外部 AI 操作');
+    const detail = String(st.detail || '');
+    const prev = agentStepEntries.get(seq);
+    if (!prev) {
+      const entry = { kind: 'action', phase, text, detail, source: 'external' };
+      pushAiChatEntry(entry);
+      agentStepEntries.set(seq, entry);
+    } else if (prev.phase !== phase || prev.text !== text || prev.detail !== detail) {
+      prev.phase = phase;
+      prev.text = text;
+      prev.detail = detail;
+      if (isAiChatOpen() && typeof renderAiChatLog === 'function') renderAiChatLog();
+    }
   }
-  chat.style.right = right ? right + 'px' : '';
 }
 
 function renderAgentBar(s) {
+  // 第二个参数是「是否把状态镜像进对话」；保留单参数签名以兼容既有静态契约
+  const mirror = arguments[1];
   const bar = $('agentBar');
   if (!bar) return;
   const on = !!(s && s.enabled);
   agentStateCache = s || agentStateCache;
+  // 外部驾驶一开，聊天侧的工作模式立刻禁用，避免两个控制层同时驱动页面
+  if (typeof syncAiChatComposer === 'function') syncAiChatComposer();
   bar.hidden = !on;
   const btn = $('btnAgent'),
     badge = $('agentBadge');
@@ -9305,6 +9823,7 @@ function renderAgentBar(s) {
     pause.textContent = s.paused ? '交还 AI' : '我来接管';
     pause.classList.toggle('primary', !s.paused);
   }
+  if (mirror) mirrorAgentIntoChat(s);
   syncStageBounds();
   if (isDrawerOpen() && panelKind === 'agent') renderAgentPanel($('panelBody'));
 }
@@ -9536,8 +10055,10 @@ function renderAgentPanel(body) {
     clearLog.addEventListener('click', async () => {
       try {
         agentStateCache = await window.omnibox.agentClear();
+        agentStepEntries.clear();
         renderAgentBar(agentStateCache);
         renderAgentPanel(body);
+        pushAiChatEntry({ kind: 'notice', text: '外部驾驶时间线已清空（对话里的记录保留）' });
         toast('时间线已清空');
       } catch (e) {
         toast('清空失败');
@@ -9582,12 +10103,20 @@ async function toggleAgentMode() {
     agentStateCache = s;
     renderAgentBar(s);
     if (!on) {
-      const side = $('agentSide');
-      if (side) delete side.dataset.userClosed;
-      renderAgentBar(s); // 重新展开常驻侧栏
-      toast('AI 驾驶模式已开启 · 本机控制服务已启动');
-      openDrawer('agent');
-    } else toast('AI 驾驶模式已关闭 · 服务已停止');
+      // 外部驾驶与内置工作模式共用同一对话：打开对话而不是另起一个驾驶面板
+      agentStepEntries.clear();
+      openAiChat();
+      if (!aiChatFullscreen) toggleAiChatFullscreen();
+      pushAiChatEntry({
+        kind: 'notice',
+        text: '外部 AI 驾驶已接入：每一步都会记在当前对话；内置工作模式暂时让位。',
+      });
+      toast('AI 驾驶已开启 · 操作记录写入当前对话');
+    } else {
+      agentStepEntries.clear();
+      pushAiChatEntry({ kind: 'notice', text: '外部 AI 驾驶已关闭：内置工作模式恢复可用。' });
+      toast('AI 驾驶已关闭 · 服务已停止');
+    }
   } catch (e) {
     toast('切换失败：' + (e?.message || e));
   }
@@ -9600,15 +10129,16 @@ function initAgentUI() {
     return;
   }
   btn.addEventListener('click', toggleAgentMode);
-  $('agentTimeline').addEventListener('click', () => openDrawer('agent'));
-  // 常驻侧栏：刷新 / 收起（收起后本次会话不再自动展开，直到重新开启 AI 模式）
+  // 时间线与上下文都收进 AI 对话：驾驶记录写进当前会话，左侧可切到全部对话
+  const openDrivingChat = () => {
+    openAiChat();
+    if (!aiChatFullscreen) toggleAiChatFullscreen();
+  };
+  $('agentTimeline').addEventListener('click', openDrivingChat);
+  // 旧侧栏入口保留兼容，但不再单独展开一个面板
   $('agentSideRefresh')?.addEventListener('click', () => void refreshAgentSide());
-  $('agentSideClose')?.addEventListener('click', () => {
-    const side = $('agentSide');
-    if (side) side.dataset.userClosed = '1';
-    hideAgentSide();
-  });
-  $('agentSideExpand')?.addEventListener('click', () => openDrawer('agent'));
+  $('agentSideClose')?.addEventListener('click', () => hideAgentSide());
+  $('agentSideExpand')?.addEventListener('click', openDrivingChat);
   $('agentPause').addEventListener('click', async () => {
     const paused = !(agentStateCache && agentStateCache.paused);
     try {
@@ -9621,7 +10151,8 @@ function initAgentUI() {
     }
   });
   $('agentOff').addEventListener('click', toggleAgentMode);
-  window.omnibox.onAgentState((s) => renderAgentBar(s));
+  // 只有实时状态事件才镜像进对话；初始化回放不写历史，避免重启后凭空多出旧动作
+  window.omnibox.onAgentState((s) => renderAgentBar(s, true));
   window.omnibox
     .agentState()
     .then((s) => renderAgentBar(s))
@@ -9649,6 +10180,17 @@ let aiChatFullscreen = false; // 全屏对话工作模式
 const aiLinkedTabs = new Map();
 /** 非活动对话的消息计数快照：{convId: count}，用于「有新消息」提示 */
 const aiConvUnread = new Map();
+/** 妙招广场：预置提问模板，全部在本机渲染，不联网取内容 */
+const AI_PROMPT_PRESETS = [
+  { title: '总结本页', text: '请总结当前网页的核心内容，分点列出要点。' },
+  { title: '解释概念', text: '用通俗语言解释当前网页里最难懂的概念，并举例说明。' },
+  { title: '润色文字', text: '把当前网页里的这段话润色得更清楚、更自然。' },
+  { title: '提取要点', text: '提取当前网页的关键信息（数据、结论、行动项），用清单整理。' },
+  { title: '翻译本页', text: '把当前网页的主要内容翻译成中文，保留专有名词原词。' },
+  { title: '帮我看看', text: '帮我检查当前网页上的表单/页面，告诉我下一步该做什么。' },
+];
+/** 对话历史范围：本地是真实会话，云端仅保留占位说明（云同步默认关闭） */
+let aiHistoryScope = 'local';
 
 /* ---- 多对话 ---- */
 
@@ -9662,6 +10204,148 @@ async function refreshAiChatConvs() {
     aiChatActiveId = s.activeId;
     renderAiConvBar();
   } catch (e) {}
+}
+
+/** 当前模型的一行摘要：起始页与用户中心共用，不暴露密钥 */
+function aiModelLabel() {
+  const c = aiChatCfgCache;
+  if (!c || !c.ready) return '未配置模型 · 点击设置';
+  const active = Array.isArray(c.connections)
+    ? c.connections.find((x) => x.id === c.activeId)
+    : null;
+  return (active ? active.label + ' · ' : '') + (c.model || '本地模型');
+}
+
+/** 首屏 @ 模式的上下文胶囊：仅在真的有活动标签时显示，点它可切回普通对话 */
+function syncAiHeroContext() {
+  const hero = $('aiHero');
+  const chip = $('aiHeroContext');
+  if (!hero || !chip) return;
+  const pageMode = (hero.dataset.mode || 'page') === 'page';
+  const tab = pageMode && typeof activeTab === 'function' ? activeTab() : null;
+  // 起始页标签本身不是“当前网页”，不能拿它当 AI 上下文
+  const usable = tab && tab.kind !== 'start' ? tab : null;
+  const label = usable ? String(usable.title || usable.url || '').trim() : '';
+  chip.hidden = !label;
+  chip.textContent = label ? '@ ' + label : '';
+  chip.title = label || '';
+}
+
+/** 起始页模型胶囊随配置就地更新，不进 startPageSig 以免整页重绘 */
+function syncAiHeroModel() {
+  const el = $('aiHeroModel');
+  if (el) {
+    el.textContent = aiModelLabel();
+    el.title = aiChatCfgCache?.ready ? '点击切换已保存的模型' : '点击配置 AI 模型';
+  }
+  if (typeof syncAiHeroContext === 'function') syncAiHeroContext();
+  const stat = $('acctAiStat');
+  if (stat)
+    stat.textContent = aiChatCfgCache?.ready
+      ? '已配置模型 · 密钥仅存本机'
+      : '未配置模型 · 密钥仅存本机';
+}
+
+/** 对话历史：本地会话来自主进程；云端只是诚实占位，不假装已同步 */
+function renderAiHistoryList() {
+  const list = $('aiHistoryList');
+  if (!list) return;
+  const cloud = aiHistoryScope === 'cloud';
+  const search = $('aiHistorySearch');
+  if (search) search.disabled = cloud;
+  const foot = document.querySelector('.ai-history__foot');
+  if (foot) foot.textContent = cloud ? '云同步未启用 · 历史只在本机' : '本地会话 · 不上传';
+  list.textContent = '';
+  if (cloud) {
+    const empty = document.createElement('div');
+    empty.className = 'ai-history__empty';
+    empty.innerHTML =
+      '<b>云同步尚未启用</b><span>对话历史只保存在这台设备上，不会在这里出现。</span>';
+    list.appendChild(empty);
+    return;
+  }
+  const q = (search?.value || '').trim().toLowerCase();
+  const all = (aiChatConvs && aiChatConvs.conversations) || [];
+  const count = $('aiHistoryCount');
+  if (count) count.textContent = String(all.length);
+  const items = all.filter(
+    (c) =>
+      !q ||
+      String(c.title || '')
+        .toLowerCase()
+        .includes(q),
+  );
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'ai-history__empty';
+    empty.textContent = q ? '没有匹配的对话' : '还没有对话，点右上角 + 新建。';
+    list.appendChild(empty);
+    return;
+  }
+  for (const c of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ai-history__item' + (c.id === aiChatActiveId ? ' active' : '');
+    btn.dataset.id = c.id;
+    const title = document.createElement('span');
+    title.className = 'ai-history__title';
+    title.textContent = c.title || '新对话';
+    const meta = document.createElement('span');
+    meta.className = 'ai-history__meta';
+    const bits = [];
+    if (c.running) bits.push('正在回复');
+    else bits.push(c.messageCount ? c.messageCount + ' 条消息' : '今天');
+    if (c.workEnabled) bits.push('工作模式');
+    meta.textContent = bits.join(' · ');
+    btn.append(title, meta);
+    const unread = aiConvUnread.get(c.id) || 0;
+    if (unread && c.id !== aiChatActiveId) {
+      const badge = document.createElement('span');
+      badge.className = 'ai-history__badge';
+      badge.textContent = String(unread);
+      badge.title = unread + ' 条新消息';
+      btn.appendChild(badge);
+    }
+    list.appendChild(btn);
+  }
+}
+
+/** 妙招广场：在对话面板内展开/收起预置提问 */
+function toggleAiPalette(force) {
+  const box = $('aiPalette');
+  if (!box) return;
+  const willOpen = typeof force === 'boolean' ? force : box.hidden;
+  box.hidden = !willOpen;
+  if (!willOpen) return;
+  if (!box.dataset.built) {
+    box.innerHTML = AI_PROMPT_PRESETS.map(
+      (p, i) =>
+        '<button class="ai-palette__item" type="button" data-prompt-index="' +
+        i +
+        '"><b>' +
+        escapeHtml(p.title) +
+        '</b><span>' +
+        escapeHtml(p.text) +
+        '</span></button>',
+    ).join('');
+    box.dataset.built = '1';
+  }
+  const input = $('aiChatInput');
+  if (input) input.focus({ preventScroll: true });
+}
+
+/** 起始页 AI 输入框：直接把问题送进右侧对话面板 */
+async function submitAiHero(text, withPage) {
+  const q = String(text || '').trim();
+  if (!q) return;
+  openAiChat();
+  if (aiChatWithPage !== withPage) {
+    aiChatWithPage = !!withPage;
+    syncAiChatComposer();
+  }
+  const input = $('aiChatInput');
+  if (input) input.value = q;
+  await aiChatSendCurrent();
 }
 
 /** 对话条：可切换 / 新建 / 重命名 / 删除；执行中的对话锁住切换 */
@@ -9739,10 +10423,16 @@ function renderAiConvBar() {
   });
   add.addEventListener('click', () => void createAiConversation());
   full.addEventListener('click', () => toggleAiChatFullscreen());
+  // 单测会把本函数抠到隔离沙箱里跑，缺失的历史栏渲染钩子要可降级
+  if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
 }
 
 async function switchAiConversation(convId) {
   if (!convId || convId === aiChatActiveId) return;
+  if (!window.omnibox || typeof window.omnibox.aiChatConvSwitch !== 'function') {
+    toast('Web 演示：对话切换仅在桌面端可用');
+    return;
+  }
   try {
     const r = await window.omnibox.aiChatConvSwitch(convId);
     if (r && r.ok === false) {
@@ -9758,6 +10448,10 @@ async function switchAiConversation(convId) {
 }
 
 async function createAiConversation() {
+  if (!window.omnibox || typeof window.omnibox.aiChatConvCreate !== 'function') {
+    toast('Web 演示：新建对话仅在桌面端可用');
+    return;
+  }
   try {
     const r = await window.omnibox.aiChatConvCreate('新对话');
     if (r && r.ok === false) {
@@ -9802,6 +10496,7 @@ async function removeAiConversation(convId) {
 
 /** 切换对话后：清空镜像日志（主进程历史不回放，避免重复），重置流式条目 */
 async function loadActiveConversation() {
+  if (typeof agentStepEntries?.clear === 'function') agentStepEntries.clear();
   aiChatLog.length = 0;
   aiChatStreamEntry = null;
   aiChatRunning = false;
@@ -9996,6 +10691,8 @@ function syncAiChatComposer() {
 /** 配置区：一行显示当前模型；展开后可切换已存密钥的连接、自动/手动选模型 */
 function renderAiChatConfig(cfg) {
   aiChatCfgCache = cfg || aiChatCfgCache;
+  // 单测会把本函数抠到隔离沙箱里跑，缺失的 DOM 同步钩子要可降级
+  if (typeof syncAiHeroModel === 'function') syncAiHeroModel();
   const c = aiChatCfgCache || {};
   const box = $('aiChatCfg');
   if (!box) return;
@@ -10017,6 +10714,10 @@ function renderAiChatConfig(cfg) {
   };
   const apply = async (patch, collapse) => {
     setErr('');
+    if (!window.omnibox || typeof window.omnibox.aiChatConfigSet !== 'function') {
+      setErr('Web 演示：模型配置仅在桌面端可用');
+      return false;
+    }
     try {
       const r = await window.omnibox.aiChatConfigSet(patch);
       if (!r || r.ok === false) {
@@ -10032,6 +10733,26 @@ function renderAiChatConfig(cfg) {
       return false;
     }
   };
+
+  // 未配置态：先给一行摘要，不把整张配置表糊在对话区上
+  if (!c.ready && !conns.length && box.dataset.collapsed !== '0') {
+    box.innerHTML =
+      '<div class="ai-cfg-line">' +
+      '<span class="ai-cfg-ok">●</span>' +
+      '<button class="ai-cfg-pick" id="aiCfgPick" type="button" title="点击接入自己的模型端点">' +
+      '<span class="ai-cfg-model">未配置模型 · 点击接入</span>' +
+      '<span class="ai-cfg-chev">▾</span>' +
+      '</button>' +
+      '<button class="btn ghost" id="aiChatCfgEdit" type="button">设置</button>' +
+      '</div>';
+    const open = () => {
+      box.dataset.collapsed = '0';
+      renderAiChatConfig(c);
+    };
+    $('aiCfgPick').addEventListener('click', open);
+    $('aiChatCfgEdit').addEventListener('click', open);
+    return;
+  }
 
   // 收起态：点模型名直接展开列表，切换已存密钥的连接只需一次点击
   if (c.ready && box.dataset.collapsed !== '0') {
@@ -10318,23 +11039,41 @@ function renderAiChatPanel(body) {
     '<button class="btn ghost" id="aiChatClear" type="button" title="清空本次对话（不保存历史）">清空</button>' +
     '<button class="icon-btn" id="aiChatClose" type="button" title="关闭" aria-label="关闭">×</button>' +
     '</div>' +
+    '<div class="ai-shell">' +
+    '<aside class="ai-history" id="aiHistory" aria-label="对话历史">' +
+    '<div class="ai-history__head"><b>全部对话</b><span id="aiHistoryCount">0</span></div>' +
+    '<div class="ai-history__tabs">' +
+    '<button class="ai-history__tab" type="button" data-ai-scope="local">本地</button>' +
+    '<button class="ai-history__tab" type="button" data-ai-scope="cloud">云端</button>' +
+    '</div>' +
+    '<div class="ai-history__tools">' +
+    '<input id="aiHistorySearch" type="search" placeholder="搜索历史记录…" aria-label="搜索对话历史">' +
+    '<button class="icon-btn" id="aiHistoryAdd" type="button" title="新建对话" aria-label="新建对话">+</button>' +
+    '</div>' +
+    '<div class="ai-history__list" id="aiHistoryList"></div>' +
+    '<div class="ai-history__foot">本地会话 · 不上传</div>' +
+    '</aside>' +
+    '<div class="ai-main">' +
     '<div class="ai-conv-bar" id="aiConvBar"></div>' +
     '<div class="ai-cfg" id="aiChatCfg"></div>' +
     '<div class="ai-quick">' +
     '<button class="ai-chip" type="button" data-aiq="总结当前网页的核心内容，分点列出要点。">总结本页</button>' +
     '<button class="ai-chip" type="button" data-aiq="提取当前网页的关键信息（数据、结论、行动项），用表格或清单整理">提取要点</button>' +
     '<button class="ai-chip" type="button" data-aiq="把当前网页的主要内容翻译成中文，保留专有名词原词">翻译本页</button>' +
-    '<button class="ai-chip" type="button" data-aiq="帮我检查当前网页上的表单/页面，告诉我下一步该做什么">帮我看看</button>' +
+    '<button class="ai-chip" type="button" id="aiPaletteToggle">妙招广场</button>' +
     '</div>' +
+    '<div class="ai-palette" id="aiPalette" hidden></div>' +
     '<div class="ai-log" id="aiChatLog"></div>' +
     '<div class="ai-inputbar">' +
     '<div class="ai-toggles">' +
-    '<button class="ai-chip on" id="aiChatPageToggle" type="button" title="把当前打开的网页内容一起发给 AI（标题/地址/正文节选）">📄 引用当前页</button>' +
-    '<button class="ai-chip" id="aiChatWorkToggle" type="button">🛠 工作模式</button>' +
+    '<button class="ai-chip on" id="aiChatPageToggle" type="button" title="把当前打开的网页内容一起发给 AI（标题/地址/正文节选）">引用当前页</button>' +
+    '<button class="ai-chip" id="aiChatWorkToggle" type="button">工作模式</button>' +
     '</div>' +
     '<div class="ai-composer">' +
-    '<textarea id="aiChatInput" rows="2" placeholder="就当前网页提问；开工作模式后可让我直接操作…" aria-label="AI 对话输入"></textarea>' +
+    '<textarea id="aiChatInput" rows="2" placeholder="就当前网页提问，或直接输入你的想法…" aria-label="AI 对话输入"></textarea>' +
     '<button class="btn primary" id="aiChatSend" type="button">发送</button>' +
+    '</div>' +
+    '</div>' +
     '</div>' +
     '</div>';
   // 独立 id：不能复用抽屉的 panelClose，否则抽屉渲染时会拿到隐藏聊天栏里的按钮
@@ -10365,6 +11104,10 @@ function renderAiChatPanel(body) {
     syncAiChatComposer();
   });
   $('aiChatWorkToggle').addEventListener('click', async () => {
+    if (!window.omnibox || typeof window.omnibox.aiChatSetWork !== 'function') {
+      toast('Web 演示：工作模式仅在桌面端可用');
+      return;
+    }
     try {
       const r = await window.omnibox.aiChatSetWork(!aiChatWork);
       if (r && r.ok === false) {
@@ -10400,13 +11143,50 @@ function renderAiChatPanel(body) {
     }
   });
   $('aiChatSend').addEventListener('click', () => void aiChatSendCurrent());
+
+  // 历史侧栏：本地 / 云端是诚实的两态——云同步未启用时不伪造记录
+  const scopeTabs = body.querySelectorAll('[data-ai-scope]');
+  for (const tab of scopeTabs) {
+    tab.classList.toggle('on', tab.dataset.aiScope === aiHistoryScope);
+    tab.addEventListener('click', () => {
+      aiHistoryScope = tab.dataset.aiScope === 'cloud' ? 'cloud' : 'local';
+      for (const t of scopeTabs) t.classList.toggle('on', t.dataset.aiScope === aiHistoryScope);
+      renderAiHistoryList();
+    });
+  }
+  $('aiHistorySearch')?.addEventListener('input', renderAiHistoryList);
+  $('aiHistoryAdd')?.addEventListener('click', () => void createAiConversation());
+  $('aiHistoryList')?.addEventListener('click', (e) => {
+    const item = e.target.closest('.ai-history__item');
+    if (item) void switchAiConversation(item.dataset.id);
+  });
+  $('aiPaletteToggle')?.addEventListener('click', () => toggleAiPalette());
+  $('aiPalette')?.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-prompt-index]');
+    if (!item) return;
+    const preset = AI_PROMPT_PRESETS[Number(item.dataset.promptIndex)];
+    const box = $('aiChatInput');
+    if (preset && box) {
+      box.value = preset.text;
+      box.focus();
+    }
+    toggleAiPalette(false);
+  });
+
+  const sub = $('aiChatSub');
+  if (sub && !sub.textContent)
+    sub.textContent = (aiChatConvs?.active?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
   renderAiChatLog();
   syncAiChatComposer();
-  // 配置与运行态回填
-  window.omnibox
-    .aiChatConfigGet()
-    .then((cfg) => renderAiChatConfig(cfg))
-    .catch(() => renderAiChatConfig(null));
+  // 配置与运行态回填（Web 演示没有主进程通道，直接落到未配置文案）
+  if (window.omnibox && typeof window.omnibox.aiChatConfigGet === 'function') {
+    window.omnibox
+      .aiChatConfigGet()
+      .then((cfg) => renderAiChatConfig(cfg))
+      .catch(() => renderAiChatConfig(null));
+  } else {
+    renderAiChatConfig(null);
+  }
   // 多对话状态回填：activeId / 对话列表 / 工作模式都在 active 里
   refreshAiChatConvs()
     .then(() => {
@@ -10432,6 +11212,13 @@ async function aiChatSendCurrent() {
   }
   const text = (input.value || '').trim();
   if (!text) return;
+  if (!window.omnibox || typeof window.omnibox.aiChatSend !== 'function') {
+    pushAiChatEntry({
+      kind: 'error',
+      text: '当前是 Web 演示：AI 对话需要桌面端主进程通道，请在应用里使用。',
+    });
+    return;
+  }
   input.value = '';
   aiChatRunning = true;
   syncAiChatComposer();
@@ -10489,6 +11276,7 @@ function handleAiChatEvent(ev) {
     if (['user', 'delta', 'action', 'done', 'error', 'notice'].includes(ev.type)) {
       aiConvUnread.set(ev.convId, (aiConvUnread.get(ev.convId) || 0) + 1);
       renderAiConvBar();
+      if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
     }
     if (['work', 'compact', 'retry'].includes(ev.type)) return; // 别把别的对话的工作态盖过来
     // tab-link 是标签特效，属于该对话的操作痕迹；非活动对话的标签仍标记，便于切换后看到
@@ -10502,6 +11290,8 @@ function handleAiChatEvent(ev) {
     };
     aiChatActiveId = ev.activeId;
     renderAiConvBar();
+    // 会话状态变了，历史栏也要跟着刷新（新建 / 切换 / 标题更新）
+    if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
     return;
   }
   if (ev.type === 'tab-link') {
@@ -10652,6 +11442,15 @@ function initAiChatUI() {
       syncAiChatButton();
     })
     .catch(() => {});
+  // 起始页的模型胶囊在面板未打开时也要显示真实状态（只读配置，不取密钥）
+  if (typeof window.omnibox.aiChatConfigGet === 'function') {
+    window.omnibox
+      .aiChatConfigGet()
+      .then((cfg) => renderAiChatConfig(cfg))
+      .catch(() => syncAiHeroModel());
+  } else {
+    syncAiHeroModel();
+  }
 }
 
 /* ==================== 8.6 多 AI 圆桌（本地模型 / CLI / 桌面 Agent 协作） ====================

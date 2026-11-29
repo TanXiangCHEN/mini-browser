@@ -175,15 +175,15 @@
                   d="M4.6 6.2c0-1.3 1.1-2.4 2.4-2.4h10c1.3 0 2.4 1.1 2.4 2.4v7.2c0 1.3-1.1 2.4-2.4 2.4H9.8l-4 3.6c-.4.3-1 .1-1-.5v-3H6.4c-1.3 0-2.4-1.1-2.4-2.4z"
                 />
                 <path d="M8.2 9h7.6" />
-                <path d="M8.2 12h4.6" /></svg
-            ></span>
+                <path d="M8.2 12h4.6" /></svg></span
+            ><span class="chat-label">Chat</span>
           </button>
           <button
             class="icon-btn"
             id="btnAgent"
             type="button"
-            title="AI 驾驶模式：让外部 AI 简洁地操控浏览器，并把每一步用中文显示出来"
-            aria-label="AI 驾驶模式"
+            title="AI 驾驶：外部 AI 接管浏览器，每一步都会记进当前 AI 对话"
+            aria-label="AI 驾驶（写入当前对话）"
           >
             <span class="glyph"
               ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
@@ -314,29 +314,38 @@
           </button>
         </div>
 
-        <!-- 账号栏：点工具栏头像弹出的轻量面板（数据仍全在本机，云同步默认关闭） -->
+        <!-- 用户中心：参考 Tabbit 账号面板，但坚持 local-first——不虚构登录/付费状态 -->
         <div
           class="acct-popover"
           id="accountPopover"
           hidden
           role="dialog"
-          aria-label="账号与档案"
+          aria-label="用户中心与档案"
           tabindex="-1"
         >
           <div class="acct-head">
             <span class="acct-avatar" id="acctAvatar" aria-hidden="true">默</span>
             <span class="acct-ident">
-              <strong id="acctActiveName">默认档案</strong>
+              <button
+                class="acct-name-btn"
+                id="acctActiveName"
+                type="button"
+                title="点击重命名当前档案"
+              >
+                默认档案
+              </button>
               <span class="acct-status" id="acctStatus" data-state="local"
                 >本地 · 数据只在本机</span
               >
+              <span class="acct-created" id="acctCreated">创建于本机</span>
             </span>
+            <span class="acct-tier" id="acctTier">本地版</span>
             <button
               class="acct-x"
               id="acctClose"
               type="button"
-              title="收起账号栏"
-              aria-label="收起账号栏"
+              title="收起用户中心"
+              aria-label="收起用户中心"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M6.8 6.8l10.4 10.4" />
@@ -345,10 +354,166 @@
             </button>
           </div>
           <div class="acct-body">
+            <div class="acct-overview">
+              <div class="acct-overview__head">
+                <span>当前档案数据</span><small id="acctOverviewHint">只统计这台设备</small>
+              </div>
+              <div class="acct-stats">
+                <button class="acct-stat" type="button" data-acct-action="bookmarks">
+                  <b id="acctStatBookmarks">0</b><span>收藏</span>
+                </button>
+                <button class="acct-stat" type="button" data-acct-action="history">
+                  <b id="acctStatHistory">0</b><span>历史</span>
+                </button>
+                <button class="acct-stat" type="button" data-acct-action="chat">
+                  <b id="acctStatChat">0</b><span>对话</span>
+                </button>
+                <button class="acct-stat" type="button" data-acct-action="shortcuts">
+                  <b id="acctStatShortcuts">0</b><span>快捷</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="acct-grid" id="acctGrid" aria-label="用户中心入口">
+              <button class="acct-tile" type="button" data-acct-action="chat" title="本地对话">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 6.5h14v9H12l-4 3v-3H5z" />
+                  <path d="M8.5 10h7" />
+                  <path d="M8.5 12.5h4" />
+                </svg>
+                <span>全部对话</span>
+                <small class="acct-tile__sub" id="acctSubChat">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileChat" hidden></span>
+              </button>
+              <button
+                class="acct-tile"
+                type="button"
+                data-acct-action="prompts"
+                title="本机妙招模板"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 18h6" />
+                  <path d="M10 21h4" />
+                  <path
+                    d="M8.4 14.6a6 6 0 1 1 7.2 0c-.7.5-1.1 1.2-1.2 2H9.6c-.1-.8-.5-1.5-1.2-2z"
+                  />
+                </svg>
+                <span>我的妙招</span>
+                <small class="acct-tile__sub" id="acctSubPrompts">读取中…</small>
+                <span class="acct-tile__badge" id="acctTilePrompts" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="bookmarks" title="本地收藏">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M12 4.5l2.3 4.7 5.2.8-3.8 3.7.9 5.2-4.6-2.5-4.6 2.5.9-5.2-3.8-3.7 5.2-.8z"
+                  />
+                </svg>
+                <span>我的收藏</span>
+                <small class="acct-tile__sub" id="acctSubBookmarks">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileBookmarks" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="groups" title="标签分组">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 4.5 20 9l-8 4.5L4 9z" />
+                  <path d="M4 13l8 4.5 8-4.5" />
+                </svg>
+                <span>标签页分组</span>
+                <small class="acct-tile__sub" id="acctSubGroups">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileGroups" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="history" title="浏览历史">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="7.5" />
+                  <path d="M12 7.5V12l3 2" />
+                </svg>
+                <span>历史记录</span>
+                <small class="acct-tile__sub" id="acctSubHistory">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileHistory" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="downloads" title="下载记录">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 4.5v10" />
+                  <path d="m8.5 11 3.5 3.5 3.5-3.5" />
+                  <path d="M5 18.5h14" />
+                </svg>
+                <span>下载内容</span>
+                <small class="acct-tile__sub" id="acctSubDownloads">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileDownloads" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="vault" title="密码保险库">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="8.5" cy="10" r="3" />
+                  <path d="m11 12 7 7" />
+                  <path d="m15.5 16 2-2" />
+                  <path d="m17.5 18 2-2" />
+                </svg>
+                <span>密码与填充</span>
+                <small class="acct-tile__sub" id="acctSubVault">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileVault" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="projects" title="项目群">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="5" y="5" width="6" height="6" rx="1" />
+                  <rect x="13" y="5" width="6" height="6" rx="1" />
+                  <rect x="5" y="13" width="6" height="6" rx="1" />
+                  <rect x="13" y="13" width="6" height="6" rx="1" />
+                </svg>
+                <span>我的项目</span>
+                <small class="acct-tile__sub" id="acctSubProjects">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileProjects" hidden></span>
+              </button>
+            </div>
+
+            <div class="acct-cards">
+              <button class="acct-card acct-card--brand" type="button" data-acct-action="settings">
+                <span class="acct-card__icon" aria-hidden="true">◇</span>
+                <span class="acct-card__main">
+                  <b>本地档案</b>
+                  <small id="acctLocalStat">数据只在本机 · 云同步默认关闭</small>
+                </span>
+                <span class="acct-card__more" aria-hidden="true">›</span>
+              </button>
+              <button class="acct-card" type="button" data-acct-action="chat">
+                <span class="acct-card__icon" aria-hidden="true">✦</span>
+                <span class="acct-card__main">
+                  <b>AI 助手</b>
+                  <small id="acctAiStat">未配置模型 · 密钥仅存本机</small>
+                </span>
+                <span class="acct-card__more" aria-hidden="true">›</span>
+              </button>
+              <button class="acct-card" type="button" data-acct-action="privacy">
+                <span class="acct-card__icon" aria-hidden="true">◎</span>
+                <span class="acct-card__main">
+                  <b>隐私中心</b>
+                  <small>权限、崩溃留痕与数据导出</small>
+                </span>
+                <span class="acct-card__more" aria-hidden="true">›</span>
+              </button>
+            </div>
+
             <div class="acct-subtitle">
               <span>本地档案</span><small id="acctCount">1 / 12</small>
             </div>
             <div id="acctProfileList" class="acct-list"></div>
+            <div class="acct-io">
+              <button
+                class="acct-io__btn"
+                id="acctExportBtn"
+                type="button"
+                title="把当前档案导出为 JSON 文件"
+              >
+                导出当前档案
+              </button>
+              <button
+                class="acct-io__btn"
+                id="acctImportBtn"
+                type="button"
+                title="从 JSON 文件导入为新档案"
+              >
+                导入档案
+              </button>
+              <input id="acctImportFile" type="file" accept="application/json,.json" hidden />
+            </div>
             <div class="acct-add">
               <input
                 id="acctNewName"
@@ -361,8 +526,13 @@
             </div>
           </div>
           <div class="acct-foot">
-            <button class="btn ghost" id="acctSyncBtn" type="button">立即同步</button>
-            <button class="btn ghost" id="acctMoreBtn" type="button">全部设置</button>
+            <div class="acct-sync" id="acctSyncHint" data-state="local">
+              未配置同步服务 · 数据只在本机
+            </div>
+            <div class="acct-foot__row">
+              <button class="btn ghost" id="acctSyncBtn" type="button" disabled>立即同步</button>
+              <button class="btn ghost" id="acctMoreBtn" type="button">全部设置</button>
+            </div>
           </div>
         </div>
 
