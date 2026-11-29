@@ -146,6 +146,32 @@ describe('无障碍', () => {
   });
 });
 
+describe('标签关闭即彻底销毁', () => {
+  it('closeTab 不再把关闭的标签压入「最近关闭」栈', () => {
+    const start = app.indexOf('function closeTab(id)');
+    const end = app.indexOf('function ', start + 10);
+    const block = app.slice(start, end);
+    expect(block).not.toMatch(/pushClosedTab/);
+    expect(block).toMatch(/不进「最近关闭」栈/);
+  });
+
+  it('最近关闭栈已移除，Ctrl+Shift+T 只给明确反馈不复活标签', () => {
+    expect(app).not.toMatch(/const closedTabs\s*=\s*\[\]/);
+    expect(app).not.toMatch(/function pushClosedTab/);
+    const start = app.indexOf('function reopenClosedTab()');
+    const block = app.slice(start, start + 260);
+    expect(block).toMatch(/不支持恢复|彻底销毁/);
+    expect(block).not.toMatch(/createTab/);
+  });
+
+  it('站点登录态不被波及（不清 cookie / session）', () => {
+    const start = app.indexOf('function closeTab(id)');
+    const block = app.slice(start, start + 700);
+    expect(block).toMatch(/Cookie \/ 登录态/);
+    expect(block).not.toMatch(/clearData|clearCookies|session\.clear/);
+  });
+});
+
 describe('真实 UI 自检已接线（app:check）', () => {
   it('阶段1 有四条固定承诺的实测断言', () => {
     expect(main).toContain('out.pinApplied');

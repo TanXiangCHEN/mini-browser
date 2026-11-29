@@ -1003,6 +1003,23 @@ if (!ONLY_E2E) {
       pass += 1;
       console.log('  ok  P2 上下文：起始页不读取');
     }
+    // 上限必须跟着 textLimit 走：旧调用方仍 1200，内置 AI 对话可拿 6000。
+    // fake 页面故意无视注入脚本返回超长正文，专门覆盖「返回处写死 1200」的回归。
+    const longWc = {
+      ...fakeWc,
+      executeJavaScript: async () => 'x'.repeat(9000),
+    };
+    const defaultCtx = await readPageContext(longWc);
+    const wideCtx = await readPageContext(longWc, { textLimit: 6000 });
+    if (defaultCtx.text.length !== 1200 || wideCtx.text.length !== 6000) {
+      failures.push('readPageContext textLimit 应在返回处生效（默认 1200 / 显式 6000）');
+      console.log(
+        `  FAIL  P2 上下文：上限分叉（默认 ${defaultCtx.text.length} / 显式 ${wideCtx.text.length}）`,
+      );
+    } else {
+      pass += 1;
+      console.log('  ok  P2 上下文：默认 1200 / 显式 6000 上限生效');
+    }
   }
 }
 if (WITH_E2E) await e2eChecks();

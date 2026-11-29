@@ -1,0 +1,1023 @@
+#!/usr/bin/env node
+/**
+ * 内置 AI 对话自检（npm run aichat:check）
+ *
+ * 三层：
+ *   1) 纯函数：端点校验 / 密钥脱敏 / SSE 增量解析 / tool_calls 分片合并；
+ *   2) 真实链路：本机 mock SSE 服务 + 会话工具循环（tool_calls → 动作层 → 回灌 → 终答）；
+ *   3) 接线：main.mjs / preload.cjs / index.html / app.js 真的连起来了，
+ *      且 CSP 没有为模型端点开口（connect-src 不收外部主机——LLM 流量只走主进程）。
+ */
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import http from 'node:http';
+
+import {
+  validateEndpoint,
+  maskKey,
+  createAiChatConfig,
+  AI_CHAT_PRESETS,
+} from '../electron/aichat/config.mjs';
+import {
+  contentDeltaOf,
+  mergeToolCallDeltas,
+  toolCallsFromMessage,
+  chatCompletionsUrl,
+  chatCompletion,
+  rateLimitKind,
+  errorCodeOf,
+  retryDelayMs,
+} from '../electron/aichat/client.mjs';
+import {
+  createAiChatSession,
+  TOOL_DEFS,
+  PAGE_TEXT_LIMIT,
+  compactMessages,
+  COMPACT_THRESHOLD,
+} from '../electron/aichat/session.mjs';
+import { createAiChatWindows } from '../electron/aichat/windows.mjs';
+import { createConversationSet, clampTitle } from '../electron/aichat/conversations.mjs';
+import { registerAiChat } from '../electron/aichat/wire.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+
+let pass = 0;
+const failures = [];
+function check(name, fn) {
+  try {
+    const r = fn();
+    if (r === false) throw new Error('断言返回 false');
+    pass += 1;
+    console.log(`  ok  ${name}`);
+  } catch (err) {
+    failures.push(name);
+    console.log(`  FAIL  ${name} · ${err?.message ?? err}`);
+  }
+}
+async function acheck(name, fn) {
+  try {
+    const r = await fn();
+    if (r === false) throw new Error('断言返回 false');
+    pass += 1;
+    console.log(`  ok  ${name}`);
+  } catch (err) {
+    failures.push(name);
+    console.log(`  FAIL  ${name} · ${err?.message ?? err}`);
+  }
+}
+function read(rel) {
+  return readFileSync(join(ROOT, rel), 'utf8');
+}
+function has(s, needle) {
+  if (!s.includes(needle)) throw new Error('缺少标记：' + needle);
+  return true;
+}
+function hasRe(s, re) {
+  if (!re.test(s)) throw new Error('缺少标记（正则）：' + re);
+  return true;
+}
+function hasIpcRegistration(s, channel) {
+  const ch = channel.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return hasRe(s, new RegExp(`(?:ipcMain\\.handle|registerUiHandler)\\(\\s*(['"])${ch}\\1`));
+}
+
+console.log('内置 AI 对话自检\n');
+
+/* ==================== 1. 纯函数层 ==================== */
+
+check('端点校验：拒绝空 / 非 URL / 公网明文 http', () => {
+  if (validateEndpoint('').ok) throw new Error('空地址不应通过');
+  if (validateEndpoint('not-a-url').ok) throw new Error('非 URL 不应通过');
+  if (validateEndpoint('http://api.example.com/v1').ok) throw new Error('公网 http 不应通过');
+  if (validateEndpoint('ftp://x.com').ok) throw new Error('非 http(s) 不应通过');
+  return true;
+});
+
+check('端点校验：放行 https 公网与回环 http', () => {
+  if (!validateEndpoint('https://api.deepseek.com/v1').ok) throw new Error('https 公网应通过');
+  if (!validateEndpoint('http://127.0.0.1:11434/v1').ok) throw new Error('回环 http 应通过');
+  if (!validateEndpoint('http://localhost:1234').ok) throw new Error('localhost 应通过');
+  return true;
+});
+
+check('密钥脱敏：短串全隐、长串首尾留 3 位', () => {
+  if (maskKey('') !== '') throw new Error('空 key 应为空串');
+  if (maskKey('abc123') !== '***') throw new Error('短串应全隐');
+  const m = maskKey('sk-abcdefgh123456');
+  if (m !== 'sk-***456') throw new Error('长串脱敏不对：' + m);
+  if (m.includes('abcdefgh')) throw new Error('脱敏后不应含中段明文');
+  return true;
+});
+
+check('chat/completions 地址归一', () => {
+  if (chatCompletionsUrl('https://a.com/v1') !== 'https://a.com/v1/chat/completions')
+    throw new Error('未补 /chat/completions');
+  if (chatCompletionsUrl('https://a.com/v1/') !== 'https://a.com/v1/chat/completions')
+    throw new Error('尾斜杠未处理');
+  if (
+    chatCompletionsUrl('https://a.com/v1/chat/completions') !== 'https://a.com/v1/chat/completions'
+  )
+    throw new Error('已完整地址被重复拼接');
+  return true;
+});
+
+check('SSE 正文增量解析（delta / 整块两种形态）', () => {
+  if (contentDeltaOf({ choices: [{ delta: { content: '你' } }] }) !== '你')
+    throw new Error('delta');
+  if (contentDeltaOf({ choices: [{ message: { content: '好' } }] }) !== '好')
+    throw new Error('整块');
+  if (contentDeltaOf({}) !== '') throw new Error('空块应为空串');
+  return true;
+});
+
+check('tool_calls 分片按 index 合并', () => {
+  const acc = [];
+  mergeToolCallDeltas(acc, [{ index: 0, id: 'c1', function: { name: 'cl', arguments: '{"re' } }]);
+  mergeToolCallDeltas(acc, [{ index: 0, function: { name: 'ick', arguments: 'f":3}' } }]);
+  if (acc.length !== 1) throw new Error('应合并到同一槽位');
+  if (acc[0].id !== 'c1' || acc[0].name !== 'click' || acc[0].argsText !== '{"ref":3}')
+    throw new Error('合并结果不对：' + JSON.stringify(acc));
+  return true;
+});
+
+check('整块 JSON 的 message.tool_calls 提取', () => {
+  const list = toolCallsFromMessage({
+    choices: [
+      { message: { tool_calls: [{ id: 'a', function: { name: 'observe', arguments: '{}' } }] } },
+    ],
+  });
+  if (list.length !== 1 || list[0].name !== 'observe') throw new Error('提取失败');
+  return true;
+});
+
+/* ==================== 2. 真实链路层（本机 mock 服务） ==================== */
+
+/** 起一个在 127.0.0.1 的 mock OpenAI 端点 */
+async function withMockServer(handler, fn) {
+  const server = http.createServer(handler);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  const port = server.address().port;
+  try {
+    await fn(`http://127.0.0.1:${port}/v1`);
+  } finally {
+    await new Promise((r) => server.close(r));
+  }
+}
+
+function sseReply(res, chunks) {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+  for (const c of chunks) res.write('data: ' + JSON.stringify(c) + '\n\n');
+  res.write('data: [DONE]\n\n');
+  res.end();
+}
+
+/** 读取请求体 JSON；handler 里的断言错误统一经 handlerError 上抛（不能直接 throw 崩进程） */
+function readJson(req, res, fn) {
+  let body = '';
+  req.on('data', (d) => (body += d));
+  req.on('end', () => {
+    try {
+      fn(JSON.parse(body || '{}'));
+    } catch (e) {
+      res.writeHead(500).end('handler: ' + (e?.message || e));
+    }
+  });
+}
+
+await acheck('流式对话：delta 按序到达并拼出完整文本', async () => {
+  await withMockServer(
+    (req, res) => {
+      if (req.method !== 'POST') return res.writeHead(405).end();
+      readJson(req, res, () => {
+        if (req.headers.authorization !== 'Bearer sk-test') {
+          res.writeHead(401).end('bad key');
+          return;
+        }
+        sseReply(res, [
+          { choices: [{ delta: { content: '你好' } }] },
+          { choices: [{ delta: { content: '，世界' } }] },
+          { choices: [{ delta: {}, finish_reason: 'stop' }] },
+        ]);
+      });
+    },
+    async (base) => {
+      const deltas = [];
+      const r = await chatCompletion(
+        {
+          endpoint: base,
+          apiKey: 'sk-test',
+          model: 'm',
+          messages: [{ role: 'user', content: 'hi' }],
+        },
+        { onDelta: (d) => deltas.push(d) },
+      );
+      if (r.text !== '你好，世界') throw new Error('拼接不对：' + r.text);
+      if (deltas.join('') !== '你好，世界') throw new Error('onDelta 未按序到达');
+      if (r.toolCalls.length) throw new Error('不应有工具调用');
+    },
+  );
+  return true;
+});
+
+await acheck('401 错误被翻成人话', async () => {
+  await withMockServer(
+    (_req, res) => res.writeHead(401).end('invalid api key'),
+    async (base) => {
+      let msg = '';
+      try {
+        await chatCompletion({ endpoint: base, apiKey: 'x', model: 'm', messages: [] });
+      } catch (e) {
+        msg = String(e?.message || e);
+      }
+      if (!msg.includes('API Key')) throw new Error('错误文案不含 API Key：' + msg);
+    },
+  );
+  return true;
+});
+
+await acheck('非流式端点（整块 JSON）回退正常', async () => {
+  await withMockServer(
+    (_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(
+        JSON.stringify({ choices: [{ message: { content: '整块回答' }, finish_reason: 'stop' }] }),
+      );
+    },
+    async (base) => {
+      const deltas = [];
+      const r = await chatCompletion(
+        { endpoint: base, apiKey: '', model: 'm', messages: [] },
+        { onDelta: (d) => deltas.push(d) },
+      );
+      if (r.text !== '整块回答') throw new Error('整块解析失败');
+      if (deltas.join('') !== '整块回答') throw new Error('整块也应走一次 onDelta');
+    },
+  );
+  return true;
+});
+
+await acheck('限流识别：HTTP 429 / 智谱 1305 可重试，1302 额度类不可重试', () => {
+  if (errorCodeOf('{"error":{"code":"1305","message":"访问量过大"}}') !== '1305')
+    throw new Error('错误码提取失败');
+  if (rateLimitKind(500, '{"code":1305}').kind !== 'retry') throw new Error('1305 应判为可重试');
+  if (rateLimitKind(429, 'too many requests').kind !== 'retry') throw new Error('429 应判为可重试');
+  if (rateLimitKind(429, '{"code":1302,"message":"余额不足"}').kind !== 'quota')
+    throw new Error('1302 应判为额度类');
+  if (rateLimitKind(400, 'bad model').kind !== 'none') throw new Error('普通 400 不应重试');
+  const d1 = retryDelayMs(1, 0.5),
+    d2 = retryDelayMs(2, 0.5);
+  if (!(d2 > d1)) throw new Error('退避应递增');
+  return true;
+});
+
+await acheck('限流重试：429→429→200 最终成功，回调收到重试进度', async () => {
+  let calls = 0;
+  await withMockServer(
+    (_req, res) => {
+      calls++;
+      if (calls <= 2) {
+        res.writeHead(429, { 'Content-Type': 'application/json' });
+        res.end('{"error":{"code":"1305","message":"访问量过大"}}');
+        return;
+      }
+      sseReply(res, [
+        { choices: [{ delta: { content: '好了' } }] },
+        { choices: [{ delta: {}, finish_reason: 'stop' }] },
+      ]);
+    },
+    async (base) => {
+      const retries = [];
+      const r = await chatCompletion(
+        { endpoint: base, apiKey: '', model: 'm', messages: [], retry: { baseMs: 0 } },
+        { onRetry: (info) => retries.push(info) },
+      );
+      if (r.text !== '好了') throw new Error('重试后应拿到成功结果：' + r.text);
+      if (calls !== 3) throw new Error('应请求 3 次，实际 ' + calls);
+      if (retries.length !== 2) throw new Error('应回调 2 次重试，实际 ' + retries.length);
+      if (retries[0].attempt !== 1 || retries[1].attempt !== 2) throw new Error('重试序号不对');
+    },
+  );
+  return true;
+});
+
+await acheck('限流重试耗尽：连续 429 抛出可操作提示，且不无限重试', async () => {
+  let calls = 0;
+  await withMockServer(
+    (_req, res) => {
+      calls++;
+      res.writeHead(429).end('{"code":1305}');
+    },
+    async (base) => {
+      let msg = '';
+      try {
+        await chatCompletion({
+          endpoint: base,
+          apiKey: '',
+          model: 'm',
+          messages: [],
+          retry: { max: 2, baseMs: 0 },
+        });
+      } catch (e) {
+        msg = String(e?.message || e);
+      }
+      if (!msg.includes('限流') || !msg.includes('重试'))
+        throw new Error('提示不含限流/重试：' + msg);
+      if (calls !== 3) throw new Error('首次+2 次重试 = 3 次请求，实际 ' + calls);
+    },
+  );
+  return true;
+});
+
+await acheck('额度类错误不重试：1302 余额不足立即失败', async () => {
+  let calls = 0;
+  await withMockServer(
+    (_req, res) => {
+      calls++;
+      res.writeHead(429).end('{"code":1302,"message":"余额不足"}');
+    },
+    async (base) => {
+      let msg = '';
+      try {
+        await chatCompletion({
+          endpoint: base,
+          apiKey: '',
+          model: 'm',
+          messages: [],
+          retry: { max: 3, baseMs: 0 },
+        });
+      } catch (e) {
+        msg = String(e?.message || e);
+      }
+      if (!msg.includes('额度') || !msg.includes('欠费'))
+        throw new Error('提示不含额度/欠费：' + msg);
+      if (calls !== 1) throw new Error('额度类不应重试，实际请求 ' + calls + ' 次');
+    },
+  );
+  return true;
+});
+
+await acheck('会话：引用当前页把正文带进用户消息', async () => {
+  let seenUser = '';
+  await withMockServer(
+    (req, res) => {
+      readJson(req, res, (parsed) => {
+        seenUser = String(parsed.messages?.find((m) => m.role === 'user')?.content || '');
+        sseReply(res, [{ choices: [{ delta: { content: '看完了' } }] }]);
+      });
+    },
+    async (base) => {
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        activeWc: () => ({
+          isDestroyed: () => false,
+          getURL: () => 'https://example.com/a',
+          getTitle: () => '示例页',
+          executeJavaScript: async () => '这是正文内容',
+        }),
+        runAction: null,
+        onEvent: () => {},
+      });
+      const r = await session.send({ text: '这页讲了什么', withPage: true });
+      if (!r.ok) throw new Error('send 失败：' + r.error);
+    },
+  );
+  if (!seenUser.includes('这是正文内容') || !seenUser.includes('示例页'))
+    throw new Error('页面上下文没进用户消息');
+  return true;
+});
+
+await acheck('会话：引用当前页最多带 6000 字正文（与政策口径一致）', async () => {
+  if (PAGE_TEXT_LIMIT !== 6000) throw new Error('PAGE_TEXT_LIMIT 应为 6000');
+  let seenUser = '';
+  await withMockServer(
+    (req, res) => {
+      readJson(req, res, (parsed) => {
+        seenUser = String(parsed.messages?.find((m) => m.role === 'user')?.content || '');
+        sseReply(res, [{ choices: [{ delta: { content: '好' } }] }]);
+      });
+    },
+    async (base) => {
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        // 页面故意返回超长正文；真正截取由共享读取器按 textLimit 完成
+        activeWc: () => ({
+          isDestroyed: () => false,
+          getURL: () => 'https://example.com/long',
+          getTitle: () => '长文',
+          executeJavaScript: async () => '长'.repeat(9000),
+        }),
+        runAction: null,
+        onEvent: () => {},
+      });
+      const r = await session.send({ text: '总结', withPage: true });
+      if (!r.ok) throw new Error('send 失败：' + r.error);
+    },
+  );
+  const body = seenUser.match(/正文节选：\n([^）]+)）$/);
+  if (!body) throw new Error('用户消息里找不到正文节选');
+  if (body[1].length !== 6000) throw new Error('正文节选长度应为 6000，实际 ' + body[1].length);
+  return true;
+});
+
+await acheck('会话：工作模式工具循环（tool_calls → 动作层 → 回灌 → 终答）', async () => {
+  const events = [];
+  const actionsRun = [];
+  let requestCount = 0;
+  let handlerError = null;
+  await withMockServer(
+    (req, res) => {
+      readJson(req, res, (parsed) => {
+        try {
+          requestCount += 1;
+          if (!Array.isArray(parsed.tools) || !parsed.tools.length)
+            throw new Error('工作模式应带 tools');
+          if (requestCount === 1) {
+            // 第一轮：模型要求点 3 号元素
+            sseReply(res, [
+              {
+                choices: [
+                  {
+                    delta: {
+                      tool_calls: [
+                        { index: 0, id: 't1', function: { name: 'click', arguments: '{"ref":3}' } },
+                      ],
+                    },
+                  },
+                ],
+              },
+              { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+            ]);
+          } else {
+            // 第二轮：校验 tool 消息真的回灌了，再给终答
+            const toolMsg = parsed.messages?.find((m) => m.role === 'tool');
+            if (!toolMsg || toolMsg.tool_call_id !== 't1') throw new Error('tool 消息未回灌');
+            if (!String(toolMsg.content).includes('"ok":true'))
+              throw new Error('工具结果未回灌：' + toolMsg.content);
+            sseReply(res, [{ choices: [{ delta: { content: '已帮你点了' } }] }]);
+          }
+        } catch (e) {
+          handlerError = e;
+          res.writeHead(500).end('handler: ' + (e?.message || e));
+        }
+      });
+    },
+    async (base) => {
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        activeWc: () => null,
+        runAction: async (name, params) => {
+          actionsRun.push([name, params]);
+          return { ok: true, name: '按钮' };
+        },
+        onEvent: (ev) => events.push(ev),
+      });
+      session.setWorkEnabled(true);
+      const r = await session.send({ text: '帮我点搜索按钮', withPage: false });
+      if (!r.ok) throw new Error('send 失败：' + r.error);
+      if (r.text !== '已帮你点了') throw new Error('终答不对：' + r.text);
+    },
+  );
+  if (handlerError) throw handlerError;
+  if (requestCount !== 2) throw new Error('应正好两轮请求，实际 ' + requestCount);
+  if (actionsRun.length !== 1 || actionsRun[0][0] !== 'click' || actionsRun[0][1].ref !== 3)
+    throw new Error('动作层调用不对：' + JSON.stringify(actionsRun));
+  if (!events.some((e) => e.type === 'action' && e.phase === 'run'))
+    throw new Error('缺动作开始事件');
+  if (!events.some((e) => e.type === 'action' && e.phase === 'ok'))
+    throw new Error('缺动作完成事件');
+  if (!events.some((e) => e.type === 'done')) throw new Error('缺 done 事件');
+  return true;
+});
+
+await acheck('会话：对话模式（未开工作模式）不带 tools', async () => {
+  let sawTools = null;
+  await withMockServer(
+    (req, res) => {
+      readJson(req, res, (parsed) => {
+        sawTools = 'tools' in parsed;
+        sseReply(res, [{ choices: [{ delta: { content: '好' } }] }]);
+      });
+    },
+    async (base) => {
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        activeWc: () => null,
+        runAction: async () => ({}),
+        onEvent: () => {},
+      });
+      const r = await session.send({ text: '聊聊', withPage: false });
+      if (!r.ok) throw new Error('send 失败：' + r.error);
+    },
+  );
+  if (sawTools !== false) throw new Error('对话模式不应带 tools');
+  return true;
+});
+
+check('工作模式与 AI 驾驶模式硬互斥', () => {
+  const events = [];
+  const session = createAiChatSession({
+    agentEnabled: () => true,
+    onEvent: (ev) => events.push(ev),
+  });
+  const blocked = session.setWorkEnabled(true);
+  if (blocked.ok !== false || !/驾驶模式/.test(blocked.error || ''))
+    throw new Error('驾驶模式已开时应拒绝开启工作模式');
+  if (session.state().workEnabled) throw new Error('被拒后工作模式不应处于开启态');
+  if (!events.some((e) => e.type === 'notice' && /驾驶模式/.test(e.text || '')))
+    throw new Error('缺少拒绝原因提示');
+  // 反向保护：主进程可在驾驶模式开启时强制关掉工作模式，事件负责让 UI 开关回位
+  const off = session.setWorkEnabled(false);
+  if (!off.ok || off.workEnabled !== false) throw new Error('关闭工作模式失败');
+  if (!events.some((e) => e.type === 'work' && e.workEnabled === false))
+    throw new Error('关闭工作模式未通知 UI');
+  return true;
+});
+
+await acheck('端点不支持工具：降级纯对话并把工作模式状态同步给 UI', async () => {
+  let requestCount = 0;
+  const events = [];
+  await withMockServer(
+    (req, res) => {
+      readJson(req, res, (parsed) => {
+        requestCount += 1;
+        if (requestCount === 1 && Array.isArray(parsed.tools)) {
+          res.writeHead(400).end('tools unsupported');
+          return;
+        }
+        if ('tools' in parsed) throw new Error('降级后不应再带 tools');
+        sseReply(res, [{ choices: [{ delta: { content: '纯对话回答' } }] }]);
+      });
+    },
+    async (base) => {
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        activeWc: () => null,
+        runAction: async () => ({}),
+        onEvent: (ev) => events.push(ev),
+      });
+      session.setWorkEnabled(true);
+      const r = await session.send({ text: '你好', withPage: false });
+      if (!r.ok || r.text !== '纯对话回答')
+        throw new Error('降级后回答失败：' + (r.error || r.text));
+      if (session.state().workEnabled !== false) throw new Error('工作模式未关闭');
+      if (!events.some((e) => e.type === 'work' && e.workEnabled === false))
+        throw new Error('未通知 UI 同步工作模式开关');
+      if (!events.some((e) => e.type === 'notice' && /纯对话/.test(e.text || '')))
+        throw new Error('缺降级说明');
+    },
+  );
+  if (requestCount !== 2) throw new Error('应正好两轮请求，实际 ' + requestCount);
+  return true;
+});
+
+await acheck('工具表收窄：不暴露 eval / desktop / screenshot / snapshot', () => {
+  const names = TOOL_DEFS.map((t) => t.function.name);
+  for (const bad of ['eval', 'desktop_status', 'desktop_notepad', 'screenshot', 'snapshot'])
+    if (names.includes(bad)) throw new Error('工具表不应包含 ' + bad);
+  for (const good of ['navigate', 'observe', 'click', 'type_text', 'read_page'])
+    if (!names.includes(good)) throw new Error('工具表缺少 ' + good);
+  return true;
+});
+
+await acheck('配置存储：明文 key 不落盘，跨实例可解密回读', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-cfg-'));
+  try {
+    const cfg = createAiChatConfig({ dir });
+    const r = cfg.update({
+      endpoint: 'https://api.deepseek.com/v1',
+      model: 'deepseek-chat',
+      apiKey: 'sk-secret-123456',
+    });
+    if (!r.ok) throw new Error('update 失败：' + r.error);
+    if (r.state.hasKey !== true || r.state.ready !== true) throw new Error('状态不对');
+    if (JSON.stringify(r.state).includes('sk-secret-123456')) throw new Error('公共视图泄露明文');
+    const onDisk = readFileSync(cfg.file, 'utf8');
+    if (onDisk.includes('sk-secret-123456')) throw new Error('配置文件出现明文 key');
+    // 跨实例回读（保险库落盘后可再解出）
+    const cfg2 = createAiChatConfig({ dir });
+    const sec = cfg2.secrets();
+    if (sec.apiKey !== 'sk-secret-123456') throw new Error('跨实例解密失败');
+    if (sec.endpoint !== 'https://api.deepseek.com/v1' || sec.model !== 'deepseek-chat')
+      throw new Error('端点/模型未持久化');
+    // 清除 key
+    const r2 = cfg2.update({ apiKey: '' });
+    if (r2.state.hasKey !== false) throw new Error('清除 key 失败');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+await acheck('配置存储：回环端点无 key 也算就绪（Ollama / LM Studio 惯例）', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-cfg-'));
+  try {
+    const cfg = createAiChatConfig({ dir });
+    const r = cfg.update({ endpoint: 'http://127.0.0.1:11434/v1', model: 'qwen2.5:7b' });
+    if (!r.ok) throw new Error('update 失败：' + r.error);
+    if (r.state.ready !== true) throw new Error('回环无 key 应算就绪');
+    // 公网端点无 key 不算就绪
+    const r2 = cfg.update({ endpoint: 'https://api.deepseek.com/v1', model: 'deepseek-chat' });
+    if (r2.state.ready !== false) throw new Error('公网无 key 不应就绪');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+await acheck('配置模板：GLM 免费/低价模板预填合法、不携带 Key、publicState 带出', async () => {
+  if (!Array.isArray(AI_CHAT_PRESETS) || !AI_CHAT_PRESETS.length) throw new Error('预设表为空');
+  const glm = AI_CHAT_PRESETS.find((p) => p.id === 'glm-4.7-flash');
+  if (!glm) throw new Error('缺少 GLM-4.7-Flash 免费模板');
+  if (glm.endpoint !== 'https://open.bigmodel.cn/api/paas/v4') throw new Error('GLM 端点不对');
+  if (glm.model !== 'glm-4.7-flash') throw new Error('GLM 免费模型名不对');
+  const glmPaid = AI_CHAT_PRESETS.find((p) => p.id === 'glm-5.3-flash');
+  if (!glmPaid || glmPaid.model !== 'glm-5.3-flash') throw new Error('缺少 GLM-5.3-Flash 低价模板');
+  if (!/非免费/.test(glmPaid.note)) throw new Error('低价模板必须标注非免费');
+  if (AI_CHAT_PRESETS.some((p) => p.id === 'glm-4-flash'))
+    throw new Error('旧的 glm-4-flash 模板应移除（免费档现为 glm-4.7-flash）');
+  if (JSON.stringify(AI_CHAT_PRESETS).includes('apiKey'))
+    throw new Error('模板不应携带 apiKey 字段');
+  for (const p of AI_CHAT_PRESETS) {
+    const v = validateEndpoint(p.endpoint);
+    if (!v.ok) throw new Error(`模板 ${p.id} 端点非法：${v.error}`);
+    if (chatCompletionsUrl(p.endpoint) !== p.endpoint.replace(/\/+$/, '') + '/chat/completions')
+      throw new Error(`模板 ${p.id} 拼出的请求地址不对`);
+  }
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-preset-'));
+  try {
+    const cfg = createAiChatConfig({ dir });
+    if (!Array.isArray(cfg.publicState().presets)) throw new Error('publicState 未带出预设');
+    // 用模板预填 + 填 key，确认整条配置链可用
+    const r = cfg.update({ endpoint: glm.endpoint, model: glm.model, apiKey: 'sk-glm-test-123' });
+    if (!r.ok || !r.state.ready) throw new Error('GLM 模板配置后未就绪');
+    if (cfg.secrets().endpoint !== glm.endpoint || cfg.secrets().model !== glm.model)
+      throw new Error('GLM 模板未持久化');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+/* ==================== 上下文压缩（自动 + 手动共用同一实现） ==================== */
+
+await acheck('上下文压缩：早期轮次压成摘要，保留最近原文，不破坏 tool 配对', async () => {
+  const messages = [];
+  for (let i = 0; i < 20; i++) {
+    messages.push({ role: 'user', content: '第' + i + '个问题' });
+    messages.push({ role: 'assistant', content: '第' + i + '个回答' });
+  }
+  let seen = null;
+  const fakeChat = async (p) => {
+    seen = p;
+    return { text: '用户依次问了多个问题，助手逐个回答。' };
+  };
+  const r = await compactMessages(messages, fakeChat, {
+    endpoint: 'https://x.test/v1',
+    model: 'm',
+  });
+  if (!r.ok) throw new Error('压缩未成功');
+  if (r.before !== 40 || r.after !== 9) throw new Error('条数不符：' + r.before + '/' + r.after);
+  if (r.messages[0].role !== 'user' || !r.messages[0].content.includes('此前对话摘要'))
+    throw new Error('摘要未放开头');
+  if (r.messages.length !== 9) throw new Error('保留条数不对');
+  if (!seen.messages[0].content.includes('把下面的历史对话压成'))
+    throw new Error('压缩没走摘要 system');
+  if (/全文|正文节选/.test(seen.messages[1].content.slice(0, 20)))
+    throw new Error('不该把页面正文整段塞进摘要');
+  return true;
+});
+
+await acheck('上下文压缩：模型返回空摘要时报错，由调用方回退裁剪', async () => {
+  let threw = false;
+  try {
+    await compactMessages(
+      Array.from({ length: 12 }, (_, i) => ({ role: 'user', content: 'q' + i })),
+      async () => ({ text: '' }),
+      { endpoint: 'https://x.test/v1', model: 'm' },
+    );
+  } catch {
+    threw = true;
+  }
+  if (!threw) throw new Error('空摘要应抛错');
+  return true;
+});
+
+check('上下文压缩：阈值与保留条数为单一常量，自动/手动共用', () => {
+  const s = read('electron/aichat/session.mjs');
+  has(s, 'export const COMPACT_THRESHOLD = 16');
+  hasRe(s, /messages\.length >= COMPACT_THRESHOLD/); // 自动触发
+  hasRe(s, /async function compact\(\)/); // 手动触发
+  has(s, 'compactMessages(messages, chatCompletion, cfg)'); // 共用同一实现
+  return true;
+});
+
+/* ==================== 多对话管理 ==================== */
+
+await acheck('多对话：新建/切换隔离历史，running 中禁止切换', async () => {
+  let running = false;
+  const events = [];
+  const set = createConversationSet({
+    factory: ({ onEvent }) => {
+      let count = 0;
+      return {
+        state: () => ({ running, messageCount: count, workEnabled: false }),
+        send: async () => {
+          count++;
+          onEvent({ type: 'delta', text: 'x' });
+        },
+        stop: () => {},
+        linkedTabList: () => [],
+      };
+    },
+    onEvent: (ev) => events.push(ev),
+  });
+  const a = set.active();
+  const r = set.create('第二个');
+  if (!r.ok) throw new Error('新建失败');
+  const b = set.active();
+  if (a.id === b.id) throw new Error('新建后未切到新对话');
+  if (set.brief().length !== 2) throw new Error('对话数不对');
+  if (!set.switchTo(a.id).ok) throw new Error('切换失败');
+  if (set.active().id !== a.id) throw new Error('活动对话未变');
+  running = true;
+  const blocked = set.switchTo(b.id);
+  if (blocked.ok || !/正在执行/.test(blocked.error)) throw new Error('running 中应禁止切换');
+  running = false;
+  if (!set.switchTo(b.id).ok) throw new Error('停止后应可切换');
+  // 会话事件经工厂包装后带 convId（切到 b 后发一条）
+  await b.session.send();
+  if (!events.some((e) => e.convId === b.id)) throw new Error('会话事件未带 convId');
+  return true;
+});
+
+await acheck('多对话：删除最后一段会重建空白对话，标题有上限', async () => {
+  const set = createConversationSet({
+    factory: () => ({
+      state: () => ({ running: false, messageCount: 0, workEnabled: false }),
+      stop: () => {},
+      linkedTabList: () => [],
+    }),
+  });
+  const first = set.active().id;
+  if (!set.remove(first).ok) throw new Error('删除失败');
+  if (set.brief().length !== 1) throw new Error('最后一段删除后应重建');
+  if (set.active().id === first) throw new Error('重建的应是新 id');
+  if (clampTitle('  ').length < 2) throw new Error('空标题应有默认值');
+  if (clampTitle('x'.repeat(200)).length > 61) throw new Error('标题未截断');
+  return true;
+});
+
+check('多对话：running 中新建也拒绝，且 Web 不产生会话', () => {
+  const s = read('electron/aichat/conversations.mjs');
+  has(s, '正在执行，先停止再新建');
+  has(s, '正在执行（读网页/调用工具中），不能切换');
+  return true;
+});
+
+await acheck('多窗口：会话按窗口隔离、事件只回发起窗口、关窗即清理', async () => {
+  const events1 = [];
+  const events2 = [];
+  const contexts = new Map([
+    [
+      101,
+      {
+        windowNo: 1,
+        win: { isDestroyed: () => false, webContents: { send: (c, p) => events1.push([c, p]) } },
+      },
+    ],
+    [
+      102,
+      {
+        windowNo: 2,
+        win: { isDestroyed: () => false, webContents: { send: (c, p) => events2.push([c, p]) } },
+      },
+    ],
+  ]);
+  const windows = createAiChatWindows({ windowContexts: contexts, activeWindowId: () => 1 });
+  if (windows.idForSender({ id: 101 }) !== 1 || windows.idForSender({ id: 102 }) !== 2)
+    throw new Error('IPC 发送方未映射到窗口序号');
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-win-'));
+  try {
+    const handlers = new Map();
+    const chat = registerAiChat({
+      ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+      registerUiHandler: (name, fn) => handlers.set(name, fn),
+      assertTrustedSender: () => ({ ok: true }),
+      windows,
+      userDataDir: () => dir,
+      activeWc: () => null,
+      runAction: null,
+    });
+    const call = (name, sender, arg) => handlers.get(name)({ sender, trusted: true }, arg);
+    const r1 = await call('aichat:set-work', { id: 101 }, { enabled: true });
+    if (r1.ok !== true) throw new Error('窗口 1 开启工作模式失败：' + r1.error);
+    if (chat.sessionCount() !== 1) throw new Error('不应为窗口 2 预建会话');
+    if (!events1.some(([c, p]) => c === 'omnibox:aichat-event' && p.windowId === 1))
+      throw new Error('事件未回发到窗口 1');
+    if (events2.length) throw new Error('事件串到了窗口 2');
+    const r2 = await call('aichat:set-work', { id: 102 }, { enabled: true });
+    if (r2.ok !== true || chat.sessionCount() !== 2) throw new Error('窗口 2 未建立独立会话');
+    if (!chat.sessionFor(2).state().workEnabled || !chat.sessionFor(1).state().workEnabled)
+      throw new Error('两个窗口不应共享工作模式状态');
+    if (!events2.some(([c, p]) => c === 'omnibox:aichat-event' && p.windowId === 2))
+      throw new Error('窗口 2 的事件未回到自己');
+    // 多对话 IPC 端到端：list → create → switch → rename → remove
+    const sender = { id: 101 };
+    const st0 = await call('aichat:conv-list', sender, {});
+    if (!st0 || st0.conversations.length !== 1) throw new Error('初始应有一段对话');
+    const id0 = st0.activeId;
+    const created = await call('aichat:conv-create', sender, { title: '第二段' });
+    if (!created.ok || created.title !== '第二段') throw new Error('IPC 新建对话失败');
+    const st1 = await call('aichat:conv-list', sender, {});
+    if (st1.conversations.length !== 2 || st1.activeId !== created.id)
+      throw new Error('新建后未切到新对话');
+    if (!(await call('aichat:conv-switch', sender, { convId: id0 })).ok)
+      throw new Error('IPC 切换失败');
+    const st2 = await call('aichat:conv-list', sender, {});
+    if (st2.activeId !== id0) throw new Error('切换未生效');
+    const renamed = await call('aichat:conv-rename', sender, { convId: id0, title: '改名' });
+    if (!renamed.ok || renamed.title !== '改名') throw new Error('IPC 重命名失败');
+    if (!(await call('aichat:conv-remove', sender, { convId: created.id })).ok)
+      throw new Error('IPC 删除失败');
+    const st3 = await call('aichat:conv-list', sender, {});
+    if (st3.conversations.length !== 1) throw new Error('删除后对话数不对');
+    chat.disposeWindow(1);
+    if (chat.sessionCount() !== 1) throw new Error('关窗后会话未清理');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+/* ==================== 3. 接线层 ==================== */
+
+check('main.mjs：aichat 接线（registerAiChat 依赖注入）', () => {
+  const s = read('electron/main.mjs');
+  has(s, 'registerAiChat');
+  has(s, 'aichat/wire.mjs');
+  has(s, 'activeWc: agentActiveWc');
+  has(s, 'agentActions.run');
+  has(s, 'windows: createAiChatWindows');
+  has(s, 'ctx.windowNo = windowNo');
+  has(s, 'aiChat?.disposeWindow?.(windowNo)');
+  return true;
+});
+
+check('aichat/wire.mjs / app.js：按窗口隔离会话与事件回发', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  has(wire, 'const convSets = new Map()'); // 每窗口一段会话集合（多对话）
+  has(wire, 'windows.send(id, "omnibox:aichat-event", { ...ev, windowId: id })');
+  has(wire, 'windows.idForSender(event.sender)');
+  has(wire, 'disposeWindow:');
+  if (/sendToUI/.test(wire)) throw new Error('wire 仍直接 sendToUI：事件会串到活动窗口');
+  const app = read('app.js');
+  has(app, 'Number(ev.windowId) !== Number(window.omnibox.windowId)');
+  return true;
+});
+
+check('app.js / app.css：配置面板渲染模板按钮并一键预填（不碰 Key）', () => {
+  const app = read('app.js');
+  has(app, 'const presets = Array.isArray(c.presets) ? c.presets : []');
+  has(app, "box.querySelectorAll('.ai-cfg-preset')");
+  has(app, 'ep.value = btn.dataset.endpoint');
+  has(app, 'model.value = btn.dataset.model');
+  // 模板点击不得写 key 输入框
+  if (/ai-cfg-preset[\s\S]{0,400}aiCfgKey/.test(app))
+    throw new Error('模板点击不应触碰 Key 输入框');
+  const css = read('app.css');
+  has(css, '.ai-cfg-preset');
+  return true;
+});
+
+check('aichat/session.mjs：页面上下文复用共享读取器，上限单一常量', () => {
+  const s = read('electron/aichat/session.mjs');
+  has(s, 'import { readPageContext } from "../agent/context.mjs"');
+  has(s, 'export const PAGE_TEXT_LIMIT = 6000');
+  has(s, 'readPageContext(deps.activeWc?.(), { textLimit: PAGE_TEXT_LIMIT })');
+  if (/executeJavaScript/.test(s))
+    throw new Error('会话不得再复制一份页面读取逻辑（应复用 agent/context）');
+  const ctx = read('electron/agent/context.mjs');
+  has(ctx, 'text: String(text || "").slice(0, limit)');
+  return true;
+});
+
+check('aichat/wire.mjs：IPC 注册齐全且过可信来源校验', () => {
+  const s = read('electron/aichat/wire.mjs');
+  hasIpcRegistration(s, 'aichat:config-get');
+  hasIpcRegistration(s, 'aichat:config-set');
+  hasIpcRegistration(s, 'aichat:send');
+  hasIpcRegistration(s, 'aichat:stop');
+  hasIpcRegistration(s, 'aichat:clear');
+  hasIpcRegistration(s, 'aichat:set-work');
+  hasIpcRegistration(s, 'aichat:state');
+  hasIpcRegistration(s, 'aichat:conv-list');
+  hasIpcRegistration(s, 'aichat:conv-create');
+  hasIpcRegistration(s, 'aichat:conv-switch');
+  hasIpcRegistration(s, 'aichat:conv-rename');
+  hasIpcRegistration(s, 'aichat:conv-remove');
+  hasIpcRegistration(s, 'aichat:compact');
+  has(s, 'omnibox:aichat-event');
+  // 所有处理器统一走可信来源校验（uiHandler 包装 + config-get/state 直连）
+  has(s, 'assertTrustedSender');
+  // secrets（含明文 key）只能出现在一处：喂给会话的 config 回调；不得出现在 sendToUI 参数里
+  const secretUses = s.match(/config\.secrets\(\)/g) || [];
+  if (secretUses.length !== 1) throw new Error('secrets 应只被会话 config 回调使用一次');
+  has(s, 'config: () => config.secrets()');
+  has(s, 'agentEnabled,'); // 注入驾驶模式查询，用于工作模式互斥
+  if (!/if \(on\)[\s\S]{0,500}agentEnabled/.test(read('electron/aichat/session.mjs')))
+    throw new Error('工作模式开启前必须检查驾驶模式');
+  return true;
+});
+
+check('主进程 / UI：两种模式双向互斥', () => {
+  const main = read('electron/main.mjs');
+  has(main, 'agentEnabled: () => !!agent?.isEnabled?.()');
+  has(main, 'if (s?.enabled) aiChat?.disableActiveWork?.()');
+  const s = read('app.js');
+  has(s, 'workT.disabled = driving');
+  has(s, 'onAgentState(() => syncAiChatComposer())');
+  has(s, 'if (r && r.ok === false)');
+  return true;
+});
+
+check('preload.cjs：暴露 AI 对话 API 与事件订阅', () => {
+  const s = read('electron/preload.cjs');
+  for (const m of [
+    'aiChatConfigGet',
+    'aiChatConfigSet',
+    'aiChatSend',
+    'aiChatStop',
+    'aiChatClear',
+    'aiChatSetWork',
+    'aiChatState',
+    'onAiChatEvent',
+  ])
+    has(s, m);
+  has(s, "on('omnibox:aichat-event'");
+  return true;
+});
+
+check('index.html：工具栏有 AI 对话按钮，CSP 未为外网开口', () => {
+  const s = read('index.html');
+  has(s, 'id="btnAiChat"');
+  has(s, 'id="chatSide"');
+  const csp = s.match(/content="default-src[^"]+"/);
+  if (!csp) throw new Error('找不到 CSP');
+  const connect = csp[0].match(/connect-src[^;]+/);
+  if (!connect) throw new Error('CSP 缺 connect-src');
+  const stripped = connect[0].replace(/'self'/g, '');
+  if (/https?:\/\/(?!localhost|127\.0\.0\.1)/.test(stripped))
+    throw new Error('connect-src 不允许放外部主机：LLM 流量必须只走主进程');
+  return true;
+});
+
+check('app.js：聊天面板 / 事件处理 / 抽屉注册', () => {
+  const s = read('app.js');
+  has(s, 'renderAiChatPanel');
+  has(s, 'handleAiChatEvent');
+  has(s, 'initAiChatUI');
+  has(s, 'openAiChat');
+  has(s, 'closeAiChat');
+  has(s, 'isAiChatOpen');
+  has(s, "ev.type === 'work'"); // 端点降级时 UI 开关要同步
+  has(s, 'chatSide');
+  has(s, 'aiChatSend');
+  has(s, 'aiChatSetWork');
+  // 侧栏让位：contentLayoutNow 必须给 chatSide 缩内容区
+  hasRe(s, /contentLayoutNow[\s\S]{0,1600}chatSide/);
+  // 关闭按钮必须独立 id：与抽屉共用 panelClose 会让 $() 拿到隐藏聊天栏里的按钮
+  const from = s.indexOf('function renderAiChatPanel');
+  const to = s.indexOf('async function aiChatSendCurrent');
+  if (from < 0 || to <= from) throw new Error('找不到聊天面板函数边界');
+  const panel = s.slice(from, to);
+  has(panel, 'id="aiChatClose"');
+  if (panel.includes('id="panelClose"')) throw new Error('聊天侧栏不得复用抽屉的 panelClose id');
+  return true;
+});
+
+check('app.css：聊天样式块与 token 收敛（无硬编码颜色）', () => {
+  const s = read('app.css');
+  for (const sel of [
+    '.ai-log',
+    '.ai-composer',
+    '.ai-action',
+    '.ai-cfg-form',
+    '.ai-chip',
+    '.ai-page-ref',
+    '.chat-side',
+  ])
+    has(s, sel);
+  // 聊天区块内不允许硬编码 hex 颜色（设计 token 收敛的同款要求）
+  const seg = s.slice(s.indexOf('内置 AI 对话'), s.indexOf('打字指示器'));
+  const hexes = seg.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
+  if (hexes.length) throw new Error('聊天样式出现硬编码颜色：' + hexes.join(','));
+  return true;
+});
+
+console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);
+if (failures.length) {
+  console.log('失败项：' + failures.join('；'));
+  process.exit(1);
+}

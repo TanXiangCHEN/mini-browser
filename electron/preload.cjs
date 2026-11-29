@@ -216,6 +216,24 @@ contextBridge.exposeInMainWorld('omnibox', {
   agentCopyConnect: () => ipcRenderer.invoke('agent:copy-connect'),
   onAgentState: (h) => on('omnibox:agent-state', h),
 
+  // --- 内置 AI 对话：就当前网页聊天（可选「工作模式」让 AI 操作浏览器） ---
+  aiChatConfigGet: () => ipcRenderer.invoke('aichat:config-get'),
+  aiChatConfigSet: (patch) => ipcRenderer.invoke('aichat:config-set', patch || {}),
+  aiChatSend: (payload) => ipcRenderer.invoke('aichat:send', payload || {}),
+  aiChatStop: (payload) => ipcRenderer.invoke('aichat:stop', payload || {}),
+  aiChatClear: (payload) => ipcRenderer.invoke('aichat:clear', payload || {}),
+  aiChatSetWork: (enabled, convId) =>
+    ipcRenderer.invoke('aichat:set-work', { enabled: !!enabled, convId: convId || undefined }),
+  aiChatState: () => ipcRenderer.invoke('aichat:state'),
+  // 多对话：切换/新建/重命名/删除 + 手动压缩上下文
+  aiChatConvList: () => ipcRenderer.invoke('aichat:conv-list'),
+  aiChatConvCreate: (title) => ipcRenderer.invoke('aichat:conv-create', { title }),
+  aiChatConvSwitch: (convId) => ipcRenderer.invoke('aichat:conv-switch', { convId }),
+  aiChatConvRename: (convId, title) => ipcRenderer.invoke('aichat:conv-rename', { convId, title }),
+  aiChatConvRemove: (convId) => ipcRenderer.invoke('aichat:conv-remove', { convId }),
+  aiChatCompact: (convId) => ipcRenderer.invoke('aichat:compact', { convId }),
+  onAiChatEvent: (h) => on('omnibox:aichat-event', h),
+
   // --- 多 AI 圆桌：本地模型 / CLI 智能体 / 桌面 Agent 协作讨论 ---
   roundtableState: () => ipcRenderer.invoke('roundtable:state'),
   roundtableSetEnabled: (enabled) =>

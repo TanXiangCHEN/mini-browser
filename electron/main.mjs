@@ -169,6 +169,8 @@ import { selfTest } from "./selftest/self-test.mjs";
 import { waitUiReady } from "./selftest/common.mjs";
 import { createAgentActions } from "./agent/actions.mjs";
 import { HUD_SOURCE, hudCall } from "./agent/hud.mjs";
+import { registerAiChat } from "./aichat/wire.mjs";
+import { createAiChatWindows } from "./aichat/windows.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -196,11 +198,8 @@ const CONTENT_PRELOAD = join(HERE, "grabber", "content-preload.cjs");
 const CHROME_MAJOR =
   parseInt(String(process.versions.chrome || "").split(".")[0] || "156", 10) || 156;
 /**
- * 完整内核版本（如 156.0.8078.100）。
- *
- * 用途仅限 **UA-CH 高熵值**（navigator.userAgentData 的 uaFullVersion /
- * fullVersionList）。实测真 Chrome 157 → 157.0.8103.51，是真实完整版本。
- * 这些值必须是真实完整版本：写成 156.0.0.0 属于一眼可识破的伪造特征。
+ * 完整内核版本（如 156.0.8078.100）仅供 UA-CH 高熵值使用；
+ * 必须是真实完整版本，写成 156.0.0.0 属于一眼可识破的伪造特征。
  */
 const CHROME_FULL = (() => {
   const raw = String(process.versions.chrome || "").trim();
@@ -209,42 +208,27 @@ const CHROME_FULL = (() => {
   return `${CHROME_MAJOR}.${Number(p[1] || 8078)}.${Number(p[2] || 100)}.${Number(p[3] || 0)}`;
 })();
 /**
- * UA 头与页面 navigator.userAgent 用的是**缩减版本号** `Chrome/156.0.0.0`。
- *
- * 这里必须注意与 UA-CH 的区别：Chrome 自 v110 起对 UA 做了版本缩减
- * （UA Reduction Spec），真实 Chrome 的 UA 字符串里构建号与补丁号就是 0 ——
- * 实测 Chrome 157 的 navigator.userAgent = "… Chrome/157.0.0.0 Safari/537.36"，
- * 而同一浏览器的 UA-CH uaFullVersion 却是真实的 "157.0.8103.51"。
- * 所以：UA 用 .0.0.0（与真 Chrome 一致），UA-CH 高熵值用完整版本。
- * 两者写反了都是「与真 Chrome 不一致」。
+ * UA 头 / navigator.userAgent 用缩减版本号 `Chrome/<major>.0.0.0`（UA Reduction Spec），
+ * UA-CH 高熵值用上面的完整版本；实测真 Chrome 两者就是这样，写反即暴露伪装。
  */
 const CHROME_UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   `(KHTML, like Gecko) Chrome/${CHROME_MAJOR}.0.0.0 Safari/537.36`;
 
 /**
- * 全局 UA 兜底必须一起改。
- *
- * 实测（Electron 45.3.2，2026-11）：只调 webContents.setUserAgent 时，顶层页面是干净 UA，
- * 但 **OOPIF 子框架（例如 Turnstile 的 challenges.cloudflare.com iframe）读到的
- * navigator.userAgent 仍是默认值**：
- *   "… omnibox-queryparser/0.0.1 Chrome/156.0.8078.100 Electron/45.3.2 Safari/537.36"
- * 校验 SDK 正好在这个 iframe 里跑，带 Electron 标识的 UA 会被直接判为自动化环境
- * （Turnstile 返回 300010 / challenge failed）。app.userAgentFallback 作用于所有
- * 框架与 Web Worker，是让子框架 UA 保持一致的正确入口。
+ * 全局 UA 兜底必须一起改：只调 setUserAgent 时 OOPIF 子框架（如 Turnstile 的
+ * challenges.cloudflare.com iframe）仍读到 Electron 默认 UA，被判自动化（300010）。
+ * app.userAgentFallback 覆盖所有框架与 Worker，是子框架 UA 一致的唯一正确入口。
  */
 app.userAgentFallback = CHROME_UA;
 
 /** 复用内容脚本里的纯函数（URL / srcset / 文件名），避免主进程再实现一遍 */
 const requireCjs = createRequire(import.meta.url);
 const grabberPure = requireCjs("./grabber/content-preload.cjs");
-/** 规则中心：configureSession 时创建，所有标签共用一份编译产物 */
+/** 规则中心 / 隐私防护 / 本地信誉 / 站点权限：configureSession 时创建，标签共用 */
 let adblock = null;
-/** 隐私防护引擎：会话级策略 + 主世界注入，configureSession 时创建 */
 let privacy = null;
-/** 本地信誉引擎（P0-4）：离线拦截钓鱼 / 恶意软件站点，configureSession 时创建 */
 let reputation = null;
-/** 站点权限：按站点记住的选择 + 运行时询问闸门（首次 configureSession 时创建） */
 let permissionStore = null;
 let permissionGate = null;
 /**
@@ -254,15 +238,9 @@ let permissionGate = null;
 const reader = createReaderEngine();
 
 /**
- * 多窗口：每个窗口有自己的一份标签表 / 活动标签 / 内容区矩形 / 遮罩状态。
- *
- * 为什么不直接保留全局 tabViews：一旦开第二个窗口，两个窗口的 tabId 会互相
- * 覆盖、`win` 关掉一个就置空导致另一个窗口的 IPC 全失灵。
- *
- * 这里的做法是「窗口上下文对象」+ 保持 `win` / `tabViews` / `activeTabId` /
- * `stageBounds` / `overlayVisible` 这几个名字**始终指向当前活动窗口的那一份**。
- * 这样既实现了隔离，又不必改动现有 99 处 `win.*` / 30 处 `tabViews` 引用
- * （它们天然就是「操作当前窗口」的语义）。
+ * 多窗口：每个窗口独立一份标签表 / 活动标签 / 内容区矩形 / 遮罩状态。
+ * 全局 `win` / `tabViews` / `activeTabId` / `stageBounds` / `overlayVisible`
+ * 始终指向当前活动窗口的那一份（代理量），既隔离又不改现有 99 处 win.* 引用。
  */
 const windowContexts = new Map(); // webContentsId -> ctx
 let activeCtx = null;
@@ -345,17 +323,10 @@ const startupMeter = createStartupMeter({
   env: process.env,
 });
 /**
- * 首帧探针的抗节流开关（只在埋点开启时加，正常启动不受影响）。
- *
- * 为什么需要：Chromium 在窗口「不可见」时会把 `requestAnimationFrame` 完全停掉。
- * 而"不可见"在生产机器上很常见——锁屏、显示器休眠、远程桌面断开/最小化。
- * 实测：同一台机器上，桌面正常合成时首帧 350ms；显示器休眠后 rAF 一次都不回调，
- * 探针只能等到 30s 超时，门禁报出来的却是「启动变慢」——这是**测不出来**被误读成**变差了**。
- *
- * 关掉后台/遮挡节流后，窗口即使没被真正显示也会按前台帧率出帧，测量口径才稳定。
- *
- * 只在 `OMNIBOX_STARTUP_PROBE=1`（连测启动的探针进程）里开：普通浏览必须保留
- * 「后台标签按标签节流」的行为（P0-C 的设计），否则多开标签的功耗与 CPU 全变。
+ * 首帧探针抗节流（仅 OMNIBOX_STARTUP_PROBE=1）：Chromium 对不可见窗口会停 rAF，
+ * 锁屏/休眠/远程断开时探针只能等 30s 超时，会把「测不出来」误判成启动变慢
+ * （实测同机桌面首帧 350ms，休眠后 rAF 零回调）。关掉后台节流后测量口径才稳定。
+ * 普通浏览必须保留后台标签节流（P0-C），否则多标签功耗与 CPU 全变。
  */
 if (process.env.OMNIBOX_STARTUP_PROBE === "1") {
   app.commandLine.appendSwitch("disable-background-timer-throttling");
@@ -583,9 +554,12 @@ function assertTrustedSender(event, { allowContent = false } = {}) {
     if (senderWcId === undefined || senderWcId === null)
       return { ok: false, error: "untrusted sender" };
 
-    const uiWcId = win && !win.isDestroyed() ? win.webContents.id : null;
-    if (uiWcId !== null && senderWcId === uiWcId) {
-      // UI 自己的帧还必须停在 index.html（防止 UI 被导航走）
+    // 任一已登记窗口的 UI 都是可信来源；后台窗口也要能发起 IPC（多窗口 AI 对话）。
+    // 帧 URL 仍必须停在 index.html，防止 UI 被导航走后冒充。
+    const uiWcIds = [...windowContexts.values()]
+      .filter((c) => c.win && !c.win.isDestroyed())
+      .map((c) => c.win.webContents.id);
+    if (uiWcIds.includes(senderWcId)) {
       if (isUiOwnUrl(frame.url || "")) return { ok: true };
       return { ok: false, error: "untrusted sender" };
     }
@@ -3880,6 +3854,8 @@ function createWindow(opts = {}) {
   // 多窗口：新窗口不继承旧窗口的位置记录（否则两个窗口完全重叠）
   const saved = opts.isNew ? null : readWindowState();
   const base = saved ? clampToDisplay(saved) : { width: 1440, height: 900 };
+  // 窗口序号取现存最大值 +1：关掉一个窗口后再开不会与仍在的窗口重号
+  const windowNo = Math.max(0, ...[...windowContexts.values()].map((c) => c.windowNo || 0)) + 1;
 
   // 先赋给全局 win（createWindow 内部大量使用 win.*），
   // 随后由 makeContext 把它登记为独立上下文并切换 activeCtx。
@@ -3905,7 +3881,7 @@ function createWindow(opts = {}) {
        * 而那时 DOM 脚本还没机会向主进程异步询问。
        */
       additionalArguments: [
-        "--mb-window-id=" + String(windowContexts.size + 1),
+        "--mb-window-id=" + String(windowNo),
         // 自检 / E2E 下告知渲染层：不要弹「启动自检更新」模态框，避免打断自动化流程
         ...(SELFTEST_MODE ? ["--mb-selftest=1"] : []),
       ],
@@ -3923,6 +3899,7 @@ function createWindow(opts = {}) {
     // "Object has been destroyed"，closed 回调里不能再读它
     var selfWcId = win.webContents.id;
     ctx.wcId = selfWcId;
+    ctx.windowNo = windowNo;
     windowContexts.set(selfWcId, ctx);
     flushActiveProxy(); // 先把旧窗口的状态存回去
     focusContext(ctx);
@@ -4006,6 +3983,7 @@ function createWindow(opts = {}) {
      */
     const selfCtx = windowContexts.get(selfWcId);
     windowContexts.delete(selfWcId);
+    aiChat?.disposeWindow?.(windowNo); // 该窗口的 AI 对话会话不再被引用
     if (activeCtx && selfCtx && activeCtx === selfCtx) {
       // 当前窗口关掉了：把焦点交给剩下的任意一个窗口，避免所有 IPC 失去目标
       const rest = [...windowContexts.values()];
@@ -5048,8 +5026,12 @@ const agent = createAgentBridge({
       };
     }),
   runAction: (name, params, ctx) => agentActions.run(name, params, ctx),
-  // 推给 UI 的事件同样要脱敏：snapshot 里含令牌，而 UI 只是用来渲染状态条
-  emit: (s) => sendToUI("omnibox:agent-state", redactAgentForUI(s)),
+  // 推给 UI 的事件同样要脱敏：snapshot 里含令牌，而 UI 只是用来渲染状态条。
+  // 驾驶模式被开启时关掉聊天工作模式：两条路径共用动作层，不能并发操作页面。
+  emit: (s) => {
+    if (s?.enabled) aiChat?.disableActiveWork?.();
+    sendToUI("omnibox:agent-state", redactAgentForUI(s));
+  },
   onHud: (h) => {
     const wc = agentActiveWc();
     if (h.enabled === false) clearAgentHud();
@@ -5173,6 +5155,21 @@ ipcMain.handle("agent:copy-connect", (e) => {
   if (!assertTrustedSender(e).ok) return false;
   clipboard.writeText(agentConnectText());
   return true;
+});
+
+// 内置 AI 对话与工作模式：实现与安全边界见 electron/aichat/wire.mjs
+const aiChat = registerAiChat({
+  ipcMain,
+  registerUiHandler,
+  assertTrustedSender,
+  windows: createAiChatWindows({
+    windowContexts,
+    activeWindowId: () => activeCtx?.windowNo || null,
+  }),
+  userDataDir: () => process.env.OMNIBOX_AGENT_USERDATA || app.getPath("userData"),
+  activeWc: agentActiveWc,
+  runAction: (name, params, ctx) => agentActions.run(name, params, ctx),
+  agentEnabled: () => !!agent?.isEnabled?.(),
 });
 
 // UI ↔ 多 AI 圆桌：所有写操作都要过可信来源校验，异常不把堆栈/密钥抛给渲染层
@@ -6318,6 +6315,7 @@ function selfTestDeps() {
     tabViews,
     windowContexts,
     agent,
+    aiChat,
     privacy,
     mediaRelay,
     applyProxy,

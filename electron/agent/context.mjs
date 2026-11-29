@@ -26,10 +26,12 @@ export async function readPageContext(wc, { textLimit = CONTEXT_TEXT_LIMIT } = {
   }
   if (!url || url === "about:blank") return { ...empty, reason: "blank" };
 
+  // 上限必须在页面读取和返回处取同一个值：旧调用方默认 1200，
+  // 内置 AI 对话显式传 PAGE_TEXT_LIMIT(6000)，两处口径不能分叉。
+  const limit = Math.max(1, Math.min(Number(textLimit) || CONTEXT_TEXT_LIMIT, 8000));
   let text = "";
   try {
     if (typeof wc.executeJavaScript === "function") {
-      const limit = Math.max(1, Math.min(Number(textLimit) || CONTEXT_TEXT_LIMIT, 8000));
       text = await wc.executeJavaScript(
         `String(document.body && document.body.innerText || '').replace(/\\s+/g,' ').trim().slice(0, ${limit})`,
       );
@@ -41,7 +43,7 @@ export async function readPageContext(wc, { textLimit = CONTEXT_TEXT_LIMIT } = {
     ok: true,
     title: title.slice(0, CONTEXT_TITLE_LIMIT),
     url,
-    text: String(text || "").slice(0, CONTEXT_TEXT_LIMIT),
+    text: String(text || "").slice(0, limit),
     at: Date.now(),
   };
 }
