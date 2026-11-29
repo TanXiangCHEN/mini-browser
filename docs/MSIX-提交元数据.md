@@ -41,7 +41,7 @@
 
 **中文**
 
-> 本应用可独立完成浏览、标签管理、下载、广告过滤与本地数据管理，无需安装额外软件。可选功能说明：①「AI 圆桌」可连接您自行安装的本机模型服务（Ollama 或 OpenAI 兼容端点，仅限 127.0.0.1）；Microsoft Store 版本不提供外部命令行智能体接入。②媒体解析仅在您机器上已装有 ffmpeg 时自动启用，缺失时自动降级。③记事本、文件管理器与系统浏览器调用使用 Windows 自带组件，且均由您主动触发。④所有更新由 Microsoft Store 管理，本应用不下载或执行安装程序。
+> 本应用可独立完成浏览、标签管理、下载、广告过滤与本地数据管理，无需安装额外软件。可选功能说明：①「AI 圆桌」与「内置 AI 对话」可连接您自行配置的 OpenAI 兼容端点（公网仅 https）或本机模型服务（Ollama，127.0.0.1）；Microsoft Store 版本不提供外部命令行智能体接入。内置 AI 对话的聊天记录只保存在内存，关闭浏览器即清空。②媒体解析仅在您机器上已装有 ffmpeg 时自动启用，缺失时自动降级。③记事本、文件管理器与系统浏览器调用使用 Windows 自带组件，且均由您主动触发。④所有更新由 Microsoft Store 管理，本应用不下载或执行安装程序。
 >
 > MiniBrowser 是本机优先的桌面浏览器。地址栏在本地历史、书签与意图识别之上工作，默认不发网络请求；需要联网建议时必须由您自行配置服务地址。
 >
@@ -51,6 +51,7 @@
 > • 去广告、站点信誉与三档隐私防护（标准 / 强化 / 隔离）
 > • 下载管理与断点续传、媒体播放缓存
 > • AI 常驻侧栏：只读当前页标题、网址与正文摘要，可切换本地模型
+> • 内置 AI 对话：可引用当前页提问；工作模式可由 AI 操作浏览器，默认关闭、随时可停，聊天记录不落盘
 > • AI 圆桌：多模型并行讨论，记录本地保存
 > • 可选账号档案：本机快照，云同步默认关闭且需您配置端点
 >
@@ -58,7 +59,7 @@
 
 **English (for Partner Center)**
 
-> This app performs all core browsing, tab management, downloads, content filtering and local data management without additional software. Optional features: (1) the AI roundtable can connect to a local model service you install yourself (Ollama or an OpenAI-compatible endpoint on 127.0.0.1 only); the Microsoft Store build does not launch external CLI agents. (2) Media parsing is automatically enabled only if FFmpeg is already installed on your device, and gracefully degrades otherwise. (3) Notepad, File Explorer and the default browser are Windows built-in components, invoked only by your explicit action. (4) All updates are managed by the Microsoft Store; the app never downloads or executes an installer.
+> This app performs all core browsing, tab management, downloads, content filtering and local data management without additional software. Optional features: (1) the AI roundtable and the built-in AI chat can connect to an OpenAI-compatible endpoint you configure yourself (https required for public hosts) or a local model service you install yourself (Ollama, 127.0.0.1); the Microsoft Store build does not launch external CLI agents. Built-in AI chat history stays in memory and is cleared when the browser closes. (2) Media parsing is automatically enabled only if FFmpeg is already installed on your device, and gracefully degrades otherwise. (3) Notepad, File Explorer and the default browser are Windows built-in components, invoked only by your explicit action. (4) All updates are managed by the Microsoft Store; the app never downloads or executes an installer.
 >
 > MiniBrowser is a local-first desktop browser. Its address bar works on local history, bookmarks and intent recognition, with no network request by default; online suggestions require a service endpoint you configure yourself.
 >
@@ -68,6 +69,7 @@
 > • Content filtering, site reputation and three privacy levels (Standard / Hardened / Lockdown)
 > • Download manager with resume, and local playback cache
 > • Persistent AI sidebar: read-only page title, URL and text summary, with optional local model
+> • Built-in AI chat: ask questions about the current page; optional work mode lets the AI operate the browser (off by default, stoppable), with no chat history written to disk
 > • AI roundtable: parallel multi-model discussion with locally stored records
 > • Optional profiles: local snapshots; cloud sync is off by default and requires your endpoint
 >
@@ -115,7 +117,7 @@
 | 在线交互 / 用户生成内容 | **Yes（有限）** | 用户可访问任意网站（浏览器固有），AI 圆桌可输入自定义提示词；建议如实选「有用户生成内容 / 无聊天房」 |
 | 可购买数字商品 | No | 应用内无支付；订阅/付费未实现 |
 | 广告 | No | 无广告 SDK，且默认拦截广告 |
-| 数据收集 | Yes（有限） | 崩溃上报需用户显式同意；可选同步 / 建议 / 翻译均需用户配置端点 |
+| 数据收集 | Yes（有限） | 崩溃上报需用户显式同意；可选同步 / 建议 / 翻译 / 内置 AI 对话均需用户配置端点 |
 | 建议分级 | **12+ / Teen**（保守） | 因可浏览任意网站 + 用户生成提示词；若Partner Center 无 12+ 档，选最低的非儿童档 |
 
 > 若问卷允许「工具 / 生产力」豁免路径，可据实选择，但仍须如实回答「访问互联网」与「用户生成内容」两项。

@@ -27,6 +27,7 @@ import {
   CHANNEL_APP,
   CHANNEL_FILE,
 } from '../electron/update-channel.mjs';
+import { SOURCE_FILE, normalizeSourceMarker } from '../electron/update-source.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, '..');
@@ -171,6 +172,28 @@ check('运行时默认源能解析到有效通道（发布 / 运行时路径一�
     throw new Error('运行时读到的清单与 release 不一致：' + picked);
   }
   console.log('         → 运行时默认源：' + picked);
+});
+
+check('版本标记（若存在）形状合法，且 UI / 主进程已覆盖漂移提示', () => {
+  const center = readFileSync(UPDATE_CENTER, 'utf8');
+  const ui = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  if (!center.includes('const sourceDrift =') || !center.includes('normalizeSourceMarker')) {
+    throw new Error('update-center 未实现 sourceDrift 读取');
+  }
+  if (!ui.includes('info.sourceDrift')) throw new Error('app.js 未展示版本漂移');
+
+  const files = publishDirs()
+    .map((d) => join(d, SOURCE_FILE))
+    .filter((f) => existsSync(f));
+  for (const f of files) {
+    const m = normalizeSourceMarker(JSON.parse(readFileSync(f, 'utf8')));
+    if (!m) throw new Error('版本标记形状非法：' + f);
+    if (m.kind === 'store-sample' && m.installable) {
+      throw new Error('商店打样标记不得标为可安装：' + f);
+    }
+  }
+  if (files.length) console.log('         → 版本标记：' + files.length + ' 个通道已写入');
+  else console.log('         → 版本标记：本机通道尚未写入（纯源码环境正常）');
 });
 
 console.log(`[update] ${passed} 项检查完成 · 自动更新闭环凭据自洽（buildSeq=${latest.buildSeq}）`);

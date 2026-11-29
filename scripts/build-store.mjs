@@ -4,7 +4,8 @@
  * 与 NSIS 构建（scripts/build.mjs）刻意分离：
  *   - 共用 electron-builder.store.yml 继承的文件白名单与版本注入策略；
  *   - 不写 release/manifest.json、release/latest.json、buildSeq.json；
- *   - 不发布本机更新通道，不生成可执行的自更新安装包。
+ *   - 不发布可自更新的 latest.json / 安装包；只写不可安装的 source-version.json
+ *     版本标记，让已装 NSIS 版自检能发现「源码已迭代，但商店包不走自更新」。
  *
  * 用法：
  *   npm run build:store -- --dry-run          # 只校验配置与命令
@@ -18,7 +19,15 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { ROOT, RELEASE, parseArgs, readBuildSeq, sha256, ensureRelease } from './release-lib.mjs';
+import {
+  ROOT,
+  RELEASE,
+  parseArgs,
+  readBuildSeq,
+  sha256,
+  ensureRelease,
+  writeSourceMarker,
+} from './release-lib.mjs';
 
 const require = createRequire(import.meta.url);
 const { has } = parseArgs(process.argv.slice(2));
@@ -180,6 +189,17 @@ async function main() {
     note: '打样产物；未签名前 sha256 会在 sign-appx.ps1 签名后更新',
   };
   writeFileSync(STORE_META, JSON.stringify(meta, null, 2) + '\n', 'utf8');
+  const marker = writeSourceMarker({
+    buildSeq: nextSeq,
+    version,
+    builtAt: meta.builtAt,
+    kind: 'store-sample',
+    installable: false,
+    note: 'Microsoft Store 打样构建；不走 NSIS 自更新通道，请在商店获取或另行打包 NSIS 版本。',
+  });
+  console.log(
+    `[store] 版本标记已发布到本机更新通道（buildSeq=${nextSeq}，不可安装）：${marker.written.length} 份`,
+  );
   console.log('');
   console.log(`[store] 产物：release/store/${version}/${file}`);
   console.log(`[store] 大小：${(size / 1048576).toFixed(1)} MB`);

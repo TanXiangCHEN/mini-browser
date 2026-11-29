@@ -121,7 +121,7 @@ check('商店版 update:check/apply 在请求与 spawn 之前短路', () => {
   ok(updateSrc.includes('managedByStore: true'), '未返回 managedByStore 标记');
   const checkAt = updateSrc.indexOf('async function checkUpdate');
   const guardAt = updateSrc.indexOf('if (current.storeBuild)', checkAt);
-  const fetchAt = updateSrc.indexOf('fetchLatest(getSourceUrl())', checkAt);
+  const fetchAt = updateSrc.indexOf('fetchLatest(sourceUrl)', checkAt);
   ok(checkAt >= 0 && guardAt > checkAt && guardAt < fetchAt, 'checkUpdate 的商店短路不在请求之前');
   const applyAt = updateSrc.indexOf('async function applyUpdate');
   const applyGuardAt = updateSrc.indexOf('if (isStoreBuild())', applyAt);

@@ -14,6 +14,7 @@ import {
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { publishDirs, installerDirs, CHANNEL_FILE } from '../electron/update-channel.mjs';
+import { SOURCE_FILE } from '../electron/update-source.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const ROOT = join(HERE, '..');
@@ -207,4 +208,43 @@ export function writeLatest(meta, opts = {}) {
     }
   }
   return { written, staged, latest: out };
+}
+
+/**
+ * 发布「源码 / 商店版本标记」：与 latest.json 同目录，但**不是安装包清单**。
+ *
+ * 用途：源码继续提交或打了商店 AppX 后，NSIS 的 latest.json 仍停在旧构建；
+ * 已装版本靠这份标记才能发现「版本已迭代，但本通道没有可自动安装的包」。
+ * 绝不写 release/latest.json，也不改 buildSeq.json，避免把不可安装的商店包
+ * 当成可静默升级的 NSIS 版本。
+ */
+export function writeSourceMarker(meta, opts = {}) {
+  const env = opts.env || process.env;
+  const dirs = opts.dirs || publishDirs(env);
+  const seq = Number(meta.buildSeq);
+  if (!Number.isInteger(seq) || seq <= 0)
+    throw new Error('版本标记 buildSeq 非法：' + meta.buildSeq);
+  const out = {
+    app: 'omnibox-queryparser',
+    buildSeq: seq,
+    version: String(meta.version || ''),
+    kind: String(meta.kind || 'source'),
+    installable: meta.installable === true,
+    builtAt: String(meta.builtAt || ''),
+    note: String(meta.note || ''),
+    at: new Date().toISOString(),
+  };
+  const json = JSON.stringify(out, null, 2) + '\n';
+  const written = [];
+  for (const dir of dirs) {
+    try {
+      mkdirSync(dir, { recursive: true });
+      const p = join(dir, SOURCE_FILE);
+      writeFileSync(p, json, 'utf8');
+      written.push(p);
+    } catch {
+      // 单个通道写入失败不阻断构建；另一个通道仍可发布
+    }
+  }
+  return { written, marker: out };
 }

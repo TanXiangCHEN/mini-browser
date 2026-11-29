@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { ROOT } from './release-lib.mjs';
 import { createCrashReporter } from '../electron/reporting/crash.mjs';
 import { createSuggestProvider } from '../electron/suggest/provider.mjs';
+import { PAGE_TEXT_LIMIT } from '../electron/aichat/session.mjs';
 
 let pass = 0;
 const failures = [];
@@ -106,6 +107,19 @@ const CLAIMS = [
     en: ['read-only', '1200', 'never reads input values', 'cookies'],
   },
   {
+    // 旧功能的 1200 字摘要断言必须保留；新对话是另一条数据口径（6000 字、内存态）。
+    name: '内置 AI 对话：内存态 + 6000 字引用 + 用户配置端点',
+    zh: ['内置 AI 对话', '会话内存', '不落盘', '6000', '工作模式默认关闭', 'DPAPI'],
+    en: [
+      'Built-in AI chat',
+      'In-memory only',
+      '6,000',
+      'model endpoint you configured yourself',
+      'Work mode is off by default',
+      'DPAPI',
+    ],
+  },
+  {
     name: '下载与缓存：本地落盘 + 7 天/2 GiB 淘汰',
     zh: ['下载与播放缓存', '7 天', '2 GiB', 'query'],
     en: ['Downloads and playback cache', '7 days', '2 GiB', 'query'],
@@ -172,6 +186,23 @@ check('代码默认：地址栏建议零请求 + 页面上下文只读摘要', (
     !/input|\.value\b/i.test(contextSrc.slice(contextSrc.indexOf('executeJavaScript'))),
     '上下文疑似读取输入值',
   );
+});
+check('代码默认：内置 AI 对话上限 6000、复用共享读取器、旧摘要仍 1200', () => {
+  const sessionSrc = read('electron/aichat/session.mjs');
+  ok(PAGE_TEXT_LIMIT === 6000, `PAGE_TEXT_LIMIT 应为 6000，实际 ${PAGE_TEXT_LIMIT}`);
+  ok(sessionSrc.includes('export const PAGE_TEXT_LIMIT = 6000'), '上限未导出为唯一常量');
+  ok(sessionSrc.includes('readPageContext(deps.activeWc?.()'), '会话未复用共享上下文读取器');
+  ok(contextSrc.includes('CONTEXT_TEXT_LIMIT = 1200'), '旧 AI 侧栏摘要上限被改动');
+  ok(!/executeJavaScript/.test(sessionSrc), '会话仍保留重复的页面读取实现');
+});
+check('政策不出现「聊天记录落盘 / 上云」的相反措辞', () => {
+  ok(!/聊天记录(?:会|将)?(?:落盘|上传|同步到云端)/.test(zh), '中文政策措辞与内存态实现冲突');
+  ok(
+    !/chat history (?:is )?(?:written to disk|uploaded|synced to the cloud)/i.test(en),
+    '英文政策措辞与内存态实现冲突',
+  );
+  ok(/6000|6,000/.test(zh) && /6000|6,000/.test(en), '政策缺少 6000 字口径');
+  ok(/内存/.test(zh) && /in-memory/i.test(en), '政策缺少内存态说明');
 });
 check('代码默认：缓存 7 天 / 2 GiB + 隐私档 hardened', () => {
   ok(cacheSrc.includes('7 * 24 * 60 * 60 * 1000'), 'TTL 不是 7 天');
@@ -349,6 +380,11 @@ if (!publicUrl) {
     has(body, '隐私政策', '公开政策页');
     has(body, 'Privacy Policy', '公开政策页');
     ok(!body.includes('{{'), '公开页含未替换占位符');
+    // 可用性通过不代表内容已更新：本地改动未提交/推送时 Pages 仍是旧版。
+    // 只报 WARN 不判失败，提交推送后重跑本命令应回到 0 WARN。
+    if (body.trim() !== siteHtml.trim()) {
+      warnings.push('线上政策页与本地生成物不一致：提交并推送后重跑验收');
+    }
   });
 }
 

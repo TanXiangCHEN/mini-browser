@@ -689,11 +689,16 @@ export async function selfTest(deps) {
     if (!appMeta || typeof appMeta.buildSeq !== "number")
       throw new Error("app:meta 未返回合法 buildSeq");
     const upd = await deps.win.webContents.executeJavaScript("window.omnibox.checkUpdate()");
-    if (!upd || typeof upd.updateAvailable !== "boolean" || !upd.current) {
+    if (
+      !upd ||
+      typeof upd.updateAvailable !== "boolean" ||
+      !upd.current ||
+      !Object.prototype.hasOwnProperty.call(upd, "sourceDrift")
+    ) {
       throw new Error("update:check 返回结构异常：" + JSON.stringify(upd));
     }
     log(
-      `检查更新：updateAvailable=${upd.updateAvailable} · current=${JSON.stringify(upd.current)} · error=${upd.error || "无"}`,
+      `检查更新：updateAvailable=${upd.updateAvailable} · sourceDrift=${JSON.stringify(upd.sourceDrift)} · current=${JSON.stringify(upd.current)} · error=${upd.error || "无"}`,
     );
     // 商店版（MSIX）：更新由 Store 管理，checkUpdate 必须零请求地返回 managedByStore，
     // 不能读本机 latest.json 通道（W4 静态契约 + 这条运行时断言双重锁定）。
@@ -960,6 +965,28 @@ export async function selfTest(deps) {
       const closeLatest = document.getElementById('updateLater');
       if (closeLatest) closeLatest.click();
       r.closedLatest = root.hidden;
+
+      showUpdateDialog({
+        current: { buildSeq: 76, version: '0.1.76', builtAt: '2026-11-27' },
+        latest: { buildSeq: 76, version: '0.1.76', builtAt: '2026-11-27', size: 0, channel: 'stable' },
+        updateAvailable: false,
+        sourceDrift: {
+          buildSeq: 77,
+          version: '0.1.77',
+          kind: 'store-sample',
+          installable: false,
+          builtAt: '2026-11-27',
+          note: '商店打样构建'
+        },
+        error: null
+      }, { manual: true });
+      r.driftTitle = (root.querySelector('.update-title') || {}).textContent || '';
+      r.driftNoApply = !document.getElementById('updateNow');
+      r.driftRetry = !!document.getElementById('updateRetry');
+      r.driftText = root.textContent.includes('没有对应的可安装');
+      const closeDrift = document.getElementById('updateLater');
+      if (closeDrift) closeDrift.click();
+      r.closedDrift = root.hidden;
       return r;
     })()`);
     log(`自检更新弹窗：${JSON.stringify(updateDialog)}`);
@@ -976,11 +1003,16 @@ export async function selfTest(deps) {
       updateDialog.latestTitle.indexOf("已是最新") < 0 ||
       updateDialog.noSkipWhenLatest !== true ||
       updateDialog.hasRetry !== true ||
-      updateDialog.closedLatest !== true
+      updateDialog.closedLatest !== true ||
+      updateDialog.driftTitle.indexOf("v0.1.77") < 0 ||
+      updateDialog.driftNoApply !== true ||
+      updateDialog.driftRetry !== true ||
+      updateDialog.driftText !== true ||
+      updateDialog.closedDrift !== true
     ) {
       throw new Error("自检更新弹窗契约失败：" + JSON.stringify(updateDialog));
     }
-    log("自检更新弹窗：OK（新构建三动作 / 跳过落盘 / Esc 收起 / 已是最新仅回执）");
+    log("自检更新弹窗：OK（新构建三动作 / 跳过落盘 / Esc 收起 / 版本漂移只提示不升级）");
 
     // 更多工具菜单：7 项折叠按钮仍在、glyph 层就位，点 ⋯ 展开后点空白 / Esc 均可收起
     const toolMore = await deps.win.webContents.executeJavaScript(`(() => {
@@ -2173,6 +2205,148 @@ export async function selfTest(deps) {
       } catch {
         /* 忽略 */
       }
+    }
+
+    // 内置 AI 对话侧栏（Tabbit Chat 同款布局）：真机验证开合、命中层级与关闭按钮独立性。
+    // 上一轮截图里抽屉「DOM 存在但看不见」，这里用 elementFromPoint 锁住层级不被遮挡。
+    {
+      const ui = await deps.win.webContents.executeJavaScript(`(() => {
+        const btn = document.getElementById('btnAiChat');
+        const side = document.getElementById('chatSide');
+        const drawer = document.getElementById('drawer');
+        if (!btn || !side || btn.hidden || !window.omnibox?.aiChatState) return { skip: true };
+        if (drawer) drawer.hidden = true; // 抽屉层级高于侧栏，先排除干扰
+        if (!side.hidden) document.getElementById('aiChatClose')?.click();
+        btn.click();
+        const rect = side.getBoundingClientRect();
+        const hit = document.elementFromPoint(rect.left + 20, rect.top + 60);
+        return {
+          open: !side.hidden,
+          width: Math.round(rect.width),
+          input: !!document.getElementById('aiChatInput'),
+          hit: !!hit && (hit === side || side.contains(hit)),
+          closeIds: document.querySelectorAll('#aiChatClose').length,
+          panelCloseIds: document.querySelectorAll('#panelClose').length,
+        };
+      })()`);
+      if (!ui.skip) {
+        const shot = process.env.OMNIBOX_AICHAT_SHOT;
+        if (shot) {
+          await new Promise((r) => setTimeout(r, 400));
+          writeFileSync(shot, (await deps.win.webContents.capturePage()).toPNG());
+          log(`内置 AI 对话侧栏截图：${shot}`);
+        }
+        await deps.win.webContents.executeJavaScript(
+          `document.getElementById('aiChatClose')?.click()`,
+        );
+        ui.closed = await deps.win.webContents.executeJavaScript(
+          `document.getElementById('chatSide').hidden`,
+        );
+        log(`内置 AI 对话侧栏：${JSON.stringify(ui)}`);
+        if (!ui.open || !ui.closed || ui.width <= 0 || !ui.input || ui.closeIds !== 1)
+          throw new Error("AI 对话侧栏开合异常");
+        if (!ui.hit) throw new Error("AI 对话侧栏被其他面板遮挡");
+        if (ui.panelCloseIds > 1) throw new Error("AI 对话侧栏与抽屉的关闭按钮 id 冲突");
+      }
+    }
+
+    // 内置 AI 对话工作模式 ↔ AI 驾驶模式：真机验证两种开启顺序都互斥，且反向自动关工作模式
+    {
+      const mutex = JSON.parse(
+        await deps.win.webContents.executeJavaScript(`(async () => {
+          const out = {};
+          try {
+            const s0 = await window.omnibox.agentState();
+            out.agentStart = !!(s0 && s0.enabled);
+            const w0 = await window.omnibox.aiChatSetWork(false);
+            if (w0 && w0.ok === false) throw new Error(w0.error || '关闭工作模式失败');
+            if (!out.agentStart) {
+              const s1 = await window.omnibox.agentSetEnabled(true);
+              out.agentOn = !!(s1 && s1.enabled);
+            }
+            const b1 = await window.omnibox.aiChatSetWork(true);
+            out.blocked = !!(b1 && b1.ok === false && /驾驶模式/.test(b1.error || ''));
+            out.offWhileDriving = !(await window.omnibox.aiChatState()).workEnabled;
+            if (!out.agentStart) await window.omnibox.agentSetEnabled(false);
+            const w1 = await window.omnibox.aiChatSetWork(true);
+            out.allowed = !!(w1 && w1.ok && w1.workEnabled);
+            const s2 = await window.omnibox.agentSetEnabled(true);
+            out.agentOn2 = !!(s2 && s2.enabled);
+            out.autoOff = !(await window.omnibox.aiChatState()).workEnabled;
+            if (!out.agentStart) await window.omnibox.agentSetEnabled(false);
+            await window.omnibox.aiChatSetWork(false);
+            return JSON.stringify(out);
+          } catch (e) { return JSON.stringify({ error: String(e) }); }
+        })()`),
+      );
+      log(`内置 AI 对话 / 驾驶模式互斥：${JSON.stringify(mutex)}`);
+      if (mutex.error) throw new Error("模式互斥自检异常：" + mutex.error);
+      if (!mutex.blocked || !mutex.offWhileDriving)
+        throw new Error("驾驶模式开启时仍能启用聊天工作模式");
+      if (!mutex.allowed) throw new Error("驾驶模式关闭后聊天工作模式应可开启");
+      if (!mutex.autoOff) throw new Error("驾驶模式开启时聊天工作模式未自动关闭");
+    }
+
+    // 内置 AI 对话：两窗口各自独立会话，事件只回发起窗口，关窗即清理会话
+    {
+      const before = deps.activeCtx;
+      // deps.win 是「当前活动窗口」的 getter，开新窗口后会指向 B；先抓住 A 的 webContents
+      const wcA = deps.win.webContents;
+      const countBefore = deps.aiChat?.sessionCount?.() ?? 0;
+      createWindow({ isNew: true });
+      const newer = deps.activeCtx;
+      try {
+        await new Promise((r) => {
+          if (!newer.win.webContents.isLoading()) return r();
+          newer.win.webContents.once("did-finish-load", r);
+          setTimeout(r, 4000);
+        });
+        const ids = {
+          a: await wcA.executeJavaScript("Number(window.omnibox && window.omnibox.windowId) || 0"),
+          b: await newer.win.webContents.executeJavaScript(
+            "Number(window.omnibox && window.omnibox.windowId) || 0",
+          ),
+        };
+        // B 先挂监听，A 再触发事件：B 不该收到 A 的流式事件
+        await newer.win.webContents.executeJavaScript(`(() => {
+          window.__aichatWindowIds = [];
+          window.omnibox.onAiChatEvent((ev) => window.__aichatWindowIds.push(ev.windowId));
+          return true;
+        })()`);
+        const a = JSON.parse(
+          await wcA.executeJavaScript(`(async () => {
+            try {
+              await window.omnibox.aiChatSetWork(false);
+              const r = await window.omnibox.aiChatSetWork(true);
+              const st = await window.omnibox.aiChatState();
+              return JSON.stringify({ ok: !!(r && r.ok), work: !!(st && st.workEnabled), error: r && r.error });
+            } catch (e) { return JSON.stringify({ error: String(e) }); }
+          })()`),
+        );
+        const bWork = await newer.win.webContents.executeJavaScript(
+          `(async () => { const s = await window.omnibox.aiChatState(); return !!(s && s.workEnabled); })()`,
+        );
+        const leaked = await newer.win.webContents.executeJavaScript(
+          "JSON.stringify(window.__aichatWindowIds || [])",
+        );
+        const countOpen = deps.aiChat?.sessionCount?.() ?? 0;
+        log(
+          `内置 AI 对话多窗口：${JSON.stringify({ ids, a, bWork, leaked, countBefore, countOpen })}`,
+        );
+        if (a.error) throw new Error("窗口 A 对话状态异常：" + a.error);
+        if (!a.ok || !a.work) throw new Error("窗口 A 工作模式未开启");
+        if (bWork) throw new Error("窗口 B 共享了窗口 A 的工作模式状态");
+        if (leaked !== "[]") throw new Error("窗口 A 的事件串到了窗口 B：" + leaked);
+        if (countOpen !== countBefore + 1) throw new Error("两个窗口未建立独立会话");
+        await wcA.executeJavaScript("window.omnibox.aiChatSetWork(false)");
+      } finally {
+        newer.win.destroy();
+        await new Promise((r) => setTimeout(r, 300));
+      }
+      const countAfter = deps.aiChat?.sessionCount?.() ?? 0;
+      log(`内置 AI 对话关窗清理：${JSON.stringify({ countBefore, countAfter })}`);
+      if (countAfter !== countBefore) throw new Error("窗口关闭后 AI 对话会话未清理");
+      if (deps.activeCtx !== before) throw new Error("关窗后活动窗口未回退");
     }
 
     // 可选：资源拷贝端到端（由 scripts/verify-grabber.mjs 起本地 fixture 服务后触发）

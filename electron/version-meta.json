@@ -1,6 +1,7 @@
 {
-  "buildSeq": 76,
-  "version": "0.1.76",
-  "builtAt": "2026-11-27T13:38:59.470Z",
-  "channel": "stable"
+  "buildSeq": 82,
+  "version": "0.1.82",
+  "builtAt": "2026-11-29T02:18:51.862Z",
+  "channel": "stable",
+  "storeBuild": false
 }

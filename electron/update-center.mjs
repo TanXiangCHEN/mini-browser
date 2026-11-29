@@ -28,6 +28,7 @@ import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { statSync } from "node:fs";
 import { sourceCandidates, pickExisting, installerCandidates } from "./update-channel.mjs";
+import { sourceMarkerLocation, normalizeSourceMarker } from "./update-source.mjs";
 import { isStoreBuild } from "./store-mode.mjs";
 
 // main.mjs 直接复用同一判定，避免两处各读一次构建标记
@@ -123,6 +124,32 @@ async function fetchLatest(sourceUrl) {
   throw new Error("不支持的更新源协议：" + url);
 }
 
+/**
+ * 读取与 latest.json 同目录的版本标记（source-version.json）。
+ * 标记缺失 / 损坏 / 取不到都当作「无漂移」，不阻断正常更新自检。
+ */
+async function fetchSourceMarker(sourceUrl, manifestPath) {
+  const loc = sourceMarkerLocation(sourceUrl, manifestPath);
+  if (!loc) return null;
+  try {
+    if (loc.kind === "local") {
+      if (!existsSync(loc.value)) return null;
+      return normalizeSourceMarker(JSON.parse(readFileSync(loc.value, "utf8")));
+    }
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const res = await fetch(loc.value, { signal: ctrl.signal });
+      if (!res.ok) return null;
+      return normalizeSourceMarker(await res.json());
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return null;
+  }
+}
+
 function sha256File(file) {
   return new Promise((resolve, reject) => {
     const hash = createHash("sha256");
@@ -168,22 +195,34 @@ async function checkUpdate() {
       updateAvailable: false,
       error: null,
       managedByStore: true,
+      sourceMarker: null,
+      sourceDrift: null,
     };
   }
+  const sourceUrl = getSourceUrl();
   let latest = null;
   let manifestPath = "";
   let error = null;
   try {
-    const fetched = await fetchLatest(getSourceUrl());
+    const fetched = await fetchLatest(sourceUrl);
     latest = fetched.latest;
     manifestPath = fetched.manifestPath;
   } catch (e) {
     error = e.message;
   }
+  const sourceMarker = await fetchSourceMarker(sourceUrl, manifestPath);
+  // 标记比已装版本新、且 latest.json 没有给出可安装的同号或更新构建 → 版本漂移。
+  // 商店打样包不能走 NSIS 静默升级，所以只提示，不把 updateAvailable 置真。
+  const sourceDrift =
+    sourceMarker &&
+    sourceMarker.buildSeq > current.buildSeq &&
+    (!latest || sourceMarker.buildSeq > Number(latest.buildSeq || 0))
+      ? sourceMarker
+      : null;
   const updateAvailable = !error && latest && Number(latest.buildSeq) > current.buildSeq;
   return {
     current,
-    source: getSourceUrl(),
+    source: sourceUrl,
     manifestPath,
     latest: latest
       ? {
@@ -202,6 +241,8 @@ async function checkUpdate() {
     updateAvailable: Boolean(updateAvailable),
     error,
     managedByStore: false,
+    sourceMarker,
+    sourceDrift,
   };
 }
 

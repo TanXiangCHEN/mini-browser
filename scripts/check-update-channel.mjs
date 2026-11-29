@@ -21,7 +21,12 @@ import {
   INSTALLERS_DIR,
   CHANNEL_FILE,
 } from '../electron/update-channel.mjs';
-import { writeLatest } from '../scripts/release-lib.mjs';
+import { writeLatest, writeSourceMarker } from '../scripts/release-lib.mjs';
+import {
+  SOURCE_FILE,
+  sourceMarkerLocation,
+  normalizeSourceMarker,
+} from '../electron/update-source.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const readSrc = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -29,6 +34,7 @@ const channelSrc = readSrc('electron/update-channel.mjs');
 const centerSrc = readSrc('electron/update-center.mjs');
 const libSrc = readSrc('scripts/release-lib.mjs');
 const buildSrc = readSrc('scripts/build.mjs');
+const storeSrc = readSrc('scripts/build-store.mjs');
 const publishSrc = readSrc('scripts/publish-update-channel.mjs');
 const checkSrc = readSrc('scripts/check-update.mjs');
 const mainSrc = readSrc('electron/main.mjs');
@@ -121,6 +127,35 @@ check('hasSourceAbsoluteInstaller 能识别历史绝对 installerPath', () => {
   );
 });
 
+check('版本标记与 latest.json 同目录；远程源按 URL 相对解析', () => {
+  const local = sourceMarkerLocation('file:///D:/u/latest.json', 'D:\\u\\latest.json');
+  const remote = sourceMarkerLocation('https://host.example/updates/latest.json', '');
+  return (
+    eq(local.kind, 'local', '本地标记') &&
+    eq(local.value, join('D:\\u', SOURCE_FILE), '本地路径') &&
+    eq(remote.kind, 'http', '远程标记') &&
+    eq(remote.value, 'https://host.example/updates/source-version.json', '远程路径')
+  );
+});
+
+check('版本标记只认合法 buildSeq 与白名单字段', () => {
+  const good = normalizeSourceMarker({
+    buildSeq: 81,
+    version: '0.1.81',
+    kind: 'store-sample',
+    installable: false,
+    builtAt: '2026-11-28',
+    note: '打样',
+    evil: 'ignored',
+  });
+  return (
+    eq(good.buildSeq, 81, '序号') &&
+    eq(good.installable, false, '不可安装') &&
+    eq('evil' in good, false, '额外字段被丢弃') &&
+    eq(normalizeSourceMarker({ buildSeq: 'x' }), null, '非法序号拒绝')
+  );
+});
+
 // ---- 静态接线：发布侧不再写源码绝对路径 --------------------------------------
 check('release-lib.writeLatest 生成相对清单 + 复制稳定副本，且支持完全隔离注入', () => {
   return (
@@ -152,6 +187,26 @@ check('publish-update-channel.mjs 兼容旧清单且只在缺失时补复制', (
     has(publishSrc, 'stagedAlready') &&
     has(publishSrc, 'skipStage: stagedAlready') &&
     has(publishSrc, 'installerDirs()')
+  );
+});
+
+check('build:store 只发布不可安装的版本标记，不碰 latest.json / buildSeq.json', () => {
+  return (
+    has(storeSrc, 'writeSourceMarker({') &&
+    has(storeSrc, 'installable: false') &&
+    has(storeSrc, "kind: 'store-sample'") &&
+    !storeSrc.includes('writeBuildSeq(') &&
+    !storeSrc.includes('writeLatest(')
+  );
+});
+
+check('运行时 checkUpdate 返回 sourceDrift，且商店版仍零请求短路', () => {
+  return (
+    has(centerSrc, 'sourceMarkerLocation') &&
+    has(centerSrc, 'normalizeSourceMarker') &&
+    has(centerSrc, 'const sourceDrift =') &&
+    has(centerSrc, 'sourceMarker,') &&
+    has(centerSrc, 'managedByStore: true,')
   );
 });
 
@@ -287,6 +342,27 @@ try {
         true,
         realLatest === null ? '无基线产物时未写真实 release' : '真实 release/latest.json 未被污染',
       )
+    );
+  });
+
+  check('fixture：writeSourceMarker 只写版本标记，不碰 latest.json', () => {
+    const before = existsSync(manifestPath) ? readFileSync(manifestPath, 'utf8') : null;
+    const result = writeSourceMarker(
+      { buildSeq: 101, version: '0.1.101', kind: 'store-sample', installable: false },
+      { env: fakeEnv },
+    );
+    const files = installerDirs(fakeEnv).map((d) => join(dirname(d), SOURCE_FILE));
+    const m = JSON.parse(readFileSync(files[0], 'utf8'));
+    return (
+      eq(result.written.length, 2, '双通道写入') &&
+      eq(m.buildSeq, 101, '标记序号') &&
+      eq(m.installable, false, '不可安装') &&
+      eq(
+        files.every((f) => existsSync(f)),
+        true,
+        '两通道均有标记',
+      ) &&
+      eq(readFileSync(manifestPath, 'utf8'), before, 'latest.json 未动')
     );
   });
 } finally {

@@ -31,6 +31,7 @@ MiniBrowser 是**本机优先（local-first）**的桌面浏览器。我们的�
 | 地址栏联网建议 | 仅内存 | **默认离线，零请求** | 仅配置建议服务后发送查询词 | 可关闭/改端点 |
 | 翻译文本 | 本机回环服务（127.0.0.1） | **默认完全离线** | 仅你配置外部上游后发送页面文本 | 可切回离线、清除密钥 |
 | AI 侧栏 / 圆桌上下文 | 会话内存 + 本地记录 | 只读当前页标题、网址与 ≤1200 字正文摘要 | 仅发往你自行配置的服务 | 可清空记录；商店版禁用 CLI |
+| 内置 AI 对话 | 会话内存（不落盘、不进档案快照） | 聊天记录关闭浏览器即清空；工作模式默认关闭；正文仅在勾选「引用当前页」时读取 | 仅发往你自行配置的模型端点 | 可清空对话、关闭工作模式、清除密钥 |
 | 下载与播放缓存 | 本机 userData 目录 | 7 天 / 2 GiB 自动淘汰 | **否** | 可清除未完成拷贝；卸载后手动删除目录 |
 | 站点权限决定 | 本机 | 敏感权限默认拒绝或逐次询问 | **否** | 可逐站清除 |
 | 灰度分桶标识 | 本机 | 默认安装 ID 本地生成 | **否**（外发事件只带哈希前 12 位） | 可覆盖开关 |
@@ -62,6 +63,8 @@ MiniBrowser 是**本机优先（local-first）**的桌面浏览器。我们的�
 
 #### 3.6 AI 侧栏与圆桌
 当前页上下文读取器**只读**当前活动标签的标题、网址和可见正文摘要（≤1200 字），**不读**输入框的值、Cookie 或令牌；读取失败会退化为「空上下文」而不是抛错。使用本地模型时数据不出本机；若你配置外部模型服务，摘要会发往该服务。Microsoft Store 版**禁用外部命令行智能体**，仅可使用你自行安装的本机模型服务（127.0.0.1）。圆桌记录可在面板中清空。
+
+**内置 AI 对话（聊天侧栏）**：聊天记录**只保存在会话内存**，关闭浏览器即清空，**不落盘、不进入档案快照或云同步**。只有你勾选「引用当前页」时，当前标签的标题、网址与最多 **6000 字**可见正文才会随该条消息发往**你自行配置的**模型端点；不勾选就不发送页面内容。端点与模型名保存在本机 `userData/aichat/config.json`，API Key 经 Windows DPAPI（其他平台为 AES-256-GCM）加密存于独立保险库，界面只能看到脱敏值。公网端点必须是 **https**，本机回环（127.0.0.1 / localhost）可用 http。工作模式默认关闭，启用后模型可调用 11 项浏览器操作白名单（无脚本执行、无桌面控制），每一步都显示在对话流中，可随时点「停止」。对话模式本身不需要工作模式，也不会操作页面。
 
 #### 3.7 下载、媒体缓存与文件访问
 下载文件保存在你选择的位置。播放缓存位于本机 userData 目录，缓存键会丢弃 URL 的 query 与 fragment（令牌、过期时间、签名不落盘），按 **7 天 / 2 GiB** 自动淘汰。应用只在**你主动点击**时打开记事本、文件资源管理器或系统浏览器，且只操作应用自建的临时文件。
@@ -110,6 +113,7 @@ MiniBrowser is a **local-first** desktop browser. Our baseline: **we do not mone
 | Address-bar suggestions | Memory only | **Offline, zero requests** | Query term only, after you configure a service | Disable / change endpoint |
 | Translation text | Local loopback service (127.0.0.1) | **Fully offline** | Only if you configure an external upstream | Switch back to offline, clear key |
 | AI sidebar / roundtable context | Session memory + local records | Read-only title, URL and ≤1200 chars of visible text | Only to services you configure | Clear records; CLI adapters disabled in Store build |
+| Built-in AI chat | In-memory only (not written to disk, not part of any profile snapshot) | Chat history is cleared when the browser closes; work mode is off by default; page text is read only when "Reference current page" is checked | Only to the model endpoint you configure | Clear conversation, turn off work mode, clear key |
 | Downloads and playback cache | Local userData directory | 7 days / 2 GiB auto-eviction | **No** | Clear incomplete copies; delete folder after uninstall |
 | Site permissions | On device | Sensitive permissions denied or asked | **No** | Clear per site |
 | Rollout bucket ID | On device | Locally generated install ID | **No** (events carry only a 12-char hash) | Override flags |
@@ -127,6 +131,8 @@ MiniBrowser is a **local-first** desktop browser. Our baseline: **we do not mone
 **3.5 Translation.** Fully offline by default using a built-in dictionary; the local loopback service binds only 127.0.0.1 and requires a token. If you configure an external upstream, page text is sent to **the service you configured**. The connectivity test sends only the fixed phrase "Open settings" and never reads the current page. The key can be cleared at any time.
 
 **3.6 AI sidebar and roundtable.** The context reader is **read-only**: current tab title, URL and up to 1200 characters of visible body text. It never reads input values, cookies or tokens, and degrades to empty context on failure. Local models keep data on your device; if you configure a remote model service, the summary is sent there. The **Microsoft Store build disables external CLI adapters** and can use only a local model service you install yourself (127.0.0.1). Roundtable records can be cleared in the panel.
+
+**Built-in AI chat (chat sidebar).** Chat history lives **only in session memory** and is cleared when the browser closes; it is **not written to disk** and **not included in profile snapshots or cloud sync**. Only when you check "Reference current page" are the current tab's title, URL and up to **6,000 characters** of visible body text sent with that message to **the model endpoint you configured yourself**; otherwise no page content is sent. The endpoint and model name are stored locally in `userData/aichat/config.json`, while the API key is encrypted in a separate vault with Windows DPAPI (AES-256-GCM elsewhere) and shown only in masked form in the UI. Public endpoints must use **https**; loopback endpoints (127.0.0.1 / localhost) may use http. Work mode is off by default; when enabled, the model may call an allowlist of 11 browser actions (no script execution, no desktop control), each shown in the chat stream and stoppable at any time. Plain chat does not require work mode and never operates the page.
 
 **3.7 Downloads, media cache and file access.** Downloads are saved where you choose. The playback cache lives under local userData; cache keys drop URL query and fragment (tokens, expiry and signatures are not stored) and are evicted after **7 days / 2 GiB**. Notepad, File Explorer and the system browser are opened only by your explicit action and only on app-created temporary files.
 

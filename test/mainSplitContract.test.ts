@@ -38,7 +38,10 @@ const SELFTEST_MODULES = [
 describe('拆分成果', () => {
   it('main.mjs 已显著缩小（原 8748 行）', () => {
     const lines = main.split('\n').length;
-    // 目标是「把自检搬走」，不是「拆到某个绝对行数」；这里锁住已实现的事实并防回涨
+    // 目标是「把自检搬走」，不是「拆到某个绝对行数」；这里锁住已实现的事实并防回涨。
+    // 2026-11-28：内置 AI 对话按域独立成 electron/aichat/ 模块，主进程只留导入 +
+    // registerAiChat 注册调用（实现、安全边界、IPC 全在 aichat/wire.mjs）。
+    // 锁线不上调：新增逻辑必须拆模块，压缩注释回到阈值内。
     expect(lines).toBeLessThan(6400);
   });
 
