@@ -13502,8 +13502,28 @@ function renderRoundtablePanel(body) {
     '<div class="rt-chat-sec"><h3>群消息 <span class="ag-count" id="rtMsgCount"></span></h3>' +
     '<div class="rt-chat" id="rtChat"><div class="rt-chat-msgs" id="rtTranscript" role="log" aria-live="polite" aria-relevant="additions" aria-label="群消息记录"></div></div>' +
     '<div class="rt-send-error" id="rtSendError" role="alert" hidden></div>' +
-    '<div class="rt-composer"><textarea class="rt-compose-input" id="rtComposeInput" rows="1" placeholder="说点什么… (Ctrl+Enter 发送)" aria-label="群消息输入框"></textarea>' +
-    '<button class="ag-btn primary" id="rtComposeSend" type="button">发送</button></div>' +
+    '<div class="rt-composer ai-inputbar">' +
+    '<div class="ai-toggles">' +
+    '<button class="ai-chip on" type="button" data-rt-members-toggle title="提及群成员">@ 当前群</button>' +
+    '<button class="ai-chip" type="button" data-rt-goto="settings" title="项目群工作模式设置">工作模式</button>' +
+    '</div>' +
+    '<div class="ai-composer"><textarea class="rt-compose-input" id="rtComposeInput" rows="2" placeholder="问群，或交给本机执行…" aria-label="群消息输入框"></textarea></div>' +
+    '<div class="ai-composer-foot">' +
+    '<button class="ai-foot-btn" id="rtComposeMention" type="button" data-rt-members-toggle title="选择群成员" aria-label="选择群成员">@</button>' +
+    '<button class="ai-foot-btn" type="button" data-rt-goto="tasks" title="查看本机任务看板">本机任务 <span aria-hidden="true">⌄</span></button>' +
+    '<button class="ai-foot-btn" id="rtComposeQuick" type="button" title="群消息妙招" aria-expanded="false">妙招</button>' +
+    '<span class="ai-foot-grow"></span>' +
+    '<span class="ai-model-pill" id="rtComposePill" aria-live="polite">本机任务</span>' +
+    '<button class="ai-foot-btn ai-plug" type="button" data-rt-goto="settings" title="群设置" aria-label="群设置">⚙</button>' +
+    '<button class="ai-foot-btn" type="button" data-rt-goto="tasks" title="任务看板" aria-label="任务看板">⊞</button>' +
+    '<button class="ai-send" id="rtComposeSend" type="button" title="发送（Ctrl+Enter）" aria-label="发送">↑</button>' +
+    '</div>' +
+    '<div class="rt-quick-menu" id="rtComposeQuickMenu" hidden>' +
+    '<button class="ai-chip" type="button" data-rt-quick-prompt="请总结本群最近的工作汇报，列出结论与待办。">总结群汇报</button>' +
+    '<button class="ai-chip" type="button" data-rt-quick-prompt="有哪些任务还没完成？按负责人列出来。">列出未完成任务</button>' +
+    '<button class="ai-chip" type="button" data-rt-quick-prompt="基于当前主题，给每位成员安排下一步行动。">安排下一步</button>' +
+    '</div>' +
+    '</div>' +
     '</div>' +
     '</div>' +
     '<div class="rt-pane" data-rt-pane="settings"' +
@@ -13606,6 +13626,12 @@ function updateRoundtableLive() {
   const members = (s.participants || []).length;
   const msgCount = (s.messages || []).length;
   const wid = s.running && s.host?.waitingFor;
+  // 输入条状态胶囊：沿用首页 AI 的 model pill 视觉，内容取真实协作状态
+  const composePill = body.querySelector('#rtComposePill');
+  if (composePill) {
+    composePill.textContent = (rtOn() ? '协作中' : '本机任务') + ' · ' + members + ' 位成员';
+    composePill.classList.toggle('ready', rtOn());
+  }
 
   // 紧凑状态条（消息标签顶部）：取代原 100px 大卡片，一行看清协作/轮次/等待
   const bar = body.querySelector('#rtStatusBar');
@@ -13698,11 +13724,11 @@ function updateRoundtableLive() {
   if (mc) mc.textContent = msgCount + ' 条';
   const rtMemberCount = body.querySelector('#rtMemberCount');
   if (rtMemberCount) rtMemberCount.textContent = members;
-  const memberToggle = body.querySelector('[data-rt-members-toggle]');
-  if (memberToggle) {
-    memberToggle.setAttribute('aria-expanded', rtMembersOpen ? 'true' : 'false');
-    memberToggle.textContent = rtMembersOpen ? '收起成员' : '成员';
-  }
+  body.querySelectorAll('[data-rt-members-toggle]').forEach((toggle) => {
+    toggle.setAttribute('aria-expanded', rtMembersOpen ? 'true' : 'false');
+    if (toggle.classList.contains('rt-bar-members'))
+      toggle.textContent = rtMembersOpen ? '收起成员' : '成员';
+  });
   // 按钮状态：开始需至少 1 位成员且不在运行；停止仅运行时可用；清空仅有时可用
   const start = body.querySelector('#rtStart');
   if (start) {
@@ -14214,6 +14240,19 @@ function bindRoundtableActions(body) {
       void addRtPreset(body, preset.dataset.rtPreset);
       return;
     }
+    const quickPrompt = e.target.closest('[data-rt-quick-prompt]');
+    if (quickPrompt) {
+      const input = body.querySelector('#rtComposeInput');
+      if (input) {
+        input.value = quickPrompt.dataset.rtQuickPrompt;
+        input.focus();
+      }
+      const menu = body.querySelector('#rtComposeQuickMenu');
+      if (menu) menu.hidden = true;
+      const quickBtn = body.querySelector('#rtComposeQuick');
+      if (quickBtn) quickBtn.setAttribute('aria-expanded', 'false');
+      return;
+    }
     const safety = e.target.closest('#rtSafetyToggle');
     if (safety) {
       rtSafetyOpen = !rtSafetyOpen;
@@ -14273,6 +14312,13 @@ function bindRoundtableActions(body) {
   if (sendBtn)
     sendBtn.onclick = () => {
       void sendCompose();
+    };
+  const quickBtn = body.querySelector('#rtComposeQuick');
+  const quickMenu = body.querySelector('#rtComposeQuickMenu');
+  if (quickBtn && quickMenu)
+    quickBtn.onclick = () => {
+      quickMenu.hidden = !quickMenu.hidden;
+      quickBtn.setAttribute('aria-expanded', String(!quickMenu.hidden));
     };
   if (compose) {
     compose.onkeydown = (e) => {

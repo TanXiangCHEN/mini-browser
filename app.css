@@ -380,6 +380,15 @@ a:focus-visible {
   min-width: 0;
   max-width: none;
 }
+/* 左侧垂直栏同样尊重固定标签：这里特异性必须高于上面的 .app.vertical-tabs .tab，
+   否则固定的 .tab.pinned（两个类）会被三个类的宽度规则压回整行宽。 */
+.app.vertical-tabs .tab.pinned {
+  width: 40px;
+  min-width: 40px;
+  max-width: 40px;
+  align-self: center;
+  padding: 0 4px;
+}
 .app.vertical-tabs .tab-group {
   max-width: 100%;
 }
@@ -8531,6 +8540,50 @@ body.ai-chat-fullscreen .ai-history {
 .ai-send.danger {
   background: var(--danger);
   color: var(--text);
+}
+/* AI 项目群输入区：复用首页 AI 输入条的胶囊 / 文本域 / 工具行 / 橙色发送键 */
+.rt-composer.ai-inputbar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-lg);
+  background: linear-gradient(180deg, var(--ai-card-2), var(--ai-card-solid));
+}
+.rt-composer .rt-compose-input {
+  min-height: 56px;
+  max-height: 160px;
+}
+.rt-composer .ai-composer-foot {
+  flex-wrap: wrap;
+}
+.rt-composer .ai-model-pill {
+  max-width: 180px;
+}
+.rt-quick-menu {
+  position: absolute;
+  left: var(--sp-3);
+  bottom: calc(100% - var(--sp-1));
+  z-index: 14;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  width: min(420px, calc(100% - var(--sp-4)));
+  padding: var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--ai-card-solid);
+  box-shadow: var(--shadow);
+}
+.rt-quick-menu[hidden] {
+  display: none;
+}
+.rt-quick-menu .ai-chip {
+  text-align: left;
+  white-space: normal;
 }
 /* 模型配置放在右下角：从输入条右上浮出，不挤压消息流 */
 .ai-cfg {

@@ -1218,6 +1218,14 @@ async function testP4AccessExperience() {
     const ui = readUiSource(ROOT);
     assert.match(ui, /data-field="envAllowlist"/, 'CLI 嘉宾卡应有环境变量白名单输入框');
     assert.match(ui, /envAllowlist:\s*input\.value/, 'UI 应把输入框内容转成 envAllowlist');
+    // 项目群输入区复用首页 AI 输入条设计：同一套胶囊 / 工具行 / 橙色发送键
+    assert.match(ui, /class="rt-composer ai-inputbar"/, '项目群输入条应复用 ai-inputbar 视觉');
+    assert.match(
+      ui,
+      /id="rtComposeSend"[^>]*class="ai-send"|class="ai-send"[^>]*id="rtComposeSend"/,
+      '项目群发送键应使用 ai-send',
+    );
+    assert.match(ui, /\.rt-composer\.ai-inputbar/, '项目群输入条应有独立覆盖样式');
     // 直接走内核：合法键保留、小写归一、重复去重、危险键与非法形状剔除
     rt.setConfig({
       participants: [

@@ -410,6 +410,22 @@ export async function selfTest(deps) {
       }
       const portFallbackUi = !!(panel && /17861/.test(panel.innerText) && /54321/.test(panel.innerText));
 
+      // 项目群输入区复用首页 AI 输入条设计：胶囊 + 工具行 + 橙色发送键 + 妙招
+      const composer = panel && panel.querySelector('.rt-composer.ai-inputbar');
+      const composeSend = panel && panel.querySelector('#rtComposeSend.ai-send');
+      const quickBtn = panel && panel.querySelector('#rtComposeQuick');
+      const quickMenu = panel && panel.querySelector('#rtComposeQuickMenu');
+      if (quickBtn && quickMenu) quickBtn.click();
+      await new Promise((r) => setTimeout(r, 30));
+      const quickOpened = !!(quickMenu && !quickMenu.hidden);
+      const promptBtn = quickMenu && quickMenu.querySelector('[data-rt-quick-prompt]');
+      if (promptBtn) promptBtn.click();
+      const composeInput = panel && panel.querySelector('#rtComposeInput');
+      const quickFilled = !!(composeInput && composeInput.value.includes('总结'));
+      const composePill = panel && panel.querySelector('#rtComposePill');
+      const composerDesign = !!(composer && composeSend && quickOpened && quickFilled &&
+        composePill && /位成员/.test(composePill.textContent));
+
       const out = {
         btn: !!btn, hasApi,
         open: !!(panel && panel.innerText.includes('AI 工作项目群')),
@@ -421,6 +437,7 @@ export async function selfTest(deps) {
         safetyCollapsed, safetyExpanded,
         groupChips, groupAdd, groupNameField, membersShown, memberRole, memberEditor,
         envAllowlistUi, envAllowlistScoped, envAllowlistHint, cliUiBlocked, portFallbackUi,
+        composerDesign,
       };
       closeDrawer();
       return JSON.stringify(out);
@@ -461,7 +478,8 @@ export async function selfTest(deps) {
       rtUi.envAllowlistScoped &&
       rtUi.cliUiBlocked &&
       (isStoreBuild() || (rtUi.envAllowlistUi && rtUi.envAllowlistHint)) &&
-      rtUi.portFallbackUi
+      rtUi.portFallbackUi &&
+      rtUi.composerDesign
     )
       log("圆桌面板渲染：OK");
     else log("圆桌面板渲染：异常");
@@ -1802,12 +1820,14 @@ export async function selfTest(deps) {
           closeTabMenu();
           out.menuClosed = !document.querySelector('.tab-menu');
         }
-        // ② 关闭重开：关一个再恢复，URL 必须一致
+        // ② 关闭即彻底销毁：没有「最近关闭」栈，Ctrl+Shift+T 不能复活标签
+        //    （产品决策写在 app.js 的 closeTab/reopenClosedTab 注释里）
         const urlBefore = getTab(idA) && getTab(idA).url;
         closeTab(idA);
         out.closedCount = state.tabs.length;
         const reopened = reopenClosedTab();
-        out.reopenOk = !!reopened && reopened.kind === 'page' && reopened.url === urlBefore;
+        out.reopenOk = !!urlBefore && reopened === null &&
+          !state.tabs.some((t) => t.id === idA) && state.tabs.length === out.closedCount;
         // ③ Ctrl+Tab 相邻切换（首尾循环）
         const n = state.tabs.length;
         const startId = state.activeId;
@@ -2041,7 +2061,12 @@ export async function selfTest(deps) {
           out.stageShift = document.getElementById('stage').getBoundingClientRect().left >= 190;
           state.settings.tabLayout = beforeLayout;
           applyTabLayout();
-          out.restored = !document.querySelector('.app.vertical-tabs');
+          out.beforeLayout = beforeLayout;
+          out.afterLayout = state.settings.tabLayout;
+          // 还原目标就是进入探针前的布局：用户可能本来就在左侧垂直模式，
+          // 不能把「恢复横置」写死成断言，否则合法偏好会被误判为失败。
+          out.restored = state.settings.tabLayout === beforeLayout &&
+            !!document.querySelector('.app.vertical-tabs') === (beforeLayout === 'vertical');
           removeTabGroup(g.id);
           out.clean = state.groups.length === beforeGroups &&
             !document.querySelector('#tabStrip .tab-group');
@@ -2057,30 +2082,36 @@ export async function selfTest(deps) {
         throw new Error("垂直布局未生效或未让出内容区");
       if (!gl.restored || !gl.clean) throw new Error("布局/分组状态未正确还原");
 
-      // P2 AI 常驻侧栏：DOM / API 就位，显隐会同步内容区让位（不遮挡原生视图）
+      // P2 AI 侧栏已并入对话栏：验证 chatSide 显隐 + contentLayoutNow 让位，
+      // 旧 agentSide/showAgentSide 只保留兼容壳（刻意不再展开）。
       const sideProbe = await deps.win.webContents.executeJavaScript(`(() => {
-        const side = document.getElementById('agentSide');
+        const side = document.getElementById('chatSide');
         const out = {
           dom: !!side,
           api: !!(window.omnibox && window.omnibox.agentContext),
           hasRender: typeof renderAgentSide === 'function',
           hasRefresh: typeof refreshAgentSide === 'function',
+          legacyNoop: typeof showAgentSide === 'function' && typeof hideAgentSide === 'function',
         };
         if (!side) return JSON.stringify(out);
-        const before = window.omnibox && window.omnibox.setLayout ? true : false;
-        showAgentSide();
-        out.shown = !side.hidden;
-        hideAgentSide();
+        closeAiChat();
         out.hidden = side.hidden;
-        out.setLayoutApi = before;
+        const closed = stageBoundsNow();
+        openAiChat();
+        out.shown = !side.hidden && !!document.getElementById('aiChatInput');
+        const opened = contentLayoutNow().bounds;
+        out.layoutYield = opened.width < closed.width;
+        closeAiChat();
+        out.restored = side.hidden;
+        out.setLayoutApi = !!(window.omnibox && window.omnibox.setLayout);
         return JSON.stringify(out);
       })()`);
-      log(`阶段2b AI 常驻侧栏：${sideProbe}`);
+      log(`阶段2b AI 对话侧栏：${sideProbe}`);
       const sp = JSON.parse(sideProbe);
-      if (!sp.dom || !sp.api || !sp.hasRender || !sp.hasRefresh)
+      if (!sp.dom || !sp.api || !sp.hasRender || !sp.hasRefresh || !sp.legacyNoop)
         throw new Error("AI 侧栏 DOM / 上下文 API 未就位：" + sideProbe);
-      if (!sp.shown || !sp.hidden || !sp.setLayoutApi)
-        throw new Error("AI 侧栏显隐或内容区让位失败：" + sideProbe);
+      if (!sp.shown || !sp.hidden || !sp.restored || !sp.layoutYield || !sp.setLayoutApi)
+        throw new Error("AI 对话侧栏显隐或内容区让位失败：" + sideProbe);
 
       // 无痕会话隔离：两个分区必须是不同 session，且无痕是非持久化
       const sesA = session.fromPartition("persist:main");
@@ -2270,7 +2301,7 @@ export async function selfTest(deps) {
     if (p1Obj.error) throw new Error("阶段1 自检异常：" + p1Obj.error);
     const p1Checks = [
       ["标签右键菜单", p1Obj.menuOpened && p1Obj.menuClosed && p1Obj.menuItems >= 5],
-      ["关闭重开", p1Obj.reopenOk],
+      ["关闭即彻底销毁（无最近关闭栈）", p1Obj.reopenOk],
       ["Ctrl+Tab 相邻切换", p1Obj.switchOk],
       // 固定标签的四项承诺（分别断言，失败时能直接看出是哪一条破了）
       [
@@ -2549,13 +2580,13 @@ export async function selfTest(deps) {
             }
             const b1 = await window.omnibox.aiChatSetWork(true);
             out.blocked = !!(b1 && b1.ok === false && /驾驶模式/.test(b1.error || ''));
-            out.offWhileDriving = !(await window.omnibox.aiChatState()).workEnabled;
+            out.offWhileDriving = !(await window.omnibox.aiChatState())?.active?.workEnabled;
             if (!out.agentStart) await window.omnibox.agentSetEnabled(false);
             const w1 = await window.omnibox.aiChatSetWork(true);
             out.allowed = !!(w1 && w1.ok && w1.workEnabled);
             const s2 = await window.omnibox.agentSetEnabled(true);
             out.agentOn2 = !!(s2 && s2.enabled);
-            out.autoOff = !(await window.omnibox.aiChatState()).workEnabled;
+            out.autoOff = !(await window.omnibox.aiChatState())?.active?.workEnabled;
             if (!out.agentStart) await window.omnibox.agentSetEnabled(false);
             await window.omnibox.aiChatSetWork(false);
             return JSON.stringify(out);
@@ -2602,12 +2633,12 @@ export async function selfTest(deps) {
               await window.omnibox.aiChatSetWork(false);
               const r = await window.omnibox.aiChatSetWork(true);
               const st = await window.omnibox.aiChatState();
-              return JSON.stringify({ ok: !!(r && r.ok), work: !!(st && st.workEnabled), error: r && r.error });
+              return JSON.stringify({ ok: !!(r && r.ok), work: !!(st && st.active && st.active.workEnabled), error: r && r.error });
             } catch (e) { return JSON.stringify({ error: String(e) }); }
           })()`),
         );
         const bWork = await newer.win.webContents.executeJavaScript(
-          `(async () => { const s = await window.omnibox.aiChatState(); return !!(s && s.workEnabled); })()`,
+          `(async () => { const s = await window.omnibox.aiChatState(); return !!(s && s.active && s.active.workEnabled); })()`,
         );
         const leaked = await newer.win.webContents.executeJavaScript(
           "JSON.stringify(window.__aichatWindowIds || [])",
