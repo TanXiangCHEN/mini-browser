@@ -428,6 +428,12 @@ await acheck('确认闸：只读直接跑，写操作 pending，approve=false �
   });
   if (!p.pending || !p.id) throw new Error('写操作应 pending');
   if (evs.filter((e) => e.phase === 'pending').length !== 1) throw new Error('未推 pending 事件');
+  // P3：等级是 gate 的真实字段，必须透传到事件与 state，UI 才能显示写入/只读色阶
+  const pendEv = evs.find((e) => e.phase === 'pending');
+  if (pendEv.mutating !== true) throw new Error('pending 事件未透传 mutating 等级');
+  const st = gate.state();
+  if (!st.pending || st.pending.mutating !== true)
+    throw new Error('cli:state.pending 未透传 mutating 等级');
   const denied = gate.confirm({ id: p.id, approve: false });
   if (denied.ok !== false) throw new Error('approve=false 应拒绝');
   if (gate.result(p.id).code !== 'DENIED') throw new Error('拒绝后应 settle 为 DENIED');
@@ -534,6 +540,20 @@ check('P2 接线：wire 建闸/清单并注册 IPC，preload/app 有确认卡片
   has(app, "ev.type === 'cli-confirm'");
   has(app, "kind: 'confirm'");
   has(app, 'ai-confirm__ok');
+
+  // ---- P3：确认卡信息层（等级色阶 / 命令高亮 / 事件重放去重 / 徽标动效）----
+  has(app, 'mutating: ev.mutating !== false');
+  has(app, 'ai-confirm__level');
+  has(app, 'ai-confirm__cmd-app');
+  has(app, "it.phase === 'pending'"); // 同 id 重放不再堆叠卡片
+  const css = read('app.css');
+  has(css, '.ai-confirm.lv-readonly');
+  has(css, 'ai-cli-badge-pulse');
+  has(css, 'ai-cli-badge-alert');
+  const reduced = css.match(
+    /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.ai-cli-panel__badge\.danger[\s\S]*?animation: none/,
+  );
+  if (!reduced) throw new Error('徽标动效缺少 reduced-motion 降级');
   const mainLines = read('electron/main.mjs').split('\n').length;
   if (mainLines >= 6400) throw new Error('main.mjs 行数超限：' + mainLines);
   return true;

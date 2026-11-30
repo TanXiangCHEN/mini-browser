@@ -30,6 +30,11 @@
   --dur-2: 180ms;
   --dur-3: 280ms;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  /* 跨模式共用：AI 曜环与浏览编辑页引用同一条蓝→橙能量渐变和视图切换曲线，
+     让两种模式看起来是同一款产品（品牌色 --brand/--warm 由主题块提供）。
+     只在此「定义」，具体小点缀在各模式内克制引用。 */
+  --energy-gradient: linear-gradient(135deg, var(--brand), var(--warm));
+  --view-xfade: var(--dur-3) var(--ease-out);
 }
 
 /* ==================== 主题变量 ==================== */
@@ -170,6 +175,14 @@ button:focus-visible,
 .sg-item:focus-visible,
 a:focus-visible {
   outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+/* P5：AI 深色面板内控件用品牌蓝焦点环，比通用 accent 在深底上对比更强 */
+.ai-shell button:focus-visible,
+.ai-workspace-tab:focus-visible,
+.ai-cli-panel__btn:focus-visible,
+.ai-confirm__actions button:focus-visible {
+  outline: 2px solid var(--brand);
   outline-offset: 2px;
 }
 ::-webkit-scrollbar {
@@ -3343,7 +3356,8 @@ html[data-theme='dark'] .lb__paper {
   flex: 0 0 auto;
   width: 36px;
   height: 1px;
-  background: var(--rule-2);
+  /* 与 AI 曜环共用蓝→橙能量渐变：编辑页的「通电点」，骨架仍是纸感墨色 */
+  background: var(--energy-gradient);
 }
 .lb__title {
   margin: 16px 0 0;
@@ -3398,6 +3412,14 @@ html[data-theme='dark'] .lb__paper {
 .lb__solid:hover {
   transform: translateY(-2px);
   opacity: 0.9;
+  /* 纸感页面里唯一的能量按钮：hover 时透出蓝→橙描边，与曜环同源 */
+  box-shadow:
+    0 0 0 1px var(--brand-ring),
+    0 4px 16px var(--brand-soft);
+}
+.lb__solid:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
 }
 .lb__solid .arw {
   transition: transform var(--dur-2) var(--ease-out);
@@ -3654,11 +3676,12 @@ html[data-theme='dark'] .lb__paper {
   right: 0;
   bottom: -1.5px;
   height: 1.5px;
-  background: var(--ink);
+  /* 聚焦通电：与 AI 模式同一条能量渐变，两种模式共用一种「点亮」语言 */
+  background: var(--energy-gradient);
   transform: scaleX(0);
   transform-origin: 0 50%;
   pointer-events: none;
-  transition: transform 260ms var(--ease-out);
+  transition: transform var(--view-xfade);
 }
 .lb__search:focus-within::after {
   transform: scaleX(1);
@@ -5507,10 +5530,44 @@ body.ai-chat-fullscreen .ai-history__fold {
   box-shadow: 0 6px 22px rgba(0, 0, 0, 0.16);
 }
 .ai-confirm__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--warm, var(--accent));
   margin-bottom: 6px;
+}
+/* P3 危险等级标签：写入=橙、只读=蓝（只读仅防御展示，正常不进闸） */
+.ai-confirm__level {
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--warm-ring, var(--border-strong));
+  color: var(--warm, var(--accent));
+  background: color-mix(in srgb, var(--warm, var(--accent)) 10%, transparent);
+  letter-spacing: 0.04em;
+}
+.ai-confirm.lv-readonly .ai-confirm__level {
+  color: var(--brand);
+  border-color: var(--brand-ring);
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+}
+.ai-confirm.lv-readonly {
+  border-color: var(--brand-ring);
+  background: color-mix(in srgb, var(--brand) 6%, var(--elev));
+}
+.ai-confirm.lv-readonly .ai-confirm__head {
+  color: var(--brand);
+}
+/* 命令高亮：应用名点出，参数保持等宽原样 */
+.ai-confirm__cmd-app {
+  color: var(--warm, var(--accent));
+  font-weight: 600;
+}
+.ai-confirm.lv-readonly .ai-confirm__cmd-app {
+  color: var(--brand);
 }
 .ai-confirm__cmd {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -6459,6 +6516,7 @@ body.ai-chat-fullscreen .ai-history__fold {
   *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
+    animation-play-state: paused !important;
     transition-duration: 0.001ms !important;
     scroll-behavior: auto !important;
   }
@@ -6945,6 +7003,25 @@ html[data-theme='light'] {
 .start[data-view='browse'] .ai-hero[data-view-pane] {
   display: none;
 }
+/* 模式切换交叉淡入：两模式共用同一个过渡时长/曲线，切换不再是硬切 */
+.start .ai-hero[data-view-pane],
+.start .lb[data-view-pane] {
+  animation: start-view-xfade var(--view-xfade) both;
+}
+@keyframes start-view-xfade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .start .ai-hero[data-view-pane],
+  .start .lb[data-view-pane] {
+    animation: none;
+  }
+}
 
 .ai-hero {
   position: relative;
@@ -7113,7 +7190,18 @@ html[data-theme='light'] {
 .ai-hero__promos {
   width: min(760px, 100%);
   display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--sp-1);
+}
+/* P4：把三条预设提示词标成「试试这样问」，与下方功能入口（quick）分层 */
+.ai-hero__promos-hint {
+  grid-column: 1 / -1;
+  text-align: center;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.14em;
+  color: var(--ai-muted);
+  opacity: 0.72;
+  margin-bottom: calc(-1 * var(--sp-1));
 }
 .ai-hero__promos button {
   padding: var(--sp-2);
@@ -7263,6 +7351,15 @@ html[data-theme='light'] {
   stroke-linecap: round;
   stroke-linejoin: round;
   color: var(--warm);
+  /* P4：图标收进暖色徽章容器，宫格层级更清晰，hover 时随主色转蓝 */
+  box-sizing: content-box;
+  padding: var(--sp-1);
+  border-radius: var(--r-sm);
+  background: var(--warm-soft);
+}
+.acct-tile:hover svg {
+  background: var(--brand-soft);
+  color: var(--brand);
 }
 .acct-tile:hover {
   border-color: var(--brand-ring);
@@ -7494,7 +7591,8 @@ body.ai-chat-fullscreen .ai-history {
   flex: 0 0 248px;
   flex-direction: column;
   min-height: 0;
-  background: var(--ai-card-2);
+  /* 三栏层级：侧栏沉一层、主对话区浮一层，视觉重心自然落在消息流 */
+  background: color-mix(in srgb, var(--ai-card-2) 88%, var(--bg));
   border-right: 1px solid var(--ai-line);
 }
 body.ai-chat-fullscreen .ai-history {
@@ -7507,6 +7605,8 @@ body.ai-chat-fullscreen .ai-history {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  /* 三栏层级：主区浮起一层，与降权的侧栏拉开对比 */
+  background: var(--ai-card-2);
 }
 .ai-history__head {
   display: flex;
@@ -7699,10 +7799,31 @@ body.ai-chat-fullscreen .ai-history {
 .ai-cli-panel__badge.warn {
   color: var(--warm);
   border-color: var(--warm-ring);
+  /* P3：待确认用慢呼吸提示用户注意，但它只是提示，不抢焦点也不改语义 */
+  animation: ai-cli-badge-pulse 2s var(--ease-out) infinite;
 }
 .ai-cli-panel__badge.danger {
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  animation: ai-cli-badge-alert 1.6s var(--ease-out) infinite;
+}
+@keyframes ai-cli-badge-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 var(--warm-ring);
+  }
+  50% {
+    box-shadow: 0 0 0 4px transparent;
+  }
+}
+@keyframes ai-cli-badge-alert {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
 }
 .ai-cli-panel__apps {
   color: var(--ai-muted);
@@ -7734,7 +7855,9 @@ body.ai-chat-fullscreen .ai-history {
   color: var(--ai-muted);
 }
 @media (prefers-reduced-motion: reduce) {
-  .ai-cli-panel__spin {
+  .ai-cli-panel__spin,
+  .ai-cli-panel__badge.warn,
+  .ai-cli-panel__badge.danger {
     animation: none;
   }
 }
@@ -7767,7 +7890,7 @@ body.ai-chat-fullscreen .ai-history {
 
 /* ==================== 全屏 AI 对话工作区（参考 Tabbit 会话页） ====================
    左栏：对话列表 + 云端/本地 + 搜索；右栏：标题栏 + 消息流 + 底部输入条。
-   底部输入条：@ 引用本机文件 / 云端任务 / 妙招 / 模型配置（右下角）/ 发送。
+   底部输入条：@ 引用本机文件 / 本机任务 / 妙招 / 模型配置（右下角）/ 发送。
    全屏时左栏由 body.ai-chat-fullscreen .ai-history 显示；窄侧栏沿用同一 DOM。 */
 .ai-shell:has(.ai-history.collapsed) .ai-history {
   display: none;
@@ -8258,4 +8381,110 @@ body.ai-chat-fullscreen .ai-history {
   .ai-main[data-ai-state='streaming'] .ai-bubble::after {
     animation: none !important;
   }
+}
+
+/* ===== AI 工作区：会话 / AI 项目群视图切换 ===== */
+.ai-workspace-switch {
+  display: flex;
+  gap: var(--sp-1);
+  padding: 0 var(--sp-3) var(--sp-2);
+}
+.ai-workspace-tab {
+  flex: 1 1 0;
+  height: 30px;
+  background: transparent;
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-md);
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.ai-workspace-tab:hover {
+  color: var(--text);
+  border-color: var(--brand-ring);
+}
+.ai-workspace-tab.on {
+  background: var(--brand-soft);
+  border-color: var(--brand-ring);
+  color: var(--brand);
+}
+.ai-workspace-tab:focus-visible {
+  outline: 2px solid var(--brand-ring);
+  outline-offset: 1px;
+}
+.ai-history__tabs[hidden],
+.ai-history__tools[hidden],
+.ai-history__scope[hidden],
+.ai-history__list[hidden],
+.ai-history__foot[hidden] {
+  display: none;
+}
+/* 项目群视图：对话主区让位，项目群挂载区占满 shell 剩余宽度 */
+.ai-shell[data-ai-workspace='groups'] .ai-main {
+  display: none;
+}
+.ai-groups-host {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ai-card-2);
+}
+.ai-groups-host[hidden] {
+  display: none;
+}
+.ai-groups-host__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--ai-line);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+/* 去抽屉味：标题前一条蓝→橙能量短线，与曜环/编辑页共用同一语言 */
+.ai-groups-host__head::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 3px;
+  height: 16px;
+  border-radius: var(--r-pill);
+  background: var(--energy-gradient);
+}
+.ai-groups-host__head b {
+  font-family: var(--font-art);
+  font-size: var(--fs-base);
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+.ai-groups-host__head .icon-btn {
+  margin-left: auto;
+}
+.ai-groups-host__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+.ai-groups-host__body.rt-panel-body {
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+/* 内嵌视图已有外层标题栏，隐藏抽屉自带的 panel-head 避免双标题 */
+.ai-groups-host__body > .panel-head {
+  display: none;
+}
+/* 内嵌项目群从抽屉语言切换为 AI 卡片语言：标签栏/工具区与对话区同底色，
+   去掉抽屉的 chrome-2 硬分隔，视觉上就是 AI 页的一部分而非塞进来的面板 */
+.ai-groups-host__body .rt-tabs {
+  background: transparent;
+  border-bottom-color: var(--ai-line);
+}
+.ai-groups-host__body .rt-tab {
+  color: var(--ai-muted);
+}
+.ai-groups-host__body .rt-tab:hover,
+.ai-groups-host__body .rt-tab[aria-selected='true'] {
+  color: var(--brand);
 }

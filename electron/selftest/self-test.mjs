@@ -466,6 +466,125 @@ export async function selfTest(deps) {
       log("圆桌面板渲染：OK");
     else log("圆桌面板渲染：异常");
 
+    // AI 工作区：会话 / AI 项目群两视图切换，项目群面板在对话页内复用渲染
+    const aiViewUi = JSON.parse(
+      await deps.win.webContents.executeJavaScript(`(async () => {
+      openAiChat();
+      await new Promise((r) => setTimeout(r, 120));
+      const tabs = [...document.querySelectorAll('[data-ai-workspace]')];
+      const hasTabs = tabs.length === 2 && tabs.some((b) => b.dataset.aiWorkspace === 'chat')
+        && tabs.some((b) => b.dataset.aiWorkspace === 'groups');
+      const groupsTab = tabs.find((b) => b.dataset.aiWorkspace === 'groups');
+      const host = document.getElementById('aiGroupsHost');
+      const chatVisibleBefore = !!(document.getElementById('aiHistoryList') && !document.getElementById('aiHistoryList').hidden);
+      if (groupsTab) groupsTab.click();
+      await new Promise((r) => setTimeout(r, 160));
+      const viewOn = !!(groupsTab && groupsTab.classList.contains('on')
+        && groupsTab.getAttribute('aria-selected') === 'true');
+      const hostShown = !!(host && !host.hidden);
+      const body = document.getElementById('aiGroupsBody');
+      const panelRendered = !!(body && body.querySelector('[data-rt-tab]') && body.querySelector('#rtChat'));
+      const chatHidden = !!(document.getElementById('aiHistoryList') && document.getElementById('aiHistoryList').hidden);
+      const noDupClose = !body || !body.querySelector('#panelClose');
+      const chatTab = tabs.find((b) => b.dataset.aiWorkspace === 'chat');
+      if (chatTab) chatTab.click();
+      await new Promise((r) => setTimeout(r, 100));
+      const backToChat = !!(chatTab && chatTab.classList.contains('on'));
+      const hostHiddenAgain = !!(host && host.hidden);
+      return JSON.stringify({ hasTabs, chatVisibleBefore, viewOn, hostShown, panelRendered,
+        chatHidden, noDupClose, backToChat, hostHiddenAgain });
+    })()`),
+    );
+    log(`AI 工作区视图切换：${JSON.stringify(aiViewUi)}`);
+    if (
+      aiViewUi.hasTabs &&
+      aiViewUi.chatVisibleBefore &&
+      aiViewUi.viewOn &&
+      aiViewUi.hostShown &&
+      aiViewUi.panelRendered &&
+      aiViewUi.chatHidden &&
+      aiViewUi.noDupClose &&
+      aiViewUi.backToChat &&
+      aiViewUi.hostHiddenAgain
+    )
+      log("AI 工作区会话/项目群切换：OK");
+    else log("AI 工作区会话/项目群切换：异常");
+
+    // P3 确认卡信息层：真机合成 cli-confirm 事件，验证等级标签 / 命令高亮 / 重放去重 / 徽标动效。
+    // 记录型探针：只 log 结果，不改 selftest PASS/FAIL 判定（既有布局 FAIL 与本探针无关）。
+    {
+      const cliCard = JSON.parse(
+        await deps.win.webContents.executeJavaScript(`(async () => {
+          const out = {};
+          const byId = (id) => document.querySelector('.ai-confirm[data-cid="' + id + '"]');
+          try {
+            const fire = (ev) => handleAiChatEvent(Object.assign({ type: 'cli-confirm' }, ev));
+            fire({ phase: 'pending', id: 'p3-gate-1', app: 'libreoffice', cmd: 'convert',
+                   cmdText: 'libreoffice convert @报告.docx --to pdf', mutating: true });
+            const card = byId('p3-gate-1');
+            out.rendered = !!card;
+            out.writeLevel = !!card && card.classList.contains('lv-write');
+            out.levelText = card?.querySelector('.ai-confirm__level')?.textContent || '';
+            out.cmdApp = card?.querySelector('.ai-confirm__cmd-app')?.textContent || '';
+            out.hasButtons = !!card && !!card.querySelector('.ai-confirm__ok') && !!card.querySelector('.ai-confirm__no');
+            fire({ phase: 'pending', id: 'p3-gate-1', app: 'libreoffice', cmd: 'convert',
+                   cmdText: 'libreoffice convert @报告.docx --to pdf', mutating: true });
+            out.replayCount = document.querySelectorAll('.ai-confirm[data-cid="p3-gate-1"]').length;
+            // 徽标动效：构造同结构临时元素读计算样式，不依赖主进程 gate 的真实 pending
+            const probeBadge = document.createElement('span');
+            probeBadge.className = 'ai-cli-panel__badge warn';
+            probeBadge.style.position = 'absolute';
+            probeBadge.style.left = '-9999px';
+            document.body.appendChild(probeBadge);
+            out.badgeAnim = getComputedStyle(probeBadge).animationName;
+            probeBadge.remove();
+            fire({ phase: 'pending', id: 'p3-gate-ro', app: 'browser', cmd: 'read',
+                   cmdText: 'browser read https://example.com', mutating: false });
+            const ro = byId('p3-gate-ro');
+            out.readLevel = !!ro && ro.classList.contains('lv-readonly');
+            out.readLevelText = ro?.querySelector('.ai-confirm__level')?.textContent || '';
+            // 还原：移除合成卡片，避免污染后续自检
+            for (let i = aiChatLog.length - 1; i >= 0; i--)
+              if (aiChatLog[i].kind === 'confirm' && /^p3-gate/.test(aiChatLog[i].id || ''))
+                aiChatLog.splice(i, 1);
+            renderAiChatLog();
+            return JSON.stringify(out);
+          } catch (e) { return JSON.stringify({ error: String(e) }); }
+        })()`),
+      );
+      const ok =
+        cliCard.rendered &&
+        cliCard.writeLevel &&
+        cliCard.levelText === "写入" &&
+        cliCard.cmdApp === "libreoffice" &&
+        cliCard.hasButtons &&
+        cliCard.replayCount === 1 &&
+        /ai-cli-badge-pulse/.test(cliCard.badgeAnim || "") &&
+        cliCard.readLevel &&
+        cliCard.readLevelText === "只读";
+      log(`P3 确认卡信息层：${JSON.stringify(cliCard)}`);
+      log(`P3 确认卡信息层：${ok ? "OK" : "异常"}`);
+    }
+
+    // P4/P5 用户中心图标徽章真机计算样式（问法分层/焦点环/降级由 check-aichat 静态门禁覆盖）
+    {
+      const uiPolish = JSON.parse(
+        await deps.win.webContents.executeJavaScript(`(() => {
+          const out = {};
+          try {
+            const tileSvg = document.querySelector('.acct-tile svg');
+            out.badgeBg = tileSvg ? getComputedStyle(tileSvg).backgroundColor : null;
+            out.badgeRadius = tileSvg ? getComputedStyle(tileSvg).borderRadius : null;
+            out.badgePad = tileSvg ? getComputedStyle(tileSvg).padding : null;
+            return JSON.stringify(out);
+          } catch (e) { return JSON.stringify({ error: String(e) }); }
+        })()`),
+      );
+      const ok = !!uiPolish.badgeBg && uiPolish.badgeRadius === "6px";
+      log(`P4/P5 用户中心图标徽章：${JSON.stringify(uiPolish)}`);
+      log(`P4/P5 用户中心图标徽章：${ok ? "OK" : "异常"}`);
+    }
+
     // W6 运行时证据：商店版即使拿到旧 CLI 配置，也不允许启动外部进程。
     // 用一个绝不存在的命令名：若守卫失效会走 spawn 并返回「启动失败」，断言会失败。
     if (isStoreBuild()) {

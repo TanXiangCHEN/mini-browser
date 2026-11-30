@@ -1684,9 +1684,10 @@ check('全屏 AI 对话：侧栏不位移、历史栏常驻', () => {
 
 check('全屏 AI 对话：模型配置浮层锚定输入条', () => {
   const app = read('app.js');
+  // 按函数边界切片，不用固定字符窗口：新增左侧栏控件不应挤掉锚定断言
   const panel = app.slice(
     app.indexOf('function renderAiChatPanel'),
-    app.indexOf('function renderAiChatPanel') + 3200,
+    app.indexOf('async function aiChatSendCurrent'),
   );
   const inputAt = panel.indexOf('<div class="ai-inputbar">');
   const cfgAt = panel.indexOf('<div class="ai-cfg" id="aiChatCfg"></div>');
@@ -1698,6 +1699,30 @@ check('全屏 AI 对话：模型配置浮层锚定输入条', () => {
   const cfgCss = css.slice(anchor, anchor + 500);
   has(cfgCss, 'position: absolute');
   has(cfgCss, 'bottom: calc(100% - var(--sp-2))');
+  return true;
+});
+
+check('AI 工作区：会话 / AI 项目群两视图切换复用同一套项目群逻辑', () => {
+  const app = read('app.js');
+  has(app, "let aiWorkspaceView = 'chat'");
+  has(app, 'function rtActiveBody()');
+  has(app, 'function setAiWorkspaceView(view)');
+  has(app, 'function renderAiGroupsWorkspace()');
+  has(app, 'data-ai-workspace="chat"');
+  has(app, 'data-ai-workspace="groups"');
+  has(app, 'id="aiGroupsHost"');
+  has(app, 'id="aiGroupsBody"');
+  has(app, 'renderRoundtablePanel(body)');
+  // live 刷新必须走统一宿主，不能硬编码 panelBody
+  const live = app.slice(
+    app.indexOf('function updateRoundtableLive()'),
+    app.indexOf('function updateRoundtableLive()') + 200,
+  );
+  has(live, 'rtActiveBody()');
+  if (live.includes("$('panelBody')")) throw new Error('updateRoundtableLive 不得硬编码 panelBody');
+  const css = read('app.css');
+  has(css, '.ai-workspace-switch');
+  has(css, '.ai-groups-host');
   return true;
 });
 
@@ -1736,6 +1761,24 @@ check('曜环视觉：题字、空态瘦身与真实状态动效', () => {
   has(css, '@keyframes ai-orbit-spin');
   has(css, '@keyframes ai-stream-sweep');
   has(css, '@media (prefers-reduced-motion: reduce)');
+  return true;
+});
+
+check('P4/P5：起始页问法分层 + 文案一致 + AI 面板焦点环/降级收敛', () => {
+  const app = read('app.js');
+  const css = read('app.css');
+  // P4：预设问法与功能入口分层，不删真实控件
+  has(app, 'class="ai-hero__promos" role="group" aria-label="试试这样问"');
+  has(app, 'ai-hero__promos-hint');
+  has(app, 'data-ai-prompt="体验本地任务');
+  has(app, 'data-hero-action="new"');
+  // P4：滞后注释已统一为「本机任务」，无「云端任务」残留
+  if (/云端任务/.test(app) || /云端任务/.test(css)) throw new Error('仍有「云端任务」滞后文案');
+  has(css, '.ai-hero__promos-hint');
+  // P5：AI 面板高对比焦点环 + 全局降效彻底停止动画
+  has(css, '.ai-shell button:focus-visible');
+  has(css, 'outline: 2px solid var(--brand)');
+  has(css, 'animation-play-state: paused !important');
   return true;
 });
 

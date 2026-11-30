@@ -40,6 +40,7 @@ export function createCliGate({ run, onEvent, log, auditDir = null, now = () => 
             cmd: pending.cmd,
             cmdText: pending.cmdText,
             label: pending.label,
+            mutating: pending.mutating,
             createdAt: pending.createdAt,
           }
         : null,
@@ -128,6 +129,7 @@ export function createCliGate({ run, onEvent, log, auditDir = null, now = () => 
       cmd: entry.cmd,
       cmdText: entry.cmdText,
       label: entry.label,
+      mutating: entry.mutating,
     });
     logger("[cli-gate] 写操作已入待确认：" + entry.cmdText);
     return {

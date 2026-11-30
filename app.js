@@ -3819,7 +3819,8 @@ function renderStartPage() {
           <button class="ai-hero__send" id="aiHeroSend" type="submit" aria-label="发送">↑</button>
         </div>
       </form>
-      <div class="ai-hero__promos">
+      <div class="ai-hero__promos" role="group" aria-label="试试这样问">
+        <span class="ai-hero__promos-hint" aria-hidden="true">试试这样问</span>
         <button type="button" data-ai-prompt="体验本地任务：用一句话描述你想让 AI 在本机上完成的事。">本地任务</button>
         <button type="button" data-ai-prompt="网页问答 Skill：总结当前页并给出可验证的出处。">网页问答</button>
         <button type="button" data-ai-prompt="为什么选择本地优先：说明数据留在本机的好处。">本地优先</button>
@@ -10248,6 +10249,8 @@ let aiChatConvs = null; // 主进程同步过来的多对话状态 {activeId, co
 let aiChatActiveId = null; // 当前查看的对话 id
 let aiChatTurnUsage = null; // 本回合 token 用量（端点支持 usage 时才有）
 let aiChatFullscreen = false; // 全屏对话工作模式
+/** AI 工作区左侧栏视图：chat=会话列表，groups=AI 工作项目群 */
+let aiWorkspaceView = 'chat';
 /** 被 AI 读取/操作过的标签（tabId -> {title,url,reason}），用于标签特效 */
 const aiLinkedTabs = new Map();
 /** 非活动对话的消息计数快照：{convId: count}，用于「有新消息」提示 */
@@ -10759,7 +10762,14 @@ function aiChatNode(entry) {
   }
   if (entry.kind === 'confirm') {
     const phase = entry.phase || 'pending';
-    row.className = 'ai-confirm ' + phase + (phase === 'done' && entry.ok === false ? ' fail' : '');
+    // P3：等级来自 gate 真实 mutating 字段；只读命令不会进闸，这里仅作防御性展示。
+    const write = entry.mutating !== false;
+    if (entry.id) row.dataset.cid = String(entry.id);
+    row.className =
+      'ai-confirm ' +
+      phase +
+      (write ? ' lv-write' : ' lv-readonly') +
+      (phase === 'done' && entry.ok === false ? ' fail' : '');
     const icon =
       phase === 'done' ? (entry.ok === false ? '✗' : '✓') : phase === 'running' ? '◌' : '⛨';
     const status =
@@ -10773,11 +10783,26 @@ function aiChatNode(entry) {
     const head = document.createElement('div');
     head.className = 'ai-confirm__head';
     head.textContent = icon + ' 本机命令 · ' + status;
+    const level = document.createElement('span');
+    level.className = 'ai-confirm__level';
+    level.textContent = write ? '写入' : '只读';
+    head.appendChild(level);
     row.appendChild(head);
     const cmd = document.createElement('div');
     cmd.className = 'ai-confirm__cmd';
-    cmd.textContent = entry.cmdText || entry.label || entry.cmd || '';
-    cmd.title = cmd.textContent;
+    const cmdText = entry.cmdText || entry.label || entry.cmd || '';
+    cmd.title = cmdText;
+    // 命令高亮：首个 token 是应用名，用品牌色点出；其余保持等宽原文，不改语义。
+    const tokens = String(cmdText).split(/\s+/).filter(Boolean);
+    if (tokens.length > 1) {
+      const appToken = document.createElement('span');
+      appToken.className = 'ai-confirm__cmd-app';
+      appToken.textContent = tokens[0];
+      cmd.appendChild(appToken);
+      cmd.appendChild(document.createTextNode(' ' + tokens.slice(1).join(' ')));
+    } else {
+      cmd.textContent = cmdText;
+    }
     row.appendChild(cmd);
     if (phase === 'pending') {
       const actions = document.createElement('div');
@@ -11479,22 +11504,26 @@ function renderAiChatPanel(body) {
     '<aside class="ai-history" id="aiHistory" aria-label="对话历史">' +
     '<div class="ai-history__head">' +
     '<span class="ai-history__mark" aria-hidden="true">◈</span>' +
-    '<b>对话</b>' +
+    '<b id="aiHistoryHeading">会话</b>' +
     '<button class="icon-btn ai-history__fold" id="aiSideFold" type="button" title="收起对话列表" aria-label="收起对话列表">‹</button>' +
     '<button class="icon-btn" id="aiChatClose" type="button" title="关闭" aria-label="关闭">×</button>' +
     '</div>' +
-    '<div class="ai-history__tabs">' +
+    '<div class="ai-workspace-switch" role="tablist" aria-label="AI 工作区视图">' +
+    '<button class="ai-workspace-tab on" type="button" data-ai-workspace="chat" role="tab" aria-selected="true">会话</button>' +
+    '<button class="ai-workspace-tab" type="button" data-ai-workspace="groups" role="tab" aria-selected="false">AI 项目群</button>' +
+    '</div>' +
+    '<div class="ai-history__tabs" id="aiHistoryTabs">' +
     '<button class="ai-history__tab" type="button" data-ai-scope="cloud"><span aria-hidden="true">☁</span> 云端</button>' +
     '<button class="ai-history__tab" type="button" data-ai-scope="local"><span aria-hidden="true">▣</span> 本地</button>' +
     '</div>' +
-    '<div class="ai-history__tools">' +
+    '<div class="ai-history__tools" id="aiHistoryTools">' +
     '<input id="aiHistorySearch" type="search" placeholder="搜索历史记录…" aria-label="搜索对话历史">' +
     '<button class="icon-btn ai-history__trash" id="aiHistoryTrash" type="button" title="清空全部本地对话" aria-label="清空全部本地对话">⌫</button>' +
     '<button class="ai-history__add" id="aiHistoryAdd" type="button" title="新建对话" aria-label="新建对话">+</button>' +
     '</div>' +
     '<div class="ai-history__scope" id="aiHistoryScope">本地对话</div>' +
     '<div class="ai-history__list" id="aiHistoryList"></div>' +
-    '<div class="ai-history__foot">本地会话 · 不上传</div>' +
+    '<div class="ai-history__foot" id="aiHistoryFoot">本地会话 · 不上传</div>' +
     '</aside>' +
     '<div class="ai-main" data-ai-state="idle">' +
     '<div class="ai-orbit" id="aiOrbit" aria-hidden="true"><i></i><i></i><i></i></div>' +
@@ -11541,11 +11570,43 @@ function renderAiChatPanel(body) {
     '</div>' +
     '</div>' +
     '</div>' +
+    '<section class="ai-groups-host" id="aiGroupsHost" hidden aria-label="AI 工作项目群">' +
+    '<div class="ai-groups-host__head">' +
+    '<b>AI 工作项目群</b>' +
+    '<button class="icon-btn" id="aiGroupsBack" type="button" title="返回会话" aria-label="返回会话">↩</button>' +
+    '</div>' +
+    '<div class="ai-groups-host__body" id="aiGroupsBody"></div>' +
+    '</section>' +
     '</div>';
   syncAiChatMotionState();
+  // 面板重建后恢复上次视图（默认会话）；项目群视图需要重新渲染挂载内容
+  if (aiWorkspaceView === 'groups') {
+    const chat = $('aiHistoryTabs'),
+      tools = $('aiHistoryTools'),
+      scope = $('aiHistoryScope'),
+      list = $('aiHistoryList'),
+      foot = $('aiHistoryFoot'),
+      heading = $('aiHistoryHeading');
+    for (const el of [chat, tools, scope, list, foot]) if (el) el.hidden = true;
+    if (heading) heading.textContent = 'AI 项目群';
+    if ($('aiGroupsHost')) $('aiGroupsHost').hidden = false;
+    body.querySelectorAll('.ai-shell').forEach((shell) => {
+      shell.dataset.aiWorkspace = 'groups';
+    });
+    body.querySelectorAll('[data-ai-workspace]').forEach((b) => {
+      const on = b.dataset.aiWorkspace === 'groups';
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    renderAiGroupsWorkspace();
+  }
   void renderAiCliPanel();
   // 独立 id：不能复用抽屉的 panelClose，否则抽屉渲染时会拿到隐藏聊天栏里的按钮
   $('aiChatClose').addEventListener('click', closeAiChat);
+  body.querySelectorAll('[data-ai-workspace]').forEach((btn) => {
+    btn.addEventListener('click', () => setAiWorkspaceView(btn.dataset.aiWorkspace));
+  });
+  $('aiGroupsBack')?.addEventListener('click', () => setAiWorkspaceView('chat'));
   $('aiHeadFull')?.addEventListener('click', () => toggleAiChatFullscreen());
   $('aiSideFold')?.addEventListener('click', () => {
     // 全屏态不再提供收起：历史栏是工作区的一部分，收起会让上半区看起来被遮挡。
@@ -11983,15 +12044,29 @@ function handleAiChatEvent(ev) {
     // 本机软件写操作确认卡片：pending 时新增可交互卡片，running/done/halt 更新其状态
     if (ev.convId && ev.convId !== aiChatActiveId) return;
     if (ev.phase === 'pending') {
-      pushAiChatEntry({
-        kind: 'confirm',
-        id: ev.id,
-        app: ev.app,
-        cmd: ev.cmd,
-        cmdText: ev.cmdText || ev.label || ev.cmd,
-        label: ev.label,
-        phase: 'pending',
-      });
+      // P3：同一 id 的 pending 事件可能重放（窗口重连 / 广播重发），只更新不堆叠卡片。
+      const existing = aiChatLog.find(
+        (it) => it.kind === 'confirm' && it.id === ev.id && it.phase === 'pending',
+      );
+      if (existing) {
+        existing.app = ev.app;
+        existing.cmd = ev.cmd;
+        existing.cmdText = ev.cmdText || ev.label || ev.cmd;
+        existing.label = ev.label;
+        existing.mutating = ev.mutating !== false;
+        if (isAiChatOpen()) renderAiChatLog();
+      } else {
+        pushAiChatEntry({
+          kind: 'confirm',
+          id: ev.id,
+          app: ev.app,
+          cmd: ev.cmd,
+          cmdText: ev.cmdText || ev.label || ev.cmd,
+          label: ev.label,
+          mutating: ev.mutating !== false,
+          phase: 'pending',
+        });
+      }
     } else {
       for (let i = aiChatLog.length - 1; i >= 0; i--) {
         const it = aiChatLog[i];
@@ -12162,6 +12237,74 @@ function rtGroups() {
     },
   ];
 }
+/**
+ * 项目群面板的当前宿主：抽屉打开时是 #panelBody，AI 工作区切到「项目群」时是 #aiGroupsBody。
+ * 事件绑定与 live 刷新都走这里，保证同一套项目群逻辑在两个界面都能用。
+ */
+function rtActiveBody() {
+  if (aiWorkspaceView === 'groups') {
+    const host = $('aiGroupsBody');
+    if (host) return host;
+  }
+  return isDrawerOpen() && panelKind === 'roundtable' ? $('panelBody') : null;
+}
+
+/** 切换 AI 工作区左右两视图：会话（对话列表 + 对话流）/ 项目群（复用项目群面板） */
+function setAiWorkspaceView(view) {
+  const next = view === 'groups' ? 'groups' : 'chat';
+  aiWorkspaceView = next;
+  // 给 shell 打状态：项目群视图下对话主区让位，项目群挂载区占满内容区
+  document.querySelectorAll('.ai-shell').forEach((shell) => {
+    shell.dataset.aiWorkspace = next;
+  });
+  document.querySelectorAll('[data-ai-workspace]').forEach((b) => {
+    const on = b.dataset.aiWorkspace === next;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const chat = $('aiHistoryTabs'),
+    tools = $('aiHistoryTools'),
+    scope = $('aiHistoryScope'),
+    list = $('aiHistoryList'),
+    foot = $('aiHistoryFoot'),
+    heading = $('aiHistoryHeading');
+  const showChat = next === 'chat';
+  for (const el of [chat, tools, scope, list, foot]) if (el) el.hidden = !showChat;
+  if (heading) heading.textContent = showChat ? '会话' : 'AI 项目群';
+  const host = $('aiGroupsHost');
+  if (host) host.hidden = showChat;
+  if (!showChat) renderAiGroupsWorkspace();
+  else {
+    renderAiConvBar();
+    void renderAiCliPanel();
+  }
+}
+
+/** 把项目群面板渲染进 AI 工作区；事件沿用 bindRoundtableActions，避免两套逻辑 */
+function renderAiGroupsWorkspace() {
+  const body = $('aiGroupsBody');
+  if (!body) return;
+  const s = roundtableStateCache || {};
+  if (!window.omnibox || typeof window.omnibox.roundtableState !== 'function') {
+    body.innerHTML =
+      '<div class="rt-empty"><div class="rt-empty-mark" aria-hidden="true"></div>' +
+      '<b>Web 演示模式</b><span>项目群调度内核仅在桌面端可用。</span></div>';
+    return;
+  }
+  // 内嵌视图不显示抽屉专属的关闭按钮：这里由「返回会话」和侧栏切换负责退出
+  body.classList.add('rt-panel-body');
+  renderRoundtablePanel(body);
+  const close = body.querySelector('#panelClose');
+  if (close) close.remove();
+  updateRoundtableLive();
+  void window.omnibox
+    .roundtableState()
+    .then((fresh) => {
+      if (aiWorkspaceView === 'groups') setRoundtableState(fresh);
+    })
+    .catch(() => {});
+}
+
 function rtGroupId() {
   return (roundtableStateCache && roundtableStateCache.activeGroupId) || rtGroups()[0].id;
 }
@@ -12194,9 +12337,8 @@ function setRoundtableState(s) {
   const prev = roundtableStateCache ? rtGroupSignature(roundtableStateCache) : '';
   roundtableStateCache = s;
   // 群列表变化（新建 / 切换 / 改名 / 成员变动）时重建横排栏；普通消息推送不动 DOM
-  if (prev !== rtGroupSignature(s) && isDrawerOpen() && panelKind === 'roundtable') {
-    renderGroupRail($('panelBody'));
-  }
+  const host = rtActiveBody();
+  if (prev !== rtGroupSignature(s) && host) renderGroupRail(host);
   renderRoundtableBar(s);
 }
 
@@ -12206,7 +12348,7 @@ function renderRoundtableBar(s) {
     badge = $('roundtableBadge');
   if (btn) btn.classList.toggle('rt-on', on);
   if (badge) badge.hidden = !on;
-  if (isDrawerOpen() && panelKind === 'roundtable') updateRoundtableLive();
+  if (rtActiveBody()) updateRoundtableLive();
 }
 
 async function rtApply(patch) {
@@ -12646,8 +12788,8 @@ function renderRoundtablePanel(body) {
 
 function updateRoundtableLive() {
   const s = roundtableStateCache;
-  const body = $('panelBody');
-  if (!s || !body || panelKind !== 'roundtable') return;
+  const body = rtActiveBody();
+  if (!s || !body) return;
   const esc = rtEsc;
   const members = (s.participants || []).length;
   const msgCount = (s.messages || []).length;
