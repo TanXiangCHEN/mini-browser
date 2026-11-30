@@ -8193,11 +8193,55 @@ body.ai-chat-fullscreen .ai-history {
   font-size: var(--fs-lg);
   cursor: pointer;
 }
+.ai-ext-tabs {
+  display: flex;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-3) 0;
+  border-bottom: 1px solid var(--border);
+}
+.ai-ext-tab {
+  flex: 1 1 0;
+  padding: var(--sp-1) var(--sp-2);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--ai-muted);
+  cursor: pointer;
+  font-size: var(--fs-xs);
+  font-family: inherit;
+}
+.ai-ext-tab:hover {
+  color: var(--text);
+}
+.ai-ext-tab.on {
+  color: var(--warm);
+  border-bottom-color: var(--warm);
+  font-weight: 600;
+}
 .ai-ext-body {
   display: flex;
   flex-direction: column;
   gap: var(--sp-3);
   padding: var(--sp-2) var(--sp-3);
+}
+.ai-ext-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.ai-ext-form input,
+.ai-ext-form select {
+  width: 100%;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--input);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-family: inherit;
+}
+.ai-ext-form .ai-ext-act {
+  align-self: flex-start;
 }
 .ai-ext-sec {
   display: flex;

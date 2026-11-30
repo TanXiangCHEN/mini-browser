@@ -11491,6 +11491,15 @@ async function renderAiCliPanel() {
 let aiExtTarget = '';
 let aiExtLastId = '';
 let aiExtResult = '';
+let aiExtTab = 'install';
+let aiExtMcpDraft = {
+  id: '',
+  name: '',
+  transport: 'stdio',
+  command: '',
+  args: '',
+  url: '',
+};
 let aiExtDocBound = false;
 
 function bindAiExtOutside() {
@@ -11507,7 +11516,12 @@ function bindAiExtOutside() {
   document.addEventListener('click', (ev) => {
     const box = $('aiExtPanel');
     if (!box || box.hidden) return;
-    if (box.contains(ev.target) || $('aiExtToggle')?.contains(ev.target)) return;
+    // 切标签会同步重建面板 DOM，冒泡到这里时原按钮已脱离树；
+    // composedPath 保留派发时的祖先链，避免把面板内点击误判为外部点击。
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+    const toggle = $('aiExtToggle');
+    if (path.includes(box) || (toggle && path.includes(toggle))) return;
+    if (box.contains(ev.target) || toggle?.contains(ev.target)) return;
     close();
   });
   document.addEventListener('keydown', (ev) => {
@@ -11614,41 +11628,68 @@ async function renderAiExtPanel() {
     const badge = rolled
       ? '<span class="ai-ext-badge danger">已回滚 · 纯本地</span>'
       : '<span class="ai-ext-badge ok">就绪</span>';
-    box.innerHTML =
-      '<div class="ai-ext-head"><b>扩展中心</b>' +
-      badge +
-      '<button class="ai-ext-close" type="button" data-ext="close" aria-label="关闭扩展面板">×</button></div>' +
-      '<div class="ai-ext-body">' +
+    const tabs = [
+      ['install', '安装'],
+      ['connect', '连接'],
+      ['call', '调用'],
+    ]
+      .map(
+        ([key, label]) =>
+          '<button class="ai-ext-tab' +
+          (aiExtTab === key ? ' on' : '') +
+          '" type="button" role="tab" aria-selected="' +
+          (aiExtTab === key ? 'true' : 'false') +
+          '" data-ext="tab" data-tab="' +
+          key +
+          '">' +
+          label +
+          '</button>',
+      )
+      .join('');
+
+    const missingDeps = [];
+    const installRows = bundled.length
+      ? bundled
+          .map((p) => {
+            const missing = Array.isArray(p.missing) ? p.missing : [];
+            for (const d of missing) if (!missingDeps.includes(d)) missingDeps.push(d);
+            return (
+              '<div class="ai-ext-item"><span class="ai-ext-item__name">' +
+              escapeHtml(String(p.name)) +
+              '</span><span class="ai-ext-item__state ' +
+              (p.available ? 'on' : '') +
+              '">' +
+              (p.available ? '可用' : '依赖未装') +
+              '</span>' +
+              (p.available
+                ? ''
+                : missing
+                    .map(
+                      (depId) =>
+                        '<button class="ai-ext-item__btn" type="button" data-ext="dep-install" data-id="' +
+                        escapeHtml(String(depId)) +
+                        '">安装依赖</button>',
+                    )
+                    .join('')) +
+              '</div>'
+            );
+          })
+          .join('')
+      : empty('暂无内置插件');
+    const installPane =
       '<div class="ai-ext-sec"><div class="ai-ext-sec__head">内置插件<span>' +
       bundled.length +
-      ' 个</span></div>' +
-      (bundled.length
-        ? bundled
-            .map(
-              (p) =>
-                '<div class="ai-ext-item"><span class="ai-ext-item__name">' +
-                escapeHtml(String(p.name)) +
-                '</span><span class="ai-ext-item__state ' +
-                (p.available ? 'on' : '') +
-                '">' +
-                (p.available ? '可用' : '依赖未装') +
-                '</span>' +
-                (p.available
-                  ? ''
-                  : (p.missing || [])
-                      .map(
-                        (depId) =>
-                          '<button class="ai-ext-item__btn" type="button" data-ext="dep-install" data-id="' +
-                          escapeHtml(String(depId)) +
-                          '">安装依赖</button>',
-                      )
-                      .join('')) +
-                '</div>',
-            )
-            .join('')
-        : empty('暂无内置插件')) +
+      ' 个' +
+      (missingDeps.length ? ' · ' + missingDeps.length + ' 项依赖待装' : '') +
+      '</span></div>' +
+      installRows +
       '</div>' +
-      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">插件<span>' +
+      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">安装说明<span>本机完成</span></div>' +
+      '<div class="ai-ext-empty">内置插件随应用发布，无需安装。办公四件套与本地语音需要 LibreOffice / faster-whisper，点上方「安装依赖」在本机受控安装；本机插件把 manifest.json 放到用户数据 plugins/ 目录后自动读取。</div>' +
+      '</div>';
+
+    const connectPane =
+      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">本机插件<span>' +
       plugins.length +
       ' 个</span></div>' +
       pluginRows +
@@ -11658,6 +11699,34 @@ async function renderAiExtPanel() {
       ' 个</span></div>' +
       mcpRows +
       '</div>' +
+      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">添加 MCP 连接<span>添加后需再点连接</span></div>' +
+      '<div class="ai-ext-form">' +
+      '<input id="extMcpId" type="text" maxlength="32" placeholder="id，如 notes" aria-label="MCP id" value="' +
+      escapeHtml(aiExtMcpDraft.id) +
+      '">' +
+      '<input id="extMcpName" type="text" maxlength="60" placeholder="名称" aria-label="MCP 名称" value="' +
+      escapeHtml(aiExtMcpDraft.name) +
+      '">' +
+      '<select id="extMcpTransport" aria-label="连接方式">' +
+      '<option value="stdio"' +
+      (aiExtMcpDraft.transport === 'stdio' ? ' selected' : '') +
+      '>stdio 进程</option>' +
+      '<option value="http"' +
+      (aiExtMcpDraft.transport === 'http' ? ' selected' : '') +
+      '>HTTP 服务</option></select>' +
+      '<input id="extMcpCommand" type="text" placeholder="命令（stdio），如 node" aria-label="MCP 命令" value="' +
+      escapeHtml(aiExtMcpDraft.command) +
+      '">' +
+      '<input id="extMcpArgs" type="text" placeholder="参数，空格分隔（stdio）" aria-label="MCP 参数" value="' +
+      escapeHtml(aiExtMcpDraft.args) +
+      '">' +
+      '<input id="extMcpUrl" type="text" placeholder="http(s) 地址（HTTP）" aria-label="MCP 地址" value="' +
+      escapeHtml(aiExtMcpDraft.url) +
+      '">' +
+      '<button class="ai-ext-act" type="button" data-ext="mcp-add">添加连接</button>' +
+      '</div></div>';
+
+    const callPane =
       '<div class="ai-ext-call"><div class="ai-ext-sec__head">调用工具<span>参数 key=value，空格分隔</span></div>' +
       '<div class="ai-ext-tools">' +
       chips +
@@ -11673,7 +11742,18 @@ async function renderAiExtPanel() {
           escapeHtml(aiExtResult) +
           '</div>'
         : '') +
-      '</div></div>' +
+      '</div>';
+
+    box.innerHTML =
+      '<div class="ai-ext-head"><b>扩展中心</b>' +
+      badge +
+      '<button class="ai-ext-close" type="button" data-ext="close" aria-label="关闭扩展面板">×</button></div>' +
+      '<div class="ai-ext-tabs" role="tablist" aria-label="扩展中心栏目">' +
+      tabs +
+      '</div>' +
+      '<div class="ai-ext-body" role="tabpanel">' +
+      (aiExtTab === 'install' ? installPane : aiExtTab === 'connect' ? connectPane : callPane) +
+      '</div>' +
       '<div class="ai-ext-foot"><span>外部输出只作数据 · 连接只在本机显式操作</span><span>' +
       '<button type="button" data-ext="config">插件 / MCP 配置</button>' +
       '<button type="button" data-ext="config" data-cat="security">安全回滚</button>' +
@@ -12403,6 +12483,20 @@ function renderAiChatPanel(body) {
     const act = btn.getAttribute('data-ext');
     const id = btn.getAttribute('data-id');
     try {
+      if (act === 'tab') {
+        aiExtTab = btn.getAttribute('data-tab') || 'install';
+        // 切标签会重建 DOM：先存下未提交的 MCP 表单内容，避免用户白填
+        aiExtMcpDraft = {
+          id: ($('extMcpId')?.value || '').trim(),
+          name: ($('extMcpName')?.value || '').trim(),
+          transport: $('extMcpTransport')?.value || 'stdio',
+          command: ($('extMcpCommand')?.value || '').trim(),
+          args: ($('extMcpArgs')?.value || '').trim(),
+          url: ($('extMcpUrl')?.value || '').trim(),
+        };
+        void renderAiExtPanel();
+        return;
+      }
       if (act === 'close') {
         box.hidden = true;
         $('aiExtToggle')?.setAttribute('aria-expanded', 'false');
@@ -12461,6 +12555,38 @@ function renderAiChatPanel(body) {
         toast(r?.ok ? (on ? '连接已启用' : '连接已停用') : '开关失败');
         void renderAiExtPanel();
         void renderAiCliPanel();
+        return;
+      }
+      if (act === 'mcp-add') {
+        const raw = {
+          id: ($('extMcpId')?.value || '').trim(),
+          name: ($('extMcpName')?.value || '').trim(),
+          transport: $('extMcpTransport')?.value || 'stdio',
+        };
+        if (raw.transport === 'stdio') {
+          raw.command = ($('extMcpCommand')?.value || '').trim();
+          raw.args = ($('extMcpArgs')?.value || '').trim().split(/\s+/).filter(Boolean);
+        } else {
+          raw.url = ($('extMcpUrl')?.value || '').trim();
+        }
+        const r = await window.omnibox.cliMcpAdd(raw);
+        toast(
+          r?.ok
+            ? '连接已添加，回到「连接」列表点「连接」建立会话'
+            : '添加失败：' + String(r?.msg || '请检查配置'),
+        );
+        if (r?.ok) {
+          aiExtMcpDraft = {
+            id: '',
+            name: '',
+            transport: raw.transport,
+            command: '',
+            args: '',
+            url: '',
+          };
+          void renderAiCliPanel();
+        }
+        void renderAiExtPanel();
         return;
       }
       if (act === 'config') {

@@ -1858,6 +1858,14 @@ check('右下角扩展中心：标志按钮 + 连接/调用/配置面板 + 工�
   has(app, 'data-ext="mcp-connect"');
   has(app, 'data-ext="call"');
   has(app, 'data-ext="config"');
+  // 面板分「安装 / 连接 / 调用」三栏：依赖安装与 MCP 新增连接都在面板内完成
+  has(app, 'data-ext="tab" data-tab=');
+  has(app, "aiExtTab === 'install'");
+  has(app, 'data-ext="dep-install"');
+  has(app, 'data-ext="mcp-add"');
+  has(app, 'window.omnibox.cliMcpAdd(raw)');
+  has(css, '.ai-ext-tabs');
+  has(css, '.ai-ext-tab.on');
   has(app, 'window.omnibox.cliToolList()');
   has(app, 'window.omnibox.cliToolCall(');
   has(app, 'window.omnibox.cliToolResult(');

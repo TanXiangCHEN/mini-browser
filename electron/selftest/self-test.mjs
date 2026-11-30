@@ -751,6 +751,26 @@ export async function selfTest(deps) {
               await new Promise((r) => setTimeout(r, 250));
               out.opened = !panel.hidden && btn.getAttribute('aria-expanded') === 'true';
               out.title = panel.textContent.slice(0, 40);
+              const tabs = [...panel.querySelectorAll('[data-ext="tab"]')];
+              out.tabs = tabs.map((t) => t.dataset.tab).join(',');
+              out.installTab = !!(panel.querySelector('[data-tab="install"].on') &&
+                /内置插件/.test(panel.textContent));
+              const waitFor = async (test) => {
+                for (let i = 0; i < 30; i++) {
+                  if (test()) return true;
+                  await new Promise((r) => setTimeout(r, 100));
+                }
+                return false;
+              };
+              // 面板重建后旧按钮引用失效，每次都从当前 DOM 重新取
+              panel.querySelector('[data-tab="connect"]')?.click();
+              await waitFor(() => !!document.getElementById('extMcpId'));
+              out.connectTab = !!(document.getElementById('extMcpId') &&
+                panel.querySelector('[data-ext="mcp-add"]'));
+              panel.querySelector('[data-tab="call"]')?.click();
+              await waitFor(() => !!document.getElementById('aiExtArgs'));
+              out.callTab = !!(document.getElementById('aiExtArgs') &&
+                panel.querySelector('[data-ext="call"]'));
               const cat = window.omnibox && typeof window.omnibox.cliToolList === 'function'
                 ? await window.omnibox.cliToolList() : null;
               out.hasCatalog = !!cat && Array.isArray(cat.plugins) && Array.isArray(cat.mcp);
@@ -766,6 +786,10 @@ export async function selfTest(deps) {
         extUi.hasPanel &&
         extUi.opened &&
         extUi.hasCatalog &&
+        extUi.tabs === "install,connect,call" &&
+        extUi.installTab &&
+        extUi.connectTab &&
+        extUi.callTab &&
         /扩展中心/.test(extUi.title || "");
       log(`右下角扩展中心：${JSON.stringify(extUi)}`);
       log(`右下角扩展中心：${ok ? "OK" : "异常"}`);
