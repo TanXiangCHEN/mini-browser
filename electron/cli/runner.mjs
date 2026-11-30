@@ -16,6 +16,7 @@ import { execFile as nodeExecFile, spawn as nodeSpawn } from "node:child_process
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { TRANSCRIBE_CODE } from "./deps.mjs";
 
 const DEFAULT_TIMEOUT = 20000;
 const MAX_OUTPUT = 4000;
@@ -33,6 +34,16 @@ const TEMPLATES = Object.freeze({
   },
   "blender.version": { exe: "blender", args: ["--version"], capture: true },
   "gimp.version": { exe: "gimp", args: ["--version"], capture: true },
+  // 内置插件 Local Whisper：固定转写代码 + 隔离 venv 解释器（由 resolveExe 注入），
+  // 不接受页面/模型传 exe 或任意代码；依赖未探测到时命令不暴露给模型。
+  "whisper.transcribe": {
+    exe: "python",
+    exeKey: "whisper",
+    args: (t) => ["-c", TRANSCRIBE_CODE, t.file],
+    needFile: true,
+    capture: true,
+    timeoutMs: 120000,
+  },
 });
 
 const SECRET_RE = /(sk-[a-z0-9_-]{6,}|api[_-]?key\s*[:=]\s*\S+)/gi;
@@ -45,12 +56,14 @@ function mask(s) {
  * @param {Function} deps.resolveRef  (@token) => absolute path | null —— 只认白名单
  * @param {Function} deps.execFile    可选，node:child_process.execFile 的注入点
  * @param {Function} deps.spawn       可选，node:child_process.spawn 的注入点
+ * @param {Function} deps.resolveExe  (exeKey) => absolute path | null —— 模板 exe 覆盖（如隔离 venv）
  * @param {Function} deps.log
  */
 export function createLocalRunner({
   resolveRef,
   execFile,
   spawn,
+  resolveExe,
   log,
   timeoutMs = DEFAULT_TIMEOUT,
   makeTempDir,
@@ -82,7 +95,7 @@ export function createLocalRunner({
     return { flags, pos };
   }
 
-  async function capture(exe, args) {
+  async function capture(exe, args, ms = timeoutMs) {
     return new Promise((resolve) => {
       let done = false;
       const finish = (v) => {
@@ -95,7 +108,7 @@ export function createLocalRunner({
         child = exec(
           exe,
           args,
-          { timeout: timeoutMs, maxBuffer: MAX_OUTPUT * 2, windowsHide: true },
+          { timeout: ms, maxBuffer: MAX_OUTPUT * 2, windowsHide: true },
           (err, stdout, stderr) => {
             const raw = String(stdout || "") + String(stderr || "");
             const text = mask(raw).slice(0, MAX_OUTPUT);
@@ -164,8 +177,16 @@ export function createLocalRunner({
     } catch (e) {
       return { ok: false, code: "BAD_ARGS", msg: mask(String(e?.message || e)).slice(0, 200) };
     }
-    logger("[cli-runner] " + tpl.exe + " " + args.map((a) => (a === file ? "<ref>" : a)).join(" "));
-    const result = tpl.capture ? await capture(tpl.exe, args) : detach(tpl.exe, args);
+    // exe 仍来自模板常量；exeKey 只允许注入的 resolveExe 覆盖为受控解释器路径。
+    // 覆盖返回空说明隔离 venv 未建，回落模板自带的常量 exe（系统 python）。
+    let exe = tpl.exe;
+    if (tpl.exeKey && typeof resolveExe === "function") {
+      exe = resolveExe(tpl.exeKey) || tpl.exe;
+    }
+    logger("[cli-runner] " + exe + " " + args.map((a) => (a === file ? "<ref>" : a)).join(" "));
+    const result = tpl.capture
+      ? await capture(exe, args, tpl.timeoutMs || timeoutMs)
+      : detach(exe, args);
     if (outDir && result.ok) result.text += "\n输出目录：" + outDir;
     return result;
   }

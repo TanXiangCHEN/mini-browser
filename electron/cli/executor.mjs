@@ -364,9 +364,12 @@ export function createCliExecutor({
         );
       }
       const cmdDef = def.commands[parsed.cmd];
+      // 内置插件：命令定义里带 bundled.exec，由 gate 分流到 browser 语义层 / runner / skill 扫描。
+      // 与 P2 外部插件同样进闸；只是执行面来自代码常量，不读 manifest、不执行脚本。
+      const isBundled = resolved.kind === "bundled" && cmdDef.bundled;
       // P2 插件：target 是 runner 固定模板的 "app.cmd"，预设参数在前、用户输入在后。
       // 插件不定义 exe，最终执行仍走 runner 白名单与 @ 引用白名单。
-      const isPlugin = resolved.kind === "plugin" && cmdDef.target;
+      const isPlugin = !isBundled && resolved.kind === "plugin" && cmdDef.target;
       // P3 MCP：外部工具不信任服务端 readOnlyHint，一律 mutating 进同一确认闸；
       // 调用参数只做 key=value 收集，类型校验与正文封顶在 mcp-client 内完成。
       const isMcp = resolved.kind === "mcp" && cmdDef.mcp;
@@ -374,14 +377,16 @@ export function createCliExecutor({
       const targetCmd = isPlugin ? cmdDef.target.split(".").slice(1).join(".") : parsed.cmd;
       const execTask = isMcp
         ? { mcp: { ...cmdDef.mcp, args: mcpKvArgs(parsed.argv) } }
-        : isPlugin
-          ? {
-              app: targetApp,
-              cmd: targetCmd,
-              argv: [...(cmdDef.presetArgs || []), ...parsed.argv],
-              plugin: def.id,
-            }
-          : undefined;
+        : isBundled
+          ? { bundled: { ...cmdDef.bundled, argv: parsed.argv } }
+          : isPlugin
+            ? {
+                app: targetApp,
+                cmd: targetCmd,
+                argv: [...(cmdDef.presetArgs || []), ...parsed.argv],
+                plugin: def.id,
+              }
+            : undefined;
       // P5 权限分级：外部来源（mcp）强制写操作、插件依清单，用户只能降级不能提权。
       // 不传 security 时沿用既有 isMcp?true 判定，行为不变。
       const mutating = isMcp
@@ -389,6 +394,8 @@ export function createCliExecutor({
         : security && typeof security.mustConfirm === "function"
           ? security.mustConfirm(resolved.kind, !!cmdDef.mutating)
           : !!cmdDef.mutating;
+      // bundled 不进 security.mustConfirm 的提权分支：它是随应用发布的可信本地能力，
+      // 但仍按命令声明的 mutating 进同一确认闸，外部无法绕过。
       const submitted = gate
         ? gate.submit({
             app: def.id,

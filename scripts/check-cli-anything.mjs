@@ -30,6 +30,13 @@ import { createAiChatConfig } from '../electron/aichat/config.mjs';
 import { createRegistry, SOFTWARE, appById } from '../electron/cli/registry.mjs';
 import { createSources, SOURCE_KINDS } from '../electron/cli/sources.mjs';
 import { createPlugins, validateManifest } from '../electron/cli/plugins.mjs';
+import { createBundledPlugins, BUNDLED } from '../electron/cli/bundled.mjs';
+import {
+  createDependencyManager,
+  DEPENDENCIES,
+  venvPython,
+  TRANSCRIBE_CODE,
+} from '../electron/cli/deps.mjs';
 import { createCliGate } from '../electron/cli/gate.mjs';
 import { createSecurity, gateAuditSink } from '../electron/cli/security.mjs';
 import { createMcpServers, validateServer } from '../electron/cli/mcp-servers.mjs';
@@ -1430,6 +1437,145 @@ check('P5 接线：wire 总闸/审计 sink/IPC、preload 六接口、设置安�
   const css = read('app.css');
   has(css, '.cli-security-flags');
   has(css, '.cli-audit-list');
+  return true;
+});
+
+check('右下角扩展中心：清单按回滚总闸过滤 + 手动调用复用 executor/gate', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  const pre = read('electron/preload.cjs');
+  has(wire, 'cliSecurity.isAllowed("plugin")');
+  has(wire, 'cliSecurity.isAllowed("mcp")');
+  has(wire, 'cliMcpClient.toolList(s.id)');
+  has(wire, 'cliExecutor.runOne(');
+  has(wire, 'cliSources.has(appId)');
+  has(wire, 'cliGate.result(id)');
+  has(pre, "'cli:tool-call'");
+  return true;
+});
+
+asyncChecks.push(async () => {
+  const { createBundledPlugins, BUNDLED } = await import('../electron/cli/bundled.mjs');
+  const ids = BUNDLED.map((p) => p.id);
+  for (const need of [
+    'agent-browser',
+    'office-suite',
+    'local-whisper',
+    'skill-scanner',
+    'find-skills',
+  ])
+    if (!ids.includes(need)) throw new Error('内置插件缺：' + need);
+  const b = createBundledPlugins({
+    probe: async () => false,
+    runBrowser: async (action) => ({ ok: true, text: 'browser:' + action }),
+    runRunner: async (task) => ({ ok: true, text: 'runner:' + task.app + '.' + task.cmd }),
+    skillDirs: [],
+  });
+  await b.refresh();
+  const snap = b.snapshot();
+  const byId = Object.fromEntries(snap.installed.map((p) => [p.id, p]));
+  if (!byId['agent-browser'].available) throw new Error('browser 语义层应恒可用');
+  if (!byId['office-suite'].available || !byId['office-suite'].missing.includes('libreoffice'))
+    throw new Error('LibreOffice 未装应如实标注');
+  if (!byId['local-whisper'].available || byId['local-whisper'].missing.length !== 1)
+    throw new Error('Whisper 未装应如实标注（faster-whisper 单依赖）');
+  if (!byId['skill-scanner'].available || !byId['find-skills'].available)
+    throw new Error('技能扫描应恒可用');
+  // 依赖未装的命令不可见、不可调用
+  const off = b.appById('office-suite');
+  if (off && Object.keys(off.commands).length) throw new Error('依赖未装的命令不应暴露');
+  const denied = await b.run({ plugin: 'office-suite', cmd: 'toPdf' });
+  if (!denied.ok || denied.code !== 'UNKNOWN_BUNDLED_COMMAND')
+    throw new Error('未装依赖调用应被拒绝');
+  // browser 命令走 toAction 白名单；skill 只读扫描与检索
+  const snapB = await b.run({ plugin: 'agent-browser', cmd: 'snapshot' });
+  if (!snapB.ok || snapB.text !== 'browser:snapshot') throw new Error('browser 命令应走语义层');
+  const skills = await b.run({ plugin: 'skill-scanner', cmd: 'scan' });
+  if (!skills.ok || !skills.text.includes('Agent Browser')) throw new Error('技能清单应含内置插件');
+  const found = await b.run({ plugin: 'find-skills', cmd: 'find', argv: ['Whisper'] });
+  if (!found.ok || !found.text.includes('Local Whisper')) throw new Error('Find skills 应检索');
+  // 来源层：内置插件属于可信本地态，不受 P5 回滚影响
+  const dir = mkdtempSync(join(tmpdir(), 'mb-bundled-'));
+  const sec = createSecurity({ file: join(dir, 'sec.json'), auditFile: join(dir, 'audit.jsonl') });
+  sec.rollback();
+  const src = createSources({ bundled: b, security: sec });
+  if (!src.has('agent-browser')) throw new Error('回滚后内置插件仍应可见');
+  if (src.resolve('find-skills').kind !== 'bundled') throw new Error('内置来源 kind 应为 bundled');
+  rmSync(dir, { recursive: true, force: true });
+  return true;
+});
+
+check('内置插件接线：sources/executor/gate/wire/preload 全链一致', () => {
+  const sources = read('electron/cli/sources.mjs');
+  const exec = read('electron/cli/executor.mjs');
+  const wire = read('electron/aichat/wire.mjs');
+  const pre = read('electron/preload.cjs');
+  has(sources, 'BUNDLED: "bundled"');
+  has(sources, 'deps.bundled');
+  has(sources, 'SOURCE_KINDS.BUNDLED');
+  has(exec, 'resolved.kind === "bundled"');
+  has(exec, '{ bundled:');
+  has(wire, 'createBundledPlugins');
+  has(wire, '"cli:bundled-list"');
+  has(wire, 'task?.bundled');
+  has(wire, 'DEPENDENCY_MISSING');
+  has(pre, 'cliBundledList:');
+  return true;
+});
+
+check('依赖管理：声明式清单 / 白名单安装 / 探测 / venv 解释器', async () => {
+  const ids = Object.keys(DEPENDENCIES);
+  if (!ids.includes('libreoffice') || !ids.includes('whisper'))
+    throw new Error('依赖声明缺 libreoffice/whisper');
+  if (DEPENDENCIES.libreoffice.install.cmd !== 'winget')
+    throw new Error('LibreOffice 安装应走 winget 固定命令');
+  if (!TRANSCRIBE_CODE.includes('faster_whisper') || !TRANSCRIBE_CODE.includes('sys.argv[1]'))
+    throw new Error('转写代码必须走固定常量 + argv 文件路径');
+  if (!TRANSCRIBE_CODE.includes('HF_HUB_OFFLINE') || !TRANSCRIBE_CODE.includes("'model'"))
+    throw new Error('转写必须本地模型 + 离线，不联网');
+  if (!DEPENDENCIES.whisper.packages.some((p) => p.startsWith('av==')))
+    throw new Error('必须锁定兼容 av 版本，避免 av 19+ 的 metadata_errors 不兼容');
+  const dir = mkdtempSync(join(tmpdir(), 'mb-deps-'));
+  let spawned = [];
+  const dm = createDependencyManager({
+    userDataDir: dir,
+    probe: async (s) => s?.kind === 'version' && Array.isArray(s.args) && s.args.includes('-c'),
+    spawn: (cmd, args) => {
+      spawned.push({ cmd, args });
+      return {
+        stdout: { on() {} },
+        stderr: { on() {} },
+        on(ev, cb) {
+          if (ev === 'close') setImmediate(() => cb(0));
+        },
+        kill() {},
+      };
+    },
+  });
+  const st = await dm.state();
+  if (!Array.isArray(st.entries) || st.entries.some((e) => typeof e.installed !== 'boolean'))
+    throw new Error('依赖状态应逐条返回 installed 布尔');
+  const bad = await dm.install('../../evil');
+  if (bad.ok || bad.code !== 'UNKNOWN_DEP') throw new Error('非白名单依赖必须拒绝');
+  if (spawned.length) throw new Error('非法依赖不得触发任何安装命令');
+  if (!dm.resolveExe('whisper') && typeof venvPython !== 'function')
+    throw new Error('应有 venv 解释器解析');
+  // 注入的 probe 把 whisper 探测为已装，因此安装请求应直接返回 ALREADY_INSTALLED
+  const already = await dm.install('whisper');
+  if (!already.ok || already.code !== 'ALREADY_INSTALLED') throw new Error('已装依赖不应重复安装');
+  // 接线：wire 注册 deps IPC、runner 模板 exeKey、bundled 注入 deps
+  const wire = readFileSync(join(ROOT, 'electron', 'aichat', 'wire.mjs'), 'utf8');
+  const runner = readFileSync(join(ROOT, 'electron', 'cli', 'runner.mjs'), 'utf8');
+  const pre = readFileSync(join(ROOT, 'electron', 'preload.cjs'), 'utf8');
+  if (!/registerUiHandler\(\s*['"]cli:deps-state['"]/.test(wire))
+    throw new Error('wire 缺 cli:deps-state');
+  if (!/registerUiHandler\(\s*['"]cli:deps-install['"]/.test(wire))
+    throw new Error('wire 缺 cli:deps-install');
+  if (!wire.includes('deps: cliDeps')) throw new Error('bundled 未注入依赖管理器');
+  if (!wire.includes('resolveExe: (key) => cliDeps.resolveExe(key)'))
+    throw new Error('runner 未接到隔离 venv 解释器');
+  if (!runner.includes('exeKey: "whisper"')) throw new Error('语音模板缺 exeKey');
+  if (!pre.includes('cliDepsState:') || !pre.includes('cliDepsInstall:'))
+    throw new Error('preload 缺依赖管理接口');
   return true;
 });
 

@@ -1846,6 +1846,69 @@ check('P5 安全加固 UI：设置安全分区 + 回滚按钮 + 审计容器 + �
   return true;
 });
 
+check('右下角扩展中心：标志按钮 + 连接/调用/配置面板 + 工具清单 IPC', () => {
+  const app = read('app.js');
+  const css = read('app.css');
+  const pre = read('electron/preload.cjs');
+  const wire = read('electron/aichat/wire.mjs');
+  has(app, 'id="aiExtToggle"');
+  has(app, 'id="aiExtPanel"');
+  has(app, 'function renderAiExtPanel');
+  has(app, 'data-ext="plugin-toggle"');
+  has(app, 'data-ext="mcp-connect"');
+  has(app, 'data-ext="call"');
+  has(app, 'data-ext="config"');
+  has(app, 'window.omnibox.cliToolList()');
+  has(app, 'window.omnibox.cliToolCall(');
+  has(app, 'window.omnibox.cliToolResult(');
+  has(css, '.ai-ext-panel');
+  has(css, '.ai-ext-btn');
+  has(pre, 'cliToolList: ()');
+  has(pre, 'cliToolCall: (target, args)');
+  has(pre, 'cliToolResult: (id)');
+  has(wire, '"cli:tool-list"');
+  has(wire, '"cli:tool-call"');
+  has(wire, '"cli:tool-result"');
+  return true;
+});
+
+check('内置插件 UI：设置分区 + 右下角内置工具 + 依赖状态 + 接线', () => {
+  const app = read('app.js');
+  const css = read('app.css');
+  const pre = read('electron/preload.cjs');
+  const wire = read('electron/aichat/wire.mjs');
+  has(app, 'cliBundledList');
+  has(app, 'function renderCliBundledList');
+  has(app, 'window.omnibox.cliBundledList()');
+  has(app, '依赖未安装');
+  has(app, '内置插件');
+  has(app, 'cat.bundled');
+  has(app, "t.kind === 'bundled'");
+  has(css, '.cli-bundled-tag');
+  has(css, '.cli-bundled-state');
+  has(pre, 'cliBundledList:');
+  has(wire, '"cli:bundled-list"');
+  has(wire, 'bundled: cliBundled.snapshot()');
+  return true;
+});
+
+check('依赖安装 UI：设置页状态/安装按钮 + 右下角扩展面板一键安装', () => {
+  const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  const wire = readFileSync(join(ROOT, 'electron', 'aichat', 'wire.mjs'), 'utf8');
+  const pre = readFileSync(join(ROOT, 'electron', 'preload.cjs'), 'utf8');
+  has(app, 'id="cliDepsList"');
+  has(app, 'async function renderCliDeps()');
+  has(app, 'window.omnibox.cliDepsState()');
+  has(app, 'window.omnibox.cliDepsInstall(id)');
+  has(app, 'data-ext="dep-install"');
+  has(app, "act === 'dep-install'");
+  has(wire, '"cli:deps-state"');
+  has(wire, '"cli:deps-install"');
+  has(pre, "cliDepsState: () => ipcRenderer.invoke('cli:deps-state')");
+  has(pre, "cliDepsInstall: (id) => ipcRenderer.invoke('cli:deps-install', { id })");
+  return true;
+});
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);
 if (failures.length) {
   console.log('失败项：' + failures.join('；'));

@@ -4323,6 +4323,8 @@ function renderPanel(kind) {
 
   if (kind === 'settings') {
     renderSettingsPanel(body);
+    void renderCliBundledList();
+    void renderCliDeps();
     void renderCliPluginList();
     void renderCliMcpList();
     void renderCliSecurity();
@@ -5735,6 +5737,117 @@ function syncUpdateDot(show) {
   if (dot) dot.hidden = !show;
 }
 
+/** 内置插件：清单来自代码常量，依赖状态来自主进程真实探测；未装依赖如实标注 */
+async function renderCliBundledList() {
+  const host = $('cliBundledList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliBundledList !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：内置插件仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliBundledList();
+    const installed = Array.isArray(snap?.plugins?.installed) ? snap.plugins.installed : [];
+    const skills = Array.isArray(snap?.skills) ? snap.skills.length : 0;
+    if (!installed.length) {
+      host.innerHTML = '<span class="muted">内置插件清单读取失败</span>';
+      return;
+    }
+    host.innerHTML =
+      installed
+        .map(
+          (p) =>
+            '<div class="cli-plugin-item" data-bundled="' +
+            escapeHtml(String(p.id)) +
+            '"><span class="cli-plugin-name">' +
+            escapeHtml(String(p.name)) +
+            ' · v' +
+            escapeHtml(String(p.version)) +
+            '<span class="cli-bundled-tag">内置</span></span><span class="cli-plugin-cmds">' +
+            (p.available
+              ? escapeHtml((p.commands || []).join(' · '))
+              : '依赖未安装：' + escapeHtml((p.missing || []).join('、')) + ' · 不可调用') +
+            '</span><span class="cli-bundled-state ' +
+            (p.available ? 'ok' : 'off') +
+            '">' +
+            (p.available ? '可用' : '不可用') +
+            '</span></div>',
+        )
+        .join('') +
+      '<div class="cli-bundled-summary">本机可扫描到 ' +
+      skills +
+      ' 个技能（含内置插件），Skill scanner / Find skills 只读清单、不执行内容。</div>';
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">内置插件读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+}
+
+/** 内置插件依赖：真实探测 + 受控一键安装；安装后重刷内置插件与扩展面板 */
+async function renderCliDeps() {
+  const host = $('cliDepsList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliDepsState !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：依赖安装仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliDepsState();
+    const entries = Array.isArray(snap?.entries) ? snap.entries : [];
+    if (!entries.length) {
+      host.innerHTML = '<span class="muted">依赖状态读取失败</span>';
+      return;
+    }
+    host.innerHTML = entries
+      .map((d) => {
+        const on = !!d.installed;
+        const busy = !!d.inProgress;
+        return (
+          '<div class="cli-deps-item" data-dep="' +
+          escapeHtml(String(d.id)) +
+          '"><span class="cli-deps-name">' +
+          escapeHtml(String(d.label)) +
+          '<small>' +
+          escapeHtml(String((d.plugins || []).join('、'))) +
+          '</small></span><span class="cli-deps-state ' +
+          (on ? 'ok' : 'off') +
+          '">' +
+          (on ? '已就绪' : busy ? '安装中…' : '未安装') +
+          '</span><button type="button" class="btn ghost cli-deps-install" data-install="' +
+          escapeHtml(String(d.id)) +
+          '"' +
+          (on || busy ? ' disabled' : '') +
+          '>' +
+          (on ? '已安装' : busy ? '安装中…' : '安装') +
+          '</button></div>' +
+          (on ? '' : '<div class="cli-deps-hint">' + escapeHtml(String(d.hint || '')) + '</div>')
+        );
+      })
+      .join('');
+    host.querySelectorAll('.cli-deps-install').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-install');
+        if (!id) return;
+        btn.disabled = true;
+        btn.textContent = '安装中…';
+        try {
+          const r = await window.omnibox.cliDepsInstall(id);
+          toast(r?.ok ? '依赖安装完成，已重新探测' : '安装失败：' + String(r?.msg || '未知错误'));
+        } catch (e) {
+          toast('安装失败：' + String(e?.message || e));
+        } finally {
+          void renderCliDeps();
+          void renderCliBundledList();
+          if (typeof renderAiExtPanel === 'function') void renderAiExtPanel();
+        }
+      });
+    });
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">依赖状态读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+}
+
 /** P2 插件管理：列表来自主进程真实扫描，不伪造插件；开关走 cli:plugin-toggle */
 async function renderCliPluginList() {
   const host = $('cliPluginList');
@@ -6352,6 +6465,14 @@ function renderSettingsPanel(body) {
 
     <div class="set-group">
       <h3>AI 工作模式 · 插件</h3>
+      <div class="set-row col">
+        <div class="lbl">内置插件<small>随应用发布，不用安装。依赖本机软件的插件在未安装时会明确标注、无法调用；技能扫描只读本机技能清单，不执行技能内容。</small></div>
+        <div id="cliBundledList" class="cli-plugin-list"><span class="muted">读取中…</span></div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">依赖安装<small>办公四件套需要 LibreOffice、本地语音需要隔离环境中的 faster-whisper。点「安装」在本机受控安装并自动重新探测；不上传任何数据，也不会执行模型给出的命令。</small></div>
+        <div id="cliDepsList" class="cli-deps-list"><span class="muted">读取中…</span></div>
+      </div>
       <div class="set-row col">
         <div class="lbl">本机插件<small>插件是放在用户数据 plugins 目录的命令预设包；只映射已白名单的本机命令，不执行脚本、不联网。写操作仍需在工作模式面板里手动确认。</small></div>
         <div id="cliPluginList" class="cli-plugin-list"><span class="muted">读取中…</span></div>
@@ -11338,6 +11459,203 @@ async function renderAiCliPanel() {
   }
 }
 
+/* 右下角扩展面板：插件 / MCP 的手动连接、调用与配置入口。
+   清单只来自主进程真实状态；外部工具输出仅作数据展示，不会进入对话上下文。 */
+let aiExtTarget = '';
+let aiExtLastId = '';
+let aiExtResult = '';
+let aiExtDocBound = false;
+
+function bindAiExtOutside() {
+  if (aiExtDocBound) return;
+  aiExtDocBound = true;
+  const close = () => {
+    const box = $('aiExtPanel');
+    if (!box || box.hidden) return;
+    box.hidden = true;
+    const t = $('aiExtToggle');
+    t?.setAttribute('aria-expanded', 'false');
+    t?.classList.remove('on');
+  };
+  document.addEventListener('click', (ev) => {
+    const box = $('aiExtPanel');
+    if (!box || box.hidden) return;
+    if (box.contains(ev.target) || $('aiExtToggle')?.contains(ev.target)) return;
+    close();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') close();
+  });
+}
+
+async function renderAiExtPanel() {
+  const box = $('aiExtPanel');
+  if (!box || box.hidden) return;
+  const empty = (msg) => '<div class="ai-ext-empty">' + escapeHtml(msg) + '</div>';
+  if (!window.omnibox || typeof window.omnibox.cliToolList !== 'function') {
+    box.innerHTML = empty('Web 演示：扩展面板仅在桌面端可用');
+    return;
+  }
+  box.innerHTML = empty('正在读取本机扩展…');
+  try {
+    const cat = await window.omnibox.cliToolList();
+    if (!box || box.hidden) return;
+    const plugins = Array.isArray(cat?.plugins) ? cat.plugins : [];
+    const mcp = Array.isArray(cat?.mcp) ? cat.mcp : [];
+    const bundled = Array.isArray(cat?.bundled) ? cat.bundled : [];
+    const tools = [];
+    for (const p of bundled)
+      for (const c of p.commands || [])
+        tools.push({ ...c, kind: 'bundled', available: c.available !== false });
+    for (const p of plugins) for (const c of p.commands || []) tools.push({ ...c, kind: 'plugin' });
+    for (const s of mcp) for (const t of s.tools || []) tools.push({ ...t, kind: 'mcp' });
+    if (!aiExtTarget || !tools.some((t) => t.id === aiExtTarget)) aiExtTarget = tools[0]?.id || '';
+
+    const pluginRows = plugins.length
+      ? plugins
+          .map(
+            (p) =>
+              '<div class="ai-ext-item"><span class="ai-ext-item__name">' +
+              escapeHtml(String(p.name || p.id)) +
+              ' <em>' +
+              escapeHtml(String(p.id)) +
+              '</em></span><span class="ai-ext-item__state ' +
+              (p.enabled ? 'on' : '') +
+              '">' +
+              (p.enabled ? '已启用' : '已停用') +
+              '</span><button class="ai-ext-item__btn" type="button" data-ext="plugin-toggle" data-id="' +
+              escapeHtml(String(p.id)) +
+              '" data-on="' +
+              (p.enabled ? '1' : '0') +
+              '">' +
+              (p.enabled ? '停用' : '启用') +
+              '</button></div>',
+          )
+          .join('')
+      : empty('未安装插件 · 放到用户数据 plugins/ 目录后重新打开');
+
+    const mcpRows = mcp.length
+      ? mcp
+          .map(
+            (s) =>
+              '<div class="ai-ext-item"><span class="ai-ext-item__name">' +
+              escapeHtml(String(s.name || s.id)) +
+              ' <em>' +
+              escapeHtml(String(s.id)) +
+              '</em></span><span class="ai-ext-item__state ' +
+              (s.connected ? 'on' : '') +
+              '">' +
+              (s.connected ? '已连接 · ' + (s.tools || []).length + ' 工具' : '未连接') +
+              '</span><button class="ai-ext-item__btn" type="button" data-ext="mcp-connect" data-id="' +
+              escapeHtml(String(s.id)) +
+              '" data-on="' +
+              (s.connected ? '1' : '0') +
+              '">' +
+              (s.connected ? '断开' : '连接') +
+              '</button><button class="ai-ext-item__btn" type="button" data-ext="mcp-toggle" data-id="' +
+              escapeHtml(String(s.id)) +
+              '" data-on="' +
+              (s.enabled ? '1' : '0') +
+              '">' +
+              (s.enabled ? '停用' : '启用') +
+              '</button></div>',
+          )
+          .join('')
+      : empty('未配置 MCP 连接 · 点下方「MCP 配置」添加后再连接');
+
+    const chips = tools.length
+      ? tools
+          .map(
+            (t) =>
+              '<button class="ai-ext-tool' +
+              (t.id === aiExtTarget ? ' on' : '') +
+              '" type="button" data-ext="tool" data-id="' +
+              escapeHtml(String(t.id)) +
+              '" title="' +
+              escapeHtml(String(t.label || t.name)) +
+              '">' +
+              escapeHtml(String(t.label || t.name)) +
+              '<small>' +
+              (t.kind === 'mcp' ? 'MCP' : t.kind === 'bundled' ? '内置' : '插件') +
+              (t.available === false ? ' · 依赖未装' : '') +
+              '</small></button>',
+          )
+          .join('')
+      : empty('连接插件或 MCP 后即可在这里调用');
+
+    const rolled = !!cat?.rolledBack;
+    const badge = rolled
+      ? '<span class="ai-ext-badge danger">已回滚 · 纯本地</span>'
+      : '<span class="ai-ext-badge ok">就绪</span>';
+    box.innerHTML =
+      '<div class="ai-ext-head"><b>扩展中心</b>' +
+      badge +
+      '<button class="ai-ext-close" type="button" data-ext="close" aria-label="关闭扩展面板">×</button></div>' +
+      '<div class="ai-ext-body">' +
+      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">内置插件<span>' +
+      bundled.length +
+      ' 个</span></div>' +
+      (bundled.length
+        ? bundled
+            .map(
+              (p) =>
+                '<div class="ai-ext-item"><span class="ai-ext-item__name">' +
+                escapeHtml(String(p.name)) +
+                '</span><span class="ai-ext-item__state ' +
+                (p.available ? 'on' : '') +
+                '">' +
+                (p.available ? '可用' : '依赖未装') +
+                '</span>' +
+                (p.available
+                  ? ''
+                  : (p.missing || [])
+                      .map(
+                        (depId) =>
+                          '<button class="ai-ext-item__btn" type="button" data-ext="dep-install" data-id="' +
+                          escapeHtml(String(depId)) +
+                          '">安装依赖</button>',
+                      )
+                      .join('')) +
+                '</div>',
+            )
+            .join('')
+        : empty('暂无内置插件')) +
+      '</div>' +
+      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">插件<span>' +
+      plugins.length +
+      ' 个</span></div>' +
+      pluginRows +
+      '</div>' +
+      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">MCP 连接<span>' +
+      mcp.length +
+      ' 个</span></div>' +
+      mcpRows +
+      '</div>' +
+      '<div class="ai-ext-call"><div class="ai-ext-sec__head">调用工具<span>参数 key=value，空格分隔</span></div>' +
+      '<div class="ai-ext-tools">' +
+      chips +
+      '</div><div class="ai-ext-input-row">' +
+      '<input id="aiExtArgs" type="text" placeholder="可留空，例如 url=https://example.com" aria-label="工具参数" maxlength="1000">' +
+      '<button class="ai-ext-act" type="button" data-ext="call">调用</button>' +
+      '<button class="ai-ext-act ghost" type="button" data-ext="result">取结果</button>' +
+      '</div>' +
+      (aiExtResult
+        ? '<div class="ai-ext-result' +
+          (aiExtLastId ? ' pending' : '') +
+          '">' +
+          escapeHtml(aiExtResult) +
+          '</div>'
+        : '') +
+      '</div></div>' +
+      '<div class="ai-ext-foot"><span>外部输出只作数据 · 连接只在本机显式操作</span><span>' +
+      '<button type="button" data-ext="config">插件 / MCP 配置</button>' +
+      '<button type="button" data-ext="config" data-cat="security">安全回滚</button>' +
+      '</span></div>';
+  } catch (e) {
+    box.innerHTML = empty('扩展清单读取失败：' + String(e?.message || e));
+  }
+}
+
 function syncAiChatComposer() {
   const send = $('aiChatSend');
   if (send) {
@@ -11931,8 +12249,10 @@ function renderAiChatPanel(body) {
     '<span class="ai-foot-grow"></span>' +
     '<button class="ai-model-pill" id="aiChatModelPill" type="button" title="模型配置（本机保存）">未配置模型 · 点击接入</button>' +
     '<button class="ai-foot-btn ai-plug" id="aiChatPlug" type="button" title="模型配置">⌘</button>' +
+    '<button class="ai-foot-btn ai-ext-btn" id="aiExtToggle" type="button" title="插件 / MCP：手动连接、调用与配置" aria-label="插件与 MCP 扩展" aria-expanded="false">⊞</button>' +
     '<button class="ai-send" id="aiChatSend" type="button" title="发送" aria-label="发送">↑</button>' +
     '</div>' +
+    '<div class="ai-ext-panel" id="aiExtPanel" hidden></div>' +
     '<div class="ai-mention" id="aiMention" hidden>' +
     '<input id="aiMentionSearch" type="search" placeholder="搜索本机文件…" aria-label="搜索本机文件">' +
     '<div class="ai-mention__list" id="aiMentionList"></div>' +
@@ -12003,6 +12323,126 @@ function renderAiChatPanel(body) {
     }
   });
   $('aiChatPlug')?.addEventListener('click', () => $('aiChatModelPill')?.click());
+  $('aiExtToggle')?.addEventListener('click', () => {
+    const box = $('aiExtPanel');
+    if (!box) return;
+    const willOpen = box.hidden;
+    box.hidden = !willOpen;
+    const t = $('aiExtToggle');
+    t?.setAttribute('aria-expanded', String(willOpen));
+    t?.classList.toggle('on', willOpen);
+    if (willOpen) void renderAiExtPanel();
+    bindAiExtOutside();
+  });
+  $('aiExtPanel')?.addEventListener('click', async (ev) => {
+    const btn = ev.target?.closest?.('[data-ext]');
+    const box = $('aiExtPanel');
+    if (!btn || !box || !window.omnibox) return;
+    const act = btn.getAttribute('data-ext');
+    const id = btn.getAttribute('data-id');
+    try {
+      if (act === 'close') {
+        box.hidden = true;
+        $('aiExtToggle')?.setAttribute('aria-expanded', 'false');
+        $('aiExtToggle')?.classList.remove('on');
+        return;
+      }
+      if (act === 'tool') {
+        aiExtTarget = id || '';
+        box.querySelectorAll('[data-ext="tool"]').forEach((b) => {
+          b.classList.toggle('on', b === btn);
+        });
+        return;
+      }
+      if (act === 'dep-install') {
+        if (!id) return;
+        btn.disabled = true;
+        btn.textContent = '安装中…';
+        try {
+          const r = await window.omnibox.cliDepsInstall(id);
+          toast(r?.ok ? '依赖安装完成，已重新探测' : '安装失败：' + String(r?.msg || '未知错误'));
+        } catch (e) {
+          toast('安装失败：' + String(e?.message || e));
+        } finally {
+          void renderAiExtPanel();
+          void renderAiCliPanel();
+        }
+        return;
+      }
+      if (act === 'plugin-toggle') {
+        const on = btn.getAttribute('data-on') !== '1';
+        const r = await window.omnibox.cliPluginToggle(id, on);
+        toast(r?.ok ? (on ? '插件已启用' : '插件已停用') : '插件开关失败');
+        void renderAiExtPanel();
+        void renderAiCliPanel();
+        return;
+      }
+      if (act === 'mcp-connect') {
+        const on = btn.getAttribute('data-on') !== '1';
+        const r = on
+          ? await window.omnibox.cliMcpConnect(id)
+          : await window.omnibox.cliMcpDisconnect(id);
+        toast(
+          r?.ok
+            ? on
+              ? 'MCP 已连接，工具已加入调用清单'
+              : 'MCP 已断开'
+            : '操作失败：' + String(r?.msg || '请检查服务器'),
+        );
+        void renderAiExtPanel();
+        void renderAiCliPanel();
+        return;
+      }
+      if (act === 'mcp-toggle') {
+        const on = btn.getAttribute('data-on') !== '1';
+        const r = await window.omnibox.cliMcpToggle(id, on);
+        toast(r?.ok ? (on ? '连接已启用' : '连接已停用') : '开关失败');
+        void renderAiExtPanel();
+        void renderAiCliPanel();
+        return;
+      }
+      if (act === 'config') {
+        box.hidden = true;
+        $('aiExtToggle')?.setAttribute('aria-expanded', 'false');
+        $('aiExtToggle')?.classList.remove('on');
+        openDrawer('settings');
+        selectSettingsCat('tools');
+        return;
+      }
+      if (act === 'call') {
+        if (!aiExtTarget) {
+          toast('请先选择一个工具');
+          return;
+        }
+        const r = await window.omnibox.cliToolCall(aiExtTarget, $('aiExtArgs')?.value || '');
+        aiExtLastId = r?.id || '';
+        aiExtResult = r?.pending
+          ? '写操作已进入确认闸（' + r.id + '），请在上方确认卡批准；之后点「取结果」。'
+          : r?.ok
+            ? (r.text || '调用完成') +
+              (r.id ? '\n（结果 id：' + r.id + '，可点「取结果」重读）' : '')
+            : '调用失败：' + String(r?.msg || r?.code || '未知原因');
+        void renderAiExtPanel();
+        void renderAiCliPanel();
+        return;
+      }
+      if (act === 'result') {
+        if (!aiExtLastId) {
+          toast('还没有调用记录');
+          return;
+        }
+        const r = await window.omnibox.cliToolResult(aiExtLastId);
+        aiExtResult =
+          r?.ok === false
+            ? '失败：' + String(r?.msg || r?.code || '未知原因')
+            : r?.text || JSON.stringify(r);
+        void renderAiExtPanel();
+        return;
+      }
+    } catch (e) {
+      toast('操作失败：' + String(e?.message || e));
+    }
+  });
   $('aiChatCloud')?.addEventListener('click', () => toast('对话与任务只在这台设备上执行'));
   $('aiHistoryTrash')?.addEventListener('click', async () => {
     if (aiHistoryScope === 'cloud') {

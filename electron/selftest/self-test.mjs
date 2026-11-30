@@ -651,6 +651,104 @@ export async function selfTest(deps) {
       log(`P5 安全总闸 UI：${ok ? "OK" : "异常"}`);
     }
 
+    // P6 右下角扩展中心：真机点标志开面板，确认工具清单走真实 IPC（只读探针，不触发调用）。
+    {
+      const extUi = JSON.parse(
+        await deps.win.webContents.executeJavaScript(`(async () => {
+          const out = {};
+          try {
+            const btn = document.getElementById('aiExtToggle');
+            const panel = document.getElementById('aiExtPanel');
+            out.hasBtn = !!btn;
+            out.hasPanel = !!panel;
+            if (btn && panel) {
+              btn.click();
+              await new Promise((r) => setTimeout(r, 250));
+              out.opened = !panel.hidden && btn.getAttribute('aria-expanded') === 'true';
+              out.title = panel.textContent.slice(0, 40);
+              const cat = window.omnibox && typeof window.omnibox.cliToolList === 'function'
+                ? await window.omnibox.cliToolList() : null;
+              out.hasCatalog = !!cat && Array.isArray(cat.plugins) && Array.isArray(cat.mcp);
+              panel.hidden = true;
+              btn.setAttribute('aria-expanded', 'false');
+            }
+            return JSON.stringify(out);
+          } catch (e) { return JSON.stringify({ error: String(e) }); }
+        })()`),
+      );
+      const ok =
+        extUi.hasBtn &&
+        extUi.hasPanel &&
+        extUi.opened &&
+        extUi.hasCatalog &&
+        /扩展中心/.test(extUi.title || "");
+      log(`右下角扩展中心：${JSON.stringify(extUi)}`);
+      log(`右下角扩展中心：${ok ? "OK" : "异常"}`);
+    }
+
+    // 内置插件：真机读 cli:bundled-list 与扩展面板清单，核对五个内置插件与依赖标注（只读）。
+    {
+      const bundledUi = JSON.parse(
+        await deps.win.webContents.executeJavaScript(`(async () => {
+          const out = {};
+          try {
+            const snap = await window.omnibox.cliBundledList();
+            const ids = (snap.plugins && snap.plugins.installed || []).map((p) => p.id);
+            out.ids = ids;
+            const byId = Object.fromEntries((snap.plugins && snap.plugins.installed || []).map((p) => [p.id, p]));
+            out.browserOk = !!(byId['agent-browser'] && byId['agent-browser'].available);
+            out.office = byId['office-suite'] ? byId['office-suite'].available : null;
+            out.whisper = byId['local-whisper'] ? byId['local-whisper'].available : null;
+            out.scanOk = !!(byId['skill-scanner'] && byId['skill-scanner'].available);
+            out.skills = (snap.skills || []).length;
+            const cat = await window.omnibox.cliToolList();
+            out.inPanel = (cat.bundled || []).length;
+            return JSON.stringify(out);
+          } catch (e) { return JSON.stringify({ error: String(e) }); }
+        })()`),
+      );
+      const need = [
+        "agent-browser",
+        "office-suite",
+        "local-whisper",
+        "skill-scanner",
+        "find-skills",
+      ];
+      const ok =
+        need.every((id) => (bundledUi.ids || []).includes(id)) &&
+        bundledUi.browserOk &&
+        bundledUi.scanOk &&
+        bundledUi.inPanel === 5 &&
+        bundledUi.skills > 0;
+      log(`内置插件：${JSON.stringify(bundledUi)}`);
+      log(`内置插件：${ok ? "OK" : "异常"}`);
+    }
+
+    // 依赖管理：真机有 IPC 接口、状态逐条返回；本机实装后 whisper 应为已就绪。只读，不触发安装。
+    {
+      const depUi = JSON.parse(
+        await deps.win.webContents.executeJavaScript(`(async () => {
+          const out = {};
+          try {
+            out.hasState = typeof window.omnibox.cliDepsState === 'function';
+            out.hasInstall = typeof window.omnibox.cliDepsInstall === 'function';
+            const snap = await window.omnibox.cliDepsState();
+            out.entries = (snap.entries || []).map((e) => e.id + ':' + (e.installed ? '1' : '0'));
+            const host = document.getElementById('cliDepsList');
+            out.hasHost = !!host;
+            return JSON.stringify(out);
+          } catch (e) { return JSON.stringify({ error: String(e) }); }
+        })()`),
+      );
+      const ok =
+        depUi.hasState &&
+        depUi.hasInstall &&
+        (depUi.entries || []).includes("libreoffice:1") &&
+        (depUi.entries || []).includes("whisper:1");
+      log(`依赖管理：${JSON.stringify(depUi)}`);
+      log(`依赖管理：${ok ? "OK" : "异常（依赖尚未全部实装）"}`);
+    }
+
     // W6 运行时证据：商店版即使拿到旧 CLI 配置，也不允许启动外部进程。
     // 用一个绝不存在的命令名：若守卫失效会走 spawn 并返回「启动失败」，断言会失败。
     if (isStoreBuild()) {

@@ -17,6 +17,7 @@ export const SOURCE_KINDS = Object.freeze({
   LOCAL: "local",
   PLUGIN: "plugin",
   MCP: "mcp",
+  BUNDLED: "bundled",
 });
 
 /**
@@ -24,12 +25,14 @@ export const SOURCE_KINDS = Object.freeze({
  * @param {object} [deps.registry] createRegistry 的实例（has/list/appById）
  * @param {object} [deps.plugins]  插件来源（has/list/appById），P2 注入
  * @param {object} [deps.mcp]      MCP 外部工具来源，P3 注入
+ * @param {object} [deps.bundled]  内置插件来源，随应用发布、与 browser/local 同属可信本地态
  * @param {object} [deps.security] P5 安全总闸（isAllowed(kind)），不传时外部来源照常可见
  */
 export function createSources({
   registry = null,
   plugins = null,
   mcp = null,
+  bundled = null,
   security = null,
 } = {}) {
   // P5：回滚总闸按 kind 过滤外部来源；未传 security 时不改变任何既有行为。
@@ -48,12 +51,15 @@ export function createSources({
     const key = String(id || "").toLowerCase();
     if (key === "browser") return true;
     if (registry && registry.has(key)) return true;
+    // bundled 与 browser/local 同属可信本地态：不受 P5 外部来源回滚影响。
+    if (bundled && typeof bundled.has === "function" && bundled.has(key)) return true;
     return activeExtras().some(([s]) => typeof s.has === "function" && s.has(key));
   }
 
   function list() {
     const out = [];
     if (registry && typeof registry.list === "function") out.push(...registry.list());
+    if (bundled && typeof bundled.list === "function") out.push(...bundled.list());
     for (const [s] of activeExtras()) if (typeof s.list === "function") out.push(...s.list());
     return out;
   }
@@ -63,6 +69,10 @@ export function createSources({
     const key = String(id || "").toLowerCase();
     if (!key) return null;
     if (key === "browser") return { app: registryAppById("browser"), kind: SOURCE_KINDS.BROWSER };
+    if (bundled && typeof bundled.appById === "function") {
+      const app = bundled.appById(key);
+      if (app) return { app, kind: SOURCE_KINDS.BUNDLED };
+    }
     for (const [source, kind] of activeExtras()) {
       if (typeof source.appById !== "function") continue;
       const app = source.appById(key);
@@ -82,6 +92,7 @@ export function createSources({
         registry && typeof registry.installedIds === "function"
           ? registry.installedIds()
           : ["browser"],
+      bundled: bundled && typeof bundled.snapshot === "function" ? bundled.snapshot() : null,
       sources: activeExtras()
         .map(([s]) => (s.snapshot ? s.snapshot() : null))
         .filter(Boolean),

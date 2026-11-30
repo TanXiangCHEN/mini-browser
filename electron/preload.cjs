@@ -242,6 +242,12 @@ contextBridge.exposeInMainWorld('omnibox', {
   // --- CLI-Anything P2：本机软件清单 + 写操作确认闸 ---
   cliState: () => ipcRenderer.invoke('cli:state'),
   cliApps: () => ipcRenderer.invoke('cli:apps'),
+  cliToolList: () => ipcRenderer.invoke('cli:tool-list'),
+  cliBundledList: () => ipcRenderer.invoke('cli:bundled-list'),
+  cliDepsState: () => ipcRenderer.invoke('cli:deps-state'),
+  cliDepsInstall: (id) => ipcRenderer.invoke('cli:deps-install', { id }),
+  cliToolCall: (target, args) => ipcRenderer.invoke('cli:tool-call', { target, args }),
+  cliToolResult: (id) => ipcRenderer.invoke('cli:tool-result', { id }),
   cliPlugins: () => ipcRenderer.invoke('cli:plugins'),
   cliPluginToggle: (id, enabled) =>
     ipcRenderer.invoke('cli:plugin-toggle', { id, enabled: !!enabled }),

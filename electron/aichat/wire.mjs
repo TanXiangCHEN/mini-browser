@@ -26,6 +26,8 @@ import { createProbe } from "../cli/probe.mjs";
 import { createRegistry } from "../cli/registry.mjs";
 import { createSources } from "../cli/sources.mjs";
 import { createPlugins } from "../cli/plugins.mjs";
+import { createBundledPlugins } from "../cli/bundled.mjs";
+import { createDependencyManager } from "../cli/deps.mjs";
 import { createMcpServers } from "../cli/mcp-servers.mjs";
 import { createMcpClient } from "../cli/mcp-client.mjs";
 import { createCliGate } from "../cli/gate.mjs";
@@ -70,8 +72,11 @@ export function registerAiChat({
   // ---- CLI-Anything P2：本机软件清单 + 写操作确认闸（设备级单例）----
   // 清单惰性探测已安装软件；执行器通过 @ 白名单解析路径；闸把 mutating 命令转 pending。
   const cliRegistry = createRegistry({ probe: createProbe(), log });
+  // 内置插件依赖管理：LibreOffice / 隔离 venv 语音包的探测与一键安装。
+  const cliDeps = createDependencyManager({ userDataDir, probe: createProbe(), log });
   const cliRunner = createLocalRunner({
     resolveRef: (token) => localFiles?.resolveRef(token) || null,
+    resolveExe: (key) => cliDeps.resolveExe(key),
     log,
   });
   // P2：插件只读 userData/plugins/*/manifest.json，target 限于 runner 固定模板。
@@ -81,6 +86,25 @@ export function registerAiChat({
     log,
   });
   void cliPlugins.refresh();
+  // 内置插件：清单来自代码常量；探测决定依赖是否就绪，未装的命令不暴露。
+  // skill 扫描只读本机技能目录；沙箱打包时该目录不存在，如实返回空清单。
+  const cliBundled = createBundledPlugins({
+    probe: createProbe(),
+    runBrowser: async (action, params) => {
+      const r = await runAction(action, params, {});
+      return {
+        ok: r?.ok !== false,
+        text: String(r?.text || r?.message || "已执行").slice(0, 4000),
+      };
+    },
+    runRunner: (task) => cliRunner.run(task),
+    deps: cliDeps,
+    skillDirs: [
+      join(userDataDir(), "skills"),
+      join(process.env.USERPROFILE || process.env.HOME || "", ".workbuddy", "skills"),
+    ],
+    log,
+  });
   // P3：MCP 连接只读 userData/mcp-servers.json，不自动连接；外部工具进同一确认闸。
   const cliMcpServers = createMcpServers({
     file: join(userDataDir(), "mcp-servers.json"),
@@ -97,6 +121,7 @@ export function registerAiChat({
   const cliSources = createSources({
     registry: cliRegistry,
     plugins: cliPlugins,
+    bundled: cliBundled,
     mcp: cliMcpClient,
     security: cliSecurity,
   });
@@ -104,6 +129,8 @@ export function registerAiChat({
     run: async (task) => {
       // P3：外部 MCP 调用与本机 runner 分流；两者都只由 gate 触发，外部无法直连。
       if (task?.mcp) return cliMcpClient.call(task.mcp.server, task.mcp.tool, task.mcp.args || {});
+      // 内置插件：browser 语义层 / runner 固定模板 / 只读技能扫描，均在 bundled 内分流。
+      if (task?.bundled) return cliBundled.run(task.bundled);
       return cliRunner.run(task);
     },
     log,
@@ -306,8 +333,139 @@ export function registerAiChat({
     uiHandler(async () => {
       await cliRegistry.refresh();
       const snap = cliRegistry.snapshot();
-      return { ...snap, plugins: cliPlugins.snapshot(), mcp: cliMcpClient.snapshot() };
+      return {
+        ...snap,
+        plugins: cliPlugins.snapshot(),
+        bundled: cliBundled.snapshot(),
+        mcp: cliMcpClient.snapshot(),
+      };
     }),
+  );
+  // 右下角扩展面板：只列「当前真实可用」的插件命令与 MCP 工具。
+  // 回滚总闸关闭的来源直接不出现；MCP 未连接时只列连接项，不伪造工具。
+  registerUiHandler(
+    "cli:tool-list",
+    uiHandler(async () => {
+      await cliBundled.refresh(); // 依赖探测异步，清单查询前重探，避免构造期竞态
+      const pluginsAllowed = cliSecurity.isAllowed("plugin");
+      const mcpAllowed = cliSecurity.isAllowed("mcp");
+      const plugins = pluginsAllowed
+        ? cliPlugins.snapshot().installed.map((p) => {
+            const app = cliPlugins.appById(p.id);
+            return {
+              id: p.id,
+              name: p.name,
+              enabled: p.enabled !== false,
+              commands: (p.commands || []).map((c) => ({
+                id: p.id + "." + c,
+                label: app?.commands?.[c]?.label || c,
+                mutating: !!app?.commands?.[c]?.mutating,
+              })),
+            };
+          })
+        : [];
+      const mcp = mcpAllowed
+        ? cliMcpClient.snapshot().configured.map((s) => ({
+            id: s.id,
+            name: s.name,
+            transport: s.transport,
+            enabled: s.enabled !== false,
+            connected: !!s.connected,
+            tools: s.connected
+              ? cliMcpClient.toolList(s.id).map((t) => ({
+                  id: "mcp." + s.id + "." + t.name,
+                  name: t.name,
+                  label: t.label || t.name,
+                  mutating: true,
+                }))
+              : [],
+          }))
+        : [];
+      // 内置插件不参与外部回滚；依赖未装的命令仍列出，但 available:false，UI 明确标注不可调用。
+      const bundled = cliBundled.snapshot().installed.map((p) => ({
+        id: p.id,
+        name: p.name,
+        bundled: true,
+        enabled: p.enabled,
+        available: p.available,
+        missing: p.missing,
+        description: p.description,
+        commands: (p.commands || []).map((c) => {
+          const app = cliBundled.appById(p.id);
+          const def = app?.commands?.[c];
+          return {
+            id: p.id + "." + c,
+            label: def?.label || c,
+            mutating: !!def?.mutating,
+            available: p.available,
+          };
+        }),
+      }));
+      return { plugins, bundled, mcp, rolledBack: !!cliSecurity.state().rolledBack };
+    }),
+  );
+  registerUiHandler(
+    "cli:bundled-list",
+    uiHandler(async () => {
+      // 依赖探测是异步的：清单查询前重探一次，避免构造期竞态导致"已装却显示不可用"。
+      await cliBundled.refresh();
+      return { plugins: cliBundled.snapshot(), skills: cliBundled.catalog() };
+    }),
+  );
+  // 内置插件依赖：状态只读；安装只认白名单 id，走独立受控安装器，不进模型工具面。
+  registerUiHandler(
+    "cli:deps-state",
+    uiHandler(async () => cliDeps.state()),
+  );
+  registerUiHandler(
+    "cli:deps-install",
+    uiHandler(async ({ id } = {}) => {
+      const r = await cliDeps.install(id);
+      void cliBundled.refresh(); // 安装后重探，命令即时恢复可调用
+      return r;
+    }),
+  );
+  // 手动调用与模型侧共用 executor/gate：无新执行路径，写操作仍进同一确认闸。
+  registerUiHandler(
+    "cli:tool-call",
+    uiHandler(async ({ target, args } = {}) => {
+      const t = String(target || "")
+        .trim()
+        .toLowerCase();
+      if (!/^[a-z0-9][a-z0-9._-]{0,127}$/.test(t))
+        return { ok: false, code: "BAD_TARGET", msg: "工具目标不合法" };
+      // MCP 工具的 app id 是 mcp.<server>（第二段也属于 app），不能只取第一段。
+      const parts = t.split(".");
+      const appId = t.startsWith("mcp.") ? parts.slice(0, 2).join(".") : parts[0];
+      if (!cliExecutor || !cliSources.has(appId))
+        return { ok: false, code: "UNKNOWN_TOOL", msg: "工具当前不可用" };
+      // 内置插件依赖未装时给出可解释的原因，不伪装成未知命令。
+      const bundledApp = cliBundled.appById(appId);
+      if (bundledApp && !bundledApp.commands[parts[1]]) {
+        const p = cliBundled.snapshot().installed.find((x) => x.id === appId);
+        return {
+          ok: false,
+          code: "DEPENDENCY_MISSING",
+          msg: "内置插件依赖未安装：" + (p?.missing || []).join("、"),
+        };
+      }
+      const raw = String(args || "").trim();
+      if (raw.length > 1000)
+        return { ok: false, code: "ARGS_TOO_LONG", msg: "参数过长（上限 1000 字）" };
+      try {
+        return await cliExecutor.runOne(raw ? t + " " + raw : t);
+      } catch (e) {
+        return {
+          ok: false,
+          code: e?.code || "TOOL_CALL_FAILED",
+          msg: String(e?.message || e).slice(0, 200),
+        };
+      }
+    }),
+  );
+  registerUiHandler(
+    "cli:tool-result",
+    uiHandler(async ({ id } = {}) => cliGate.result(id)),
   );
   registerUiHandler(
     "cli:plugins",
@@ -410,6 +568,8 @@ export function registerAiChat({
     cliGate,
     cliRegistry,
     cliPlugins,
+    cliBundled,
+    cliDeps,
     cliMcpServers,
     cliMcpClient,
     cliSecurity,
