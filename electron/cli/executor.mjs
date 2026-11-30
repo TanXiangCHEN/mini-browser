@@ -98,6 +98,23 @@ function parseArgs(argv) {
   return { flags, pos };
 }
 
+/**
+ * P3：外部 MCP 工具参数 key=value → 对象。这里只做宽松收集，
+ * 严格的类型/长度校验由 mcp-client 在真正调用前完成，避免把外部值当代码解析。
+ */
+function mcpKvArgs(argv) {
+  const out = {};
+  for (const raw of Array.isArray(argv) ? argv : []) {
+    const s = String(raw ?? "");
+    const eq = s.indexOf("=");
+    if (eq <= 0) continue;
+    const key = s.slice(0, eq);
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(key)) continue;
+    out[key] = s.slice(eq + 1);
+  }
+  return out;
+}
+
 function parseTarget(s) {
   const t = String(s ?? "").trim();
   if (/^\d+$/.test(t)) return { ref: Number(t) };
@@ -303,6 +320,8 @@ export function createCliExecutor({
   runAction,
   gate = null,
   registry = null,
+  sources = null,
+  security = null,
   timeoutMs = 30000,
   maxText = MAX_TEXT,
   maxOutputs = MAX_OUTPUTS,
@@ -318,13 +337,25 @@ export function createCliExecutor({
     return id;
   }
 
+  // P1：来源层可选。不传时沿用 registry + appById 的旧路径（行为完全不变）；
+  // 传入时由 sources 统一解析 browser / 本机软件 / 插件 / MCP 工具。
+  const router = sources || {
+    has: (id) => String(id).toLowerCase() === "browser" || (registry && registry.has(id)),
+    list: () => (registry ? registry.list() : []),
+    resolve: (id) => {
+      const app = appById(id);
+      return app ? { app, kind: "local" } : null;
+    },
+  };
+
   async function runOne(rawCmd) {
     const cmd = String(rawCmd ?? "").trim();
-    const parsed = parseCommand(cmd, registry);
+    const parsed = parseCommand(cmd, router);
 
-    // 本机 app 命令：写操作进确认闸，只读直接由闸内 run 执行；两者都返回可回灌结果
+    // 非 browser 命令（本机软件 / 插件 / MCP）：写操作进确认闸，只读直接由闸内 run 执行
     if (parsed.app !== "browser") {
-      const def = appById(parsed.app);
+      const resolved = router.resolve(parsed.app);
+      const def = resolved && resolved.app;
       if (!def || !def.commands || !def.commands[parsed.cmd]) {
         throw cliError(
           "未知的本机命令：" + parsed.app + " " + parsed.cmd,
@@ -333,14 +364,41 @@ export function createCliExecutor({
         );
       }
       const cmdDef = def.commands[parsed.cmd];
+      // P2 插件：target 是 runner 固定模板的 "app.cmd"，预设参数在前、用户输入在后。
+      // 插件不定义 exe，最终执行仍走 runner 白名单与 @ 引用白名单。
+      const isPlugin = resolved.kind === "plugin" && cmdDef.target;
+      // P3 MCP：外部工具不信任服务端 readOnlyHint，一律 mutating 进同一确认闸；
+      // 调用参数只做 key=value 收集，类型校验与正文封顶在 mcp-client 内完成。
+      const isMcp = resolved.kind === "mcp" && cmdDef.mcp;
+      const targetApp = isPlugin ? cmdDef.target.split(".")[0] : def.id;
+      const targetCmd = isPlugin ? cmdDef.target.split(".").slice(1).join(".") : parsed.cmd;
+      const execTask = isMcp
+        ? { mcp: { ...cmdDef.mcp, args: mcpKvArgs(parsed.argv) } }
+        : isPlugin
+          ? {
+              app: targetApp,
+              cmd: targetCmd,
+              argv: [...(cmdDef.presetArgs || []), ...parsed.argv],
+              plugin: def.id,
+            }
+          : undefined;
+      // P5 权限分级：外部来源（mcp）强制写操作、插件依清单，用户只能降级不能提权。
+      // 不传 security 时沿用既有 isMcp?true 判定，行为不变。
+      const mutating = isMcp
+        ? true
+        : security && typeof security.mustConfirm === "function"
+          ? security.mustConfirm(resolved.kind, !!cmdDef.mutating)
+          : !!cmdDef.mutating;
       const submitted = gate
         ? gate.submit({
             app: def.id,
             cmd: parsed.cmd,
             cmdText: cmd,
             label: cmdDef.label || parsed.cmd,
-            mutating: !!cmdDef.mutating,
-            argv: parsed.argv,
+            mutating,
+            argv: isPlugin ? [...(cmdDef.presetArgs || []), ...parsed.argv] : parsed.argv,
+            source: resolved.kind,
+            execTask,
           })
         : { ok: false, code: "GATE_UNAVAILABLE", msg: "本机命令需要确认闸" };
       return {
@@ -386,7 +444,7 @@ export function createCliExecutor({
   async function call(name, args = {}) {
     switch (name) {
       case "cli_help":
-        return helpFor(args.topic, registry ? registry.list() : null);
+        return helpFor(args.topic, sources ? sources.list() : registry ? registry.list() : null);
       case "cli_run": {
         const cmd = String(args.cmd ?? "").trim();
         if (!cmd) return fail(new Error("缺少 cmd"), "");

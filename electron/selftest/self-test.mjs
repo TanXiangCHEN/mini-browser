@@ -543,6 +543,12 @@ export async function selfTest(deps) {
             const ro = byId('p3-gate-ro');
             out.readLevel = !!ro && ro.classList.contains('lv-readonly');
             out.readLevelText = ro?.querySelector('.ai-confirm__level')?.textContent || '';
+            // P3 MCP：外部工具来源标签应显示 MCP
+            fire({ phase: 'pending', id: 'p3-gate-mcp', app: 'mcp.fake', cmd: 'echo',
+                   cmdText: 'mcp.fake echo text=hi', mutating: true, source: 'mcp' });
+            const mc = byId('p3-gate-mcp');
+            out.mcpCard = !!mc;
+            out.mcpSource = mc?.querySelector('.ai-confirm__source')?.textContent || '';
             // 还原：移除合成卡片，避免污染后续自检
             for (let i = aiChatLog.length - 1; i >= 0; i--)
               if (aiChatLog[i].kind === 'confirm' && /^p3-gate/.test(aiChatLog[i].id || ''))
@@ -561,7 +567,9 @@ export async function selfTest(deps) {
         cliCard.replayCount === 1 &&
         /ai-cli-badge-pulse/.test(cliCard.badgeAnim || "") &&
         cliCard.readLevel &&
-        cliCard.readLevelText === "只读";
+        cliCard.readLevelText === "只读" &&
+        cliCard.mcpCard &&
+        cliCard.mcpSource === "MCP";
       log(`P3 确认卡信息层：${JSON.stringify(cliCard)}`);
       log(`P3 确认卡信息层：${ok ? "OK" : "异常"}`);
     }
@@ -583,6 +591,64 @@ export async function selfTest(deps) {
       const ok = !!uiPolish.badgeBg && uiPolish.badgeRadius === "6px";
       log(`P4/P5 用户中心图标徽章：${JSON.stringify(uiPolish)}`);
       log(`P4/P5 用户中心图标徽章：${ok ? "OK" : "异常"}`);
+    }
+
+    // P2 插件 UI：真机打开设置面板，确认插件分区与列表容器渲染（数据来自真实 cli:plugins IPC）。
+    {
+      const pluginUi = JSON.parse(
+        await deps.win.webContents.executeJavaScript(`(async () => {
+          const out = {};
+          try {
+            renderPanel('settings');
+            const host = document.getElementById('cliPluginList');
+            out.hasHost = !!host;
+            out.hasGroup = !!Array.from(document.querySelectorAll('.set-group h3')).find(
+              (h) => h.textContent.indexOf('插件') >= 0
+            );
+            await new Promise((r) => setTimeout(r, 200));
+            out.listText = host ? host.textContent.slice(0, 80) : '';
+            return JSON.stringify(out);
+          } catch (e) { return JSON.stringify({ error: String(e) }); }
+        })()`),
+      );
+      const ok = pluginUi.hasHost && pluginUi.hasGroup && !!pluginUi.listText;
+      log(`P2 插件 UI：${JSON.stringify(pluginUi)}`);
+      log(`P2 插件 UI：${ok ? "OK" : "异常"}`);
+    }
+
+    // P5 安全总闸 UI：真机打开设置面板，确认安全分区/开关/审计容器来自真实 IPC。
+    // 只读探针，不触发回滚（避免影响后续自检的命令执行）。
+    {
+      const secUi = JSON.parse(
+        await deps.win.webContents.executeJavaScript(`(async () => {
+          const out = {};
+          try {
+            renderPanel('settings');
+            const stateBox = document.getElementById('cliSecurityState');
+            const auditBox = document.getElementById('cliAuditList');
+            out.hasGroup = !!Array.from(document.querySelectorAll('.set-group h3')).find(
+              (h) => h.textContent.indexOf('安全') >= 0
+            );
+            out.hasState = !!stateBox;
+            out.hasAudit = !!auditBox;
+            out.hasRollbackBtn = !!document.getElementById('cliRollbackBtn');
+            out.hasRestoreBtn = !!document.getElementById('cliRestoreBtn');
+            await new Promise((r) => setTimeout(r, 200));
+            out.stateText = stateBox ? stateBox.textContent.slice(0, 100) : '';
+            out.auditText = auditBox ? auditBox.textContent.slice(0, 60) : '';
+            return JSON.stringify(out);
+          } catch (e) { return JSON.stringify({ error: String(e) }); }
+        })()`),
+      );
+      const ok =
+        secUi.hasGroup &&
+        secUi.hasState &&
+        secUi.hasAudit &&
+        secUi.hasRollbackBtn &&
+        secUi.hasRestoreBtn &&
+        /插件|MCP/.test(secUi.stateText || "");
+      log(`P5 安全总闸 UI：${JSON.stringify(secUi)}`);
+      log(`P5 安全总闸 UI：${ok ? "OK" : "异常"}`);
     }
 
     // W6 运行时证据：商店版即使拿到旧 CLI 配置，也不允许启动外部进程。
@@ -1286,10 +1352,10 @@ export async function selfTest(deps) {
         emptyHidden, emptyShown, collapsed, expanded, kept };
     })()`);
     log(`设置栏导航：${JSON.stringify(settingsNav)}`);
-    // 15 组：新增「站点权限」「账号与档案」「稳定性与灰度」分组（6 分类含全部）
+    // 18 组：15 基础 + P2「插件」+ P3「MCP」+ P5「安全」分组（6 分类含全部）
     if (
       settingsNav.tabs !== 6 ||
-      settingsNav.groups !== 15 ||
+      settingsNav.groups !== 18 ||
       settingsNav.defaultCat !== "general" ||
       !settingsNav.generalOn ||
       !settingsNav.switched ||

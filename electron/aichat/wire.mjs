@@ -24,7 +24,12 @@ import { createConversationSet, clampTitle } from "./conversations.mjs";
 import { registerLocalFiles } from "./local-files.mjs";
 import { createProbe } from "../cli/probe.mjs";
 import { createRegistry } from "../cli/registry.mjs";
+import { createSources } from "../cli/sources.mjs";
+import { createPlugins } from "../cli/plugins.mjs";
+import { createMcpServers } from "../cli/mcp-servers.mjs";
+import { createMcpClient } from "../cli/mcp-client.mjs";
 import { createCliGate } from "../cli/gate.mjs";
+import { createSecurity, gateAuditSink } from "../cli/security.mjs";
 import { createLocalRunner } from "../cli/runner.mjs";
 import { createCliExecutor } from "../cli/executor.mjs";
 import { installCliHub } from "../cli/hub.mjs";
@@ -69,9 +74,41 @@ export function registerAiChat({
     resolveRef: (token) => localFiles?.resolveRef(token) || null,
     log,
   });
-  const cliGate = createCliGate({
-    run: cliRunner.run,
+  // P2：插件只读 userData/plugins/*/manifest.json，target 限于 runner 固定模板。
+  const cliPlugins = createPlugins({
+    dir: join(userDataDir(), "plugins"),
+    allowedTargets: cliRunner.templates,
     log,
+  });
+  void cliPlugins.refresh();
+  // P3：MCP 连接只读 userData/mcp-servers.json，不自动连接；外部工具进同一确认闸。
+  const cliMcpServers = createMcpServers({
+    file: join(userDataDir(), "mcp-servers.json"),
+    log,
+  });
+  const cliMcpClient = createMcpClient({ servers: cliMcpServers, log });
+  // P5：安全总闸（回滚开关 + 本机审计落盘）。回滚时外部来源不可见、不可执行；
+  // 审计只写 userData 本地文件，绝不外发。
+  const cliSecurity = createSecurity({
+    file: join(userDataDir(), "cli-security.json"),
+    auditFile: join(userDataDir(), "cli-audit.jsonl"),
+    log,
+  });
+  const cliSources = createSources({
+    registry: cliRegistry,
+    plugins: cliPlugins,
+    mcp: cliMcpClient,
+    security: cliSecurity,
+  });
+  const cliGate = createCliGate({
+    run: async (task) => {
+      // P3：外部 MCP 调用与本机 runner 分流；两者都只由 gate 触发，外部无法直连。
+      if (task?.mcp) return cliMcpClient.call(task.mcp.server, task.mcp.tool, task.mcp.args || {});
+      return cliRunner.run(task);
+    },
+    log,
+    auditSink: gateAuditSink(cliSecurity),
+    isAllowed: (kind) => cliSecurity.isAllowed(kind),
     onEvent: (ev) => {
       // 设备级事件：广播给每个窗口的 AI 面板；渲染层按 cli-confirm 类型更新确认卡片
       for (const id of windows.allIds?.() || [])
@@ -89,7 +126,13 @@ export function registerAiChat({
   // 外部 cliCall 会得到 CLI_NOT_READY，而不是构造期抛错。
   const cliExecutor =
     typeof runAction === "function"
-      ? createCliExecutor({ runAction, gate: cliGate, registry: cliRegistry })
+      ? createCliExecutor({
+          runAction,
+          gate: cliGate,
+          registry: cliRegistry,
+          sources: cliSources,
+          security: cliSecurity,
+        })
       : null;
   const hub = cliExecutor
     ? installCliHub({ call: (tool, args) => cliExecutor.call(tool, args) })
@@ -262,8 +305,52 @@ export function registerAiChat({
     "cli:apps",
     uiHandler(async () => {
       await cliRegistry.refresh();
-      return cliRegistry.snapshot();
+      const snap = cliRegistry.snapshot();
+      return { ...snap, plugins: cliPlugins.snapshot(), mcp: cliMcpClient.snapshot() };
     }),
+  );
+  registerUiHandler(
+    "cli:plugins",
+    uiHandler(async () => {
+      void cliPlugins.refresh();
+      return cliPlugins.snapshot();
+    }),
+  );
+  registerUiHandler(
+    "cli:plugin-toggle",
+    uiHandler(async ({ id, enabled } = {}) => cliPlugins.setEnabled(id, enabled === true)),
+  );
+  // P3：MCP 连接只接受用户显式操作。添加后不自动连接，须再点「连接」。
+  registerUiHandler(
+    "cli:mcp-list",
+    uiHandler(async () => ({ ...cliMcpServers.snapshot(), sessions: cliMcpClient.snapshot() })),
+  );
+  registerUiHandler(
+    "cli:mcp-add",
+    uiHandler(async (raw = {}) => cliMcpServers.add(raw)),
+  );
+  registerUiHandler(
+    "cli:mcp-remove",
+    uiHandler(async ({ id } = {}) => {
+      if (cliMcpClient.isConnected(id)) cliMcpClient.disconnect(id);
+      return cliMcpServers.remove(id);
+    }),
+  );
+  registerUiHandler(
+    "cli:mcp-toggle",
+    uiHandler(async ({ id, enabled } = {}) => {
+      const r = cliMcpServers.setEnabled(id, enabled === true);
+      if (r.ok && !enabled) cliMcpClient.disconnect(id);
+      return r;
+    }),
+  );
+  registerUiHandler(
+    "cli:mcp-connect",
+    uiHandler(async ({ id } = {}) => cliMcpClient.connect(id)),
+  );
+  registerUiHandler(
+    "cli:mcp-disconnect",
+    uiHandler(async ({ id } = {}) => cliMcpClient.disconnect(id)),
   );
   registerUiHandler(
     "cli:confirm",
@@ -285,12 +372,48 @@ export function registerAiChat({
     uiHandler(async () => cliGate.resume()),
   );
 
+  // ---- P5 安全加固：回滚总闸与本机审计复核（全部可信来源校验）----
+  registerUiHandler(
+    "cli:security-state",
+    uiHandler(async () => cliSecurity.state()),
+  );
+  registerUiHandler(
+    "cli:security-flag",
+    uiHandler(async ({ kind, enabled } = {}) => cliSecurity.setFlag(kind, enabled)),
+  );
+  registerUiHandler(
+    "cli:audit",
+    uiHandler(async ({ limit } = {}) => cliSecurity.auditList(limit)),
+  );
+  registerUiHandler(
+    "cli:audit-clear",
+    uiHandler(async () => cliSecurity.auditClear()),
+  );
+  registerUiHandler(
+    "cli:rollback",
+    uiHandler(async () => {
+      const r = cliSecurity.rollback();
+      // 回滚即断：关掉外部来源的同时断开所有 MCP 会话，避免残留连接继续驻留。
+      if (r.ok) cliMcpClient.close();
+      return r;
+    }),
+  );
+  registerUiHandler(
+    "cli:restore",
+    uiHandler(async () => cliSecurity.restore()),
+  );
+
   return {
     config,
     sessionFor,
     convSetFor,
     cliGate,
     cliRegistry,
+    cliPlugins,
+    cliMcpServers,
+    cliMcpClient,
+    cliSecurity,
+    cliSources,
     cliExecutor,
     cliHub: hub,
     sessionCount: () => convSets.size,

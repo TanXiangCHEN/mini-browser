@@ -1782,6 +1782,70 @@ check('P4/P5：起始页问法分层 + 文案一致 + AI 面板焦点环/降级�
   return true;
 });
 
+check('P2 插件 UI：设置分区 + 状态条插件数 + 确认卡来源标签 + preload 接线', () => {
+  const app = read('app.js');
+  const css = read('app.css');
+  const pre = read('electron/preload.cjs');
+  has(app, 'AI 工作模式 · 插件');
+  has(app, 'function renderCliPluginList');
+  has(app, 'void renderCliPluginList()');
+  has(app, 'window.omnibox.cliPlugins()');
+  has(app, 'window.omnibox.cliPluginToggle');
+  has(app, "pluginCount ? ' · ' + pluginCount + ' 个插件'");
+  has(app, "entry.source === 'plugin'");
+  has(app, 'ai-confirm__source');
+  has(css, '.cli-plugin-item');
+  has(css, '.ai-confirm__source');
+  has(pre, "cliPlugins: () => ipcRenderer.invoke('cli:plugins')");
+  has(pre, 'cliPluginToggle: (id, enabled)');
+  return true;
+});
+
+check('P3 MCP UI：设置分区 + 显式连接表单 + 状态条 MCP 数 + 来源标签', () => {
+  const app = read('app.js');
+  const css = read('app.css');
+  const pre = read('electron/preload.cjs');
+  has(app, 'AI 工作模式 · MCP');
+  has(app, 'function renderCliMcpList');
+  has(app, 'void renderCliMcpList()');
+  has(app, 'window.omnibox.cliMcpList()');
+  has(app, 'window.omnibox.cliMcpConnect');
+  has(app, 'window.omnibox.cliMcpAdd');
+  has(app, "entry.source === 'mcp'");
+  has(app, "'MCP'");
+  has(app, '个 MCP');
+  has(css, '.cli-mcp-item');
+  has(css, '.cli-mcp-add');
+  has(pre, 'cli:mcp-list');
+  has(pre, 'cliMcpConnect: (id)');
+  return true;
+});
+
+check('P5 安全加固 UI：设置安全分区 + 回滚按钮 + 审计容器 + 状态条回滚徽标', () => {
+  const app = read('app.js');
+  const css = read('app.css');
+  const pre = read('electron/preload.cjs');
+  has(app, 'AI 工作模式 · 安全');
+  has(app, 'function renderCliSecurity');
+  has(app, 'void renderCliSecurity()');
+  has(app, 'window.omnibox.cliSecurityState()');
+  has(app, 'window.omnibox.cliRollback()');
+  has(app, 'window.omnibox.cliRestore()');
+  has(app, 'window.omnibox.cliAudit(');
+  has(app, 'window.omnibox.cliAuditClear()');
+  has(app, 'cliRollbackBtn');
+  has(app, 'cliAuditList');
+  has(app, '已回滚 · 纯本地');
+  has(app, 'refreshAiCliPanel');
+  has(css, '.cli-security-flags');
+  has(css, '.cli-flag.rolled');
+  has(css, '.cli-audit-list');
+  has(pre, 'cliSecurityState: ()');
+  has(pre, 'cliRollback: ()');
+  has(pre, 'cliAuditClear: ()');
+  return true;
+});
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);
 if (failures.length) {
   console.log('失败项：' + failures.join('；'));

@@ -242,10 +242,27 @@ contextBridge.exposeInMainWorld('omnibox', {
   // --- CLI-Anything P2：本机软件清单 + 写操作确认闸 ---
   cliState: () => ipcRenderer.invoke('cli:state'),
   cliApps: () => ipcRenderer.invoke('cli:apps'),
+  cliPlugins: () => ipcRenderer.invoke('cli:plugins'),
+  cliPluginToggle: (id, enabled) =>
+    ipcRenderer.invoke('cli:plugin-toggle', { id, enabled: !!enabled }),
+  cliMcpList: () => ipcRenderer.invoke('cli:mcp-list'),
+  cliMcpAdd: (server) => ipcRenderer.invoke('cli:mcp-add', server),
+  cliMcpRemove: (id) => ipcRenderer.invoke('cli:mcp-remove', { id }),
+  cliMcpToggle: (id, enabled) => ipcRenderer.invoke('cli:mcp-toggle', { id, enabled: !!enabled }),
+  cliMcpConnect: (id) => ipcRenderer.invoke('cli:mcp-connect', { id }),
+  cliMcpDisconnect: (id) => ipcRenderer.invoke('cli:mcp-disconnect', { id }),
   cliConfirm: (id, approve) => ipcRenderer.invoke('cli:confirm', { id, approve: !!approve }),
   cliReject: (id, reason) => ipcRenderer.invoke('cli:reject', { id, reason }),
   cliHalt: (reason) => ipcRenderer.invoke('cli:halt', { reason }),
   cliResume: () => ipcRenderer.invoke('cli:resume'),
+  // --- CLI-Anything P5：安全总闸 + 本机审计复核 ---
+  cliSecurityState: () => ipcRenderer.invoke('cli:security-state'),
+  cliSecurityFlag: (kind, enabled) =>
+    ipcRenderer.invoke('cli:security-flag', { kind, enabled: !!enabled }),
+  cliAudit: (limit) => ipcRenderer.invoke('cli:audit', { limit }),
+  cliAuditClear: () => ipcRenderer.invoke('cli:audit-clear'),
+  cliRollback: () => ipcRenderer.invoke('cli:rollback'),
+  cliRestore: () => ipcRenderer.invoke('cli:restore'),
 
   // --- 多 AI 圆桌：本地模型 / CLI 智能体 / 桌面 Agent 协作讨论 ---
   roundtableState: () => ipcRenderer.invoke('roundtable:state'),

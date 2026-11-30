@@ -4323,6 +4323,9 @@ function renderPanel(kind) {
 
   if (kind === 'settings') {
     renderSettingsPanel(body);
+    void renderCliPluginList();
+    void renderCliMcpList();
+    void renderCliSecurity();
     return;
   }
 
@@ -5361,8 +5364,15 @@ const SETTINGS_CATS = [
   {
     key: 'tools',
     label: '效率工具',
-    desc: '网络诊断、截图、打印 PDF 与翻译。整页翻译默认完全离线。',
-    groups: ['工具', '打印 / PDF', '翻译'],
+    desc: '网络诊断、截图、打印 PDF、插件、外部 MCP 工具、安全总闸与翻译。整页翻译默认完全离线。',
+    groups: [
+      '工具',
+      '打印 / PDF',
+      '翻译',
+      'AI 工作模式 · 插件',
+      'AI 工作模式 · MCP',
+      'AI 工作模式 · 安全',
+    ],
   },
   {
     key: 'network',
@@ -5725,6 +5735,303 @@ function syncUpdateDot(show) {
   if (dot) dot.hidden = !show;
 }
 
+/** P2 插件管理：列表来自主进程真实扫描，不伪造插件；开关走 cli:plugin-toggle */
+async function renderCliPluginList() {
+  const host = $('cliPluginList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliPlugins !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：插件仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliPlugins();
+    const installed = Array.isArray(snap?.installed) ? snap.installed : [];
+    if (!installed.length) {
+      host.innerHTML =
+        '<span class="muted">未安装插件。把命令预设包放到用户数据 plugins/目录后，重新打开设置即可看到。</span>';
+      return;
+    }
+    host.innerHTML = installed
+      .map(
+        (p) =>
+          '<div class="cli-plugin-item" data-plugin="' +
+          escapeHtml(String(p.id)) +
+          '"><span class="cli-plugin-name">' +
+          escapeHtml(String(p.name)) +
+          ' · v' +
+          escapeHtml(String(p.version)) +
+          '</span><span class="cli-plugin-cmds">' +
+          escapeHtml((p.commands || []).join(' · ')) +
+          '</span><button type="button" class="btn ghost" data-plugin-toggle="' +
+          escapeHtml(String(p.id)) +
+          '" data-on="' +
+          (p.enabled !== false ? '1' : '0') +
+          '">' +
+          (p.enabled !== false ? '停用' : '启用') +
+          '</button></div>',
+      )
+      .join('');
+    host.querySelectorAll('[data-plugin-toggle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const r = await window.omnibox.cliPluginToggle(
+          btn.dataset.pluginToggle,
+          btn.dataset.on !== '1',
+        );
+        toast(r?.ok ? (btn.dataset.on !== '1' ? '插件已启用' : '插件已停用') : '插件开关失败');
+        void renderCliPluginList();
+      });
+    });
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">插件列表读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+}
+
+/** P3：按传输类型显示对应输入项；只影响表单，不发起任何连接。 */
+function syncMcpFormFields() {
+  const http = $('mcpNewTransport')?.value === 'http';
+  const cmd = $('mcpNewCommand');
+  const args = $('mcpNewArgs');
+  const url = $('mcpNewUrl');
+  if (cmd) cmd.hidden = http;
+  if (args) args.hidden = http;
+  if (url) url.hidden = !http;
+}
+
+/** P3 MCP 连接管理：显式添加/连接/断开，全部走真实 IPC，绝不自动连接。 */
+async function renderCliMcpList() {
+  const host = $('cliMcpList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliMcpList !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：MCP 连接仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliMcpList();
+    const configured = Array.isArray(snap?.configured) ? snap.configured : [];
+    host.innerHTML = configured.length
+      ? configured
+          .map((s) => {
+            const id = escapeHtml(String(s.id));
+            const connected = !!s.connected;
+            return (
+              '<div class="cli-mcp-item" data-mcp="' +
+              id +
+              '"><span class="cli-mcp-name">' +
+              escapeHtml(String(s.name)) +
+              ' <em>' +
+              id +
+              '</em></span><span class="cli-mcp-state' +
+              (connected ? ' on' : '') +
+              '">' +
+              (connected ? '已连接 · ' + Number(s.tools || 0) + ' 工具' : '未连接') +
+              '</span><span class="cli-mcp-transport">' +
+              escapeHtml(String(s.transport)) +
+              '</span><button type="button" class="btn ghost" data-mcp-connect="' +
+              id +
+              '" data-on="' +
+              (connected ? '1' : '0') +
+              '">' +
+              (connected ? '断开' : '连接') +
+              '</button><button type="button" class="btn ghost" data-mcp-toggle="' +
+              id +
+              '" data-on="' +
+              (s.enabled !== false ? '1' : '0') +
+              '">' +
+              (s.enabled !== false ? '停用' : '启用') +
+              '</button><button type="button" class="btn ghost" data-mcp-remove="' +
+              id +
+              '">删除</button></div>'
+            );
+          })
+          .join('')
+      : '<span class="muted">未添加外部 MCP 连接。填写下方表单添加后，再点「连接」才会建立会话。</span>';
+
+    host.querySelectorAll('[data-mcp-connect]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const r =
+          btn.dataset.on === '1'
+            ? await window.omnibox.cliMcpDisconnect(btn.dataset.mcpConnect)
+            : await window.omnibox.cliMcpConnect(btn.dataset.mcpConnect);
+        toast(
+          r?.ok
+            ? btn.dataset.on === '1'
+              ? '连接已断开'
+              : '已连接，工具已加入命令目录'
+            : '操作失败：' + String(r?.msg || '请检查服务器'),
+        );
+        void renderCliMcpList();
+      });
+    });
+    host.querySelectorAll('[data-mcp-toggle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const enabled = btn.dataset.on !== '1';
+        const r = await window.omnibox.cliMcpToggle(btn.dataset.mcpToggle, enabled);
+        toast(r?.ok ? (enabled ? '连接已启用' : '连接已停用') : '开关失败');
+        void renderCliMcpList();
+      });
+    });
+    host.querySelectorAll('[data-mcp-remove]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const r = await window.omnibox.cliMcpRemove(btn.dataset.mcpRemove);
+        toast(r?.ok ? '连接已删除' : '删除失败');
+        void renderCliMcpList();
+      });
+    });
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">MCP 列表读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+
+  const transportSel = $('mcpNewTransport');
+  if (transportSel && !transportSel.dataset.bound) {
+    transportSel.dataset.bound = '1';
+    transportSel.addEventListener('change', syncMcpFormFields);
+    syncMcpFormFields();
+  }
+  const addBtn = $('mcpAddBtn');
+  if (addBtn && !addBtn.dataset.bound) {
+    addBtn.dataset.bound = '1';
+    addBtn.addEventListener('click', async () => {
+      const raw = {
+        id: ($('mcpNewId')?.value || '').trim(),
+        name: ($('mcpNewName')?.value || '').trim(),
+        transport: transportSel?.value || 'stdio',
+      };
+      if (raw.transport === 'stdio') {
+        raw.command = ($('mcpNewCommand')?.value || '').trim();
+        raw.args = ($('mcpNewArgs')?.value || '').trim().split(/\s+/).filter(Boolean);
+      } else {
+        raw.url = ($('mcpNewUrl')?.value || '').trim();
+      }
+      const r = await window.omnibox.cliMcpAdd(raw);
+      toast(
+        r?.ok ? '连接已添加，请点「连接」建立会话' : '添加失败：' + String(r?.msg || '请检查配置'),
+      );
+      if (r?.ok) {
+        for (const key of ['mcpNewId', 'mcpNewName', 'mcpNewCommand', 'mcpNewArgs', 'mcpNewUrl']) {
+          const input = $(key);
+          if (input) input.value = '';
+        }
+      }
+      void renderCliMcpList();
+    });
+  }
+}
+
+/** P5 安全总闸 + 本机审计复核：全部走真实 IPC，不伪造状态。 */
+async function renderCliSecurity() {
+  const stateBox = $('cliSecurityState');
+  const auditBox = $('cliAuditList');
+  if (!stateBox && !auditBox) return;
+  if (!window.omnibox || typeof window.omnibox.cliSecurityState !== 'function') {
+    if (stateBox)
+      stateBox.innerHTML = '<span class="muted">Web 演示：安全总闸仅在桌面端可用</span>';
+    if (auditBox)
+      auditBox.innerHTML = '<span class="muted">Web 演示：本机审计仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const [sec, audit] = await Promise.all([
+      window.omnibox.cliSecurityState(),
+      typeof window.omnibox.cliAudit === 'function'
+        ? window.omnibox.cliAudit(30)
+        : Promise.resolve({ entries: [] }),
+    ]);
+    if (stateBox) {
+      const rolled = !!(sec && sec.rolledBack);
+      const pluginsOn = !!(sec && sec.plugins);
+      const mcpOn = !!(sec && sec.mcpClient);
+      stateBox.innerHTML =
+        '<div class="cli-security-flags' +
+        (rolled ? ' rolled' : '') +
+        '">' +
+        '<span class="cli-flag' +
+        (pluginsOn ? ' on' : '') +
+        '">插件 ' +
+        (pluginsOn ? '开' : '关') +
+        '</span>' +
+        '<span class="cli-flag' +
+        (mcpOn ? ' on' : '') +
+        '">外部 MCP ' +
+        (mcpOn ? '开' : '关') +
+        '</span>' +
+        (rolled
+          ? '<span class="cli-flag rolled">已回滚到纯本地态</span>'
+          : '<span class="cli-flag">正常</span>') +
+        '<span class="cli-audit-count">' +
+        Number(sec?.auditCount || 0) +
+        ' 条审计</span>' +
+        '</div>';
+    }
+    if (auditBox) {
+      const entries = Array.isArray(audit?.entries) ? audit.entries : [];
+      auditBox.innerHTML = entries.length
+        ? entries
+            .map((e) => {
+              const t = e.at ? new Date(Number(e.at)).toLocaleString() : '—';
+              const src = e.source ? ' · ' + escapeHtml(String(e.source)) : '';
+              const app = e.app ? ' · ' + escapeHtml(String(e.app)) : '';
+              const ok = e.ok === false ? '失败' : e.ok === true ? '成功' : '';
+              return (
+                '<div class="cli-audit-item">' +
+                '<span class="cli-audit-time">' +
+                escapeHtml(t) +
+                '</span><span class="cli-audit-event">' +
+                escapeHtml(String(e.event || '')) +
+                '</span><span class="cli-audit-detail">' +
+                escapeHtml(String(e.cmd || '')) +
+                app +
+                src +
+                (ok ? ' · ' + ok : '') +
+                '</span></div>'
+              );
+            })
+            .join('')
+        : '<span class="muted">暂无审计记录。执行命令后，归因会留在本机。</span>';
+    }
+  } catch (e) {
+    if (stateBox)
+      stateBox.innerHTML =
+        '<span class="muted">安全状态读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+
+  // 按钮接线按 dataset 守卫，避免每次重渲染重复绑定。
+  const bind = (id, handler) => {
+    const btn = $(id);
+    if (btn && !btn.dataset.bound) {
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', handler);
+    }
+  };
+  bind('cliRollbackBtn', async () => {
+    const r = await window.omnibox.cliRollback();
+    toast(r?.ok ? '已回滚到纯本地态：插件与外部 MCP 全部停用' : '回滚失败');
+    void renderCliSecurity();
+    void renderCliPluginList();
+    void renderCliMcpList();
+    void refreshAiCliPanel();
+  });
+  bind('cliRestoreBtn', async () => {
+    const r = await window.omnibox.cliRestore();
+    toast(r?.ok ? '外部来源已恢复开关（单个插件/连接仍需各自启用）' : '恢复失败');
+    void renderCliSecurity();
+    void renderCliPluginList();
+    void renderCliMcpList();
+    void refreshAiCliPanel();
+  });
+  bind('cliAuditClearBtn', async () => {
+    const r = await window.omnibox.cliAuditClear();
+    toast(r?.ok ? '本机审计已清空' : '清空失败');
+    void renderCliSecurity();
+  });
+}
+
+/** 工作模式面板开着时刷新命令状态条，用于回滚/恢复后同步徽标。 */
+function refreshAiCliPanel() {
+  if (aiCliPanelShown) void renderAiCliPanel();
+}
+
 function renderSettingsPanel(body) {
   const engineOptions = Object.keys(allEngines())
     .map((key) => {
@@ -6040,6 +6347,51 @@ function renderSettingsPanel(body) {
           <button type="button" data-print-bg="on" id="printBgOn">打印</button>
           <button type="button" data-print-bg="off" id="printBgOff">不打印</button>
         </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>AI 工作模式 · 插件</h3>
+      <div class="set-row col">
+        <div class="lbl">本机插件<small>插件是放在用户数据 plugins 目录的命令预设包；只映射已白名单的本机命令，不执行脚本、不联网。写操作仍需在工作模式面板里手动确认。</small></div>
+        <div id="cliPluginList" class="cli-plugin-list"><span class="muted">读取中…</span></div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>AI 工作模式 · MCP</h3>
+      <div class="set-row col">
+        <div class="lbl">外部 MCP 工具<small>只连接你在这里显式添加并点「连接」的服务器，不自动发现、不自动连接。外部工具一律视为写操作进确认闸，返回内容只当数据、不当指令；stdio 进程拿不到桥令牌与 API Key。</small></div>
+        <div id="cliMcpList" class="cli-mcp-list"><span class="muted">读取中…</span></div>
+        <div class="cli-mcp-add">
+          <input id="mcpNewId" type="text" maxlength="32" placeholder="id，如 notes" />
+          <input id="mcpNewName" type="text" maxlength="60" placeholder="名称" />
+          <select id="mcpNewTransport">
+            <option value="stdio">stdio 进程</option>
+            <option value="http">HTTP 服务</option>
+          </select>
+          <input id="mcpNewCommand" type="text" placeholder="命令（stdio），如 node" />
+          <input id="mcpNewArgs" type="text" placeholder="参数，空格分隔（stdio）" />
+          <input id="mcpNewUrl" type="text" placeholder="http(s) 地址（HTTP）" />
+          <button type="button" id="mcpAddBtn" class="btn ghost">添加连接</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>AI 工作模式 · 安全</h3>
+      <div class="set-row col">
+        <div class="lbl">外部来源总闸<small>回滚开关优先于单个插件/连接的启用状态：关掉后该来源立即不可见、不可执行；回滚到纯本地态时浏览器命令不受影响。只有你能在这里恢复，模型与外部工具都无法自行打开。</small></div>
+        <div id="cliSecurityState" class="cli-security-state"><span class="muted">读取中…</span></div>
+        <div class="cli-security-actions">
+          <button type="button" id="cliRollbackBtn" class="btn ghost">一键回滚到纯本地</button>
+          <button type="button" id="cliRestoreBtn" class="btn ghost">恢复外部来源</button>
+        </div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">本机审计<small>只记录本机命令的归因（时间/事件/来源/应用/结果），不记命令正文与返回值，只存在这台设备上、绝不外发。可随时清空。</small></div>
+        <div id="cliAuditList" class="cli-audit-list"><span class="muted">读取中…</span></div>
+        <button type="button" id="cliAuditClearBtn" class="btn ghost">清空本机审计</button>
       </div>
     </div>
 
@@ -10787,6 +11139,12 @@ function aiChatNode(entry) {
     level.className = 'ai-confirm__level';
     level.textContent = write ? '写入' : '只读';
     head.appendChild(level);
+    if (entry.source === 'plugin' || entry.source === 'mcp') {
+      const origin = document.createElement('span');
+      origin.className = 'ai-confirm__source';
+      origin.textContent = entry.source === 'plugin' ? '插件' : 'MCP';
+      head.appendChild(origin);
+    }
     row.appendChild(head);
     const cmd = document.createElement('div');
     cmd.className = 'ai-confirm__cmd';
@@ -10924,28 +11282,37 @@ async function renderAiCliPanel() {
     return;
   }
   try {
-    const [apps, state] = await Promise.all([
+    const [apps, state, sec] = await Promise.all([
       window.omnibox.cliApps(),
       typeof window.omnibox.cliState === 'function'
         ? window.omnibox.cliState()
+        : Promise.resolve(null),
+      typeof window.omnibox.cliSecurityState === 'function'
+        ? window.omnibox.cliSecurityState()
         : Promise.resolve(null),
     ]);
     if (!aiChatWork || !$('aiCliPanel')) return;
     const installed = Array.isArray(apps?.installed) ? apps.installed : [];
     const appCount = installed.length;
+    const pluginList = Array.isArray(apps?.plugins?.installed) ? apps.plugins.installed : [];
+    const pluginCount = pluginList.filter((p) => p?.enabled !== false).length;
+    const mcpConnected = Array.isArray(apps?.mcp?.connected) ? apps.mcp.connected.length : 0;
     const pending = state?.pending;
     const halted = !!(state && state.halted);
     const names = installed
       .slice(0, 6)
       .map((id) => escapeHtml(String(id)))
       .join(' · ');
-    const badge = halted
-      ? '<span class="ai-cli-panel__badge danger">已急停</span>'
-      : pending
-        ? '<span class="ai-cli-panel__badge warn">待确认 · ' +
-          escapeHtml(String(pending.app || '')) +
-          '</span>'
-        : '<span class="ai-cli-panel__badge ok">就绪</span>';
+    const rolled = !!(sec && sec.rolledBack);
+    const badge = rolled
+      ? '<span class="ai-cli-panel__badge danger">已回滚 · 纯本地</span>'
+      : halted
+        ? '<span class="ai-cli-panel__badge danger">已急停</span>'
+        : pending
+          ? '<span class="ai-cli-panel__badge warn">待确认 · ' +
+            escapeHtml(String(pending.app || '')) +
+            '</span>'
+          : '<span class="ai-cli-panel__badge ok">就绪</span>';
     const haltBtn = halted
       ? '<button class="ai-cli-panel__btn" type="button" data-cli-action="resume">恢复执行</button>'
       : '<button class="ai-cli-panel__btn danger" type="button" data-cli-action="halt">急停</button>';
@@ -10958,7 +11325,10 @@ async function renderAiCliPanel() {
       '</span>' +
       '<span class="ai-cli-panel__count">' +
       appCount +
-      ' 个应用</span>' +
+      ' 个应用' +
+      (pluginCount ? ' · ' + pluginCount + ' 个插件' : '') +
+      (mcpConnected ? ' · ' + mcpConnected + ' 个 MCP' : '') +
+      '</span>' +
       haltBtn;
   } catch (e) {
     box.innerHTML =
@@ -12054,6 +12424,7 @@ function handleAiChatEvent(ev) {
         existing.cmdText = ev.cmdText || ev.label || ev.cmd;
         existing.label = ev.label;
         existing.mutating = ev.mutating !== false;
+        existing.source = ev.source;
         if (isAiChatOpen()) renderAiChatLog();
       } else {
         pushAiChatEntry({
@@ -12064,6 +12435,7 @@ function handleAiChatEvent(ev) {
           cmdText: ev.cmdText || ev.label || ev.cmd,
           label: ev.label,
           mutating: ev.mutating !== false,
+          source: ev.source,
           phase: 'pending',
         });
       }

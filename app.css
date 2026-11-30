@@ -2198,6 +2198,150 @@ html[data-theme='dark'] .frames {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.cli-plugin-list {
+  display: grid;
+  gap: var(--sp-1);
+}
+.cli-plugin-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--input);
+}
+.cli-plugin-name {
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.cli-plugin-cmds {
+  flex: 1 1 auto;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cli-mcp-list {
+  display: grid;
+  gap: var(--sp-1);
+}
+.cli-mcp-item {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--input);
+}
+.cli-mcp-name {
+  font-weight: 600;
+  flex: 1 1 auto;
+}
+.cli-mcp-name em {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-style: normal;
+  font-weight: 400;
+}
+.cli-mcp-state {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.cli-mcp-state.on {
+  color: var(--brand);
+}
+.cli-mcp-transport {
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.cli-mcp-add {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--sp-1);
+}
+.cli-mcp-add input,
+.cli-mcp-add select {
+  min-width: 0;
+}
+.cli-mcp-add .btn {
+  grid-column: 1 / -1;
+}
+/* P5 安全总闸 + 本机审计：全部走 token，不硬编码字号/圆角 */
+.cli-security-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  align-items: center;
+}
+.cli-flag {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  background: var(--input);
+}
+.cli-flag.on {
+  color: var(--brand);
+  border-color: var(--brand-soft, var(--brand));
+}
+.cli-flag.rolled {
+  color: var(--danger, var(--warm));
+  border-color: var(--danger, var(--warm));
+}
+.cli-audit-count {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.cli-security-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.cli-audit-list {
+  display: grid;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding: var(--sp-1);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--input);
+}
+.cli-audit-item {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: 4px var(--sp-1);
+  font-size: var(--fs-xs);
+  border-bottom: 1px solid var(--border);
+}
+.cli-audit-item:last-child {
+  border-bottom: 0;
+}
+.cli-audit-time {
+  color: var(--muted);
+  flex: 0 0 auto;
+}
+.cli-audit-event {
+  color: var(--brand);
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.cli-audit-detail {
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ce-del {
   flex: 0 0 auto;
   border: 0;
@@ -5553,6 +5697,17 @@ body.ai-chat-fullscreen .ai-history__fold {
   color: var(--brand);
   border-color: var(--brand-ring);
   background: color-mix(in srgb, var(--brand) 10%, transparent);
+}
+/* P2 插件来源标签：与危险等级并排，弱化为中性信息 */
+.ai-confirm__source {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--border-strong, var(--border));
+  color: var(--muted-fg, var(--muted-text, var(--text-muted)));
+  background: color-mix(in srgb, var(--brand) 6%, transparent);
+  letter-spacing: 0.04em;
 }
 .ai-confirm.lv-readonly {
   border-color: var(--brand-ring);

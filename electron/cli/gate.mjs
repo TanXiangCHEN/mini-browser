@@ -14,10 +14,21 @@
 
 const AUDIT_MAX = 200;
 
-export function createCliGate({ run, onEvent, log, auditDir = null, now = () => Date.now() } = {}) {
+export function createCliGate({
+  run,
+  onEvent,
+  log,
+  auditDir = null,
+  auditSink = null,
+  isAllowed = null,
+  now = () => Date.now(),
+} = {}) {
   if (typeof run !== "function") throw new Error("cli gate 需要 run 执行器");
   const emit = typeof onEvent === "function" ? onEvent : () => {};
   const logger = typeof log === "function" ? log : () => {};
+  // P5：审计落盘钩子与回滚开关均为可选。不传时行为与 P1–P4 完全一致。
+  const sink = typeof auditSink === "function" ? auditSink : () => {};
+  const allowed = typeof isAllowed === "function" ? isAllowed : () => true;
 
   let seq = 0;
   let pending = null; // { id, app, cmd, cmdText, label, task, createdAt }
@@ -27,8 +38,14 @@ export function createCliGate({ run, onEvent, log, auditDir = null, now = () => 
   const audit = [];
 
   function auditLog(event, fields = {}) {
-    audit.push({ at: now(), event, ...fields });
+    const entry = { at: now(), event, ...fields };
+    audit.push(entry);
     if (audit.length > AUDIT_MAX) audit.shift();
+    try {
+      sink(entry);
+    } catch (e) {
+      logger("[cli-gate] 审计落盘失败（不影响命令）：" + String(e?.message || e));
+    }
   }
 
   function state() {
@@ -41,6 +58,7 @@ export function createCliGate({ run, onEvent, log, auditDir = null, now = () => 
             cmdText: pending.cmdText,
             label: pending.label,
             mutating: pending.mutating,
+            source: pending.source,
             createdAt: pending.createdAt,
           }
         : null,
@@ -77,7 +95,7 @@ export function createCliGate({ run, onEvent, log, auditDir = null, now = () => 
       };
       settle(id, out);
       emit({ type: "cli-confirm", phase: "done", id, ok: out.ok, app: entry.app, cmd: entry.cmd });
-      auditLog("done", { id, app: entry.app, cmd: entry.cmd, ok: out.ok });
+      auditLog("done", { id, app: entry.app, cmd: entry.cmd, ok: out.ok, source: entry.source });
       return out;
     } catch (e) {
       const out = {
@@ -90,7 +108,13 @@ export function createCliGate({ run, onEvent, log, auditDir = null, now = () => 
       };
       settle(id, out);
       emit({ type: "cli-confirm", phase: "done", id, ok: false, app: entry.app, cmd: entry.cmd });
-      auditLog("failed", { id, app: entry.app, cmd: entry.cmd, error: out.msg });
+      auditLog("failed", {
+        id,
+        app: entry.app,
+        cmd: entry.cmd,
+        error: out.msg,
+        source: entry.source,
+      });
       return out;
     }
   }
@@ -100,6 +124,17 @@ export function createCliGate({ run, onEvent, log, auditDir = null, now = () => 
    */
   function submit(task) {
     if (halted) return { ok: false, code: "HALTED", msg: "命令执行已急停，需用户在面板恢复" };
+    // P5 回滚：外部来源被总闸关掉时，即使来源层缓存了旧命令也在这里二次拒绝。
+    const source = String(task?.source || "local");
+    if (!allowed(source))
+      return {
+        ok: false,
+        code: "SOURCE_DISABLED",
+        msg: "该来源已被安全回滚停用，请先在设置页恢复",
+      };
+    // execTask：P2 插件命令的「显示 app/cmd」与「runner 实际 target」不同，
+    // 显式分离；未传时沿用整包（既有本机命令行为不变）。
+    const execTask = task?.execTask || task;
     const entry = {
       id: "c" + ++seq,
       app: String(task?.app || ""),
@@ -107,7 +142,8 @@ export function createCliGate({ run, onEvent, log, auditDir = null, now = () => 
       cmdText: String(task?.cmdText || ""),
       label: String(task?.label || task?.cmd || ""),
       mutating: !!task?.mutating,
-      task,
+      source: String(task?.source || "local"),
+      task: execTask,
       createdAt: now(),
     };
     if (!entry.mutating) return execute(entry);
@@ -120,7 +156,7 @@ export function createCliGate({ run, onEvent, log, auditDir = null, now = () => 
       };
     }
     pending = entry;
-    auditLog("pending", { id: entry.id, app: entry.app, cmd: entry.cmd });
+    auditLog("pending", { id: entry.id, app: entry.app, cmd: entry.cmd, source: entry.source });
     emit({
       type: "cli-confirm",
       phase: "pending",
@@ -130,6 +166,7 @@ export function createCliGate({ run, onEvent, log, auditDir = null, now = () => 
       cmdText: entry.cmdText,
       label: entry.label,
       mutating: entry.mutating,
+      source: entry.source,
     });
     logger("[cli-gate] 写操作已入待确认：" + entry.cmdText);
     return {
