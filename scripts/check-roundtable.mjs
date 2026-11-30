@@ -1226,6 +1226,39 @@ async function testP4AccessExperience() {
       '项目群发送键应使用 ai-send',
     );
     assert.match(ui, /\.rt-composer\.ai-inputbar/, '项目群输入条应有独立覆盖样式');
+    assert.match(ui, /id="rtWorkToggle"/, '项目群输入条应有工作模式胶囊');
+    assert.match(
+      ui,
+      /closest\('#rtWorkToggle'\)\)\s*\{\s*void toggleAiWorkMode\(\)/,
+      '项目群工作模式胶囊应接真实开关，不是跳设置页',
+    );
+    assert.match(
+      ui,
+      /\.rt-composer\.ai-inputbar[\s\S]{0,300}align-items:\s*stretch/,
+      '项目群输入条应铺满宽度',
+    );
+    // 侧栏展示所有已创建的项目群：列表容器 + 渲染函数 + 切群调用 + 新建入口
+    assert.match(ui, /id="aiGroupList"/, '左侧栏应有项目群列表容器');
+    assert.match(ui, /function renderAiGroupList\(\)/, '应有项目群列表渲染函数');
+    assert.match(ui, /data-ai-group="|dataset\.aiGroup = g\.id/, '群项应带群 id 供切换');
+    assert.match(
+      ui,
+      /closest\('\[data-ai-group\]'\)[\s\S]{0,160}rtSidebarSwitchGroup\(item\.dataset\.aiGroup\)/,
+      '侧栏群项应接真实切群调用',
+    );
+    assert.match(ui, /roundtableGroupSwitch\(\{ groupId: id \}\)/, '侧栏切群应走内核');
+    assert.match(ui, /id="aiGroupAdd"/, '侧栏应有新建项目群入口');
+    // 全屏项目群收起重复栏：右侧群切换 chips 与「群消息 N 条」标题不再占用消息区高度
+    assert.match(
+      ui,
+      /ai-groups-host__body \.rt-groups[\s\S]{0,120}display:\s*none/,
+      '全屏项目群应隐藏重复的群切换栏',
+    );
+    assert.match(
+      ui,
+      /ai-groups-host__body \.rt-chat-sec h3[\s\S]{0,120}display:\s*none/,
+      '全屏项目群应隐藏重复的群消息标题',
+    );
     // 直接走内核：合法键保留、小写归一、重复去重、危险键与非法形状剔除
     rt.setConfig({
       participants: [

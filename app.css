@@ -7966,6 +7966,41 @@ body.ai-chat-fullscreen .ai-history {
   font-size: var(--fs-xs);
   text-align: center;
 }
+/* 侧栏项目群列表：复用会话列表的视觉语言，群项用 ⊞ 图标与会话区分 */
+.ai-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.ai-group-list[hidden],
+.ai-group-foot[hidden] {
+  display: none;
+}
+.ai-group-item .ai-history__title::before {
+  content: '⊞';
+  margin-right: var(--sp-1);
+  color: var(--brand);
+}
+.ai-group-item.active .ai-history__title::before {
+  color: var(--warm);
+}
+.ai-group-foot {
+  border-top: 1px solid var(--ai-line);
+}
+.ai-group-add {
+  width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ai-muted);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.ai-group-add:hover {
+  border-color: var(--brand);
+  color: var(--brand);
+}
 .ai-palette {
   position: absolute;
   top: 96px;
@@ -8546,6 +8581,10 @@ body.ai-chat-fullscreen .ai-history {
   position: relative;
   display: flex;
   flex-direction: column;
+  /* 覆盖旧 .rt-composer 的 align-items:flex-end：否则三行内容被推到右下角并收缩成窄条 */
+  align-items: stretch;
+  width: 100%;
+  box-sizing: border-box;
   gap: var(--sp-2);
   margin-top: var(--sp-2);
   padding: var(--sp-2) var(--sp-3);
@@ -8965,4 +9004,14 @@ body.ai-chat-fullscreen .ai-history {
 .ai-groups-host__body .rt-tab:hover,
 .ai-groups-host__body .rt-tab[aria-selected='true'] {
   color: var(--brand);
+}
+/* 全屏 AI 项目群：左侧栏已列出全部群与新建入口，右侧群切换 chips 和
+   「群消息 N 条」标题都是重复栏，隐藏它们把高度让给消息流；窄抽屉保持原样 */
+.ai-groups-host__body .rt-groups,
+.ai-groups-host__body .rt-chat-sec h3 {
+  display: none;
+}
+.ai-groups-host__body .rt-statusbar {
+  padding: 5px 9px;
+  margin-bottom: 4px;
 }

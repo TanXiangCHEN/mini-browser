@@ -425,6 +425,15 @@ export async function selfTest(deps) {
       const composePill = panel && panel.querySelector('#rtComposePill');
       const composerDesign = !!(composer && composeSend && quickOpened && quickFilled &&
         composePill && /位成员/.test(composePill.textContent));
+      // 工作模式胶囊：存在且点击后真的切换 workEnabled（不再是跳设置页）
+      const workChip = panel && panel.querySelector('#rtWorkToggle');
+      const workBefore = !!(await window.omnibox.aiChatState()).active.workEnabled;
+      if (workChip) workChip.click();
+      await new Promise((r) => setTimeout(r, 150));
+      const workAfter = !!(await window.omnibox.aiChatState()).active.workEnabled;
+      const workToggled = !!workChip && workBefore !== workAfter;
+      if (workToggled && workChip) workChip.click();
+      await new Promise((r) => setTimeout(r, 150));
 
       const out = {
         btn: !!btn, hasApi,
@@ -437,7 +446,7 @@ export async function selfTest(deps) {
         safetyCollapsed, safetyExpanded,
         groupChips, groupAdd, groupNameField, membersShown, memberRole, memberEditor,
         envAllowlistUi, envAllowlistScoped, envAllowlistHint, cliUiBlocked, portFallbackUi,
-        composerDesign,
+        composerDesign, workToggled,
       };
       closeDrawer();
       return JSON.stringify(out);
@@ -479,7 +488,8 @@ export async function selfTest(deps) {
       rtUi.cliUiBlocked &&
       (isStoreBuild() || (rtUi.envAllowlistUi && rtUi.envAllowlistHint)) &&
       rtUi.portFallbackUi &&
-      rtUi.composerDesign
+      rtUi.composerDesign &&
+      rtUi.workToggled
     )
       log("圆桌面板渲染：OK");
     else log("圆桌面板渲染：异常");
@@ -497,11 +507,61 @@ export async function selfTest(deps) {
       const chatVisibleBefore = !!(document.getElementById('aiHistoryList') && !document.getElementById('aiHistoryList').hidden);
       if (groupsTab) groupsTab.click();
       await new Promise((r) => setTimeout(r, 160));
+      // 侧栏应列出所有项目群（与内核 groups 一一对应），并带新建入口
+      const groupListEl = document.getElementById('aiGroupList');
+      const groupItems = groupListEl ? [...groupListEl.querySelectorAll('[data-ai-group]')] : [];
+      const groupListShown = !!(groupListEl && !groupListEl.hidden);
+      const groupCountMatch = groupItems.length >= 1 &&
+        groupItems.some((b) => b.classList.contains('active'));
+      const groupAddShown = !!(document.getElementById('aiGroupAdd') &&
+        !document.getElementById('aiGroupAdd').closest('.ai-group-foot').hidden);
+      // 点非 active 群项应真的切换（前面探针已建 2 个群）
+      const otherGroup = groupItems.find((b) => !b.classList.contains('active'));
+      const activeBefore = groupItems.find((b) => b.classList.contains('active'))?.dataset.aiGroup;
+      if (otherGroup) otherGroup.click();
+      await new Promise((r) => setTimeout(r, 200));
+      const activeAfter = [...(groupListEl ? groupListEl.querySelectorAll('[data-ai-group]') : [])]
+        .find((b) => b.classList.contains('active'))?.dataset.aiGroup;
+      const groupSwitchWorks = !otherGroup || (activeBefore !== activeAfter && !!activeAfter);
       const viewOn = !!(groupsTab && groupsTab.classList.contains('on')
         && groupsTab.getAttribute('aria-selected') === 'true');
       const hostShown = !!(host && !host.hidden);
       const body = document.getElementById('aiGroupsBody');
       const panelRendered = !!(body && body.querySelector('[data-rt-tab]') && body.querySelector('#rtChat'));
+      // 输入条必须铺满项目群主区（截图反馈：被旧 flex-end 挤成右下角窄条）
+      // 先切回群消息页：上一探针把 rtActiveTab 留在了 settings，chat pane 是隐藏的
+      const chatPaneTab = body && body.querySelector('[data-rt-tab="chat"]');
+      if (chatPaneTab) chatPaneTab.click();
+      const chatSec = body && body.querySelector('.rt-chat-sec');
+      if (chatSec) chatSec.hidden = false;
+      await new Promise((r) => setTimeout(r, 40));
+      // 全屏项目群收起重复栏：群切换 chips 与「群消息 N 条」标题隐藏，消息区更高
+      const rail = body && body.querySelector('#rtGroupList');
+      const heading = body && body.querySelector('.rt-chat-sec h3');
+      const chatArea = body && body.querySelector('#rtChat');
+      const compactRows = !!(rail && heading &&
+        getComputedStyle(rail).display === 'none' &&
+        getComputedStyle(heading).display === 'none' &&
+        chatArea && chatArea.getBoundingClientRect().height >= 150);
+      const compactProbe = 'rail=' + (rail ? getComputedStyle(rail).display : '?') +
+        ' heading=' + (heading ? getComputedStyle(heading).display : '?') +
+        ' chatH=' + (chatArea ? Math.round(chatArea.getBoundingClientRect().height) : '?');
+      const composer = body && body.querySelector('.rt-composer.ai-inputbar');
+      const composerBox = composer && composer.getBoundingClientRect();
+      const hostBox = host && host.getBoundingClientRect();
+      const composerWide = !!(composerBox && hostBox && composerBox.width >= hostBox.width * 0.85);
+      const paneEl = composer && composer.closest('.rt-pane');
+      const ancestors = [];
+      for (let el = composer; el && el !== host; el = el.parentElement) {
+        if (el.hidden || getComputedStyle(el).display === 'none')
+          ancestors.push((el.className || el.id || el.tagName) + ':hidden');
+      }
+      const widthProbe = composerBox && hostBox
+        ? Math.round(composerBox.width) + '/' + Math.round(hostBox.width) +
+          (paneEl ? ' paneHidden=' + paneEl.hidden : '') +
+          ' display=' + (composer ? getComputedStyle(composer).display : '?') +
+          ' chain=' + ancestors.join(',')
+        : 'none';
       const chatHidden = !!(document.getElementById('aiHistoryList') && document.getElementById('aiHistoryList').hidden);
       const noDupClose = !body || !body.querySelector('#panelClose');
       const chatTab = tabs.find((b) => b.dataset.aiWorkspace === 'chat');
@@ -510,7 +570,8 @@ export async function selfTest(deps) {
       const backToChat = !!(chatTab && chatTab.classList.contains('on'));
       const hostHiddenAgain = !!(host && host.hidden);
       return JSON.stringify({ hasTabs, chatVisibleBefore, viewOn, hostShown, panelRendered,
-        chatHidden, noDupClose, backToChat, hostHiddenAgain });
+        composerWide, widthProbe, compactRows, compactProbe, groupListShown, groupCountMatch, groupAddShown,
+        groupSwitchWorks, chatHidden, noDupClose, backToChat, hostHiddenAgain });
     })()`),
     );
     log(`AI 工作区视图切换：${JSON.stringify(aiViewUi)}`);
@@ -520,6 +581,12 @@ export async function selfTest(deps) {
       aiViewUi.viewOn &&
       aiViewUi.hostShown &&
       aiViewUi.panelRendered &&
+      aiViewUi.composerWide &&
+      aiViewUi.compactRows &&
+      aiViewUi.groupListShown &&
+      aiViewUi.groupCountMatch &&
+      aiViewUi.groupAddShown &&
+      aiViewUi.groupSwitchWorks &&
       aiViewUi.chatHidden &&
       aiViewUi.noDupClose &&
       aiViewUi.backToChat &&

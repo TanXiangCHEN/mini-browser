@@ -10870,6 +10870,33 @@ function renderAiHistoryList() {
   }
 }
 
+/** 左侧栏项目群列表：复用会话列表视觉，点击切换群，状态来自内核 groups */
+function renderAiGroupList() {
+  const list = $('aiGroupList');
+  if (!list) return;
+  const groups = rtGroups();
+  list.textContent = '';
+  for (const g of groups) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ai-history__item ai-group-item' + (g.active ? ' active' : '');
+    btn.dataset.aiGroup = g.id;
+    const title = document.createElement('span');
+    title.className = 'ai-history__title';
+    title.textContent = g.name || '未命名项目群';
+    const meta = document.createElement('span');
+    meta.className = 'ai-history__meta';
+    const bits = [(g.memberCount || 0) + ' 位成员'];
+    if (g.running) bits.push('协作中');
+    else if (g.lastMessage) bits.push(String(g.lastMessage).slice(0, 24));
+    meta.textContent = bits.join(' · ');
+    btn.append(title, meta);
+    list.appendChild(btn);
+  }
+  const foot = $('aiGroupFoot');
+  if (foot) foot.hidden = false;
+}
+
 /** 妙招广场：在对话面板内展开/收起预置提问 */
 function toggleAiPalette(force) {
   const box = $('aiPalette');
@@ -11656,6 +11683,31 @@ async function renderAiExtPanel() {
   }
 }
 
+/** 切换 AI 工作模式：首页会话与 AI 项目群共用同一个开关，避免两处状态不一致。 */
+async function toggleAiWorkMode() {
+  if (!window.omnibox || typeof window.omnibox.aiChatSetWork !== 'function') {
+    toast('Web 演示：工作模式仅在桌面端可用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.aiChatSetWork(!aiChatWork);
+    if (r && r.ok === false) {
+      toast(r.error || '无法开启工作模式');
+      return;
+    }
+    aiChatWork = !!(r && r.workEnabled);
+    syncAiChatComposer();
+    syncAiChatButton();
+    toast(
+      aiChatWork
+        ? '工作模式已开启：AI 可以操作当前网页，每一步都会显示在这里'
+        : '工作模式已关闭：回到纯对话',
+    );
+  } catch (e) {
+    toast('切换失败：' + (e?.message || e));
+  }
+}
+
 function syncAiChatComposer() {
   const send = $('aiChatSend');
   if (send) {
@@ -11666,17 +11718,18 @@ function syncAiChatComposer() {
   }
   const pageT = $('aiChatPageToggle');
   if (pageT) pageT.classList.toggle('on', aiChatWithPage);
-  const workT = $('aiChatWorkToggle');
-  if (workT) {
-    // 与 AI 驾驶模式硬互斥：驾驶模式开启时不能从聊天侧再驱动同一动作层
-    const driving = !!(agentStateCache && agentStateCache.enabled);
+  // 与 AI 驾驶模式硬互斥：驾驶模式开启时不能从聊天侧再驱动同一动作层
+  const driving = !!(agentStateCache && agentStateCache.enabled);
+  const workTitle = driving
+    ? '先关闭 AI 驾驶模式，再开启聊天工作模式'
+    : aiChatWork
+      ? '工作模式已开启：AI 可以直接操作当前网页（每一步都会显示在聊天流里）'
+      : '工作模式：开启后 AI 可以帮你操作浏览器（点击/输入/滚动等）';
+  for (const workT of [$('aiChatWorkToggle'), $('rtWorkToggle')]) {
+    if (!workT) continue;
     workT.disabled = driving;
     workT.classList.toggle('on', aiChatWork);
-    workT.title = driving
-      ? '先关闭 AI 驾驶模式，再开启聊天工作模式'
-      : aiChatWork
-        ? '工作模式已开启：AI 可以直接操作当前网页（每一步都会显示在聊天流里）'
-        : '工作模式：开启后 AI 可以帮你操作浏览器（点击/输入/滚动等）';
+    workT.title = workTitle;
   }
   // P3：状态从任何路径变化（会话加载、驾驶模式互斥关闭）时都让命令面板跟随，
   // 仅在开关状态翻转时拉取，避免每次 composer 同步都打 IPC。
@@ -12212,6 +12265,11 @@ function renderAiChatPanel(body) {
     '<div class="ai-history__scope" id="aiHistoryScope">本地对话</div>' +
     '<div class="ai-history__list" id="aiHistoryList"></div>' +
     '<div class="ai-history__foot" id="aiHistoryFoot">本地会话 · 不上传</div>' +
+    // 项目群视图：复用会话列表的视觉，列出所有已创建的项目群
+    '<div class="ai-history__list ai-group-list" id="aiGroupList" hidden></div>' +
+    '<div class="ai-history__foot ai-group-foot" id="aiGroupFoot" hidden>' +
+    '<button class="ai-group-add" id="aiGroupAdd" type="button">＋ 新建项目群</button>' +
+    '</div>' +
     '</aside>' +
     '<div class="ai-main" data-ai-state="idle">' +
     '<div class="ai-orbit" id="aiOrbit" aria-hidden="true"><i></i><i></i><i></i></div>' +
@@ -12276,8 +12334,11 @@ function renderAiChatPanel(body) {
       scope = $('aiHistoryScope'),
       list = $('aiHistoryList'),
       foot = $('aiHistoryFoot'),
+      groupList = $('aiGroupList'),
+      groupFoot = $('aiGroupFoot'),
       heading = $('aiHistoryHeading');
     for (const el of [chat, tools, scope, list, foot]) if (el) el.hidden = true;
+    for (const el of [groupList, groupFoot]) if (el) el.hidden = false;
     if (heading) heading.textContent = 'AI 项目群';
     if ($('aiGroupsHost')) $('aiGroupsHost').hidden = false;
     body.querySelectorAll('.ai-shell').forEach((shell) => {
@@ -12288,6 +12349,7 @@ function renderAiChatPanel(body) {
       b.classList.toggle('on', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    renderAiGroupList();
     renderAiGroupsWorkspace();
   }
   void renderAiCliPanel();
@@ -12504,29 +12566,7 @@ function renderAiChatPanel(body) {
       toast('操作失败：' + (e?.message || e));
     }
   });
-  $('aiChatWorkToggle').addEventListener('click', async () => {
-    if (!window.omnibox || typeof window.omnibox.aiChatSetWork !== 'function') {
-      toast('Web 演示：工作模式仅在桌面端可用');
-      return;
-    }
-    try {
-      const r = await window.omnibox.aiChatSetWork(!aiChatWork);
-      if (r && r.ok === false) {
-        toast(r.error || '无法开启工作模式');
-        return;
-      }
-      aiChatWork = !!(r && r.workEnabled);
-      syncAiChatComposer();
-      syncAiChatButton();
-      toast(
-        aiChatWork
-          ? '工作模式已开启：AI 可以操作当前网页，每一步都会显示在这里'
-          : '工作模式已关闭：回到纯对话',
-      );
-    } catch (e) {
-      toast('切换失败：' + (e?.message || e));
-    }
-  });
+  $('aiChatWorkToggle').addEventListener('click', () => toggleAiWorkMode());
   for (const chip of body.querySelectorAll('[data-aiq]')) {
     chip.addEventListener('click', () => {
       const input = $('aiChatInput');
@@ -12608,6 +12648,19 @@ function renderAiChatPanel(body) {
   $('aiHistoryList')?.addEventListener('click', (e) => {
     const item = e.target.closest('.ai-history__item');
     if (item) void switchAiConversation(item.dataset.id);
+  });
+  // 左侧栏项目群列表：点击切群（复用主面板同一内核调用）
+  $('aiGroupList')?.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-ai-group]');
+    if (item) void rtSidebarSwitchGroup(item.dataset.aiGroup);
+  });
+  $('aiGroupAdd')?.addEventListener('click', () => {
+    rtCreatingGroup = true;
+    const body = rtActiveBody();
+    if (body && typeof renderGroupRail === 'function') renderGroupRail(body);
+    const input = body && body.querySelector('#rtNewGroupName');
+    if (input) input.focus();
+    else toast('请先切到「群消息」页再新建项目群');
   });
   $('aiPaletteToggle')?.addEventListener('click', () => toggleAiPalette());
   $('aiPalette')?.addEventListener('click', (e) => {
@@ -13061,6 +13114,32 @@ function rtActiveBody() {
   return isDrawerOpen() && panelKind === 'roundtable' ? $('panelBody') : null;
 }
 
+/** 左侧栏点群：切到该群并刷新列表与主面板（沿用主面板切群的内核调用） */
+async function rtSidebarSwitchGroup(id) {
+  if (!id || id === rtGroupId()) return;
+  if (!window.omnibox || typeof window.omnibox.roundtableGroupSwitch !== 'function') {
+    toast('Web 演示：切换项目群仅在桌面端可用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.roundtableGroupSwitch({ groupId: id });
+    if (r && r.ok === false) {
+      toast(r.error || '切换失败');
+      return;
+    }
+    rtExpandedIds.clear();
+    rtFailedText = '';
+    rtMembersOpen = false;
+    rtEditingMemberId = '';
+    setRoundtableState(await window.omnibox.roundtableState());
+    renderAiGroupList();
+    const body = rtActiveBody();
+    if (body) renderRoundtablePanel(body);
+  } catch (e) {
+    toast('切换失败：' + (e?.message || e));
+  }
+}
+
 /** 切换 AI 工作区左右两视图：会话（对话列表 + 对话流）/ 项目群（复用项目群面板） */
 function setAiWorkspaceView(view) {
   const next = view === 'groups' ? 'groups' : 'chat';
@@ -13079,14 +13158,19 @@ function setAiWorkspaceView(view) {
     scope = $('aiHistoryScope'),
     list = $('aiHistoryList'),
     foot = $('aiHistoryFoot'),
+    groupList = $('aiGroupList'),
+    groupFoot = $('aiGroupFoot'),
     heading = $('aiHistoryHeading');
   const showChat = next === 'chat';
   for (const el of [chat, tools, scope, list, foot]) if (el) el.hidden = !showChat;
+  for (const el of [groupList, groupFoot]) if (el) el.hidden = showChat;
   if (heading) heading.textContent = showChat ? '会话' : 'AI 项目群';
   const host = $('aiGroupsHost');
   if (host) host.hidden = showChat;
-  if (!showChat) renderAiGroupsWorkspace();
-  else {
+  if (!showChat) {
+    renderAiGroupList();
+    renderAiGroupsWorkspace();
+  } else {
     renderAiConvBar();
     void renderAiCliPanel();
   }
@@ -13150,7 +13234,10 @@ function setRoundtableState(s) {
   roundtableStateCache = s;
   // 群列表变化（新建 / 切换 / 改名 / 成员变动）时重建横排栏；普通消息推送不动 DOM
   const host = rtActiveBody();
-  if (prev !== rtGroupSignature(s) && host) renderGroupRail(host);
+  if (prev !== rtGroupSignature(s)) {
+    if (host) renderGroupRail(host);
+    if (aiWorkspaceView === 'groups') renderAiGroupList();
+  }
   renderRoundtableBar(s);
 }
 
@@ -13505,7 +13592,9 @@ function renderRoundtablePanel(body) {
     '<div class="rt-composer ai-inputbar">' +
     '<div class="ai-toggles">' +
     '<button class="ai-chip on" type="button" data-rt-members-toggle title="提及群成员">@ 当前群</button>' +
-    '<button class="ai-chip" type="button" data-rt-goto="settings" title="项目群工作模式设置">工作模式</button>' +
+    '<button class="ai-chip' +
+    (aiChatWork ? ' on' : '') +
+    '" id="rtWorkToggle" type="button" title="开启后 AI 可以操作当前网页，每一步都会显示在对话里">工作模式</button>' +
     '</div>' +
     '<div class="ai-composer"><textarea class="rt-compose-input" id="rtComposeInput" rows="2" placeholder="问群，或交给本机执行…" aria-label="群消息输入框"></textarea></div>' +
     '<div class="ai-composer-foot">' +
@@ -14117,6 +14206,12 @@ function bindRoundtableActions(body) {
       }
       return;
     }
+    // 项目群输入条的「工作模式」胶囊：与首页共用同一开关，不是跳设置页
+    if (e.target.closest('#rtWorkToggle')) {
+      void toggleAiWorkMode();
+      return;
+    }
+
     const go = e.target.closest('[data-rt-goto]');
     if (go) {
       rtSwitchTab(body, go.dataset.rtGoto);
