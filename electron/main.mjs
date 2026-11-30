@@ -169,7 +169,7 @@ import { selfTest } from "./selftest/self-test.mjs";
 import { waitUiReady } from "./selftest/common.mjs";
 import { createAgentActions } from "./agent/actions.mjs";
 import { HUD_SOURCE, hudCall } from "./agent/hud.mjs";
-import { registerAiChat } from "./aichat/wire.mjs";
+import { registerAiChat, cliConnectText } from "./aichat/wire.mjs";
 import { createAiChatWindows } from "./aichat/windows.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -5094,7 +5094,7 @@ function agentConnectText() {
     ),
     "工具：desktop_status（只读）· desktop_notepad（写，需你在面板确认）· desktop_result（只读）。",
     "MCP 侧不能开启桌面模式、不能代替你确认、不能急停；桌面开关仍只在「桌面操作」面板。",
-    "",
+    cliConnectText({ baseUrl: s.baseUrl, token: s.token, root: ROOT }) + "\n",
     "任意语言示例（curl）：",
     '  curl -H "X-MB-Agent-Token: ' + s.token + '" ' + s.baseUrl + "/help",
     '  curl -H "X-MB-Agent-Token: ' +
@@ -5169,7 +5169,9 @@ const aiChat = registerAiChat({
   userDataDir: () => process.env.OMNIBOX_AGENT_USERDATA || app.getPath("userData"),
   activeWc: agentActiveWc,
   runAction: (name, params, ctx) => agentActions.run(name, params, ctx),
-  agentEnabled: () => !!agent?.isEnabled?.(), dialog, getWin: () => win,
+  agentEnabled: () => !!agent?.isEnabled?.(),
+  dialog,
+  getWin: () => win,
 });
 
 // UI ↔ 多 AI 圆桌：所有写操作都要过可信来源校验，异常不把堆栈/密钥抛给渲染层

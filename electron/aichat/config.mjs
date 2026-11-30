@@ -267,7 +267,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
   const vault = createSecretVault(dir, { onLog });
   const log = typeof onLog === "function" ? onLog : () => {};
 
-  let cache = { version: 2, activeId: "", connections: [] };
+  let cache = { version: 2, activeId: "", connections: [], cliAnything: true };
 
   function load() {
     try {
@@ -283,6 +283,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
           version: 2,
           connections: conns,
           activeId: conns.some((c) => c.id === activeId) ? activeId : conns[0]?.id || "",
+          cliAnything: raw.cliAnything !== false,
         };
         return;
       }
@@ -297,7 +298,13 @@ export function createAiChatConfig({ dir, onLog } = {}) {
           modelMode: "manual",
           models: [],
         });
-        if (c) cache = { version: 2, activeId: "primary", connections: [c] };
+        if (c)
+          cache = {
+            version: 2,
+            activeId: "primary",
+            connections: [c],
+            cliAnything: raw.cliAnything !== false,
+          };
       }
     } catch (e) {
       log("读取 AI 对话配置失败：" + (e?.message || e));
@@ -309,7 +316,12 @@ export function createAiChatConfig({ dir, onLog } = {}) {
       writeFileSync(
         file,
         JSON.stringify(
-          { version: 2, activeId: cache.activeId, connections: cache.connections },
+          {
+            version: 2,
+            activeId: cache.activeId,
+            connections: cache.connections,
+            cliAnything: cache.cliAnything !== false,
+          },
           null,
           2,
         ) + "\n",
@@ -330,6 +342,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
     const key = active ? vault.open(active.keyRef) : "";
     return {
       version: 2,
+      cliAnything: cache.cliAnything !== false,
       endpoint: active?.endpoint || "",
       model: effectiveModel(active),
       hasKey: !!key,
@@ -370,7 +383,9 @@ export function createAiChatConfig({ dir, onLog } = {}) {
       version: 2,
       activeId: cache.activeId,
       connections: cache.connections.map((c) => ({ ...c, models: [...c.models] })),
+      cliAnything: cache.cliAnything !== false,
     };
+    if (patch.cliAnything !== undefined) next.cliAnything = !!patch.cliAnything;
 
     const legacy =
       patch.endpoint !== undefined || patch.model !== undefined || patch.apiKey !== undefined;

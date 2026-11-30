@@ -22,6 +22,13 @@ import { createAiChatConfig } from "./config.mjs";
 import { createAiChatSession } from "./session.mjs";
 import { createConversationSet, clampTitle } from "./conversations.mjs";
 import { registerLocalFiles } from "./local-files.mjs";
+import { createProbe } from "../cli/probe.mjs";
+import { createRegistry } from "../cli/registry.mjs";
+import { createCliGate } from "../cli/gate.mjs";
+import { createLocalRunner } from "../cli/runner.mjs";
+import { createCliExecutor } from "../cli/executor.mjs";
+import { installCliHub } from "../cli/hub.mjs";
+export { cliConnectText } from "../cli/connect-text.mjs";
 
 export function registerAiChat({
   ipcMain,
@@ -45,14 +52,48 @@ export function registerAiChat({
   const convSets = new Map(); // windowNo -> ConversationSet
 
   // @ 引用本机文件：与对话同域的 IPC，统一走 uiHandler（可信来源校验）
+  let localFiles = null;
   if (dialog && getWin)
-    registerLocalFiles({
+    localFiles = registerLocalFiles({
       registerUiHandler,
       dialog,
       getWin,
       userDataDir,
       log,
     });
+
+  // ---- CLI-Anything P2：本机软件清单 + 写操作确认闸（设备级单例）----
+  // 清单惰性探测已安装软件；执行器通过 @ 白名单解析路径；闸把 mutating 命令转 pending。
+  const cliRegistry = createRegistry({ probe: createProbe(), log });
+  const cliRunner = createLocalRunner({
+    resolveRef: (token) => localFiles?.resolveRef(token) || null,
+    log,
+  });
+  const cliGate = createCliGate({
+    run: cliRunner.run,
+    log,
+    onEvent: (ev) => {
+      // 设备级事件：广播给每个窗口的 AI 面板；渲染层按 cli-confirm 类型更新确认卡片
+      for (const id of windows.allIds?.() || [])
+        windows.send(id, "omnibox:aichat-event", { ...ev, windowId: id });
+    },
+  });
+  // 首次进入时后台探测一次（不阻塞启动）；后续按 registry TTL 刷新
+  void cliRegistry.refresh();
+
+  // ---- CLI-Anything P4：安装设备级执行器到进程枢纽 ----
+  // 外部 AI（HTTP / MCP / CLI）经 hub 调用同一份 executor；gate 与 registry
+  // 就是上面内置对话共用的实例，所以写操作仍进同一个 pending、仍只由 UI 确认。
+  // installCliHub 只暴露 call，confirm/halt/resume 不在外部可见的面上。
+  // runAction 缺省（如多窗口自检只验证 IPC 隔离）时不装 hub：内置对话不受影响，
+  // 外部 cliCall 会得到 CLI_NOT_READY，而不是构造期抛错。
+  const cliExecutor =
+    typeof runAction === "function"
+      ? createCliExecutor({ runAction, gate: cliGate, registry: cliRegistry })
+      : null;
+  const hub = cliExecutor
+    ? installCliHub({ call: (tool, args) => cliExecutor.call(tool, args) })
+    : null;
 
   /** 某窗口的会话集合（按窗口号隔离，与既有结构一致） */
   function convSetFor(windowId) {
@@ -70,6 +111,8 @@ export function registerAiChat({
             typeof windows.activeTabIdFor === "function" ? windows.activeTabIdFor(id) : null,
           runAction,
           agentEnabled,
+          cliGate,
+          cliRegistry,
           // factory 传入的 onEvent 由 ConversationSet 包装（会自动加 convId），
           // 再由 ConversationSet 的 onEvent 统一发回该窗口，事件只发一次
           onEvent,
@@ -103,6 +146,8 @@ export function registerAiChat({
     "aichat:config-set",
     uiHandler(async (patch = {}) =>
       config.update({
+        // CLI-Anything 按需调用开关；默认 true，false 回退旧 11 工具表
+        cliAnything: patch.cliAnything,
         // 旧式单连接字段（兼容旧调用方）
         endpoint: patch.endpoint,
         model: patch.model,
@@ -208,10 +253,46 @@ export function registerAiChat({
     assertTrustedSender(e).ok ? convSetFor(windows.idForSender(e.sender))?.state() || null : null,
   );
 
+  // ---- CLI 确认闸 IPC：只读查询走 uiHandler，写确认/急停也走可信来源校验 ----
+  registerUiHandler(
+    "cli:state",
+    uiHandler(async () => cliGate.state()),
+  );
+  registerUiHandler(
+    "cli:apps",
+    uiHandler(async () => {
+      await cliRegistry.refresh();
+      return cliRegistry.snapshot();
+    }),
+  );
+  registerUiHandler(
+    "cli:confirm",
+    uiHandler(async ({ id, approve } = {}) => ({
+      ok: true,
+      gate: await cliGate.confirm({ id, approve }),
+    })),
+  );
+  registerUiHandler(
+    "cli:reject",
+    uiHandler(async ({ id, reason } = {}) => ({ ok: true, gate: cliGate.reject({ id, reason }) })),
+  );
+  registerUiHandler(
+    "cli:halt",
+    uiHandler(async ({ reason } = {}) => cliGate.halt(reason)),
+  );
+  registerUiHandler(
+    "cli:resume",
+    uiHandler(async () => cliGate.resume()),
+  );
+
   return {
     config,
     sessionFor,
     convSetFor,
+    cliGate,
+    cliRegistry,
+    cliExecutor,
+    cliHub: hub,
     sessionCount: () => convSets.size,
     disposeWindow: (windowId) => {
       const set = convSets.get(Number(windowId));

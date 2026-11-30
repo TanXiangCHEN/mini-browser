@@ -210,7 +210,7 @@ export const ACTION_NAMES = ACTION_SPECS.map((s) => s.action);
  * 单独维护会与 ACTION_SPECS 漂移，所以每条 SPEC 直接内联 sig，
  * 由 check-agent.mjs 断言「compact 视图覆盖全部动作」来兜底。
  */
-const ACTION_SIGS = {
+export const ACTION_SIGS = {
   goto: "goto(url|text)",
   snapshot: "snapshot([limit])",
   observe: "observe([limit,from,delta])",

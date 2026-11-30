@@ -28,6 +28,8 @@ import {
   compactHelp,
   compactStep,
 } from "./language.mjs";
+import { cliCall } from "../cli/hub.mjs";
+import { CLI_TOOL_NAMES, CLI_TOOL_DEFS, compactCatalog } from "../cli/catalog.mjs";
 
 export const DEFAULT_PORT = 17860;
 export const INFO_FILE = "agent-bridge.json";
@@ -182,6 +184,8 @@ export function createAgentBridge(opts = {}) {
         "GET  /log         动作流水",
         "POST /act         执行一个动作，或 {steps:[...]} 批量",
         'POST /plan        提交中文任务清单 {steps:["打开网站","记下价格"]}',
+        "POST /cli         CLI-Anything 同套命令 {tool,args}（工具表见 GET /cli/help）",
+        "GET  /cli/help    CLI-Anything 4 个通用工具的签名与紧凑目录",
         'POST /mode        {"enabled":false} 关闭模式（不能远程开启）',
       ],
       actions: ACTION_SPECS,
@@ -513,6 +517,24 @@ export function createAgentBridge(opts = {}) {
           plan: plan.slice(),
           stats: { ...stats },
         });
+      if (path === "/cli/help") {
+        // CLI-Anything 的紧凑目录 + 4 个通用工具签名；外部 AI 一次拿到
+        // 就能按需 cli_help(topic) 展开，不必先猜命令语法。
+        return json(res, 200, {
+          ok: true,
+          catalog: compactCatalog(),
+          tools: CLI_TOOL_DEFS.map((d) => ({
+            name: d.function.name,
+            description: d.function.description,
+            parameters: d.function.parameters,
+          })),
+          rules: [
+            "POST /cli {tool,args} 调用；tool ∈ " + [...CLI_TOOL_NAMES].join("/"),
+            "写操作只返回 pending，必须由人在浏览器面板确认；外部不能自确认",
+            "用 cli_result(id) 取长结果分页与写操作终态",
+          ],
+        });
+      }
       if (path === "/snapshot") {
         // 这两个路由要的是完整结果（items / dataURL），必须走 verbose，
         // 否则精简报文里没有 result 字段——它们本身是「一次性拿全貌」的接口。
@@ -557,6 +579,35 @@ export function createAgentBridge(opts = {}) {
         const verbose = /^(1|true)$/.test(u.searchParams.get("verbose") || "");
         const r = await dispatch(body || {}, { verbose });
         return json(res, r.ok ? 200 : r.paused ? 423 : 400, r);
+      }
+      if (path === "/cli") {
+        // CLI-Anything P4：外部 AI 用同一套命令，不新开执行链。
+        // 令牌/回环/body 上限已在上面统一校验；这里只做参数边界与工具白名单。
+        const tool = String(body?.tool || "");
+        const args = body?.args && typeof body.args === "object" ? body.args : {};
+        // "我来接管" 时 ACTION 类命令要停：与 /act 共享同一条暂停边界。
+        // cli_help / cli_result 是只读，仍允许（取签名、取已提交结果不受影响）。
+        if (paused && (tool === "cli_run" || tool === "cli_batch")) {
+          return json(res, 423, {
+            ok: false,
+            code: "PAUSED",
+            paused: true,
+            msg: "用户已点「我来接管」，CLI 命令暂时被暂停",
+          });
+        }
+        if (!CLI_TOOL_NAMES.has(tool)) {
+          return json(res, 400, {
+            ok: false,
+            code: "UNKNOWN_TOOL",
+            msg: "未知 CLI 工具：" + tool,
+            allowed: [...CLI_TOOL_NAMES],
+            hint: "GET /cli/help 查看 4 个通用工具签名",
+          });
+        }
+        const r = await cliCall(tool, args);
+        // 与 /act 一致：动作被急停/暂停时用 423，其余失败用 400
+        const halted = r?.code === "HALTED" || r?.code === "PAUSED";
+        return json(res, r?.ok === false ? (halted ? 423 : 400) : 200, r);
       }
       if (path === "/plan") {
         setPlan(body?.steps);

@@ -3804,7 +3804,7 @@ function renderStartPage() {
       <div class="ai-hero__glow" aria-hidden="true"></div>
       <div class="ai-hero__mark" aria-hidden="true"><img src="app/brand.png" alt="" /></div>
       <h1 class="ai-hero__title">问网页，也问本机</h1>
-      <p class="ai-hero__sub">输入关键词搜索，或直接把问题交给 AI。当前页可作上下文，数据只留在这台设备。</p>
+      <p class="ai-hero__sub">一个问题，两种答案。</p>
       <form class="ai-hero__composer" id="aiHeroForm" autocomplete="off">
         <input class="ai-hero__input" id="aiHeroInput" type="text" placeholder="就当前网页提问，或输入网址 / 关键词搜索" aria-label="AI 搜索或提问" spellcheck="false" />
         <div class="ai-hero__row">
@@ -3820,15 +3820,15 @@ function renderStartPage() {
         </div>
       </form>
       <div class="ai-hero__promos">
-        <button type="button" data-ai-prompt="体验本地任务：用一句话描述你想让 AI 在本机上完成的事。">本地任务 · 一句话描述，AI 在本机执行</button>
-        <button type="button" data-ai-prompt="网页问答 Skill：总结当前页并给出可验证的出处。">网页问答 Skill · 边读边问，答案可回溯</button>
-        <button type="button" data-ai-prompt="为什么选择本地优先：说明数据留在本机的好处。">本地优先 · 标签与历史不离开设备</button>
+        <button type="button" data-ai-prompt="体验本地任务：用一句话描述你想让 AI 在本机上完成的事。">本地任务</button>
+        <button type="button" data-ai-prompt="网页问答 Skill：总结当前页并给出可验证的出处。">网页问答</button>
+        <button type="button" data-ai-prompt="为什么选择本地优先：说明数据留在本机的好处。">本地优先</button>
       </div>
       <div class="ai-hero__quick">
-        <button type="button" data-hero-action="chats">全部对话</button>
-        <button type="button" data-hero-action="prompts">妙招广场</button>
-        <button type="button" data-hero-action="work">工作模式</button>
-        <button type="button" data-hero-action="new">新增对话</button>
+        <button type="button" data-hero-action="chats" title="全部对话">对话</button>
+        <button type="button" data-hero-action="prompts" title="妙招广场">妙招</button>
+        <button type="button" data-hero-action="work" title="工作模式">工作</button>
+        <button type="button" data-hero-action="new" title="新增对话">新对话</button>
       </div>
     </section>
     <!-- ==================== 液态雕塑首屏 ==================== -->
@@ -4084,7 +4084,6 @@ function renderStartPage() {
           if (toggle && !toggle.disabled && !aiChatWork) toggle.click();
           else toast(aiChatWork ? '工作模式已开启' : '请先关闭 AI 驾驶模式');
         } else if (action === 'new') {
-          openAiChat();
           void createAiConversation();
         }
       });
@@ -10242,6 +10241,7 @@ const aiChatLog = []; // 当前对话的镜像日志 {kind, text, page?, phase?}
 let aiChatRunning = false;
 let aiChatWithPage = true; // 默认引用当前页（Tabbit 同款：当前页即上下文）
 let aiChatWork = false;
+let aiCliPanelShown = false; // P3：命令面板上次跟随的工作模式状态，避免重复拉取
 let aiChatCfgCache = null;
 let aiChatStreamEntry = null; // 正在流式追加的 ai 条目
 let aiChatConvs = null; // 主进程同步过来的多对话状态 {activeId, conversations, active}
@@ -10532,7 +10532,27 @@ async function switchAiConversation(convId) {
   }
 }
 
-async function createAiConversation() {
+/** 新建对话后回到起始页 AI 画面：不打开只有标题文字的空聊天面板 */
+function showAiHomeForNewConversation() {
+  if (aiChatFullscreen) exitAiChatFullscreen();
+  if (isAiChatOpen()) closeAiChat();
+  const current = typeof activeTab === 'function' ? activeTab() : null;
+  if (!current || current.kind !== 'start') {
+    const start = (state.tabs || []).find((t) => t.kind === 'start');
+    if (start) activateTab(start.id);
+    else createTab({});
+  }
+  applyStartView('ai');
+  const heroInput = $('aiHeroInput');
+  if (heroInput) {
+    heroInput.value = '';
+    heroInput.focus({ preventScroll: true });
+  }
+  const scroller = document.querySelector('#startPage .start__scroll');
+  if (scroller) scroller.scrollTop = 0;
+}
+
+async function createAiConversation(opts = {}) {
   if (!window.omnibox || typeof window.omnibox.aiChatConvCreate !== 'function') {
     toast('Web 演示：新建对话仅在桌面端可用');
     return;
@@ -10545,6 +10565,11 @@ async function createAiConversation() {
     }
     await refreshAiChatConvs();
     await loadActiveConversation();
+    // 新对话默认展示带美术特效的主页，不再打开只有「新对话」文字的空聊天面板
+    if (opts.showHome !== false) {
+      showAiHomeForNewConversation();
+      return;
+    }
     const input = $('aiChatInput');
     if (input) input.focus();
   } catch (e) {
@@ -10602,6 +10627,11 @@ async function loadActiveConversation() {
 function setAiChatFullscreen(on) {
   aiChatFullscreen = !!on;
   document.body.classList.toggle('ai-chat-fullscreen', aiChatFullscreen);
+  // 全屏工作区固定显示左侧对话列表：之前手动收起后，侧栏上半截看起来像被顶栏截断。
+  if (aiChatFullscreen) {
+    const side = $('aiHistory');
+    if (side) side.classList.remove('collapsed');
+  }
   const full = $('aiConvFull');
   if (full) {
     full.classList.toggle('on', aiChatFullscreen);
@@ -10727,6 +10757,65 @@ function aiChatNode(entry) {
     row.textContent = icon + ' ' + entry.text + (entry.detail ? ' · ' + entry.detail : '');
     return row;
   }
+  if (entry.kind === 'confirm') {
+    const phase = entry.phase || 'pending';
+    row.className = 'ai-confirm ' + phase + (phase === 'done' && entry.ok === false ? ' fail' : '');
+    const icon =
+      phase === 'done' ? (entry.ok === false ? '✗' : '✓') : phase === 'running' ? '◌' : '⛨';
+    const status =
+      phase === 'pending'
+        ? '等待你确认'
+        : phase === 'running'
+          ? '执行中…'
+          : entry.ok === false
+            ? '已拒绝 / 失败'
+            : '已执行';
+    const head = document.createElement('div');
+    head.className = 'ai-confirm__head';
+    head.textContent = icon + ' 本机命令 · ' + status;
+    row.appendChild(head);
+    const cmd = document.createElement('div');
+    cmd.className = 'ai-confirm__cmd';
+    cmd.textContent = entry.cmdText || entry.label || entry.cmd || '';
+    cmd.title = cmd.textContent;
+    row.appendChild(cmd);
+    if (phase === 'pending') {
+      const actions = document.createElement('div');
+      actions.className = 'ai-confirm__actions';
+      const ok = document.createElement('button');
+      ok.type = 'button';
+      ok.className = 'ai-confirm__ok';
+      ok.textContent = '确认执行';
+      ok.addEventListener('click', async () => {
+        if (!window.omnibox || typeof window.omnibox.cliConfirm !== 'function') return;
+        ok.disabled = true;
+        no.disabled = true;
+        try {
+          await window.omnibox.cliConfirm(entry.id, true);
+        } catch (e) {
+          toast('确认失败：' + (e?.message || e));
+        }
+      });
+      const no = document.createElement('button');
+      no.type = 'button';
+      no.className = 'ai-confirm__no';
+      no.textContent = '拒绝';
+      no.addEventListener('click', async () => {
+        if (!window.omnibox || typeof window.omnibox.cliReject !== 'function') return;
+        ok.disabled = true;
+        no.disabled = true;
+        try {
+          await window.omnibox.cliReject(entry.id, '面板拒绝');
+        } catch (e) {
+          toast('拒绝失败：' + (e?.message || e));
+        }
+      });
+      actions.appendChild(ok);
+      actions.appendChild(no);
+      row.appendChild(actions);
+    }
+    return row;
+  }
   if (entry.kind === 'notice' || entry.kind === 'error') {
     row.className = 'rt-bubble-sys' + (entry.kind === 'error' ? ' error' : '');
     row.textContent = entry.text;
@@ -10757,10 +10846,19 @@ function renderAiChatLog() {
     const empty = document.createElement('div');
     empty.className = 'ai-empty';
     empty.innerHTML =
-      '<b>就这个网页问我点什么</b><br>' +
-      '默认会带上当前打开的网页作为上下文；点下方「引用当前页」可关掉。<br>' +
-      '开启「工作模式」后，我可以直接帮你操作网页：填表、点按钮、整理信息。';
+      '<div class="ai-empty__ring" aria-hidden="true"><i></i><i></i></div>' +
+      '<h2 class="ai-empty__title">此刻，问我任何事</h2>' +
+      '<button class="ai-empty__hint" id="aiEmptyPageHint" type="button"></button>';
     log.appendChild(empty);
+    const hint = $('aiEmptyPageHint');
+    if (hint) {
+      hint.textContent = aiChatWithPage ? '已引用当前页 · 点击关闭' : '未引用当前页 · 点击开启';
+      hint.addEventListener('click', () => {
+        aiChatWithPage = !aiChatWithPage;
+        syncAiChatComposer();
+        renderAiChatLog();
+      });
+    }
     return;
   }
   for (const entry of aiChatLog) log.appendChild(aiChatNode(entry));
@@ -10770,6 +10868,79 @@ function renderAiChatLog() {
 function syncAiChatButton() {
   const btn = $('btnAiChat');
   if (btn) btn.classList.toggle('ag-on', aiChatRunning || aiChatWork || isAiChatOpen());
+}
+
+/** 把真实运行状态映射到工作区动效：idle / thinking / streaming */
+function syncAiChatMotionState(force) {
+  const main = document.querySelector('.ai-main');
+  if (!main) return;
+  const next = force || (aiChatRunning ? (aiChatStreamEntry ? 'streaming' : 'thinking') : 'idle');
+  if (main.dataset.aiState !== next) main.dataset.aiState = next;
+}
+
+/**
+ * P3 命令面板：工作模式下显示本机已启用的命令应用、确认闸状态与急停/恢复。
+ * 数据只来自主进程 cli:apps / cli:state（真实探测结果），不伪造软件、不伪造云端。
+ */
+async function renderAiCliPanel() {
+  const box = $('aiCliPanel');
+  if (!box) return;
+  if (!aiChatWork) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML =
+    '<span class="ai-cli-panel__spin" aria-hidden="true">◌</span>' +
+    '<span class="ai-cli-panel__load">正在读取本机命令清单…</span>';
+  if (!window.omnibox || typeof window.omnibox.cliApps !== 'function') {
+    box.innerHTML = '<span class="ai-cli-panel__muted">Web 演示：命令面板仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const [apps, state] = await Promise.all([
+      window.omnibox.cliApps(),
+      typeof window.omnibox.cliState === 'function'
+        ? window.omnibox.cliState()
+        : Promise.resolve(null),
+    ]);
+    if (!aiChatWork || !$('aiCliPanel')) return;
+    const installed = Array.isArray(apps?.installed) ? apps.installed : [];
+    const appCount = installed.length;
+    const pending = state?.pending;
+    const halted = !!(state && state.halted);
+    const names = installed
+      .slice(0, 6)
+      .map((id) => escapeHtml(String(id)))
+      .join(' · ');
+    const badge = halted
+      ? '<span class="ai-cli-panel__badge danger">已急停</span>'
+      : pending
+        ? '<span class="ai-cli-panel__badge warn">待确认 · ' +
+          escapeHtml(String(pending.app || '')) +
+          '</span>'
+        : '<span class="ai-cli-panel__badge ok">就绪</span>';
+    const haltBtn = halted
+      ? '<button class="ai-cli-panel__btn" type="button" data-cli-action="resume">恢复执行</button>'
+      : '<button class="ai-cli-panel__btn danger" type="button" data-cli-action="halt">急停</button>';
+    box.innerHTML =
+      '<span class="ai-cli-panel__mark" aria-hidden="true">⌘</span>' +
+      '<span class="ai-cli-panel__label">本机命令</span>' +
+      badge +
+      '<span class="ai-cli-panel__apps">' +
+      names +
+      '</span>' +
+      '<span class="ai-cli-panel__count">' +
+      appCount +
+      ' 个应用</span>' +
+      haltBtn;
+  } catch (e) {
+    box.innerHTML =
+      '<span class="ai-cli-panel__muted">命令清单读取失败：' +
+      escapeHtml(String(e?.message || e)) +
+      '</span>';
+  }
 }
 
 function syncAiChatComposer() {
@@ -10794,6 +10965,13 @@ function syncAiChatComposer() {
         ? '工作模式已开启：AI 可以直接操作当前网页（每一步都会显示在聊天流里）'
         : '工作模式：开启后 AI 可以帮你操作浏览器（点击/输入/滚动等）';
   }
+  // P3：状态从任何路径变化（会话加载、驾驶模式互斥关闭）时都让命令面板跟随，
+  // 仅在开关状态翻转时拉取，避免每次 composer 同步都打 IPC。
+  if (aiCliPanelShown !== aiChatWork) {
+    aiCliPanelShown = aiChatWork;
+    void renderAiCliPanel();
+  }
+  syncAiChatMotionState();
 }
 
 /** 配置区：一行显示当前模型；展开后可切换已存密钥的连接、自动/手动选模型 */
@@ -11318,7 +11496,8 @@ function renderAiChatPanel(body) {
     '<div class="ai-history__list" id="aiHistoryList"></div>' +
     '<div class="ai-history__foot">本地会话 · 不上传</div>' +
     '</aside>' +
-    '<div class="ai-main">' +
+    '<div class="ai-main" data-ai-state="idle">' +
+    '<div class="ai-orbit" id="aiOrbit" aria-hidden="true"><i></i><i></i><i></i></div>' +
     '<div class="panel-head ai-main-head">' +
     '<button class="icon-btn ai-side-toggle" id="aiSideToggle" type="button" title="展开对话列表" aria-label="展开对话列表">☰</button>' +
     '<span class="sub" id="aiChatSub"></span>' +
@@ -11327,7 +11506,6 @@ function renderAiChatPanel(body) {
     '<button class="icon-btn" id="aiHeadFull" type="button" title="全屏对话" aria-label="全屏对话">⤢</button>' +
     '</div>' +
     '<div class="ai-conv-bar" id="aiConvBar"></div>' +
-    '<div class="ai-cfg" id="aiChatCfg"></div>' +
     '<div class="ai-quick">' +
     '<button class="ai-chip" type="button" data-aiq="总结当前网页的核心内容，分点列出要点。">总结本页</button>' +
     '<button class="ai-chip" type="button" data-aiq="提取当前网页的关键信息（数据、结论、行动项），用表格或清单整理">提取要点</button>' +
@@ -11335,19 +11513,21 @@ function renderAiChatPanel(body) {
     '<button class="ai-chip" type="button" data-aiq="用通俗语言解释当前网页里最难懂的概念，并举例说明。">解释概念</button>' +
     '</div>' +
     '<div class="ai-palette" id="aiPalette" hidden></div>' +
+    '<div class="ai-cli-panel" id="aiCliPanel" hidden></div>' +
     '<div class="ai-log" id="aiChatLog"></div>' +
     '<div class="ai-inputbar">' +
+    '<div class="ai-cfg" id="aiChatCfg"></div>' +
     '<div class="ai-refs" id="aiChatRefs" hidden></div>' +
     '<div class="ai-toggles">' +
     '<button class="ai-chip on" id="aiChatPageToggle" type="button" title="把当前打开的网页内容一起发给 AI（标题/地址/正文节选）">@ 当前页</button>' +
     '<button class="ai-chip" id="aiChatWorkToggle" type="button">工作模式</button>' +
     '</div>' +
     '<div class="ai-composer">' +
-    '<textarea id="aiChatInput" rows="2" placeholder="描述需要完成的任务，我会帮你执行…" aria-label="AI 对话输入"></textarea>' +
+    '<textarea id="aiChatInput" rows="2" placeholder="问我，或交给本机执行…" aria-label="AI 对话输入"></textarea>' +
     '</div>' +
     '<div class="ai-composer-foot">' +
     '<button class="ai-foot-btn" id="aiChatMention" type="button" title="引用本地文件 / 文件夹" aria-label="引用本地文件">@</button>' +
-    '<button class="ai-foot-btn" id="aiChatCloud" type="button" title="云同步未启用 · 任务在本机执行">云端任务 <span aria-hidden="true">⌄</span></button>' +
+    '<button class="ai-foot-btn" id="aiChatCloud" type="button" title="任务只在这台设备上执行">本机任务 <span aria-hidden="true">⌄</span></button>' +
     '<button class="ai-foot-btn" id="aiPaletteToggle" type="button">妙招</button>' +
     '<span class="ai-foot-grow"></span>' +
     '<button class="ai-model-pill" id="aiChatModelPill" type="button" title="模型配置（本机保存）">未配置模型 · 点击接入</button>' +
@@ -11362,10 +11542,17 @@ function renderAiChatPanel(body) {
     '</div>' +
     '</div>' +
     '</div>';
+  syncAiChatMotionState();
+  void renderAiCliPanel();
   // 独立 id：不能复用抽屉的 panelClose，否则抽屉渲染时会拿到隐藏聊天栏里的按钮
   $('aiChatClose').addEventListener('click', closeAiChat);
   $('aiHeadFull')?.addEventListener('click', () => toggleAiChatFullscreen());
   $('aiSideFold')?.addEventListener('click', () => {
+    // 全屏态不再提供收起：历史栏是工作区的一部分，收起会让上半区看起来被遮挡。
+    if (aiChatFullscreen) {
+      toast('全屏对话保留对话列表，退出全屏后可收起');
+      return;
+    }
     const side = $('aiHistory');
     if (side) side.classList.add('collapsed');
   });
@@ -11385,9 +11572,7 @@ function renderAiChatPanel(body) {
     }
   });
   $('aiChatPlug')?.addEventListener('click', () => $('aiChatModelPill')?.click());
-  $('aiChatCloud')?.addEventListener('click', () =>
-    toast('云同步未启用：对话与任务只在这台设备上执行'),
-  );
+  $('aiChatCloud')?.addEventListener('click', () => toast('对话与任务只在这台设备上执行'));
   $('aiHistoryTrash')?.addEventListener('click', async () => {
     if (aiHistoryScope === 'cloud') {
       toast('云端对话未启用，没有可清空的记录');
@@ -11430,6 +11615,23 @@ function renderAiChatPanel(body) {
   $('aiChatPageToggle').addEventListener('click', () => {
     aiChatWithPage = !aiChatWithPage;
     syncAiChatComposer();
+  });
+  $('aiCliPanel')?.addEventListener('click', async (ev) => {
+    const btn = ev.target?.closest?.('[data-cli-action]');
+    if (!btn || !window.omnibox) return;
+    const action = btn.getAttribute('data-cli-action');
+    try {
+      if (action === 'halt' && typeof window.omnibox.cliHalt === 'function') {
+        await window.omnibox.cliHalt('用户在命令面板急停');
+        toast('已急停：所有本机命令暂停，点「恢复执行」继续');
+      } else if (action === 'resume' && typeof window.omnibox.cliResume === 'function') {
+        await window.omnibox.cliResume();
+        toast('已恢复执行');
+      }
+      void renderAiCliPanel();
+    } catch (e) {
+      toast('操作失败：' + (e?.message || e));
+    }
   });
   $('aiChatWorkToggle').addEventListener('click', async () => {
     if (!window.omnibox || typeof window.omnibox.aiChatSetWork !== 'function') {
@@ -11750,6 +11952,7 @@ function handleAiChatEvent(ev) {
       pushAiChatEntry(aiChatStreamEntry);
     }
     aiChatStreamEntry.text += ev.text || '';
+    syncAiChatMotionState('streaming');
     const log = $('aiChatLog');
     const bubble =
       log && log.lastElementChild ? log.lastElementChild.querySelector('.ai-bubble') : null;
@@ -11774,6 +11977,33 @@ function handleAiChatEvent(ev) {
       }
       if (isAiChatOpen()) renderAiChatLog();
     }
+    return;
+  }
+  if (ev.type === 'cli-confirm') {
+    // 本机软件写操作确认卡片：pending 时新增可交互卡片，running/done/halt 更新其状态
+    if (ev.convId && ev.convId !== aiChatActiveId) return;
+    if (ev.phase === 'pending') {
+      pushAiChatEntry({
+        kind: 'confirm',
+        id: ev.id,
+        app: ev.app,
+        cmd: ev.cmd,
+        cmdText: ev.cmdText || ev.label || ev.cmd,
+        label: ev.label,
+        phase: 'pending',
+      });
+    } else {
+      for (let i = aiChatLog.length - 1; i >= 0; i--) {
+        const it = aiChatLog[i];
+        if (it.kind === 'confirm' && it.id === ev.id) {
+          it.phase = ev.phase;
+          it.ok = ev.ok;
+          break;
+        }
+      }
+      if (isAiChatOpen()) renderAiChatLog();
+    }
+    void renderAiCliPanel();
     return;
   }
   if (ev.type === 'notice') {

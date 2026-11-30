@@ -239,6 +239,14 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatLocalRemove: (path) => ipcRenderer.invoke('aichat:local-remove', { path }),
   onAiChatEvent: (h) => on('omnibox:aichat-event', h),
 
+  // --- CLI-Anything P2：本机软件清单 + 写操作确认闸 ---
+  cliState: () => ipcRenderer.invoke('cli:state'),
+  cliApps: () => ipcRenderer.invoke('cli:apps'),
+  cliConfirm: (id, approve) => ipcRenderer.invoke('cli:confirm', { id, approve: !!approve }),
+  cliReject: (id, reason) => ipcRenderer.invoke('cli:reject', { id, reason }),
+  cliHalt: (reason) => ipcRenderer.invoke('cli:halt', { reason }),
+  cliResume: () => ipcRenderer.invoke('cli:resume'),
+
   // --- 多 AI 圆桌：本地模型 / CLI 智能体 / 桌面 Agent 协作讨论 ---
   roundtableState: () => ipcRenderer.invoke('roundtable:state'),
   roundtableSetEnabled: (enabled) =>

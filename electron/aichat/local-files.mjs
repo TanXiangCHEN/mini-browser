@@ -9,14 +9,7 @@
  *
  * 设计成独立模块：main.mjs 只剩一行注入 dialog，行数契约不受影响。
  */
-import {
-  existsSync,
-  readFileSync,
-  readdirSync,
-  statSync,
-  writeFileSync,
-  mkdirSync,
-} from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from "node:fs";
 import { basename, join, resolve, sep } from "node:path";
 
 export const MAX_TEXT_BYTES = 96 * 1024;
@@ -114,7 +107,8 @@ export function registerLocalFiles({
       title: isFolder ? "选择要引用的本地文件夹" : "选择要引用的本地文件",
       properties: isFolder ? ["openDirectory"] : ["openFile", "multiSelections"],
     });
-    if (res.canceled || !Array.isArray(res.filePaths)) return { ok: true, canceled: true, items: [] };
+    if (res.canceled || !Array.isArray(res.filePaths))
+      return { ok: true, canceled: true, items: [] };
     const entries = res.filePaths.map(describe).filter(Boolean).slice(0, MAX_REFS);
     remember(entries);
     return { ok: true, canceled: false, items: entries };
@@ -162,8 +156,22 @@ export function registerLocalFiles({
     }
   });
 
+  /**
+   * P2 本机软件命令的 @ 引用解析：只认用户亲手选过、本次会话仍在白名单里的路径。
+   * token 可以是绝对路径，也可以是选中项的文件名（唯一匹配才放行），避免模型猜路径。
+   */
+  function resolveRef(token) {
+    const t = String(token || "").trim();
+    if (!t) return null;
+    const abs = resolve(t);
+    if (picked.has(abs)) return abs;
+    const matches = [...picked].filter((p) => basename(p) === t || p === t);
+    return matches.length === 1 ? matches[0] : null;
+  }
+
   return {
     recents,
+    resolveRef,
     /** 供测试注入白名单；生产路径只能来自 local-pick */
     allowForTest: (path) => picked.add(resolve(path)),
   };

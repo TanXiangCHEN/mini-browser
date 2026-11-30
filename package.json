@@ -84,6 +84,7 @@
     "agent:ctl": "node electron/agent/cli.mjs",
     "agent:check": "node scripts/check-agent.mjs",
     "aichat:check": "node scripts/check-aichat.mjs",
+    "cli:check": "node scripts/check-cli-anything.mjs",
     "agent:e2e": "node scripts/check-agent.mjs --e2e-only",
     "roundtable:check": "node scripts/check-roundtable.mjs",
     "roundtable:e2e": "node scripts/check-roundtable-e2e.mjs",

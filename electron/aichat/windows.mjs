@@ -52,5 +52,14 @@ export function createAiChatWindows({ windowContexts, activeWindowId } = {}) {
     }
   }
 
-  return { ctxOf, idForSender, activeWcFor, activeTabIdFor, send };
+  /** 所有已知窗口序号：CLI 确认闸等设备级状态需要广播到每个窗口 */
+  function allIds() {
+    const ids = new Set();
+    for (const ctx of contexts.values()) {
+      if (ctx && Number(ctx.windowNo) > 0) ids.add(Number(ctx.windowNo));
+    }
+    return [...ids];
+  }
+
+  return { ctxOf, idForSender, activeWcFor, activeTabIdFor, send, allIds };
 }

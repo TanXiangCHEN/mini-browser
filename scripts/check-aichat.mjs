@@ -1645,7 +1645,9 @@ check('wire.mjs / preload.cjs / app.js：@ 引用 IPC 与渲染层接线齐全',
   has(app, 'aiChatLocalRead');
   has(app, 'refs,');
   const main = read('electron/main.mjs');
-  has(main, 'dialog, getWin: () => win');
+  // prettier 可能把 registerAiChat 的参数拆成多行，断言只验证接线存在、不绑定排版
+  has(main, 'getWin: () => win');
+  has(main, 'dialog,');
   return true;
 });
 
@@ -1658,6 +1660,82 @@ check('主页 AI 模式：发送后自动进入全屏对话工作区', () => {
   );
   has(fn, "classList.remove('collapsed')");
   has(fn, 'setAiChatFullscreen(true)');
+  return true;
+});
+
+check('全屏 AI 对话：侧栏不位移、历史栏常驻', () => {
+  const css = read('app.css');
+  const cssFn = css.slice(
+    css.indexOf('body.ai-chat-fullscreen .chat-side'),
+    css.indexOf('body.ai-chat-fullscreen .chat-side') + 420,
+  );
+  has(cssFn, 'animation: none');
+  has(cssFn, 'body.ai-chat-fullscreen .ai-history__fold');
+  has(cssFn, 'display: none');
+  const app = read('app.js');
+  const fn = app.slice(
+    app.indexOf('function setAiChatFullscreen('),
+    app.indexOf('function setAiChatFullscreen(') + 600,
+  );
+  has(fn, "classList.remove('collapsed')");
+  has(app, '全屏对话保留对话列表');
+  return true;
+});
+
+check('全屏 AI 对话：模型配置浮层锚定输入条', () => {
+  const app = read('app.js');
+  const panel = app.slice(
+    app.indexOf('function renderAiChatPanel'),
+    app.indexOf('function renderAiChatPanel') + 3200,
+  );
+  const inputAt = panel.indexOf('<div class="ai-inputbar">');
+  const cfgAt = panel.indexOf('<div class="ai-cfg" id="aiChatCfg"></div>');
+  if (inputAt < 0 || cfgAt < 0 || cfgAt < inputAt) {
+    throw new Error('配置浮层必须放在 ai-inputbar 内部，否则会锚到主区顶部被裁切');
+  }
+  const css = read('app.css');
+  const anchor = css.indexOf('/* 模型配置放在右下角');
+  const cfgCss = css.slice(anchor, anchor + 500);
+  has(cfgCss, 'position: absolute');
+  has(cfgCss, 'bottom: calc(100% - var(--sp-2))');
+  return true;
+});
+
+check('新建对话：回到带美术特效的 AI 主页而不是文字面板', () => {
+  const app = read('app.js');
+  const start = app.indexOf('function showAiHomeForNewConversation()');
+  if (start < 0) throw new Error('缺少新建对话回主页的辅助函数');
+  const fn = app.slice(start, start + 900);
+  has(fn, "applyStartView('ai')");
+  has(fn, 'closeAiChat()');
+  has(fn, 'aiHeroInput');
+  const newAt = app.indexOf("action === 'new'");
+  const newAction = app.slice(newAt, newAt + 160);
+  has(newAction, 'void createAiConversation()');
+  if (newAction.includes('openAiChat')) throw new Error('新增对话不应再打开纯文字聊天面板');
+  has(app, 'if (opts.showHome !== false) {');
+  return true;
+});
+
+check('曜环视觉：题字、空态瘦身与真实状态动效', () => {
+  const app = read('app.js');
+  has(app, '<p class="ai-hero__sub">一个问题，两种答案。</p>');
+  has(app, '<h2 class="ai-empty__title">此刻，问我任何事</h2>');
+  has(app, 'aiEmptyPageHint');
+  has(app, 'placeholder="问我，或交给本机执行…"');
+  has(app, 'data-ai-state="idle"');
+  const motion = app.slice(
+    app.indexOf('function syncAiChatMotionState(force)'),
+    app.indexOf('function syncAiChatMotionState(force)') + 600,
+  );
+  has(motion, 'force ||');
+  has(motion, "aiChatStreamEntry ? 'streaming' : 'thinking'");
+  const css = read('app.css');
+  has(css, '--font-art:');
+  has(css, 'font-family: var(--font-art)');
+  has(css, '@keyframes ai-orbit-spin');
+  has(css, '@keyframes ai-stream-sweep');
+  has(css, '@media (prefers-reduced-motion: reduce)');
   return true;
 });
 

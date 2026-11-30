@@ -80,6 +80,8 @@ const STEPS = [
   { name: 'agent:check', label: 'AI 驾驶模式接线与桥', slow: false },
   // 内置 AI 对话：端点校验 / SSE 与工具循环 / 密钥不落盘 / 接线与 CSP
   { name: 'aichat:check', label: '内置 AI 对话与工作模式', slow: false },
+  // CLI-Anything：按需命令目录 / 4 个通用工具 / 语义动作映射与回滚开关
+  { name: 'cli:check', label: 'CLI-Anything 按需调用', slow: false },
   // AI 接线：动作层→受控桌面控制器（假执行器，不开窗口）
   { name: 'agent:desktop', label: 'AI 动作层桌面接线贯通', slow: false },
   // MCP 工具发现：假 bridge 验证三工具与令牌不外泄（不开窗口）

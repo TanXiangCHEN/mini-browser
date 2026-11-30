@@ -1,0 +1,174 @@
+/**
+ * CLI-Anything · 本机软件受控执行器（P2）
+ *
+ * 安全边界（不可放宽）：
+ *   - 可执行文件与参数模板全部来自本文件的固定表，模型只能选「哪个 app / 哪个命令」，
+ *     不能给任意 exe、任意参数或任意路径；
+ *   - execFile / spawn 一律 shell:false，命令字符串不经 shell 解析；
+ *   - @ 引用路径只能由注入的 resolveRef 从本地文件白名单解析，解析不到就拒绝；
+ *   - 转换类输出写到隔离沙箱目录，不覆盖用户文件；
+ *   - 输出封顶、超时、密钥样式串脱敏。
+ *
+ * 纯模块：进程启动器由依赖注入，Node 自检用假实现，不 import electron。
+ */
+
+import { execFile as nodeExecFile, spawn as nodeSpawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const DEFAULT_TIMEOUT = 20000;
+const MAX_OUTPUT = 4000;
+
+/** 命令模板：exe + args 都是常量；needRef 的参数必须来自白名单解析 */
+const TEMPLATES = Object.freeze({
+  "notepad.version": { exe: "notepad.exe", args: [], capture: false },
+  "notepad.open": { exe: "notepad.exe", args: (t) => [t.file], needFile: true, capture: false },
+  "libreoffice.version": { exe: "soffice", args: ["--version"], capture: true },
+  "libreoffice.convert": {
+    exe: "soffice",
+    args: (t) => ["--headless", "--convert-to", t.to || "pdf", "--outdir", t.outDir, t.file],
+    needFile: true,
+    capture: true,
+  },
+  "blender.version": { exe: "blender", args: ["--version"], capture: true },
+  "gimp.version": { exe: "gimp", args: ["--version"], capture: true },
+});
+
+const SECRET_RE = /(sk-[a-z0-9_-]{6,}|api[_-]?key\s*[:=]\s*\S+)/gi;
+function mask(s) {
+  return String(s || "").replace(SECRET_RE, (m) => m.slice(0, 3) + "***");
+}
+
+/**
+ * @param {object} deps
+ * @param {Function} deps.resolveRef  (@token) => absolute path | null —— 只认白名单
+ * @param {Function} deps.execFile    可选，node:child_process.execFile 的注入点
+ * @param {Function} deps.spawn       可选，node:child_process.spawn 的注入点
+ * @param {Function} deps.log
+ */
+export function createLocalRunner({
+  resolveRef,
+  execFile,
+  spawn,
+  log,
+  timeoutMs = DEFAULT_TIMEOUT,
+  makeTempDir,
+} = {}) {
+  if (typeof resolveRef !== "function") throw new Error("local runner 需要 resolveRef");
+  const logger = typeof log === "function" ? log : () => {};
+  const exec = typeof execFile === "function" ? execFile : nodeExecFile;
+  const spawnFn = typeof spawn === "function" ? spawn : nodeSpawn;
+  const temp =
+    typeof makeTempDir === "function" ? makeTempDir : () => mkdtempSync(join(tmpdir(), "mb-cli-"));
+
+  function parseFlags(argv) {
+    const flags = {};
+    const pos = [];
+    for (let i = 0; i < argv.length; i++) {
+      const t = String(argv[i]);
+      if (t.startsWith("--")) {
+        const eq = t.indexOf("=");
+        const key = (eq < 0 ? t.slice(2) : t.slice(2, eq)).replace(/-([a-z])/g, (_, c) =>
+          c.toUpperCase(),
+        );
+        flags[key] = eq < 0 ? true : t.slice(eq + 1);
+      } else if (t.startsWith("@")) {
+        pos.push(t); // @token，稍后统一走白名单解析
+      } else {
+        pos.push(t);
+      }
+    }
+    return { flags, pos };
+  }
+
+  async function capture(exe, args) {
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = (v) => {
+        if (done) return;
+        done = true;
+        resolve(v);
+      };
+      let child;
+      try {
+        child = exec(
+          exe,
+          args,
+          { timeout: timeoutMs, maxBuffer: MAX_OUTPUT * 2, windowsHide: true },
+          (err, stdout, stderr) => {
+            const raw = String(stdout || "") + String(stderr || "");
+            const text = mask(raw).slice(0, MAX_OUTPUT);
+            if (err && !text.trim())
+              return finish({
+                ok: false,
+                code: err.code || "EXEC_FAILED",
+                msg: mask(String(err.message)).slice(0, 200),
+              });
+            finish({ ok: true, text: text.trim() || "(无输出)" });
+          },
+        );
+        child?.on?.("error", (e) =>
+          finish({
+            ok: false,
+            code: "SPAWN_ERROR",
+            msg: mask(String(e?.message || e)).slice(0, 200),
+          }),
+        );
+      } catch (e) {
+        finish({
+          ok: false,
+          code: "SPAWN_ERROR",
+          msg: mask(String(e?.message || e)).slice(0, 200),
+        });
+      }
+    });
+  }
+
+  function detach(exe, args) {
+    try {
+      const child = spawnFn(exe, args, { detached: true, stdio: "ignore", windowsHide: false });
+      child?.unref?.();
+      return { ok: true, text: "已在用户桌面打开：" + exe };
+    } catch (e) {
+      return { ok: false, code: "SPAWN_ERROR", msg: mask(String(e?.message || e)).slice(0, 200) };
+    }
+  }
+
+  /** 执行一条已入闸的命令。task = { app, cmd, argv } */
+  async function run(task) {
+    const key = String(task?.app || "") + "." + String(task?.cmd || "");
+    const tpl = TEMPLATES[key];
+    if (!tpl) return { ok: false, code: "UNKNOWN_LOCAL_COMMAND", msg: "没有这个本机命令：" + key };
+    const { flags, pos } = parseFlags(task.argv || []);
+
+    let file = null;
+    if (tpl.needFile) {
+      const token = pos.find((x) => String(x).startsWith("@"));
+      if (!token) return { ok: false, code: "MISSING_REF", msg: "该命令需要一个 @ 引用的本机文件" };
+      file = resolveRef(String(token).slice(1));
+      if (!file)
+        return {
+          ok: false,
+          code: "REF_NOT_ALLOWED",
+          msg: "该 @ 引用不在本机白名单内，请重新选择文件",
+        };
+    }
+    const outDir = tpl.needFile ? temp() : null;
+    let args;
+    try {
+      args =
+        typeof tpl.args === "function"
+          ? tpl.args({ file, to: flags.to, outDir })
+          : tpl.args.slice();
+    } catch (e) {
+      return { ok: false, code: "BAD_ARGS", msg: mask(String(e?.message || e)).slice(0, 200) };
+    }
+    logger("[cli-runner] " + tpl.exe + " " + args.map((a) => (a === file ? "<ref>" : a)).join(" "));
+    const result = tpl.capture ? await capture(tpl.exe, args) : detach(tpl.exe, args);
+    if (outDir && result.ok) result.text += "\n输出目录：" + outDir;
+    return result;
+  }
+
+  return { run, templates: TEMPLATES };
+}

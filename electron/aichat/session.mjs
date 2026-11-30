@@ -18,6 +18,10 @@
  */
 import { chatCompletion } from "./client.mjs";
 import { readPageContext } from "../agent/context.mjs";
+import { CLI_TOOL_DEFS, CLI_TOOL_NAMES, compactCatalog } from "../cli/catalog.mjs";
+import { createCliExecutor } from "../cli/executor.mjs";
+
+export { CLI_TOOL_DEFS };
 
 const MAX_HISTORY = 24; // 不含 system；超出从最早的用户轮开始裁（压缩失败时的兜底）
 const MAX_TOOL_ROUNDS = 6; // 一轮用户消息最多 6 轮「工具调用→回灌」
@@ -231,7 +235,49 @@ function headTail(s, limit) {
 
 export function compactToolResult(result, name) {
   let out = result;
-  if (result && typeof result === "object") {
+  if (CLI_TOOL_NAMES.has(name) && result && typeof result === "object") {
+    // CLI 结果已在执行器里封顶；这里只做字段白名单，防止 meta 之类冗余字段重发
+    const fields = [
+      "ok",
+      "app",
+      "cmd",
+      "action",
+      "text",
+      "truncated",
+      "moreId",
+      "results",
+      "topic",
+      "rules",
+      "sigs",
+      "examples",
+      "code",
+      "hint",
+      "msg",
+      "id",
+      "offset",
+      "limit",
+      "hasMore",
+    ];
+    const picked = {};
+    for (const k of fields) {
+      if (result[k] !== undefined) picked[k] = result[k];
+    }
+    // P3：结构化裁剪，绝不把 JSON 字符串硬切出半截（模型读不懂会重试，更费 token）。
+    // 先压每条 step 的正文；仍超预算就去掉 text 只留 ok/code/moreId 判定字段。
+    if (Array.isArray(picked.results) && JSON.stringify(picked).length > TOOL_RESULT_LIMIT) {
+      picked.results = picked.results.map((r) => ({ ...r }));
+      for (const r of picked.results) {
+        if (typeof r.text === "string" && r.text.length > 80) r.text = clipText(r.text, 80);
+      }
+      if (JSON.stringify(picked).length > TOOL_RESULT_LIMIT) {
+        picked.results = picked.results.map((r) => {
+          const { text, moreId, ...rest } = r;
+          return rest;
+        });
+      }
+    }
+    out = picked;
+  } else if (result && typeof result === "object") {
     if (name === "read_page" && typeof result.text === "string") {
       out = { ...result, text: headTail(result.text, 2600) };
     } else if (name === "observe" && typeof result.text === "string") {
@@ -340,6 +386,17 @@ const WORK_SUFFIX =
   "完成后用一段中文总结做了什么、结果是什么。";
 
 /**
+ * CLI-Anything 工作模式：只发 4 个通用工具 + 一份短目录；
+ * 完整签名靠 cli_help(topic) 按需取，不随每轮重发。
+ */
+const CLI_WORK_SUFFIX =
+  "\n\n工作模式：先 cli_help(topic) 取签名，再 cli_run(cmd) / cli_batch(steps) 执行。" +
+  "只用 browser 语义命令，不截图、不猜坐标；长结果用 cli_result(id) 分页。" +
+  "失败读 err/hint 换方案，不重复失败动作；登录/支付/提交等不可逆操作先停下告知用户。" +
+  "完成后用一段中文总结做了什么、结果是什么。\n命令目录：" +
+  JSON.stringify(compactCatalog());
+
+/**
  * 折叠历史里的工具结果：一轮工具循环会产生 N 条 tool 消息，每条可能上千字，
  * 下一轮请求会把它们全部重发——6 轮下来同一份结果被传 5、6 次，是最大的 token 浪费。
  * 策略：只保留最近一轮的完整结果，更早的压成「工具名: 结论」短条（失败保留错误码），
@@ -356,29 +413,78 @@ export function foldOldToolResults(messages) {
     }
   }
   if (lastAssistant < 0) return messages;
+  // P3：先按 tool_call_id 建立「工具名」映射，折叠时能标出 cli_batch / cli_run，
+  // 而不是笼统写「工具」；这样模型仍知道历史里做过什么类型的操作。
+  const names = new Map();
+  for (let i = 0; i <= lastAssistant; i++) {
+    const m = messages[i];
+    if (m?.role === "assistant" && Array.isArray(m.tool_calls)) {
+      for (const tc of m.tool_calls) {
+        if (tc?.id && tc?.function?.name) names.set(tc.id, tc.function.name);
+      }
+    }
+  }
   return messages.map((m, i) => {
     if (i >= lastAssistant || m?.role !== "tool") return m;
     const raw = String(m.content ?? "");
     if (raw.length <= 160) return m;
-    let name = "工具";
+    const name = names.get(m.tool_call_id) || "工具";
+    let o = null;
     try {
-      const o = JSON.parse(raw);
-      if (o && typeof o === "object") name = o.name || o.action || (o.title ? "navigate" : "工具");
+      o = JSON.parse(raw);
     } catch {
       /* 非 JSON 结果：直接摘要 */
     }
     let outcome = "";
-    try {
-      const o = JSON.parse(raw);
-      if (o) {
+    if (o && typeof o === "object") {
+      // P3：cli_batch 的 results[] 要逐条提取「命令 → 结论」，失败保留 code，
+      // 不能因为顶层没有 text/msg 就把整批结果折成空串。
+      if (Array.isArray(o.results)) {
+        outcome = o.results
+          .slice(0, 4)
+          .map((r) => {
+            const label = r?.cmd || r?.action || r?.app || "step";
+            const verdict = r?.ok === false ? r?.code || "FAIL" : r?.pending ? "pending" : "ok";
+            return label + "=" + verdict;
+          })
+          .join(";");
+        if (o.results.length > 4) outcome += ` …+${o.results.length - 4}步`;
+      } else {
         outcome =
-          o.err || o.error || o.msg || o.title || o.url || o.name || o.text?.slice?.(0, 80) || "";
+          o.err ||
+          o.error ||
+          o.msg ||
+          o.code ||
+          o.title ||
+          o.url ||
+          o.name ||
+          o.text?.slice?.(0, 80) ||
+          "";
       }
-    } catch {
+    } else {
       outcome = raw.slice(0, 80);
     }
-    return { ...m, content: `[${name}] ${clipText(outcome, 90)}（历史结果已折叠）` };
+    return { ...m, content: `[${name}] ${clipText(outcome, 110)}（历史结果已折叠）` };
   });
+}
+
+/**
+ * P3：上下文字符预算的可观测口径。只统计参与请求的正文（不含 system），
+ * 测量「折叠前 / 折叠后」的会话体积，供门禁证明 6 轮工具循环不线性膨胀。
+ */
+export function contextChars(messages) {
+  if (!Array.isArray(messages)) return 0;
+  let total = 0;
+  for (const m of messages) {
+    total += String(m?.content ?? "").length;
+    if (Array.isArray(m?.tool_calls)) {
+      for (const tc of m.tool_calls) {
+        total +=
+          String(tc?.function?.name || "").length + String(tc?.function?.arguments || "").length;
+      }
+    }
+  }
+  return total;
 }
 
 export function createAiChatSession(deps = {}) {
@@ -392,6 +498,15 @@ export function createAiChatSession(deps = {}) {
   const linkedTabs = new Map(); // tabId -> { title, url }：本轮对话读过/操作过的网页
   const failures = new Map(); // 失败动作签名 -> 次数：防止模型对同一个错误反复重试烧 token
   let usage = emptyUsage(); // 本会话累计 token（端点支持 usage 时才有数据）
+  const cli =
+    typeof deps.runAction === "function"
+      ? createCliExecutor({
+          runAction: deps.runAction,
+          gate: deps.cliGate || null,
+          registry: deps.cliRegistry || null,
+          timeoutMs: TOOL_TIMEOUT_MS,
+        })
+      : null;
 
   /** 把当前活动标签登记为「参与本对话」，推给 UI 画特效。tabId 由注入的 deps.tabId 提供 */
   function linkCurrentTab(reason) {
@@ -440,6 +555,14 @@ export function createAiChatSession(deps = {}) {
   }
 
   async function runTool(call) {
+    if (CLI_TOOL_NAMES.has(call.name)) {
+      if (!cli) {
+        const e = new Error("当前会话没有可用的命令执行器");
+        e.code = "CLI_UNAVAILABLE";
+        throw e;
+      }
+      return await cli.call(call.name, call.args || {});
+    }
     const mapper = TOOL_TO_ACTION[call.name];
     if (!mapper) throw new Error("不认识的工具：" + call.name);
     const [action, params] = mapper(call.args || {});
@@ -479,6 +602,16 @@ export function createAiChatSession(deps = {}) {
         return "前进";
       case "reload":
         return "刷新页面";
+      case "cli_help":
+        return "查看命令签名" + (a.topic ? " · " + a.topic : "");
+      case "cli_run":
+        return "执行 " + clipText(a.cmd, 60);
+      case "cli_batch":
+        return "顺序执行 " + (Array.isArray(a.steps) ? a.steps.length : 0) + " 条命令";
+      case "cli_result":
+        return "读取命令结果 " + clipText(a.id, 20);
+      case "cli_confirm":
+        return "确认本机命令 " + clipText(a.id, 20);
       default:
         return name;
     }
@@ -523,7 +656,8 @@ export function createAiChatSession(deps = {}) {
       let refBlock = "";
       if (refs.length) {
         const lines = refs.map((r) => {
-          const head = "【本地" + (r.kind === "folder" ? "文件夹" : "文件") + "：" + r.name + "】" + r.path;
+          const head =
+            "【本地" + (r.kind === "folder" ? "文件夹" : "文件") + "：" + r.name + "】" + r.path;
           if (r.kind === "folder" && Array.isArray(r.entries))
             return head + "\n一层内容：" + r.entries.join("、");
           if (typeof r.text === "string")
@@ -531,7 +665,8 @@ export function createAiChatSession(deps = {}) {
           if (r.error) return head + "\n读取失败：" + r.error;
           return head;
         });
-        refBlock = "\n\n（用户 @ 引用的本机资料，仅在这台设备上读取：\n" + lines.join("\n\n") + "\n）";
+        refBlock =
+          "\n\n（用户 @ 引用的本机资料，仅在这台设备上读取：\n" + lines.join("\n\n") + "\n）";
       }
       let pageNote = "";
       if (opts.withPage) {
@@ -556,7 +691,14 @@ export function createAiChatSession(deps = {}) {
       }
       trimHistory();
 
-      emit({ type: "user", text, page: pageNote || undefined, refs: refs.length ? refs.map((r) => ({ name: r.name, path: r.path, kind: r.kind, error: r.error })) : undefined });
+      emit({
+        type: "user",
+        text,
+        page: pageNote || undefined,
+        refs: refs.length
+          ? refs.map((r) => ({ name: r.name, path: r.path, kind: r.kind, error: r.error }))
+          : undefined,
+      });
 
       // 2) 对话 + 工具循环
       let finalText = "";
@@ -564,7 +706,18 @@ export function createAiChatSession(deps = {}) {
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         if (signal.aborted) break;
         const useTools = workEnabled && typeof deps.runAction === "function";
-        const system = CHAT_SYSTEM + (useTools ? WORK_SUFFIX : "");
+        // cliAnything=false 是显式回滚开关；默认走按需命令，旧 11 工具表仍保留给回归与兼容
+        const cliMode = cfg.cliAnything !== false;
+        let system = CHAT_SYSTEM + (useTools ? (cliMode ? CLI_WORK_SUFFIX : WORK_SUFFIX) : "");
+        // P2：把本机探测到的软件命令补进目录（browser 已在 CLI_WORK_SUFFIX 里），按需加载细节
+        if (useTools && cliMode && deps.cliRegistry) {
+          const sigs = deps.cliRegistry.signatures();
+          if (sigs.length)
+            system +=
+              "\n本机已安装软件命令：" +
+              JSON.stringify(sigs) +
+              "。用 cli_help(topic=应用id) 取签名；写操作需用户确认，不能自行确认。";
+        }
         // 每轮请求前折叠更早的工具结果：同一份长正文不再被重复传 5、6 次
         messages = foldOldToolResults(messages);
         let r;
@@ -576,7 +729,7 @@ export function createAiChatSession(deps = {}) {
               model: cfg.model,
               signal, // 用户点「停止」时真正中断在途 HTTP 请求
               messages: [{ role: "system", content: system }, ...messages],
-              tools: useTools ? TOOL_DEFS : undefined,
+              tools: useTools ? (cliMode ? CLI_TOOL_DEFS : TOOL_DEFS) : undefined,
               // 工具轮要的是「选对工具」，低温度更稳、少废话；纯对话保持自然度
               temperature: useTools ? 0.2 : 0.7,
             },
