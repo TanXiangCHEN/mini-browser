@@ -10263,6 +10263,11 @@ const AI_PROMPT_PRESETS = [
 ];
 /** 对话历史范围：本地是真实会话，云端仅保留占位说明（云同步默认关闭） */
 let aiHistoryScope = 'local';
+/** @ 引用的本机资料：{kind,name,path,text?,entries?,error?}，内容只在用户选择后读取 */
+const aiChatRefs = [];
+let aiMentionOpen = false;
+let aiMentionListCache = null;
+let aiMentionOutsideBound = false;
 
 /* ---- 多对话 ---- */
 
@@ -10310,6 +10315,11 @@ function syncAiHeroModel() {
     el.textContent = aiModelLabel();
     el.title = aiChatCfgCache?.ready ? '点击切换已保存的模型' : '点击配置 AI 模型';
   }
+  const pill = $('aiChatModelPill');
+  if (pill) {
+    pill.textContent = aiModelLabel();
+    pill.classList.toggle('ready', !!(aiChatCfgCache && aiChatCfgCache.ready));
+  }
   if (typeof syncAiHeroContext === 'function') syncAiHeroContext();
   const stat = $('acctAiStat');
   if (stat)
@@ -10325,6 +10335,8 @@ function renderAiHistoryList() {
   const cloud = aiHistoryScope === 'cloud';
   const search = $('aiHistorySearch');
   if (search) search.disabled = cloud;
+  const scopeLabel = $('aiHistoryScope');
+  if (scopeLabel) scopeLabel.textContent = cloud ? '云端对话' : '本地对话';
   const foot = document.querySelector('.ai-history__foot');
   if (foot) foot.textContent = cloud ? '云同步未启用 · 历史只在本机' : '本地会话 · 不上传';
   list.textContent = '';
@@ -10411,6 +10423,7 @@ async function submitAiHero(text, withPage) {
   const q = String(text || '').trim();
   if (!q) return;
   openAiChat();
+  enterAiChatFullscreen();
   if (aiChatWithPage !== withPage) {
     aiChatWithPage = !!withPage;
     syncAiChatComposer();
@@ -10569,6 +10582,8 @@ async function removeAiConversation(convId) {
 /** 切换对话后：清空镜像日志（主进程历史不回放，避免重复），重置流式条目 */
 async function loadActiveConversation() {
   if (typeof agentStepEntries?.clear === 'function') agentStepEntries.clear();
+  aiChatRefs.length = 0;
+  renderAiChatRefs();
   aiChatLog.length = 0;
   aiChatStreamEntry = null;
   aiChatRunning = false;
@@ -10584,8 +10599,8 @@ async function loadActiveConversation() {
 }
 
 /** 全屏对话：给根容器加 class，让原生视图让位；网页特效仍在标签栏可见 */
-function toggleAiChatFullscreen() {
-  aiChatFullscreen = !aiChatFullscreen;
+function setAiChatFullscreen(on) {
+  aiChatFullscreen = !!on;
   document.body.classList.toggle('ai-chat-fullscreen', aiChatFullscreen);
   const full = $('aiConvFull');
   if (full) {
@@ -10594,6 +10609,18 @@ function toggleAiChatFullscreen() {
     full.textContent = aiChatFullscreen ? '⤡' : '⤢';
   }
   syncStageBounds();
+}
+
+function toggleAiChatFullscreen() {
+  setAiChatFullscreen(!aiChatFullscreen);
+}
+
+/** 主页 AI 模式发问后直接铺满工作区：进全屏、展开历史栏，输入框保持可用 */
+function enterAiChatFullscreen() {
+  if (!isAiChatOpen()) openAiChat();
+  if (!aiChatFullscreen) setAiChatFullscreen(true);
+  const side = $('aiHistory');
+  if (side) side.classList.remove('collapsed');
 }
 
 /** 退出全屏对话态：关侧栏/切到会整块盖住内容区的浮层前调用，避免状态残留 */
@@ -10680,6 +10707,13 @@ function aiChatNode(entry) {
       ref.title = entry.page;
       main.appendChild(ref);
     }
+    for (const item of Array.isArray(entry.refs) ? entry.refs : []) {
+      const ref = document.createElement('div');
+      ref.className = 'ai-page-ref ai-page-ref--file' + (item.error ? ' error' : '');
+      ref.textContent = (item.kind === 'folder' ? '▣ ' : '▤ ') + (item.name || item.path);
+      ref.title = item.path + (item.error ? ' · ' + item.error : '');
+      main.appendChild(ref);
+    }
     const bubble = document.createElement('div');
     bubble.className = 'rt-bubble';
     bubble.textContent = entry.text;
@@ -10741,7 +10775,9 @@ function syncAiChatButton() {
 function syncAiChatComposer() {
   const send = $('aiChatSend');
   if (send) {
-    send.textContent = aiChatRunning ? '停止' : '发送';
+    send.textContent = aiChatRunning ? '■' : '↑';
+    send.title = aiChatRunning ? '停止生成' : '发送';
+    send.setAttribute('aria-label', send.title);
     send.classList.toggle('danger', aiChatRunning);
   }
   const pageT = $('aiChatPageToggle');
@@ -11101,55 +11137,275 @@ function renderAiChatConfig(cfg) {
     });
 }
 
+/* ---- @ 引用本机文件 / 文件夹 ---- */
+
+function aiRefLabel(ref) {
+  return (ref && (ref.name || ref.path)) || '';
+}
+
+/** 把已引用的资料渲染成可单独移除的胶囊（与截图里的文件路径 chip 同款） */
+function renderAiChatRefs() {
+  const box = $('aiChatRefs');
+  if (!box) return;
+  box.textContent = '';
+  box.hidden = !aiChatRefs.length;
+  for (let i = 0; i < aiChatRefs.length; i++) {
+    const ref = aiChatRefs[i];
+    const chip = document.createElement('span');
+    chip.className = 'ai-ref' + (ref.error ? ' error' : '');
+    chip.title = ref.path + (ref.error ? ' · ' + ref.error : '');
+    const icon = document.createElement('span');
+    icon.className = 'ai-ref__icon';
+    icon.textContent = ref.kind === 'folder' ? '▣' : '▤';
+    const name = document.createElement('span');
+    name.className = 'ai-ref__name';
+    name.textContent = aiRefLabel(ref);
+    const path = document.createElement('small');
+    path.className = 'ai-ref__path';
+    path.textContent = ref.path;
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'ai-ref__del';
+    del.setAttribute('aria-label', '移除引用 ' + aiRefLabel(ref));
+    del.textContent = '×';
+    del.addEventListener('click', () => {
+      aiChatRefs.splice(i, 1);
+      renderAiChatRefs();
+    });
+    chip.append(icon, name, path, del);
+    box.appendChild(chip);
+  }
+}
+
+/** 读取一条本地引用。路径白名单与字节上限在主进程校验，渲染层只拿结果。 */
+async function addAiChatRef(entry) {
+  if (!entry || !entry.path) return;
+  if (aiChatRefs.length >= 8) {
+    toast('一次最多引用 8 项本地资料');
+    return;
+  }
+  if (aiChatRefs.some((r) => r.path === entry.path)) {
+    toast('这份资料已经在引用里了');
+    return;
+  }
+  const ref = { kind: entry.kind, name: entry.name, path: entry.path };
+  aiChatRefs.push(ref);
+  renderAiChatRefs();
+  closeAiMention();
+  if (!window.omnibox || typeof window.omnibox.aiChatLocalRead !== 'function') return;
+  try {
+    const r = await window.omnibox.aiChatLocalRead(entry.path);
+    if (r && r.ok) Object.assign(ref, r);
+    else ref.error = (r && r.error) || '读取失败';
+  } catch (e) {
+    ref.error = String(e?.message || e);
+  }
+  renderAiChatRefs();
+}
+
+/** @ 弹出层：搜索 + 收藏 + 上传本地文件 + 选择本地文件夹 + 最近使用 */
+async function openAiMention() {
+  const box = $('aiMention');
+  if (!box) return;
+  aiMentionOpen = true;
+  box.hidden = false;
+  renderAiMentionList();
+  const search = $('aiMentionSearch');
+  if (search) {
+    search.value = '';
+    search.focus({ preventScroll: true });
+  }
+  if (window.omnibox && typeof window.omnibox.aiChatLocalList === 'function') {
+    try {
+      const r = await window.omnibox.aiChatLocalList();
+      aiMentionListCache = (r && r.items) || [];
+      renderAiMentionList();
+    } catch (e) {
+      aiMentionListCache = [];
+    }
+  }
+}
+
+function closeAiMention() {
+  aiMentionOpen = false;
+  const box = $('aiMention');
+  if (box) box.hidden = true;
+}
+
+function renderAiMentionList() {
+  const list = $('aiMentionList');
+  if (!list) return;
+  const q = ($('aiMentionSearch')?.value || '').trim().toLowerCase();
+  list.textContent = '';
+  const actions = [
+    { key: 'fav', icon: '☆', text: '收藏', note: '本机收藏夹为空', disabled: true },
+    { key: 'file', icon: '▤', text: '上传本地文件', note: '读取文本内容，最多 96 KB' },
+    { key: 'folder', icon: '▣', text: '选择本地文件夹', note: '列出一层目录项' },
+  ];
+  for (const a of actions) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ai-mention__item' + (a.disabled ? ' disabled' : '');
+    btn.dataset.action = a.key;
+    btn.disabled = !!a.disabled;
+    btn.title = a.note;
+    btn.innerHTML =
+      '<span class="ai-mention__ico">' +
+      a.icon +
+      '</span><span class="ai-mention__text">' +
+      a.text +
+      '</span><small>' +
+      a.note +
+      '</small>';
+    list.appendChild(btn);
+  }
+  const items = (aiMentionListCache || []).filter(
+    (x) =>
+      !q ||
+      String(x.name + ' ' + x.path)
+        .toLowerCase()
+        .includes(q),
+  );
+  if (items.length) {
+    const head = document.createElement('div');
+    head.className = 'ai-mention__group';
+    head.textContent = '最近使用';
+    list.appendChild(head);
+  }
+  for (const item of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ai-mention__item';
+    btn.dataset.path = item.path;
+    btn.innerHTML =
+      '<span class="ai-mention__ico">▣</span>' +
+      '<span class="ai-mention__text">' +
+      escapeHtml(item.name) +
+      '</span><small>' +
+      escapeHtml(item.path) +
+      '</small>';
+    list.appendChild(btn);
+  }
+  if (!items.length && q) {
+    const empty = document.createElement('div');
+    empty.className = 'ai-mention__empty';
+    empty.textContent = '没有匹配的本机文件夹';
+    list.appendChild(empty);
+  }
+}
+
 /** 抽屉面板：配置区 + 快捷指令 + 聊天流 + 输入条 */
 function renderAiChatPanel(body) {
   body.innerHTML =
-    '<div class="panel-head">' +
-    '<h2>AI 助手</h2>' +
-    '<span class="sub" id="aiChatSub"></span>' +
-    '<button class="btn ghost" id="aiChatCompact" type="button" title="把较早的对话压成摘要，释放上下文（自动也会触发）">压缩上下文</button>' +
-    '<button class="btn ghost" id="aiChatClear" type="button" title="清空本次对话（不保存历史）">清空</button>' +
-    '<button class="icon-btn" id="aiChatClose" type="button" title="关闭" aria-label="关闭">×</button>' +
-    '</div>' +
     '<div class="ai-shell">' +
     '<aside class="ai-history" id="aiHistory" aria-label="对话历史">' +
-    '<div class="ai-history__head"><b>全部对话</b><span id="aiHistoryCount">0</span></div>' +
+    '<div class="ai-history__head">' +
+    '<span class="ai-history__mark" aria-hidden="true">◈</span>' +
+    '<b>对话</b>' +
+    '<button class="icon-btn ai-history__fold" id="aiSideFold" type="button" title="收起对话列表" aria-label="收起对话列表">‹</button>' +
+    '<button class="icon-btn" id="aiChatClose" type="button" title="关闭" aria-label="关闭">×</button>' +
+    '</div>' +
     '<div class="ai-history__tabs">' +
-    '<button class="ai-history__tab" type="button" data-ai-scope="local">本地</button>' +
-    '<button class="ai-history__tab" type="button" data-ai-scope="cloud">云端</button>' +
+    '<button class="ai-history__tab" type="button" data-ai-scope="cloud"><span aria-hidden="true">☁</span> 云端</button>' +
+    '<button class="ai-history__tab" type="button" data-ai-scope="local"><span aria-hidden="true">▣</span> 本地</button>' +
     '</div>' +
     '<div class="ai-history__tools">' +
     '<input id="aiHistorySearch" type="search" placeholder="搜索历史记录…" aria-label="搜索对话历史">' +
-    '<button class="icon-btn" id="aiHistoryAdd" type="button" title="新建对话" aria-label="新建对话">+</button>' +
+    '<button class="icon-btn ai-history__trash" id="aiHistoryTrash" type="button" title="清空全部本地对话" aria-label="清空全部本地对话">⌫</button>' +
+    '<button class="ai-history__add" id="aiHistoryAdd" type="button" title="新建对话" aria-label="新建对话">+</button>' +
     '</div>' +
+    '<div class="ai-history__scope" id="aiHistoryScope">本地对话</div>' +
     '<div class="ai-history__list" id="aiHistoryList"></div>' +
     '<div class="ai-history__foot">本地会话 · 不上传</div>' +
     '</aside>' +
     '<div class="ai-main">' +
+    '<div class="panel-head ai-main-head">' +
+    '<button class="icon-btn ai-side-toggle" id="aiSideToggle" type="button" title="展开对话列表" aria-label="展开对话列表">☰</button>' +
+    '<span class="sub" id="aiChatSub"></span>' +
+    '<button class="btn ghost" id="aiChatCompact" type="button" title="把较早的对话压成摘要，释放上下文（自动也会触发）">压缩</button>' +
+    '<button class="btn ghost" id="aiChatClear" type="button" title="清空本次对话（不保存历史）">清空</button>' +
+    '<button class="icon-btn" id="aiHeadFull" type="button" title="全屏对话" aria-label="全屏对话">⤢</button>' +
+    '</div>' +
     '<div class="ai-conv-bar" id="aiConvBar"></div>' +
     '<div class="ai-cfg" id="aiChatCfg"></div>' +
     '<div class="ai-quick">' +
     '<button class="ai-chip" type="button" data-aiq="总结当前网页的核心内容，分点列出要点。">总结本页</button>' +
     '<button class="ai-chip" type="button" data-aiq="提取当前网页的关键信息（数据、结论、行动项），用表格或清单整理">提取要点</button>' +
     '<button class="ai-chip" type="button" data-aiq="把当前网页的主要内容翻译成中文，保留专有名词原词">翻译本页</button>' +
-    '<button class="ai-chip" type="button" id="aiPaletteToggle">妙招广场</button>' +
+    '<button class="ai-chip" type="button" data-aiq="用通俗语言解释当前网页里最难懂的概念，并举例说明。">解释概念</button>' +
     '</div>' +
     '<div class="ai-palette" id="aiPalette" hidden></div>' +
     '<div class="ai-log" id="aiChatLog"></div>' +
     '<div class="ai-inputbar">' +
+    '<div class="ai-refs" id="aiChatRefs" hidden></div>' +
     '<div class="ai-toggles">' +
-    '<button class="ai-chip on" id="aiChatPageToggle" type="button" title="把当前打开的网页内容一起发给 AI（标题/地址/正文节选）">引用当前页</button>' +
+    '<button class="ai-chip on" id="aiChatPageToggle" type="button" title="把当前打开的网页内容一起发给 AI（标题/地址/正文节选）">@ 当前页</button>' +
     '<button class="ai-chip" id="aiChatWorkToggle" type="button">工作模式</button>' +
     '</div>' +
     '<div class="ai-composer">' +
-    '<textarea id="aiChatInput" rows="2" placeholder="就当前网页提问，或直接输入你的想法…" aria-label="AI 对话输入"></textarea>' +
-    '<button class="btn primary" id="aiChatSend" type="button">发送</button>' +
+    '<textarea id="aiChatInput" rows="2" placeholder="描述需要完成的任务，我会帮你执行…" aria-label="AI 对话输入"></textarea>' +
+    '</div>' +
+    '<div class="ai-composer-foot">' +
+    '<button class="ai-foot-btn" id="aiChatMention" type="button" title="引用本地文件 / 文件夹" aria-label="引用本地文件">@</button>' +
+    '<button class="ai-foot-btn" id="aiChatCloud" type="button" title="云同步未启用 · 任务在本机执行">云端任务 <span aria-hidden="true">⌄</span></button>' +
+    '<button class="ai-foot-btn" id="aiPaletteToggle" type="button">妙招</button>' +
+    '<span class="ai-foot-grow"></span>' +
+    '<button class="ai-model-pill" id="aiChatModelPill" type="button" title="模型配置（本机保存）">未配置模型 · 点击接入</button>' +
+    '<button class="ai-foot-btn ai-plug" id="aiChatPlug" type="button" title="模型配置">⌘</button>' +
+    '<button class="ai-send" id="aiChatSend" type="button" title="发送" aria-label="发送">↑</button>' +
+    '</div>' +
+    '<div class="ai-mention" id="aiMention" hidden>' +
+    '<input id="aiMentionSearch" type="search" placeholder="搜索本机文件…" aria-label="搜索本机文件">' +
+    '<div class="ai-mention__list" id="aiMentionList"></div>' +
+    '<div class="ai-mention__foot">只读取你亲手选择的内容 · 不上传</div>' +
     '</div>' +
     '</div>' +
     '</div>' +
     '</div>';
   // 独立 id：不能复用抽屉的 panelClose，否则抽屉渲染时会拿到隐藏聊天栏里的按钮
   $('aiChatClose').addEventListener('click', closeAiChat);
+  $('aiHeadFull')?.addEventListener('click', () => toggleAiChatFullscreen());
+  $('aiSideFold')?.addEventListener('click', () => {
+    const side = $('aiHistory');
+    if (side) side.classList.add('collapsed');
+  });
+  $('aiSideToggle')?.addEventListener('click', () => {
+    const side = $('aiHistory');
+    if (side) side.classList.remove('collapsed');
+  });
+  $('aiChatModelPill')?.addEventListener('click', () => {
+    const cfg = $('aiChatCfg');
+    if (!cfg) return;
+    const open = cfg.dataset.collapsed !== '0';
+    cfg.dataset.collapsed = open ? '0' : '1';
+    renderAiChatConfig(aiChatCfgCache);
+    if (open) {
+      const box = cfg.querySelector('.ai-cfg-form');
+      if (box) box.scrollIntoView({ block: 'nearest' });
+    }
+  });
+  $('aiChatPlug')?.addEventListener('click', () => $('aiChatModelPill')?.click());
+  $('aiChatCloud')?.addEventListener('click', () =>
+    toast('云同步未启用：对话与任务只在这台设备上执行'),
+  );
+  $('aiHistoryTrash')?.addEventListener('click', async () => {
+    if (aiHistoryScope === 'cloud') {
+      toast('云端对话未启用，没有可清空的记录');
+      return;
+    }
+    const all = (aiChatConvs?.conversations || []).map((c) => c.id);
+    if (!all.length) return;
+    if (!window.confirm('清空全部 ' + all.length + ' 段本地对话？此操作不可撤销。')) return;
+    for (const id of all) {
+      try {
+        await window.omnibox.aiChatConvRemove(id);
+      } catch (e) {}
+    }
+    aiConvUnread.clear();
+    await refreshAiChatConvs();
+    await loadActiveConversation();
+    renderAiChatLog();
+  });
   $('aiChatCompact').addEventListener('click', async () => {
     try {
       const r = await window.omnibox.aiChatCompact(aiChatActiveId);
@@ -11215,6 +11471,54 @@ function renderAiChatPanel(body) {
     }
   });
   $('aiChatSend').addEventListener('click', () => void aiChatSendCurrent());
+  $('aiChatMention')?.addEventListener('click', () => {
+    if (aiMentionOpen) closeAiMention();
+    else void openAiMention();
+  });
+  $('aiMentionSearch')?.addEventListener('input', renderAiMentionList);
+  $('aiMentionList')?.addEventListener('click', async (e) => {
+    const item = e.target.closest('.ai-mention__item');
+    if (!item || item.disabled) return;
+    const action = item.dataset.action;
+    if (action === 'file' || action === 'folder') {
+      closeAiMention();
+      if (!window.omnibox || typeof window.omnibox.aiChatLocalPick !== 'function') {
+        toast('Web 演示：引用本机文件仅在桌面端可用');
+        return;
+      }
+      try {
+        const r = await window.omnibox.aiChatLocalPick(action);
+        if (r && r.canceled) return;
+        const items = (r && r.items) || [];
+        for (const entry of items) await addAiChatRef(entry);
+        if (items.length) {
+          aiMentionListCache = Array.isArray(aiMentionListCache)
+            ? [...items, ...aiMentionListCache.filter((x) => x.path !== items[0].path)].slice(0, 12)
+            : items;
+        }
+      } catch (err) {
+        toast('选择失败：' + String(err?.message || err));
+      }
+      return;
+    }
+    if (item.dataset.path) {
+      await addAiChatRef({
+        path: item.dataset.path,
+        name: item.querySelector('.ai-mention__text')?.textContent || '',
+      });
+    }
+  });
+  if (!aiMentionOutsideBound) {
+    aiMentionOutsideBound = true;
+    document.addEventListener('click', (e) => {
+      if (!aiMentionOpen) return;
+      const box = $('aiMention');
+      const trigger = $('aiChatMention');
+      if (box && !box.contains(e.target) && trigger && !trigger.contains(e.target))
+        closeAiMention();
+    });
+  }
+  renderAiChatRefs();
 
   // 历史侧栏：本地 / 云端是诚实的两态——云同步未启用时不伪造记录
   const scopeTabs = body.querySelectorAll('[data-ai-scope]');
@@ -11296,11 +11600,24 @@ async function aiChatSendCurrent() {
   syncAiChatComposer();
   syncAiChatButton();
   try {
+    const refs = aiChatRefs.map((x) => ({
+      kind: x.kind,
+      name: x.name,
+      path: x.path,
+      ...(x.kind === 'folder' ? { entries: x.entries } : { text: x.text }),
+      ...(x.error ? { error: x.error } : {}),
+      ...(x.truncated ? { truncated: x.truncated } : {}),
+    }));
     const r = await window.omnibox.aiChatSend({
       text,
       withPage: aiChatWithPage,
       convId: aiChatActiveId,
+      refs,
     });
+    if (r?.ok !== false && refs.length) {
+      aiChatRefs.length = 0;
+      renderAiChatRefs();
+    }
     if (!r?.ok && r?.error) {
       // 校验类失败（未配置 / 消息为空）不会触发 error 事件，这里补一条
       const last = aiChatLog[aiChatLog.length - 1];
@@ -11423,7 +11740,7 @@ function handleAiChatEvent(ev) {
     return;
   }
   if (ev.type === 'user') {
-    pushAiChatEntry({ kind: 'user', text: ev.text, page: ev.page });
+    pushAiChatEntry({ kind: 'user', text: ev.text, page: ev.page, refs: ev.refs });
     aiChatStreamEntry = null;
     return;
   }

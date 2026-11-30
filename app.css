@@ -7616,3 +7616,349 @@ body.ai-chat-fullscreen .ai-history {
 .ai-palette__item:hover {
   border-color: var(--brand-ring);
 }
+
+/* ==================== 全屏 AI 对话工作区（参考 Tabbit 会话页） ====================
+   左栏：对话列表 + 云端/本地 + 搜索；右栏：标题栏 + 消息流 + 底部输入条。
+   底部输入条：@ 引用本机文件 / 云端任务 / 妙招 / 模型配置（右下角）/ 发送。
+   全屏时左栏由 body.ai-chat-fullscreen .ai-history 显示；窄侧栏沿用同一 DOM。 */
+.ai-shell:has(.ai-history.collapsed) .ai-history {
+  display: none;
+}
+.ai-history__head {
+  gap: var(--sp-2);
+}
+.ai-history__mark {
+  color: var(--warm);
+  font-size: var(--fs-lg);
+  line-height: 1;
+}
+.ai-history__fold {
+  margin-left: auto;
+}
+.ai-history__head > b {
+  font-size: var(--fs-base);
+  letter-spacing: 0.02em;
+}
+.ai-history__tab span {
+  margin-right: var(--sp-1);
+}
+.ai-history__trash {
+  color: var(--danger);
+  font-size: var(--fs-base);
+}
+.ai-history__add {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--r-md);
+  background: linear-gradient(135deg, var(--warm), var(--warm-strong));
+  color: var(--warm-ink);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 10px var(--warm-ring);
+}
+.ai-history__add:hover {
+  filter: brightness(1.08);
+}
+.ai-history__scope {
+  padding: var(--sp-2) var(--sp-3) var(--sp-1);
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+}
+.ai-history__item {
+  gap: 3px;
+  padding: var(--sp-2) var(--sp-3);
+}
+/* 主区标题栏：中间是对话标题，右侧是压缩 / 清空 / 全屏 */
+.ai-main-head {
+  justify-content: flex-start;
+  gap: var(--sp-2);
+  min-height: 44px;
+}
+.ai-main-head .sub {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+  color: var(--text);
+  font-size: var(--fs-base);
+  font-weight: 600;
+}
+.ai-main-head .btn.ghost {
+  font-size: var(--fs-xs);
+}
+.ai-side-toggle {
+  display: none;
+}
+.ai-shell:has(.ai-history.collapsed) .ai-side-toggle {
+  display: inline-flex;
+}
+.ai-quick {
+  padding-bottom: var(--sp-1);
+}
+/* 输入条：引用胶囊 + 两条开关 + 文本框 + 底部工具行 */
+.ai-inputbar {
+  position: relative;
+  gap: var(--sp-2);
+  border-top: 1px solid var(--ai-line);
+  border-radius: var(--r-lg) var(--r-lg) 0 0;
+  background: linear-gradient(180deg, var(--ai-card-2), var(--ai-card-solid));
+}
+.ai-refs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  max-height: 84px;
+  overflow-y: auto;
+}
+.ai-refs[hidden] {
+  display: none;
+}
+.ai-ref {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  max-width: 100%;
+  padding: 4px var(--sp-2);
+  border: 1px solid var(--brand-ring);
+  border-radius: var(--r-sm);
+  background: var(--brand-soft);
+}
+.ai-ref.error {
+  border-color: var(--danger);
+}
+.ai-ref__icon {
+  color: var(--brand);
+}
+.ai-ref__name {
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.ai-ref__path {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+}
+.ai-ref__del {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-base);
+  cursor: pointer;
+}
+.ai-ref__del:hover {
+  color: var(--danger);
+}
+.ai-toggles {
+  gap: var(--sp-1);
+}
+.ai-composer textarea {
+  min-height: 56px;
+  max-height: 160px;
+  background: var(--chrome);
+}
+.ai-composer-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  flex-wrap: wrap;
+}
+.ai-foot-grow {
+  flex: 1 1 auto;
+}
+.ai-foot-btn {
+  padding: 4px var(--sp-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ai-muted);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.ai-foot-btn:hover {
+  background: var(--tab-hover);
+  color: var(--text);
+}
+#aiChatMention {
+  color: var(--brand);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+}
+.ai-plug {
+  font-size: var(--fs-base);
+}
+.ai-model-pill {
+  max-width: 240px;
+  padding: 4px var(--sp-2);
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill);
+  background: var(--elev);
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ai-model-pill.ready {
+  border-color: var(--brand-ring);
+  color: var(--brand);
+}
+.ai-model-pill:hover {
+  border-color: var(--brand);
+}
+.ai-send {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--warm), var(--warm-strong));
+  color: var(--warm-ink);
+  font-size: var(--fs-lg);
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 10px var(--warm-ring);
+}
+.ai-send:hover {
+  filter: brightness(1.08);
+}
+.ai-send.danger {
+  background: var(--danger);
+  color: var(--text);
+}
+/* 模型配置放在右下角：从输入条右上浮出，不挤压消息流 */
+.ai-cfg {
+  position: absolute;
+  right: var(--sp-4);
+  bottom: calc(100% - var(--sp-2));
+  z-index: 14;
+  width: min(520px, 94%);
+  max-height: 62vh;
+  overflow-y: auto;
+  padding: var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--ai-card-solid);
+  box-shadow: var(--shadow);
+  display: none;
+}
+.ai-cfg[data-collapsed='0'] {
+  display: block;
+}
+.ai-cfg .ai-cfg-line {
+  border-color: var(--brand-ring);
+}
+/* @ 弹出层：贴着输入条上方，与模型配置共用右侧浮层空间 */
+.ai-mention {
+  position: absolute;
+  left: var(--sp-3);
+  bottom: calc(100% - var(--sp-2));
+  z-index: 15;
+  width: min(420px, 92%);
+  padding: var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--ai-card-solid);
+  box-shadow: var(--shadow);
+}
+.ai-mention[hidden] {
+  display: none;
+}
+.ai-mention > input {
+  width: 100%;
+  height: 34px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--input);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.ai-mention > input:focus {
+  outline: none;
+  border-color: var(--brand-ring);
+}
+.ai-mention__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 300px;
+  margin-top: var(--sp-2);
+  overflow-y: auto;
+}
+.ai-mention__item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: var(--sp-2);
+  border: 0;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+.ai-mention__item:hover:not(:disabled) {
+  background: var(--tab-hover);
+}
+.ai-mention__item.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.ai-mention__ico {
+  color: var(--warm);
+  font-size: var(--fs-lg);
+}
+.ai-mention__text {
+  flex: 0 0 auto;
+  font-size: var(--fs-sm);
+}
+.ai-mention__item small {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-mention__group {
+  padding: var(--sp-2) var(--sp-2) var(--sp-1);
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+}
+.ai-mention__empty {
+  padding: var(--sp-3);
+  color: var(--ai-muted);
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+.ai-mention__foot {
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--ai-line);
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+}
+.ai-page-ref--file {
+  color: var(--brand);
+}
+.ai-page-ref--file.error {
+  color: var(--danger);
+}
+/* 用户引用当前页时，AI 主区不再出现独立的紫色标签堆；消息气泡更接近会话页 */
+.ai-log .rt-bubble-row.right .rt-bubble {
+  background: color-mix(in srgb, var(--warm) 16%, var(--elev));
+  border-color: var(--warm-ring);
+}

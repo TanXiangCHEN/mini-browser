@@ -44,6 +44,7 @@ import {
 import { createAiChatWindows } from '../electron/aichat/windows.mjs';
 import { createConversationSet, clampTitle } from '../electron/aichat/conversations.mjs';
 import { registerAiChat } from '../electron/aichat/wire.mjs';
+import { registerLocalFiles, MAX_TEXT_BYTES } from '../electron/aichat/local-files.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1556,6 +1557,107 @@ check('多连接 UI / IPC：一键切换、自动手动、新增入口接线且�
   const cfg = read('electron/aichat/config.mjs');
   has(cfg, 'if (p.apiKey !== undefined)');
   has(cfg, '不接收 UI 传来的 keyRef');
+  return true;
+});
+
+/* ==================== @ 引用本机文件 ==================== */
+
+function localRefTestLabel() {
+  return 'local-files.mjs：用户选取后可读取 / 未选取路径拒绝 / 二进制拒绝';
+}
+async function localRefTest() {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-localref-'));
+  try {
+    const good = join(dir, 'note.txt');
+    const bin = join(dir, 'blob.bin');
+    writeFileSync(good, '本机引用内容：单元测试');
+    writeFileSync(bin, Buffer.from([0x41, 0x00, 0x42]));
+    const handlers = new Map();
+    registerLocalFiles({
+      registerUiHandler: (name, fn) => handlers.set(name, fn),
+      dialog: {
+        showOpenDialog: async () => ({ canceled: false, filePaths: [good] }),
+      },
+      getWin: () => null,
+      userDataDir: () => dir,
+      log: () => {},
+    });
+    const picked = await handlers.get('aichat:local-pick')({ kind: 'file' });
+    if (!picked.ok || picked.items.length !== 1 || picked.items[0].path !== good)
+      throw new Error('pick 未返回用户选择的文件');
+    const read = await handlers.get('aichat:local-read')({ path: good });
+    if (!read.ok || !read.text.includes('单元测试')) throw new Error('读取选中文件失败');
+    const denied = await handlers.get('aichat:local-read')({ path: bin });
+    if (denied.ok) throw new Error('未选中的路径必须拒绝');
+    // 即使路径在白名单里，二进制内容也必须拒绝
+    const refMod = registerLocalFiles({
+      registerUiHandler: (name, fn) => handlers.set(name, fn),
+      dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
+      getWin: () => null,
+      userDataDir: () => dir,
+      log: () => {},
+    });
+    refMod.allowForTest(bin);
+    const pickedBin = await handlers.get('aichat:local-read')({ path: bin });
+    if (pickedBin.ok) throw new Error('二进制文件必须拒绝');
+    const listed = await handlers.get('aichat:local-list')();
+    if (!listed.ok || !Array.isArray(listed.items)) throw new Error('list 返回格式错误');
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+check('local-files.mjs：本机引用有字节上限 / 目录条数上限 / 白名单校验', () => {
+  const s = read('electron/aichat/local-files.mjs');
+  has(s, 'export const MAX_TEXT_BYTES = 96 * 1024');
+  has(s, 'export const MAX_DIR_ENTRIES = 120');
+  has(s, 'if (!abs || !picked.has(abs))');
+  has(s, 'if (buf.includes(0))');
+  has(s, 'st.size > MAX_TEXT_BYTES');
+  if (MAX_TEXT_BYTES !== 96 * 1024) throw new Error('字节上限与文档不一致');
+  return true;
+});
+
+await acheck(localRefTestLabel(), async () => {
+  await localRefTest();
+});
+
+check('wire.mjs / preload.cjs / app.js：@ 引用 IPC 与渲染层接线齐全', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  const local = read('electron/aichat/local-files.mjs');
+  for (const ch of [
+    'aichat:local-list',
+    'aichat:local-pick',
+    'aichat:local-read',
+    'aichat:local-remove',
+  ])
+    has(local, `"${ch}"`);
+  has(wire, 'registerLocalFiles');
+  has(wire, 'refs });'); // send 把 refs 透传给会话
+  const pre = read('electron/preload.cjs');
+  for (const m of ['aiChatLocalList', 'aiChatLocalPick', 'aiChatLocalRead', 'aiChatLocalRemove'])
+    has(pre, m);
+  const app = read('app.js');
+  has(app, 'const aiChatRefs = []');
+  has(app, 'addAiChatRef');
+  has(app, 'renderAiChatRefs');
+  has(app, 'aiChatLocalRead');
+  has(app, 'refs,');
+  const main = read('electron/main.mjs');
+  has(main, 'dialog, getWin: () => win');
+  return true;
+});
+
+check('主页 AI 模式：发送后自动进入全屏对话工作区', () => {
+  const s = read('app.js');
+  has(s, 'enterAiChatFullscreen()');
+  const fn = s.slice(
+    s.indexOf('function enterAiChatFullscreen()'),
+    s.indexOf('function enterAiChatFullscreen()') + 500,
+  );
+  has(fn, "classList.remove('collapsed')");
+  has(fn, 'setAiChatFullscreen(true)');
   return true;
 });
 

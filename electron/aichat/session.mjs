@@ -517,7 +517,22 @@ export function createAiChatSession(deps = {}) {
         }
       }
 
-      // 1) 组装用户消息（可选引用当前页）
+      // 1) 组装用户消息（可选引用当前页 + @ 引用的本机文件/文件夹）
+      // refs 由 UI 在用户明确选择后读取（路径过白名单 + 字节上限），这里只组装，不再读磁盘。
+      const refs = Array.isArray(opts.refs) ? opts.refs.slice(0, 8) : [];
+      let refBlock = "";
+      if (refs.length) {
+        const lines = refs.map((r) => {
+          const head = "【本地" + (r.kind === "folder" ? "文件夹" : "文件") + "：" + r.name + "】" + r.path;
+          if (r.kind === "folder" && Array.isArray(r.entries))
+            return head + "\n一层内容：" + r.entries.join("、");
+          if (typeof r.text === "string")
+            return head + "\n内容：\n" + r.text + (r.truncated ? "\n（内容已截断）" : "");
+          if (r.error) return head + "\n读取失败：" + r.error;
+          return head;
+        });
+        refBlock = "\n\n（用户 @ 引用的本机资料，仅在这台设备上读取：\n" + lines.join("\n\n") + "\n）";
+      }
       let pageNote = "";
       if (opts.withPage) {
         const page = await readActivePage();
@@ -530,17 +545,18 @@ export function createAiChatSession(deps = {}) {
               "」 " +
               page.url +
               (page.text ? "\n正文节选：\n" + page.text : "\n（页面正文读取为空）") +
-              "）",
+              "）" +
+              refBlock,
           );
         } else {
-          userContentPush(text + "\n\n（用户想引用当前网页，但当前没有打开的网页）");
+          userContentPush(text + "\n\n（用户想引用当前网页，但当前没有打开的网页）" + refBlock);
         }
       } else {
-        userContentPush(text);
+        userContentPush(text + refBlock);
       }
       trimHistory();
 
-      emit({ type: "user", text, page: pageNote || undefined });
+      emit({ type: "user", text, page: pageNote || undefined, refs: refs.length ? refs.map((r) => ({ name: r.name, path: r.path, kind: r.kind, error: r.error })) : undefined });
 
       // 2) 对话 + 工具循环
       let finalText = "";

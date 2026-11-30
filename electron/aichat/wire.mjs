@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { createAiChatConfig } from "./config.mjs";
 import { createAiChatSession } from "./session.mjs";
 import { createConversationSet, clampTitle } from "./conversations.mjs";
+import { registerLocalFiles } from "./local-files.mjs";
 
 export function registerAiChat({
   ipcMain,
@@ -31,6 +32,8 @@ export function registerAiChat({
   activeWc,
   runAction,
   agentEnabled,
+  dialog,
+  getWin,
   denyObj = { ok: false, error: "untrusted sender" },
   onLog = (m) => console.warn(m),
 } = {}) {
@@ -40,6 +43,16 @@ export function registerAiChat({
 
   const config = createAiChatConfig({ dir: join(userDataDir(), "aichat"), onLog: log });
   const convSets = new Map(); // windowNo -> ConversationSet
+
+  // @ 引用本机文件：与对话同域的 IPC，统一走 uiHandler（可信来源校验）
+  if (dialog && getWin)
+    registerLocalFiles({
+      registerUiHandler,
+      dialog,
+      getWin,
+      userDataDir,
+      log,
+    });
 
   /** 某窗口的会话集合（按窗口号隔离，与既有结构一致） */
   function convSetFor(windowId) {
@@ -111,7 +124,7 @@ export function registerAiChat({
 
   registerUiHandler(
     "aichat:send",
-    uiHandler(async ({ text, withPage, convId } = {}, windowId) => {
+    uiHandler(async ({ text, withPage, convId, refs } = {}, windowId) => {
       const set = convSetFor(windowId);
       // 发送时若指定了别的对话，先切过去（ send 前对话未在执行才允许）
       if (convId && set && !set.switchTo(String(convId)).ok)
@@ -127,7 +140,7 @@ export function registerAiChat({
         );
         if (t) set.rename(set.active().id, t);
       }
-      return s.send({ text: String(text || ""), withPage: !!withPage });
+      return s.send({ text: String(text || ""), withPage: !!withPage, refs });
     }),
   );
   registerUiHandler(

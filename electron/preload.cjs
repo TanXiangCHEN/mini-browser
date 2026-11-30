@@ -232,6 +232,11 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatConvRename: (convId, title) => ipcRenderer.invoke('aichat:conv-rename', { convId, title }),
   aiChatConvRemove: (convId) => ipcRenderer.invoke('aichat:conv-remove', { convId }),
   aiChatCompact: (convId) => ipcRenderer.invoke('aichat:compact', { convId }),
+  // @ 引用本机文件：只能由用户在本机对话框挑选，渲染层不能凭路径直接读盘
+  aiChatLocalList: () => ipcRenderer.invoke('aichat:local-list'),
+  aiChatLocalPick: (kind) => ipcRenderer.invoke('aichat:local-pick', { kind }),
+  aiChatLocalRead: (path) => ipcRenderer.invoke('aichat:local-read', { path }),
+  aiChatLocalRemove: (path) => ipcRenderer.invoke('aichat:local-remove', { path }),
   onAiChatEvent: (h) => on('omnibox:aichat-event', h),
 
   // --- 多 AI 圆桌：本地模型 / CLI 智能体 / 桌面 Agent 协作讨论 ---
