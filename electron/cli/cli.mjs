@@ -53,7 +53,7 @@ async function request(method, path, body) {
 }
 
 function cli(tool, args) {
-  return request("POST", "/cli", { tool, args });
+  return request("POST", "/cli", { tool, args, cliOrigin: "cli" });
 }
 
 function parseJsonArg(s, fallback) {

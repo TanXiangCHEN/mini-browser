@@ -22,10 +22,12 @@ const ARG_RE = /^[^\r\n;`|<>]{0,500}$/;
 const MAX_SERVERS = 12;
 const MAX_ARGS = 16;
 
-/** 校验单条连接配置；失败抛错，成功返回规范化副本。 */
-export function validateServer(raw) {
-  const err = (msg) => {
-    throw new Error("MCP 服务器配置无效：" + msg);
+/** 校验单条连接配置；失败抛错，成功返回规范化副本。policy 不传时行为与 P3 一致。 */
+export function validateServer(raw, policy = null, opts = {}) {
+  const err = (msg, code = "") => {
+    const e = new Error("MCP 服务器配置无效：" + msg);
+    if (code) e.code = code;
+    throw e;
   };
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) err("根节点必须是对象");
   const id = String(raw.id || "").toLowerCase();
@@ -48,6 +50,10 @@ export function validateServer(raw) {
     if (!command || !CMD_RE.test(command)) err("command 含非法字符");
     const args = Array.isArray(raw.args) ? raw.args : [];
     if (args.length > MAX_ARGS) err("args 过多");
+    if (policy && typeof policy.validate === "function") {
+      const v = policy.validate({ ...out, command }, opts);
+      if (!v.ok) err(v.msg || "命令不在受信任清单", v.code || "MCP_UNTRUSTED_COMMAND");
+    }
     out.command = command;
     out.args = args.map((a) => {
       const s = String(a ?? "");
@@ -65,10 +71,12 @@ export function validateServer(raw) {
 /**
  * @param {object} deps
  * @param {string} deps.file 配置文件路径（userData/mcp-servers.json）
+ * @param {object} [deps.policy] P1 进程白名单；不传时完全沿用 P3 行为
  * @param {Function} [deps.log]
  */
 export function createMcpServers({
   file,
+  policy = null,
   log,
   fs = { readFileSync, writeFileSync, existsSync, mkdirSync },
 } = {}) {
@@ -90,7 +98,7 @@ export function createMcpServers({
       const seen = new Set();
       for (const item of list.slice(0, MAX_SERVERS)) {
         try {
-          const s = validateServer(item);
+          const s = validateServer(item, policy);
           if (seen.has(s.id)) throw new Error("id 重复：" + s.id);
           seen.add(s.id);
           clean.push(s);
@@ -129,7 +137,21 @@ export function createMcpServers({
   }
 
   function add(raw) {
-    const s = validateServer(raw);
+    // 只有用户在表单显式勾选信任，才允许本次写入非白名单命令；落盘成功后持久化信任。
+    const explicitTrust = raw && raw.trusted === true;
+    let s;
+    try {
+      s = validateServer(raw, policy, { explicitTrust });
+    } catch (e) {
+      // 未信任命令返回结构化结果供 UI 提示；其他非法配置沿用旧抛错语义。
+      if (e?.code === "MCP_UNTRUSTED_COMMAND")
+        return {
+          ok: false,
+          code: e.code,
+          msg: String(e.message).replace(/^MCP 服务器配置无效：/, ""),
+        };
+      throw e;
+    }
     if (get(s.id)) return { ok: false, code: "MCP_EXISTS", msg: "已有同名连接：" + s.id };
     if (servers.length >= MAX_SERVERS)
       return { ok: false, code: "MCP_LIMIT", msg: "最多 " + MAX_SERVERS + " 个连接" };
@@ -138,6 +160,10 @@ export function createMcpServers({
     if (!w.ok) {
       servers = servers.filter((x) => x.id !== s.id);
       return w;
+    }
+    if (policy && explicitTrust && s.transport === "stdio") {
+      const t = policy.trust(s.command);
+      if (!t.ok) logger("[cli-mcp] 信任清单写入失败：" + String(t.msg || t.code));
     }
     return { ok: true, server: { ...s } };
   }

@@ -2132,6 +2132,13 @@ html[data-theme='dark'] .frames {
 .set-row.col > .set-actions {
   margin-top: 0;
 }
+.set-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--text);
+  font-size: var(--fs-xs);
+}
 /* P3：崩溃状态与灰度分桶列表。全部沿用主题变量，浅 / 深色主题都可读。 */
 .crash-detail {
   max-height: 220px;
@@ -2370,6 +2377,10 @@ html[data-theme='dark'] .frames {
   color: var(--danger, var(--warm));
   border-color: var(--danger, var(--warm));
 }
+.cli-flag.limited {
+  color: var(--warm, var(--brand));
+  border-color: var(--warm, var(--brand));
+}
 .cli-audit-count {
   margin-left: auto;
   color: var(--muted);
@@ -2416,6 +2427,30 @@ html[data-theme='dark'] .frames {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* P4 审计链健康区：沿用现有 token，不硬编码字号/圆角 */
+.cli-audit-health-box {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--input);
+}
+.cli-audit-health {
+  color: var(--brand);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+}
+.cli-audit-health.bad {
+  color: var(--danger, var(--warm));
+}
+.cli-audit-issue,
+.cli-audit-stats {
+  color: var(--muted);
+  font-size: var(--fs-xs);
 }
 .ce-del {
   flex: 0 0 auto;
@@ -5784,6 +5819,23 @@ body.ai-chat-fullscreen .ai-history__fold {
   background: color-mix(in srgb, var(--brand) 6%, transparent);
   letter-spacing: 0.04em;
 }
+/* P2 能力矩阵：沙箱写入用蓝、用户数据写入用橙，参数摘要为弱信息 */
+.ai-confirm.cap-write-sandbox {
+  border-color: var(--brand-ring);
+  background: color-mix(in srgb, var(--brand) 7%, var(--elev));
+}
+.ai-confirm.cap-write-sandbox .ai-confirm__level,
+.ai-confirm.cap-write-sandbox .ai-confirm__cmd-app {
+  color: var(--brand);
+  border-color: var(--brand-ring);
+}
+.ai-confirm__detail {
+  margin-top: 6px;
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+  color: var(--muted-fg, var(--muted-text, var(--text-muted)));
+  word-break: break-all;
+}
 .ai-confirm.lv-readonly {
   border-color: var(--brand-ring);
   background: color-mix(in srgb, var(--brand) 6%, var(--elev));
@@ -5831,6 +5883,21 @@ body.ai-chat-fullscreen .ai-history__fold {
 .ai-confirm__ok {
   border-color: var(--warm-ring, var(--accent)) !important;
   color: var(--warm, var(--accent)) !important;
+}
+.ai-confirm__session {
+  border-color: var(--brand-ring) !important;
+  color: var(--brand) !important;
+}
+/* P3：过期确认卡降级为中性色，明确「未执行」 */
+.ai-confirm.expired {
+  border-color: var(--border);
+  background: var(--chrome-2);
+  opacity: 0.75;
+}
+.ai-confirm.expired .ai-confirm__head,
+.ai-confirm.expired .ai-confirm__level,
+.ai-confirm.expired .ai-confirm__cmd-app {
+  color: var(--muted-fg, var(--muted-text, var(--text-muted)));
 }
 .ai-confirm.done:not(.fail) .ai-confirm__head,
 .ai-confirm.ok .ai-confirm__head {
@@ -8242,6 +8309,18 @@ body.ai-chat-fullscreen .ai-history {
 }
 .ai-ext-form .ai-ext-act {
   align-self: flex-start;
+}
+.ai-ext-trust {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.5;
+}
+.ai-ext-form .ai-ext-trust input[type='checkbox'] {
+  width: auto;
+  padding: 0;
 }
 .ai-ext-sec {
   display: flex;

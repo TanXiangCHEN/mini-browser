@@ -22,6 +22,8 @@ const MAX_TOOLS = 40;
 const MAX_TEXT = 1200;
 const MAX_ARG_KEYS = 24;
 const MAX_ARG_VALUE = 2000;
+const MAX_STDIO_BYTES = 4 * 1024 * 1024;
+const MAX_LINE_BYTES = 200000;
 const KEY_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 const TOOL_RE = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
 
@@ -92,20 +94,42 @@ function mcpError(code, msg) {
   return e;
 }
 
-/** stdio 传输：spawn 子进程，按 id 匹配 JSON-RPC 响应，超时即清理。 */
-function openStdio(server, timeoutMs, logger) {
-  const proc = spawn(server.command, server.args || [], {
+/** stdio 传输：spawn 子进程，按 id 匹配 JSON-RPC 响应，超时即清理。opts.cwd 为沙箱目录。 */
+function openStdio(server, timeoutMs, logger, opts = {}) {
+  const spawnOpts = {
     shell: false,
     stdio: ["pipe", "pipe", "pipe"],
     env: safeEnv(),
     windowsHide: true,
-  });
+  };
+  // Unix 下让子进程独立成组，close 时可按进程组 kill；Windows 保持原行为。
+  if (process.platform !== "win32") spawnOpts.detached = true;
+  if (opts.cwd) spawnOpts.cwd = opts.cwd;
+  const proc = spawn(server.command, server.args || [], spawnOpts);
   const pending = new Map();
   let seq = 0;
   let dead = false;
+  let outBytes = 0;
   const rl = readline.createInterface({ input: proc.stdout, crlfDelay: Infinity });
 
+  proc.stdout.on("data", (chunk) => {
+    outBytes += chunk.length;
+    if (outBytes > MAX_STDIO_BYTES) {
+      logger("[cli-mcp] stdio 输出超限，终止会话：" + server.id);
+      die("MCP 输出超过 4MB 上限");
+      try {
+        proc.kill();
+      } catch {
+        /* noop */
+      }
+    }
+  });
+
   rl.on("line", (line) => {
+    if (Buffer.byteLength(line, "utf8") > MAX_LINE_BYTES) {
+      logger("[cli-mcp] 忽略超长 stdio 行：" + server.id);
+      return;
+    }
     let msg;
     try {
       msg = JSON.parse(line);
@@ -169,6 +193,13 @@ function openStdio(server, timeoutMs, logger) {
       proc.kill();
     } catch {
       /* noop */
+    }
+    if (process.platform !== "win32" && Number.isFinite(proc.pid)) {
+      try {
+        process.kill(-proc.pid, "SIGTERM");
+      } catch {
+        /* 进程组已退出 */
+      }
     }
     logger("[cli-mcp] 已关闭 stdio 会话：" + server.id);
   }
@@ -257,7 +288,14 @@ function openHttp(server, timeoutMs, logger) {
  * @param {number} [deps.timeoutMs]
  * @param {number} [deps.maxText]
  */
-export function createMcpClient({ servers, log, timeoutMs = 15000, maxText = MAX_TEXT } = {}) {
+export function createMcpClient({
+  servers,
+  log,
+  policy = null,
+  sandbox = null,
+  timeoutMs = 15000,
+  maxText = MAX_TEXT,
+} = {}) {
   if (!servers || typeof servers.get !== "function")
     throw new Error("mcp-client 需要 servers 配置实例");
   const logger = typeof log === "function" ? log : () => {};
@@ -284,12 +322,25 @@ export function createMcpClient({ servers, log, timeoutMs = 15000, maxText = MAX
     if (!server) return { ok: false, code: "UNKNOWN_MCP_SERVER", msg: "没有这个连接" };
     if (!server.enabled) return { ok: false, code: "MCP_DISABLED", msg: "连接已禁用" };
     if (sessions.has(key)) return { ok: true, already: true, server: key, tools: toolList(key) };
+    // 连接时二次校验：即使配置文件被手工改写，未信任的命令也不能启动进程。
+    if (policy && typeof policy.validate === "function" && server.transport !== "http") {
+      const v = policy.validate(server);
+      if (!v.ok) return { ok: false, code: v.code, msg: v.msg };
+    }
+    let cwd = null;
+    if (sandbox && server.transport !== "http") {
+      try {
+        cwd = sandbox.make("mcp", key);
+      } catch (e) {
+        return { ok: false, code: "SANDBOX_FAILED", msg: clip(e?.message || e, 160) };
+      }
+    }
     let transport;
     try {
       transport =
         server.transport === "http"
           ? openHttp(server, server.timeoutMs || timeoutMs, logger)
-          : openStdio(server, server.timeoutMs || timeoutMs, logger);
+          : openStdio(server, server.timeoutMs || timeoutMs, logger, { cwd });
     } catch (e) {
       return { ok: false, code: "MCP_CONNECT_FAILED", msg: clip(e?.message || e, 200) };
     }

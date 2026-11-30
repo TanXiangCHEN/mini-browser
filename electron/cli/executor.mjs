@@ -7,6 +7,7 @@
  */
 import { helpFor } from "./catalog.mjs";
 import { appById } from "./registry.mjs";
+import { capabilityFor } from "./capabilities.mjs";
 
 const MAX_BATCH = 12;
 const MAX_TEXT = 1200;
@@ -322,6 +323,8 @@ export function createCliExecutor({
   registry = null,
   sources = null,
   security = null,
+  targetCapabilities = null,
+  origin = "ui",
   timeoutMs = 30000,
   maxText = MAX_TEXT,
   maxOutputs = MAX_OUTPUTS,
@@ -348,7 +351,7 @@ export function createCliExecutor({
     },
   };
 
-  async function runOne(rawCmd) {
+  async function runOne(rawCmd, fromOrigin = origin) {
     const cmd = String(rawCmd ?? "").trim();
     const parsed = parseCommand(cmd, router);
 
@@ -387,13 +390,32 @@ export function createCliExecutor({
                 plugin: def.id,
               }
             : undefined;
-      // P5 权限分级：外部来源（mcp）强制写操作、插件依清单，用户只能降级不能提权。
-      // 不传 security 时沿用既有 isMcp?true 判定，行为不变。
-      const mutating = isMcp
-        ? true
-        : security && typeof security.mustConfirm === "function"
-          ? security.mustConfirm(resolved.kind, !!cmdDef.mutating)
-          : !!cmdDef.mutating;
+      // P2 能力矩阵：实际能力来自 runner 模板 / 外部来源，声明低于实际时升级。
+      // 不传 security / targetCapabilities 时沿用既有 isMcp?true 判定，行为不变。
+      const actualCapability = capabilityFor({
+        kind: resolved.kind,
+        target: isPlugin
+          ? cmdDef.target
+          : isBundled
+            ? cmdDef.bundled?.target
+            : def.id + "." + parsed.cmd,
+        declaredMutating: !!cmdDef.mutating,
+        targetCapabilities,
+      });
+      const decision =
+        security && typeof security.classify === "function"
+          ? security.classify(resolved.kind, actualCapability, !!cmdDef.mutating, {
+              app: def.id,
+              cmd: parsed.cmd,
+            })
+          : {
+              mustConfirm: isMcp ? true : !!cmdDef.mutating,
+              level: isMcp || cmdDef.mutating ? "write-user" : "read",
+              capability: actualCapability,
+              escalated: false,
+              reason: "",
+            };
+      const mutating = decision.mustConfirm;
       // bundled 不进 security.mustConfirm 的提权分支：它是随应用发布的可信本地能力，
       // 但仍按命令声明的 mutating 进同一确认闸，外部无法绕过。
       const submitted = gate
@@ -405,7 +427,12 @@ export function createCliExecutor({
             mutating,
             argv: isPlugin ? [...(cmdDef.presetArgs || []), ...parsed.argv] : parsed.argv,
             source: resolved.kind,
+            origin: fromOrigin,
             execTask,
+            capability: decision.capability,
+            level: decision.level,
+            reason: decision.reason,
+            escalated: !!decision.escalated,
           })
         : { ok: false, code: "GATE_UNAVAILABLE", msg: "本机命令需要确认闸" };
       return {
@@ -448,7 +475,9 @@ export function createCliExecutor({
     };
   }
 
-  async function call(name, args = {}) {
+  async function call(name, args = {}, opts = {}) {
+    // origin 只由调用入口的可信 opts 注入；模型在 args 里自报的 origin 一概不采信。
+    const fromOrigin = String(opts?.origin || origin).slice(0, 40);
     switch (name) {
       case "cli_help":
         return helpFor(args.topic, sources ? sources.list() : registry ? registry.list() : null);
@@ -456,7 +485,7 @@ export function createCliExecutor({
         const cmd = String(args.cmd ?? "").trim();
         if (!cmd) return fail(new Error("缺少 cmd"), "");
         try {
-          return compactResult(await runOne(cmd));
+          return compactResult(await runOne(cmd, fromOrigin));
         } catch (e) {
           return fail(e, cmd);
         }
@@ -492,7 +521,7 @@ export function createCliExecutor({
           }
           let full;
           try {
-            full = await runOne(cmd);
+            full = await runOne(cmd, fromOrigin);
           } catch (e) {
             full = fail(e, cmd);
           }

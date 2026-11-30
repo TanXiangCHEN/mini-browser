@@ -23,17 +23,29 @@ const MAX_OUTPUT = 4000;
 
 /** 命令模板：exe + args 都是常量；needRef 的参数必须来自白名单解析 */
 const TEMPLATES = Object.freeze({
-  "notepad.version": { exe: "notepad.exe", args: [], capture: false },
-  "notepad.open": { exe: "notepad.exe", args: (t) => [t.file], needFile: true, capture: false },
-  "libreoffice.version": { exe: "soffice", args: ["--version"], capture: true },
+  "notepad.version": {
+    exe: "notepad.exe",
+    args: [],
+    capture: false,
+    capability: "read",
+  },
+  "notepad.open": {
+    exe: "notepad.exe",
+    args: (t) => [t.file],
+    needFile: true,
+    capture: false,
+    capability: "write-user",
+  },
+  "libreoffice.version": { exe: "soffice", args: ["--version"], capture: true, capability: "read" },
   "libreoffice.convert": {
     exe: "soffice",
     args: (t) => ["--headless", "--convert-to", t.to || "pdf", "--outdir", t.outDir, t.file],
     needFile: true,
     capture: true,
+    capability: "write-sandbox",
   },
-  "blender.version": { exe: "blender", args: ["--version"], capture: true },
-  "gimp.version": { exe: "gimp", args: ["--version"], capture: true },
+  "blender.version": { exe: "blender", args: ["--version"], capture: true, capability: "read" },
+  "gimp.version": { exe: "gimp", args: ["--version"], capture: true, capability: "read" },
   // 内置插件 Local Whisper：固定转写代码 + 隔离 venv 解释器（由 resolveExe 注入），
   // 不接受页面/模型传 exe 或任意代码；依赖未探测到时命令不暴露给模型。
   "whisper.transcribe": {
@@ -43,6 +55,7 @@ const TEMPLATES = Object.freeze({
     needFile: true,
     capture: true,
     timeoutMs: 120000,
+    capability: "write-sandbox",
   },
 });
 
@@ -167,7 +180,7 @@ export function createLocalRunner({
           msg: "该 @ 引用不在本机白名单内，请重新选择文件",
         };
     }
-    const outDir = tpl.needFile ? temp() : null;
+    const outDir = tpl.needFile ? temp(task?.source, task?.id) : null;
     let args;
     try {
       args =
@@ -187,7 +200,7 @@ export function createLocalRunner({
     const result = tpl.capture
       ? await capture(exe, args, tpl.timeoutMs || timeoutMs)
       : detach(exe, args);
-    if (outDir && result.ok) result.text += "\n输出目录：" + outDir;
+    if (outDir && result.ok) result.text += "\n输出目录（本机沙箱）：" + outDir;
     return result;
   }
 

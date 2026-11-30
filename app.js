@@ -5909,6 +5909,8 @@ function syncMcpFormFields() {
   if (cmd) cmd.hidden = http;
   if (args) args.hidden = http;
   if (url) url.hidden = !http;
+  const trust = $('mcpNewTrustWrap');
+  if (trust) trust.hidden = http;
 }
 
 /** P3 MCP 连接管理：显式添加/连接/断开，全部走真实 IPC，绝不自动连接。 */
@@ -6014,6 +6016,7 @@ async function renderCliMcpList() {
       if (raw.transport === 'stdio') {
         raw.command = ($('mcpNewCommand')?.value || '').trim();
         raw.args = ($('mcpNewArgs')?.value || '').trim().split(/\s+/).filter(Boolean);
+        raw.trusted = !!$('mcpNewTrusted')?.checked;
       } else {
         raw.url = ($('mcpNewUrl')?.value || '').trim();
       }
@@ -6026,6 +6029,8 @@ async function renderCliMcpList() {
           const input = $(key);
           if (input) input.value = '';
         }
+        const trustBox = $('mcpNewTrusted');
+        if (trustBox) trustBox.checked = false;
       }
       void renderCliMcpList();
     });
@@ -6045,14 +6050,21 @@ async function renderCliSecurity() {
     return;
   }
   try {
-    const [sec, audit] = await Promise.all([
+    const [sec, audit, verify, stats] = await Promise.all([
       window.omnibox.cliSecurityState(),
       typeof window.omnibox.cliAudit === 'function'
         ? window.omnibox.cliAudit(30)
         : Promise.resolve({ entries: [] }),
+      typeof window.omnibox.cliAuditVerify === 'function'
+        ? window.omnibox.cliAuditVerify()
+        : Promise.resolve(null),
+      typeof window.omnibox.cliAuditStats === 'function'
+        ? window.omnibox.cliAuditStats()
+        : Promise.resolve(null),
     ]);
     if (stateBox) {
       const rolled = !!(sec && sec.rolledBack);
+      const restricted = !!(sec && sec.restricted);
       const pluginsOn = !!(sec && sec.plugins);
       const mcpOn = !!(sec && sec.mcpClient);
       stateBox.innerHTML =
@@ -6071,7 +6083,11 @@ async function renderCliSecurity() {
         '</span>' +
         (rolled
           ? '<span class="cli-flag rolled">已回滚到纯本地态</span>'
-          : '<span class="cli-flag">正常</span>') +
+          : restricted
+            ? '<span class="cli-flag limited">上限 · ' +
+              escapeHtml(String(sec?.capabilityLabel || '')) +
+              '</span>'
+            : '<span class="cli-flag">正常</span>') +
         '<span class="cli-audit-count">' +
         Number(sec?.auditCount || 0) +
         ' 条审计</span>' +
@@ -6103,6 +6119,44 @@ async function renderCliSecurity() {
             .join('')
         : '<span class="muted">暂无审计记录。执行命令后，归因会留在本机。</span>';
     }
+    const healthBox = $('cliAuditHealth');
+    if (healthBox) {
+      if (!verify) {
+        healthBox.innerHTML = '<span class="muted">Web 演示：完整性校验仅在桌面端可用</span>';
+      } else {
+        const healthy = verify.ok === true;
+        const checked = Number(verify.checked || 0);
+        const legacy = Number(verify.legacy || 0);
+        const issues = Number(verify.issueCount || 0);
+        const label = healthy
+          ? legacy > 0
+            ? '链完整 · 含 ' + legacy + ' 条旧版记录'
+            : '链完整 · ' + checked + ' 条已校验'
+          : '发现 ' + issues + ' 处异常';
+        const first =
+          Array.isArray(verify.issues) && verify.issues.length ? verify.issues[0] : null;
+        healthBox.innerHTML =
+          '<span class="cli-audit-health ' +
+          (healthy ? 'ok' : 'bad') +
+          '">' +
+          escapeHtml(label) +
+          '</span>' +
+          (first
+            ? '<span class="cli-audit-issue">首个异常：第 ' +
+              escapeHtml(String(first.line || 0)) +
+              ' 行 · ' +
+              escapeHtml(String(first.code || '')) +
+              '</span>'
+            : '') +
+          (stats
+            ? '<span class="cli-audit-stats">事件 ' +
+              Number(stats.total || 0) +
+              ' · 失败 ' +
+              Number(stats.failures || 0) +
+              '</span>'
+            : '');
+      }
+    }
   } catch (e) {
     if (stateBox)
       stateBox.innerHTML =
@@ -6117,26 +6171,93 @@ async function renderCliSecurity() {
       btn.addEventListener('click', handler);
     }
   };
+  const afterSecurityChange = () => {
+    void renderCliSecurity();
+    void renderCliPluginList();
+    void renderCliMcpList();
+    void refreshAiCliPanel();
+  };
   bind('cliRollbackBtn', async () => {
     const r = await window.omnibox.cliRollback();
     toast(r?.ok ? '已回滚到纯本地态：插件与外部 MCP 全部停用' : '回滚失败');
-    void renderCliSecurity();
-    void renderCliPluginList();
-    void renderCliMcpList();
-    void refreshAiCliPanel();
+    afterSecurityChange();
+  });
+  bind('cliRollbackWriteBtn', async () => {
+    const r = await window.omnibox.cliRollback('no-user-write');
+    toast(r?.ok ? '已限制到沙箱写入及以下' : '回滚失败');
+    afterSecurityChange();
+  });
+  bind('cliRollbackReadBtn', async () => {
+    const r = await window.omnibox.cliRollback('read-only');
+    toast(r?.ok ? '已仅保留只读命令' : '回滚失败');
+    afterSecurityChange();
   });
   bind('cliRestoreBtn', async () => {
-    const r = await window.omnibox.cliRestore();
-    toast(r?.ok ? '外部来源已恢复开关（单个插件/连接仍需各自启用）' : '恢复失败');
-    void renderCliSecurity();
-    void renderCliPluginList();
-    void renderCliMcpList();
-    void refreshAiCliPanel();
+    const req = await window.omnibox.cliRestoreRequest();
+    if (!req?.ok) {
+      toast('获取恢复凭据失败');
+      return;
+    }
+    openModal({
+      title: req.label || '确认恢复',
+      bodyHTML:
+        '<p>' +
+        escapeHtml(String(req.note || '')) +
+        '</p><p class="muted">此确认一次性有效，5 分钟内未确认自动作废；取消或关闭弹窗不会改变当前设置。</p>',
+      okText: '确认恢复',
+      onSubmit: () => {
+        // 异步 RPC 期间阻止弹窗自动关闭，成功后由这里统一收尾。
+        void (async () => {
+          const r = await window.omnibox.cliRestore({
+            token: req.token,
+            confirm: true,
+            scope: req.scope,
+          });
+          if (r?.ok) {
+            closeModal();
+            toast(r.note || '已恢复');
+            afterSecurityChange();
+          } else {
+            toast('恢复失败：' + String(r?.msg || r?.code || '未知错误'));
+          }
+        })();
+        return false;
+      },
+    });
   });
   bind('cliAuditClearBtn', async () => {
     const r = await window.omnibox.cliAuditClear();
     toast(r?.ok ? '本机审计已清空' : '清空失败');
     void renderCliSecurity();
+  });
+  bind('cliAuditVerifyBtn', () => {
+    void renderCliSecurity();
+  });
+  bind('cliAuditExportBtn', async () => {
+    if (typeof window.omnibox.cliAuditExport !== 'function') {
+      toast('Web 演示：导出仅在桌面端可用');
+      return;
+    }
+    const r = await window.omnibox.cliAuditExport();
+    if (!r?.ok || !r.text) {
+      toast(r?.ok ? '暂无可导出的审计记录' : '导出失败');
+      return;
+    }
+    // 用户显式点击才生成文件；内容只含本机归因字段，不上传、不联网。
+    const url = URL.createObjectURL(new Blob([r.text], { type: 'application/x-ndjson' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = String(r.filename || 'minibrowser-cli-audit.jsonl');
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(
+      '已导出 ' +
+        Number(r.count || 0) +
+        ' 条本机审计 · sha256 ' +
+        String(r.sha256 || '').slice(0, 12),
+    );
   });
 }
 
@@ -6494,6 +6615,7 @@ function renderSettingsPanel(body) {
           <input id="mcpNewCommand" type="text" placeholder="命令（stdio），如 node" />
           <input id="mcpNewArgs" type="text" placeholder="参数，空格分隔（stdio）" />
           <input id="mcpNewUrl" type="text" placeholder="http(s) 地址（HTTP）" />
+          <label id="mcpNewTrustWrap" class="set-inline"><input id="mcpNewTrusted" type="checkbox" />我信任此命令（stdio 自定义路径需勾选）</label>
           <button type="button" id="mcpAddBtn" class="btn ghost">添加连接</button>
         </div>
       </div>
@@ -6502,17 +6624,24 @@ function renderSettingsPanel(body) {
     <div class="set-group">
       <h3>AI 工作模式 · 安全</h3>
       <div class="set-row col">
-        <div class="lbl">外部来源总闸<small>回滚开关优先于单个插件/连接的启用状态：关掉后该来源立即不可见、不可执行；回滚到纯本地态时浏览器命令不受影响。只有你能在这里恢复，模型与外部工具都无法自行打开。</small></div>
+        <div class="lbl">外部来源总闸<small>回滚开关优先于单个插件/连接的启用状态：关掉后该来源立即不可见、不可执行；回滚到纯本地态时浏览器命令不受影响。也可只按能力收窄——保留只读或沙箱写入，拒绝更高等级命令。恢复必须二次确认，只有你能在这里操作，模型与外部工具都无法自行打开。</small></div>
         <div id="cliSecurityState" class="cli-security-state"><span class="muted">读取中…</span></div>
         <div class="cli-security-actions">
           <button type="button" id="cliRollbackBtn" class="btn ghost">一键回滚到纯本地</button>
-          <button type="button" id="cliRestoreBtn" class="btn ghost">恢复外部来源</button>
+          <button type="button" id="cliRollbackWriteBtn" class="btn ghost">限制到沙箱写入</button>
+          <button type="button" id="cliRollbackReadBtn" class="btn ghost">仅保留只读命令</button>
+          <button type="button" id="cliRestoreBtn" class="btn ghost">恢复（需二次确认）</button>
         </div>
       </div>
       <div class="set-row col">
-        <div class="lbl">本机审计<small>只记录本机命令的归因（时间/事件/来源/应用/结果），不记命令正文与返回值，只存在这台设备上、绝不外发。可随时清空。</small></div>
+        <div class="lbl">本机审计<small>只记录本机命令的归因（时间/事件/来源/应用/结果），不记命令正文与返回值，只存在这台设备上、绝不外发。链式摘要可检出篡改与截断；可显式导出 JSONL 供评审核对，也可随时清空。</small></div>
+        <div id="cliAuditHealth" class="cli-audit-health-box"><span class="muted">完整性校验中…</span></div>
         <div id="cliAuditList" class="cli-audit-list"><span class="muted">读取中…</span></div>
-        <button type="button" id="cliAuditClearBtn" class="btn ghost">清空本机审计</button>
+        <div class="cli-security-actions">
+          <button type="button" id="cliAuditVerifyBtn" class="btn ghost">重新校验完整性</button>
+          <button type="button" id="cliAuditExportBtn" class="btn ghost">导出 JSONL</button>
+          <button type="button" id="cliAuditClearBtn" class="btn ghost">清空本机审计</button>
+        </div>
       </div>
     </div>
 
@@ -11262,35 +11391,71 @@ function aiChatNode(entry) {
   }
   if (entry.kind === 'confirm') {
     const phase = entry.phase || 'pending';
-    // P3：等级来自 gate 真实 mutating 字段；只读命令不会进闸，这里仅作防御性展示。
+    // P2：等级来自 gate 真实能力判定；只读命令不会进闸，这里仅作防御性展示。
     const write = entry.mutating !== false;
+    const cap = entry.level || (write ? 'write-user' : 'read');
+    const capText = {
+      read: '只读',
+      'write-sandbox': '沙箱写入',
+      network: '网络访问',
+      'write-user': '用户数据写入',
+      system: '系统级操作',
+    };
     if (entry.id) row.dataset.cid = String(entry.id);
     row.className =
       'ai-confirm ' +
       phase +
       (write ? ' lv-write' : ' lv-readonly') +
+      ' cap-' +
+      cap.replace(/[^a-z-]/g, '') +
       (phase === 'done' && entry.ok === false ? ' fail' : '');
     const icon =
-      phase === 'done' ? (entry.ok === false ? '✗' : '✓') : phase === 'running' ? '◌' : '⛨';
+      phase === 'done'
+        ? entry.ok === false
+          ? '✗'
+          : '✓'
+        : phase === 'expired'
+          ? '⏱'
+          : phase === 'running'
+            ? '◌'
+            : '⛨';
     const status =
       phase === 'pending'
         ? '等待你确认'
-        : phase === 'running'
-          ? '执行中…'
-          : entry.ok === false
-            ? '已拒绝 / 失败'
-            : '已执行';
+        : phase === 'expired'
+          ? '已过期，未执行'
+          : phase === 'running'
+            ? '执行中…'
+            : entry.ok === false
+              ? '已拒绝 / 失败'
+              : '已执行';
     const head = document.createElement('div');
     head.className = 'ai-confirm__head';
     head.textContent = icon + ' 本机命令 · ' + status;
     const level = document.createElement('span');
     level.className = 'ai-confirm__level';
-    level.textContent = write ? '写入' : '只读';
+    level.textContent =
+      (capText[cap] || (write ? '写入' : '只读')) + (entry.escalated ? ' · 已升级' : '');
     head.appendChild(level);
-    if (entry.source === 'plugin' || entry.source === 'mcp') {
+    if ((entry.source && entry.source !== 'local') || (entry.origin && entry.origin !== 'ui')) {
       const origin = document.createElement('span');
       origin.className = 'ai-confirm__source';
-      origin.textContent = entry.source === 'plugin' ? '插件' : 'MCP';
+      origin.textContent =
+        entry.source && entry.source !== 'local'
+          ? entry.source === 'plugin'
+            ? '插件'
+            : entry.source === 'mcp'
+              ? 'MCP'
+              : entry.source === 'bundled'
+                ? '内置插件'
+                : entry.source
+          : entry.origin === 'http'
+            ? 'HTTP 通道'
+            : entry.origin === 'cli'
+              ? '命令行'
+              : entry.origin === 'mcp'
+                ? 'MCP 通道'
+                : entry.origin;
       head.appendChild(origin);
     }
     row.appendChild(head);
@@ -11310,6 +11475,16 @@ function aiChatNode(entry) {
       cmd.textContent = cmdText;
     }
     row.appendChild(cmd);
+    const details = [];
+    if (entry.argvPreview) details.push('参数：' + entry.argvPreview);
+    if (entry.reason) details.push(entry.reason);
+    if (entry.expiresAt && phase === 'pending') details.push('限时确认，过期自动作废');
+    if (details.length) {
+      const detail = document.createElement('div');
+      detail.className = 'ai-confirm__detail';
+      detail.textContent = details.join(' · ');
+      row.appendChild(detail);
+    }
     if (phase === 'pending') {
       const actions = document.createElement('div');
       actions.className = 'ai-confirm__actions';
@@ -11322,7 +11497,7 @@ function aiChatNode(entry) {
         ok.disabled = true;
         no.disabled = true;
         try {
-          await window.omnibox.cliConfirm(entry.id, true);
+          await window.omnibox.cliConfirm(entry.id, true, undefined, entry.token);
         } catch (e) {
           toast('确认失败：' + (e?.message || e));
         }
@@ -11341,6 +11516,26 @@ function aiChatNode(entry) {
           toast('拒绝失败：' + (e?.message || e));
         }
       });
+      // P2 分级授权：默认「仅本次」；用户可显式授权同一命令在本次会话内免确认。
+      // 能力被升级过的命令不提供会话授权，避免用一次点击关掉升级保护。
+      if (!entry.escalated) {
+        const session = document.createElement('button');
+        session.type = 'button';
+        session.className = 'ai-confirm__session';
+        session.textContent = '本次会话内不再询问';
+        session.addEventListener('click', async () => {
+          if (!window.omnibox || typeof window.omnibox.cliConfirm !== 'function') return;
+          ok.disabled = true;
+          no.disabled = true;
+          session.disabled = true;
+          try {
+            await window.omnibox.cliConfirm(entry.id, true, 'session', entry.token);
+          } catch (e) {
+            toast('授权失败：' + (e?.message || e));
+          }
+        });
+        actions.appendChild(session);
+      }
       actions.appendChild(ok);
       actions.appendChild(no);
       row.appendChild(actions);
@@ -11452,15 +11647,20 @@ async function renderAiCliPanel() {
       .map((id) => escapeHtml(String(id)))
       .join(' · ');
     const rolled = !!(sec && sec.rolledBack);
+    const restricted = !!(sec && sec.restricted);
     const badge = rolled
       ? '<span class="ai-cli-panel__badge danger">已回滚 · 纯本地</span>'
-      : halted
-        ? '<span class="ai-cli-panel__badge danger">已急停</span>'
-        : pending
-          ? '<span class="ai-cli-panel__badge warn">待确认 · ' +
-            escapeHtml(String(pending.app || '')) +
-            '</span>'
-          : '<span class="ai-cli-panel__badge ok">就绪</span>';
+      : restricted
+        ? '<span class="ai-cli-panel__badge warn">写入受限 · ' +
+          escapeHtml(String(sec?.capabilityLabel || '')) +
+          '</span>'
+        : halted
+          ? '<span class="ai-cli-panel__badge danger">已急停</span>'
+          : pending
+            ? '<span class="ai-cli-panel__badge warn">待确认 · ' +
+              escapeHtml(String(pending.app || '')) +
+              '</span>'
+            : '<span class="ai-cli-panel__badge ok">就绪</span>';
     const haltBtn = halted
       ? '<button class="ai-cli-panel__btn" type="button" data-cli-action="resume">恢复执行</button>'
       : '<button class="ai-cli-panel__btn danger" type="button" data-cli-action="halt">急停</button>';
@@ -11499,6 +11699,7 @@ let aiExtMcpDraft = {
   command: '',
   args: '',
   url: '',
+  trusted: false,
 };
 let aiExtDocBound = false;
 
@@ -11723,6 +11924,9 @@ async function renderAiExtPanel() {
       '<input id="extMcpUrl" type="text" placeholder="http(s) 地址（HTTP）" aria-label="MCP 地址" value="' +
       escapeHtml(aiExtMcpDraft.url) +
       '">' +
+      '<label class="ai-ext-trust"><input id="extMcpTrusted" type="checkbox"' +
+      (aiExtMcpDraft.trusted ? ' checked' : '') +
+      '>我信任此命令（stdio 自定义路径需勾选）</label>' +
       '<button class="ai-ext-act" type="button" data-ext="mcp-add">添加连接</button>' +
       '</div></div>';
 
@@ -12493,6 +12697,7 @@ function renderAiChatPanel(body) {
           command: ($('extMcpCommand')?.value || '').trim(),
           args: ($('extMcpArgs')?.value || '').trim(),
           url: ($('extMcpUrl')?.value || '').trim(),
+          trusted: !!$('extMcpTrusted')?.checked,
         };
         void renderAiExtPanel();
         return;
@@ -12566,6 +12771,7 @@ function renderAiChatPanel(body) {
         if (raw.transport === 'stdio') {
           raw.command = ($('extMcpCommand')?.value || '').trim();
           raw.args = ($('extMcpArgs')?.value || '').trim().split(/\s+/).filter(Boolean);
+          raw.trusted = !!$('extMcpTrusted')?.checked;
         } else {
           raw.url = ($('extMcpUrl')?.value || '').trim();
         }
@@ -12583,6 +12789,7 @@ function renderAiChatPanel(body) {
             command: '',
             args: '',
             url: '',
+            trusted: false,
           };
           void renderAiCliPanel();
         }
@@ -13030,6 +13237,11 @@ function handleAiChatEvent(ev) {
     return;
   }
   if (ev.type === 'cli-confirm') {
+    // P3：短时高频错误确认尝试，只提示并记录本机审计，不改动任何待确认项。
+    if (ev.phase === 'suspicious') {
+      toast('检测到多次错误确认尝试，已记录本机审计');
+      return;
+    }
     // 本机软件写操作确认卡片：pending 时新增可交互卡片，running/done/halt 更新其状态
     if (ev.convId && ev.convId !== aiChatActiveId) return;
     if (ev.phase === 'pending') {
@@ -13044,6 +13256,14 @@ function handleAiChatEvent(ev) {
         existing.label = ev.label;
         existing.mutating = ev.mutating !== false;
         existing.source = ev.source;
+        existing.capability = ev.capability;
+        existing.level = ev.level;
+        existing.reason = ev.reason;
+        existing.escalated = !!ev.escalated;
+        existing.argvPreview = ev.argvPreview;
+        existing.origin = ev.origin;
+        existing.expiresAt = ev.expiresAt;
+        existing.token = ev.token;
         if (isAiChatOpen()) renderAiChatLog();
       } else {
         pushAiChatEntry({
@@ -13055,6 +13275,14 @@ function handleAiChatEvent(ev) {
           label: ev.label,
           mutating: ev.mutating !== false,
           source: ev.source,
+          capability: ev.capability,
+          level: ev.level,
+          reason: ev.reason,
+          escalated: !!ev.escalated,
+          argvPreview: ev.argvPreview,
+          origin: ev.origin,
+          expiresAt: ev.expiresAt,
+          token: ev.token,
           phase: 'pending',
         });
       }

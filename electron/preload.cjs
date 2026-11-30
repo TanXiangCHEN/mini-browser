@@ -257,7 +257,14 @@ contextBridge.exposeInMainWorld('omnibox', {
   cliMcpToggle: (id, enabled) => ipcRenderer.invoke('cli:mcp-toggle', { id, enabled: !!enabled }),
   cliMcpConnect: (id) => ipcRenderer.invoke('cli:mcp-connect', { id }),
   cliMcpDisconnect: (id) => ipcRenderer.invoke('cli:mcp-disconnect', { id }),
-  cliConfirm: (id, approve) => ipcRenderer.invoke('cli:confirm', { id, approve: !!approve }),
+  cliConfirm: (id, approve, scope, token) =>
+    ipcRenderer.invoke('cli:confirm', {
+      id,
+      approve: !!approve,
+      scope: scope === 'session' ? 'session' : 'once',
+      token: token ? String(token) : '',
+      origin: 'ui',
+    }),
   cliReject: (id, reason) => ipcRenderer.invoke('cli:reject', { id, reason }),
   cliHalt: (reason) => ipcRenderer.invoke('cli:halt', { reason }),
   cliResume: () => ipcRenderer.invoke('cli:resume'),
@@ -267,8 +274,12 @@ contextBridge.exposeInMainWorld('omnibox', {
     ipcRenderer.invoke('cli:security-flag', { kind, enabled: !!enabled }),
   cliAudit: (limit) => ipcRenderer.invoke('cli:audit', { limit }),
   cliAuditClear: () => ipcRenderer.invoke('cli:audit-clear'),
-  cliRollback: () => ipcRenderer.invoke('cli:rollback'),
-  cliRestore: () => ipcRenderer.invoke('cli:restore'),
+  cliAuditVerify: () => ipcRenderer.invoke('cli:audit-verify'),
+  cliAuditStats: () => ipcRenderer.invoke('cli:audit-stats'),
+  cliAuditExport: () => ipcRenderer.invoke('cli:audit-export'),
+  cliRollback: (scope) => ipcRenderer.invoke('cli:rollback', { scope }),
+  cliRestoreRequest: (scope) => ipcRenderer.invoke('cli:restore-request', { scope }),
+  cliRestore: (opts) => ipcRenderer.invoke('cli:restore', opts || {}),
 
   // --- 多 AI 圆桌：本地模型 / CLI 智能体 / 桌面 Agent 协作讨论 ---
   roundtableState: () => ipcRenderer.invoke('roundtable:state'),

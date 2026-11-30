@@ -37,7 +37,7 @@ export function resetCliHub() {
  * 外部统一入口。未安装（例如内置对话还没初始化）时返回结构化错误，
  * 而不是 undefined——让 MCP / HTTP 调用方能给出明确提示。
  */
-export async function cliCall(tool, args = {}) {
+export async function cliCall(tool, args = {}, opts = {}) {
   if (!hub) {
     return {
       ok: false,
@@ -46,7 +46,11 @@ export async function cliCall(tool, args = {}) {
     };
   }
   try {
-    return await hub.call(String(tool || ""), args && typeof args === "object" ? args : {});
+    return await hub.call(
+      String(tool || ""),
+      args && typeof args === "object" ? args : {},
+      opts && typeof opts === "object" ? opts : {},
+    );
   } catch (e) {
     return { ok: false, code: "CLI_FAILED", msg: String(e?.message || e).slice(0, 200) };
   }

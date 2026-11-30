@@ -1830,18 +1830,25 @@ check('P5 安全加固 UI：设置安全分区 + 回滚按钮 + 审计容器 + �
   has(app, 'void renderCliSecurity()');
   has(app, 'window.omnibox.cliSecurityState()');
   has(app, 'window.omnibox.cliRollback()');
-  has(app, 'window.omnibox.cliRestore()');
+  has(app, 'window.omnibox.cliRestore(');
   has(app, 'window.omnibox.cliAudit(');
   has(app, 'window.omnibox.cliAuditClear()');
+  has(app, 'window.omnibox.cliRestoreRequest()');
+  has(app, "cliRollback('read-only')");
+  has(app, 'cliRestoreRequest');
   has(app, 'cliRollbackBtn');
+  has(app, 'cliRollbackWriteBtn');
+  has(app, 'cliRollbackReadBtn');
   has(app, 'cliAuditList');
   has(app, '已回滚 · 纯本地');
+  has(app, '写入受限');
   has(app, 'refreshAiCliPanel');
   has(css, '.cli-security-flags');
   has(css, '.cli-flag.rolled');
   has(css, '.cli-audit-list');
   has(pre, 'cliSecurityState: ()');
-  has(pre, 'cliRollback: ()');
+  has(pre, 'cliRollback:');
+  has(pre, 'cliRestoreRequest:');
   has(pre, 'cliAuditClear: ()');
   return true;
 });
@@ -1914,6 +1921,40 @@ check('依赖安装 UI：设置页状态/安装按钮 + 右下角扩展面板一
   has(wire, '"cli:deps-install"');
   has(pre, "cliDepsState: () => ipcRenderer.invoke('cli:deps-state')");
   has(pre, "cliDepsInstall: (id) => ipcRenderer.invoke('cli:deps-install', { id })");
+  return true;
+});
+
+check('P2 确认卡：能力等级 / 参数摘要 / 两级授权', () => {
+  const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  const css = readFileSync(join(ROOT, 'app.css'), 'utf8');
+  const pre = readFileSync(join(ROOT, 'electron', 'preload.cjs'), 'utf8');
+  const wire = readFileSync(join(ROOT, 'electron', 'aichat', 'wire.mjs'), 'utf8');
+  has(app, 'const cap = entry.level');
+  has(app, "'write-sandbox': '沙箱写入'");
+  has(app, 'entry.argvPreview');
+  has(app, 'entry.escalated');
+  has(app, "cliConfirm(entry.id, true, 'session'");
+  has(css, '.ai-confirm__detail');
+  has(css, '.ai-confirm__session');
+  has(pre, 'cliConfirm: (id, approve, scope');
+  has(wire, 'cliGate.confirm({ id, approve, scope');
+  return true;
+});
+
+check('P3 确认卡：通道归因 / 限时文案 / 过期状态', () => {
+  const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  const css = readFileSync(join(ROOT, 'app.css'), 'utf8');
+  const pre = readFileSync(join(ROOT, 'electron', 'preload.cjs'), 'utf8');
+  const probe = readFileSync(join(ROOT, 'electron', 'selftest', 'self-test.mjs'), 'utf8');
+  has(app, 'entry.origin');
+  has(app, 'entry.expiresAt');
+  has(app, 'entry.token');
+  has(app, '已过期，未执行');
+  has(app, '限时确认，过期自动作废');
+  has(app, "phase === 'suspicious'");
+  has(css, '.ai-confirm.expired');
+  has(pre, 'cliConfirm: (id, approve, scope, token)');
+  has(probe, 'p3-gate-exp');
   return true;
 });
 

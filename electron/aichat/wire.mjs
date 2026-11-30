@@ -30,6 +30,8 @@ import { createBundledPlugins } from "../cli/bundled.mjs";
 import { createDependencyManager } from "../cli/deps.mjs";
 import { createMcpServers } from "../cli/mcp-servers.mjs";
 import { createMcpClient } from "../cli/mcp-client.mjs";
+import { createMcpPolicy } from "../cli/mcp-policy.mjs";
+import { createSandbox } from "../cli/sandbox.mjs";
 import { createCliGate } from "../cli/gate.mjs";
 import { createSecurity, gateAuditSink } from "../cli/security.mjs";
 import { createLocalRunner } from "../cli/runner.mjs";
@@ -74,9 +76,16 @@ export function registerAiChat({
   const cliRegistry = createRegistry({ probe: createProbe(), log });
   // 内置插件依赖管理：LibreOffice / 隔离 venv 语音包的探测与一键安装。
   const cliDeps = createDependencyManager({ userDataDir, probe: createProbe(), log });
+  // P1 安全加固：转换类输出与 MCP 进程 cwd 都落在 userData 下的隔离目录，启动时清理过期项。
+  const cliSandbox = createSandbox({
+    root: join(userDataDir(), "cli-sandbox"),
+    log,
+  });
+  void cliSandbox.cleanup();
   const cliRunner = createLocalRunner({
     resolveRef: (token) => localFiles?.resolveRef(token) || null,
     resolveExe: (key) => cliDeps.resolveExe(key),
+    makeTempDir: (source, id) => cliSandbox.make(source || "local", id || "cmd"),
     log,
   });
   // P2：插件只读 userData/plugins/*/manifest.json，target 限于 runner 固定模板。
@@ -106,11 +115,22 @@ export function registerAiChat({
     log,
   });
   // P3：MCP 连接只读 userData/mcp-servers.json，不自动连接；外部工具进同一确认闸。
-  const cliMcpServers = createMcpServers({
-    file: join(userDataDir(), "mcp-servers.json"),
+  // P1：stdio 进程命令需过白名单，自定义命令须用户显式信任。
+  const cliMcpPolicy = createMcpPolicy({
+    file: join(userDataDir(), "mcp-trusted.json"),
     log,
   });
-  const cliMcpClient = createMcpClient({ servers: cliMcpServers, log });
+  const cliMcpServers = createMcpServers({
+    file: join(userDataDir(), "mcp-servers.json"),
+    policy: cliMcpPolicy,
+    log,
+  });
+  const cliMcpClient = createMcpClient({
+    servers: cliMcpServers,
+    policy: cliMcpPolicy,
+    sandbox: cliSandbox,
+    log,
+  });
   // P5：安全总闸（回滚开关 + 本机审计落盘）。回滚时外部来源不可见、不可执行；
   // 审计只写 userData 本地文件，绝不外发。
   const cliSecurity = createSecurity({
@@ -135,7 +155,11 @@ export function registerAiChat({
     },
     log,
     auditSink: gateAuditSink(cliSecurity),
-    isAllowed: (kind) => cliSecurity.isAllowed(kind),
+    isAllowed: (kind, capability) => cliSecurity.isAllowed(kind, capability),
+    // P3：主进程显式启用限时确认、按通道隔离的多队列、一次性凭据与严格 id 匹配。
+    multiQueue: true,
+    strictMismatch: true,
+    requireToken: true,
     onEvent: (ev) => {
       // 设备级事件：广播给每个窗口的 AI 面板；渲染层按 cli-confirm 类型更新确认卡片
       for (const id of windows.allIds?.() || [])
@@ -159,10 +183,12 @@ export function registerAiChat({
           registry: cliRegistry,
           sources: cliSources,
           security: cliSecurity,
+          targetCapabilities: cliRunner.templates,
+          origin: "ui",
         })
       : null;
   const hub = cliExecutor
-    ? installCliHub({ call: (tool, args) => cliExecutor.call(tool, args) })
+    ? installCliHub({ call: (tool, args, opts) => cliExecutor.call(tool, args, opts) })
     : null;
 
   /** 某窗口的会话集合（按窗口号隔离，与既有结构一致） */
@@ -512,9 +538,9 @@ export function registerAiChat({
   );
   registerUiHandler(
     "cli:confirm",
-    uiHandler(async ({ id, approve } = {}) => ({
+    uiHandler(async ({ id, approve, scope, token, origin } = {}) => ({
       ok: true,
-      gate: await cliGate.confirm({ id, approve }),
+      gate: await cliGate.confirm({ id, approve, scope, token, origin }),
     })),
   );
   registerUiHandler(
@@ -547,18 +573,35 @@ export function registerAiChat({
     "cli:audit-clear",
     uiHandler(async () => cliSecurity.auditClear()),
   );
+  // P4：链完整性、异常统计与用户显式导出；仍只接受可信 UI，外部通道拿不到。
+  registerUiHandler(
+    "cli:audit-verify",
+    uiHandler(async () => cliSecurity.auditVerify()),
+  );
+  registerUiHandler(
+    "cli:audit-stats",
+    uiHandler(async () => cliSecurity.auditStats()),
+  );
+  registerUiHandler(
+    "cli:audit-export",
+    uiHandler(async () => cliSecurity.auditExport()),
+  );
   registerUiHandler(
     "cli:rollback",
-    uiHandler(async () => {
-      const r = cliSecurity.rollback();
-      // 回滚即断：关掉外部来源的同时断开所有 MCP 会话，避免残留连接继续驻留。
+    uiHandler(async ({ scope } = {}) => {
+      const r = cliSecurity.rollback(scope);
+      // 回滚即断：任何档位的回滚都断开 MCP 会话，避免残留连接继续驻留。
       if (r.ok) cliMcpClient.close();
       return r;
     }),
   );
   registerUiHandler(
+    "cli:restore-request",
+    uiHandler(async ({ scope } = {}) => cliSecurity.restoreRequest(scope)),
+  );
+  registerUiHandler(
     "cli:restore",
-    uiHandler(async () => cliSecurity.restore()),
+    uiHandler(async (opts = {}) => cliSecurity.restore(opts)),
   );
 
   return {
@@ -572,6 +615,8 @@ export function registerAiChat({
     cliDeps,
     cliMcpServers,
     cliMcpClient,
+    cliMcpPolicy,
+    cliSandbox,
     cliSecurity,
     cliSources,
     cliExecutor,

@@ -11,6 +11,12 @@
  */
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, basename } from "node:path";
+import {
+  CAPABILITIES,
+  capabilityLabel,
+  declaredCapability,
+  rankCapability,
+} from "./capabilities.mjs";
 
 const ID_RE = /^[a-z][a-z0-9-]{1,31}$/;
 const CMD_RE = /^[a-z][a-z0-9-]{0,31}$/;
@@ -39,6 +45,10 @@ export function validateManifest(raw, allowedTargets) {
     allowedTargets && typeof allowedTargets.has === "function"
       ? allowedTargets
       : new Set(Object.keys(allowedTargets || {}));
+  // P2 能力矩阵：runner 模板本身带 capability，清单声明低于实际时强制升级。
+  // 传 Set 的旧调用没有能力信息，按 read 处理，行为不变。
+  const templates =
+    allowedTargets && typeof allowedTargets.has === "function" ? {} : allowedTargets || {};
   const out = {};
   for (const key of keys) {
     if (!CMD_RE.test(key)) err("命令名无效：" + key);
@@ -53,12 +63,25 @@ export function validateManifest(raw, allowedTargets) {
       if (!s || s.length > MAX_ARG_LEN || SHELL_RE.test(s)) err("命令 " + key + " 含非法参数");
       return s;
     });
+    const capability = String(templates[target]?.capability || CAPABILITIES.READ);
+    const declared = declaredCapability(!!c.mutating);
+    const escalated = rankCapability(capability) > rankCapability(declared);
     out[key] = {
       label: String(c.label || key).slice(0, 80),
-      mutating: !!c.mutating,
+      mutating: !!c.mutating || escalated,
       target,
       args: cleanArgs,
       refArg: !!c.refArg,
+      capability,
+      declaredCapability: declared,
+      escalated,
+      escalationReason: escalated
+        ? "清单声明「" +
+          capabilityLabel(declared) +
+          "」，实际能力「" +
+          capabilityLabel(capability) +
+          "」，已按实际能力升级"
+        : "",
     };
   }
   return {
@@ -127,6 +150,10 @@ export function createPlugins({
         refArg: c.refArg,
         target: c.target,
         presetArgs: c.args,
+        capability: c.capability,
+        declaredCapability: c.declaredCapability,
+        escalated: c.escalated,
+        escalationReason: c.escalationReason,
       };
     }
     return { id: key, label: m.name, version: m.version, plugin: true, commands };

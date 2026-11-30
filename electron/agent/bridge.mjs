@@ -604,7 +604,10 @@ export function createAgentBridge(opts = {}) {
             hint: "GET /cli/help 查看 4 个通用工具签名",
           });
         }
-        const r = await cliCall(tool, args);
+        // P3 归因：外部通道自报 origin 只用于展示/隔离，不影响权限；只认白名单。
+        const rawOrigin = String(body?.cliOrigin || "");
+        const cliOrigin = ["http", "cli", "mcp"].includes(rawOrigin) ? rawOrigin : "http";
+        const r = await cliCall(tool, args, { origin: cliOrigin });
         // 与 /act 一致：动作被急停/暂停时用 423，其余失败用 400
         const halted = r?.code === "HALTED" || r?.code === "PAUSED";
         return json(res, r?.ok === false ? (halted ? 423 : 400) : 200, r);

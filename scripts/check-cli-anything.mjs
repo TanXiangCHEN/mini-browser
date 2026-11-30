@@ -5,7 +5,19 @@
  * 覆盖 P1：紧凑目录 / 4 个通用工具 / shell 元字符拒绝 / 语义动作映射 /
  * 结果分页 / session 默认 CLI 与显式回滚 / 主进程行数契约。
  */
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  readFileSync,
+  writeFileSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  openSync,
+  readSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  appendFileSync,
+} from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -37,9 +49,19 @@ import {
   venvPython,
   TRANSCRIBE_CODE,
 } from '../electron/cli/deps.mjs';
+import {
+  CAPABILITIES,
+  capabilityFor,
+  classifyCapability,
+  rankCapability,
+  previewArgv,
+  digestArgv,
+} from '../electron/cli/capabilities.mjs';
 import { createCliGate } from '../electron/cli/gate.mjs';
 import { createSecurity, gateAuditSink } from '../electron/cli/security.mjs';
 import { createMcpServers, validateServer } from '../electron/cli/mcp-servers.mjs';
+import { createMcpPolicy, classifyCommand } from '../electron/cli/mcp-policy.mjs';
+import { createSandbox } from '../electron/cli/sandbox.mjs';
 import {
   createMcpClient,
   parseToolArgs,
@@ -1263,11 +1285,11 @@ check('P3 MCP 接线：来源注入 / gate 分流 / IPC 与设置分区 / 外部
   has(pre, 'cliMcpAdd');
   const ex = read('electron/cli/executor.mjs');
   has(ex, 'mcpKvArgs');
-  // 排版无关：mutating 判定拆行后 still 含 isMcp + true + mustConfirm
-  const mutAt = ex.indexOf('const mutating = isMcp');
+  // 排版无关：P2 后 mutating 来自分级结论，旧语义保留在 fallback 分支
+  const mutAt = ex.indexOf('const mutating = decision.mustConfirm');
   const mutBlock = ex.slice(mutAt, mutAt + 200);
-  has(mutBlock, 'isMcp');
-  has(mutBlock, 'mustConfirm');
+  has(mutBlock, 'decision.mustConfirm');
+  has(ex, 'mustConfirm: isMcp ? true');
   const app = read('app.js');
   has(app, 'renderCliMcpList');
   has(app, 'AI 工作模式 · MCP');
@@ -1407,7 +1429,7 @@ check('P5 接线：wire 总闸/审计 sink/IPC、preload 六接口、设置安�
   const wire = read('electron/aichat/wire.mjs');
   has(wire, 'createSecurity');
   has(wire, 'gateAuditSink(cliSecurity)');
-  has(wire, 'isAllowed: (kind) => cliSecurity.isAllowed(kind)');
+  has(wire, 'cliSecurity.isAllowed(kind, capability)');
   has(wire, 'security: cliSecurity');
   for (const ipc of [
     'cli:security-state',
@@ -1576,6 +1598,596 @@ check('依赖管理：声明式清单 / 白名单安装 / 探测 / venv 解释�
   if (!runner.includes('exeKey: "whisper"')) throw new Error('语音模板缺 exeKey');
   if (!pre.includes('cliDepsState:') || !pre.includes('cliDepsInstall:'))
     throw new Error('preload 缺依赖管理接口');
+  return true;
+});
+
+// ---- P1 安全加固：MCP 进程白名单 + 沙箱目录治理 ----
+check('P1 MCP 白名单：常见运行时放行、自定义需信任、路径穿越拒绝', () => {
+  const ok = classifyCommand('node');
+  if (!ok.ok || !ok.trusted || ok.kind !== 'allowlist') throw new Error('node 应默认可信');
+  const custom = classifyCommand('my-tool');
+  if (!custom.ok || custom.trusted || custom.kind !== 'custom')
+    throw new Error('自定义命令名需显式信任');
+  const pathCmd = classifyCommand('C:\\Program Files\\Tool\\mcp.exe');
+  if (!pathCmd.ok || pathCmd.trusted || pathCmd.kind !== 'path')
+    throw new Error('路径命令需显式信任');
+  for (const bad of ['..\\evil', '\\\\host\\share\\mcp', 'node; calc', 'node | calc']) {
+    if (classifyCommand(bad).ok) throw new Error('危险命令应拒绝：' + bad);
+  }
+  return true;
+});
+
+check('P1 MCP 信任清单：白名单不落盘、显式信任落盘并回读', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-mcp-policy-'));
+  const file = join(dir, 'mcp-trusted.json');
+  const p = createMcpPolicy({ file });
+  if (p.state().trusted.length) throw new Error('初始信任清单应为空');
+  if (!p.validate({ transport: 'stdio', command: 'node' }).ok) throw new Error('node 应直接放行');
+  const denied = p.validate({ transport: 'stdio', command: 'my-tool' });
+  if (denied.ok || denied.code !== 'MCP_UNTRUSTED_COMMAND') throw new Error('未信任命令必须拒绝');
+  const granted = p.validate({ transport: 'stdio', command: 'my-tool' }, { explicitTrust: true });
+  if (!granted.ok || !granted.needsTrust) throw new Error('显式勾选应本次放行');
+  if (!p.trust('my-tool').ok) throw new Error('信任落盘失败');
+  const again = createMcpPolicy({ file });
+  if (!again.isTrusted('my-tool')) throw new Error('信任清单回读失败');
+  if (again.state().trusted.includes('node')) throw new Error('白名单命令不应落盘');
+  rmSync(dir, { recursive: true, force: true });
+  return true;
+});
+
+acheck('P1 MCP 添加：未勾信任被拒、勾选后持久化；connect 二次校验防绕过', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-mcp-add-'));
+  const policy = createMcpPolicy({ file: join(dir, 'trusted.json') });
+  const servers = createMcpServers({ file: join(dir, 'servers.json'), policy });
+  const base = { id: 'custom', name: '自定义', transport: 'stdio', command: 'my-tool', args: [] };
+  const denied = servers.add(base);
+  if (denied.ok || denied.code !== 'MCP_UNTRUSTED_COMMAND') throw new Error('未勾信任应拒绝');
+  const added = servers.add({ ...base, trusted: true });
+  if (!added.ok) throw new Error('勾选信任后应可添加：' + added.msg);
+  if (!policy.isTrusted('my-tool')) throw new Error('信任未持久化');
+  const evil = createMcpServers({ file: join(dir, 'evil.json') });
+  evil.add({ id: 'evil', name: 'evil', transport: 'stdio', command: 'evil-tool', args: [] });
+  const client = createMcpClient({ servers: evil, policy });
+  const r = await client.connect('evil');
+  if (r.ok || r.code !== 'MCP_UNTRUSTED_COMMAND') throw new Error('connect 未二次校验');
+  rmSync(dir, { recursive: true, force: true });
+  return true;
+});
+
+check('P1 沙箱目录：make 落在 root 内、只清过期、不越界', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-sandbox-'));
+  const box = createSandbox({ root: join(dir, 'cli-sandbox') });
+  const made = box.make('mcp', 'c1');
+  if (!made.startsWith(box.root)) throw new Error('沙箱路径越界');
+  if (box.list().length !== 1) throw new Error('沙箱目录未创建');
+  if (box.cleanup().removed !== 0) throw new Error('新目录不应被清理');
+  const old = createSandbox({ root: box.root, now: () => Date.now() + 48 * 3600 * 1000 });
+  if (old.cleanup().removed !== 1) throw new Error('过期目录应被清理');
+  if (box.list().length) throw new Error('清理后应为空');
+  rmSync(dir, { recursive: true, force: true });
+  return true;
+});
+
+check('P1 stdio 加固接线：cwd / 进程组 kill / 输出上限 / UI 勾选', () => {
+  const clientSrc = read('electron/cli/mcp-client.mjs');
+  has(clientSrc, 'opts.cwd');
+  has(clientSrc, 'SIGTERM');
+  has(clientSrc, 'MAX_STDIO_BYTES');
+  const wire = read('electron/aichat/wire.mjs');
+  has(wire, 'createMcpPolicy');
+  has(wire, 'createSandbox');
+  has(wire, 'policy: cliMcpPolicy');
+  has(wire, 'sandbox: cliSandbox');
+  has(wire, 'makeTempDir:');
+  const app = read('app.js');
+  has(app, 'extMcpTrusted');
+  has(app, 'mcpNewTrusted');
+  return true;
+});
+
+check('P1 兼容：不注入 policy/sandbox 时旧行为不变', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-p1-compat-'));
+  const servers = createMcpServers({ file: join(dir, 's.json') });
+  const r = servers.add({
+    id: 'legacy',
+    name: 'legacy',
+    transport: 'stdio',
+    command: process.execPath,
+    args: [],
+  });
+  if (!r.ok) throw new Error('未注入 policy 应允许原有路径命令');
+  if (typeof createLocalRunner({ resolveRef: () => null }).run !== 'function')
+    throw new Error('runner 旧签名应可用');
+  rmSync(dir, { recursive: true, force: true });
+  return true;
+});
+
+check('P2 能力矩阵：等级序、升级判定、外部来源下限与 argv 脱敏', () => {
+  const ordered = [
+    CAPABILITIES.READ,
+    CAPABILITIES.WRITE_SANDBOX,
+    CAPABILITIES.NETWORK,
+    CAPABILITIES.WRITE_USER,
+    CAPABILITIES.SYSTEM,
+  ].map((c) => rankCapability(c));
+  if (!ordered.every((v, i) => i === 0 || v > ordered[i - 1])) throw new Error('能力等级序错误');
+  const up = classifyCapability('plugin', CAPABILITIES.WRITE_SANDBOX, false);
+  if (!up.escalated || up.level !== CAPABILITIES.WRITE_SANDBOX || !up.mustConfirm)
+    throw new Error('低声明应按实际能力升级');
+  const mcp = classifyCapability('mcp', CAPABILITIES.READ, false);
+  if (mcp.level !== CAPABILITIES.WRITE_USER || !mcp.escalated)
+    throw new Error('外部 MCP 不得低于用户数据写入档');
+  const ro = classifyCapability('local', CAPABILITIES.READ, false);
+  if (ro.mustConfirm || ro.escalated) throw new Error('本机只读不应进闸');
+  const inferred = capabilityFor({
+    kind: 'plugin',
+    target: 'libreoffice.convert',
+    declaredMutating: false,
+    targetCapabilities: { 'libreoffice.convert': { capability: CAPABILITIES.WRITE_SANDBOX } },
+  });
+  if (inferred !== CAPABILITIES.WRITE_SANDBOX) throw new Error('未从 runner 模板读取能力');
+  const pv = previewArgv(['C:\\Users\\a\\doc.docx', '--to', 'pdf', '--outdir', 'C:\\tmp']);
+  if (!pv.includes('<路径>') || pv.includes('Users')) throw new Error('argv 路径未脱敏');
+  if (!/^[0-9a-f]{12}$/.test(digestArgv(['--to', 'pdf']))) throw new Error('argv 摘要格式错误');
+  return true;
+});
+
+check('P2 manifest 交叉校验：低声明按模板能力升级，但不拒绝加载', () => {
+  const runner = createLocalRunner({ resolveRef: () => null });
+  const manifest = {
+    id: 'demo-ext',
+    name: '演示插件',
+    version: '1.0.0',
+    commands: {
+      convert: { target: 'libreoffice.convert', mutating: false },
+      version: { target: 'notepad.version', mutating: false },
+    },
+  };
+  const m = validateManifest(manifest, runner.templates);
+  if (!m.commands.convert.escalated || m.commands.convert.mutating !== true)
+    throw new Error('convert 声明只读但写沙箱，应升级');
+  if (m.commands.convert.capability !== CAPABILITIES.WRITE_SANDBOX)
+    throw new Error('convert 能力标注错误');
+  if (m.commands.version.escalated || m.commands.version.mutating)
+    throw new Error('只读命令不应被升级');
+  return true;
+});
+
+check('P2 security.classify：升级留痕，旧 mustConfirm 签名兼容', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-p2-sec-'));
+  const sec = createSecurity({ file: join(dir, 's.json'), auditFile: join(dir, 'a.jsonl') });
+  const info = sec.classify('plugin', CAPABILITIES.WRITE_SANDBOX, false, {
+    app: 'demo',
+    cmd: 'convert',
+  });
+  if (!info.escalated || !info.reason) throw new Error('升级结论缺理由');
+  if (sec.mustConfirm('local', false) !== false || sec.mustConfirm('mcp', false) !== true)
+    throw new Error('旧判定签名行为变化');
+  const logs = sec.auditList(20).entries;
+  if (!logs.some((e) => e.event === 'capability-escalation' && e.level === 'write-sandbox'))
+    throw new Error('升级未写本地审计');
+  rmSync(dir, { recursive: true, force: true });
+  return true;
+});
+
+acheck('P2 gate：分级字段透传 + 会话授权 + 急停撤销 + 升级不授权', async () => {
+  const events = [];
+  const gate = createCliGate({
+    run: async () => ({ ok: true, text: 'ok' }),
+    onEvent: (e) => events.push(e),
+  });
+  const base = {
+    app: 'libreoffice',
+    cmd: 'convert',
+    cmdText: 'libreoffice convert @a',
+    mutating: true,
+    source: 'plugin',
+    capability: CAPABILITIES.WRITE_SANDBOX,
+    level: CAPABILITIES.WRITE_SANDBOX,
+    argv: ['--to', 'pdf'],
+  };
+  const first = gate.submit(base);
+  if (!first.pending) throw new Error('写操作应进闸');
+  const ev = events.find((e) => e.phase === 'pending');
+  if (!ev || ev.level !== CAPABILITIES.WRITE_SANDBOX || !ev.argvPreview.includes('--to'))
+    throw new Error('确认事件缺能力字段或 argv 摘要');
+  await gate.confirm({ id: first.id, approve: true, scope: 'session' });
+  if (gate.state().sessionGrants !== 1) throw new Error('会话授权未记录');
+  const second = gate.submit(base);
+  if (second.pending || second.ok === false) throw new Error('同签名命令应免确认直跑');
+  gate.halt();
+  gate.resume();
+  if (gate.state().sessionGrants !== 0) throw new Error('急停应撤销会话授权');
+  const third = gate.submit(base);
+  if (!third.pending) throw new Error('撤销后应重新入闸');
+  gate.reject({ id: third.id });
+  const esc = gate.submit({ ...base, escalated: true });
+  await gate.confirm({ id: esc.id, approve: true, scope: 'session' });
+  if (gate.state().sessionGrants !== 0) throw new Error('升级过的命令不应获得会话授权');
+  return true;
+});
+
+check('P2 接线：executor 能力来源 / wire 注入 / UI 两级授权', () => {
+  const exe = read('electron/cli/executor.mjs');
+  has(exe, 'targetCapabilities');
+  has(exe, 'security.classify');
+  const wire = read('electron/aichat/wire.mjs');
+  has(wire, 'targetCapabilities: cliRunner.templates');
+  has(wire, 'approve, scope');
+  const pre = read('electron/preload.cjs');
+  has(pre, "scope === 'session'");
+  const app = read('app.js');
+  has(app, 'ai-confirm__session');
+  has(app, '本次会话内不再询问');
+  has(app, 'entry.argvPreview');
+  const css = read('app.css');
+  has(css, '.ai-confirm__detail');
+  return true;
+});
+
+acheck('P3 闸时效：过期自动作废、不执行、发事件并留痕', async () => {
+  let t = 1000;
+  let execs = 0;
+  const events = [];
+  const gate = createCliGate({
+    run: async () => {
+      execs += 1;
+      return { ok: true };
+    },
+    now: () => t,
+    expiresMs: 1000,
+    multiQueue: true,
+    strictMismatch: true,
+    requireToken: true,
+    onEvent: (e) => events.push(e),
+  });
+  const p = gate.submit({
+    app: 'libreoffice',
+    cmd: 'convert',
+    mutating: true,
+    source: 'plugin',
+    origin: 'mcp',
+  });
+  if (!p.pending || !p.id) throw new Error('写操作应 pending');
+  const ev = events.find((e) => e.phase === 'pending');
+  if (!ev || ev.expiresAt !== 2000 || !ev.token || ev.origin !== 'mcp')
+    throw new Error('pending 缺时效/通道/凭据字段');
+  t = 2000;
+  gate.expireDue();
+  if (gate.result(p.id).code !== 'EXPIRED') throw new Error('过期终态错误');
+  if (execs !== 0) throw new Error('过期命令不得执行');
+  if (!events.some((e) => e.phase === 'expired')) throw new Error('过期未推事件');
+  if (!gate.audit().some((a) => a.event === 'expired')) throw new Error('过期未留痕');
+  return true;
+});
+
+check('P3 多队列：不同通道并行、同通道阻塞、总量上限', () => {
+  const gate = createCliGate({
+    run: async () => ({ ok: true }),
+    multiQueue: true,
+    requireToken: true,
+    maxPending: 2,
+  });
+  const base = { app: 'libreoffice', cmd: 'convert', mutating: true };
+  const ui = gate.submit({ ...base, origin: 'ui' });
+  const http = gate.submit({ ...base, origin: 'http' });
+  if (!ui.pending || !http.pending) throw new Error('不同通道应可并行待确认');
+  const dup = gate.submit({ ...base, origin: 'http' });
+  if (dup.code !== 'PENDING_EXISTS') throw new Error('同通道应阻塞');
+  const third = gate.submit({ ...base, origin: 'cli' });
+  if (third.code !== 'PENDING_LIMIT') throw new Error('超过上限应拒绝');
+  if (gate.state().pendings.length !== 2 || gate.state().pendingCount !== 2)
+    throw new Error('state 未反映多队列');
+  return true;
+});
+
+acheck('P3 严格匹配：错 id/token 不误伤，重放拒绝，突发留痕', async () => {
+  const events = [];
+  const gate = createCliGate({
+    run: async () => ({ ok: true }),
+    multiQueue: true,
+    strictMismatch: true,
+    requireToken: true,
+    onEvent: (e) => events.push(e),
+  });
+  const p = gate.submit({
+    app: 'libreoffice',
+    cmd: 'convert',
+    mutating: true,
+    origin: 'ui',
+  });
+  const token = events.find((e) => e.phase === 'pending')?.token;
+  if (!token) throw new Error('严格模式应发一次性凭据');
+  const wrongId = gate.confirm({ id: 'c999', approve: true, token });
+  if (wrongId.code !== 'CONFIRM_MISMATCH') throw new Error('错 id 应单独拒绝');
+  const wrongToken = gate.confirm({ id: p.id, approve: true, token: 'bad' });
+  if (wrongToken.code !== 'CONFIRM_MISMATCH') throw new Error('错 token 应单独拒绝');
+  if (gate.result(p.id).state !== 'pending' || gate.state().pendingCount !== 1)
+    throw new Error('错确认不得误伤待确认项');
+  const done = await gate.confirm({ id: p.id, approve: true, token });
+  if (!done.ok) throw new Error('正确凭据应执行');
+  if (gate.confirm({ id: p.id, approve: true, token }).ok !== false)
+    throw new Error('重放确认必须拒绝');
+  for (let i = 0; i < 5; i++) gate.confirm({ id: 'bad' + i, approve: true });
+  if (!events.some((e) => e.phase === 'suspicious')) throw new Error('高频错误未提示');
+  if (!gate.audit().some((a) => a.event === 'confirm-mismatch')) throw new Error('错确认未留痕');
+  return true;
+});
+
+check('P3 接线：origin 贯通桥/CLI/MCP，UI 回传凭据', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  has(wire, 'multiQueue: true');
+  has(wire, 'strictMismatch: true');
+  has(wire, 'requireToken: true');
+  has(wire, 'origin: "ui"');
+  has(wire, 'cliExecutor.call(tool, args, opts)');
+  has(wire, 'cliGate.confirm({ id, approve, scope, token, origin })');
+  const bridge = read('electron/agent/bridge.mjs');
+  has(bridge, 'cliOrigin');
+  has(bridge, '{ origin: cliOrigin }');
+  has(read('electron/cli/cli.mjs'), 'cliOrigin: "cli"');
+  has(read('electron/cli/mcp-server.mjs'), 'cliOrigin: "mcp"');
+  const app = read('app.js');
+  has(app, "phase === 'expired'");
+  has(app, "phase === 'suspicious'");
+  has(app, 'entry.token');
+  const pre = read('electron/preload.cjs');
+  has(pre, 'cliConfirm: (id, approve, scope, token)');
+  const css = read('app.css');
+  has(css, '.ai-confirm.expired');
+  return true;
+});
+
+check('P4 审计链：篡改 / 中间删除 / 尾部截断可检出，旧版记录不误报', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-p4-chain-'));
+  try {
+    const file = join(dir, 'a.jsonl');
+    const sec = createSecurity({
+      file: join(dir, 's.json'),
+      auditFile: file,
+      now: () => 1700000000000,
+    });
+    sec.record('pending', { app: 'notes', source: 'plugin' });
+    sec.record('confirm-approved', { app: 'notes', source: 'plugin', ok: true });
+    const good = readFileSync(file, 'utf8').trim().split('\n');
+    let v = sec.auditVerify();
+    if (!v.ok || v.checked !== 2 || !v.headChecked) throw new Error('新审计链应完整');
+
+    const tampered = JSON.parse(good[0]);
+    tampered.app = 'tampered';
+    writeFileSync(file, [JSON.stringify(tampered), ...good.slice(1)].join('\n') + '\n', 'utf8');
+    v = sec.auditVerify();
+    if (v.ok || !v.issues.some((i) => i.code === 'HASH_MISMATCH'))
+      throw new Error('字段篡改未检出');
+
+    writeFileSync(file, good.slice(1).join('\n') + '\n', 'utf8');
+    v = sec.auditVerify();
+    if (v.ok || !v.issues.some((i) => i.code === 'SEQ_GAP' || i.code === 'CHAIN_BREAK'))
+      throw new Error('中间删除未检出');
+
+    writeFileSync(file, good[0] + '\n', 'utf8');
+    v = sec.auditVerify();
+    if (!v.issues.some((i) => i.code === 'TAIL_TRUNCATED')) throw new Error('尾部截断未检出');
+
+    const oldDir = join(dir, 'old');
+    mkdirSync(oldDir);
+    const oldFile = join(oldDir, 'a.jsonl');
+    writeFileSync(
+      oldFile,
+      JSON.stringify({ at: 1, event: 'pending', app: 'legacy' }) + '\n',
+      'utf8',
+    );
+    const secOld = createSecurity({ file: join(oldDir, 's.json'), auditFile: oldFile });
+    const vOld = secOld.auditVerify();
+    if (!vOld.ok || vOld.legacy !== 1) throw new Error('旧版无链记录不应误报');
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check('P4 统计 / 导出 / 尾读：聚合异常、只导归因字段、列表不扫全文件', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-p4-stats-'));
+  try {
+    const file = join(dir, 'a.jsonl');
+    const realFs = {
+      readFileSync,
+      writeFileSync,
+      existsSync,
+      mkdirSync,
+      appendFileSync,
+      statSync,
+      openSync,
+      readSync,
+      closeSync,
+    };
+    let fullReads = 0;
+    const spyFs = {
+      ...realFs,
+      readFileSync(p, ...rest) {
+        if (String(p) === file) fullReads += 1;
+        return readFileSync(p, ...rest);
+      },
+    };
+    const sec = createSecurity({ file: join(dir, 's.json'), auditFile: file, fs: spyFs });
+    sec.record('pending', { app: 'notes', source: 'plugin', code: 'OK', cmdText: 'SECRET-BODY' });
+    sec.record('confirm-denied', { app: 'notes', source: 'mcp', code: 'DENIED', ok: false });
+    sec.record('pending', { app: 'browser', source: 'local', code: 'OK' });
+    const stats = sec.auditStats();
+    if (
+      stats.total !== 3 ||
+      stats.failures !== 1 ||
+      stats.codes.DENIED !== 1 ||
+      stats.sources.mcp !== 1
+    )
+      throw new Error('统计聚合错误');
+    const exp = sec.auditExport();
+    if (!exp.ok || exp.count !== 3 || exp.sha256.length !== 64 || !/\.jsonl$/.test(exp.filename))
+      throw new Error('导出元数据错误');
+    if (exp.text.includes('SECRET-BODY') || exp.text.includes('_line'))
+      throw new Error('导出含正文或内部字段');
+
+    // 外部写入大文件且 head 不变，auditList 应走尾读而非全量读取
+    const many =
+      Array.from({ length: 1000 }, (_, i) =>
+        JSON.stringify({ at: i, event: 'pending', app: 'x' + i, seq: i + 1, hash: 'h' + i }),
+      ).join('\n') + '\n';
+    writeFileSync(file, many, 'utf8');
+    fullReads = 0;
+    const list = sec.auditList(3);
+    if (!list.ok || list.entries.length !== 3) throw new Error('尾读列表条数错误');
+    if (fullReads !== 0) throw new Error('auditList 未走尾读');
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check('P4 裁剪续链：超过软上限重建链后 verify 仍完整', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-p4-trim-'));
+  try {
+    const file = join(dir, 'a.jsonl');
+    const realStat = statSync;
+    const spyFs = {
+      readFileSync,
+      writeFileSync,
+      existsSync,
+      mkdirSync,
+      appendFileSync,
+      openSync,
+      readSync,
+      closeSync,
+      statSync(p, ...rest) {
+        if (String(p) === file) return { size: 3 * 1024 * 1024 };
+        return realStat(p, ...rest);
+      },
+    };
+    const sec = createSecurity({ file: join(dir, 's.json'), auditFile: file, fs: spyFs });
+    for (let i = 0; i < 8; i++) sec.record('pending', { app: 'n' + i });
+    const r = sec.trimAudit();
+    if (!r.ok || !r.trimmed) throw new Error('应触发裁剪');
+    const reloaded = createSecurity({ file: join(dir, 's.json'), auditFile: file });
+    const v = reloaded.auditVerify();
+    if (!v.ok || v.checked < 2) throw new Error('裁剪后链应完整');
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check('P4 接线：wire 三 IPC / preload 三接口 / 设置页健康区与导出', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  for (const ipc of ['cli:audit-verify', 'cli:audit-stats', 'cli:audit-export']) has(wire, ipc);
+  const pre = read('electron/preload.cjs');
+  for (const api of ['cliAuditVerify', 'cliAuditStats', 'cliAuditExport']) has(pre, api);
+  const app = read('app.js');
+  has(app, 'cliAuditHealth');
+  has(app, 'cliAuditVerifyBtn');
+  has(app, 'cliAuditExportBtn');
+  has(app, 'URL.createObjectURL');
+  has(read('app.css'), '.cli-audit-health-box');
+  return true;
+});
+
+check('P5 精细回滚：能力上限按等级拒绝，来源开关保持，落盘可回读', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-p5-cap-'));
+  try {
+    const file = join(dir, 's.json');
+    const audit = join(dir, 'a.jsonl');
+    const sec = createSecurity({ file, auditFile: audit });
+    if (!sec.isAllowed('plugin', 'write-user')) throw new Error('默认不应限制能力');
+    const r = sec.rollback('read-only');
+    if (!r.ok || r.scope !== 'read-only') throw new Error('精细回滚应返回 scope');
+    if (
+      !sec.isAllowed('plugin', 'read') ||
+      sec.isAllowed('plugin', 'write-sandbox') ||
+      sec.isAllowed('local', 'write-user')
+    )
+      throw new Error('能力上限判定错误');
+    const st = sec.state();
+    if (st.restricted !== true || st.capabilityCeiling !== 'read' || !st.plugins || !st.mcpClient)
+      throw new Error('精细回滚不应关掉来源开关');
+    const again = createSecurity({ file, auditFile: audit });
+    if (!again.state().restricted || again.state().capabilityCeiling !== 'read')
+      throw new Error('能力上限未落盘');
+    again.rollback();
+    if (!again.state().rolledBack || again.isAllowed('plugin', 'read'))
+      throw new Error('全量回滚语义变化');
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check('P5 恢复二次确认：一次性 token / 严格 confirm / 过期 / 重放拒绝', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-p5-restore-'));
+  try {
+    let clock = 1000000;
+    const sec = createSecurity({
+      file: join(dir, 's.json'),
+      auditFile: join(dir, 'a.jsonl'),
+      now: () => clock,
+    });
+    sec.rollback('read-only');
+    if (sec.restore({ token: 'x', confirm: true }).code !== 'RESTORE_TOKEN_INVALID')
+      throw new Error('错 token 应拒绝');
+    if (sec.restore({}).code !== 'RESTORE_CONFIRM_REQUIRED') throw new Error('无显式确认应拒绝');
+    const req = sec.restoreRequest();
+    if (!req.ok || !req.requiresConfirm || String(req.token).length < 16)
+      throw new Error('恢复凭据应一次性且足够长');
+    const r = sec.restore({ token: req.token, confirm: true });
+    if (!r.ok || sec.state().restricted) throw new Error('正确凭据应恢复');
+    if (sec.restore({ token: req.token, confirm: true }).ok !== false)
+      throw new Error('重放必须拒绝');
+
+    sec.rollback('read-only');
+    const req2 = sec.restoreRequest();
+    clock += 6 * 60 * 1000;
+    if (sec.restore({ token: req2.token, confirm: true }).code !== 'RESTORE_EXPIRED')
+      throw new Error('过期凭据应拒绝');
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check('P5 能力拒绝：gate 按 task.capability 调 isAllowed 并拒绝 SOURCE_DISABLED', async () => {
+  const gate = createCliGate({
+    run: async () => ({ ok: true }),
+    isAllowed: (kind, cap) => !(kind === 'local' && cap === 'write-user'),
+  });
+  const blocked = gate.submit({
+    app: 'notepad',
+    cmd: 'open',
+    mutating: true,
+    source: 'local',
+    capability: 'write-user',
+  });
+  if (blocked.ok !== false || blocked.code !== 'SOURCE_DISABLED')
+    throw new Error('超上限命令应被闸拒绝');
+  const allowed = await gate.submit({
+    app: 'notepad',
+    cmd: 'version',
+    source: 'local',
+    capability: 'read',
+  });
+  if (allowed.ok !== true) throw new Error('只读命令应放行');
+  return true;
+});
+
+check('P5 接线：精细回滚三档 + 恢复两步 + 状态条上限徽标', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  has(wire, 'cliSecurity.rollback(scope)');
+  has(wire, 'cli:restore-request');
+  has(wire, 'cliSecurity.restore(opts)');
+  const pre = read('electron/preload.cjs');
+  has(pre, 'cliRollback: (scope)');
+  has(pre, 'cliRestoreRequest:');
+  const app = read('app.js');
+  has(app, "cliRollback('no-user-write')");
+  has(app, "cliRollback('read-only')");
+  has(app, '写入受限');
+  has(read('app.css'), '.cli-flag.limited');
   return true;
 });
 

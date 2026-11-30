@@ -634,6 +634,17 @@ export async function selfTest(deps) {
             const mc = byId('p3-gate-mcp');
             out.mcpCard = !!mc;
             out.mcpSource = mc?.querySelector('.ai-confirm__source')?.textContent || '';
+            // P3 时效/归因：pending 带 origin/expiresAt，expired 事件撤卡且不执行
+            fire({ phase: 'pending', id: 'p3-gate-exp', app: 'libreoffice', cmd: 'convert',
+                   cmdText: 'libreoffice convert @x.docx', mutating: true,
+                   origin: 'http', expiresAt: Date.now() + 60000, token: 'probe-token' });
+            const exp = byId('p3-gate-exp');
+            out.expOrigin = exp?.querySelector('.ai-confirm__source')?.textContent || '';
+            out.expLimitText = (exp?.querySelector('.ai-confirm__detail')?.textContent || '').includes('限时确认');
+            fire({ phase: 'expired', id: 'p3-gate-exp', ok: false, app: 'libreoffice', cmd: 'convert' });
+            const after = byId('p3-gate-exp');
+            out.expiredState = !!after && after.classList.contains('expired');
+            out.expiredText = after?.querySelector('.ai-confirm__head')?.textContent || '';
             // 还原：移除合成卡片，避免污染后续自检
             for (let i = aiChatLog.length - 1; i >= 0; i--)
               if (aiChatLog[i].kind === 'confirm' && /^p3-gate/.test(aiChatLog[i].id || ''))
@@ -646,7 +657,7 @@ export async function selfTest(deps) {
       const ok =
         cliCard.rendered &&
         cliCard.writeLevel &&
-        cliCard.levelText === "写入" &&
+        cliCard.levelText === "用户数据写入" &&
         cliCard.cmdApp === "libreoffice" &&
         cliCard.hasButtons &&
         cliCard.replayCount === 1 &&
@@ -654,7 +665,11 @@ export async function selfTest(deps) {
         cliCard.readLevel &&
         cliCard.readLevelText === "只读" &&
         cliCard.mcpCard &&
-        cliCard.mcpSource === "MCP";
+        cliCard.mcpSource === "MCP" &&
+        cliCard.expOrigin === "HTTP 通道" &&
+        cliCard.expLimitText &&
+        cliCard.expiredState &&
+        /已过期/.test(cliCard.expiredText || "");
       log(`P3 确认卡信息层：${JSON.stringify(cliCard)}`);
       log(`P3 确认卡信息层：${ok ? "OK" : "异常"}`);
     }
@@ -717,10 +732,16 @@ export async function selfTest(deps) {
             out.hasState = !!stateBox;
             out.hasAudit = !!auditBox;
             out.hasRollbackBtn = !!document.getElementById('cliRollbackBtn');
+            out.hasWriteBtn = !!document.getElementById('cliRollbackWriteBtn');
+            out.hasReadBtn = !!document.getElementById('cliRollbackReadBtn');
             out.hasRestoreBtn = !!document.getElementById('cliRestoreBtn');
+            out.hasVerifyBtn = !!document.getElementById('cliAuditVerifyBtn');
+            out.hasExportBtn = !!document.getElementById('cliAuditExportBtn');
             await new Promise((r) => setTimeout(r, 200));
             out.stateText = stateBox ? stateBox.textContent.slice(0, 100) : '';
             out.auditText = auditBox ? auditBox.textContent.slice(0, 60) : '';
+            const healthBox = document.getElementById('cliAuditHealth');
+            out.healthText = healthBox ? healthBox.textContent.slice(0, 80) : '';
             return JSON.stringify(out);
           } catch (e) { return JSON.stringify({ error: String(e) }); }
         })()`),
@@ -730,8 +751,13 @@ export async function selfTest(deps) {
         secUi.hasState &&
         secUi.hasAudit &&
         secUi.hasRollbackBtn &&
+        secUi.hasWriteBtn &&
+        secUi.hasReadBtn &&
         secUi.hasRestoreBtn &&
-        /插件|MCP/.test(secUi.stateText || "");
+        secUi.hasVerifyBtn &&
+        secUi.hasExportBtn &&
+        /插件|MCP/.test(secUi.stateText || "") &&
+        /链完整|异常|旧版|完整性/.test(secUi.healthText || "");
       log(`P5 安全总闸 UI：${JSON.stringify(secUi)}`);
       log(`P5 安全总闸 UI：${ok ? "OK" : "异常"}`);
     }

@@ -216,6 +216,19 @@ check(
   '多行编辑项按钮组使用统一 set-actions 容器',
 );
 
+check(
+  has('id="cliAuditHealth"') && has('id="cliAuditVerifyBtn"') && has('id="cliAuditExportBtn"'),
+  'P4 审计完整性健康区与导出入口在同一个安全分组内',
+);
+check(
+  has('cliAuditVerify()') && has('cliAuditStats()') && has('cliAuditExport()'),
+  'P4 审计健康区与导出走真实 IPC',
+);
+check(
+  has('id="cliRollbackWriteBtn"') && has('id="cliRollbackReadBtn"') && has('恢复（需二次确认）'),
+  'P5 精细化回滚与二次确认入口在同一个安全分组内',
+);
+
 // --- 6. 自检更新弹窗 --------------------------------------------------------
 check(has('function showUpdateDialog(info, opts = {})'), '自检更新弹窗渲染函数存在');
 check(has('function scheduleStartupUpdateCheck(delay = 3500)'), '启动自检更新调度存在');

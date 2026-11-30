@@ -69,7 +69,7 @@ async function cliFetch(tool, args) {
   // 用 node:http 直连回环：连接行为确定，不依赖各版本 fetch 的代理处理（见 http-client.mjs）。
   return requestJson(c.baseUrl, "/cli", {
     method: "POST",
-    body: { tool, args },
+    body: { tool, args, cliOrigin: "mcp" },
     token: c.token,
     timeoutMs: MAX_WAIT_MS + 2000,
   });
