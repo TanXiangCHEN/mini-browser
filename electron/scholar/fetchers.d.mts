@@ -18,10 +18,13 @@ export interface FetchResult {
 export interface ScholarFetchers {
   byDoi(doi: string): Promise<FetchResult>;
   byCrossref(doi: string): Promise<FetchResult>;
-  byOpenAlex(query: string): Promise<FetchResult>;
+  byOpenAlex(query: string, opts?: { perPage?: number }): Promise<FetchResult>;
   byArxiv(id: string): Promise<FetchResult>;
   byUnpaywall(doi: string): Promise<FetchResult>;
   byPmid(pmid: string): Promise<FetchResult>;
+  byPmidAbstract(pmid: string): Promise<FetchResult>;
+  searchArxiv(query: string, opts?: { maxResults?: number }): Promise<FetchResult>;
+  searchPubMed(query: string, opts?: { retmax?: number }): Promise<FetchResult>;
   kinds(): string[];
   readCache(kind: string, identifier: string): any;
 }

@@ -35,6 +35,13 @@ function cacheKey(kind, identifier) {
   return createHash("sha256").update(`${kind}:${identifier}`).digest("hex").slice(0, 32);
 }
 
+/** 分页参数收敛：只接受有限整数，越界夹到安全区间，缺省回退。 */
+function pageCount(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
+
 /**
  * @param {object} deps
  * @param {Function} deps.fetch fetch 实现（注入；不传则任何调用都拒绝）
@@ -149,13 +156,15 @@ export function createFetchers({
     });
   }
 
-  function byOpenAlex(query) {
+  function byOpenAlex(query, { perPage = 5 } = {}) {
     const q = String(query || "").trim();
+    const n = pageCount(perPage, 1, 30, 5);
     return request({
       kind: FETCHER_KINDS.OPENALEX,
       host: SCHOLAR_HOSTS.OPENALEX,
-      url: `https://${SCHOLAR_HOSTS.OPENALEX}/works?search=${encodeURIComponent(q)}&per-page=5&mailto=${encodeURIComponent(mailto)}`,
-      identifier: `openalex:${q}`,
+      url: `https://${SCHOLAR_HOSTS.OPENALEX}/works?search=${encodeURIComponent(q)}&per-page=${n}&mailto=${encodeURIComponent(mailto)}`,
+      // 缓存键带上页大小，避免小页缓存把「加载更多」挡在旧数据上
+      identifier: `openalex:${q}:${n}`,
       payload: { kind: PAYLOAD_KINDS.QUERY, value: q },
     });
   }
@@ -196,27 +205,48 @@ export function createFetchers({
   }
 
   /** S2-2：arXiv 全文检索（search_query，而非 id_list）。Atom XML 按文本取回。 */
-  function searchArxiv(query) {
+  function searchArxiv(query, { maxResults = 5 } = {}) {
     const q = String(query || "").trim();
+    const n = pageCount(maxResults, 1, 30, 5);
     return request({
       kind: FETCHER_KINDS.ARXIV,
       host: SCHOLAR_HOSTS.ARXIV,
-      url: `https://${SCHOLAR_HOSTS.ARXIV}/api/query?search_query=all:${encodeURIComponent(q)}&start=0&max_results=5&sortBy=relevance`,
-      identifier: `arxiv-search:${q}`,
+      url: `https://${SCHOLAR_HOSTS.ARXIV}/api/query?search_query=all:${encodeURIComponent(q)}&start=0&max_results=${n}&sortBy=relevance`,
+      identifier: `arxiv-search:${q}:${n}`,
       payload: { kind: PAYLOAD_KINDS.QUERY, value: q },
       asText: true,
     });
   }
 
   /** S2-2：PubMed esearch（查询词 → PMID 列表），详情由调用方用 byPmid 补齐。 */
-  function searchPubMed(query) {
+  function searchPubMed(query, { retmax = 3 } = {}) {
     const q = String(query || "").trim();
+    const n = pageCount(retmax, 1, 20, 3);
     return request({
       kind: FETCHER_KINDS.DOI, // 与 byPmid 同域缓存
       host: SCHOLAR_HOSTS.PUBMED,
-      url: `https://${SCHOLAR_HOSTS.PUBMED}/entrez/eutils/esearch.fcgi?db=pubmed&term=${encodeURIComponent(q)}&retmode=json&retmax=3`,
-      identifier: `pubmed-search:${q}`,
+      url: `https://${SCHOLAR_HOSTS.PUBMED}/entrez/eutils/esearch.fcgi?db=pubmed&term=${encodeURIComponent(q)}&retmode=json&retmax=${n}`,
+      identifier: `pubmed-search:${q}:${n}`,
       payload: { kind: PAYLOAD_KINDS.QUERY, value: q },
+    });
+  }
+
+  /**
+   * C1：PubMed 摘要需 efetch（esummary 不含摘要）。
+   * 只按 PMID 取单条，载荷仍是「学术标识符」，不新增域名、不外发正文。
+   * 失败时由调用方留空，不阻断该条其余字段。
+   */
+  function byPmidAbstract(pmid) {
+    const id = String(pmid || "")
+      .replace(/^PMID:/i, "")
+      .trim();
+    return request({
+      kind: FETCHER_KINDS.DOI, // 与 byPmid 同域缓存，source 仍是 PubMed
+      host: SCHOLAR_HOSTS.PUBMED,
+      url: `https://${SCHOLAR_HOSTS.PUBMED}/entrez/eutils/efetch.fcgi?db=pubmed&id=${encodeURIComponent(id)}&retmode=xml&rettype=abstract`,
+      identifier: `pmid-abstract:${id}`,
+      payload: { kind: PAYLOAD_KINDS.IDENTIFIER, value: id },
+      asText: true,
     });
   }
 
@@ -227,6 +257,7 @@ export function createFetchers({
     byArxiv,
     byUnpaywall,
     byPmid,
+    byPmidAbstract,
     searchArxiv,
     searchPubMed,
     kinds: () => Object.values(FETCHER_KINDS),

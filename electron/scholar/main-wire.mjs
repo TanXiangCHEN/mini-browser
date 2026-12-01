@@ -130,7 +130,13 @@ export function setupScholar({
     if (!card) return { ok: false, error: "no-identifier" };
     return enrich ? paperCard.enrichOa(card) : card;
   });
-  register("scholar:search", async ({ query }) => scholarSearch.search(query));
+  // C1：limit/offset 透传到检索层，UI 的「加载更多」才有真实分页
+  register("scholar:search", async ({ query, limit, offset } = {}) =>
+    scholarSearch.search(query, {
+      limit: Math.max(1, Math.min(50, Number(limit) || 15)),
+      offset: Math.max(0, Math.min(200, Number(offset) || 0)),
+    }),
+  );
 
   // --- S3 本地文献库 ------------------------------------------------------
   register("library:list", ({ query, tag, limit }) => ({

@@ -14,6 +14,7 @@ export interface ScholarItem {
   year: number | null;
   venue: string;
   citations: number | null;
+  abstract: string;
   source: string;
   url: string;
   oaUrl: string;
@@ -25,14 +26,17 @@ export interface ScholarSearchResult {
   items: ScholarItem[];
   sources: ScholarSourceState[];
   dedup: { before: number; after: number; removed: number };
+  page?: { limit: number; offset: number; total: number; hasMore: boolean };
 }
 export interface ScholarSearchApi {
-  search(query: string, opts?: { limit?: number }): Promise<ScholarSearchResult>;
+  search(query: string, opts?: { limit?: number; offset?: number }): Promise<ScholarSearchResult>;
   normalizeDoi(value: string): string;
   normalizeTitle(value: string): string;
   dedupItems<T extends { doi?: string; title: string }>(items: T[]): T[];
 }
 export function createScholarSearch(deps?: { fetchers?: any }): ScholarSearchApi;
+export function reconstructAbstract(invertedIndex: any): string;
+export function parsePubmedAbstract(xml: any): string;
 export function normalizeDoi(value: string): string;
 export function normalizeTitle(value: string): string;
 export function dedupItems<T extends { doi?: string; title: string }>(items: T[]): T[];

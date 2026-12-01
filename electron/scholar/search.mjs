@@ -36,6 +36,25 @@ export function normalizeTitle(value) {
     .trim();
 }
 
+/**
+ * C1：OpenAlex 的摘要是倒排索引 {词: [位置...]}，按位置还原成句子。
+ * 只取前 800 字符，控制 IPC 体积；绝不猜测缺失内容。
+ */
+export function reconstructAbstract(invertedIndex) {
+  if (!invertedIndex || typeof invertedIndex !== "object" || Array.isArray(invertedIndex))
+    return "";
+  const slots = [];
+  for (const [word, positions] of Object.entries(invertedIndex)) {
+    if (!Array.isArray(positions)) continue;
+    for (const pos of positions) {
+      const i = Number(pos);
+      if (!Number.isInteger(i) || i < 0 || i > 5000) continue;
+      slots[i] = word;
+    }
+  }
+  return stripTags(slots.filter(Boolean).join(" ")).slice(0, 800);
+}
+
 function fromOpenAlex(result) {
   const rows = result?.data?.results || [];
   if (!Array.isArray(rows)) return [];
@@ -52,6 +71,7 @@ function fromOpenAlex(result) {
       year: Number(r?.publication_year) || null,
       venue,
       citations: Number(r?.cited_by_count) || 0,
+      abstract: reconstructAbstract(r?.abstract_inverted_index),
       source: "OpenAlex",
       url: doi ? `https://doi.org/${doi}` : String(r?.primary_location?.landing_page_url || ""),
       oaUrl: String(r?.open_access?.oa_url || "").trim(),
@@ -83,6 +103,7 @@ function fromArxiv(result) {
       year: Number(pick("published").slice(0, 4)) || null,
       venue: "arXiv",
       citations: null,
+      abstract: pick("summary").slice(0, 800),
       source: "arXiv",
       url: id ? `https://arxiv.org/abs/${id}` : links[0] || "",
       oaUrl: links.find((u) => /\/pdf\//i.test(u)) || "",
@@ -90,14 +111,28 @@ function fromArxiv(result) {
   });
 }
 
-async function fromPubMed(result, fetchers) {
+/** efetch XML → 摘要纯文本；只拼 AbstractText，不推断缺失段落。 */
+export function parsePubmedAbstract(xml) {
+  const text = typeof xml === "string" ? xml : "";
+  const parts = [...text.matchAll(/<AbstractText[^>]*>([\s\S]*?)<\/AbstractText>/g)]
+    .map((m) => stripTags(m[1]))
+    .filter(Boolean);
+  return parts.join(" ").slice(0, 800);
+}
+
+async function fromPubMed(result, fetchers, maxResults = 3) {
   const ids = result?.data?.esearchresult?.idlist;
   if (!Array.isArray(ids) || !ids.length) return [];
   const rows = await Promise.all(
-    ids.slice(0, 3).map(async (rawId) => {
+    ids.slice(0, maxResults).map(async (rawId) => {
       const id = String(rawId);
       try {
-        const detail = await fetchers.byPmid(id);
+        const [detail, abstractResult] = await Promise.all([
+          fetchers.byPmid(id),
+          typeof fetchers.byPmidAbstract === "function"
+            ? fetchers.byPmidAbstract(id).catch(() => null)
+            : Promise.resolve(null),
+        ]);
         if (!detail?.ok) return null;
         const d = detail.data?.result?.[id] || detail.data || {};
         const doiValue =
@@ -114,6 +149,8 @@ async function fromPubMed(result, fetchers) {
           year: Number(String(d.pubdate || "").match(/\d{4}/)?.[0]) || null,
           venue: String(d.fulljournalname || d.source || "").trim(),
           citations: null,
+          // 摘要取不到就留空，不阻断该条其余字段
+          abstract: abstractResult?.ok ? parsePubmedAbstract(abstractResult.data) : "",
           source: "PubMed",
           url: `https://pubmed.ncbi.nlm.nih.gov/${id}/`,
           oaUrl: "",
@@ -151,17 +188,29 @@ export function createScholarSearch({ fetchers } = {}) {
   if (!fetchers || typeof fetchers.byOpenAlex !== "function")
     throw new Error("search 需要 fetchers");
 
-  async function search(query, { limit = 15 } = {}) {
+  async function search(query, { limit = 15, offset = 0 } = {}) {
     const q = String(query || "").trim();
     if (!q) return { ok: false, error: "empty-query", query: q, items: [], sources: [] };
+    const pageSize = Math.max(1, Math.min(50, Number(limit) || 15));
+    const skip = Math.max(0, Math.min(200, Number(offset) || 0));
+    // 每源多取一些，保证「加载更多」还有货；上限 30 控制响应体积与限流风险。
+    const perSource = Math.max(5, Math.min(30, pageSize + skip));
 
     const tasks = [
-      { name: "OpenAlex", run: () => fetchers.byOpenAlex(q), parse: (r) => fromOpenAlex(r) },
-      { name: "arXiv", run: () => fetchers.searchArxiv(q), parse: (r) => fromArxiv(r) },
+      {
+        name: "OpenAlex",
+        run: () => fetchers.byOpenAlex(q, { perPage: perSource }),
+        parse: (r) => fromOpenAlex(r),
+      },
+      {
+        name: "arXiv",
+        run: () => fetchers.searchArxiv(q, { maxResults: perSource }),
+        parse: (r) => fromArxiv(r),
+      },
       {
         name: "PubMed",
-        run: () => fetchers.searchPubMed(q),
-        parse: (r) => fromPubMed(r, fetchers),
+        run: () => fetchers.searchPubMed(q, { retmax: Math.min(10, perSource) }),
+        parse: (r) => fromPubMed(r, fetchers, Math.min(10, perSource)),
       },
     ];
 
@@ -197,7 +246,8 @@ export function createScholarSearch({ fetchers } = {}) {
     );
 
     const before = sources.reduce((n, s) => n + (s.items?.length || 0), 0);
-    const items = dedupItems(sources.flatMap((s) => s.items || [])).slice(0, Math.max(1, limit));
+    const all = dedupItems(sources.flatMap((s) => s.items || []));
+    const items = all.slice(skip, skip + pageSize);
     return {
       ok: sources.some((s) => s.ok),
       query: q,
@@ -210,7 +260,13 @@ export function createScholarSearch({ fetchers } = {}) {
         cached: Boolean(cached),
         stale: Boolean(stale),
       })),
-      dedup: { before, after: items.length, removed: Math.max(0, before - items.length) },
+      dedup: { before, after: all.length, removed: Math.max(0, before - all.length) },
+      page: {
+        limit: pageSize,
+        offset: skip,
+        total: all.length,
+        hasMore: all.length > skip + pageSize,
+      },
     };
   }
 

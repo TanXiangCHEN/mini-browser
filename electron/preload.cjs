@@ -403,7 +403,12 @@ contextBridge.exposeInMainWorld('omnibox', {
     ipcRenderer.invoke('scholar:card', { identifier, enrich: !!enrich }),
   scholarCardFromText: (text, enrich) =>
     ipcRenderer.invoke('scholar:card-from-text', { text, enrich: !!enrich }),
-  scholarSearch: (query) => ipcRenderer.invoke('scholar:search', { query }),
+  scholarSearch: (query, opts) =>
+    ipcRenderer.invoke('scholar:search', {
+      query,
+      limit: opts && opts.limit,
+      offset: opts && opts.offset,
+    }),
 
   // --- S3 本地文献库（local-first，写操作需精确 confirmId） ---
   libraryList: (opts) => ipcRenderer.invoke('library:list', opts || {}),
