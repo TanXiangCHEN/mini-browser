@@ -10041,3 +10041,363 @@ html[data-theme='light'] [data-workbench] {
     var(--sw-specular),
     0 0 0 2px color-mix(in srgb, var(--sw-accent) 18%, transparent);
 }
+
+/* P1 学术工作台语义与入口：隐私胶囊 + 导航未验收状态点 + 文字操作按钮。 */
+[data-workbench] .sw-segments button.has-pending::after {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: var(--r-pill);
+  background: var(--sw-mark);
+}
+[data-workbench] .wb-privacy {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: calc(var(--sp-3) * -1) 0 var(--sp-4);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--sw-line);
+  border-radius: var(--r-pill);
+  background: var(--sw-glass);
+  font-size: var(--fs-xs);
+  color: var(--sw-ink-2);
+}
+[data-workbench] .wb-privacy-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--sw-ink-3);
+}
+[data-workbench] .wb-privacy.is-on .wb-privacy-dot {
+  background: var(--sw-accent);
+}
+[data-workbench] .wb-privacy-text {
+  flex: 1;
+}
+[data-workbench] .wb-privacy button {
+  flex: none;
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--sw-line-strong);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--sw-accent);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+[data-workbench] .wb-privacy button:hover {
+  background: color-mix(in srgb, var(--sw-accent) 10%, transparent);
+}
+[data-workbench] .sw-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  justify-content: flex-end;
+}
+[data-workbench] .sw-tools button {
+  padding: 2px var(--sp-1);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+}
+
+/* P2 学术工作台首屏信息架构：状态化步骤、主次分栏、折叠筛选、交付物徽标。 */
+[data-workbench] .wb-step.is-done {
+  color: var(--sw-accent);
+  cursor: pointer;
+}
+[data-workbench] .wb-step.is-done b {
+  border-color: var(--sw-accent);
+  color: var(--sw-accent);
+}
+[data-workbench] .wb-step[title] {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  letter-spacing: inherit;
+}
+[data-workbench] .wb-two-col {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(160px, 200px);
+  gap: var(--sp-5);
+  align-items: start;
+}
+[data-workbench] .wb-col-main {
+  min-width: 0;
+}
+[data-workbench] .wb-explain {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--sw-line);
+  border-radius: var(--r-lg);
+  background: var(--sw-glass);
+  font-size: var(--fs-xs);
+  line-height: 1.6;
+  color: var(--sw-ink-2);
+}
+[data-workbench] .wb-explain b {
+  color: var(--sw-ink);
+  font-family: var(--sw-serif);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  letter-spacing: 0.06em;
+}
+[data-workbench] .wb-filters {
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-xs);
+  color: var(--sw-ink-3);
+}
+[data-workbench] .wb-filters summary {
+  padding: var(--sp-1) 0;
+  cursor: pointer;
+}
+[data-workbench] .wb-filters .sw-command {
+  margin-top: var(--sp-2);
+}
+[data-workbench] .wb-badge {
+  display: inline-block;
+  padding: 1px var(--sp-2);
+  border: 1px solid var(--sw-line-strong);
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+  color: var(--sw-ink-2);
+}
+[data-workbench] .wb-badge-accepted {
+  border-color: var(--sw-accent);
+  color: var(--sw-accent);
+}
+[data-workbench] .wb-badge-rejected {
+  border-color: var(--sw-mark);
+  color: var(--sw-mark);
+}
+[data-workbench] .wb-more {
+  position: relative;
+}
+[data-workbench] .wb-more summary {
+  list-style: none;
+  padding: 2px var(--sp-1);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+[data-workbench] .wb-more summary::-webkit-details-marker {
+  display: none;
+}
+[data-workbench] .wb-more-menu {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  right: 0;
+  display: flex;
+  flex-direction: column;
+  min-width: 72px;
+  padding: var(--sp-1);
+  border: 1px solid var(--sw-line-strong);
+  border-radius: var(--r-md);
+  background: var(--chrome-2, var(--sw-glass));
+  box-shadow: var(--sw-elev-2);
+}
+@media (max-width: 720px) {
+  [data-workbench] .wb-two-col {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  [data-workbench] .wb-explain {
+    order: 2;
+  }
+}
+
+/* P3 学术期刊风 + 克制玻璃：在既有 sw token 上 refining 层级与留白，不另立色板。 */
+[data-workbench] .sw-hero h3 {
+  font-weight: 300;
+  letter-spacing: 0.1em;
+}
+[data-workbench] .sw-hero p {
+  max-width: 60ch;
+  line-height: 1.8;
+}
+[data-workbench] .sw-label {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-family: var(--sw-serif);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  letter-spacing: 0.12em;
+  color: var(--sw-ink-2);
+  text-transform: none;
+}
+[data-workbench] .sw-label::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--sw-line);
+}
+[data-workbench] .wb-step b {
+  font-family: var(--sw-serif);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  letter-spacing: 0.04em;
+}
+[data-workbench] .wb-steps {
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+[data-workbench] .wb-privacy,
+[data-workbench] .wb-explain,
+[data-workbench] .wb-artifact {
+  transition:
+    border-color var(--dur-1) var(--ease-out),
+    box-shadow var(--dur-1) var(--ease-out);
+}
+[data-workbench] .wb-privacy:hover,
+[data-workbench] .wb-explain:hover,
+[data-workbench] .wb-artifact:hover {
+  border-color: var(--sw-line-strong);
+  box-shadow: var(--sw-elev-1);
+}
+[data-workbench] .wb-artifact {
+  padding-left: var(--sp-3);
+  border-left: 2px solid var(--sw-line);
+}
+[data-workbench] .wb-artifact:focus-within {
+  border-left-color: var(--sw-accent);
+}
+[data-workbench] .wb-filters summary {
+  transition: color var(--dur-1) var(--ease-out);
+}
+[data-workbench] .wb-filters summary:hover {
+  color: var(--sw-accent);
+}
+@media (max-width: 720px) {
+  [data-workbench] .sw-hero h3 {
+    font-size: clamp(1.6em, 10vw, 2.2em);
+  }
+  [data-workbench] .sw-tools {
+    justify-content: flex-start;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-workbench] .wb-steps,
+  [data-workbench] .wb-privacy,
+  [data-workbench] .wb-explain,
+  [data-workbench] .wb-artifact,
+  [data-workbench] .wb-filters summary {
+    transition: none;
+  }
+}
+
+/* P4 轻量引导条与上下文帮助：非模态、可关闭、设备级记忆。 */
+[data-workbench] .wb-guide {
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3);
+  border: 1px solid var(--sw-line-strong);
+  border-radius: var(--r-lg);
+  background: var(--sw-glass-2);
+  font-size: var(--fs-xs);
+  line-height: 1.7;
+  color: var(--sw-ink-2);
+}
+[data-workbench] .wb-guide b {
+  flex: none;
+  font-family: var(--sw-serif);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+  letter-spacing: 0.08em;
+  color: var(--sw-accent);
+}
+[data-workbench] .wb-guide span {
+  flex: 1;
+}
+[data-workbench] .wb-guide button {
+  flex: none;
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--sw-line-strong);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--sw-ink-2);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+[data-workbench] .wb-guide button:hover {
+  color: var(--sw-accent);
+  border-color: var(--sw-accent);
+}
+[data-workbench] .wb-help {
+  margin: calc(var(--sp-2) * -1) 0 var(--sp-4);
+  font-size: var(--fs-xs);
+  color: var(--sw-ink-3);
+}
+[data-workbench] .wb-help summary {
+  display: inline-block;
+  padding: var(--sp-1) 0;
+  cursor: pointer;
+}
+[data-workbench] .wb-help summary:hover {
+  color: var(--sw-accent);
+}
+[data-workbench] .wb-help > div {
+  display: flex;
+  gap: var(--sp-2);
+  padding: var(--sp-1) 0;
+  line-height: 1.6;
+}
+[data-workbench] .wb-help > div b {
+  flex: none;
+  width: 14px;
+  font-family: var(--sw-serif);
+  font-weight: 400;
+  color: var(--sw-accent);
+}
+@media (max-width: 720px) {
+  [data-workbench] .wb-guide {
+    flex-wrap: wrap;
+  }
+}
+
+/* C1 检索增强：勾选、摘要与筛选行；沿用 sw token，不新增色板。 */
+[data-workbench] .scholar-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-3);
+  font-size: var(--fs-xs);
+  color: var(--sw-ink-2);
+}
+[data-workbench] .scholar-filters select,
+[data-workbench] .scholar-filters input {
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--sw-line);
+  border-radius: var(--r-sm);
+  background: var(--sw-glass);
+  color: var(--sw-ink);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+}
+[data-workbench] .sw-pick {
+  flex: none;
+  display: flex;
+  align-items: flex-start;
+  padding-top: var(--sp-1);
+  cursor: pointer;
+}
+[data-workbench] .sw-pick input {
+  width: 14px;
+  height: 14px;
+  accent-color: var(--sw-accent);
+}
+[data-workbench] .sw-abstract {
+  display: -webkit-box;
+  margin-top: var(--sp-1);
+  overflow: hidden;
+  font-size: var(--fs-xs);
+  line-height: 1.7;
+  color: var(--sw-ink-2);
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+}

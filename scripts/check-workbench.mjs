@@ -80,6 +80,39 @@ check(
   has(uiSrc, 'id="lbScholarWB"') && has(uiSrc, "openDrawer('workbench')"),
   '起始页有学生工作台入口',
 );
+// UI 升级 P1-P4：用户语言 / 智能入口 / 隐私胶囊 / 引导条 / 上下文帮助
+check(
+  !has(uiSrc, '（A-01）') &&
+    !has(uiSrc, '（S5-3）') &&
+    !has(uiSrc, '（A-03）') &&
+    !has(uiSrc, '（A-04）'),
+  '工作台界面零内部代号（只在代码注释与门禁里保留）',
+);
+check(
+  has(uiSrc, "' / 04</span>") && has(uiSrc, 'has-pending'),
+  '抬头分母修正为 04 且导航带未验收状态点',
+);
+check(
+  has(uiSrc, "id='btnScholar'") === false &&
+    has(uiSrc, "$('btnScholar')") &&
+    has(uiSrc, 'wbArtifactList({})'),
+  '顶栏学术入口按交付物智能路由',
+);
+check(
+  has(uiSrc, 'id="wbPrivacy"') && has(uiSrc, 'wbPrivacyToggle'),
+  '工作台首屏有隐私状态胶囊与就地开关',
+);
+check(
+  has(uiSrc, 'data-wb-step=') &&
+    has(uiSrc, 'wb-filters') &&
+    has(uiSrc, 'wb-explain') &&
+    has(uiSrc, 'wb-badge-'),
+  'P2 状态化步骤 / 精细筛选折叠 / 说明栏 / 交付物徽标',
+);
+check(
+  has(uiSrc, 'WB_GUIDE_KEY') && has(uiSrc, 'wbDismissGuide') && has(uiSrc, 'WB_STEP_HELP'),
+  'P4 轻量引导条可关闭可记忆、每步上下文帮助',
+);
 // S7 工作台完善：操作入口 / 模板联动 / 编辑导出入库 / 向导
 check(
   has(wireSrc, 'input?.templateId') && has(wireSrc, 'getTemplate(input.templateId)'),

@@ -3625,13 +3625,17 @@ function ensureScholarEnabled(continueAction) {
 
 /** S2-2 学术检索结果（内存态，不落盘；侧栏重开时从此处读）。 */
 let scholarResults = null;
+/** C1 检索视图状态：排序/筛选/勾选只作用于已取回的结果，不发新请求。 */
+const scholarView = { sort: 'relevance', source: '', yearFrom: '', selected: new Set() };
 /** S4 论文阅读视图：{ id, paper?, data?, answers: [], error? } */
 let paperView = null;
 
 /** S3 本地文献库（只存筛选条件，数据每次从主进程 SQLite 读）。 */
 let libraryItems = [];
 let libraryStats = null;
-const libraryFilter = { query: '', tag: '' };
+let libraryTotal = 0;
+let librarySelected = new Set();
+const libraryFilter = { query: '', tag: '', sort: 'added', offset: 0, limit: 20 };
 
 async function refreshLibrary() {
   if (!window.omnibox || typeof window.omnibox.libraryList !== 'function') return;
@@ -3639,9 +3643,109 @@ async function refreshLibrary() {
     const r = await window.omnibox.libraryList(libraryFilter);
     libraryItems = Array.isArray(r?.items) ? r.items : [];
     libraryStats = r?.stats || null;
+    libraryTotal = Number(r?.total) || libraryItems.length;
     if (isDrawerOpen() && panelKind === 'library') renderPanel('library');
   } catch (e) {
     toast('文献库读取失败：' + String(e?.message || e));
+  }
+}
+
+/** C1：检索条目 → 本地库卡片；标识符优先 DOI，其次 arXiv/PubMed 形态。 */
+function scholarCardId(it) {
+  return (
+    it?.doi ||
+    (it?.source === 'arXiv'
+      ? String(it.url || '')
+          .split('/abs/')
+          .pop()
+      : '') ||
+    (it?.source === 'PubMed' ? String(it.url || '').match(/\d+/)?.[0] : '') ||
+    ''
+  );
+}
+
+function scholarItemToCard(it, id) {
+  return {
+    identifier: {
+      kind: it?.doi ? 'doi' : it?.source === 'arXiv' ? 'arxiv' : 'pmid',
+      value: String(id || ''),
+    },
+    title: it?.title || '',
+    authors: Array.isArray(it?.authors) ? it.authors : [],
+    year: it?.year || null,
+    venue: it?.venue || '',
+    citations: it?.citations ?? null,
+    oaUrl: it?.oaUrl || '',
+    source: it?.source || '',
+    url: it?.url || '',
+  };
+}
+
+/** C1：前端排序/筛选，组合结果稳定且不改变原始结果集。 */
+function scholarVisibleItems() {
+  let list = (scholarResults?.items || []).slice();
+  if (scholarView.source) list = list.filter((it) => it.source === scholarView.source);
+  if (scholarView.yearFrom)
+    list = list.filter((it) => Number(it.year || 0) >= Number(scholarView.yearFrom));
+  if (scholarView.sort === 'year')
+    list.sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0));
+  else if (scholarView.sort === 'citations')
+    list.sort((a, b) => (Number(b.citations) || 0) - (Number(a.citations) || 0));
+  else if (scholarView.sort === 'title')
+    list.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
+  return list;
+}
+
+/** C1：把勾选结果批量写入本地库；重复标识符幂等，逐类计数如实回报。 */
+async function storeSelectedScholar() {
+  const ids = Array.from(scholarView.selected);
+  if (!ids.length) return toast('先勾选要入库的条目');
+  const items = scholarResults?.items || [];
+  let added = 0;
+  let duplicated = 0;
+  let failed = 0;
+  for (const id of ids) {
+    const found = items.find((it) => scholarCardId(it) === id);
+    if (!found) {
+      failed += 1;
+      continue;
+    }
+    try {
+      const r = await window.omnibox.libraryAdd(scholarItemToCard(found, id));
+      if (!r?.ok) failed += 1;
+      else if (r.duplicate) duplicated += 1;
+      else added += 1;
+    } catch (_) {
+      failed += 1;
+    }
+  }
+  scholarView.selected.clear();
+  toast('入库完成：新增 ' + added + ' · 重复 ' + duplicated + (failed ? ' · 失败 ' + failed : ''));
+  void refreshLibrary();
+  if (isDrawerOpen() && panelKind === 'scholar') renderPanel('scholar');
+}
+
+/** C1：加载下一页并合并；跨页重复按标识符跳过，不重复渲染同一条。 */
+async function loadMoreScholar() {
+  const r = scholarResults;
+  if (!r || !window.omnibox?.scholarSearch) return;
+  try {
+    const next = await window.omnibox.scholarSearch(r.query, {
+      limit: 15,
+      offset: (r.items || []).length,
+    });
+    if (!next) return toast('加载更多失败');
+    const seen = new Set((r.items || []).map(scholarCardId).filter(Boolean));
+    const appended = (next.items || []).filter((it) => {
+      const id = scholarCardId(it);
+      return !id || !seen.has(id);
+    });
+    r.items = (r.items || []).concat(appended);
+    r.page = next.page || { hasMore: false };
+    if (!appended.length && !next.page?.hasMore) toast('没有更多结果');
+    if (isDrawerOpen() && panelKind === 'scholar') renderPanel('scholar');
+  } catch (e) {
+    toast('加载更多失败：' + String(e?.message || e));
   }
 }
 
@@ -3672,7 +3776,8 @@ async function runScholarSearch(query) {
       return;
     }
     toast('学术检索中：' + query);
-    const r = await window.omnibox.scholarSearch(query);
+    scholarView.selected.clear();
+    const r = await window.omnibox.scholarSearch(query, { limit: 15, offset: 0 });
     scholarResults = r;
     hideSuggest();
     openDrawer('scholar');
@@ -4187,7 +4292,7 @@ function renderStartPage() {
             </div>
             <div class="lse__acts">
               <button class="lb__pill" type="button" id="lbScholarLib" title="打开本地文献库（零外发）">打开文献库</button>
-              <button class="lb__pill" type="button" id="lbScholarWB" title="模板化协作、综述流水线与交付物区">学生工作台</button>
+              <button class="lb__pill" type="button" id="lbScholarWB" title="四步完成一次文献综述：选模板、写问题、看草稿、验收导出">学生工作台 · 四步综述</button>
               <button class="lb__link" type="button" id="lbScholarSearch" title="地址栏输入 论文: 查询词 即可检索">怎么用 <span class="arw">→</span></button>
             </div>
           </div>
@@ -4615,10 +4720,16 @@ function renderPaperAnswer(item) {
   );
 }
 
-/** S4 UI 共用抬头：编号刻度 + 超大轻衬线标题 + 胶囊分段导航（检索/馆藏/问答）。 */
+/** 工作台交付物缓存：抬头导航状态点也读它，故在共用抬头前声明。 */
+let workbenchArtifacts = [];
+
+/** S4 UI 共用抬头：编号刻度 + 超大轻衬线标题 + 胶囊分段导航（检索/馆藏/问答/工作台）。 */
 function workbenchHead(index, title, meta, active) {
+  const pending = workbenchArtifacts.some((a) => a.status === 'pending');
   const seg = (key, label) =>
-    '<button type="button" data-sw="' +
+    '<button type="button" class="sw-seg' +
+    (key === 'workbench' && pending ? ' has-pending' : '') +
+    '" data-sw="' +
     key +
     '" aria-pressed="' +
     (key === active ? 'true' : 'false') +
@@ -4629,7 +4740,7 @@ function workbenchHead(index, title, meta, active) {
     '<div class="sw-hero">' +
     '<div class="sw-index"><span>' +
     index +
-    ' / 03</span><i></i><em>LOCAL-FIRST SCHOLAR</em></div>' +
+    ' / 04</span><i></i><em>LOCAL-FIRST SCHOLAR</em></div>' +
     '<h3>' +
     escapeHtml(title) +
     '</h3>' +
@@ -4662,12 +4773,32 @@ function bindWorkbenchNav(body) {
  *  S7 完善：操作入口补全（验收/导出/删除/核验/修正）、模板×综述联动、
  *  草稿可编辑导出入库、一页式向导与空态示例。 */
 let workbenchTemplates = null;
-let workbenchArtifacts = [];
 let workbenchTrace = null;
 let workbenchTemplateId = 'paper';
 let workbenchReview = null; // 最近一次综述结果（草稿/CSV/结构化行，供编辑导出入库）
 let workbenchReviewArtifact = ''; // 最近一次综述的 artifactId（编辑后追加版本）
 let workbenchWizard = 1; // 一页式向导当前步骤 1-4
+
+/** 工作台轻量引导条：可关闭、设备级记忆；不阻断操作，不做模态蒙层。 */
+const WB_GUIDE_KEY = 'mini-browser.workbench-guide.v1';
+const WB_STEP_HELP = {
+  1: '选一个工作方式。论文模板会按检索/筛选/质疑/验收四步展开；其余模板用于评审、调研与对比。',
+  2: '写一句研究问题就能生成；纳入词与排除词可留空，展开「精细筛选」再填。',
+  3: '草稿可直接改。保存会追加新版本，原版本保留；每条结论都可点「依据」回查来源。',
+  4: '通过或驳回交付物后导出 Markdown/CSV，或勾选条目存入本地文献库。删除需手输完整 ID。',
+};
+function wbGuideDismissed() {
+  try {
+    return localStorage.getItem(WB_GUIDE_KEY) === 'off';
+  } catch (_) {
+    return false;
+  }
+}
+function wbDismissGuide() {
+  try {
+    localStorage.setItem(WB_GUIDE_KEY, 'off');
+  } catch (_) {}
+}
 
 /** 工作台本地文件下载：仅用已生成的文本载荷，不读任何本地路径。 */
 function wbDownloadText(text, filename, mime) {
@@ -4707,6 +4838,16 @@ async function renderWorkbenchPanel(body, opts = {}) {
   } catch (e) {
     workbenchArtifacts = [];
   }
+  // 隐私状态贴在首屏，不让用户到设置页才知道「零外发」是什么意思
+  let scholarOn = false;
+  try {
+    if (window.omnibox?.scholarStatus) {
+      const s = await window.omnibox.scholarStatus();
+      scholarOn = !!s?.enabled;
+    }
+  } catch (_) {
+    scholarOn = false;
+  }
   const activeTpl = opts.templateId || workbenchTemplateId;
   workbenchTemplateId = activeTpl;
   const tplCards = workbenchTemplates
@@ -4727,45 +4868,55 @@ async function renderWorkbenchPanel(body, opts = {}) {
         '" title="展开角色草稿">角色</button></span></div>',
     )
     .join('');
+  const statusLabel = (s) => (s === 'accepted' ? '已通过' : s === 'rejected' ? '已驳回' : '待验收');
   const artifactRows = workbenchArtifacts
     .map(
       (a) =>
-        '<article class="sw-card"><span class="sw-card-no">' +
+        '<article class="sw-card wb-artifact"><span class="sw-card-no">' +
         esc(a.kind) +
         '</span><span class="sw-card-main"><span class="sw-title">' +
         esc(a.title) +
         '</span><span class="sw-meta">' +
-        esc(a.status) +
-        ' · ' +
+        '<span class="wb-badge wb-badge-' +
+        esc(a.status || 'pending') +
+        '">' +
+        statusLabel(a.status) +
+        '</span> · ' +
         esc(String(a.version)) +
         ' 版 · ' +
         esc(a.id) +
         '</span></span><span class="sw-tools"><button type="button" data-wb-artifact="' +
         esc(a.id) +
-        '" title="预览">看</button><button type="button" data-wb-trace="' +
+        '" title="预览内容">预览</button><button type="button" data-wb-export="' +
         esc(a.id) +
-        '" title="回查轨迹">链</button><button type="button" data-wb-export="' +
+        '" title="导出到本地文件">导出</button><details class="wb-more"><summary title="更多操作">更多</summary><span class="wb-more-menu">' +
+        '<button type="button" data-wb-trace="' +
         esc(a.id) +
-        '" title="导出到本地文件">导</button><button type="button" data-wb-accept="' +
+        '" title="查看每条结论的依据">依据</button><button type="button" data-wb-accept="' +
         esc(a.id) +
-        '" title="验收通过">过</button><button type="button" data-wb-reject="' +
+        '" title="验收通过">通过</button><button type="button" data-wb-reject="' +
         esc(a.id) +
-        '" title="驳回">驳</button><button type="button" data-wb-remove="' +
+        '" title="驳回">驳回</button><button type="button" data-wb-remove="' +
         esc(a.id) +
-        '" title="删除（需确认 ID）">删</button></span></article>',
+        '" title="删除（需确认 ID）">删除</button></span></details></span></article>',
     )
     .join('');
   const step = (n, label) =>
-    '<span class="wb-step' +
+    '<button type="button" class="wb-step' +
     (workbenchWizard === n ? ' is-on' : '') +
-    '"><b>' +
+    (workbenchWizard > n ? ' is-done' : '') +
+    '" data-wb-step="' +
     n +
+    '" title="跳到第 ' +
+    n +
+    ' 步"><b>' +
+    (workbenchWizard > n ? '✓' : n) +
     '</b>' +
     label +
-    '</span>';
+    '</button>';
   const firstTime = !workbenchReview && workbenchArtifacts.length === 0;
   const draftHtml = workbenchReview
-    ? '<div class="sw-section"><span class="sw-label">③ 综述草稿（可编辑，保存即追加版本）</span>' +
+    ? '<div class="sw-section"><span class="sw-label">第 3 步 · 检查并修改草稿</span>' +
       '<textarea id="wbDraft" class="sw-command wb-draft" rows="12" spellcheck="false">' +
       esc(workbenchReview.review?.text || '') +
       '</textarea>' +
@@ -4778,38 +4929,91 @@ async function renderWorkbenchPanel(body, opts = {}) {
     : '';
   body.innerHTML =
     '<div data-workbench>' +
-    workbenchHead('04', '学生工作台', '模板化协作 · 综述流水线 · 交付物可回查', 'workbench') +
+    workbenchHead('04', '学生工作台', '四步完成一次文献综述，结果只留本机', 'workbench') +
+    '<div class="wb-privacy' +
+    (scholarOn ? ' is-on' : '') +
+    '" id="wbPrivacy">' +
+    '<span class="wb-privacy-dot"></span><span class="wb-privacy-text">' +
+    (scholarOn ? '联网检索已开启 · 仅白名单域名' : '本地模式 · 零外发') +
+    '</span>' +
+    '<button type="button" id="wbPrivacyToggle">' +
+    (scholarOn ? '查看范围' : '一键开启') +
+    '</button></div>' +
     '<div class="wb-steps" aria-label="工作台流程">' +
     step(1, '选模板') +
     step(2, '填问题') +
     step(3, '生成编辑') +
     step(4, '验收入库') +
     '</div>' +
+    '<details class="wb-help"><summary>每一步做什么？</summary>' +
+    Object.entries(WB_STEP_HELP)
+      .map(([n, text]) => '<div><b>' + n + '</b><span>' + esc(text) + '</span></div>')
+      .join('') +
+    '</details>' +
+    (!wbGuideDismissed()
+      ? '<div class="sw-note wb-guide" id="wbGuide">' +
+        '<b>30 秒上手</b><span>选模板 → 写问题 → 生成综述 → 验收导出。全程只在本机处理，随时可关掉这条提示。</span>' +
+        '<button type="button" id="wbGuideClose" title="不再显示">知道了</button></div>'
+      : '') +
     (firstTime
       ? '<div class="sw-note wb-hint">第一次用？先选模板、填研究问题，再生成综述；所有结果都留在本地。' +
         '<button type="button" class="ag-btn" id="wbExample">填入示例</button></div>'
       : '') +
-    '<div class="sw-section"><span class="sw-label">① 选择协作模板（A-01）</span>' +
+    '<div class="sw-section"><span class="sw-label">第 1 步 · 选一个工作方式</span>' +
     '<div class="sw-stack">' +
     (tplCards || '<div class="muted">暂无模板</div>') +
     '</div></div>' +
-    '<div class="sw-section"><span class="sw-label">② 运行文献综述（S5-3）</span>' +
+    '<div class="sw-section wb-two-col"><div class="wb-col-main"><span class="sw-label">第 2 步 · 写下研究问题</span>' +
     '<div class="wb-review-form">' +
-    '<input id="wbQuestion" class="sw-command" type="text" placeholder="研究问题，如：RAG 评测方法" maxlength="500" />' +
-    '<input id="wbInclude" class="sw-command" type="text" placeholder="纳入词（逗号分隔，可留空）" maxlength="200" />' +
-    '<input id="wbExclude" class="sw-command" type="text" placeholder="排除词（逗号分隔，可留空）" maxlength="200" />' +
+    '<input id="wbQuestion" class="sw-command" type="text" placeholder="一句话即可，例如：大模型的检索增强生成有哪些评测方法？" maxlength="500" />' +
+    '<details class="wb-filters"><summary>精细筛选（可选，可留空）</summary>' +
+    '<input id="wbInclude" class="sw-command" type="text" placeholder="纳入词，逗号分隔" maxlength="200" />' +
+    '<input id="wbExclude" class="sw-command" type="text" placeholder="排除词，逗号分隔" maxlength="200" />' +
+    '</details>' +
     '<button type="button" class="ag-btn primary" id="wbRunReview">生成综述</button>' +
-    '</div><p class="muted">学术增强关闭时零外发；结果落本地交付物区，可逐条回查引用。</p></div>' +
+    '</div></div>' +
+    '<aside class="wb-explain"><b>点下去会发生什么</b>' +
+    '<span>1 · 按所选模板分工检索与筛选</span>' +
+    '<span>2 · 生成可编辑草稿与逐条引用</span>' +
+    '<span>3 · 验收后导出或存入本地文献库</span></aside></div>' +
     draftHtml +
-    '<div class="sw-section"><span class="sw-label">④ 交付物区（A-03）</span>' +
+    '<div class="sw-section"><span class="sw-label">第 4 步 · 验收与导出</span>' +
     '<div class="sw-stack">' +
     (artifactRows || '<div class="muted">尚无交付物，先运行一次综述。</div>') +
     '</div></div>' +
-    '<div class="sw-section" id="wbTraceHost" hidden><span class="sw-label">⑤ 轨迹回查（A-04）</span>' +
+    '<div class="sw-section" id="wbTraceHost" hidden><span class="sw-label">每条结论的依据（可展开）</span>' +
     '<div class="wb-actions"><button type="button" class="ag-btn" id="wbTraceVerify">核验轨迹</button></div>' +
     '<div id="wbTraceBody"></div></div>' +
     '</div>';
   bindWorkbenchNav(body);
+  body.querySelector('#wbGuideClose')?.addEventListener('click', () => {
+    wbDismissGuide();
+    body.querySelector('#wbGuide')?.remove();
+  });
+  body.querySelectorAll('[data-wb-step]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const n = Number(btn.dataset.wbStep);
+      if (!Number.isFinite(n) || n === workbenchWizard) return;
+      workbenchWizard = n;
+      void renderWorkbenchPanel(body);
+    }),
+  );
+  body.querySelector('#wbPrivacyToggle')?.addEventListener('click', () => {
+    if (scholarOn) {
+      toast('联网检索仅向白名单域名发送查询词或 DOI；正文、Cookie、令牌一律不外发。');
+      return;
+    }
+    void (async () => {
+      try {
+        const r = await window.omnibox.scholarEnable(true);
+        if (!r?.ok) return toast('开启失败：' + String(r?.error || '请到设置页查看'));
+        toast('已开启联网检索（仅白名单域名）；随时可在设置页关回零外发。');
+        await renderWorkbenchPanel(body);
+      } catch (e) {
+        toast('开启失败：' + String(e?.message || e));
+      }
+    })();
+  });
   body.querySelectorAll('[data-wb-tpl]').forEach((card) => {
     const choose = () => {
       workbenchTemplateId = card.dataset.wbTpl;
@@ -4869,15 +5073,20 @@ async function renderWorkbenchPanel(body, opts = {}) {
         workbenchReview = r;
         workbenchReviewArtifact = r.artifactId || '';
         workbenchWizard = 3;
+        const gaps = (r.structured?.rows || []).filter(
+          (row) => !row.sampleSize || !row.method || !row.anchor,
+        ).length;
         toast(
           '综述已生成：' +
             (r.collected?.items || 0) +
             ' 篇纳入 · ' +
-            (r.collected?.excluded || 0) +
-            ' 篇排除 · 交付物 ' +
-            r.artifactId,
+            (r.review?.citations?.length || 0) +
+            ' 处引用 · ' +
+            gaps +
+            ' 项缺口待核。已跳到草稿，可直接修改或导出。',
         );
         await renderWorkbenchPanel(body);
+        body.querySelector('#wbDraft')?.scrollIntoView({ block: 'nearest' });
       } catch (e) {
         toast('综述生成失败：' + String(e?.message || e));
       } finally {
@@ -4921,7 +5130,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
                 esc(e.basis || '无') +
                 '<button type="button" class="row-x" data-wb-fix="' +
                 esc(e.edgeId) +
-                '" title="人工修正关联">修</button></div>',
+                '" title="人工修正关联">修正</button></div>',
             )
             .join('');
         target.innerHTML =
@@ -5380,7 +5589,7 @@ function applyTabLayout() {
   if (IS_ELECTRON) applyContentViewLayout();
 }
 
-/** S2-2 学术检索侧栏：三源状态 + DOI 去重结果，每条挂 S1 卡片动作。 */
+/** S2-2 学术检索侧栏：三源状态 + 去重结果；C1 增摘要、排序筛选、勾选批量入库与分页。 */
 function renderScholarPanel(body) {
   const r = scholarResults;
   if (!r) {
@@ -5388,56 +5597,66 @@ function renderScholarPanel(body) {
       '<div class="panel-empty">尚无学术检索结果。在地址栏输入「论文: 查询词」或「scholar: 查询词」。</div>';
     return;
   }
+  const esc = (v) => escapeHtml(String(v ?? ''));
   const sourcesHtml = (r.sources || [])
     .map(
       (s) =>
         '<span class="chip' +
         (s.ok ? '' : ' off') +
         '">' +
-        escapeHtml(String(s.name)) +
+        esc(s.name) +
         ' · ' +
-        (s.ok ? escapeHtml(String(s.count ?? 0)) : '失败') +
+        (s.ok ? esc(s.count ?? 0) : '失败') +
         '</span>',
     )
     .join('');
-  const cardIdOf = (it) =>
-    it.doi ||
-    (it.source === 'arXiv'
-      ? String(it.url || '')
-          .split('/abs/')
-          .pop()
-      : '') ||
-    (it.source === 'PubMed' ? String(it.url || '').match(/\d+/)?.[0] : '');
-  const rowsHtml = (r.items || [])
+  const visible = scholarVisibleItems();
+  const rowsHtml = visible
     .map((it, index) => {
-      const cardId = cardIdOf(it);
+      const cardId = scholarCardId(it);
       const meta = [...(it.authors || [])].slice(0, 3).join('、');
+      const abstract = String(it.abstract || '').trim();
       return (
         '<article class="sw-card">' +
+        '<label class="sw-pick"' +
+        (cardId ? '' : ' hidden') +
+        '><input type="checkbox" data-scholar-pick="' +
+        esc(cardId) +
+        '"' +
+        (scholarView.selected.has(cardId) ? ' checked' : '') +
+        ' aria-label="选择第 ' +
+        (index + 1) +
+        ' 条" /></label>' +
         '<span class="sw-card-no">' +
         String(index + 1).padStart(2, '0') +
         '</span>' +
         '<div class="sw-card-main">' +
         '<span class="sw-kicker">' +
-        escapeHtml(String(it.source || 'SOURCE') + (it.year ? ' · ' + it.year : '')) +
-        (it.doi ? ' · ' + escapeHtml(it.doi) : '') +
+        esc(String(it.source || 'SOURCE') + (it.year ? ' · ' + it.year : '')) +
+        (it.doi ? ' · ' + esc(it.doi) : '') +
         '</span>' +
         '<span class="sw-title">' +
-        escapeHtml(it.title || '（无标题）') +
+        esc(it.title || '（无标题）') +
         '</span>' +
         '<span class="sw-meta">' +
-        escapeHtml(
-          meta + (it.venue ? ' · ' + it.venue : '') + (it.doi ? '' : ' · ' + (it.url || '')),
-        ) +
+        esc(meta + (it.venue ? ' · ' + it.venue : '') + (it.doi ? '' : ' · ' + (it.url || ''))) +
         '</span>' +
+        (abstract
+          ? '<span class="sw-abstract" title="' +
+            esc(abstract) +
+            '">' +
+            esc(abstract.slice(0, 260)) +
+            (abstract.length > 260 ? '…' : '') +
+            '</span>'
+          : '') +
         '</div>' +
         (cardId
           ? '<div class="sw-tools">' +
             '<button type="button" data-scholar-card="' +
-            escapeHtml(String(cardId)) +
+            esc(cardId) +
             '" title="论文卡片">卡</button>' +
             '<button type="button" data-scholar-store="' +
-            escapeHtml(String(cardId)) +
+            esc(cardId) +
             '" title="存入本地文献库">存</button>' +
             '</div>'
           : '') +
@@ -5445,15 +5664,32 @@ function renderScholarPanel(body) {
       );
     })
     .join('');
+  const pickedCount = scholarView.selected.size;
+  const opt = (value, label) =>
+    '<option value="' +
+    esc(value) +
+    '"' +
+    (scholarView.source === value ? ' selected' : '') +
+    '>' +
+    esc(label) +
+    '</option>';
+  const sortOpt = (value, label) =>
+    '<option value="' +
+    value +
+    '"' +
+    (scholarView.sort === value ? ' selected' : '') +
+    '>' +
+    label +
+    '</option>';
   body.innerHTML =
     '<div data-workbench>' +
     workbenchHead(
       '01',
       String(r.query || '学术检索'),
       '三源聚合 · 去重 ' +
-        escapeHtml(String(r.dedup?.before ?? 0)) +
+        esc(r.dedup?.before ?? 0) +
         ' → ' +
-        escapeHtml(String(r.dedup?.after ?? 0)) +
+        esc(r.dedup?.after ?? 0) +
         ' · 外发仅查询词，独立会话',
       'scholar',
     ) +
@@ -5461,39 +5697,94 @@ function renderScholarPanel(body) {
     sourcesHtml +
     '</div>' +
     '<section class="sw-section">' +
-    '<span class="sw-label">检索结果 · 三源去重</span>' +
+    '<span class="sw-label">检索结果 · 摘要 / 排序 / 批量入库</span>' +
+    '<div class="scholar-filters">' +
+    '<select id="scholarSource" aria-label="按来源筛选">' +
+    '<option value="">全部来源</option>' +
+    opt('OpenAlex', 'OpenAlex') +
+    opt('arXiv', 'arXiv') +
+    opt('PubMed', 'PubMed') +
+    '</select>' +
+    '<input id="scholarYear" type="number" min="1900" max="2100" placeholder="年份 ≥" value="' +
+    esc(scholarView.yearFrom) +
+    '" aria-label="起始年份" />' +
+    '<select id="scholarSort" aria-label="排序方式">' +
+    sortOpt('relevance', '相关度') +
+    sortOpt('year', '年份新→旧') +
+    sortOpt('citations', '引用数高→低') +
+    sortOpt('title', '标题 A→Z') +
+    '</select>' +
+    '<span class="muted">当前 <b id="scholarCount">' +
+    visible.length +
+    '</b> / ' +
+    (r.items || []).length +
+    ' 条</span>' +
+    '</div>' +
+    '<div class="sw-actions">' +
+    '<button class="btn ghost" type="button" id="scholarPickAll">全选当前</button>' +
+    '<button class="btn ghost" type="button" id="scholarStoreSelected">存入选中（<span id="scholarPickCount">' +
+    pickedCount +
+    '</span>）</button>' +
+    (r.page?.hasMore
+      ? '<button class="btn ghost" type="button" id="scholarMore">加载更多</button>'
+      : '') +
+    '</div>' +
     '<div class="sw-stack">' +
-    (rowsHtml || '<div class="muted">无结果（各来源状态见上）</div>') +
+    (rowsHtml ||
+      '<div class="muted">' +
+        ((r.items || []).length ? '当前筛选没有匹配条目' : '无结果（各来源状态见上）') +
+        '</div>') +
     '</div></section></div>';
   bindWorkbenchNav(body);
+  const rerender = () => renderPanel('scholar');
+  const sourceSel = $('scholarSource');
+  if (sourceSel)
+    sourceSel.addEventListener('change', () => {
+      scholarView.source = sourceSel.value;
+      rerender();
+    });
+  const yearInput = $('scholarYear');
+  if (yearInput)
+    yearInput.addEventListener('change', () => {
+      const n = Number(yearInput.value);
+      scholarView.yearFrom = Number.isFinite(n) && n > 0 ? String(Math.floor(n)) : '';
+      rerender();
+    });
+  const sortSel = $('scholarSort');
+  if (sortSel)
+    sortSel.addEventListener('change', () => {
+      scholarView.sort = sortSel.value;
+      rerender();
+    });
+  const visibleIds = visible.map(scholarCardId).filter(Boolean);
+  $('scholarPickAll')?.addEventListener('click', () => {
+    const allPicked = visibleIds.length && visibleIds.every((id) => scholarView.selected.has(id));
+    for (const id of visibleIds) {
+      if (allPicked) scholarView.selected.delete(id);
+      else scholarView.selected.add(id);
+    }
+    rerender();
+  });
+  $('scholarStoreSelected')?.addEventListener('click', () => void storeSelectedScholar());
+  $('scholarMore')?.addEventListener('click', () => void loadMoreScholar());
+  body.querySelectorAll('[data-scholar-pick]').forEach((box) =>
+    box.addEventListener('change', () => {
+      const id = box.dataset.scholarPick;
+      if (box.checked) scholarView.selected.add(id);
+      else scholarView.selected.delete(id);
+      const counter = $('scholarPickCount');
+      if (counter) counter.textContent = String(scholarView.selected.size);
+    }),
+  );
   body.querySelectorAll('[data-scholar-card]').forEach((btn) => {
     btn.addEventListener('click', () => void openScholarCard(btn.dataset.scholarCard));
   });
   body.querySelectorAll('[data-scholar-store]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const id = btn.dataset.scholarStore;
-      const found = (r?.items || []).find(
-        (it) =>
-          (it.doi || '').toLowerCase() === String(id).toLowerCase() ||
-          String(it.url || '').includes(String(id)),
-      );
-      if (found) {
-        void addCardToLibrary({
-          ok: true,
-          identifier: {
-            kind: found.doi ? 'doi' : found.source === 'arXiv' ? 'arxiv' : 'pmid',
-            value: id,
-          },
-          title: found.title,
-          authors: Array.isArray(found.authors) ? found.authors : [],
-          year: found.year || null,
-          venue: found.venue || '',
-          citations: found.citations ?? null,
-          oaUrl: found.oaUrl || '',
-          source: found.source || '',
-          url: found.url || '',
-        });
-      } else void openScholarCard(id);
+      const found = (r?.items || []).find((it) => scholarCardId(it) === id);
+      if (found) void addCardToLibrary(scholarItemToCard(found, id));
+      else void openScholarCard(id);
     });
   });
 }
@@ -7620,6 +7911,11 @@ async function renderScholarSetting() {
         openDrawer('library');
       });
     }
+    const openWb = $('openWorkbenchBtn');
+    if (openWb && !openWb.dataset.bound) {
+      openWb.dataset.bound = '1';
+      openWb.addEventListener('click', () => openDrawer('workbench'));
+    }
   } catch (e) {
     stateEl.textContent = '学术状态读取失败：' + String(e?.message || e);
   }
@@ -8228,7 +8524,7 @@ function renderSettingsPanel(body) {
           <button type="button" data-scholar="off" id="scholarOff">关（默认）</button>
         </div>
         <div class="muted">开启后仅向 api.crossref.org / api.openalex.org / export.arxiv.org / api.unpaywall.org / eutils.ncbi.nlm.nih.gov 发送查询词或 DOI，绝不含页面正文、Cookie 与令牌；学术请求走独立会话，不复用网页登录态。审计只记归因，可一键回滚到零外发。</div>
-        <div class="cli-security-actions"><button type="button" id="openLibraryBtn" class="btn ghost">打开本地文献库（零外发）</button></div>
+        <div class="cli-security-actions"><button type="button" id="openLibraryBtn" class="btn ghost">打开本地文献库（零外发）</button><button type="button" id="openWorkbenchBtn" class="btn ghost">打开学生工作台（四步综述）</button></div>
       </div>
       <div class="set-row col">
         <div class="lbl">本机审计<small>只记录本机命令的归因（时间/事件/来源/应用/结果），不记命令正文与返回值，只存在这台设备上、绝不外发。链式摘要可检出篡改与截断；可显式导出 JSONL 供评审核对，也可随时清空。</small></div>
@@ -11630,9 +11926,23 @@ function bindEvents() {
   $('btnPrint').addEventListener('click', openPrintModal);
   $('btnTranslate').addEventListener('click', openTranslateModal);
   $('btnReader').addEventListener('click', () => toggleReaderMode());
+  // 学术入口智能路由：有交付物 → 工作台（用户上次的任务在那），否则 → 检索；馆藏仍在分段导航可达。
   $('btnScholar').addEventListener('click', () => {
-    void refreshLibrary();
-    openDrawer('library');
+    void (async () => {
+      try {
+        if (window.omnibox?.wbArtifactList) {
+          const r = await window.omnibox.wbArtifactList({});
+          if ((r?.items || []).length > 0) {
+            openDrawer('workbench');
+            return;
+          }
+        }
+      } catch (_) {
+        // 读不到交付物时退回检索，不阻断入口
+      }
+      void refreshLibrary();
+      openDrawer('scholar');
+    })();
   });
   $('btnDevTools').addEventListener('click', toggleDevTools);
   $('backdrop').addEventListener('click', closeDrawer);

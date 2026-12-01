@@ -355,9 +355,18 @@ export async function selfTest(deps) {
         scoped: has('[data-workbench]'),
         steps: root ? root.querySelectorAll('.wb-step').length : 0,
         onStep: has('.wb-step.is-on'),
+        stepButtons: root ? root.querySelectorAll('button[data-wb-step]').length : 0,
+        explain: has('.wb-explain'),
+        filters: has('.wb-filters'),
+        guide: has('#wbGuide'),
+        help: root ? root.querySelectorAll('.wb-help > div').length : 0,
         templates: root ? root.querySelectorAll('[data-wb-tpl]').length : 0,
         pressed: has('[data-wb-tpl][aria-pressed="true"]'),
         run: has('#wbRunReview'),
+        privacy: has('#wbPrivacy'),
+        privacyText: root && root.querySelector('#wbPrivacy') ? root.querySelector('#wbPrivacy').innerText : '',
+        codes: root ? (root.innerText.match(/A-0[134]|S5-3/g) || []).length : -1,
+        headIndex: root && root.querySelector('.sw-index') ? root.querySelector('.sw-index').innerText : '',
         exampleBefore: before,
         exampleAfter: after ? after.value : null,
       });
@@ -368,13 +377,21 @@ export async function selfTest(deps) {
       wbUi.scoped &&
       wbUi.steps === 4 &&
       wbUi.onStep &&
+      wbUi.stepButtons === 4 &&
+      wbUi.explain &&
+      wbUi.filters &&
+      wbUi.guide &&
+      wbUi.help === 4 &&
       wbUi.templates === 4 &&
       wbUi.pressed &&
       wbUi.run &&
+      wbUi.privacy &&
+      wbUi.codes === 0 &&
+      wbUi.headIndex.includes("04 / 04") &&
       wbUi.exampleAfter &&
       wbUi.exampleAfter.length > 0;
     log(`S7 学生工作台 UI：${wbOk ? "OK" : "FAIL"} · ` + JSON.stringify(wbUi));
-    if (!wbOk) throw new Error("S7 学生工作台 UI 渲染或示例填充异常");
+    if (!wbOk) throw new Error("S7 学生工作台 UI 渲染或示例填充异常（P1 语义/隐私胶囊）");
 
     // 多 AI 圆桌：入口 / 面板 / 嘉宾预设都要在真实 Electron UI 里可渲染
     const rtUi = JSON.parse(
