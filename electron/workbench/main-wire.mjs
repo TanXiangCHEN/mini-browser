@@ -109,8 +109,20 @@ export function setupWorkbench({
     trace.correct(edgeId, patch || {}),
   );
 
-  // S5-3 综述流水线
-  register("workbench:review-run", (input) => review.run(input));
+  // S5-3 综述流水线：选中模板时把 A-01 角色草稿注入，综述按模板分工展开。
+  // 只传 id/name/roles（提示文字），不传 adapter/端点/密钥；未知模板明确失败，不静默降级。
+  register("workbench:review-run", (input) => {
+    let template = null;
+    if (input?.templateId) {
+      try {
+        const t = getTemplate(input.templateId);
+        template = { id: t.id, name: t.name, roles: t.roles };
+      } catch (e) {
+        return { ok: false, error: e?.message || "未知模板" };
+      }
+    }
+    return review.run({ ...input, template });
+  });
 
   return { artifacts, trace, review };
 }

@@ -104,6 +104,11 @@ export function createReviewPipeline(deps = {}) {
         index: index + 1,
         title: clean(item.title, 300),
         identifier: clean(item.identifier?.value ?? item.doi ?? item.id, 160),
+        // 保留标识符类型供本地入库构造卡片；缺失时从 DOI 形态推断，绝不猜其它类型。
+        identifierKind: clean(
+          item.identifier?.kind ?? (/^10\./i.test(String(item.doi || "")) ? "doi" : ""),
+          16,
+        ),
         year: Number(item.year) || "",
         authors: Array.isArray(item.authors)
           ? item.authors.slice(0, 8).join("; ")
@@ -162,8 +167,10 @@ export function createReviewPipeline(deps = {}) {
     return lines.join("\r\n") + "\r\n";
   }
 
-  /** 阶段四：带句级引用的综述草稿。每条结论附 [n] → identifier/anchor。 */
-  function draft(structured, collected) {
+  /** 阶段四：带句级引用的综述草稿。每条结论附 [n] → identifier/anchor。
+   * 传入 template 时追加「角色分工」段：只写模板自带的 hint/challengeDuty，
+   * 不替角色编造结论；角色草稿来自 A-01，综述结论仍只来自检索条目。 */
+  function draft(structured, collected, template = null) {
     const rows = structured.rows || [];
     if (!rows.length) return { ok: false, error: "NO_INCLUDED_ITEMS", text: "" };
     const parts = [
@@ -211,6 +218,22 @@ export function createReviewPipeline(deps = {}) {
           (c.anchor ? " · " + c.anchor : ""),
       );
     }
+    if (template && Array.isArray(template.roles) && template.roles.length) {
+      parts.push("", "## 角色分工（" + clean(template.name, 80) + "）", "");
+      for (const role of template.roles) {
+        parts.push(
+          "- **" +
+            clean(role.role, 40) +
+            "**：" +
+            clean(role.hint, 240) +
+            (role.challengeDuty ? " 质疑职责：" + clean(role.challengeDuty, 240) : ""),
+        );
+      }
+      parts.push(
+        "",
+        "> 角色分工来自所选模板，仅作协作提示；上方纳入结论仍只来自检索条目，未经角色确认。",
+      );
+    }
     parts.push(
       "",
       "> 本草稿仅汇总检索到的条目与字段；未提供的样本量/方法/锚点保持空缺，不做推断。",
@@ -224,10 +247,13 @@ export function createReviewPipeline(deps = {}) {
     if (!collected.ok) return { ...collected, stage: "collect" };
     const structured = extract(collected);
     const csv = toCsv(structured);
-    const review = draft(structured, collected);
+    // 模板联动：template 来自 A-01 getTemplate（主进程注入），只取角色提示，不预设结论。
+    const template = input.template && typeof input.template === "object" ? input.template : null;
+    const review = draft(structured, collected, template);
     if (!review.ok) return { ...review, stage: "draft", collected, structured, csv };
 
     let artifactId = "";
+    let csvArtifactId = "";
     if (deps.artifacts) {
       const saved = deps.artifacts.add({
         title: clean(input.title, 120) || "综述：" + collected.question.slice(0, 60),
@@ -240,7 +266,7 @@ export function createReviewPipeline(deps = {}) {
       });
       if (!saved.ok) return { ok: false, error: saved.error, stage: "artifact" };
       artifactId = saved.artifactId;
-      deps.artifacts.add({
+      const csvSaved = deps.artifacts.add({
         title: "结构化提取表",
         kind: "csv",
         taskId: clean(input.taskId, 80),
@@ -249,6 +275,7 @@ export function createReviewPipeline(deps = {}) {
         source: "S5-3 结构化提取",
         content: csv,
       });
+      if (csvSaved.ok) csvArtifactId = csvSaved.artifactId;
     }
 
     if (deps.trace && artifactId) {
@@ -274,12 +301,34 @@ export function createReviewPipeline(deps = {}) {
           artifactId,
         });
       }
+      // 模板联动：质疑员对「缺样本量/方法/锚点」的条目留一条真实质疑边。
+      // 质疑依据是字段缺失这一事实，不是编造结论；无模板时不额外造边。
+      const challenger = template?.roles?.find((r) => /质疑/.test(String(r?.role || "")));
+      if (challenger) {
+        for (const r of structured.rows || []) {
+          if (r.sample && r.method && r.anchor) continue;
+          deps.trace.record({
+            kind: "challenge",
+            from: { type: "claim", id: "claim-" + r.index },
+            to: { type: "challenge", id: "gap-" + r.index },
+            actor: clean(input.by, 40) || "综述流水线",
+            role: String(challenger.role).slice(0, 40),
+            basis:
+              [!r.sample && "样本量", !r.method && "方法", !r.anchor && "句级锚点"]
+                .filter(Boolean)
+                .join("/") + "缺失",
+            artifactId,
+          });
+        }
+      }
     }
 
     return {
       ok: true,
       question: collected.question,
       artifactId,
+      csvArtifactId,
+      templateId: clean(template?.id, 40),
       review,
       structured,
       csv,

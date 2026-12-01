@@ -4658,10 +4658,34 @@ function bindWorkbenchNav(body) {
   );
 }
 
-/** S5-1/3/4 学生工作台：模板化角色协作 + 综述流水线 + 交付物区 + 轨迹回查 */
+/** S5-1/3/4 学生工作台：模板化角色协作 + 综述流水线 + 交付物区 + 轨迹回查。
+ *  S7 完善：操作入口补全（验收/导出/删除/核验/修正）、模板×综述联动、
+ *  草稿可编辑导出入库、一页式向导与空态示例。 */
 let workbenchTemplates = null;
 let workbenchArtifacts = [];
 let workbenchTrace = null;
+let workbenchTemplateId = 'paper';
+let workbenchReview = null; // 最近一次综述结果（草稿/CSV/结构化行，供编辑导出入库）
+let workbenchReviewArtifact = ''; // 最近一次综述的 artifactId（编辑后追加版本）
+let workbenchWizard = 1; // 一页式向导当前步骤 1-4
+
+/** 工作台本地文件下载：仅用已生成的文本载荷，不读任何本地路径。 */
+function wbDownloadText(text, filename, mime) {
+  try {
+    const url = URL.createObjectURL(new Blob([text], { type: mime || 'text/plain' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 async function renderWorkbenchPanel(body, opts = {}) {
   const esc = (v) => escapeHtml(String(v ?? ''));
   if (!window.omnibox?.wbTemplates) {
@@ -4683,20 +4707,24 @@ async function renderWorkbenchPanel(body, opts = {}) {
   } catch (e) {
     workbenchArtifacts = [];
   }
+  const activeTpl = opts.templateId || workbenchTemplateId;
+  workbenchTemplateId = activeTpl;
   const tplCards = workbenchTemplates
     .map(
       (t) =>
-        '<button type="button" class="sw-card wb-tpl" data-wb-tpl="' +
+        '<div class="sw-card wb-tpl" data-wb-tpl="' +
         esc(t.id) +
-        '" aria-pressed="' +
-        (opts.templateId === t.id ? 'true' : 'false') +
+        '" role="button" tabindex="0" aria-pressed="' +
+        (activeTpl === t.id ? 'true' : 'false') +
         '"><span class="sw-card-no">' +
         esc(String(t.roleCount).padStart(2, '0')) +
         '</span><span class="sw-card-main"><span class="sw-title">' +
         esc(t.name) +
         '</span><span class="sw-meta">' +
         esc(t.description) +
-        '</span></span></button>',
+        '</span></span><span class="sw-tools"><button type="button" data-wb-tpl-detail="' +
+        esc(t.id) +
+        '" title="展开角色草稿">角色</button></span></div>',
     )
     .join('');
   const artifactRows = workbenchArtifacts
@@ -4716,11 +4744,51 @@ async function renderWorkbenchPanel(body, opts = {}) {
         esc(a.id) +
         '" title="预览">看</button><button type="button" data-wb-trace="' +
         esc(a.id) +
-        '" title="回查轨迹">链</button></span></article>',
+        '" title="回查轨迹">链</button><button type="button" data-wb-export="' +
+        esc(a.id) +
+        '" title="导出到本地文件">导</button><button type="button" data-wb-accept="' +
+        esc(a.id) +
+        '" title="验收通过">过</button><button type="button" data-wb-reject="' +
+        esc(a.id) +
+        '" title="驳回">驳</button><button type="button" data-wb-remove="' +
+        esc(a.id) +
+        '" title="删除（需确认 ID）">删</button></span></article>',
     )
     .join('');
+  const step = (n, label) =>
+    '<span class="wb-step' +
+    (workbenchWizard === n ? ' is-on' : '') +
+    '"><b>' +
+    n +
+    '</b>' +
+    label +
+    '</span>';
+  const firstTime = !workbenchReview && workbenchArtifacts.length === 0;
+  const draftHtml = workbenchReview
+    ? '<div class="sw-section"><span class="sw-label">③ 综述草稿（可编辑，保存即追加版本）</span>' +
+      '<textarea id="wbDraft" class="sw-command wb-draft" rows="12" spellcheck="false">' +
+      esc(workbenchReview.review?.text || '') +
+      '</textarea>' +
+      '<div class="wb-actions">' +
+      '<button type="button" class="ag-btn" id="wbDraftSave">保存新版本</button>' +
+      '<button type="button" class="ag-btn" id="wbDraftExport">导出 Markdown</button>' +
+      '<button type="button" class="ag-btn" id="wbCsvExport">导出 CSV</button>' +
+      '<button type="button" class="ag-btn" id="wbBatchImport">批量入库</button>' +
+      '</div><p class="muted">入库只写本地文献库；重复标识符自动去重，逐条可核。</p></div>'
+    : '';
   body.innerHTML =
+    '<div data-workbench>' +
     workbenchHead('04', '学生工作台', '模板化协作 · 综述流水线 · 交付物可回查', 'workbench') +
+    '<div class="wb-steps" aria-label="工作台流程">' +
+    step(1, '选模板') +
+    step(2, '填问题') +
+    step(3, '生成编辑') +
+    step(4, '验收入库') +
+    '</div>' +
+    (firstTime
+      ? '<div class="sw-note wb-hint">第一次用？先选模板、填研究问题，再生成综述；所有结果都留在本地。' +
+        '<button type="button" class="ag-btn" id="wbExample">填入示例</button></div>'
+      : '') +
     '<div class="sw-section"><span class="sw-label">① 选择协作模板（A-01）</span>' +
     '<div class="sw-stack">' +
     (tplCards || '<div class="muted">暂无模板</div>') +
@@ -4732,17 +4800,47 @@ async function renderWorkbenchPanel(body, opts = {}) {
     '<input id="wbExclude" class="sw-command" type="text" placeholder="排除词（逗号分隔，可留空）" maxlength="200" />' +
     '<button type="button" class="ag-btn primary" id="wbRunReview">生成综述</button>' +
     '</div><p class="muted">学术增强关闭时零外发；结果落本地交付物区，可逐条回查引用。</p></div>' +
-    '<div class="sw-section"><span class="sw-label">③ 交付物区（A-03）</span>' +
+    draftHtml +
+    '<div class="sw-section"><span class="sw-label">④ 交付物区（A-03）</span>' +
     '<div class="sw-stack">' +
     (artifactRows || '<div class="muted">尚无交付物，先运行一次综述。</div>') +
     '</div></div>' +
-    '<div class="sw-section" id="wbTraceHost" hidden><span class="sw-label">④ 轨迹回查（A-04）</span><div id="wbTraceBody"></div></div>';
+    '<div class="sw-section" id="wbTraceHost" hidden><span class="sw-label">⑤ 轨迹回查（A-04）</span>' +
+    '<div class="wb-actions"><button type="button" class="ag-btn" id="wbTraceVerify">核验轨迹</button></div>' +
+    '<div id="wbTraceBody"></div></div>' +
+    '</div>';
   bindWorkbenchNav(body);
-  body
-    .querySelectorAll('[data-wb-tpl]')
-    .forEach((btn) =>
-      btn.addEventListener('click', () => void applyWorkbenchTemplate(btn.dataset.wbTpl, body)),
-    );
+  body.querySelectorAll('[data-wb-tpl]').forEach((card) => {
+    const choose = () => {
+      workbenchTemplateId = card.dataset.wbTpl;
+      workbenchWizard = 2;
+      void renderWorkbenchPanel(body);
+    };
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-wb-tpl-detail]')) return;
+      choose();
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        choose();
+      }
+    });
+  });
+  body.querySelectorAll('[data-wb-tpl-detail]').forEach((btn) =>
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void applyWorkbenchTemplate(btn.dataset.wbTplDetail, body);
+    }),
+  );
+  body.querySelector('#wbExample')?.addEventListener('click', () => {
+    const q = body.querySelector('#wbQuestion');
+    const inc = body.querySelector('#wbInclude');
+    if (q) q.value = '大语言模型检索增强生成的最新进展';
+    if (inc) inc.value = 'RAG,检索增强';
+    workbenchWizard = 2;
+    toast('已填入示例，点「生成综述」即可运行（学术增强关闭时不会外发）');
+  });
   const run = body.querySelector('#wbRunReview');
   if (run)
     run.addEventListener('click', async () => {
@@ -4762,12 +4860,23 @@ async function renderWorkbenchPanel(body, opts = {}) {
           exclude: split('#wbExclude'),
           limit: 30,
           by: '用户',
+          templateId: workbenchTemplateId,
         });
         if (!r?.ok) {
           toast('综述生成失败：' + String(r?.error || '未知原因'));
           return;
         }
-        toast('综述已生成，交付物 ' + r.artifactId);
+        workbenchReview = r;
+        workbenchReviewArtifact = r.artifactId || '';
+        workbenchWizard = 3;
+        toast(
+          '综述已生成：' +
+            (r.collected?.items || 0) +
+            ' 篇纳入 · ' +
+            (r.collected?.excluded || 0) +
+            ' 篇排除 · 交付物 ' +
+            r.artifactId,
+        );
         await renderWorkbenchPanel(body);
       } catch (e) {
         toast('综述生成失败：' + String(e?.message || e));
@@ -4810,7 +4919,9 @@ async function renderWorkbenchPanel(body, opts = {}) {
                 esc(e.actor) +
                 ' · 依据：' +
                 esc(e.basis || '无') +
-                '</div>',
+                '<button type="button" class="row-x" data-wb-fix="' +
+                esc(e.edgeId) +
+                '" title="人工修正关联">修</button></div>',
             )
             .join('');
         target.innerHTML =
@@ -4822,6 +4933,240 @@ async function renderWorkbenchPanel(body, opts = {}) {
       } catch (e) {
         toast('轨迹回查失败：' + String(e?.message || e));
       }
+    }),
+  );
+
+  // 草稿编辑：保存即追加新版本（原版本保留，验收后不可再改）
+  body.querySelector('#wbDraftSave')?.addEventListener('click', () => {
+    const id = workbenchReviewArtifact;
+    if (!id) return toast('没有可保存的综述交付物');
+    const content = String(body.querySelector('#wbDraft')?.value || '');
+    void (async () => {
+      try {
+        const r = await window.omnibox.wbArtifactAttach(id, {
+          content,
+          by: '用户',
+          source: '工作台草稿编辑',
+        });
+        if (!r?.ok) return toast('保存失败：' + String(r?.error || ''));
+        toast('已保存为新版本 v' + r.version);
+        await renderWorkbenchPanel(body);
+      } catch (e) {
+        toast('保存失败：' + String(e?.message || e));
+      }
+    })();
+  });
+  // 导出：从交付区读回最新内容，浏览器内下载，不经过文件系统写权限
+  const exportArtifact = async (id) => {
+    if (!id) return toast('没有可导出的交付物');
+    try {
+      const r = await window.omnibox.wbArtifactExport(id);
+      if (!r?.ok) return toast('导出失败：' + String(r?.error || ''));
+      if (!wbDownloadText(r.content || '', r.fileName || 'artifact.md', r.mime)) {
+        toast('导出失败：浏览器不支持文件下载');
+        return;
+      }
+      workbenchWizard = 4;
+      toast('已导出 ' + r.fileName);
+    } catch (e) {
+      toast('导出失败：' + String(e?.message || e));
+    }
+  };
+  body.querySelector('#wbDraftExport')?.addEventListener('click', () => {
+    void exportArtifact(workbenchReviewArtifact);
+  });
+  body.querySelector('#wbCsvExport')?.addEventListener('click', () => {
+    void exportArtifact(workbenchReview?.csvArtifactId || '');
+  });
+  body
+    .querySelectorAll('[data-wb-export]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => void exportArtifact(btn.dataset.wbExport)),
+    );
+
+  // 批量入库：结构化行 → 本地 libraryAdd；先展示清单让用户显式确认，逐条可核
+  body.querySelector('#wbBatchImport')?.addEventListener('click', () => {
+    const rows = workbenchReview?.structured?.rows || [];
+    if (!rows.length) return toast('没有可入库的条目');
+    const list = rows
+      .map(
+        (r, i) =>
+          '<label><input type="checkbox" name="row' +
+          i +
+          '" checked /> ' +
+          esc('[' + (i + 1) + '] ' + (r.title || '未命名') + ' · ' + (r.identifier || '无标识符')) +
+          '</label>',
+      )
+      .join('');
+    openModal({
+      title: '批量入库（仅写本地文献库）',
+      bodyHTML:
+        '<p class="muted">勾选要入库的条目。重复标识符会自动去重，不覆盖已有笔记与标签。</p>' +
+        '<div class="wb-import-list">' +
+        list +
+        '</div>',
+      okText: '确认入库',
+      onSubmit: (values) => {
+        const picked = rows.filter((_, i) => values['row' + i] === 'on');
+        if (!picked.length) {
+          toast('未勾选任何条目');
+          return false;
+        }
+        void (async () => {
+          let added = 0;
+          let duplicated = 0;
+          let failed = 0;
+          for (const r of picked) {
+            try {
+              const kind = /^(doi|arxiv|pmid|pmcid)$/i.test(r.identifierKind || '')
+                ? r.identifierKind.toLowerCase()
+                : 'doi';
+              const card = {
+                identifier: { kind, value: String(r.identifier || '') },
+                title: String(r.title || ''),
+                authors: String(r.authors || '')
+                  .split(/;\s*/)
+                  .map((x) => x.trim())
+                  .filter(Boolean),
+                year: r.year || null,
+                venue: String(r.venue || ''),
+                source: String(r.source || '综述流水线'),
+              };
+              const res = await window.omnibox.libraryAdd(card, ['综述入库']);
+              if (!res?.ok) failed += 1;
+              else if (res.duplicate) duplicated += 1;
+              else added += 1;
+            } catch (_) {
+              failed += 1;
+            }
+          }
+          workbenchWizard = 4;
+          toast(
+            '入库完成：新增 ' +
+              added +
+              ' · 重复 ' +
+              duplicated +
+              (failed ? ' · 失败 ' + failed : ''),
+          );
+        })();
+      },
+    });
+  });
+
+  // 验收 / 驳回：验收员动作，仅改状态；已验收的交付物由后端拒绝再追加版本
+  const reviewAction = (id, action) => {
+    openModal({
+      title: action === 'accept' ? '验收交付物' : '驳回交付物',
+      bodyHTML:
+        '<label>验收人<input name="by" maxlength="40" value="用户" /></label>' +
+        '<label>说明<textarea name="note" maxlength="500" rows="3" placeholder="验收依据或驳回原因"></textarea></label>',
+      okText: action === 'accept' ? '确认通过' : '确认驳回',
+      onSubmit: (values) => {
+        void (async () => {
+          try {
+            const r = await window.omnibox.wbArtifactReview(id, action, {
+              by: String(values.by || '用户').trim() || '用户',
+              note: String(values.note || ''),
+            });
+            if (!r?.ok) return toast('验收失败：' + String(r?.error || ''));
+            workbenchWizard = 4;
+            toast(action === 'accept' ? '已验收通过' : '已驳回');
+            await renderWorkbenchPanel(body);
+          } catch (e) {
+            toast('验收失败：' + String(e?.message || e));
+          }
+        })();
+      },
+    });
+  };
+  body
+    .querySelectorAll('[data-wb-accept]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => reviewAction(btn.dataset.wbAccept, 'accept')),
+    );
+  body
+    .querySelectorAll('[data-wb-reject]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => reviewAction(btn.dataset.wbReject, 'reject')),
+    );
+
+  // 删除：严格确认闸——必须手动输入完整 artifactId，错一个字符都不删
+  body.querySelectorAll('[data-wb-remove]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.wbRemove;
+      openModal({
+        title: '删除交付物（不可撤销）',
+        bodyHTML:
+          '<p class="muted">请输入完整交付物 ID 确认删除：<code>' +
+          esc(id) +
+          '</code></p><label>确认 ID<input name="confirmId" maxlength="80" autocomplete="off" /></label>',
+        okText: '确认删除',
+        onSubmit: (values) => {
+          if (String(values.confirmId || '') !== id) {
+            toast('确认 ID 不一致，已取消删除');
+            return false;
+          }
+          void (async () => {
+            try {
+              const r = await window.omnibox.wbArtifactRemove(id, id);
+              if (!r?.ok) return toast('删除失败：' + String(r?.error || ''));
+              if (workbenchReviewArtifact === id) {
+                workbenchReviewArtifact = '';
+                workbenchReview = null;
+              }
+              toast('已删除交付物');
+              await renderWorkbenchPanel(body);
+            } catch (e) {
+              toast('删除失败：' + String(e?.message || e));
+            }
+          })();
+        },
+      });
+    }),
+  );
+
+  body.querySelector('#wbTraceVerify')?.addEventListener('click', () => {
+    void (async () => {
+      try {
+        const r = await window.omnibox.wbTraceVerify();
+        if (!r) return toast('轨迹核验失败');
+        toast(
+          r.ok
+            ? '轨迹核验通过：' + r.edgeCount + ' 条边均有归因与依据'
+            : '轨迹核验发现 ' + r.dirty.length + ' 条脏边',
+        );
+      } catch (e) {
+        toast('轨迹核验失败：' + String(e?.message || e));
+      }
+    })();
+  });
+  body.querySelectorAll('[data-wb-fix]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const edgeId = btn.dataset.wbFix;
+      openModal({
+        title: '人工修正轨迹关联',
+        bodyHTML:
+          '<p class="muted">只修正关系指向与依据归因，不改写原文；修正前后都会留痕。</p>' +
+          '<label>依据锚点<input name="basis" maxlength="200" placeholder="如 p1-b2-s3" /></label>' +
+          '<label>修正人<input name="actor" maxlength="40" value="用户" /></label>' +
+          '<label>修正理由<input name="reason" maxlength="300" /></label>',
+        okText: '确认修正',
+        onSubmit: (values) => {
+          void (async () => {
+            try {
+              const r = await window.omnibox.wbTraceCorrect(edgeId, {
+                basis: String(values.basis || '').trim(),
+                actor: String(values.actor || '用户').trim() || '用户',
+                reason: String(values.reason || ''),
+              });
+              if (!r?.ok) return toast('修正失败：' + String(r?.error || ''));
+              toast('已修正并留痕');
+            } catch (e) {
+              toast('修正失败：' + String(e?.message || e));
+            }
+          })();
+        },
+      });
     }),
   );
 }

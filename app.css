@@ -9306,6 +9306,11 @@ html[data-theme='light'] [data-workbench] {
   align-items: center;
   gap: var(--sp-2);
   margin-bottom: var(--sp-3);
+  /* 抽屉 top:0 覆盖整窗，系统 caption buttons 以 overlay 叠在右上角。
+     学术面板无 .panel-head，抬头刻度须自己按 WCO 安全区让位，
+     否则 LOCAL-FIRST SCHOLAR 被系统按钮遮挡（"再次遮挡"复发）。
+     Web 模式 env 不生效，表达式退化为 0，排版不变。 */
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
   font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
   font-size: var(--fs-xs);
   letter-spacing: 0.12em;
@@ -9339,7 +9344,8 @@ html[data-theme='light'] [data-workbench] {
 /* 右侧刻度尺：01—04 微型标记，纯装饰 */
 [data-workbench] .sw-scale {
   position: absolute;
-  right: 0;
+  /* 同 sw-index：右侧刻度须避开系统 caption buttons 的 overlay 区域 */
+  right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
   top: var(--sp-4);
   display: flex;
   flex-direction: column;
@@ -9366,12 +9372,12 @@ html[data-theme='light'] [data-workbench] {
   background: var(--sw-accent);
 }
 
-/* 胶囊分段控件：当前面板高亮，点击切换检索/馆藏/问答 */
+/* 胶囊分段控件：当前面板高亮，点击切换检索/馆藏/问答/工作台 */
 [data-workbench] .sw-segments {
   position: relative;
   isolation: isolate;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 2px;
   padding: 3px;
   margin-bottom: var(--sp-5);
@@ -9934,4 +9940,104 @@ html[data-theme='light'] [data-workbench] {
     flex-direction: column;
     align-items: flex-start;
   }
+}
+
+/* 学生工作台流程向导与操作区（S7 完善）：全部复用 --sw-* 局部 token。 */
+[data-workbench] .wb-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-5);
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--sw-line);
+  border-radius: var(--r-lg);
+  background: var(--sw-glass);
+  box-shadow: var(--sw-specular), var(--sw-elev-1);
+}
+[data-workbench] .wb-step {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  font-size: var(--fs-xs);
+  color: var(--sw-ink-3);
+  letter-spacing: 0.04em;
+}
+[data-workbench] .wb-step b {
+  display: grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  border: 1px solid var(--sw-line-strong);
+  border-radius: var(--r-sm);
+  font-family: var(--sw-serif);
+  font-weight: 400;
+}
+[data-workbench] .wb-step.is-on {
+  color: var(--sw-accent);
+}
+[data-workbench] .wb-step.is-on b {
+  border-color: var(--sw-accent);
+  background: color-mix(in srgb, var(--sw-accent) 12%, transparent);
+}
+[data-workbench] .wb-hint {
+  flex-wrap: wrap;
+  align-items: center;
+  border-color: var(--sw-accent);
+}
+[data-workbench] .wb-hint .ag-btn {
+  margin-left: auto;
+}
+[data-workbench] .wb-review-form {
+  display: flex;
+  flex-direction: column;
+}
+[data-workbench] .wb-review-form .sw-command {
+  width: 100%;
+  box-sizing: border-box;
+}
+[data-workbench] .wb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+[data-workbench] .wb-draft {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 160px;
+  resize: vertical;
+  font-family: var(--sw-serif);
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+  color: var(--sw-ink);
+}
+[data-workbench] .wb-import-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  max-height: 320px;
+  overflow-y: auto;
+  font-size: var(--fs-xs);
+  color: var(--sw-ink-2);
+}
+[data-workbench] .wb-import-list label {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  cursor: pointer;
+}
+[data-workbench] .wb-preview {
+  max-height: 60vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: var(--fs-sm);
+  line-height: 1.7;
+}
+[data-workbench] .wb-tpl[aria-pressed='true'] {
+  border-color: var(--sw-accent);
+  box-shadow:
+    var(--sw-specular),
+    0 0 0 2px color-mix(in srgb, var(--sw-accent) 18%, transparent);
 }

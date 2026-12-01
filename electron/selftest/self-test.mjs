@@ -293,6 +293,89 @@ export async function selfTest(deps) {
     if (before === true && during === false && after === true) log("遮罩层切换：OK");
     else log("遮罩层切换：异常");
 
+    // 学术面板抽屉：抬头刻度与右侧刻度须按 WCO 安全区让位，不被系统 caption buttons 遮挡。
+    // 真机计算样式里 env(titlebar-area-x/width) 有效；Web 模式退化为 0 也不影响排版。
+    await deps.win.webContents.executeJavaScript(`openDrawer('library')`);
+    await new Promise((r) => setTimeout(r, 200));
+    const swProbe = await deps.win.webContents.executeJavaScript(`(() => {
+      const root = document.getElementById('panelBody');
+      const idx = root && root.querySelector('.sw-index');
+      const em = idx && idx.querySelector('em');
+      const scale = root && root.querySelector('.sw-scale');
+      if (!idx || !em || !scale) return { missing: true };
+      const ci = getComputedStyle(idx), cs = getComputedStyle(scale);
+      // 测内容实际右边界（em 是 LOCAL-FIRST SCHOLAR，曾被 caption buttons 盖住），
+      // 容器盒子本身仍撑满 panel-body，不能拿盒子右边界判遮挡。
+      const re = em.getBoundingClientRect(), rs = scale.getBoundingClientRect();
+      return {
+        idxPadRight: parseFloat(ci.paddingRight) || 0,
+        scaleRight: parseFloat(cs.right) || 0,
+        emRight: Math.round(re.right),
+        scaleRightEdge: Math.round(rs.right),
+        winW: window.innerWidth,
+      };
+    })()`);
+    const swShot = process.env.OMNIBOX_SCHOLAR_SHOT;
+    if (swShot) {
+      await new Promise((r) => setTimeout(r, 350));
+      writeFileSync(swShot, (await deps.win.webContents.capturePage()).toPNG());
+      log(`学术面板抬头让位截图：${swShot}`);
+    }
+    await deps.win.webContents.executeJavaScript(`closeDrawer()`);
+    if (swProbe.missing) log("学术面板抬头让位：FAIL · 抬头节点缺失");
+    else {
+      const okPad = swProbe.idxPadRight > 0;
+      const okScale = swProbe.scaleRight > 0;
+      // 抬头文字与右侧刻度须同处一条让位后的右边界（对齐），且都落在窗口内。
+      const okAligned =
+        Math.abs(swProbe.emRight - swProbe.scaleRightEdge) <= 4 &&
+        swProbe.emRight < swProbe.winW &&
+        swProbe.scaleRightEdge < swProbe.winW;
+      log(
+        `学术面板抬头让位：${okPad && okScale && okAligned ? "OK" : "FAIL"} · ` +
+          `idxPad=${swProbe.idxPadRight} scaleRight=${swProbe.scaleRight} ` +
+          `emRight=${swProbe.emRight}/${swProbe.winW} scaleEdge=${swProbe.scaleRightEdge}/${swProbe.winW}`,
+      );
+      if (!okPad || !okScale || !okAligned) throw new Error("学术面板抬头未避开系统按钮区");
+    }
+
+    // S7 学生工作台：向导 / 模板 / 空态示例 / 操作入口须在真实 Electron UI 渲染并可用。
+    await deps.win.webContents.executeJavaScript(`openDrawer('workbench')`);
+    await new Promise((r) => setTimeout(r, 250));
+    const wbUi = JSON.parse(
+      await deps.win.webContents.executeJavaScript(`(async () => {
+      const root = document.getElementById('panelBody');
+      const has = (s) => !!root && !!root.querySelector(s);
+      const before = has('#wbExample') ? root.querySelector('#wbQuestion').value : null;
+      const example = root && root.querySelector('#wbExample');
+      if (example) example.click();
+      await new Promise((r) => setTimeout(r, 60));
+      const after = root && root.querySelector('#wbQuestion');
+      return JSON.stringify({
+        scoped: has('[data-workbench]'),
+        steps: root ? root.querySelectorAll('.wb-step').length : 0,
+        onStep: has('.wb-step.is-on'),
+        templates: root ? root.querySelectorAll('[data-wb-tpl]').length : 0,
+        pressed: has('[data-wb-tpl][aria-pressed="true"]'),
+        run: has('#wbRunReview'),
+        exampleBefore: before,
+        exampleAfter: after ? after.value : null,
+      });
+    })()`),
+    );
+    await deps.win.webContents.executeJavaScript(`closeDrawer()`);
+    const wbOk =
+      wbUi.scoped &&
+      wbUi.steps === 4 &&
+      wbUi.onStep &&
+      wbUi.templates === 4 &&
+      wbUi.pressed &&
+      wbUi.run &&
+      wbUi.exampleAfter &&
+      wbUi.exampleAfter.length > 0;
+    log(`S7 学生工作台 UI：${wbOk ? "OK" : "FAIL"} · ` + JSON.stringify(wbUi));
+    if (!wbOk) throw new Error("S7 学生工作台 UI 渲染或示例填充异常");
+
     // 多 AI 圆桌：入口 / 面板 / 嘉宾预设都要在真实 Electron UI 里可渲染
     const rtUi = JSON.parse(
       await deps.win.webContents.executeJavaScript(`(async () => {

@@ -80,6 +80,41 @@ check(
   has(uiSrc, 'id="lbScholarWB"') && has(uiSrc, "openDrawer('workbench')"),
   '起始页有学生工作台入口',
 );
+// S7 工作台完善：操作入口 / 模板联动 / 编辑导出入库 / 向导
+check(
+  has(wireSrc, 'input?.templateId') && has(wireSrc, 'getTemplate(input.templateId)'),
+  'S7 综述按所选模板注入角色',
+);
+check(has(wireSrc, '未知模板'), 'S7 未知模板明确失败不静默降级');
+check(
+  has(read('electron/scholar/review.mjs'), 'identifierKind'),
+  'S7 结构化行保留标识符类型供入库',
+);
+check(has(read('electron/scholar/review.mjs'), 'csvArtifactId'), 'S7 CSV 交付物独立可导出');
+check(has(read('electron/scholar/review.mjs'), 'kind: "challenge"'), 'S7 模板联动写质疑边');
+check(
+  has(uiSrc, 'data-wb-export') && has(uiSrc, 'data-wb-accept') && has(uiSrc, 'data-wb-remove'),
+  'S7 UI 暴露导出/验收/删除入口',
+);
+check(has(uiSrc, 'wbTraceVerify') && has(uiSrc, 'data-wb-fix'), 'S7 UI 暴露轨迹核验与人工修正入口');
+check(
+  has(uiSrc, 'id="wbDraftSave"') &&
+    has(uiSrc, 'id="wbBatchImport"') &&
+    has(uiSrc, 'libraryAdd(card'),
+  'S7 草稿可编辑保存、结果可批量入库',
+);
+check(
+  has(uiSrc, 'class="wb-steps"') &&
+    has(uiSrc, 'id="wbExample"') &&
+    has(uiSrc, "'<div data-workbench>' +"),
+  'S7 一页式向导与空态示例、工作台接回作用域样式',
+);
+check(
+  has(preloadSrc, 'wbArtifactExport:') &&
+    has(preloadSrc, 'wbArtifactReview:') &&
+    has(preloadSrc, 'wbTraceCorrect:'),
+  'S7 preload 已暴露全部工作台操作 API',
+);
 
 // --- A-01 模板 -------------------------------------------------------------
 check(listTemplates().length === 4, 'A-01 四个预设模板');
@@ -281,6 +316,7 @@ try {
   check(collected.excluded.length === 1, 'S5-3 排除理由可查');
   const structured = rv.extract(collected);
   check(structured.rows[0].identifier === '10.1/a', 'S5-3 结构化提取保留标识符');
+  check(structured.rows[0].identifierKind === 'doi', 'S7 结构化行推断 DOI 类型供入库');
   const csvText = rv.toCsv(structured);
   check(
     csvText.includes('"未命中"') === false && csvText.split('\r\n').length >= 2,
@@ -300,6 +336,53 @@ try {
   check(trace.query(full.artifactId).claims.length >= 1, 'S5-3 引用链写入 A-04');
   check(zone.preview(full.artifactId).ok, 'S5-3 综述草稿可预览');
   check(zone.list({ groupId: '' }).length >= 1, 'S5-3 交付物可被列出');
+
+  // --- S7 工作台完善：模板联动 / 草稿编辑 / 导出 / 质疑边 ------------------
+  const paperTpl = getTemplate('paper');
+  const templated = await rv.run({
+    question: 'RAG 评测',
+    include: ['RAG'],
+    exclude: ['无关'],
+    limit: 10,
+    by: '用户',
+    template: { id: paperTpl.id, name: paperTpl.name, roles: paperTpl.roles },
+  });
+  check(templated.ok && templated.templateId === 'paper', 'S7 综述绑定所选模板 id');
+  check(has(templated.review.text, '角色分工'), 'S7 草稿按模板四角色展开');
+  check(has(templated.review.text, '质疑职责'), 'S7 草稿写明每角色质疑职责');
+  check(has(templated.review.text, '未经角色确认'), 'S7 角色分工仅为提示不冒充已确认');
+  check(has(templated.csvArtifactId, 'af-'), 'S7 CSV 提取表作为独立交付物可导出');
+  check(zone.exportPayload(templated.csvArtifactId).mime === 'text/csv', 'S7 CSV 交付物 MIME 正确');
+  check(
+    trace.query(templated.artifactId).challenges.length >= 1,
+    'S7 缺字段条目写入质疑边（A-04 可回查）',
+  );
+  check(
+    has(JSON.stringify(trace.query(templated.artifactId).challenges), '缺失'),
+    'S7 质疑边依据写明缺失字段',
+  );
+  check(trace.verify().ok, 'S7 新增质疑边仍有归因与依据（无脏边）');
+  // 草稿编辑：追加版本不改原版本，验收后拒绝再改
+  const edited = zone.attach(templated.artifactId, {
+    by: '用户',
+    source: '工作台草稿编辑',
+    content: '编辑后',
+  });
+  check(edited.ok && edited.version === 2, 'S7 草稿保存为追加版本');
+  check(has(zone.preview(templated.artifactId).content, '编辑后'), 'S7 预览读回最新版');
+  const batchCards = templated.structured.rows.map((r) => ({
+    identifier: { kind: r.identifierKind || 'doi', value: r.identifier },
+    title: r.title,
+    authors: String(r.authors || '')
+      .split(/;\s*/)
+      .filter(Boolean),
+  }));
+  check(
+    batchCards.length === 1 &&
+      batchCards[0].identifier.kind === 'doi' &&
+      batchCards[0].identifier.value === '10.1/a',
+    'S7 结构化行可直接构造本地入库卡片',
+  );
 
   zone.close();
   trace.close();
