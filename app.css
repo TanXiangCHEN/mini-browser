@@ -10127,8 +10127,8 @@ body.ai-chat-fullscreen .ai-history {
    视觉来源：参考包《默认新标签页》的 startpage/showcase —— 同心圆纹理、
    胶囊分段控件、玻璃卡片（specular + elevation）、超大轻衬线数字、编号刻度。
    作用域 [data-workbench]：只包学术面板，不改全局 chrome / 起始页 / AI 工作区。
-   字号圆角走 --fs-*/
---r-*（clamp 用于超大展示数字，gate 允许）。 */ [data-workbench] {
+   字号圆角走 --fs-* / --r-*（clamp 用于超大展示数字，gate 允许）。 */
+[data-workbench] {
   --sw-glass: color-mix(in srgb, var(--chrome-2) 82%, transparent);
   --sw-glass-2: color-mix(in srgb, var(--surface-1, var(--elev)) 78%, transparent);
   --sw-inset: color-mix(in srgb, var(--input) 88%, transparent);
@@ -11538,4 +11538,105 @@ html[data-theme='light'] [data-workbench] {
   border: 1px solid var(--sw-line);
   border-radius: var(--r-pill);
   background: var(--sw-inset);
+}
+
+/* ===== P2 流程条：4 等分栅格 + 纵向圆点 + 细连接线 =====
+   362px 抽屉里 flex-wrap 会把四步挤成两行；改 4 等分栅格（每格约 84px），
+   标签完整显示不折行。圆点在上、文字在下，细线贯穿；is-on 蓝实心、is-done 蓝勾。 */
+[data-workbench] .wb-steps {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  align-items: start;
+  margin: 0 0 var(--sp-4);
+  padding: var(--sp-3) var(--sp-2);
+}
+[data-workbench] .wb-step {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  padding: 0 2px;
+  white-space: nowrap;
+}
+[data-workbench] .wb-step:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  top: 10px;
+  left: -50%;
+  width: 100%;
+  height: 1px;
+  background: var(--sw-line-strong);
+}
+[data-workbench] .wb-step b {
+  position: relative;
+  z-index: 1;
+  min-width: 20px;
+  height: 20px;
+  border-radius: var(--r-pill);
+  background: var(--sw-glass-2);
+}
+[data-workbench] .wb-step.is-on b {
+  background: var(--sw-accent);
+  border-color: var(--sw-accent);
+  color: #fff;
+}
+[data-workbench] .wb-step.is-done b {
+  background: color-mix(in srgb, var(--sw-accent) 14%, transparent);
+  border-color: var(--sw-accent);
+  color: var(--sw-accent);
+}
+
+/* ===== P3 卡片与输入精修 ===== */
+/* 模板卡「角色」从竖排 26px 方块改为底部横排 chip */
+[data-workbench] .wb-tpl {
+  flex-wrap: wrap;
+}
+[data-workbench] .wb-tpl .sw-tools {
+  flex: 1 1 100%;
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: var(--sp-1);
+  margin-top: var(--sp-2);
+  opacity: 1;
+}
+[data-workbench] .wb-tpl .sw-tools button {
+  width: auto;
+  height: auto;
+  padding: 2px var(--sp-2);
+  border-radius: var(--r-pill);
+}
+/* 交付物徽标语义色：待验收琥珀 / 通过绿 / 驳回红 */
+[data-workbench] .wb-badge-pending {
+  border-color: color-mix(in srgb, var(--sw-mark) 45%, transparent);
+  background: color-mix(in srgb, var(--sw-mark) 12%, transparent);
+  color: var(--sw-mark);
+}
+[data-workbench] .wb-badge-accepted {
+  border-color: color-mix(in srgb, var(--accent-2) 45%, transparent);
+  background: color-mix(in srgb, var(--accent-2) 12%, transparent);
+  color: var(--accent-2);
+}
+[data-workbench] .wb-badge-rejected {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--danger);
+}
+/* 窄抽屉单列：说明栏收进 details 后只占一行，主按钮仍是唯一蓝实心 */
+[data-workbench] .wb-two-col {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-3);
+}
+[data-workbench] .wb-explain summary {
+  cursor: pointer;
+  color: var(--sw-ink-2);
+  font-size: var(--fs-xs);
+  list-style: none;
+}
+[data-workbench] .wb-explain summary::-webkit-details-marker {
+  display: none;
 }

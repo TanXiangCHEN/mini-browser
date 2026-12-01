@@ -5239,10 +5239,10 @@ async function renderWorkbenchPanel(body, opts = {}) {
     '</details>' +
     '<button type="button" class="ag-btn primary" id="wbRunReview">生成综述</button>' +
     '</div></div>' +
-    '<aside class="wb-explain"><b>点下去会发生什么</b>' +
+    '<details class="wb-explain"><summary>点下去会发生什么</summary>' +
     '<span>1 · 按所选模板分工检索与筛选</span>' +
     '<span>2 · 生成可编辑草稿与逐条引用</span>' +
-    '<span>3 · 验收后导出或存入本地文献库</span></aside></div>' +
+    '<span>3 · 验收后导出或存入本地文献库</span></details></div>' +
     draftHtml +
     '<div class="sw-section"><span class="sw-label">第 4 步 · 验收与导出</span>' +
     '<div class="sw-stack">' +
