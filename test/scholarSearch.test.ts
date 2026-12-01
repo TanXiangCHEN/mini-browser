@@ -4,6 +4,8 @@ import {
   dedupItems,
   normalizeDoi,
   normalizeTitle,
+  parsePubmedAbstracts,
+  reconstructAbstract,
 } from '../electron/scholar/search.mjs';
 
 /** S2-2 判据：三源聚合、DOI 归一去重、单源失败不阻断、零隐私外发由 fetchers 保证。 */
@@ -85,6 +87,47 @@ describe('S2-2 学术聚合检索', () => {
     expect(r.items[0].source).toBe('OpenAlex');
     expect(r.items[0].citations).toBe(100);
     expect(r.items[2].venue).toBe('J Test');
+  });
+
+  it('C1 摘要还原 + 分页：三源摘要齐全，offset/limit 生效', async () => {
+    expect(reconstructAbstract({ Hello: [0], world: [1], '': [2] })).toBe('Hello world');
+    const efetch =
+      '<PubmedArticleSet><PubmedArticle><MedlineCitation><PMID>9</PMID>' +
+      '<Article><Abstract><AbstractText>Pub abstract</AbstractText></Abstract></Article>' +
+      '</MedlineCitation></PubmedArticle></PubmedArticleSet>';
+    expect(parsePubmedAbstracts(efetch).get('9')).toBe('Pub abstract');
+
+    const fetchers = mockFetchers({
+      byOpenAlex: vi.fn(async () =>
+        openAlexResult([
+          {
+            doi: '10.1/x',
+            title: 'X',
+            publication_year: 2020,
+            abstract_inverted_index: { Hello: [0], world: [1] },
+          },
+        ]),
+      ),
+      searchArxiv: vi.fn(async () =>
+        arxivResult(
+          '<feed><entry><id>http://arxiv.org/abs/1</id><title>A</title>' +
+            '<summary>Arxiv abstract</summary><published>2021-01-01</published></entry></feed>',
+        ),
+      ),
+      searchPubMed: vi.fn(async () => pubmedIds(['9'])),
+      byPmid: vi.fn(async () => ({
+        ok: true,
+        data: { result: { '9': { title: 'P', pubdate: '2022', authors: [] } } },
+      })),
+      byPmidAbstracts: vi.fn(async () => ({ ok: true, data: efetch })),
+    });
+    const r = await createScholarSearch({ fetchers }).search('q', { limit: 2, offset: 1 });
+    expect(r.items.map((x: any) => x.abstract)).toEqual(['Arxiv abstract', 'Pub abstract']);
+    expect(r.page).toMatchObject({ limit: 2, offset: 1, total: 3, hasMore: false });
+
+    const head = await createScholarSearch({ fetchers }).search('q', { limit: 3 });
+    expect(head.items[0].abstract).toBe('Hello world');
+    expect(head.page?.hasMore).toBe(false);
   });
 
   it('单源失败不阻断其余源，失败原因留痕', async () => {

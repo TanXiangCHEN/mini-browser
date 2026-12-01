@@ -37,6 +37,7 @@ export interface ScholarSearchApi {
 export function createScholarSearch(deps?: { fetchers?: any }): ScholarSearchApi;
 export function reconstructAbstract(invertedIndex: any): string;
 export function parsePubmedAbstract(xml: any): string;
+export function parsePubmedAbstracts(xml: any): Map<string, string>;
 export function normalizeDoi(value: string): string;
 export function normalizeTitle(value: string): string;
 export function dedupItems<T extends { doi?: string; title: string }>(items: T[]): T[];

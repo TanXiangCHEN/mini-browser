@@ -22,7 +22,7 @@ export interface ScholarFetchers {
   byArxiv(id: string): Promise<FetchResult>;
   byUnpaywall(doi: string): Promise<FetchResult>;
   byPmid(pmid: string): Promise<FetchResult>;
-  byPmidAbstract(pmid: string): Promise<FetchResult>;
+  byPmidAbstracts(pmids: string[]): Promise<FetchResult>;
   searchArxiv(query: string, opts?: { maxResults?: number }): Promise<FetchResult>;
   searchPubMed(query: string, opts?: { retmax?: number }): Promise<FetchResult>;
   kinds(): string[];

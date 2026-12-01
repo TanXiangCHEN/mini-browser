@@ -131,6 +131,48 @@ describe('S3 library IPC wiring', () => {
     expect((await ok.call('library:verify-files', {})).files[0].ok).toBe(true);
   });
 
+  it('C3 .bib 导入：解析入库，重复标识符计入 duplicate', async () => {
+    const bib = join(dir, 'in.bib');
+    writeFileSync(
+      bib,
+      '@article{a, title={One}, doi={10.1/a}, year={2020}}\n@article{b, title={Two}, year={2021}}',
+    );
+    const { call } = harness({
+      trusted: true,
+      dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [bib] }) },
+    });
+    const first = await call('library:import-bib', {});
+    expect(first).toMatchObject({ ok: true, total: 2, added: 2, duplicate: 0, failed: 0 });
+    const second = await call('library:import-bib', {});
+    expect(second).toMatchObject({ ok: true, added: 0, duplicate: 2 });
+  });
+
+  it('C3 合并走精确确认闸，标签与笔记取并集', async () => {
+    const { call } = harness({ trusted: true });
+    const a = await call('library:add', { card: CARD });
+    const b = await call('library:add', {
+      card: { ...CARD, identifier: { kind: 'arxiv', value: '1706.03762' } },
+    });
+    await call('library:tag-add', { id: a.paper.id, tag: 'keep' });
+    await call('library:tag-add', { id: b.paper.id, tag: 'extra' });
+    await call('library:note-add', { id: b.paper.id, text: '来自副记录', anchor: 'p1-b1-s1' });
+    const denied = await call('library:merge', {
+      primaryId: a.paper.id,
+      duplicateIds: [b.paper.id],
+    });
+    expect(denied.code).toBe('CONFIRM_REQUIRED');
+    const ok = await call('library:merge', {
+      primaryId: a.paper.id,
+      duplicateIds: [b.paper.id],
+      confirmId: a.paper.id,
+    });
+    expect(ok.ok).toBe(true);
+    expect(ok.merged).toBe(1);
+    expect(ok.paper.tags).toEqual(['extra', 'keep']);
+    expect(ok.paper.notes[0]).toMatchObject({ text: '来自副记录', anchor: 'p1-b1-s1' });
+    expect(await call('library:duplicates', {})).toMatchObject({ ok: true, groups: [] });
+  });
+
   it('空库导出明确失败，不写占位文件', async () => {
     const { call } = harness({ trusted: true });
     expect((await call('library:export', { format: 'bibtex' })).code).toBe('EMPTY_LIBRARY');

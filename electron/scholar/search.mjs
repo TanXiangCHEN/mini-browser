@@ -120,19 +120,37 @@ export function parsePubmedAbstract(xml) {
   return parts.join(" ").slice(0, 800);
 }
 
+/** 批量 efetch XML → Map<PMID, 摘要>；一次请求覆盖整页。 */
+export function parsePubmedAbstracts(xml) {
+  const text = typeof xml === "string" ? xml : "";
+  const map = new Map();
+  for (const chunk of text.split(/<PubmedArticle>/).slice(1)) {
+    const id = chunk.match(/<PMID[^>]*>(\d+)<\/PMID>/)?.[1];
+    if (!id) continue;
+    const abstract = parsePubmedAbstract(chunk);
+    if (abstract) map.set(id, abstract);
+  }
+  return map;
+}
+
 async function fromPubMed(result, fetchers, maxResults = 3) {
   const ids = result?.data?.esearchresult?.idlist;
   if (!Array.isArray(ids) || !ids.length) return [];
+  const page = ids.slice(0, maxResults).map((x) => String(x));
+  // 摘要一次批量取；失败就整页留空，不影响元数据与其它来源
+  let abstracts = new Map();
+  if (typeof fetchers.byPmidAbstracts === "function") {
+    try {
+      const abs = await fetchers.byPmidAbstracts(page);
+      if (abs?.ok) abstracts = parsePubmedAbstracts(abs.data);
+    } catch {
+      abstracts = new Map();
+    }
+  }
   const rows = await Promise.all(
-    ids.slice(0, maxResults).map(async (rawId) => {
-      const id = String(rawId);
+    page.map(async (id) => {
       try {
-        const [detail, abstractResult] = await Promise.all([
-          fetchers.byPmid(id),
-          typeof fetchers.byPmidAbstract === "function"
-            ? fetchers.byPmidAbstract(id).catch(() => null)
-            : Promise.resolve(null),
-        ]);
+        const detail = await fetchers.byPmid(id);
         if (!detail?.ok) return null;
         const d = detail.data?.result?.[id] || detail.data || {};
         const doiValue =
@@ -150,7 +168,7 @@ async function fromPubMed(result, fetchers, maxResults = 3) {
           venue: String(d.fulljournalname || d.source || "").trim(),
           citations: null,
           // 摘要取不到就留空，不阻断该条其余字段
-          abstract: abstractResult?.ok ? parsePubmedAbstract(abstractResult.data) : "",
+          abstract: abstracts.get(id) || "",
           source: "PubMed",
           url: `https://pubmed.ncbi.nlm.nih.gov/${id}/`,
           oaUrl: "",
@@ -209,8 +227,9 @@ export function createScholarSearch({ fetchers } = {}) {
       },
       {
         name: "PubMed",
-        run: () => fetchers.searchPubMed(q, { retmax: Math.min(10, perSource) }),
-        parse: (r) => fromPubMed(r, fetchers, Math.min(10, perSource)),
+        // PubMed 每条要一次 esummary，控制在 5 条以内避免触发 NCBI 限流
+        run: () => fetchers.searchPubMed(q, { retmax: Math.min(5, perSource) }),
+        parse: (r) => fromPubMed(r, fetchers, Math.min(5, perSource)),
       },
     ];
 

@@ -233,19 +233,26 @@ export function createFetchers({
 
   /**
    * C1：PubMed 摘要需 efetch（esummary 不含摘要）。
-   * 只按 PMID 取单条，载荷仍是「学术标识符」，不新增域名、不外发正文。
-   * 失败时由调用方留空，不阻断该条其余字段。
+   * 一次请求取多条，避免逐条打击 NCBI 限流；载荷只有 PMID 列表，
+   * 不新增域名、不外发正文。失败时由调用方留空，不阻断其余字段。
    */
-  function byPmidAbstract(pmid) {
-    const id = String(pmid || "")
-      .replace(/^PMID:/i, "")
-      .trim();
+  function byPmidAbstracts(pmids) {
+    const ids = (Array.isArray(pmids) ? pmids : [])
+      .map((x) =>
+        String(x || "")
+          .replace(/^PMID:/i, "")
+          .trim(),
+      )
+      .filter((x) => /^\d+$/.test(x))
+      .slice(0, 10);
+    if (!ids.length) return Promise.resolve({ ok: false, error: "no-pmid" });
     return request({
       kind: FETCHER_KINDS.DOI, // 与 byPmid 同域缓存，source 仍是 PubMed
       host: SCHOLAR_HOSTS.PUBMED,
-      url: `https://${SCHOLAR_HOSTS.PUBMED}/entrez/eutils/efetch.fcgi?db=pubmed&id=${encodeURIComponent(id)}&retmode=xml&rettype=abstract`,
-      identifier: `pmid-abstract:${id}`,
-      payload: { kind: PAYLOAD_KINDS.IDENTIFIER, value: id },
+      url: `https://${SCHOLAR_HOSTS.PUBMED}/entrez/eutils/efetch.fcgi?db=pubmed&id=${ids.join(",")}&retmode=xml&rettype=abstract`,
+      identifier: `pmid-abstracts:${ids.join(",")}`,
+      // PMID 列表是学术标识符；用 query 类型承载逗号分隔列表，字符集仍受隐私门校验
+      payload: { kind: PAYLOAD_KINDS.QUERY, value: "pmid:" + ids.join(",") },
       asText: true,
     });
   }
@@ -257,7 +264,7 @@ export function createFetchers({
     byArxiv,
     byUnpaywall,
     byPmid,
-    byPmidAbstract,
+    byPmidAbstracts,
     searchArxiv,
     searchPubMed,
     kinds: () => Object.values(FETCHER_KINDS),
