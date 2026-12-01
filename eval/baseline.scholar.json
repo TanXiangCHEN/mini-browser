@@ -1,0 +1,38 @@
+{
+  "generatedAt": "2026-12-01T06:40:39.944Z",
+  "dataset": {
+    "queries": {
+      "count": 36,
+      "sha256": "add31e24beaed25357bef182328aeb15fdd1ca2ff7747bf9f66f3aa48f44372e"
+    }
+  },
+  "metrics": {
+    "route": 1,
+    "falseRecall": 0,
+    "valueExact": 1,
+    "intentKeys": 1
+  },
+  "bySubset": {
+    "prefix.zh": {
+      "total": 5,
+      "pass": 5
+    },
+    "prefix.en": {
+      "total": 5,
+      "pass": 5
+    },
+    "value": {
+      "total": 9,
+      "pass": 9
+    },
+    "negative": {
+      "total": 13,
+      "pass": 13
+    },
+    "precedence": {
+      "total": 4,
+      "pass": 4
+    }
+  },
+  "failures": []
+}

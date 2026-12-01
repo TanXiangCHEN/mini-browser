@@ -18,6 +18,9 @@ export const SOURCE_KINDS = Object.freeze({
   PLUGIN: "plugin",
   MCP: "mcp",
   BUNDLED: "bundled",
+  // S5-4：学术能力归入独立 kind，默认只读并为外部来源；统一回滚总闸可一键关闭。
+  // 注意 scholar 动作经 agent 桥执行（不是 CLI runner），此处仅用于来源枚举与安全分级。
+  SCHOLAR: "scholar",
 });
 
 /**

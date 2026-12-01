@@ -7,8 +7,18 @@
  */
 import { ACTION_SIGS, BROWSER_ACTIONS } from "../agent/language.mjs";
 
-/** 工作模式永不暴露：截图与任意脚本执行 */
-export const CLI_BLOCKED = new Set(["screenshot", "eval"]);
+/**
+ * 工作模式永不暴露：截图、任意脚本执行，以及学术动作。
+ * scholar.* 由 AI 驾驶模式的本地控制桥直接执行（走 agentActions.run），
+ * 不经过 CLI 的 browser 命令映射；列进 CLI 目录会误导模型以为 cli_run 能调用。
+ */
+export const CLI_BLOCKED = new Set([
+  "screenshot",
+  "eval",
+  "scholar.search",
+  "scholar.open",
+  "scholar.save",
+]);
 
 const SIGS = BROWSER_ACTIONS.filter((a) => !CLI_BLOCKED.has(a))
   .map((a) => ACTION_SIGS[a])

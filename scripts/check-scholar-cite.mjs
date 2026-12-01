@@ -53,3 +53,10 @@ const mixed = verifyCitations(`真。[${ids[0]}] 假。[p88-b88-s88]`, ids);
 check(!mixed.ok && mixed.valid === 1 && mixed.invalid.length === 1, '负例：真假混排不全通过');
 
 console.log(`\n[scholar-cite] ${total} 项检查完成 · ALL_GREEN`);
+
+// S6-2/S4-2：机器核验已全绿，但规划要求「人工抽检 ≥90%（20 题跨领域）」
+// 必须由真人读论文问答完成。此处如实标注未执行，不编造比例、不伪装成已达标。
+console.log(
+  '[scholar-cite] 人工抽检：UNTESTED（0/20，门槛 ≥90%）—— ' +
+    '机器核验只保证锚点存在于原文，不保证回答语义正确；需真人跨领域抽检后填入证据台账。',
+);

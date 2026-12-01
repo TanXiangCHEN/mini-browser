@@ -245,6 +245,8 @@ export function createSecurity({
     let sourceOk = true;
     if (k === "plugin" || k === "plugins") sourceOk = flags.plugins !== false;
     else if (k === "mcp" || k === "mcpclient") sourceOk = flags.mcpClient !== false;
+    // S5-4：学术外发属外部来源，跟随统一回滚总闸（plugins 或 mcp 任一关闭即拒绝）。
+    else if (k === "scholar") sourceOk = flags.plugins !== false && flags.mcpClient !== false;
     if (!sourceOk) return false;
     // P5 精细回滚：能力上限对所有来源生效（含 browser/local），不传 capability
     // 时只做来源判定，旧调用语义不变。

@@ -60,6 +60,16 @@ export function createAgentActions(deps = {}) {
     if (!agent) throw new Error("桌面能力未就绪（受控控制器未加载）");
     return agent;
   };
+  // 学术能力由主进程懒注入（setupScholar 在动作层创建之后才初始化）。
+  // 同桌面能力：未接线时明确报错，绝不回退到任何绕过隐私门/确认闸的直连调用。
+  const scholar = () => {
+    if (typeof deps.scholarService !== "function") {
+      throw new Error("学术能力未接线到 AI 动作层");
+    }
+    const svc = deps.scholarService();
+    if (!svc) throw new Error("学术能力未就绪（学术工作台未加载）");
+    return svc;
+  };
 
   async function inject(wc) {
     const has = await wc
@@ -373,6 +383,102 @@ export function createAgentActions(deps = {}) {
       }
 
       // ── AI 接线：桌面能力。全部经受控 controller，不直连 UIA 桥 ──────────
+      case "scholar.search": {
+        const svc = scholar();
+        // 隐私门前置：关闭时零外发——fetchers 内部虽有 assertOutbound，
+        // 这里再挡一次是为了让「关着的时候连请求都不拼」成为可断言的事实。
+        if (typeof svc.privacy?.isEnabled === "function" && !svc.privacy.isEnabled()) {
+          const status = svc.status?.() || {};
+          ctx.refine?.({
+            title: "学术检索未发出（零外发）",
+            detail: "学术增强默认关闭；请由本人在 设置 → 学术增强 开启后再检索",
+          });
+          return {
+            ok: false,
+            code: "SCHOLAR_DISABLED",
+            enabled: false,
+            hosts: status.hosts || [],
+            hint: "请人开启学术增强；只发查询词到白名单域名，绝不发页面正文。",
+          };
+        }
+        const r = await svc.scholarSearch.search(p.query, {
+          limit: Math.min(50, Math.max(1, Number(p.limit) || 15)),
+        });
+        ctx.refine?.({
+          title: "检索论文「" + clip(p.query, 24) + "」：找到 " + (r.items?.length || 0) + " 篇",
+          detail:
+            (r.dedup?.removed ? "按 DOI 去重 " + r.dedup.removed + " 条 · " : "") +
+            (r.sources || []).filter((s) => s.ok).length +
+            " 个来源可用",
+        });
+        return r;
+      }
+
+      case "scholar.open": {
+        const svc = scholar();
+        let card = null;
+        if (p.identifier) {
+          card = await svc.paperCard.fromIdentifier(p.identifier);
+        } else if (p.id) {
+          const paper = svc.library.get(String(p.id));
+          if (!paper) return { ok: false, code: "NOT_FOUND", error: "本地文献不存在" };
+          card = { ok: true, id: paper.id, ...paper };
+        } else {
+          return { ok: false, code: "NO_IDENTIFIER", error: "请给 identifier 或本地文献 id" };
+        }
+        if (!card?.ok) {
+          ctx.refine?.({
+            title: "论文卡片没取到（未硬造）",
+            detail: clip(card?.error || "标识符无效或离线无缓存", 100),
+          });
+          return { ok: false, code: "CARD_FAILED", error: card?.error || "取卡片失败" };
+        }
+        ctx.refine?.({
+          title: "打开论文卡片：" + clip(card.title || card.identifier?.value, 40),
+          detail: "只读：元数据来自学术接口或本地缓存，不改动文献库",
+        });
+        return card;
+      }
+
+      case "scholar.save": {
+        const svc = scholar();
+        const card = p.card;
+        if (!card || typeof card !== "object") {
+          return { ok: false, code: "INVALID_CARD", error: "请给 scholar.open 返回的卡片对象" };
+        }
+        const ident = card.identifier?.value;
+        if (!ident) {
+          return { ok: false, code: "NO_IDENTIFIER", error: "卡片缺少 identifier.value，不能入库" };
+        }
+        // 确认闸：confirmId 必须严格等于该卡片的标识符；不匹配只回待确认预览，
+        // 绝不静默入库。确认只能来自可信 UI，AI 不能自行构造 confirmId 绕过。
+        if (p.confirmId !== ident) {
+          ctx.refine?.({
+            title: "入库待确认（未写入）",
+            detail: "标题「" + clip(card.title, 30) + "」· 需本人在界面点确认",
+          });
+          return {
+            ok: true,
+            pending: true,
+            code: "CONFIRM_REQUIRED",
+            confirmId: String(ident),
+            preview: {
+              title: card.title || "",
+              identifier: String(ident),
+              year: card.year || null,
+            },
+            hint: "请本人在学术面板确认后再提交 scholar.save(card, confirmId)。",
+          };
+        }
+        const r = svc.library.add(card);
+        if (!r?.ok) throw new Error(r?.error || "入库失败");
+        ctx.refine?.({
+          title: r.duplicate ? "这篇论文已在文献库" : "已存入本地文献库",
+          detail: clip(card.title || String(ident), 60),
+        });
+        return { ok: true, duplicate: Boolean(r.duplicate), id: r.paper?.id, paper: r.paper };
+      }
+
       case "desktop.status": {
         const r = desktop().status();
         ctx.refine?.({

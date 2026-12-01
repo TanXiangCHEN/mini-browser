@@ -312,6 +312,29 @@ contextBridge.exposeInMainWorld('omnibox', {
   roundtableCopyConnect: () => ipcRenderer.invoke('roundtable:copy-connect'),
   onRoundtableState: (h) => on('omnibox:roundtable-state', h),
 
+  // --- 学生工作台：A-01 模板 / A-03 交付物区 / A-04 轨迹 / S5-3 综述流水线 ---
+  wbTemplates: () => ipcRenderer.invoke('workbench:templates'),
+  wbTemplate: (id) => ipcRenderer.invoke('workbench:template', { id }),
+  wbTemplateApply: (input) => ipcRenderer.invoke('workbench:template-apply', input || {}),
+  wbArtifactAdd: (input) => ipcRenderer.invoke('workbench:artifact-add', input || {}),
+  wbArtifactAttach: (id, input) =>
+    ipcRenderer.invoke('workbench:artifact-attach', { id, ...(input || {}) }),
+  wbArtifactList: (opts) => ipcRenderer.invoke('workbench:artifact-list', opts || {}),
+  wbArtifactGet: (id) => ipcRenderer.invoke('workbench:artifact-get', { id }),
+  wbArtifactPreview: (id, limit) => ipcRenderer.invoke('workbench:artifact-preview', { id, limit }),
+  wbArtifactExport: (id) => ipcRenderer.invoke('workbench:artifact-export', { id }),
+  wbArtifactReview: (id, action, input) =>
+    ipcRenderer.invoke('workbench:artifact-review', { id, action, ...(input || {}) }),
+  wbArtifactRemove: (id, confirmId) =>
+    ipcRenderer.invoke('workbench:artifact-remove', { id, confirmId }),
+  wbTraceQuery: (artifactId, limit) =>
+    ipcRenderer.invoke('workbench:trace-query', { artifactId, limit }),
+  wbTraceList: () => ipcRenderer.invoke('workbench:trace-list'),
+  wbTraceVerify: () => ipcRenderer.invoke('workbench:trace-verify'),
+  wbTraceCorrect: (edgeId, patch) =>
+    ipcRenderer.invoke('workbench:trace-correct', { edgeId, patch }),
+  wbReviewRun: (input) => ipcRenderer.invoke('workbench:review-run', input || {}),
+
   // --- D0-04 桌面操作受控控制面：默认关闭，急停/审计/状态 ---
   desktopState: () => ipcRenderer.invoke('desktop:state'),
   desktopEnable: (enabled) => ipcRenderer.invoke('desktop:enable', { enabled: !!enabled }),

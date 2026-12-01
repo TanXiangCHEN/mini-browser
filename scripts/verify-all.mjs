@@ -85,6 +85,10 @@ const STEPS = [
   // S 线学术增强：隐私门三负例 / fetchers 白名单 / 卡片三态（纯模块，零网络）
   { name: 'scholar:check', label: '学术增强隐私门与卡片', slow: false },
   { name: 'scholar:citation:check', label: '学术句级引用核验', slow: false },
+  // A 线工作台 + S5-1/3/4：四模板 / 交付物区 / 协作轨迹 / 综述流水线全链路负例
+  { name: 'workbench:check', label: '学生工作台与综述流水线', slow: false },
+  // S6-1 学术指令路由卷：纯函数零模型，锁定四前缀/零误召回/意图五键红线
+  { name: 'eval:scholar:gate', label: '学术指令路由评测（S6-1）', slow: false },
   // 本地文件打开：内容标签页放行本机 file://，UI 窗口导航锁仍严格
   { name: 'local:file:check', label: '本地 index.html 打开守卫', slow: false },
   // AI 接线：动作层→受控桌面控制器（假执行器，不开窗口）

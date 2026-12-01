@@ -1,0 +1,18 @@
+{
+  "generatedAt": "2026-12-01T14:40:00.000Z",
+  "scope": "S6-1 学术指令路由卷（queries.scholar.jsonl）",
+  "separatedFrom": "thresholds.bge-small-zh-v1.5.json（URL 排序卷，依赖 embedding 模型）",
+  "note": "学术路由是确定性纯函数卷，不是噪声卷：地板取 100%，任一退化视为真回归；数据集 sha256 与基线锁定，改卷必须 rebuild",
+  "floors": {
+    "route": 1,
+    "falseRecallMax": 0,
+    "valueExact": 1,
+    "intentKeys": 1
+  },
+  "rationale": {
+    "route": "正例必须命中 scholar 且 type/value 一致——前缀识别是学术工作台唯一入口",
+    "falseRecallMax": "负例零误召回——URL/句中词/竞争指令不得被学术前缀抢占",
+    "valueExact": "值延伸到末尾且裁切空白，逐字符一致；AI 拿到错误查询词会连带污染检索",
+    "intentKeys": "scoreIntents 固定五键，scholar 只走 directive；进意图打分会牵动 holdout2–6 消融门禁"
+  }
+}

@@ -4187,6 +4187,7 @@ function renderStartPage() {
             </div>
             <div class="lse__acts">
               <button class="lb__pill" type="button" id="lbScholarLib" title="打开本地文献库（零外发）">打开文献库</button>
+              <button class="lb__pill" type="button" id="lbScholarWB" title="模板化协作、综述流水线与交付物区">学生工作台</button>
               <button class="lb__link" type="button" id="lbScholarSearch" title="地址栏输入 论文: 查询词 即可检索">怎么用 <span class="arw">→</span></button>
             </div>
           </div>
@@ -4391,6 +4392,7 @@ function renderStartPage() {
     void refreshLibrary();
     openDrawer('library');
   });
+  page.querySelector('#lbScholarWB').addEventListener('click', () => openDrawer('workbench'));
   page.querySelector('#lbScholarSearch').addEventListener('click', () => {
     const input = $('addrInput');
     input.value = '论文: ';
@@ -4640,6 +4642,7 @@ function workbenchHead(index, title, meta, active) {
     seg('scholar', '检索') +
     seg('library', '馆藏') +
     seg('paper', '问答') +
+    seg('workbench', '工作台') +
     '</nav>'
   );
 }
@@ -4653,6 +4656,199 @@ function bindWorkbenchNav(body) {
       openDrawer(kind);
     }),
   );
+}
+
+/** S5-1/3/4 学生工作台：模板化角色协作 + 综述流水线 + 交付物区 + 轨迹回查 */
+let workbenchTemplates = null;
+let workbenchArtifacts = [];
+let workbenchTrace = null;
+async function renderWorkbenchPanel(body, opts = {}) {
+  const esc = (v) => escapeHtml(String(v ?? ''));
+  if (!window.omnibox?.wbTemplates) {
+    body.innerHTML = '<div class="panel-empty">学生工作台需要桌面端内核支持。</div>';
+    return;
+  }
+  if (!workbenchTemplates) {
+    try {
+      const r = await window.omnibox.wbTemplates();
+      workbenchTemplates = r?.templates || [];
+    } catch (e) {
+      workbenchTemplates = [];
+      toast('模板读取失败：' + String(e?.message || e));
+    }
+  }
+  try {
+    const r = await window.omnibox.wbArtifactList({});
+    workbenchArtifacts = r?.items || [];
+  } catch (e) {
+    workbenchArtifacts = [];
+  }
+  const tplCards = workbenchTemplates
+    .map(
+      (t) =>
+        '<button type="button" class="sw-card wb-tpl" data-wb-tpl="' +
+        esc(t.id) +
+        '" aria-pressed="' +
+        (opts.templateId === t.id ? 'true' : 'false') +
+        '"><span class="sw-card-no">' +
+        esc(String(t.roleCount).padStart(2, '0')) +
+        '</span><span class="sw-card-main"><span class="sw-title">' +
+        esc(t.name) +
+        '</span><span class="sw-meta">' +
+        esc(t.description) +
+        '</span></span></button>',
+    )
+    .join('');
+  const artifactRows = workbenchArtifacts
+    .map(
+      (a) =>
+        '<article class="sw-card"><span class="sw-card-no">' +
+        esc(a.kind) +
+        '</span><span class="sw-card-main"><span class="sw-title">' +
+        esc(a.title) +
+        '</span><span class="sw-meta">' +
+        esc(a.status) +
+        ' · ' +
+        esc(String(a.version)) +
+        ' 版 · ' +
+        esc(a.id) +
+        '</span></span><span class="sw-tools"><button type="button" data-wb-artifact="' +
+        esc(a.id) +
+        '" title="预览">看</button><button type="button" data-wb-trace="' +
+        esc(a.id) +
+        '" title="回查轨迹">链</button></span></article>',
+    )
+    .join('');
+  body.innerHTML =
+    workbenchHead('04', '学生工作台', '模板化协作 · 综述流水线 · 交付物可回查', 'workbench') +
+    '<div class="sw-section"><span class="sw-label">① 选择协作模板（A-01）</span>' +
+    '<div class="sw-stack">' +
+    (tplCards || '<div class="muted">暂无模板</div>') +
+    '</div></div>' +
+    '<div class="sw-section"><span class="sw-label">② 运行文献综述（S5-3）</span>' +
+    '<div class="wb-review-form">' +
+    '<input id="wbQuestion" class="sw-command" type="text" placeholder="研究问题，如：RAG 评测方法" maxlength="500" />' +
+    '<input id="wbInclude" class="sw-command" type="text" placeholder="纳入词（逗号分隔，可留空）" maxlength="200" />' +
+    '<input id="wbExclude" class="sw-command" type="text" placeholder="排除词（逗号分隔，可留空）" maxlength="200" />' +
+    '<button type="button" class="ag-btn primary" id="wbRunReview">生成综述</button>' +
+    '</div><p class="muted">学术增强关闭时零外发；结果落本地交付物区，可逐条回查引用。</p></div>' +
+    '<div class="sw-section"><span class="sw-label">③ 交付物区（A-03）</span>' +
+    '<div class="sw-stack">' +
+    (artifactRows || '<div class="muted">尚无交付物，先运行一次综述。</div>') +
+    '</div></div>' +
+    '<div class="sw-section" id="wbTraceHost" hidden><span class="sw-label">④ 轨迹回查（A-04）</span><div id="wbTraceBody"></div></div>';
+  bindWorkbenchNav(body);
+  body
+    .querySelectorAll('[data-wb-tpl]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => void applyWorkbenchTemplate(btn.dataset.wbTpl, body)),
+    );
+  const run = body.querySelector('#wbRunReview');
+  if (run)
+    run.addEventListener('click', async () => {
+      const q = body.querySelector('#wbQuestion')?.value?.trim();
+      if (!q) return toast('请先填写研究问题');
+      const split = (id) =>
+        String(body.querySelector(id)?.value || '')
+          .split(/[,，]/)
+          .map((x) => x.trim())
+          .filter(Boolean);
+      run.disabled = true;
+      run.textContent = '生成中…';
+      try {
+        const r = await window.omnibox.wbReviewRun({
+          question: q,
+          include: split('#wbInclude'),
+          exclude: split('#wbExclude'),
+          limit: 30,
+          by: '用户',
+        });
+        if (!r?.ok) {
+          toast('综述生成失败：' + String(r?.error || '未知原因'));
+          return;
+        }
+        toast('综述已生成，交付物 ' + r.artifactId);
+        await renderWorkbenchPanel(body);
+      } catch (e) {
+        toast('综述生成失败：' + String(e?.message || e));
+      } finally {
+        run.disabled = false;
+        run.textContent = '生成综述';
+      }
+    });
+  body.querySelectorAll('[data-wb-artifact]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      try {
+        const r = await window.omnibox.wbArtifactPreview(btn.dataset.wbArtifact, 4000);
+        if (!r?.ok) return toast('预览失败：' + String(r?.error || ''));
+        openModal({
+          title: r.title || '交付物预览',
+          content: '<pre class="wb-preview">' + escapeHtml(r.content || '') + '</pre>',
+          width: '720px',
+        });
+      } catch (e) {
+        toast('预览失败：' + String(e?.message || e));
+      }
+    }),
+  );
+  body.querySelectorAll('[data-wb-trace]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      try {
+        const r = await window.omnibox.wbTraceQuery(btn.dataset.wbTrace, 30);
+        workbenchTrace = r;
+        const host = body.querySelector('#wbTraceHost');
+        const target = body.querySelector('#wbTraceBody');
+        if (!host || !target) return;
+        host.hidden = false;
+        const rows = (arr, label) =>
+          (arr || [])
+            .map(
+              (e) =>
+                '<div class="sw-note"><b>' +
+                esc(label) +
+                '</b> · ' +
+                esc(e.actor) +
+                ' · 依据：' +
+                esc(e.basis || '无') +
+                '</div>',
+            )
+            .join('');
+        target.innerHTML =
+          rows(r?.claims, '结论') +
+          rows(r?.evidence, '依据') +
+          rows(r?.challenges, '质疑') +
+          rows(r?.acceptances, '验收') +
+          (r?.total ? '' : '<div class="muted">尚无轨迹记录</div>');
+      } catch (e) {
+        toast('轨迹回查失败：' + String(e?.message || e));
+      }
+    }),
+  );
+}
+
+async function applyWorkbenchTemplate(id, body) {
+  const api = window.omnibox;
+  try {
+    const detail = await api.wbTemplate(id);
+    if (!detail?.ok) return toast('模板读取失败：' + String(detail?.error || ''));
+    const r = await api.wbTemplateApply({ id });
+    if (!r?.ok) return toast('模板应用失败：' + String(r?.error || ''));
+    openModal({
+      title: '已展开「' + (detail.template?.name || id) + '」',
+      content:
+        '<p class="muted">已生成 ' +
+        r.participants.length +
+        ' 个角色与 ' +
+        r.tasks.length +
+        ' 项任务草稿。可到「工作项目群」添加成员并派活。</p>' +
+        '<pre class="wb-preview">' +
+        escapeHtml(r.participants.map((p) => p.role + '：' + p.hint).join('\n')) +
+        '</pre>',
+      width: '680px',
+    });
+  } catch (e) {
+    toast('模板应用失败：' + String(e?.message || e));
+  }
 }
 
 function renderPaperPanel(body) {
@@ -5338,6 +5534,11 @@ function renderPanel(kind) {
 
   if (kind === 'library') {
     renderLibraryPanel(body);
+    return;
+  }
+
+  if (kind === 'workbench') {
+    renderWorkbenchPanel(body);
     return;
   }
 

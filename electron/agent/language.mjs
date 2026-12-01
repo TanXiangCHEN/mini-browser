@@ -156,6 +156,43 @@ export const ACTION_SPECS = [
     note: "仅在 AI 驾驶模式开启且持有令牌时可用；全过程会显示在时间线里",
   },
   {
+    action: "scholar.search",
+    label: "学术检索（查论文）",
+    icon: "📚",
+    params: {
+      query: "研究问题或关键词（必填，只发送查询词）",
+      limit: "最多返回几条（可选，默认 15）",
+    },
+    example: { action: "scholar.search", query: "大语言模型检索增强" },
+    note: "聚合 OpenAlex / arXiv / PubMed 并按 DOI 去重。学术增强默认关闭时零外发、直接返回提示；开启后也只发查询词，绝不含页面正文/Cookie/令牌。",
+  },
+  {
+    action: "scholar.open",
+    label: "打开论文卡片",
+    icon: "📄",
+    params: {
+      identifier: "DOI / arXiv ID / PMID（任选其一）",
+      id: "或本地文献库的文献 id（任选其一）",
+    },
+    example: { action: "scholar.open", identifier: "10.1038/nature14539" },
+    note: "只读：返回归一化论文卡片（标题/作者/年份/ venue / OA 链接）；离线返回缓存或明确失败，不硬造。",
+  },
+  {
+    action: "scholar.save",
+    label: "存入本地文献库（需人确认）",
+    icon: "💾",
+    params: {
+      card: "要入库的论文卡片对象（来自 scholar.open 的返回）",
+      confirmId: "用户确认卡给出的 id，必须与卡片 id 严格一致",
+    },
+    example: {
+      action: "scholar.save",
+      card: { id: "doi-10.1038/nature14539" },
+      confirmId: "doi-10.1038/nature14539",
+    },
+    note: "写操作：不传 confirmId 或不一致时只返回待确认预览，绝不静默入库；确认只能来自可信 UI，AI 不能自行确认。",
+  },
+  {
     action: "desktop.status",
     label: "查看桌面能力状态",
     icon: "🖥",
@@ -230,6 +267,9 @@ export const ACTION_SIGS = {
   activate: "activate(tabId)",
   closetab: "closetab([tabId])",
   eval: "eval(code)",
+  "scholar.search": "scholar.search(query)",
+  "scholar.open": "scholar.open(id|doi)",
+  "scholar.save": "scholar.save(card[,confirm])",
   "desktop.status": "desktop.status()",
   "desktop.windows": "desktop.windows([waitMs])",
   "desktop.explorer": "desktop.explorer([window,waitMs])",
@@ -375,6 +415,24 @@ export function describe(name, p = {}) {
       return { icon, title: "关闭一个标签页", detail: clip(p.tabId, 60) };
     case "eval":
       return { icon, title: "在页面里查一点信息", detail: clip(p.code, 100) };
+    case "scholar.search":
+      return {
+        icon,
+        title: "检索论文「" + clip(p.query || "学术资料", 24) + "」",
+        detail: "默认零外发；仅学术增强开启时向白名单域名发送查询词",
+      };
+    case "scholar.open":
+      return {
+        icon,
+        title: "打开一篇论文的卡片资料",
+        detail: clip(p.identifier || p.id || "本地文献或标识符", 60),
+      };
+    case "scholar.save":
+      return {
+        icon,
+        title: "把这篇论文存入本地文献库（待确认）",
+        detail: "写操作：需要你在界面确认后才真正入库，AI 不能自行确认",
+      };
     case "desktop.status":
       return {
         icon,
@@ -478,6 +536,10 @@ export const DATA_ACTIONS = new Set([
   "snapshot",
   "eval",
   "screenshot",
+  // 学术动作的结果就是 AI 要的数据（检索结果 / 论文卡片）；
+  // save 不在此列——它先回待确认预览，真正入库要等 UI 确认。
+  "scholar.search",
+  "scholar.open",
   // 桌面动作的结果就是它的返回值（status/窗口/目录/待确认 id），
   // 只回一句 d 摘要会让 MCP 客户端拿到 undefined —— 实测 agent:mcp:snippet 就是这么挂的。
   "desktop.status",

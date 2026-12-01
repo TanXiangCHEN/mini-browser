@@ -45,7 +45,15 @@ highlight(target)          把某个元素圈出来给人看
 back() forward() reload()  历史 / 刷新
 activate(tabId) closetab([tabId])  标签页
 eval(code)                 在页面里执行只读表达式
+scholar.search(query[,n])  检索论文（OpenAlex/arXiv/PubMed，DOI 去重）
+scholar.open(id|doi)       打开论文卡片（只读，离线返回缓存或明确失败）
+scholar.save(card[,confirm]) 存入本地文献库（写操作，需人确认）
 ```
+
+**学术动作（`scholar.*`）三条铁律**：
+1. `scholar.search` / `scholar.open` 默认**零外发**——学术增强关闭时直接返回 `SCHOLAR_DISABLED`，不发任何请求；开启后也只把查询词/DOI 发到白名单域名，绝不含页面正文、Cookie、令牌。
+2. `scholar.open` 只读，不改动文献库；论文卡片来自接口或本地缓存，取不到就明说，不编造元数据。
+3. `scholar.save` 是写操作：不带 `confirm` 只返回**待确认预览**，绝不静默入库；确认 id 必须与该卡片标识符严格一致，且只能由人在学术面板点确认——**AI 不能自行确认**。
 
 桌面动作（`desktop.*`）属于另一套受控能力，见 `GET /help`，**不在本指引范围**。
 
@@ -122,6 +130,7 @@ eval(code)                 在页面里执行只读表达式
 3. **只监听 127.0.0.1**——非回环 Host 一律 403（防 DNS rebinding）。
 4. **不能代替人确认桌面写操作**——`desktop.notepad` 只返回 pending，确认只能在面板点。
 5. **用户点「我来接管」后必须停手**——继续发动作会收到 423，不要重试。
+6. **学术增强默认关闭、零外发**——不能自己开启，也不能把页面正文当查询词发出；`scholar.save` 必须等人确认，不能自造 confirmId。
 
 ---
 

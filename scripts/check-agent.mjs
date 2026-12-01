@@ -84,10 +84,12 @@ const {
   clip,
   compactHelp,
   BROWSER_ACTIONS,
+  DATA_ACTIONS,
 } = await import('../electron/agent/language.mjs');
 const { fail, recoverFrom, FAIL_CODES } = await import('../electron/agent/failure.mjs');
 const { HUD_SOURCE, hudCall } = await import('../electron/agent/hud.mjs');
 const { PAGE_HELPERS_SOURCE, pageCall } = await import('../electron/agent/page.mjs');
+const { createAgentActions } = await import('../electron/agent/actions.mjs');
 const { normalizeAgentUrl, targetOf } = await import('../electron/agent/actions.mjs');
 const { createAgentBridge, INFO_FILE } = await import('../electron/agent/bridge.mjs');
 
@@ -335,6 +337,22 @@ function staticChecks() {
     }
     return true;
   });
+  check('学术动作字典 / compact / 人话 / 数据类归属齐全', () => {
+    const doc = read('electron/agent/AGENTS.md');
+    const names = ['scholar.search', 'scholar.open', 'scholar.save'];
+    const c = compactHelp();
+    return (
+      names.every((n) => ACTION_NAMES.includes(n)) &&
+      names.every((n) => c.acts.includes(n)) &&
+      names.every((n) => doc.includes(n)) &&
+      DATA_ACTIONS.has('scholar.search') &&
+      DATA_ACTIONS.has('scholar.open') &&
+      !DATA_ACTIONS.has('scholar.save') &&
+      /零外发/.test(describe('scholar.search', { query: 'RAG' }).detail) &&
+      /确认/.test(describe('scholar.save', {}).detail)
+    );
+  });
+
   check('典型人话：点击 / 输入 / 打开网页', () => {
     return (
       /点击/.test(describe('click', { ref: 3 }).title) &&
@@ -375,8 +393,68 @@ function staticChecks() {
 // ---------------------------------------------------------------------------
 // 二、真实 HTTP 控制桥
 // ---------------------------------------------------------------------------
+/** S5-2 学术动作执行层真跑：隐私门负例 / 只读卡片 / 入库确认闸（无需 Electron） */
+async function scholarActionChecks() {
+  let enabled = false;
+  let searched = 0;
+  let added = 0;
+  const card = {
+    ok: true,
+    title: 'Attention Is All You Need',
+    identifier: { kind: 'doi', value: '10.48550/arxiv.1706.03762' },
+    year: 2017,
+  };
+  const svc = {
+    privacy: { isEnabled: () => enabled },
+    status: () => ({ enabled, hosts: ['api.crossref.org'] }),
+    scholarSearch: {
+      search: async () => {
+        searched++;
+        return { ok: true, items: [{ title: 'A' }], sources: [], dedup: { removed: 0 } };
+      },
+    },
+    paperCard: { fromIdentifier: async (id) => (id ? card : null) },
+    library: {
+      get: (id) => (id === 'p1' ? { id: 'p1', title: '本地论文' } : null),
+      add: (c) => {
+        added++;
+        return { ok: true, duplicate: false, paper: { id: 'p-new', ...c } };
+      },
+    },
+  };
+  const actions = createAgentActions({ scholarService: () => svc });
+
+  // 1) 隐私门关闭：零外发，且不触达 search
+  const off = await actions.run('scholar.search', { query: 'RAG' }, {});
+  if (off.ok !== false || off.code !== 'SCHOLAR_DISABLED' || searched !== 0)
+    throw new Error('隐私门关闭时应零外发且不调用检索');
+
+  // 2) 开启后检索可用
+  enabled = true;
+  const on = await actions.run('scholar.search', { query: 'RAG' }, {});
+  if (!on.ok || searched !== 1) throw new Error('开启后检索未真正执行');
+
+  // 3) 只读卡片：标识符与本地 id 两条路径，缺参明确失败
+  const byId = await actions.run('scholar.open', { identifier: '10.48550/arxiv.1706.03762' }, {});
+  const byLocal = await actions.run('scholar.open', { id: 'p1' }, {});
+  const none = await actions.run('scholar.open', {}, {});
+  if (!byId.ok || !byLocal.ok || none.ok !== false || none.code !== 'NO_IDENTIFIER')
+    throw new Error('论文卡片的只读路径或失败分支异常');
+
+  // 4) 入库确认闸：无 confirm 只回预览、不写入；错误 confirm 也不写入；严格一致才入库
+  const pending = await actions.run('scholar.save', { card }, {});
+  if (!pending.pending || pending.code !== 'CONFIRM_REQUIRED' || added !== 0)
+    throw new Error('无确认时不得静默入库');
+  const wrong = await actions.run('scholar.save', { card, confirmId: 'wrong' }, {});
+  if (!wrong.pending || added !== 0) throw new Error('错误 confirmId 不得入库');
+  const saved = await actions.run('scholar.save', { card, confirmId: card.identifier.value }, {});
+  if (!saved.ok || added !== 1) throw new Error('严格确认后应真正入库一次');
+  return true;
+}
+
 async function bridgeChecks() {
   console.log('[agent] 真实 HTTP 控制桥自检');
+  await acheck('学术动作执行层：隐私门零外发 / 卡片只读 / 入库确认闸', scholarActionChecks);
   const tmp = mkdtempSync(join(tmpdir(), 'omnibox-agent-check-'));
   const port = await freePort();
   const calls = [];

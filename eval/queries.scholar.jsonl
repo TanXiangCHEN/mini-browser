@@ -1,0 +1,36 @@
+{"id":"sch-001","query":"论文: RAG 综述","want":{"type":"scholar","value":"RAG 综述"},"subset":"prefix.zh","note":"中文冒号+半角"}
+{"id":"sch-002","query":"论文：Attention Is All You Need","want":{"type":"scholar","value":"Attention Is All You Need"},"subset":"prefix.zh","note":"中文冒号+全角"}
+{"id":"sch-003","query":"论文:graph neural networks","want":{"type":"scholar","value":"graph neural networks"},"subset":"prefix.zh","note":"紧邻无空格"}
+{"id":"sch-004","query":"论文:  带空格查询  ","want":{"type":"scholar","value":"带空格查询"},"subset":"prefix.zh","note":"前后空白裁切"}
+{"id":"sch-005","query":"scholar: retrieval augmented generation","want":{"type":"scholar","value":"retrieval augmented generation"},"subset":"prefix.en","note":"英文冒号+半角"}
+{"id":"sch-006","query":"scholar：doi 10.48550/arxiv.1706.03762","want":{"type":"scholar","value":"doi 10.48550/arxiv.1706.03762"},"subset":"prefix.en","note":"英文冒号+全角+标识符"}
+{"id":"sch-007","query":"scholar:  引用核验  ","want":{"type":"scholar","value":"引用核验"},"subset":"prefix.en","note":"前后空白裁切"}
+{"id":"sch-008","query":"  scholar: 前置空白","want":{"type":"scholar","value":"前置空白"},"subset":"prefix.en","note":"指令前空白"}
+{"id":"sch-009","query":"论文: 中文冒号 带空格 多词 查询","want":{"type":"scholar","value":"中文冒号 带空格 多词 查询"},"subset":"value","note":"值延伸到末尾含空格"}
+{"id":"sch-010","query":"scholar: c++ 17 constexpr if","want":{"type":"scholar","value":"c++ 17 constexpr if"},"subset":"value","note":"值含特殊字符"}
+{"id":"sch-011","query":"论文: https://example.com/paper","want":{"type":"scholar","value":"https://example.com/paper"},"subset":"value","note":"值形似 URL 仍按查询词"}
+{"id":"sch-012","query":"scholar: 为什么要先测量后改码？","want":{"type":"scholar","value":"为什么要先测量后改码？"},"subset":"value","note":"值含问号"}
+{"id":"sch-013","query":"论文:","want":{"type":null,"value":null},"subset":"negative","note":"空值不触发"}
+{"id":"sch-014","query":"scholar:","want":{"type":null,"value":null},"subset":"negative","note":"空值不触发"}
+{"id":"sch-015","query":"论文：","want":{"type":null,"value":null},"subset":"negative","note":"全角空值不触发"}
+{"id":"sch-016","query":"scholar：   ","want":{"type":null,"value":null},"subset":"negative","note":"空白值不触发"}
+{"id":"sch-017","query":"SCHOLAR: 大写前缀","want":{"type":null,"value":null},"subset":"negative","note":"大小写敏感"}
+{"id":"sch-018","query":"论文: ","want":{"type":null,"value":null},"subset":"negative","note":"仅空格值不触发"}
+{"id":"sch-019","query":"scholar.google.com 是什么","want":{"type":null,"value":null},"subset":"negative","note":"域名含 scholar 不误召回"}
+{"id":"sch-020","query":"帮我找论文 RAG","want":{"type":null,"value":null},"subset":"negative","note":"句中词不误召回"}
+{"id":"sch-021","query":"论文RAG 没冒号","want":{"type":null,"value":null},"subset":"negative","note":"缺冒号不触发"}
+{"id":"sch-022","query":"论文 : 冒号前有空格","want":{"type":null,"value":null},"subset":"negative","note":"冒号前有空格不触发"}
+{"id":"sch-023","query":"@论文: site 优先","want":{"type":"site","value":"论文:"},"subset":"precedence","note":"@ 优先于学术前缀"}
+{"id":"sch-024","query":"!论文: bang 优先","want":{"type":"bang","value":"论文:"},"subset":"precedence","note":"! 优先于学术前缀"}
+{"id":"sch-025","query":">论文: command 优先","want":{"type":"command","value":"论文: command 优先"},"subset":"precedence","note":"> 优先于学术前缀"}
+{"id":"sch-026","query":"/论文: 斜杠不是指令","want":{"type":null,"value":null},"subset":"precedence","note":"/ 不触发学术前缀"}
+{"id":"sch-027","query":"   ","want":{"type":null,"value":null},"subset":"negative","note":"纯空白空态"}
+{"id":"sch-028","query":"","want":{"type":null,"value":null},"subset":"negative","note":"空串空态"}
+{"id":"sch-029","query":"论文: R","want":{"type":"scholar","value":"R"},"subset":"value","note":"单字符值也算值"}
+{"id":"sch-030","query":"论文: 10.48550/arxiv.1706.03762","want":{"type":"scholar","value":"10.48550/arxiv.1706.03762"},"subset":"value","note":"DOI 作为查询词"}
+{"id":"sch-031","query":"scholar: 综述 写作 引用","want":{"type":"scholar","value":"综述 写作 引用"},"subset":"prefix.en","note":"多词英文前缀"}
+{"id":"sch-032","query":"论文： 符号 > @ ! 在值内","want":{"type":"scholar","value":"符号 > @ ! 在值内"},"subset":"value","note":"值内指令符不被再解析"}
+{"id":"sch-033","query":"论文\t:\t制表符空白","want":{"type":null,"value":null},"subset":"negative","note":"冒号前制表符不触发"}
+{"id":"sch-034","query":"论文:\t制表符后值","want":{"type":"scholar","value":"制表符后值"},"subset":"prefix.zh","note":"冒号后制表符允许"}
+{"id":"sch-035","query":"scholar:    a    ","want":{"type":"scholar","value":"a"},"subset":"value","note":"多空白裁切到单字符"}
+{"id":"sch-036","query":"论文：\n换行值","want":{"type":"scholar","value":"换行值"},"subset":"value","note":"换行符作为空白"}

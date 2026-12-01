@@ -9,8 +9,10 @@
  *
  * 当前：E-04 前三批（viewport/zoom、session/state-store、engine/launcher、
  * net/errors、net/url-guards）落地后实测 6050 行；B4 S 线首笔薄接线
- * （setupScholar import + 调用）+3 行 → 实测 6053，棘轮从 6150 下调至 6153
- * （= 6053 + 100）。
+ * （setupScholar import + 调用）+3 行 → 6053；S5-2 学术动作注入
+ * （scholarService 闭包 + 注释）+2 行 → 6055；A 线工作台薄接线
+ * （setupWorkbench import + 调用）+2 行 → 实测 6057，棘轮下调至 6157
+ * （= 6057 + 100）。
  *
  * 详见 MiniBrowser-方向决策-主进程行数契约S0-1-20261201.md。
  * 禁止在测试或门禁脚本里再硬编码 6400 / 6500。
@@ -18,7 +20,7 @@
 
 export const MAIN_LINE_BASELINE = 6400;
 export const MAIN_LINE_AUTHORIZED = 6500;
-export const MAIN_LINE_LIMIT = 6153;
+export const MAIN_LINE_LIMIT = 6157;
 export const S_LINE_WIRING_BUDGET = 100;
 
 export const S_LINE_ALLOCATION = Object.freeze({

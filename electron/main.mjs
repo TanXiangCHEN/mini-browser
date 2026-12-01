@@ -177,6 +177,7 @@ import { createEngineLauncher } from "./engine/launcher.mjs";
 import { explainNetError } from "./net/errors.mjs";
 import { createUrlGuards } from "./net/url-guards.mjs";
 import { setupScholar } from "./scholar/main-wire.mjs";
+import { setupWorkbench } from "./workbench/main-wire.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -4653,6 +4654,8 @@ const agentActions = createAgentActions({
   // AI 接线：桌面适配器在主进程稍后创建，这里用闭包懒取，避免初始化顺序耦合。
   // 适配器只暴露 status/windows/explorer/notepad/result，没有 enable/confirm/stop。
   desktopAgent: () => desktopAgentAdapter,
+  // S5-2 学术动作：setupScholar 在本行之后才执行，用闭包懒取避免初始化顺序耦合。
+  scholarService: () => scholar,
   openInUI: (url, newTab) =>
     agentRunInUI("agentOpenUrl(" + JSON.stringify(url) + ", " + (newTab ? "true" : "false") + ")"),
   activateInUI: (id) => agentRunInUI("agentActivateTab(" + JSON.stringify(String(id)) + ")"),
@@ -5029,6 +5032,7 @@ const product = registerProductivity({
 });
 void product.p3.flushOnStart();
 const scholar = setupScholar({ ipcMain, app, assertTrustedSender, aiChat });
+setupWorkbench({ ipcMain, app, assertTrustedSender, scholarService: () => scholar });
 // 账号与档案：身份保险库 + 可插拔同步引擎，默认 offline（不发任何网络请求）。
 // 云同步只有在显式配置 mode=http + endpoint + token 后才会启用，避免破坏 local-first 承诺。
 const account = registerAccount({
