@@ -180,45 +180,46 @@
 
   /* ---------------- 多元色板 ----------------
    * 4 个色族 × 3 档浓度（核心 / 中段 / 边缘），索引 = family * 3 + depth。
-   *   family 0 墨褐（主色，占比最高）  1 靛青  2 赭朱  3 苔绿
+   *   family 0 冷铂（主色，占比最高）  1 冰青  2 琥珀  3 香槟
    * 浅色主题＝纸上的颜料（越靠核心越浓越暗）；深色主题＝暗底上的骨白与彩光。
    */
   var TONE_FAMILIES = 4;
   var TONE_DEPTHS = 3;
   var TONE_COUNT = TONE_FAMILIES * TONE_DEPTHS;
+  /* 冷白金 + 琥珀：冷铂墨核 / 冰青 / 琥珀 / 香槟，去掉原先偏紫的跳脱感 */
   var TONES_LIGHT = [
-    /* 墨褐 */ '#201A12',
-    '#4A3B2B',
-    '#8B7150',
-    /* 靛青 */ '#17293F',
+    /* 冷铂 */ '#20211F',
+    '#4A4A45',
+    '#8B8A82',
+    /* 冰青 */ '#17293F',
     '#2F557A',
     '#7B93AC',
-    /* 赭朱 */ '#7C2E0E',
+    /* 琥珀 */ '#7C2E0E',
     '#B65320',
     '#DB9C5C',
-    /* 苔绿 */ '#1F331A',
-    '#466136',
-    '#869C66',
+    /* 香槟 */ '#6E5A3D',
+    '#A88A5E',
+    '#D8C4A2',
   ];
   var TONES_DARK = [
-    /* 象牙 */ '#F5F0E6',
-    '#C9BFAB',
-    '#8B8070',
-    /* 冷青 */ '#C4E6F5',
-    '#74B4D2',
-    '#3F7A96',
+    /* 冷铂 */ '#F7F5EF',
+    '#D8D4CB',
+    '#9A978F',
+    /* 冰青 */ '#D6ECF7',
+    '#7FBBD8',
+    '#4A829B',
     /* 琥珀 */ '#F8CE7C',
     '#DC9732',
     '#A46420',
-    /* 淡紫 */ '#DEC9F2',
-    '#A88FCC',
-    '#6B5296',
+    /* 香槟 */ '#F0E3D2',
+    '#C9B49A',
+    '#8C7C68',
   ];
 
-  /* 双相涟漪色：加强＝暖色迸发，减弱＝冷色收束。浅色主题改用更浓的颜料色。 */
+  /* 双相涟漪色：加强＝琥珀/香槟迸发，减弱＝冰青/冷铂收束 */
   var PULSE_COLORS = {
-    dark: { boost: ['#F8CE7C', '#DEC9F2'], damp: ['#74B4D2', '#6B5296'] },
-    light: { boost: ['#B65320', '#7C2E0E'], damp: ['#2F557A', '#466136'] },
+    dark: { boost: ['#F8CE7C', '#F0E3D2'], damp: ['#7FBBD8', '#D8D4CB'] },
+    light: { boost: ['#B65320', '#DB9C5C'], damp: ['#2F557A', '#7B93AC'] },
   };
 
   /* 浓度档 → 透明度 / 线宽（越靠核心越浓、越粗） */
@@ -794,8 +795,8 @@
     var fam = familyOfBand(band, p.jit);
     /* 双相脉冲期间临时改写色族，让加强/减弱区域一眼可分；强度衰减后自动回归本色 */
     var tint = p.pulseTint || 0;
-    if (tint > 0.08) fam = p.jit > 0.46 ? 3 : 2; // 加强：琥珀 / 淡紫
-    else if (tint < -0.08) fam = p.jit > 0.72 ? 0 : 1; // 减弱：象牙 / 冷青
+    if (tint > 0.08) fam = p.jit > 0.82 ? 3 : 2; // 加强：琥珀为主，少量香槟高光
+    else if (tint < -0.08) fam = p.jit > 0.72 ? 0 : 1; // 减弱：冰青为主，少量冷铂
     return fam * TONE_DEPTHS + p.dep;
   }
 
@@ -892,7 +893,7 @@
     var nL = Math.round(nDust * (CFG.dustLeft / (CFG.dustLeft + CFG.dustRight)));
     /* 簇心：喷发区不是均匀云，而是一簇簇离散喷发 */
     var clusters = [];
-    for (var ci2 = 0; ci2 < 5; ci2++) clusters.push(0.005 + Math.random() * 0.075);
+    for (var ci2 = 0; ci2 < 7; ci2++) clusters.push(0.005 + Math.random() * 0.075);
     for (i = 0; i < nL; i++) {
       /* 源点沿骨架左段取样，颗粒再向左扇形炸出 */
       var r = Math.pow(Math.random(), 1.7) * S.dustR;
@@ -1577,7 +1578,7 @@
     for (var i = 0; i < pn; i++) {
       var isBoost = i % 2 === 0;
       var base = pulse.seed + (i / pn) * TAU;
-      var n = isBoost ? 5 : 3;
+      var n = isBoost ? 6 : 4;
       for (var j = 0; j < n; j++) {
         var a = base + (Math.random() - 0.5) * (isBoost ? 0.2 : 0.32);
         var speed = ringSpeed * (isBoost ? 1.05 + Math.random() * 0.45 : 0.62 + Math.random() * 0.22);
@@ -1597,7 +1598,7 @@
         });
       }
     }
-    if (sparks.length > 96) sparks.splice(0, sparks.length - 96);
+    if (sparks.length > 112) sparks.splice(0, sparks.length - 112);
   }
 
   /** 按住丝束中心：只有点在骨架附近才接管，按钮/链接上的点击不抢 */
