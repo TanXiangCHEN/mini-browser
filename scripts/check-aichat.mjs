@@ -1782,6 +1782,36 @@ check('P4/P5：起始页问法分层 + 文案一致 + AI 面板焦点环/降级�
   return true;
 });
 
+check('起始页模式切换：淡出内联 opacity 必须在提交时清除', () => {
+  const app = read('app.js');
+  const css = read('app.css');
+  const start = app.indexOf('function applyStartView(');
+  if (start < 0) throw new Error('缺少 applyStartView');
+  const fn = app.slice(start, start + 1800);
+  // 淡出仍写内联 opacity（这是动画所需，不能整段删掉）
+  has(fn, "el.style.opacity = '0'");
+  // 修复点：提交视图后调用 clearPaneInline 清掉全部 pane 的内联样式
+  has(fn, 'const clearPaneInline = () =>');
+  has(fn, 'clearPaneInline();');
+  if (!/page\.dataset\.view = next;\s*clearPaneInline\(\);/.test(fn))
+    throw new Error('commit 中 dataset.view 切换后必须紧接 clearPaneInline()');
+  // 连点撤销路径也复用同一清理函数：clearPaneInline 定义之后不应再有第二处 el.style.opacity = ''
+  const clearDef = fn.indexOf('const clearPaneInline = () =>');
+  const afterClear = fn.slice(fn.indexOf('};', clearDef) + 2);
+  if (/el\.style\.opacity = ''/.test(afterClear))
+    throw new Error('连点撤销应复用 clearPaneInline，避免漏清');
+  // CSS：功能区必须与首屏一起纳入 xfade，reduced-motion 下同步关闭
+  const xfadeBlock = css.slice(css.indexOf('.start .ai-hero[data-view-pane]'));
+  has(xfadeBlock.slice(0, 400), '.start .lb__panel[data-view-pane]');
+  const reduceBlock = css.slice(css.indexOf('@media (prefers-reduced-motion: reduce)'));
+  const reducePane = reduceBlock.slice(
+    0,
+    reduceBlock.indexOf('}', reduceBlock.indexOf('.start .ai-hero')) + 1,
+  );
+  has(reducePane, '.start .lb__panel[data-view-pane]');
+  return true;
+});
+
 check('P2 插件 UI：设置分区 + 状态条插件数 + 确认卡来源标签 + preload 接线', () => {
   const app = read('app.js');
   const css = read('app.css');

@@ -4013,18 +4013,6 @@ function favChipHtml(title, url, cls) {
 /** 渲染新标签页：液态雕塑首屏 + 搜索 / 快捷入口 / 最近访问 */
 /** 首屏粒子场的延迟初始化句柄（见 renderStartPage 里的说明） */
 let liquidInitHandle = 0;
-/** 墨迹预设按钮的选中态由粒子场真相源决定；初始化前后各同步一次 */
-function syncLiquidPresetButtons() {
-  const page = $('startPage');
-  if (!page) return;
-  const current =
-    window.__liquid && typeof window.__liquid.preset === 'function' ? window.__liquid.preset() : 'brand';
-  page.querySelectorAll('[data-liquid-preset]').forEach((btn) => {
-    const on = btn.dataset.liquidPreset === current;
-    btn.classList.toggle('on', on);
-    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-  });
-}
 /**
  * 把粒子场初始化挪到首帧之后。
  *
@@ -4036,7 +4024,6 @@ function scheduleLiquidInit() {
   const run = () => {
     liquidInitHandle = 0;
     if (typeof window.initLiquid === 'function') window.initLiquid();
-    syncLiquidPresetButtons();
   };
   // 连续重渲染时取消上一次，避免同一个粒子场初始化两遍
   if (liquidInitHandle) {
@@ -4079,9 +4066,20 @@ function applyStartView(view, animate) {
   const page = $('startPage');
   if (!page) return;
   const prev = page.dataset.view;
+  // 清理淡出时写入的内联样式：必须让 CSS 重新接管 pane 的可见性。
+  // .lb__panel 没有 xfade 动画兜底，残留的 opacity:0 会让功能区
+  // （搜索/常用/历史）在切回浏览模式后整块透明消失；reduced-motion 下动画被禁，
+  // 更是只能靠这里清掉内联值才能恢复。
+  const clearPaneInline = () => {
+    page.querySelectorAll('[data-view-pane]').forEach((el) => {
+      el.style.opacity = '';
+      el.style.transition = '';
+    });
+  };
   const commit = () => {
     viewSwitchTimer = 0;
     page.dataset.view = next;
+    clearPaneInline();
     try {
       localStorage.setItem(START_VIEW_KEY, next);
     } catch (_) {}
@@ -4102,14 +4100,13 @@ function applyStartView(view, animate) {
   if (viewSwitchTimer) {
     clearTimeout(viewSwitchTimer);
     viewSwitchTimer = 0;
-    page.querySelectorAll('[data-view-pane]').forEach((el) => {
-      el.style.opacity = '';
-      el.style.transition = '';
-    });
+    clearPaneInline();
   }
   if (animate && prev && prev !== next) {
     const leaving = page.querySelectorAll(
-      prev === 'ai' ? '.ai-hero[data-view-pane]' : '.lb[data-view-pane], .lb__panel[data-view-pane]'
+      prev === 'ai'
+        ? '.ai-hero[data-view-pane]'
+        : '.lb[data-view-pane], .lb__panel[data-view-pane]',
     );
     leaving.forEach((el) => {
       el.style.transition = 'opacity 200ms var(--ease-out)';
@@ -4244,11 +4241,6 @@ function renderStartPage() {
           <button type="button" data-lb="bookmarks">书签</button>
         </nav>
         <div class="lb__acts">
-          <div class="lb__presets" role="group" aria-label="墨迹视觉预设">
-            <button type="button" data-liquid-preset="gallery" aria-pressed="false" title="画廊版：最克制">画廊</button>
-            <button type="button" data-liquid-preset="brand" aria-pressed="true" title="品牌版：当前方向精修">品牌</button>
-            <button type="button" data-liquid-preset="climax" aria-pressed="false" title="高潮版：脉冲最强">高潮</button>
-          </div>
           <button class="lp-switch" type="button" id="lbTheme" title="${isDark ? '切换到浅色主题' : '切换到深色主题'}" aria-label="${isDark ? '切换到浅色主题' : '切换到深色主题'}" aria-pressed="${isDark}">
             <span class="lp-switch__knob"><span class="lp-switch__glyph"></span></span>
             <span class="lp-switch__arrow"></span>
@@ -4369,15 +4361,6 @@ function renderStartPage() {
       if (scroller) scroller.scrollTop = 0;
     });
   });
-  // 墨迹预设：写进粒子场并由它持久化，UI 只读回真相源
-  page.querySelectorAll('[data-liquid-preset]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      if (!window.__liquid || typeof window.__liquid.setPreset !== 'function') return;
-      if (!window.__liquid.setPreset(btn.dataset.liquidPreset)) return;
-      syncLiquidPresetButtons();
-    });
-  });
-  syncLiquidPresetButtons();
   // 左右方向键在 tablist 内切换模式，符合 role=tablist 键盘约定
   const switcher = page.querySelector('.start__modeswitch');
   if (switcher) {

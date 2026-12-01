@@ -3885,60 +3885,6 @@ html[data-theme='dark'] .lb__paper {
   opacity: 0;
 }
 
-/* 墨迹视觉预设：收进顶栏工具区，不遮挡雕塑与标题 */
-.lb__presets {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--rule);
-  border-radius: var(--r-pill);
-  background: var(--ghost);
-  opacity: 0.6;
-  transition: opacity var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
-}
-.lb__presets:hover,
-.lb__presets:focus-within {
-  opacity: 1;
-  border-color: var(--rule-2);
-}
-.lb__presets-k {
-  display: none;
-}
-.lb__presets button {
-  padding: 2px var(--sp-2);
-  border: 0;
-  border-radius: var(--r-pill);
-  background: transparent;
-  color: var(--ink-3);
-  font: inherit;
-  font-size: var(--fs-xs);
-  letter-spacing: 0.08em;
-  cursor: pointer;
-  transition: color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
-}
-.lb__presets button:hover {
-  color: var(--ink);
-}
-.lb__presets button.on {
-  background: var(--brand);
-  color: var(--brand-ink);
-}
-.lb__presets button:focus-visible {
-  outline: 2px solid var(--brand);
-  outline-offset: 2px;
-}
-@media (max-width: 900px) {
-  .lb__presets {
-    display: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .lb__presets {
-    transition: none;
-  }
-}
-
 /* ---------- 功能区 ---------- */
 .lb__panel {
   position: relative;
@@ -7397,9 +7343,11 @@ html[data-theme='light'] {
 .start[data-view='browse'] .ai-hero[data-view-pane] {
   display: none;
 }
-/* 模式切换交叉淡入：两模式共用同一个过渡时长/曲线，切换不再是硬切 */
+/* 模式切换交叉淡入：三块 pane 共用同一过渡时长/曲线，切换不再是硬切。
+   .lb__panel 必须在列——否则它既无动画兜底、又会残留淡出时的内联 opacity:0。 */
 .start .ai-hero[data-view-pane],
-.start .lb[data-view-pane] {
+.start .lb[data-view-pane],
+.start .lb__panel[data-view-pane] {
   animation: start-view-xfade var(--view-xfade) both;
 }
 @keyframes start-view-xfade {
@@ -7411,9 +7359,12 @@ html[data-theme='light'] {
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  /* 必须 !important 盖过全局 * 的 paused+duration:0.001ms：
+     fill-mode:both 会把动画钉在起始帧 opacity:0，导致降效用户看不到任何 pane。 */
   .start .ai-hero[data-view-pane],
-  .start .lb[data-view-pane] {
-    animation: none;
+  .start .lb[data-view-pane],
+  .start .lb__panel[data-view-pane] {
+    animation: none !important;
   }
 }
 

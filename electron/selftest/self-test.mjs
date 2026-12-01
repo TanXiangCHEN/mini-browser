@@ -2299,6 +2299,51 @@ export async function selfTest(deps) {
         throw new Error("垂直布局未生效或未让出内容区");
       if (!gl.restored || !gl.clean) throw new Error("布局/分组状态未正确还原");
 
+      // 起始页模式切换：淡出写入的内联 opacity 必须在 commit 后清掉。
+      // 复现路径 browse→ai→browse（带动画），功能区 .lb__panel 曾因残留 inline opacity:0 整块透明。
+      const viewProbe = await deps.win.webContents.executeJavaScript(`(async () => {
+        const out = {};
+        try {
+          const page = document.getElementById('startPage');
+          if (!page) return JSON.stringify({ error: 'no #startPage' });
+          const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+          const before = page.dataset.view || 'ai';
+          // 先无动画落到 browse，再走两次带动画切换，覆盖淡出->提交->再切回
+          applyStartView('browse', false);
+          applyStartView('ai', true);
+          await wait(300);
+          applyStartView('browse', true);
+          await wait(300);
+          const panel = page.querySelector('.lb__panel[data-view-pane]');
+          const lb = page.querySelector('.lb[data-view-pane]');
+          out.view = page.dataset.view;
+          out.panelFound = !!panel;
+          out.lbFound = !!lb;
+          if (panel) {
+            out.panelInlineOpacity = panel.style.opacity;
+            out.panelInlineTransition = panel.style.transition;
+            out.panelOpacity = getComputedStyle(panel).opacity;
+            out.panelDisplay = getComputedStyle(panel).display;
+          }
+          if (lb) out.lbOpacity = getComputedStyle(lb).opacity;
+          // 还原进入前的视图，不污染后续多窗口 / 其它探针
+          applyStartView(before, false);
+          out.restored = page.dataset.view === before;
+          return JSON.stringify(out);
+        } catch (e) { return JSON.stringify({ error: String(e) }); }
+      })()`);
+      log(`阶段2b 起始页切换可见性：${viewProbe}`);
+      const vp = JSON.parse(viewProbe);
+      if (vp.error) throw new Error("起始页切换探针异常：" + vp.error);
+      if (vp.view !== "browse" || !vp.panelFound || !vp.lbFound)
+        throw new Error("切换后未回到浏览模式或 pane 缺失：" + viewProbe);
+      if (vp.panelInlineOpacity !== "" || vp.panelInlineTransition !== "")
+        throw new Error("功能区残留内联淡出样式：" + viewProbe);
+      if (Number(vp.panelOpacity) < 0.99 || vp.panelDisplay === "none")
+        throw new Error("功能区切回浏览模式后仍不可见：" + viewProbe);
+      if (Number(vp.lbOpacity) < 0.99) throw new Error("首屏切回浏览模式后仍不可见：" + viewProbe);
+      if (!vp.restored) throw new Error("起始页视图未还原到进入前状态");
+
       // P2 AI 侧栏已并入对话栏：验证 chatSide 显隐 + contentLayoutNow 让位，
       // 旧 agentSide/showAgentSide 只保留兼容壳（刻意不再展开）。
       const sideProbe = await deps.win.webContents.executeJavaScript(`(() => {

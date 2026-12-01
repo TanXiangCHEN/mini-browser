@@ -171,45 +171,10 @@
     maxDpr: 1.75, // 墨迹为柔和艺术效果，无需 2x 锐度；描边成本随像素面积线性上升
   };
 
-  /* 三套视觉预设：只覆盖数值参数，不换色板/不改交互契约。
-     brand 与当前基线完全一致；gallery 更克制，climax 脉冲最强。 */
+  /* 唯一视觉预设（高潮版）：只覆盖数值参数，不换色板/不改交互契约。
+     保留 PRESETS 对象结构与调试 API（presets/setPreset），便于回归测试注入；
+     产品 UI 不再提供切换，climax 是唯一默认视觉。 */
   var PRESETS = {
-    gallery: {
-      dustLeft: 0.34,
-      dustRight: 0.1,
-      fade: 0.05,
-      curlGain: 0.54,
-      twistTurns: 0.94,
-      twistDepth: 0.29,
-      bleedInk: 0.014,
-      fiberGain: 0.055, // 丝带仍可见：纤维高光只略收，不熄灭
-      edgeGain: 0.045,
-      backFade: 0.5,
-      hoverGain: 0.45,
-      pulseGain: 0.62,
-      pulseSparkLife: 380,
-      afterglowGain: 0.55,
-      boostStreak: 0.55,
-      dampTrail: 1.8,
-    },
-    brand: {
-      dustLeft: 0.42,
-      dustRight: 0.16,
-      fade: 0.043,
-      curlGain: 0.62,
-      twistTurns: 1.08,
-      twistDepth: 0.38,
-      bleedInk: 0.017,
-      fiberGain: 0.085,
-      edgeGain: 0.06,
-      backFade: 0.56,
-      hoverGain: 0.6,
-      pulseGain: 1.0,
-      pulseSparkLife: 560,
-      afterglowGain: 1.0,
-      boostStreak: 0.7,
-      dampTrail: 2.6,
-    },
     climax: {
       dustLeft: 0.48,
       dustRight: 0.2,
@@ -314,9 +279,9 @@
   };
 
   function applyPreset(name) {
-    var p = PRESETS[name] || PRESETS.brand;
+    var p = PRESETS[name] || PRESETS.climax;
     for (var k in p) if (k in CFG) CFG[k] = p[k];
-    S.preset = PRESETS[name] ? name : 'brand';
+    S.preset = PRESETS[name] ? name : 'climax';
     return S.preset;
   }
 
@@ -459,7 +424,7 @@
     pulse: { x: -9999, y: -9999, t: 0, life: 0, power: 0, seed: 0 },
     afterglow: { x: -9999, y: -9999, t: 0, life: 0, power: 0 },
     hoverGlow: 0, // 指针速度驱动的局部亮度（帧间平滑）
-    preset: 'brand',
+    preset: 'climax',
     sparks: [], // 双相涟漪的临时火花（不参与 silk/dust 常驻粒子场）
     raf: 0,
     last: 0,
@@ -2052,11 +2017,13 @@
     } catch (_) {
       reseed(DEFAULT_SEED);
     }
-    var savedPreset = 'brand';
+    // 旧版本可能存过 gallery/brand；唯一视觉后统一归一到 climax，不残留失效选择
     try {
-      savedPreset = localStorage.getItem('mini-browser.liquid-preset.v1') || 'brand';
+      if (localStorage.getItem('mini-browser.liquid-preset.v1') !== 'climax') {
+        localStorage.setItem('mini-browser.liquid-preset.v1', 'climax');
+      }
     } catch (_) {}
-    applyPreset(savedPreset);
+    applyPreset('climax');
     readTheme();
     resize(true);
 
