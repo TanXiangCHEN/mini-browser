@@ -2,6 +2,7 @@
 export type ExportFormat = 'bibtex' | 'csl-json';
 export const EXPORT_FORMATS: Readonly<{ BIBTEX: 'bibtex'; CSL_JSON: 'csl-json' }>;
 export function renderExport(papers: any[], format?: ExportFormat): string;
+export function parseBibtex(text: string): any[];
 export function defaultFileName(format?: ExportFormat): string;
 export function saveDialogFilters(
   format?: ExportFormat,

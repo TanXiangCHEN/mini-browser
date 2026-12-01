@@ -68,6 +68,114 @@ export function saveDialogFilters(format = EXPORT_FORMATS.BIBTEX) {
   throw new Error("UNKNOWN_EXPORT_FORMAT: " + format);
 }
 
+const BIB_SKIP_TYPES = new Set(["comment", "string", "preamble"]);
+
+/** 只按顶层逗号切字段，保留 {} 内与引号内的逗号。 */
+function splitBibFields(body) {
+  const parts = [];
+  let depth = 0;
+  let inQuote = false;
+  let cur = "";
+  for (const ch of body) {
+    if (ch === '"' && depth === 0) inQuote = !inQuote;
+    if (!inQuote) {
+      if (ch === "{") depth += 1;
+      else if (ch === "}") depth -= 1;
+      else if (ch === "," && depth === 0) {
+        parts.push(cur);
+        cur = "";
+        continue;
+      }
+    }
+    cur += ch;
+  }
+  if (cur.trim()) parts.push(cur);
+  return parts;
+}
+
+function bibValue(raw) {
+  let value = String(raw ?? "").trim();
+  if (
+    (value.startsWith("{") && value.endsWith("}")) ||
+    (value.startsWith('"') && value.endsWith('"'))
+  ) {
+    value = value.slice(1, -1);
+  }
+  return value.replace(/[{}]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+/**
+ * C3：最小 BibTeX 解析（只读文本，不联网）。
+ * 支持常见 @article/@book/@inproceedings 等；不做 TeX 宏展开，
+ * 字段缺失就留空，标识符优先 DOI，其次用引用键兜底。
+ */
+export function parseBibtex(text) {
+  const src = String(text ?? "");
+  const out = [];
+  let i = 0;
+  while (out.length < 500) {
+    const at = src.indexOf("@", i);
+    if (at < 0) break;
+    const brace = src.indexOf("{", at);
+    if (brace < 0) break;
+    let depth = 0;
+    let end = -1;
+    for (let j = brace; j < src.length; j += 1) {
+      if (src[j] === "{") depth += 1;
+      else if (src[j] === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          end = j;
+          break;
+        }
+      }
+    }
+    if (end < 0) break;
+    const type = src
+      .slice(at + 1, brace)
+      .trim()
+      .toLowerCase();
+    const body = src.slice(brace + 1, end);
+    i = end + 1;
+    if (!/^[a-z]+$/.test(type) || BIB_SKIP_TYPES.has(type)) continue;
+
+    const fields = Object.create(null);
+    let key = "";
+    for (const part of splitBibFields(body)) {
+      const eq = part.indexOf("=");
+      if (eq < 0) {
+        if (!key) key = part.trim();
+        continue;
+      }
+      const name = part.slice(0, eq).trim().toLowerCase();
+      if (name) fields[name] = part.slice(eq + 1);
+    }
+    const doi = bibValue(fields.doi)
+      .replace(/^https?:\/\/(dx\.)?doi\.org\//i, "")
+      .trim();
+    const title = bibValue(fields.title);
+    if (!title && !doi && !key) continue;
+    const year = Number(String(bibValue(fields.year)).match(/\d{4}/)?.[0]) || null;
+    out.push({
+      identifier: doi
+        ? { kind: "doi", value: doi }
+        : { kind: "bibtex", value: (key || title || "bib-" + out.length).slice(0, 256) },
+      title,
+      authors: bibValue(fields.author)
+        .split(/\s+and\s+/i)
+        .map((x) => x.trim())
+        .filter(Boolean)
+        .slice(0, 30),
+      year,
+      venue: bibValue(fields.journal || fields.booktitle || fields.publisher || fields.school),
+      doi,
+      url: bibValue(fields.url),
+      source: "BibTeX 导入",
+    });
+  }
+  return out;
+}
+
 /**
  * 导出路径校验：必须是绝对路径、扩展名匹配、无 .. 穿越、无控制字符。
  * 系统对话框给的 filePath 走这里；渲染层若有 savePath 也必须过这一关。

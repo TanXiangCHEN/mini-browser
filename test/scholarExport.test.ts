@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { join, resolve } from 'node:path';
 import {
   renderExport,
+  parseBibtex,
   defaultFileName,
   saveDialogFilters,
   assertSafeExportPath,
@@ -45,6 +46,31 @@ describe('S3-3 citation export', () => {
     expect(defaultFileName('csl-json')).toMatch(/\.json$/);
     expect(saveDialogFilters('bibtex')[0].extensions).toEqual(['bib']);
     expect(saveDialogFilters('csl-json')[0].extensions).toEqual(['json']);
+  });
+
+  it('C3 .bib 导入：字段映射、逗号字段与 DOI 归一', () => {
+    const rows = parseBibtex(
+      [
+        '@article{vaswani2017,',
+        ' title={Attention Is All You Need},',
+        ' author={Vaswani, Ashish and Shazeer, Noam},',
+        ' year={2017},',
+        ' journal={NeurIPS},',
+        ' doi={https://doi.org/10.5555/3295222}',
+        '}',
+        '@book{x, title="Book, with comma", author="A and B", year=2020}',
+      ].join('\n'),
+    );
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toMatchObject({
+      identifier: { kind: 'doi', value: '10.5555/3295222' },
+      title: 'Attention Is All You Need',
+      year: 2017,
+      venue: 'NeurIPS',
+    });
+    expect(rows[0].authors).toEqual(['Vaswani, Ashish', 'Shazeer, Noam']);
+    expect(rows[1].title).toBe('Book, with comma');
+    expect(rows[1].identifier).toEqual({ kind: 'bibtex', value: 'x' });
   });
 
   it('路径安全：绝对路径 + 正确扩展名通过', () => {

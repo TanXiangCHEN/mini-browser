@@ -86,6 +86,10 @@ export function setupWorkbench({
   register("workbench:artifact-attach", ({ id, ...rest } = {}) => artifacts.attach(id, rest));
   register("workbench:artifact-list", (opts) => ({ ok: true, items: artifacts.list(opts) }));
   register("workbench:artifact-get", ({ id } = {}) => artifacts.get(id));
+  register("workbench:artifact-versions", ({ id } = {}) => artifacts.versions(id));
+  register("workbench:artifact-version", ({ id, version } = {}) =>
+    artifacts.versionContent(id, version),
+  );
   register("workbench:artifact-preview", ({ id, limit } = {}) => artifacts.preview(id, limit));
   register("workbench:artifact-export", ({ id } = {}) => artifacts.exportPayload(id));
   register("workbench:artifact-review", ({ id, action, by, note } = {}) =>
@@ -111,6 +115,12 @@ export function setupWorkbench({
 
   // S5-3 综述流水线：选中模板时把 A-01 角色草稿注入，综述按模板分工展开。
   // 只传 id/name/roles（提示文字），不传 adapter/端点/密钥；未知模板明确失败，不静默降级。
+  // C2：结构化提取表在前端逐行编辑后，由同一 toCsv 生成 CSV，避免两套转义规则
+  register("workbench:review-csv", ({ rows } = {}) => {
+    const list = Array.isArray(rows) ? rows.slice(0, 200) : [];
+    return { ok: true, csv: review.toCsv({ rows: list }) };
+  });
+
   register("workbench:review-run", (input) => {
     let template = null;
     if (input?.templateId) {

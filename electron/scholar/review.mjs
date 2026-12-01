@@ -335,6 +335,15 @@ export function createReviewPipeline(deps = {}) {
       collected: {
         items: collected.items.length,
         excluded: collected.excluded.length,
+        // C2：排除明细与纳入/排除标准随结果返回，UI 可逐条核对「为什么排除」
+        excludedList: (collected.excluded || []).slice(0, 100).map(({ item, reason }) => ({
+          title: clean(item?.title, 300) || "",
+          identifier: clean(item?.identifier?.value ?? item?.doi ?? item?.id, 160),
+          source: clean(item?.source, 80),
+          year: Number(item?.year) || null,
+          reason: clean(reason, 120),
+        })),
+        criteria: collected.criteria,
         dedup: collected.dedup,
         sources: collected.sources,
       },

@@ -321,6 +321,9 @@ contextBridge.exposeInMainWorld('omnibox', {
     ipcRenderer.invoke('workbench:artifact-attach', { id, ...(input || {}) }),
   wbArtifactList: (opts) => ipcRenderer.invoke('workbench:artifact-list', opts || {}),
   wbArtifactGet: (id) => ipcRenderer.invoke('workbench:artifact-get', { id }),
+  wbArtifactVersions: (id) => ipcRenderer.invoke('workbench:artifact-versions', { id }),
+  wbArtifactVersion: (id, version) =>
+    ipcRenderer.invoke('workbench:artifact-version', { id, version }),
   wbArtifactPreview: (id, limit) => ipcRenderer.invoke('workbench:artifact-preview', { id, limit }),
   wbArtifactExport: (id) => ipcRenderer.invoke('workbench:artifact-export', { id }),
   wbArtifactReview: (id, action, input) =>
@@ -334,6 +337,7 @@ contextBridge.exposeInMainWorld('omnibox', {
   wbTraceCorrect: (edgeId, patch) =>
     ipcRenderer.invoke('workbench:trace-correct', { edgeId, patch }),
   wbReviewRun: (input) => ipcRenderer.invoke('workbench:review-run', input || {}),
+  wbReviewCsv: (rows) => ipcRenderer.invoke('workbench:review-csv', { rows: rows || [] }),
 
   // --- D0-04 桌面操作受控控制面：默认关闭，急停/审计/状态 ---
   desktopState: () => ipcRenderer.invoke('desktop:state'),
@@ -417,13 +421,18 @@ contextBridge.exposeInMainWorld('omnibox', {
   libraryTagAdd: (id, tag) => ipcRenderer.invoke('library:tag-add', { id, tag }),
   libraryTagRemove: (id, tag) =>
     ipcRenderer.invoke('library:tag-remove', { id, tag, confirmId: id }),
-  libraryNoteAdd: (id, text) => ipcRenderer.invoke('library:note-add', { id, text }),
+  libraryNoteAdd: (id, text, anchor) =>
+    ipcRenderer.invoke('library:note-add', { id, text, anchor }),
   libraryNoteRemove: (id, noteId) =>
     ipcRenderer.invoke('library:note-remove', { id, noteId, confirmId: id }),
   libraryRemove: (id) => ipcRenderer.invoke('library:remove', { id, confirmId: id }),
   libraryVerifyFiles: () => ipcRenderer.invoke('library:verify-files'),
   libraryAttachPdf: (id) => ipcRenderer.invoke('library:attach-pdf', { id }),
   libraryExport: (format, ids) => ipcRenderer.invoke('library:export', { format, ids }),
+  libraryImportBib: () => ipcRenderer.invoke('library:import-bib', {}),
+  libraryDuplicates: () => ipcRenderer.invoke('library:duplicates', {}),
+  libraryMerge: (primaryId, duplicateIds) =>
+    ipcRenderer.invoke('library:merge', { primaryId, duplicateIds, confirmId: primaryId }),
 
   // --- S4 论文阅读与问答（PDF 只在主进程解析，锚点由渲染层渲染） ---
   scholarPaperOpen: (id) => ipcRenderer.invoke('scholar:paper-open', { id }),

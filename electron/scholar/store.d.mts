@@ -5,15 +5,26 @@ export interface LibraryStore {
   version(): number;
   dbPath(): string;
   filesDir(): string;
-  list(opts?: { query?: string; tag?: string; limit?: number }): any[];
+  list(opts?: {
+    query?: string;
+    tag?: string;
+    limit?: number;
+    offset?: number;
+    sort?: string;
+  }): any[];
+  count(opts?: { query?: string; tag?: string }): number;
   get(id: string): any | null;
   add(card: any): { ok: boolean; duplicate?: boolean; paper?: any };
   update(id: string, patch: any): any;
   remove(id: string): any;
   addTag(id: string, tag: string): any;
   removeTag(id: string, tag: string): any;
-  addNote(id: string, text: string): any;
+  addNote(id: string, text: string, anchor?: string): any;
   removeNote(id: string, noteId: string): any;
+  qaList(paperId: string): any[];
+  qaAdd(paperId: string, input?: { question?: string; answer?: string; citations?: any }): any;
+  duplicates(): any[];
+  merge(primaryId: string, duplicateIds?: string[]): any;
   attachPdf(id: string, sourcePath: string): any;
   verifyFiles(): Array<{ id: string; name: string; ok: boolean }>;
   fileInfo(name: string): any | null;

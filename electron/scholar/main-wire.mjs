@@ -12,7 +12,7 @@
  */
 
 import { join } from "node:path";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dialog, session } from "electron";
 import { createScholarPrivacy } from "./privacy.mjs";
 import { createFetchers, DEFAULT_MAILTO } from "./fetchers.mjs";
@@ -23,6 +23,7 @@ import { createPdfExtractor } from "./pdfExtract.mjs";
 import { createPaperChat } from "./paperChat.mjs";
 import {
   renderExport,
+  parseBibtex,
   defaultFileName,
   saveDialogFilters,
   assertSafeExportPath,
@@ -139,9 +140,11 @@ export function setupScholar({
   );
 
   // --- S3 本地文献库 ------------------------------------------------------
-  register("library:list", ({ query, tag, limit }) => ({
+  // C3：排序 / 分页 / 总数一起返回，UI 才能显示「第 x–y 条 / 共 n 条」
+  register("library:list", ({ query, tag, limit, offset, sort } = {}) => ({
     ok: true,
-    items: library.list({ query, tag, limit }),
+    items: library.list({ query, tag, limit, offset, sort }),
+    total: library.count({ query, tag }),
     stats: library.stats(),
   }));
   register("library:add", ({ card, tags }) => {
@@ -154,7 +157,43 @@ export function setupScholar({
     const denied = requireConfirm(id, confirmId);
     return denied || library.removeTag(id, tag);
   });
-  register("library:note-add", ({ id, text }) => library.addNote(id, text));
+  register("library:note-add", ({ id, text, anchor } = {}) => library.addNote(id, text, anchor));
+  // C3：从 Zotero/EndNote 导出的 .bib 迁入；重复标识符幂等，逐类计数
+  register("library:import-bib", async () => {
+    const picked = await dialogImpl?.showOpenDialog?.(
+      typeof getWindow === "function" ? getWindow() || undefined : undefined,
+      {
+        title: "导入 BibTeX",
+        properties: ["openFile"],
+        filters: [{ name: "BibTeX 文献库", extensions: ["bib", "bibtex"] }],
+      },
+    );
+    if (!picked || picked.canceled || !picked.filePaths?.[0]) return { ok: false, canceled: true };
+    const raw = readFileSync(picked.filePaths[0], "utf8");
+    if (raw.length > 5 * 1024 * 1024) return { ok: false, error: "文件超过 5MB 上限" };
+    const cards = parseBibtex(raw);
+    if (!cards.length) return { ok: false, error: "未解析到可导入条目" };
+    let added = 0;
+    let duplicate = 0;
+    let failed = 0;
+    for (const card of cards) {
+      try {
+        const r = library.add(card);
+        if (!r?.ok) failed += 1;
+        else if (r.duplicate) duplicate += 1;
+        else added += 1;
+      } catch (_) {
+        failed += 1;
+      }
+    }
+    return { ok: true, total: cards.length, added, duplicate, failed };
+  });
+  register("library:duplicates", () => ({ ok: true, groups: library.duplicates() }));
+  // C3：合并是破坏性写操作，要求 confirmId 与主记录一致（与删除同纪律）
+  register("library:merge", ({ primaryId, duplicateIds, confirmId } = {}) => {
+    const denied = requireConfirm(primaryId, confirmId);
+    return denied || library.merge(primaryId, duplicateIds);
+  });
   register("library:note-remove", ({ id, noteId, confirmId }) => {
     const denied = requireConfirm(id, confirmId);
     return denied || library.removeNote(id, noteId);
@@ -216,18 +255,30 @@ export function setupScholar({
       anchors: p.extract.anchors,
       stats: p.extract.stats,
       text: p.extract.text,
+      // C4：重开阅读视图回填历史问答与锚点笔记
+      qa: library.qaList(id),
+      notes: p.paper.notes || [],
     };
   });
   /** S4-2：一句一问，答案必须带原文锚点；核验不通过时 warned=true 由 UI 显式提醒 */
   register("scholar:paper-ask", async ({ id, question, history } = {}) => {
     const p = await loadPaper(id);
     if (!p.ok) return p;
-    return paperChat.ask({
+    const result = await paperChat.ask({
       question,
       chunks: p.chunks,
       anchors: p.extract.anchors,
       history,
     });
+    // C4：成功的问答落本地库；失败不写，避免把空答案存成历史
+    if (result?.ok && result.answer) {
+      library.qaAdd(id, {
+        question,
+        answer: result.answer,
+        citations: result.citations || {},
+      });
+    }
+    return result;
   });
   /** S6-2：对任意回答机器核验锚点，脚本与 UI 共用同一实现 */
   register("scholar:paper-cite-check", async ({ id, answer } = {}) => {

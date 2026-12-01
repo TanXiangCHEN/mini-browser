@@ -31,7 +31,13 @@ describe('S3-1 library store', () => {
   it('建库并写入 schema 版本', () => {
     const store = createLibraryStore({ dir });
     expect(store.version()).toBe(LIBRARY_SCHEMA_VERSION);
-    expect(store.stats()).toEqual({ papers: 0, tags: 0, notes: 0, files: 0, version: 1 });
+    expect(store.stats()).toEqual({
+      papers: 0,
+      tags: 0,
+      notes: 0,
+      files: 0,
+      version: LIBRARY_SCHEMA_VERSION,
+    });
     store.close();
   });
 
@@ -118,6 +124,53 @@ describe('S3-1 library store', () => {
     expect(migrated.list()).toEqual([]);
     expect(migrated.add(CARD).ok).toBe(true);
     migrated.close();
+  });
+
+  it('C4 问答持久化与锚点笔记：重启后可回读', () => {
+    const first = createLibraryStore({ dir });
+    const id = first.add(CARD).paper!.id;
+    first.addNote(id, '锚点笔记', 'p1-b2-s3');
+    const saved = first.qaAdd(id, {
+      question: '这篇论文的方法是什么？',
+      answer: '基于注意力机制 [p1-b1-s1]',
+      citations: { ok: true, valid: 1, total: 1, invalid: [] },
+    });
+    expect(saved.ok).toBe(true);
+    first.close();
+
+    const second = createLibraryStore({ dir });
+    expect(second.get(id)!.notes[0].anchor).toBe('p1-b2-s3');
+    const qa = second.qaList(id);
+    expect(qa).toHaveLength(1);
+    expect(qa[0].answer).toContain('注意力机制');
+    expect(qa[0].citations.ok).toBe(true);
+    second.close();
+  });
+
+  it('C3 排序分页与去重合并：标签/笔记并入主记录', () => {
+    const store = createLibraryStore({ dir });
+    const a = store.add(CARD).paper!.id;
+    const b = store.add({
+      ...CARD,
+      identifier: { kind: 'arxiv', value: '1706.03762' },
+      doi: '10.1038/s41586-021-03819-2',
+      title: CARD.title,
+    }).paper!.id;
+    store.addTag(a, 'keep');
+    store.addTag(b, 'extra');
+    store.addNote(b, 'b 的笔记');
+    expect(store.count()).toBe(2);
+    const groups = store.duplicates();
+    expect(groups.length).toBe(1);
+    expect(groups[0].items.map((x: any) => x.id).sort()).toEqual([a, b].sort());
+    expect(store.merge(a, [b]).merged).toBe(1);
+    expect(store.get(b)).toBeNull();
+    const merged = store.get(a)!;
+    expect(merged.tags).toEqual(['extra', 'keep']);
+    expect(merged.notes[0].text).toBe('b 的笔记');
+    expect(store.list({ sort: 'year_desc' })).toHaveLength(1);
+    expect(store.list({ offset: 1 })).toHaveLength(0);
+    store.close();
   });
 
   it('拒绝非法输入：空标识符 / 非 PDF / 路径穿越名', () => {

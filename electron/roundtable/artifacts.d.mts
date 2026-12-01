@@ -15,6 +15,8 @@ export interface ArtifactZone {
   }): { ok: boolean; artifactId?: string; status?: string; version?: number; error?: string };
   attach(id: string, input?: { by?: string; source?: string; content?: any }): any;
   get(id: string): any | null;
+  versions(id: string): any;
+  versionContent(id: string, version: number): any;
   list(opts?: { groupId?: string; taskId?: string }): any[];
   preview(id: string, limit?: number): any;
   exportPayload(id: string): any;

@@ -222,6 +222,43 @@ export function createArtifactZone(opts = {}) {
     };
   }
 
+  /** C6：版本列表只回元信息，避免把全文一次塞进 IPC。 */
+  function versions(id) {
+    const entry = readEntry(id);
+    if (!entry) return { ok: false, error: "交付物不存在" };
+    return {
+      ok: true,
+      artifactId: entry.id,
+      title: entry.title,
+      kind: entry.kind,
+      status: entry.status,
+      versions: entry.versions.map((v) => ({
+        version: v.version,
+        at: v.at,
+        by: v.by,
+        source: v.source,
+        length: String(v.content || "").length,
+      })),
+    };
+  }
+
+  /** C6：按需读取指定版本全文；回滚由调用方用 attach 追加新版本，不覆盖历史。 */
+  function versionContent(id, version) {
+    const entry = readEntry(id);
+    if (!entry) return { ok: false, error: "交付物不存在" };
+    const found = entry.versions.find((v) => v.version === Number(version));
+    if (!found) return { ok: false, error: "版本不存在" };
+    return {
+      ok: true,
+      artifactId: entry.id,
+      version: found.version,
+      by: found.by,
+      at: found.at,
+      source: found.source,
+      content: String(found.content || ""),
+    };
+  }
+
   function list(opts = {}) {
     const groupId = clean(opts.groupId, 80);
     const taskId = clean(opts.taskId, 80);
@@ -296,6 +333,8 @@ export function createArtifactZone(opts = {}) {
     add,
     attach,
     get,
+    versions,
+    versionContent,
     list,
     preview,
     exportPayload,

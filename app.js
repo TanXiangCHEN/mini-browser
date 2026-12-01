@@ -4674,6 +4674,12 @@ async function openPaperView(id) {
       paperView.error = r?.message || r?.error || '论文读取失败';
     } else {
       paperView.data = r;
+      // C4：问答已持久化在本地库，重开阅读视图直接回填历史
+      paperView.answers = (r.qa || []).map((x) => ({
+        question: x.question,
+        answer: x.answer,
+        citations: x.citations,
+      }));
     }
     paperView.loading = false;
     renderPanel('paper');
@@ -4892,7 +4898,9 @@ async function renderWorkbenchPanel(body, opts = {}) {
         '" title="导出到本地文件">导出</button><details class="wb-more"><summary title="更多操作">更多</summary><span class="wb-more-menu">' +
         '<button type="button" data-wb-trace="' +
         esc(a.id) +
-        '" title="查看每条结论的依据">依据</button><button type="button" data-wb-accept="' +
+        '" title="查看每条结论的依据">依据</button><button type="button" data-wb-versions="' +
+        esc(a.id) +
+        '" title="查看历史版本、对比与回滚">版本</button><button type="button" data-wb-accept="' +
         esc(a.id) +
         '" title="验收通过">通过</button><button type="button" data-wb-reject="' +
         esc(a.id) +
@@ -4915,17 +4923,84 @@ async function renderWorkbenchPanel(body, opts = {}) {
     label +
     '</button>';
   const firstTime = !workbenchReview && workbenchArtifacts.length === 0;
+  const structuredRows = workbenchReview?.structured?.rows || [];
+  const excludedList = workbenchReview?.collected?.excludedList || [];
+  const criteria = workbenchReview?.collected?.criteria || { include: [], exclude: [] };
+  const criteriaText = (list) => (Array.isArray(list) && list.length ? list.join('、') : '未设置');
+  // C2：提取表逐行可编辑；保存时由主进程同一 toCsv 生成 CSV，避免两套转义规则
+  const extractHtml = structuredRows.length
+    ? '<div class="wb-extract"><table><thead><tr><th>#</th><th>标题</th><th>样本量</th><th>方法</th><th>数据集</th><th>结论</th></tr></thead><tbody>' +
+      structuredRows
+        .map(
+          (row, i) =>
+            '<tr><td>' +
+            (i + 1) +
+            '</td><td class="wb-extract-title" title="' +
+            esc(row.title) +
+            '">' +
+            esc(row.title || '未命名') +
+            '</td>' +
+            ['sample', 'method', 'dataset', 'conclusion']
+              .map(
+                (field) =>
+                  '<td><input data-wb-row="' +
+                  i +
+                  '" data-wb-field="' +
+                  field +
+                  '" value="' +
+                  esc(row[field] || '') +
+                  '" maxlength="' +
+                  (field === 'conclusion' ? 400 : 200) +
+                  '" /></td>',
+              )
+              .join('') +
+            '</tr>',
+        )
+        .join('') +
+      '</tbody></table></div>' +
+      '<div class="wb-actions"><button type="button" class="ag-btn" id="wbExtractSave">保存提取表为新版本</button></div>'
+    : '';
+  const excludedHtml = workbenchReview
+    ? '<div class="sw-section"><details class="wb-excluded"><summary>排除清单（' +
+      excludedList.length +
+      ' 篇，含原因）</summary>' +
+      '<p class="muted">纳入标准：' +
+      esc(criteriaText(criteria.include)) +
+      ' · 排除标准：' +
+      esc(criteriaText(criteria.exclude)) +
+      '</p>' +
+      (excludedList.length
+        ? '<ul>' +
+          excludedList
+            .map(
+              (x) =>
+                '<li><b>' +
+                esc(x.title || x.identifier || '未命名') +
+                '</b><span>' +
+                esc(x.source || '') +
+                (x.year ? ' · ' + x.year : '') +
+                ' · ' +
+                esc(x.reason) +
+                '</span></li>',
+            )
+            .join('') +
+          '</ul>'
+        : '<p class="muted">本次没有条目被排除。</p>') +
+      '</details></div>'
+    : '';
   const draftHtml = workbenchReview
     ? '<div class="sw-section"><span class="sw-label">第 3 步 · 检查并修改草稿</span>' +
       '<textarea id="wbDraft" class="sw-command wb-draft" rows="12" spellcheck="false">' +
       esc(workbenchReview.review?.text || '') +
       '</textarea>' +
+      extractHtml +
       '<div class="wb-actions">' +
       '<button type="button" class="ag-btn" id="wbDraftSave">保存新版本</button>' +
       '<button type="button" class="ag-btn" id="wbDraftExport">导出 Markdown</button>' +
       '<button type="button" class="ag-btn" id="wbCsvExport">导出 CSV</button>' +
       '<button type="button" class="ag-btn" id="wbBatchImport">批量入库</button>' +
-      '</div><p class="muted">入库只写本地文献库；重复标识符自动去重，逐条可核。</p></div>'
+      '</div><p class="muted">入库只写本地文献库；重复标识符自动去重，逐条可核。</p></div>' +
+      excludedHtml
     : '';
   body.innerHTML =
     '<div data-workbench>' +
@@ -5074,7 +5149,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
         workbenchReviewArtifact = r.artifactId || '';
         workbenchWizard = 3;
         const gaps = (r.structured?.rows || []).filter(
-          (row) => !row.sampleSize || !row.method || !row.anchor,
+          (row) => !row.sample || !row.method || !row.anchor,
         ).length;
         toast(
           '综述已生成：' +
@@ -5145,6 +5220,127 @@ async function renderWorkbenchPanel(body, opts = {}) {
     }),
   );
 
+  // C6：版本历史——列表只取元信息，查看/对比时按需取某一版全文
+  const showVersionDiff = async (id, version, preview) => {
+    const [cur, prev] = await Promise.all([
+      window.omnibox.wbArtifactVersion(id, version),
+      window.omnibox.wbArtifactVersion(id, version - 1),
+    ]);
+    if (!cur?.ok || !prev?.ok) return toast('对比读取失败');
+    const prevLines = String(prev.content || '').split('\n');
+    const curLines = String(cur.content || '').split('\n');
+    const prevSet = new Set(prevLines);
+    const curSet = new Set(curLines);
+    const added = curLines.filter((line) => !prevSet.has(line));
+    const removed = prevLines.filter((line) => !curSet.has(line));
+    if (preview)
+      preview.textContent =
+        'v' +
+        (version - 1) +
+        ' → v' +
+        version +
+        '（按行集合比较，非逐行 diff）\n\n新增 ' +
+        added.length +
+        ' 行：\n' +
+        added.slice(0, 100).join('\n') +
+        '\n\n删除 ' +
+        removed.length +
+        ' 行：\n' +
+        removed.slice(0, 100).join('\n');
+  };
+  const showArtifactVersions = async (id) => {
+    try {
+      const r = await window.omnibox.wbArtifactVersions(id);
+      if (!r?.ok) return toast('版本读取失败：' + String(r?.error || ''));
+      const list = r.versions || [];
+      openModal({
+        title: '版本历史 · ' + (r.title || id),
+        bodyHTML:
+          '<p class="muted">共 ' +
+          list.length +
+          ' 个版本。回滚会追加新版本，不删除历史；验收后的交付物不可再改。</p>' +
+          '<div class="wb-ver-list">' +
+          list
+            .map(
+              (v) =>
+                '<div class="wb-ver-row"><b>v' +
+                v.version +
+                '</b><span>' +
+                new Date(v.at).toLocaleString() +
+                ' · ' +
+                esc(v.by) +
+                ' · ' +
+                esc(v.source || '') +
+                ' · ' +
+                v.length +
+                ' 字</span><span class="wb-ver-acts">' +
+                '<button type="button" data-ver-view="' +
+                v.version +
+                '">查看</button>' +
+                (v.version > 1
+                  ? '<button type="button" data-ver-diff="' + v.version + '">对比上一版</button>'
+                  : '') +
+                '<button type="button" data-ver-rollback="' +
+                v.version +
+                '">回滚到此版</button></span></div>',
+            )
+            .join('') +
+          '</div><pre class="wb-preview" id="wbVerPreview"></pre>',
+        okText: '关闭',
+        onOpen: (card) => {
+          const preview = card.querySelector('#wbVerPreview');
+          const load = async (version) => {
+            const res = await window.omnibox.wbArtifactVersion(id, version);
+            if (!res?.ok) return toast('读取失败：' + String(res?.error || ''));
+            if (preview) preview.textContent = res.content || '';
+          };
+          card
+            .querySelectorAll('[data-ver-view]')
+            .forEach((btn) =>
+              btn.addEventListener('click', () => void load(Number(btn.dataset.verView))),
+            );
+          card
+            .querySelectorAll('[data-ver-diff]')
+            .forEach((btn) =>
+              btn.addEventListener(
+                'click',
+                () => void showVersionDiff(id, Number(btn.dataset.verDiff), preview),
+              ),
+            );
+          card.querySelectorAll('[data-ver-rollback]').forEach((btn) =>
+            btn.addEventListener('click', () => {
+              const version = Number(btn.dataset.verRollback);
+              void (async () => {
+                try {
+                  const res = await window.omnibox.wbArtifactVersion(id, version);
+                  if (!res?.ok) return toast('读取失败：' + String(res?.error || ''));
+                  const attach = await window.omnibox.wbArtifactAttach(id, {
+                    content: res.content,
+                    by: '用户',
+                    source: '回滚到 v' + version,
+                  });
+                  if (!attach?.ok) return toast('回滚失败：' + String(attach?.error || ''));
+                  toast('已回滚为 v' + version + '（作为新版本 v' + attach.version + ' 保存）');
+                  closeModal();
+                  await renderWorkbenchPanel(body);
+                } catch (e) {
+                  toast('回滚失败：' + String(e?.message || e));
+                }
+              })();
+            }),
+          );
+        },
+      });
+    } catch (e) {
+      toast('版本读取失败：' + String(e?.message || e));
+    }
+  };
+  body
+    .querySelectorAll('[data-wb-versions]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => void showArtifactVersions(btn.dataset.wbVersions)),
+    );
+
   // 草稿编辑：保存即追加新版本（原版本保留，验收后不可再改）
   body.querySelector('#wbDraftSave')?.addEventListener('click', () => {
     const id = workbenchReviewArtifact;
@@ -5159,6 +5355,35 @@ async function renderWorkbenchPanel(body, opts = {}) {
         });
         if (!r?.ok) return toast('保存失败：' + String(r?.error || ''));
         toast('已保存为新版本 v' + r.version);
+        await renderWorkbenchPanel(body);
+      } catch (e) {
+        toast('保存失败：' + String(e?.message || e));
+      }
+    })();
+  });
+  // C2：提取表逐行编辑 → 生成 CSV 新版本；已验收交付物由后端拒绝追加
+  body.querySelector('#wbExtractSave')?.addEventListener('click', () => {
+    const rows = (workbenchReview?.structured?.rows || []).map((r) => ({ ...r }));
+    body.querySelectorAll('[data-wb-row]').forEach((input) => {
+      const i = Number(input.dataset.wbRow);
+      if (!rows[i]) return;
+      rows[i][input.dataset.wbField] = String(input.value || '').slice(0, 400);
+    });
+    const csvId = workbenchReview?.csvArtifactId;
+    if (!csvId) return toast('本次综述没有 CSV 交付物，无法保存');
+    void (async () => {
+      try {
+        const csvRes = await window.omnibox.wbReviewCsv(rows);
+        if (!csvRes?.ok) return toast('生成 CSV 失败');
+        const r = await window.omnibox.wbArtifactAttach(csvId, {
+          content: csvRes.csv,
+          by: '用户',
+          source: '工作台提取表编辑',
+        });
+        if (!r?.ok) return toast('保存失败：' + String(r?.error || ''));
+        workbenchReview.structured.rows = rows;
+        workbenchReview.csv = csvRes.csv;
+        toast('提取表已保存为新版本 v' + r.version);
         await renderWorkbenchPanel(body);
       } catch (e) {
         toast('保存失败：' + String(e?.message || e));
@@ -5447,7 +5672,9 @@ function renderPaperPanel(body) {
               escapeHtml(b.text) +
               '<span class="paper-anchor">[' +
               escapeHtml(b.id) +
-              ']</span></p>',
+              ']</span><button type="button" class="paper-note" data-paper-note="' +
+              escapeHtml(b.id) +
+              '" title="记一条锚点笔记">记</button></p>',
           )
           .join('') +
         '</section>',
@@ -5471,6 +5698,12 @@ function renderPaperPanel(body) {
     '<button class="btn ghost" type="button" id="paperBack">返回文献库</button>' +
     '<button class="btn ghost" type="button" id="paperCopy">复制引用</button>' +
     '</div>' +
+    '<div class="paper-find-row">' +
+    '<input id="paperFind" type="search" placeholder="页内搜索正文…" aria-label="页内搜索" />' +
+    '<span id="paperFindCount" class="muted">0</span>' +
+    '<button class="btn ghost" type="button" id="paperFindPrev" title="上一个命中">↑</button>' +
+    '<button class="btn ghost" type="button" id="paperFindNext" title="下一个命中">↓</button>' +
+    '</div>' +
     '<section class="sw-section">' +
     '<span class="sw-label">页边批注 · 答案须带原文锚点</span>' +
     '<div class="sw-command">' +
@@ -5483,6 +5716,25 @@ function renderPaperPanel(body) {
     (view.answers || []).map(renderPaperAnswer).join('') +
     '</div>' +
     '</section>' +
+    ((view.data?.notes || []).length
+      ? '<section class="sw-section"><span class="sw-label">我的锚点笔记</span><div class="sw-stack">' +
+        (view.data.notes || [])
+          .map(
+            (n) =>
+              '<div class="sw-note">' +
+              (n.anchor
+                ? '<button type="button" class="sw-anchor" data-paper-jump="' +
+                  escapeHtml(n.anchor) +
+                  '" title="跳到原文">' +
+                  escapeHtml(n.anchor) +
+                  '</button>'
+                : '') +
+              escapeHtml(n.text) +
+              '</div>',
+          )
+          .join('') +
+        '</div></section>'
+      : '') +
     '<section class="sw-section">' +
     '<span class="sw-label">正文 · 锚点可点定位</span>' +
     '<article class="paper-prose">' +
@@ -5504,15 +5756,61 @@ function renderPaperPanel(body) {
       );
     else toast('当前环境不支持剪贴板');
   });
-  body.querySelectorAll('[data-cite]').forEach((btn) =>
-    btn.addEventListener('click', () => {
-      const el = body.querySelector('[data-block="' + btn.dataset.cite.split('-s')[0] + '"]');
-      if (!el) return toast('锚点不在当前视图');
-      body.querySelectorAll('.sw-cited').forEach((n) => n.classList.remove('sw-cited'));
-      el.classList.add('sw-cited');
-      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    }),
-  );
+  const jumpToAnchor = (anchor) => {
+    const el = body.querySelector('[data-block="' + String(anchor).split('-s')[0] + '"]');
+    if (!el) return toast('锚点不在当前视图');
+    body.querySelectorAll('.sw-cited').forEach((n) => n.classList.remove('sw-cited'));
+    el.classList.add('sw-cited');
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+  body
+    .querySelectorAll('[data-cite]')
+    .forEach((btn) => btn.addEventListener('click', () => jumpToAnchor(btn.dataset.cite)));
+  body
+    .querySelectorAll('[data-paper-jump]')
+    .forEach((btn) => btn.addEventListener('click', () => jumpToAnchor(btn.dataset.paperJump)));
+  // C4：页内搜索纯前端匹配 data-block，命中高亮并可上下跳
+  const findBox = $('paperFind');
+  let findHits = [];
+  let findIndex = 0;
+  const runFind = (delta) => {
+    const needle = String(findBox?.value || '')
+      .trim()
+      .toLowerCase();
+    const blocks = Array.from(body.querySelectorAll('.paper-para'));
+    if (!needle) {
+      findHits = [];
+      blocks.forEach((el) => el.classList.remove('paper-hit', 'paper-hit-current'));
+      if ($('paperFindCount')) $('paperFindCount').textContent = '0';
+      return;
+    }
+    const before = findHits.length;
+    findHits = blocks.filter((el) => el.textContent.toLowerCase().includes(needle));
+    blocks.forEach((el) => el.classList.remove('paper-hit', 'paper-hit-current'));
+    findHits.forEach((el) => el.classList.add('paper-hit'));
+    if (before !== findHits.length) findIndex = 0;
+    else if (findHits.length) findIndex = (findIndex + delta + findHits.length) % findHits.length;
+    if (findHits.length) {
+      findIndex = Math.max(0, Math.min(findIndex, findHits.length - 1));
+      findHits[findIndex].classList.add('paper-hit-current');
+      findHits[findIndex].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    if ($('paperFindCount'))
+      $('paperFindCount').textContent = findHits.length
+        ? String(findIndex + 1) + '/' + findHits.length
+        : '0';
+  };
+  findBox?.addEventListener('input', () => {
+    findIndex = 0;
+    runFind(0);
+  });
+  $('paperFindPrev')?.addEventListener('click', () => runFind(-1));
+  $('paperFindNext')?.addEventListener('click', () => runFind(1));
+  body
+    .querySelectorAll('[data-paper-note]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => promptPaperNote(view.id, btn.dataset.paperNote)),
+    );
   $('paperAskForm')?.addEventListener('submit', (e) => {
     e.preventDefault();
     const form = e.currentTarget;
@@ -5854,6 +6152,9 @@ function renderLibraryPanel(body) {
         .map(
           (n) =>
             '<div class="sw-note">' +
+            (n.anchor
+              ? '<span class="sw-anchor" title="原文锚点">' + esc(n.anchor) + '</span>'
+              : '') +
             esc(n.text) +
             '<button type="button" class="row-x" data-lib-unote="' +
             esc(p.id) +
@@ -5864,8 +6165,13 @@ function renderLibraryPanel(body) {
         .join('');
       return (
         '<article class="sw-card">' +
+        '<label class="sw-pick"><input type="checkbox" data-lib-pick="' +
+        esc(p.id) +
+        '"' +
+        (librarySelected.has(p.id) ? ' checked' : '') +
+        ' aria-label="选择该文献" /></label>' +
         '<span class="sw-card-no">' +
-        String(index + 1).padStart(2, '0') +
+        String(libraryFilter.offset + index + 1).padStart(2, '0') +
         '</span>' +
         '<div class="sw-card-main">' +
         '<span class="sw-kicker">' +
@@ -5920,7 +6226,7 @@ function renderLibraryPanel(body) {
       'library',
     ) +
     '<section class="sw-section">' +
-    '<span class="sw-label">筛选 · 标题 / DOI / 标签</span>' +
+    '<span class="sw-label">筛选 · 标题 / DOI / 标签 / 排序</span>' +
     '<div class="sw-command">' +
     '<form id="libFilterForm" class="scholar-filter">' +
     '<input name="query" placeholder="筛选标题 / DOI" value="' +
@@ -5929,13 +6235,54 @@ function renderLibraryPanel(body) {
     '<input name="tag" placeholder="按标签筛选" value="' +
     esc(libraryFilter.tag) +
     '">' +
+    '<select name="sort" aria-label="排序方式">' +
+    [
+      ['added', '最近添加'],
+      ['year_desc', '年份新→旧'],
+      ['year_asc', '年份旧→新'],
+      ['title', '标题 A→Z'],
+      ['citations', '引用数高→低'],
+    ]
+      .map(
+        ([v, l]) =>
+          '<option value="' +
+          v +
+          '"' +
+          (libraryFilter.sort === v ? ' selected' : '') +
+          '>' +
+          l +
+          '</option>',
+      )
+      .join('') +
+    '</select>' +
     '<button class="btn ghost" type="submit">筛选</button>' +
     '</form>' +
     '</div>' +
     '<div class="sw-actions">' +
     '<button class="btn ghost" type="button" id="libExportBib">导出 BibTeX</button>' +
     '<button class="btn ghost" type="button" id="libExportCsl">导出 CSL-JSON</button>' +
+    '<button class="btn ghost" type="button" id="libExportSelected">导出选中（<span id="libPickCount">' +
+    librarySelected.size +
+    '</span>）</button>' +
+    '<button class="btn ghost" type="button" id="libBatchTag">批量标签</button>' +
+    '<button class="btn ghost" type="button" id="libImportBib">导入 BibTeX</button>' +
+    '<button class="btn ghost" type="button" id="libDuplicates">查重合并</button>' +
     '<button class="btn ghost" type="button" id="libVerify">核验 PDF</button>' +
+    '</div>' +
+    '<div class="sw-actions lib-pager">' +
+    '<button class="btn ghost" type="button" id="libPrev"' +
+    (libraryFilter.offset <= 0 ? ' disabled' : '') +
+    '>上一页</button>' +
+    '<span class="muted">第 ' +
+    (libraryItems.length ? libraryFilter.offset + 1 : 0) +
+    '–' +
+    (libraryFilter.offset + libraryItems.length) +
+    ' 条 / 共 ' +
+    libraryTotal +
+    ' 条</span>' +
+    '<button class="btn ghost" type="button" id="libNext"' +
+    (libraryFilter.offset + libraryItems.length >= libraryTotal ? ' disabled' : '') +
+    '>下一页</button>' +
     '</div>' +
     '</section>' +
     '<section class="sw-section">' +
@@ -5983,6 +6330,8 @@ function renderLibraryPanel(body) {
       e.preventDefault();
       libraryFilter.query = String(form.querySelector('[name=query]')?.value || '').slice(0, 200);
       libraryFilter.tag = String(form.querySelector('[name=tag]')?.value || '').slice(0, 48);
+      libraryFilter.sort = String(form.querySelector('[name=sort]')?.value || 'added');
+      libraryFilter.offset = 0;
       void refreshLibrary();
     });
   const bind = (sel, fn) => {
@@ -5991,7 +6340,32 @@ function renderLibraryPanel(body) {
   };
   bind('libExportBib', () => void exportLibrary('bibtex'));
   bind('libExportCsl', () => void exportLibrary('csl-json'));
+  bind('libExportSelected', () => {
+    const ids = Array.from(librarySelected);
+    if (!ids.length) return toast('先勾选要导出的文献');
+    void exportLibrary('bibtex', ids);
+  });
+  bind('libBatchTag', () => void batchTagLibrary());
+  bind('libImportBib', () => void importLibraryBib());
+  bind('libDuplicates', () => void showLibraryDuplicates());
   bind('libVerify', () => void verifyLibraryFiles());
+  bind('libPrev', () => {
+    libraryFilter.offset = Math.max(0, libraryFilter.offset - libraryFilter.limit);
+    void refreshLibrary();
+  });
+  bind('libNext', () => {
+    libraryFilter.offset += libraryFilter.limit;
+    void refreshLibrary();
+  });
+  body.querySelectorAll('[data-lib-pick]').forEach((box) =>
+    box.addEventListener('change', () => {
+      const id = box.dataset.libPick;
+      if (box.checked) librarySelected.add(id);
+      else librarySelected.delete(id);
+      const counter = $('libPickCount');
+      if (counter) counter.textContent = String(librarySelected.size);
+    }),
+  );
   body
     .querySelectorAll('[data-lib-tag]')
     .forEach((btn) =>
@@ -6051,13 +6425,135 @@ function renderLibraryPanel(body) {
   );
 }
 
-async function exportLibrary(format) {
+async function exportLibrary(format, ids) {
   try {
-    const r = await window.omnibox.libraryExport(format);
+    const r = await window.omnibox.libraryExport(format, ids);
     if (r?.ok) toast('已导出 ' + String(r.count ?? 0) + ' 条：' + r.path);
     else if (!r?.canceled) toast('导出失败：' + String(r?.error || r?.code || '未知'));
   } catch (e) {
     toast('导出失败：' + String(e?.message || e));
+  }
+}
+
+/** C3：批量标签；逐条调用既有幂等接口，不新开写旁路。 */
+function batchTagLibrary() {
+  const ids = Array.from(librarySelected);
+  if (!ids.length) return toast('先勾选要打标签的文献');
+  openModal({
+    title: '批量添加标签（' + ids.length + ' 篇）',
+    bodyHTML: '<input name="tag" maxlength="48" placeholder="例如：待读" />',
+    okText: '添加',
+    onSubmit: (values) => {
+      const tag = String(values.tag || '').trim();
+      if (!tag) return false;
+      void (async () => {
+        let ok = 0;
+        for (const id of ids) {
+          try {
+            await window.omnibox.libraryTagAdd(id, tag);
+            ok += 1;
+          } catch (_) {
+            /* 单条失败不影响其余 */
+          }
+        }
+        toast('已为 ' + ok + ' 篇添加标签：' + tag);
+        void refreshLibrary();
+      })();
+    },
+  });
+}
+
+/** C3：.bib 导入（系统对话框选文件，解析与入库全在主进程）。 */
+async function importLibraryBib() {
+  try {
+    const r = await window.omnibox.libraryImportBib();
+    if (r?.canceled) return;
+    if (!r?.ok) return toast('导入失败：' + String(r?.error || '未知错误'));
+    toast(
+      '导入完成：新增 ' +
+        (r.added || 0) +
+        ' · 重复 ' +
+        (r.duplicate || 0) +
+        (r.failed ? ' · 失败 ' + r.failed : ''),
+    );
+    libraryFilter.offset = 0;
+    void refreshLibrary();
+  } catch (e) {
+    toast('导入失败：' + String(e?.message || e));
+  }
+}
+
+/** C3：查重只读展示 + 显式确认后合并；不自动删任何条目。 */
+async function showLibraryDuplicates() {
+  try {
+    const r = await window.omnibox.libraryDuplicates();
+    if (!r?.ok) return toast('查重失败：' + String(r?.error || ''));
+    const groups = r.groups || [];
+    if (!groups.length) return toast('没有发现重复条目');
+    const rows = groups
+      .map((g, gi) => {
+        const items = g.items || [];
+        const primary = items[0] || {};
+        return (
+          '<label class="lib-dup"><input type="checkbox" data-dup-group="' +
+          gi +
+          '" checked /> <b>' +
+          escapeHtml(primary.title || '未命名') +
+          '</b><span class="muted"> 保留第 1 篇，合并其余 ' +
+          Math.max(0, items.length - 1) +
+          ' 篇</span></label>'
+        );
+      })
+      .join('');
+    const pickedGroups = new Set(groups.map((_, gi) => gi));
+    openModal({
+      title: '查重合并（' + groups.length + ' 组）',
+      bodyHTML:
+        '<p class="muted">勾选要合并的组。标签取并集，笔记/PDF/问答记录迁到每组第一篇；合并后其余条目删除。</p><div class="lib-dup-list">' +
+        rows +
+        '</div>',
+      okText: '确认合并',
+      onOpen: (card) => {
+        card.querySelectorAll('[data-dup-group]').forEach((box) =>
+          box.addEventListener('change', () => {
+            const gi = Number(box.dataset.dupGroup);
+            if (box.checked) pickedGroups.add(gi);
+            else pickedGroups.delete(gi);
+          }),
+        );
+      },
+      onSubmit: () => {
+        const picked = groups.filter((_, gi) => pickedGroups.has(gi));
+        if (!picked.length) {
+          toast('未勾选任何组');
+          return false;
+        }
+        void (async () => {
+          let merged = 0;
+          let failed = 0;
+          for (const g of picked) {
+            const items = g.items || [];
+            const primary = items[0];
+            if (!primary || items.length < 2) continue;
+            try {
+              const res = await window.omnibox.libraryMerge(
+                primary.id,
+                items.slice(1).map((x) => x.id),
+              );
+              if (res?.ok) merged += res.merged || 0;
+              else failed += 1;
+            } catch (_) {
+              failed += 1;
+            }
+          }
+          toast('合并完成：并入 ' + merged + ' 条' + (failed ? ' · 失败 ' + failed + ' 组' : ''));
+          librarySelected.clear();
+          void refreshLibrary();
+        })();
+      },
+    });
+  } catch (e) {
+    toast('查重失败：' + String(e?.message || e));
   }
 }
 
@@ -6098,6 +6594,38 @@ function promptLibraryNote(id) {
       void (async () => {
         await window.omnibox.libraryNoteAdd(id, text);
         void refreshLibrary();
+      })();
+    },
+  });
+}
+
+/** C4：锚点笔记——只把锚点与文字存本地库，不读正文、不联网。 */
+function promptPaperNote(id, anchor) {
+  openModal({
+    title: '锚点笔记',
+    bodyHTML:
+      '<p class="muted">锚点：' +
+      escapeHtml(anchor) +
+      '</p><textarea name="text" maxlength="2000" rows="5" placeholder="只存本机"></textarea>',
+    okText: '保存',
+    onSubmit: (values) => {
+      const text = String(values.text || '').trim();
+      if (!text) return false;
+      void (async () => {
+        try {
+          const r = await window.omnibox.libraryNoteAdd(id, text, anchor);
+          if (!r?.ok) return toast('保存失败：' + String(r?.error || '未知错误'));
+          toast('笔记已保存');
+          if (paperView && paperView.id === id && paperView.data) {
+            paperView.data.notes = [
+              { id: r.note?.id || '', text, anchor, at: r.note?.at || Date.now() },
+              ...(paperView.data.notes || []),
+            ];
+            renderPanel('paper');
+          }
+        } catch (e) {
+          toast('保存失败：' + String(e?.message || e));
+        }
       })();
     },
   });
@@ -7916,6 +8444,60 @@ async function renderScholarSetting() {
       openWb.dataset.bound = '1';
       openWb.addEventListener('click', () => openDrawer('workbench'));
     }
+    // C8：审计列表只展示归因字段，不展示查询词/DOI 原文
+    const auditBox = $('scholarAuditList');
+    if (auditBox && typeof window.omnibox.scholarAudit === 'function') {
+      try {
+        const a = await window.omnibox.scholarAudit(20);
+        const events = (a?.events || []).slice().reverse();
+        auditBox.innerHTML = events.length
+          ? events
+              .map(
+                (e) =>
+                  '<div class="cli-audit-item"><span class="cli-audit-time">' +
+                  escapeHtml(
+                    String(e.at || '')
+                      .replace('T', ' ')
+                      .slice(0, 19),
+                  ) +
+                  '</span><span class="cli-audit-event">' +
+                  escapeHtml(e.event || '') +
+                  '</span><span class="cli-audit-detail">' +
+                  escapeHtml(e.host || '') +
+                  (e.reason ? ' · ' + escapeHtml(e.reason) : '') +
+                  '</span></div>',
+              )
+              .join('')
+          : '<span class="muted">' +
+            (s?.enabled ? '尚无外发记录' : '当前零外发，无审计记录') +
+            '</span>';
+      } catch (e) {
+        auditBox.innerHTML =
+          '<span class="muted">审计读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+      }
+    }
+    const rollbackBtn = $('scholarRollbackBtn');
+    if (rollbackBtn && !rollbackBtn.dataset.bound) {
+      rollbackBtn.dataset.bound = '1';
+      rollbackBtn.addEventListener('click', () => {
+        openModal({
+          title: '一键回滚到零外发',
+          bodyHTML: '<p>将立即关闭学术增强并停止一切外发。本地文献库、笔记与问答不受影响。</p>',
+          okText: '确认回滚',
+          onSubmit: () => {
+            void (async () => {
+              try {
+                const r = await window.omnibox.scholarRollback();
+                toast(r?.ok ? '已回滚到纯本地态（零外发）' : '回滚失败');
+                void renderScholarSetting();
+              } catch (e) {
+                toast('回滚失败：' + String(e?.message || e));
+              }
+            })();
+          },
+        });
+      });
+    }
   } catch (e) {
     stateEl.textContent = '学术状态读取失败：' + String(e?.message || e);
   }
@@ -8525,6 +9107,9 @@ function renderSettingsPanel(body) {
         </div>
         <div class="muted">开启后仅向 api.crossref.org / api.openalex.org / export.arxiv.org / api.unpaywall.org / eutils.ncbi.nlm.nih.gov 发送查询词或 DOI，绝不含页面正文、Cookie 与令牌；学术请求走独立会话，不复用网页登录态。审计只记归因，可一键回滚到零外发。</div>
         <div class="cli-security-actions"><button type="button" id="openLibraryBtn" class="btn ghost">打开本地文献库（零外发）</button><button type="button" id="openWorkbenchBtn" class="btn ghost">打开学生工作台（四步综述）</button></div>
+        <div class="lbl">学术外发审计<small>只记时间/事件/域名/结果，不记查询词、DOI 原文、正文与 Cookie；只存在本机、绝不外发。</small></div>
+        <div id="scholarAuditList" class="cli-audit-list"><span class="muted">打开设置时读取…</span></div>
+        <div class="cli-security-actions"><button type="button" id="scholarRollbackBtn" class="btn ghost">一键回滚到零外发</button></div>
       </div>
       <div class="set-row col">
         <div class="lbl">本机审计<small>只记录本机命令的归因（时间/事件/来源/应用/结果），不记命令正文与返回值，只存在这台设备上、绝不外发。链式摘要可检出篡改与截断；可显式导出 JSONL 供评审核对，也可随时清空。</small></div>

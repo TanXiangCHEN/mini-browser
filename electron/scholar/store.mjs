@@ -24,7 +24,7 @@ import { createHash as nodeCreateHash, randomBytes as nodeRandomBytes } from "no
 import { basename, extname, join } from "node:path";
 import { openDatabase as defaultOpenDatabase } from "../roundtable/sqlite.mjs";
 
-export const LIBRARY_SCHEMA_VERSION = 1;
+export const LIBRARY_SCHEMA_VERSION = 2;
 export const DB_FILE = "library.db";
 const MAX_TAG = 48;
 const MAX_NOTE = 2000;
@@ -139,9 +139,20 @@ export function createLibraryStore({
         id TEXT PRIMARY KEY,
         paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
         text TEXT NOT NULL,
+        anchor TEXT NOT NULL DEFAULT '',
         at INTEGER NOT NULL
       );
       CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id, at DESC);
+      -- C4 阅读问答持久化：答案与锚点一起落库，重开阅读视图可回填
+      CREATE TABLE IF NOT EXISTS paper_qa (
+        id TEXT PRIMARY KEY,
+        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+        question TEXT NOT NULL,
+        answer TEXT NOT NULL,
+        citations_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS paper_qa_paper ON paper_qa(paper_id, created_at ASC);
       -- S4-3 个人术语表：纯本地，翻译时优先套用；不改变 schema 版本（无数据迁移）
       CREATE TABLE IF NOT EXISTS glossary (
         term TEXT PRIMARY KEY,
@@ -149,6 +160,13 @@ export function createLibraryStore({
         at INTEGER NOT NULL
       );
     `);
+    // v1 老库的 notes 表没有 anchor 列：CREATE TABLE IF NOT EXISTS 不会补列，这里补一次
+    const noteColumns = db
+      .prepare("PRAGMA table_info(notes)")
+      .all()
+      .map((c) => c.name);
+    if (!noteColumns.includes("anchor"))
+      db.exec("ALTER TABLE notes ADD COLUMN anchor TEXT NOT NULL DEFAULT ''");
     const current = Number(metaGet("schema_version") || 0);
     if (current < LIBRARY_SCHEMA_VERSION) metaSet("schema_version", LIBRARY_SCHEMA_VERSION);
     return Number(metaGet("schema_version"));
@@ -167,7 +185,7 @@ export function createLibraryStore({
         .all(id)
         .map((r) => r.tag),
       notes: db
-        .prepare("SELECT id, text, at FROM notes WHERE paper_id = ? ORDER BY at DESC")
+        .prepare("SELECT id, text, anchor, at FROM notes WHERE paper_id = ? ORDER BY at DESC")
         .all(id),
       files: db
         .prepare("SELECT id, name, sha256, size, at FROM files WHERE paper_id = ? ORDER BY at DESC")
@@ -179,7 +197,7 @@ export function createLibraryStore({
     return hydrate(db.prepare("SELECT * FROM papers WHERE id = ?").get(String(id || "")));
   }
 
-  function list({ query = "", tag = "", limit = 200 } = {}) {
+  function buildWhere(query, tag) {
     const clauses = [];
     const args = [];
     const q = clean(query, 200).toLowerCase();
@@ -192,11 +210,32 @@ export function createLibraryStore({
       clauses.push("EXISTS (SELECT 1 FROM tags t WHERE t.paper_id = p.id AND t.tag = ?)");
       args.push(clean(tag, MAX_TAG));
     }
-    const where = clauses.length ? "WHERE " + clauses.join(" AND ") : "";
+    return { where: clauses.length ? "WHERE " + clauses.join(" AND ") : "", args };
+  }
+
+  /** C3：总数用于分页；筛选口径与 list 完全一致。 */
+  function count({ query = "", tag = "" } = {}) {
+    const { where, args } = buildWhere(query, tag);
+    return Number(db.prepare(`SELECT COUNT(*) AS n FROM papers p ${where}`).get(...args)?.n || 0);
+  }
+
+  /** C3：排序只允许固定白名单，绝不拼接外部字符串。 */
+  const SORT_SQL = Object.freeze({
+    added: "p.added_at DESC",
+    year_desc: "CASE WHEN p.year IS NULL THEN 1 ELSE 0 END, p.year DESC, p.added_at DESC",
+    year_asc: "CASE WHEN p.year IS NULL THEN 1 ELSE 0 END, p.year ASC, p.added_at DESC",
+    title: "lower(p.title) ASC",
+    citations: "CASE WHEN p.citations IS NULL THEN 1 ELSE 0 END, p.citations DESC, p.added_at DESC",
+  });
+
+  function list({ query = "", tag = "", limit = 200, offset = 0, sort = "added" } = {}) {
+    const { where, args } = buildWhere(query, tag);
     const n = Math.max(1, Math.min(500, Number(limit) || 200));
+    const skip = Math.max(0, Math.min(1000000, Number(offset) || 0));
+    const order = SORT_SQL[sort] || SORT_SQL.added;
     const rows = db
-      .prepare(`SELECT p.* FROM papers p ${where} ORDER BY p.added_at DESC LIMIT ?`)
-      .all(...args, n);
+      .prepare(`SELECT p.* FROM papers p ${where} ORDER BY ${order} LIMIT ? OFFSET ?`)
+      .all(...args, n, skip);
     return rows.map((row) => ({
       ...row,
       authors: parseJson(row.authors, []),
@@ -323,17 +362,21 @@ export function createLibraryStore({
     return { ok: true };
   }
 
-  function addNote(id, text) {
+  function addNote(id, text, anchor = "") {
     const value = clean(text, MAX_NOTE);
     if (!value) return { ok: false, code: "INVALID_NOTE" };
     const noteId = ID("n");
-    db.prepare("INSERT INTO notes(id, paper_id, text, at) VALUES(?, ?, ?, ?)").run(
+    const at = Number(now()) || Date.now();
+    // C4：anchor 是可选的原文锚点（如 p1-b2-s3），空串表示挂在文献而非句子
+    const anchorValue = clean(anchor, 80);
+    db.prepare("INSERT INTO notes(id, paper_id, text, anchor, at) VALUES(?, ?, ?, ?, ?)").run(
       noteId,
       String(id || ""),
       value,
-      Number(now()) || Date.now(),
+      anchorValue,
+      at,
     );
-    return { ok: true, note: { id: noteId, text: value, at: Number(now()) || Date.now() } };
+    return { ok: true, note: { id: noteId, text: value, anchor: anchorValue, at } };
   }
 
   function removeNote(id, noteId) {
@@ -414,6 +457,101 @@ export function createLibraryStore({
     return { ok: true };
   }
 
+  // --- C4 阅读问答持久化 ----------------------------------------------------
+  const cleanMulti = (value, max) =>
+    String(value ?? "")
+      .trim()
+      .slice(0, max);
+
+  function qaList(paperId) {
+    return db
+      .prepare(
+        "SELECT id, question, answer, citations_json, created_at FROM paper_qa WHERE paper_id = ? ORDER BY created_at ASC",
+      )
+      .all(String(paperId || ""))
+      .map((r) => ({
+        id: r.id,
+        question: r.question,
+        answer: r.answer,
+        citations: parseJson(r.citations_json, {}),
+        at: r.created_at,
+      }));
+  }
+
+  function qaAdd(paperId, { question, answer, citations } = {}) {
+    const q = cleanMulti(question, 1000);
+    const a = cleanMulti(answer, 8000);
+    if (!q || !a) return { ok: false, code: "INVALID_QA" };
+    const id = ID("qa");
+    const at = Number(now()) || Date.now();
+    const safeCitations =
+      citations && typeof citations === "object" && !Array.isArray(citations) ? citations : {};
+    db.prepare(
+      "INSERT INTO paper_qa(id, paper_id, question, answer, citations_json, created_at) VALUES(?, ?, ?, ?, ?, ?)",
+    ).run(id, String(paperId || ""), q, a, JSON.stringify(safeCitations), at);
+    return { ok: true, item: { id, question: q, answer: a, citations: safeCitations, at } };
+  }
+
+  // --- C3 去重与合并 --------------------------------------------------------
+  function normalizeKey(value) {
+    return String(value || "")
+      .trim()
+      .toLowerCase()
+      .replace(/^https?:\/\/(dx\.)?doi\.org\//, "")
+      .replace(/[^a-z0-9\u4e00-\u9fff]+/g, " ")
+      .trim();
+  }
+
+  /** 只做只读分组：DOI 优先；无 DOI 才按「标题 + 年份」兜底。 */
+  function duplicates() {
+    const rows = db.prepare("SELECT * FROM papers ORDER BY added_at ASC").all();
+    const groups = new Map();
+    const push = (key, row) => {
+      if (!key) return;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(row);
+    };
+    for (const row of rows) {
+      const doi = normalizeKey(row.doi);
+      if (doi) push("doi:" + doi, row);
+      else push("title:" + normalizeKey(row.title) + "|" + (row.year || ""), row);
+    }
+    return [...groups.values()]
+      .filter((items) => items.length > 1)
+      .map((items) => ({
+        key: normalizeKey(items[0].doi) ? "doi" : "title",
+        items: items.map((r) => ({
+          id: r.id,
+          title: r.title,
+          year: r.year,
+          venue: r.venue,
+          doi: r.doi,
+          addedAt: r.added_at,
+        })),
+      }));
+  }
+
+  /** 合并：标签取并集、笔记/PDF/问答迁到主记录，再删除重复条目。 */
+  function merge(primaryId, duplicateIds = []) {
+    const primary = db.prepare("SELECT id FROM papers WHERE id = ?").get(String(primaryId || ""));
+    if (!primary) return { ok: false, code: "NOT_FOUND" };
+    const ids = (Array.isArray(duplicateIds) ? duplicateIds : [])
+      .map((x) => String(x || ""))
+      .filter((x) => x && x !== primary.id);
+    let merged = 0;
+    for (const id of ids) {
+      if (!db.prepare("SELECT id FROM papers WHERE id = ?").get(id)) continue;
+      for (const t of db.prepare("SELECT tag FROM tags WHERE paper_id = ?").all(id))
+        db.prepare("INSERT OR IGNORE INTO tags(paper_id, tag) VALUES(?, ?)").run(primary.id, t.tag);
+      db.prepare("UPDATE notes SET paper_id = ? WHERE paper_id = ?").run(primary.id, id);
+      db.prepare("UPDATE files SET paper_id = ? WHERE paper_id = ?").run(primary.id, id);
+      db.prepare("UPDATE paper_qa SET paper_id = ? WHERE paper_id = ?").run(primary.id, id);
+      db.prepare("DELETE FROM papers WHERE id = ?").run(id);
+      merged += 1;
+    }
+    return { ok: true, merged, paper: get(primary.id) };
+  }
+
   /**
    * 把个人术语优先套用到文本（最长条目优先，ASCII 词加边界避免误改子串）。
    * 这是纯本地替换，不翻译、不联网、不调用模型；术语表为空时原样返回。
@@ -444,6 +582,7 @@ export function createLibraryStore({
     dbPath: () => dbPath,
     filesDir: () => filesDir,
     list,
+    count,
     get,
     add,
     update,
@@ -452,6 +591,10 @@ export function createLibraryStore({
     removeTag,
     addNote,
     removeNote,
+    qaList,
+    qaAdd,
+    duplicates,
+    merge,
     attachPdf,
     verifyFiles,
     fileInfo,

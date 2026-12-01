@@ -39,6 +39,9 @@ describe('A 线 / S5 工作台 IPC 接线', () => {
       'workbench:artifact-add',
       'workbench:artifact-list',
       'workbench:artifact-remove',
+      'workbench:artifact-versions',
+      'workbench:artifact-version',
+      'workbench:review-csv',
       'workbench:trace-query',
       'workbench:review-run',
     ]) {
@@ -116,6 +119,30 @@ describe('A 线 / S5 工作台 IPC 接线', () => {
     expect(called).toBe(0);
     const list: any = await call('workbench:artifact-list', {});
     expect(list.items.length).toBe(0);
+  });
+
+  it('C6 版本历史：列表只回元信息，按需取某一版全文', async () => {
+    const { call } = harness(dir);
+    const added: any = await call('workbench:artifact-add', { title: '报告', content: 'v1' });
+    await call('workbench:artifact-attach', {
+      id: added.artifactId,
+      content: 'v2',
+      by: '用户',
+      source: '编辑',
+    });
+    const meta: any = await call('workbench:artifact-versions', { id: added.artifactId });
+    expect(meta.ok).toBe(true);
+    expect(meta.versions).toHaveLength(2);
+    expect(meta.versions[0]).not.toHaveProperty('content');
+    const first: any = await call('workbench:artifact-version', {
+      id: added.artifactId,
+      version: 1,
+    });
+    expect(first.content).toBe('v1');
+    const csv: any = await call('workbench:review-csv', {
+      rows: [{ title: 'A, B', sample: '10', method: 'm' }],
+    });
+    expect(csv.csv).toContain('"A, B"');
   });
 
   it('交付物删除走严格确认闸', async () => {
