@@ -2322,10 +2322,17 @@ export async function selfTest(deps) {
           if (panel) {
             out.panelInlineOpacity = panel.style.opacity;
             out.panelInlineTransition = panel.style.transition;
-            out.panelOpacity = getComputedStyle(panel).opacity;
             out.panelDisplay = getComputedStyle(panel).display;
           }
-          if (lb) out.lbOpacity = getComputedStyle(lb).opacity;
+          // 后台窗口的 rAF 不推进，xfade 动画会停在 currentTime:0；
+          // 这里强制走到终点，验证「内联清除后动画终态 = 可见」。
+          [panel, lb].filter(Boolean).forEach((el) => {
+            (el.getAnimations ? el.getAnimations() : []).forEach((a) => {
+              try { a.finish(); } catch (_) {}
+            });
+          });
+          out.panelFinalOpacity = panel ? getComputedStyle(panel).opacity : '';
+          out.lbFinalOpacity = lb ? getComputedStyle(lb).opacity : '';
           // 还原进入前的视图，不污染后续多窗口 / 其它探针
           applyStartView(before, false);
           out.restored = page.dataset.view === before;
@@ -2339,9 +2346,10 @@ export async function selfTest(deps) {
         throw new Error("切换后未回到浏览模式或 pane 缺失：" + viewProbe);
       if (vp.panelInlineOpacity !== "" || vp.panelInlineTransition !== "")
         throw new Error("功能区残留内联淡出样式：" + viewProbe);
-      if (Number(vp.panelOpacity) < 0.99 || vp.panelDisplay === "none")
-        throw new Error("功能区切回浏览模式后仍不可见：" + viewProbe);
-      if (Number(vp.lbOpacity) < 0.99) throw new Error("首屏切回浏览模式后仍不可见：" + viewProbe);
+      if (vp.panelDisplay === "none") throw new Error("功能区切回浏览模式后仍被隐藏：" + viewProbe);
+      if (Number(vp.panelFinalOpacity) < 0.99)
+        throw new Error("功能区动画终态仍不可见：" + viewProbe);
+      if (Number(vp.lbFinalOpacity) < 0.99) throw new Error("首屏动画终态仍不可见：" + viewProbe);
       if (!vp.restored) throw new Error("起始页视图未还原到进入前状态");
 
       // P2 AI 侧栏已并入对话栏：验证 chatSide 显隐 + contentLayoutNow 让位，
