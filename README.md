@@ -42,8 +42,8 @@ npm run app:web      # 浏览器里跑 UI（无原生视图，功能受限）
 |---|---|---|
 | `npm test` | 单元测试（vitest） | ~15 s |
 | `npm run typecheck` | `tsc --noEmit` | ~20 s |
-| `npm run verify:all:fast` | 快速门禁子集（41 项） | ~1.5 min |
-| `npm run verify:all` | 完整门禁（61 项） | ~4.5 min |
+| `npm run verify:all:fast` | 快速门禁子集（51 项，2026-12-01 实测） | ~2.5 min |
+| `npm run verify:all` | 完整门禁（63 项，2026-11-26 记录；以命令当次输出为准） | ~5 min |
 | `npm run security:check` | UI 三件套完整性、IPC 依赖面、**全量包哈希**（需先打包） | ~5 s |
 | `npm run lint` | ESLint（基线见下方说明，勿引用历史数字） | ~15 s |
 | `npm run format:check` | Prettier 格式校验 | ~5 s |
@@ -159,12 +159,13 @@ UI 由 **`index.html` + `app.css` + `app.js` 三件套**组成，缺任一个打
 2. **安装包未签名**，首装会触发 SmartScreen。这是既定选择，取舍见
    [`签名决策-待确认.md`](./签名决策-待确认.md)。
 3. ~~无 CI~~ **已接入**：`.github/workflows/ci.yml` 含 static / test / security / build-check /
-   **verify-fast** 五个 job。其中 `verify-fast` 在 windows-latest 上跑 `verify:all:fast`（41 项），
+   **verify-fast** 五个 job。其中 `verify-fast` 在 windows-latest 上跑 `verify:all:fast`（51 项，2026-12-01 实测），
    覆盖 AI 驾驶桥、MCP 工具、多 AI 圆桌、桌面控制器契约等；它不下载 Electron 二进制（fast 档不需要）。
    已配置 `origin` 远端（`github.com/TanXiangCHEN/mini-browser`）。
 4. **下载记录上限 1000 条**，面板支持按文件名 / 地址 / 失败原因搜索（`#dlSearch`）。
-5. `electron/main.mjs` 约 6170 行，自检代码已移出到 `electron/selftest/`（`self-test.mjs` 等），
-   主进程按域继续拆分仍是待办。
+5. `electron/main.mjs` **6398 行**（2026-12-01 `wc -l` 实测），契约 `<6500` 是 S0-1
+   一次性棘轮预算（+100 行仅供 S 线薄接线，只降不升），真相源 `scripts/main-line-budget.mjs`；
+   自检代码已移出到 `electron/selftest/`，新逻辑一律拆域模块，按域继续拆分仍是待办。
 
 ---
 
@@ -349,7 +350,7 @@ https://github.com/<owner>/<repo>/commit/<sha>/checks/<jobId>/logs
 ### 当前状态（校验方法比结论重要）
 
 最新 Run 的结论应为 `WORKFLOW_RUN_CONCLUSION_SUCCESS`；
-五个 job 分别是：静态检查 / 单元测试 / 安全门禁 / 打包配置校验 / **fast 门禁（41 项）**。
+五个 job 分别是：静态检查 / 单元测试 / 安全门禁 / 打包配置校验 / **fast 门禁（51 项）**。
 
 **复核命令**：下载各 job 日志，确认无 `##[error]` 行。
 

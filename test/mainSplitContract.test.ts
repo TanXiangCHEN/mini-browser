@@ -24,6 +24,11 @@ const read = (p: string): string => readFileSync(join(ROOT, p), 'utf8');
 const main = read('electron/main.mjs');
 const selftestDir = 'electron/selftest';
 
+// S0-1：上限只有一个真相源。用正则取值，避免 prettier 拆行破坏静态断言。
+const budgetSrc = read('scripts/main-line-budget.mjs');
+const limitMatch = budgetSrc.match(/MAIN_LINE_LIMIT\s*=\s*(\d+)/);
+const mainLineLimit = Number(limitMatch?.[1] ?? 0);
+
 const SELFTEST_MODULES = [
   'common.mjs',
   'self-test.mjs',
@@ -36,13 +41,21 @@ const SELFTEST_MODULES = [
 ];
 
 describe('拆分成果', () => {
-  it('main.mjs 已显著缩小（原 8748 行）', () => {
+  it('main.mjs 已显著缩小（原 8748 行），且在 S0-1 棘轮预算内', () => {
     const lines = main.split('\n').length;
     // 目标是「把自检搬走」，不是「拆到某个绝对行数」；这里锁住已实现的事实并防回涨。
-    // 2026-11-28：内置 AI 对话按域独立成 electron/aichat/ 模块，主进程只留导入 +
-    // registerAiChat 注册调用（实现、安全边界、IPC 全在 aichat/wire.mjs）。
-    // 锁线不上调：新增逻辑必须拆模块，压缩注释回到阈值内。
-    expect(lines).toBeLessThan(6400);
+    // 2026-12-01 S0-1 决策：6400 → 6500 是一次性 S 线薄接线预算，只能降不能升；
+    // 实现必须拆到 electron/scholar/ 等域模块，main.mjs 只留 import + register。
+    expect(limitMatch, '行数上限必须定义在 scripts/main-line-budget.mjs').not.toBeNull();
+    expect(lines).toBeLessThan(mainLineLimit);
+  });
+
+  it('行数上限只降不升，且门禁与决策文档同读一个真相源', () => {
+    expect(mainLineLimit).toBeGreaterThan(0);
+    expect(mainLineLimit).toBeLessThanOrEqual(6500);
+    const decision = read('MiniBrowser-方向决策-主进程行数契约S0-1-20261201.md');
+    expect(decision).toContain(String(mainLineLimit));
+    expect(read('scripts/check-cli-anything.mjs')).toContain('assertMainLineLimit');
   });
 
   it('自检模块全部存在且非空', () => {

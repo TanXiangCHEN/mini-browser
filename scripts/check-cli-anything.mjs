@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 
+import { assertMainLineLimit } from './main-line-budget.mjs';
 import {
   CLI_TOOL_DEFS,
   CLI_TOOL_NAMES,
@@ -431,8 +432,7 @@ check('接线：session 默认 CLI 工具、wire 传开关、main.mjs 行数契�
   has(session, 'CLI_WORK_SUFFIX');
   has(session, 'cfg.cliAnything !== false');
   has(read('electron/aichat/wire.mjs'), 'cliAnything: patch.cliAnything');
-  const mainLines = read('electron/main.mjs').split('\n').length;
-  if (mainLines >= 6400) throw new Error('main.mjs 行数超限：' + mainLines);
+  assertMainLineLimit(read('electron/main.mjs').split('\n').length);
   return true;
 });
 
@@ -614,8 +614,7 @@ check('P2 接线：wire 建闸/清单并注册 IPC，preload/app 有确认卡片
     /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.ai-cli-panel__badge\.danger[\s\S]*?animation: none/,
   );
   if (!reduced) throw new Error('徽标动效缺少 reduced-motion 降级');
-  const mainLines = read('electron/main.mjs').split('\n').length;
-  if (mainLines >= 6400) throw new Error('main.mjs 行数超限：' + mainLines);
+  assertMainLineLimit(read('electron/main.mjs').split('\n').length);
   return true;
 });
 
@@ -806,8 +805,7 @@ check('P4 接线：wire 安装设备级执行器，gate/registry 与内置对话
   has(main, 'import { registerAiChat, cliConnectText } from "./aichat/wire.mjs"');
   const wire2 = read('electron/aichat/wire.mjs');
   has(wire2, 'export { cliConnectText } from "../cli/connect-text.mjs"');
-  const mainLines = main.split('\n').length;
-  if (mainLines >= 6400) throw new Error('main.mjs 行数超限：' + mainLines);
+  assertMainLineLimit(main.split('\n').length);
   return true;
 });
 

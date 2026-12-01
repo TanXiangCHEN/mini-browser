@@ -9,6 +9,7 @@
  *       ③ 卷曲涡环 —— 丝缕上扬成浪尖并绕出一枚涡眼空腔
  *       ④ 炸散区 —— 丝缕末端分离成游离颗粒
  *   · 鼠标划过时丝缕被斥力撕开、碎成粒子，随后重新聚拢
+ *   · 按住丝束中心可拖拽塑形：吸力汇聚 + 环流 + 惯性跟随；松手放出扩散涟漪
  *   · 编辑式版面：底部左为超大无衬线 + 衬线斜体两行错位标题，右为说明与行动点
  *
  * 几何模型：
@@ -80,6 +81,14 @@
     damping: 0.926, // 速度阻尼
     mouseRadius: 240, // 鼠标影响半径（CSS px）
     mouseGain: 6.8, // 鼠标斥力强度
+    /* --- 中心抓取：按住彩色线条拖拽，松手放出涟漪 --- */
+    grabRadius: 175, // 抓取半径（CSS px，按骨架命中，不按整块画布）
+    grabGain: 1.0, // 向指针汇聚的吸力系数
+    grabSwirl: 0.85, // 指针周围的环流系数
+    grabDrag: 0.62, // 指针速度带动系数
+    pulseLife: 620, // 松手涟漪时长 ms
+    pulseRadius: 390, // 涟漪最终半径 px
+    pulseGain: 1.0, // 涟漪冲量系数
     fade: 0.05, // 每帧擦除强度（拖尾长度）
     perSilk: 24, // 每根丝上的粒子数（越少丝越多）
     spineSamples: 1800, // 骨架密集采样数
@@ -308,6 +317,18 @@
     eye: { x: 0, y: 0, rx: 1, ry: 1 },
     dustR: 0, // 飞尘扩散半径 px
     mouse: { x: -9999, y: -9999, px: -9999, py: -9999, energy: 0, burst: 0, active: false },
+    grab: {
+      active: false,
+      id: null,
+      x: -9999,
+      y: -9999,
+      px: -9999,
+      py: -9999,
+      vx: 0,
+      vy: 0,
+      power: 0,
+    },
+    pulse: { x: -9999, y: -9999, t: 0, life: 0, power: 0 },
     raf: 0,
     last: 0,
     theme: 'dark',
@@ -593,6 +614,22 @@
     return { x: x, y: y };
   }
 
+  /** 指针是否落在丝束中心带附近：只认骨架周围，避免点空白也触发抓取 */
+  function nearSpine(x, y, maxD) {
+    var lut = S.lut;
+    if (!lut) return false;
+    var L = CFG.spineLUT;
+    var best = maxD * maxD;
+    for (var i = 0; i < L; i += 2) {
+      var o = i * 4;
+      var dx = lut[o] - x;
+      var dy = lut[o + 1] - y;
+      var d2 = dx * dx + dy * dy;
+      if (d2 < best) best = d2;
+    }
+    return best < maxD * maxD;
+  }
+
   /* ---------------- 厚度包络 ----------------
    * 参考图实测：中段「收紧颈」处墨迹仅 150px 高（丝束很紧、很密），
    * 涡环处才张开到 377px。故沿弧长给丝束一个粗细包络。
@@ -734,7 +771,7 @@
   /** 粒子的最终色调索引（族 × 浓度） */
   function toneOf(p, drift) {
     var u = p.kind === 'silk' ? p.sBase : p.src;
-    var band = u * CFG.hueFreq * TONE_FAMILIES + p.filPhase + drift;
+    var band = u * CFG.hueFreq * TONE_FAMILIES + p.filPhase + drift + (p.toneShift || 0);
     var fam = familyOfBand(band, p.jit);
     return fam * TONE_DEPTHS + p.dep;
   }
@@ -1057,10 +1094,31 @@
     m.px = m.x;
     m.py = m.y;
 
+    /* 抓取状态：按住时记录指针速度，松手时启动一圈扩散冲量 */
+    var g = S.grab;
+    if (g.active) {
+      g.vx = g.vx * 0.62 + (g.x - g.px) * 0.38;
+      g.vy = g.vy * 0.62 + (g.y - g.py) * 0.38;
+      var gsp = Math.sqrt(g.vx * g.vx + g.vy * g.vy);
+      g.power = Math.min(1, gsp / 13);
+      g.px = g.x;
+      g.py = g.y;
+    } else {
+      g.vx *= 0.86;
+      g.vy *= 0.86;
+      g.power *= 0.9;
+    }
+    var pulse = S.pulse;
+    if (pulse.life > 0) {
+      pulse.t += dt;
+      if (pulse.t >= pulse.life) pulse.life = 0;
+    }
+
     var curlGain = CFG.curlGain;
     var damping = Math.pow(CFG.damping, dtN);
     var mouseGain = CFG.mouseGain * m.energy;
     var burst = m.burst;
+    var grabR2 = CFG.grabRadius * CFG.grabRadius;
 
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i];
@@ -1099,6 +1157,44 @@
           k *= 1 - 0.86 * fall * (0.35 + burst);
         }
       }
+
+      /* 中心抓取：吸向指针 + 环流 + 拖拽惯性；被抓住的丝段暂时放松 home 弹簧 */
+      var glow = 0;
+      if (g.active) {
+        var gx = p.x - g.x,
+          gy = p.y - g.y;
+        var gd2 = gx * gx + gy * gy;
+        if (gd2 < grabR2) {
+          var gd = Math.sqrt(gd2) || 1;
+          var gf = 1 - gd / CFG.grabRadius;
+          gf = gf * gf * (3 - 2 * gf); // 平滑边缘，避免抓取边界硬切
+          glow = gf;
+          var pull = gf * CFG.grabGain * 9;
+          ax -= (gx / gd) * pull;
+          ay -= (gy / gd) * pull;
+          var swirl = gf * CFG.grabSwirl * (0.55 + g.power) * 3.2;
+          ax -= (gy / gd) * swirl;
+          ay += (gx / gd) * swirl;
+          ax += g.vx * gf * CFG.grabDrag * 0.55;
+          ay += g.vy * gf * CFG.grabDrag * 0.55;
+          k *= 1 - 0.7 * gf;
+        }
+      }
+      if (pulse.life > 0) {
+        var pr = (pulse.t / pulse.life) * CFG.pulseRadius;
+        var qx = p.x - pulse.x,
+          qy = p.y - pulse.y;
+        var qd = Math.sqrt(qx * qx + qy * qy) || 1;
+        var bandD = Math.abs(qd - pr);
+        if (bandD < 46) {
+          var wf = (1 - bandD / 46) * (1 - pulse.t / pulse.life) * pulse.power;
+          ax += (qx / qd) * wf * CFG.pulseGain * 7;
+          ay += (qy / qd) * wf * CFG.pulseGain * 7;
+          if (wf > glow) glow = wf;
+        }
+      }
+      /* 局部色相偏移：被抓住的丝段颜色加速流转，松手后缓慢回落 */
+      p.toneShift = Math.max(p.toneShift ? p.toneShift * 0.92 : 0, glow * 0.85);
 
       ax += (h.x - p.x) * k;
       ay += (h.y - p.y) * k;
@@ -1289,6 +1385,38 @@
       ctx.fill(dustPaths[t4]);
     }
     ctx.globalAlpha = 1;
+
+    /* 交互反馈：抓取点的同心光晕 + 松手扩散环 */
+    if (g.active || pulse.life > 0) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      if (g.active) {
+        ctx.globalAlpha = 0.12 + g.power * 0.16;
+        ctx.strokeStyle = tones[4];
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, 12 + g.power * 12, 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = 0.08 + g.power * 0.1;
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, 26 + g.power * 18, 0, TAU);
+        ctx.stroke();
+      }
+      if (pulse.life > 0) {
+        var rr = (pulse.t / pulse.life) * CFG.pulseRadius;
+        var ra = (1 - pulse.t / pulse.life) * 0.42 * pulse.power;
+        ctx.globalAlpha = ra;
+        ctx.strokeStyle = tones[4];
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.arc(pulse.x, pulse.y, rr, 0, TAU);
+        ctx.stroke();
+        ctx.globalAlpha = ra * 0.32;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
   }
 
   /* ---------------- 交互 ---------------- */
@@ -1297,6 +1425,11 @@
     var r = S.canvas.getBoundingClientRect();
     var nx = e.clientX - r.left;
     var ny = e.clientY - r.top;
+    /* 抓取中：即使指针滑出画布也继续跟进，松手位置才准 */
+    if (S.grab.active && (S.grab.id == null || e.pointerId === S.grab.id)) {
+      S.grab.x = nx;
+      S.grab.y = ny;
+    }
     // 指针离开画布范围即停止施力
     if (nx < -40 || nx > r.width + 40 || ny < -40 || ny > r.height + 40) {
       S.mouse.active = false;
@@ -1322,6 +1455,50 @@
     S.mouse.burst = 0;
   }
 
+  /** 按住丝束中心：只有点在骨架附近才接管，按钮/链接上的点击不抢 */
+  function onDown(e) {
+    if (!S.canvas || S.grab.active) return;
+    if (e.button != null && e.button !== 0) return;
+    var t = e.target;
+    if (t && typeof t.closest === 'function' && t.closest('button, a, input, textarea, select, [role="button"]')) {
+      return;
+    }
+    var r = S.canvas.getBoundingClientRect();
+    var nx = e.clientX - r.left;
+    var ny = e.clientY - r.top;
+    if (!nearSpine(nx, ny, CFG.grabRadius)) return;
+    var g = S.grab;
+    g.active = true;
+    g.id = e.pointerId;
+    g.x = g.px = nx;
+    g.y = g.py = ny;
+    g.vx = g.vy = 0;
+    g.power = 0;
+    S.pulse.life = 0;
+    S.moved = true;
+    if (S.hint) S.hint.classList.add('is-off');
+  }
+
+  /** 松手：用当前拖拽速度决定涟漪强度 */
+  function onUp(e) {
+    var g = S.grab;
+    if (!g.active) return;
+    if (e && e.pointerId != null && g.id != null && e.pointerId !== g.id) return;
+    var sp = Math.sqrt(g.vx * g.vx + g.vy * g.vy);
+    g.active = false;
+    g.id = null;
+    S.pulse.x = g.x;
+    S.pulse.y = g.y;
+    S.pulse.t = 0;
+    S.pulse.life = CFG.pulseLife;
+    S.pulse.power = 0.55 + Math.min(1, sp / 16) * 0.45;
+  }
+
+  function onBlur() {
+    onUp(null);
+    onLeave();
+  }
+
   /* ---------------- 启动 / 销毁 ---------------- */
   function hiddenNow() {
     return document.hidden || !!(S.host && S.host.hidden);
@@ -1334,6 +1511,10 @@
   function stop() {
     if (S.raf) cancelAnimationFrame(S.raf);
     S.raf = 0;
+    // 切走时可能收不到 pointerup：显式释放抓取，避免回来还处于按下态
+    S.grab.active = false;
+    S.grab.id = null;
+    S.pulse.life = 0;
   }
   /** 起始页重新可见时恢复循环（不重建粒子场） */
   function resume() {
@@ -1405,8 +1586,12 @@
     window.addEventListener('resize', onResize);
     document.addEventListener('visibilitychange', onVisibility);
 
-    // 监听整页，鼠标在文字上移动时也能拨动流场
+    // 监听整页，鼠标在文字上移动时也能拨动流场；按下只在丝束中心生效
     window.addEventListener('pointermove', onMove, { passive: true });
+    window.addEventListener('pointerdown', onDown, { passive: true });
+    window.addEventListener('pointerup', onUp, { passive: true });
+    window.addEventListener('pointercancel', onUp, { passive: true });
+    window.addEventListener('blur', onBlur);
     document.addEventListener('pointerleave', onLeave, { passive: true });
 
     if (window.MutationObserver) {
@@ -1444,6 +1629,10 @@
       stop();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      window.removeEventListener('blur', onBlur);
       document.removeEventListener('pointerleave', onLeave);
       document.removeEventListener('visibilitychange', onVisibility);
       if (S.observer) {
@@ -1479,6 +1668,13 @@
     burst: function () {
       return S.mouse.burst;
     },
+    grabState: function () {
+      return {
+        active: S.grab.active,
+        power: +S.grab.power.toFixed(3),
+        pulse: S.pulse.life > 0,
+      };
+    },
     theme: function () {
       return S.theme;
     },
@@ -1507,6 +1703,11 @@
       for (var i = 0; i < TONE_COUNT; i++) h[i] = 0;
       for (var j = 0; j < S.parts.length; j++) h[toneOf(S.parts[j], 0)]++;
       return h;
+    },
+    /** 调试：取骨架上一点的像素坐标（供交互验收） */
+    spinePoint: function (u) {
+      var p = spineAt(u);
+      return { x: p.x, y: p.y };
     },
     /** 调试：控制点索引 → 弧长参数 */
     cpArc: function () {

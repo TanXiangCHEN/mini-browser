@@ -214,7 +214,7 @@ function staticChecks() {
     return hasRe(s, /on\(\s*(['"])omnibox:agent-state\1\s*,\s*h\s*\)/);
   });
   check('P2 常驻侧栏：agent:context 走守卫 + UI 侧栏跟随导航', () => {
-    // IPC 注册在 p1/register.mjs（主进程零增行，行数契约 <6400）
+    // IPC 注册在 p1/register.mjs（主进程零增行，S0-1 行数契约 <6500）
     const p1 = read('electron/p1/register.mjs');
     has(p1, '"agent:context"');
     has(p1, 'readPageContext(getActiveWc())');
