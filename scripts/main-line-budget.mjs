@@ -7,8 +7,9 @@
  * 外移 main.mjs 实现；每批落地后上限下调到「实测 + 100」以保留 S 线预算，
  * S 线六域接线完成后再下调到「实测 + 50」。
  *
- * 当前：E-04 前两批（viewport/zoom、session/state-store、engine/launcher、
- * net/errors）落地后实测 6127 行，棘轮从 6337 下调至 6227（= 6127 + 100）。
+ * 当前：E-04 前三批（viewport/zoom、session/state-store、engine/launcher、
+ * net/errors、net/url-guards）落地后实测 6050 行，棘轮从 6227 下调至 6150
+ * （= 6050 + 100）。
  *
  * 详见 MiniBrowser-方向决策-主进程行数契约S0-1-20261201.md。
  * 禁止在测试或门禁脚本里再硬编码 6400 / 6500。
@@ -16,7 +17,7 @@
 
 export const MAIN_LINE_BASELINE = 6400;
 export const MAIN_LINE_AUTHORIZED = 6500;
-export const MAIN_LINE_LIMIT = 6227;
+export const MAIN_LINE_LIMIT = 6150;
 export const S_LINE_WIRING_BUDGET = 100;
 
 export const S_LINE_ALLOCATION = Object.freeze({
