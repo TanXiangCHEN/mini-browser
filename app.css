@@ -9749,6 +9749,126 @@ body.ai-chat-fullscreen .ai-history {
   background: linear-gradient(180deg, var(--elev), var(--ai-card-2));
   box-shadow: 0 -8px 24px color-mix(in srgb, var(--ai-card-solid) 60%, transparent);
 }
+
+/* ===== P2 消息流时间线：事件卡 + 时序轴，日志→叙事（纯 CSS） ===== */
+.ai-log {
+  padding-left: 30px;
+}
+.ai-log::before {
+  content: '';
+  position: absolute;
+  left: 14px;
+  top: 14px;
+  bottom: 14px;
+  width: 1px;
+  background: var(--ai-line);
+  pointer-events: none;
+}
+.ai-log .ai-action,
+.ai-log .ai-confirm,
+.ai-log .rt-bubble-sys {
+  position: relative;
+}
+.ai-log .ai-action::before,
+.ai-log .ai-confirm::before,
+.ai-log .rt-bubble-sys::before {
+  content: '';
+  position: absolute;
+  left: -19px;
+  top: 11px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ai-card-solid);
+  border: 1px solid var(--brand);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+.ai-log .ai-action.ok::before,
+.ai-log .ai-confirm.done::before {
+  border-color: var(--accent-2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-2) 16%, transparent);
+}
+.ai-log .ai-action.fail::before,
+.ai-log .ai-confirm.done.fail::before {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 16%, transparent);
+}
+.ai-log .ai-confirm.pending::before,
+.ai-log .ai-confirm.running::before {
+  border-color: var(--warm);
+  box-shadow: 0 0 0 3px var(--warm-soft);
+}
+.ai-log .rt-bubble-sys {
+  align-self: flex-start;
+  max-width: 100%;
+  text-align: left;
+}
+.ai-log .rt-bubble-sys::before {
+  border-color: var(--ai-muted);
+  box-shadow: none;
+}
+.ai-log .rt-bubble-sys.error::before {
+  border-color: var(--danger);
+}
+.ai-log .rt-bubble-main {
+  max-width: min(82%, 680px);
+}
+.ai-log .ai-page-ref {
+  display: inline-block;
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--brand-ring);
+  border-radius: var(--r-pill);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.ai-log .ai-page-ref.error {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* ===== P3 输入台精修：三层卡片 + 工具行分组 + 状态反馈 ===== */
+.ai-inputbar {
+  padding: var(--sp-2) var(--sp-3) var(--sp-3);
+  gap: var(--sp-2);
+}
+.ai-inputbar .ai-cfg,
+.ai-inputbar .ai-refs,
+.ai-inputbar .ai-toggles {
+  padding: 0 var(--sp-1);
+}
+.ai-inputbar .ai-composer textarea {
+  background: var(--chrome-2);
+  border-color: var(--ai-line);
+  transition:
+    border-color 160ms var(--ease-out),
+    box-shadow 160ms var(--ease-out);
+}
+.ai-inputbar .ai-composer textarea:focus {
+  border-color: var(--brand-ring);
+  box-shadow: 0 0 0 3px var(--brand-soft);
+}
+.ai-inputbar .ai-composer-foot {
+  gap: var(--sp-1);
+  padding-top: var(--sp-1);
+  border-top: 1px solid var(--ai-line);
+}
+.ai-inputbar .ai-foot-btn {
+  border-radius: var(--r-pill);
+}
+.ai-inputbar .ai-foot-btn:hover {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.ai-inputbar .ai-send:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  filter: none;
+}
+.ai-main[data-ai-state='thinking'] .ai-send,
+.ai-main[data-ai-state='streaming'] .ai-send {
+  opacity: 0.7;
+  cursor: progress;
+}
 /* 项目群视图：对话主区让位，项目群挂载区占满 shell 剩余宽度 */
 .ai-shell[data-ai-workspace='groups'] .ai-main {
   display: none;
