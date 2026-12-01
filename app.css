@@ -9869,6 +9869,96 @@ body.ai-chat-fullscreen .ai-history {
   opacity: 0.7;
   cursor: progress;
 }
+
+/* ===== P4 空态与微动效：首屏血统的空态 + 入场/发送/轨道连锁（纯 CSS） ===== */
+/* 空态幽灵字：沿用起始页 MINI + 暖墨迹，压低不透明度只作底材；不遮标题与提示 */
+.ai-empty {
+  position: relative;
+  isolation: isolate;
+  min-height: 320px;
+}
+.ai-empty::before {
+  content: 'MINI';
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  transform: translate(-50%, -50%);
+  z-index: -1;
+  color: var(--warm);
+  opacity: 0.05;
+  font-family: var(--font-art);
+  font-size: clamp(96px, 12vw, 220px);
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ai-empty::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: min(60%, 420px);
+  height: 90px;
+  transform: translate(-50%, -50%);
+  z-index: -1;
+  background: radial-gradient(ellipse, var(--warm-soft), transparent 70%);
+  pointer-events: none;
+}
+/* 事件卡依次入场：新对话流逐条落位，错峰由 nth-child 决定，零 rAF */
+.ai-log .ai-action,
+.ai-log .rt-bubble-sys {
+  animation: ai-event-in 420ms var(--ease-out) both;
+}
+.ai-log .ai-action:nth-child(2n),
+.ai-log .rt-bubble-sys:nth-child(2n) {
+  animation-delay: 90ms;
+}
+@keyframes ai-event-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* 发送连锁：点击瞬间键体收一下并煎出暖环，与 O1 首屏光点同一视觉语言 */
+.ai-send:active {
+  transform: scale(0.9);
+  box-shadow: 0 0 0 5px var(--warm-ring);
+}
+/* 轨道回应：thinking/streaming 时外环轻微扩张，收尾回弹由 O3 接管 */
+.ai-main[data-ai-state='thinking'] .ai-orbit,
+.ai-main[data-ai-state='streaming'] .ai-orbit {
+  animation: ai-orbit-breathe 2.6s ease-in-out infinite;
+}
+@keyframes ai-orbit-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.12);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-log .ai-action,
+  .ai-log .rt-bubble-sys,
+  .ai-main[data-ai-state='thinking'] .ai-orbit,
+  .ai-main[data-ai-state='streaming'] .ai-orbit {
+    animation: none;
+  }
+  .ai-send:active {
+    transform: none;
+    box-shadow: none;
+  }
+  .ai-empty::before,
+  .ai-empty::after {
+    display: none;
+  }
+}
 /* 项目群视图：对话主区让位，项目群挂载区占满 shell 剩余宽度 */
 .ai-shell[data-ai-workspace='groups'] .ai-main {
   display: none;
