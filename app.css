@@ -5776,6 +5776,39 @@ body.ai-chat-fullscreen .ai-history__fold {
   flex-direction: column;
   gap: 10px;
   padding: 12px 14px;
+  position: relative;
+  isolation: isolate;
+}
+/* R4 引用溯源：答案完成时从 @当前页芯片到气泡画一条一次性极细暖线。
+   纯装饰 SVG，绝对定位不进 flex 流；负 z-index 被 isolation 关在消息流内。 */
+.ai-ref-wire {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: -1;
+  pointer-events: none;
+  overflow: visible;
+}
+.ai-ref-wire__path {
+  fill: none;
+  stroke: var(--warm);
+  stroke-width: 1;
+  stroke-linecap: round;
+  opacity: 0.5;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: ai-ref-wire-draw 900ms var(--ease-out) forwards;
+}
+@keyframes ai-ref-wire-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-ref-wire__path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
 }
 .ai-empty {
   margin: auto;
@@ -7368,6 +7401,168 @@ html[data-theme='light'] {
   }
 }
 
+/* P0/P1 底材与排版同源：AI 首屏与浏览首屏共用颗粒纸面 + 超大衬线幽灵字，
+   性格差异只靠暖色（AI）与冷蓝（浏览）表达；底材层纯装饰，不进无障碍树。 */
+.ai-hero__paper {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.15 0 0 0 -0.14'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+  opacity: 0.24;
+  mix-blend-mode: multiply;
+}
+html[data-theme='dark'] .ai-hero__paper {
+  opacity: 0.06;
+  mix-blend-mode: screen;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='4' stitchTiles='stitch'/%3E%3CfeColorMatrix type='matrix' values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.15 0 0 0 -0.14'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.ai-hero__ghost {
+  position: absolute;
+  left: 50%;
+  top: 35%;
+  transform: translate(-50%, -50%);
+  z-index: 0;
+  font-family: Georgia, 'Times New Roman', 'Songti SC', STSong, serif;
+  font-size: clamp(160px, 36vw, 560px);
+  font-weight: 400;
+  letter-spacing: 0.01em;
+  line-height: 0.9;
+  color: var(--ghost);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+/* P2 静态暖色墨迹：复用浏览模式同一条骨架，铺在幽灵字与内容之间。
+   纯装饰、零 rAF；聚焦输入框时向 composer 汇聚微动（transform 由合成层承担）。 */
+.ai-hero__ink {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: min(1120px, 92vw);
+  height: auto;
+  aspect-ratio: 1000 / 420;
+  transform: translate(-50%, -50%);
+  z-index: 1;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0.78;
+  filter: drop-shadow(0 0 10px var(--warm-ring));
+  transition: transform 620ms var(--ease-out), opacity 620ms var(--ease-out);
+}
+.ai-hero__ink-group path {
+  filter: url(#aiInkGlow);
+}
+/* Q0 静置呼吸：空闲且未聚焦时，丝带极缓明灭——让首屏"活着"但不抢标题。
+   只动 opacity/scale（合成层），周期 9s，强度克制。 */
+@keyframes ai-ink-breathe {
+  0%,
+  100% {
+    opacity: 0.62;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  50% {
+    opacity: 0.88;
+    transform: translate(-50%, -50%) scale(1.012);
+  }
+}
+.ai-hero:not(:focus-within) .ai-hero__ink:not([data-typing]) {
+  animation: ai-ink-breathe 9s ease-in-out infinite;
+}
+/* 输入聚焦：整条墨迹轻微下沉并收窄，视觉上朝 composer 汇聚 */
+.ai-hero:focus-within .ai-hero__ink {
+  transform: translate(-50%, -46%) scaleX(0.94) scaleY(0.86);
+  opacity: 0.92;
+}
+/* Q1 输入反馈：有内容时丝带随字数微收（--ink-tight 由 JS 按输入长度插值 0→1） */
+.ai-hero__ink[data-typing] {
+  animation: none;
+  transform: translate(-50%, -46%) scaleX(calc(0.94 - var(--ink-tight, 0) * 0.06)) scaleY(0.86);
+  opacity: 0.92;
+}
+/* Q3 指针微响应：少量暖色微尘，常态极缓浮动；指针进入时朝 pointer 缓慢聚拢。
+   位置由 JS 一次性写 CSS 变量，位移交给 transition —— 零 rAF、零粒子场主循环。 */
+.ai-hero__motes circle {
+  fill: var(--warm);
+  opacity: 0.28;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 900ms var(--ease-out), opacity 900ms var(--ease-out);
+}
+.ai-hero[data-motes='near'] .ai-hero__motes circle {
+  opacity: 0.5;
+}
+@keyframes ai-mote-drift {
+  0%,
+  100% {
+    transform: translate(0, 0);
+  }
+  50% {
+    transform: translate(6px, -10px);
+  }
+}
+.ai-hero:not([data-motes='near']) .ai-hero__motes circle {
+  animation: ai-mote-drift 7s ease-in-out infinite;
+}
+.ai-hero__motes circle:nth-child(2n) {
+  animation-delay: -2.3s;
+  opacity: 0.2;
+}
+.ai-hero__motes circle:nth-child(3n) {
+  animation-delay: -4.7s;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-hero__motes circle,
+  .ai-hero:not([data-motes='near']) .ai-hero__motes circle {
+    animation: none;
+    transition: none;
+  }
+}
+/* Q1 提交瞬间：丝带向 composer 收束成一点并淡出，衔接对话面板 */
+.ai-hero__ink[data-launch] {
+  animation: none;
+  transform: translate(-50%, -34%) scaleX(0.34) scaleY(0.28);
+  opacity: 0;
+  transition: transform 340ms ease-in, opacity 340ms ease-in;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-hero__ink,
+  .ai-hero:not(:focus-within) .ai-hero__ink:not([data-typing]) {
+    animation: none;
+    transition: none;
+  }
+  .ai-hero:focus-within .ai-hero__ink,
+  .ai-hero__ink[data-typing] {
+    transform: translate(-50%, -50%);
+    opacity: 0.78;
+  }
+}
+
+.ai-hero__eyebrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  letter-spacing: 0.26em;
+  color: var(--ink-3);
+}
+.ai-hero__eyebrow::before {
+  content: '';
+  flex: 0 0 auto;
+  width: 36px;
+  height: 1px;
+  background: var(--energy-gradient);
+}
+/* 内容层统一抬到纸面/幽灵字之上（浏览模式同款 z 分层）；装饰层保持底层 */
+.ai-hero
+  > *:not(.ai-hero__paper):not(.ai-hero__ghost):not(.ai-hero__ink):not(.ai-hero__glow) {
+  position: relative;
+  z-index: 2;
+}
+
 .ai-hero {
   position: relative;
   min-height: 100%;
@@ -7393,6 +7588,40 @@ html[data-theme='light'] {
   background: radial-gradient(ellipse, var(--warm-ring), transparent 68%);
   filter: blur(48px);
   pointer-events: none;
+}
+/* O2 视差纵深：幽灵字 / 丝带 / 微尘 / 光池四层按 0.3%~1% 的幅度分层位移。
+   用独立 translate 属性，不覆盖既有 transform（聚焦收束、Q0 呼吸、Q1 提交都靠它）。 */
+.ai-hero__ghost,
+.ai-hero__motes,
+.ai-hero__glow {
+  transition: translate 760ms var(--ease-out);
+}
+.ai-hero__ink {
+  transition:
+    transform 620ms var(--ease-out),
+    opacity 620ms var(--ease-out),
+    translate 760ms var(--ease-out);
+}
+.ai-hero__ghost {
+  translate: calc(var(--px, 0) * -14px) calc(var(--py, 0) * -10px);
+}
+.ai-hero__ink {
+  translate: calc(var(--px, 0) * 10px) calc(var(--py, 0) * 7px);
+}
+.ai-hero__motes {
+  translate: calc(var(--px, 0) * 26px) calc(var(--py, 0) * 18px);
+}
+.ai-hero__glow {
+  translate: calc(var(--px, 0) * 5px) calc(var(--py, 0) * 4px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-hero__ghost,
+  .ai-hero__ink,
+  .ai-hero__motes,
+  .ai-hero__glow {
+    translate: none;
+    transition: none;
+  }
 }
 .ai-hero__mark {
   position: relative;
@@ -7548,19 +7777,22 @@ html[data-theme='light'] {
   opacity: 0.72;
   margin-bottom: calc(-1 * var(--sp-1));
 }
+/* P4/P5：预设问法弱化为「细线 + 小字」，不再是可点卡片；真实控件保留，视觉退到输入区之后 */
 .ai-hero__promos button {
+  position: relative;
   padding: var(--sp-2);
   text-align: center;
   letter-spacing: 0.08em;
-  background: var(--ai-card);
-  border: 1px solid var(--ai-line);
-  border-radius: var(--r-md);
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--ai-line);
+  border-radius: 0;
   color: var(--ai-muted);
   font-size: var(--fs-sm);
 }
 .ai-hero__promos button:hover {
-  border-color: var(--brand-ring);
-  color: var(--text);
+  border-top-color: var(--brand-ring);
+  color: var(--brand);
 }
 .ai-hero__quick {
   display: flex;
@@ -7569,15 +7801,15 @@ html[data-theme='light'] {
   gap: var(--sp-2);
 }
 .ai-hero__quick button {
-  min-width: 92px;
-  height: 46px;
+  min-width: 84px;
+  height: 38px;
   padding: 0 var(--sp-3);
   white-space: nowrap;
   letter-spacing: 0.08em;
-  background: var(--ai-card);
+  background: transparent;
   border: 1px solid var(--ai-line);
-  border-radius: var(--r-lg);
-  color: var(--text);
+  border-radius: var(--r-pill);
+  color: var(--ai-muted);
   font-size: var(--fs-xs);
 }
 .ai-hero__quick button:hover {
@@ -8998,35 +9230,46 @@ body.ai-chat-fullscreen .ai-history {
   top: 50%;
   border: 0;
   background: var(--warm);
-  animation: ai-orbit-pulse 1.4s ease-in-out infinite;
+  animation: ai-orbit-pulse 2.2s ease-in-out infinite;
 }
 .ai-main[data-ai-state='thinking'] .ai-orbit,
 .ai-main[data-ai-state='streaming'] .ai-orbit {
   opacity: 1;
 }
+/* thinking：慢而稳——双环放缓、呼吸幅度收窄，传达"正在想"而非"正在跑" */
 .ai-main[data-ai-state='thinking'] .ai-orbit i:nth-child(1) {
-  animation: ai-orbit-spin 2.4s linear infinite;
+  animation: ai-orbit-spin 3.2s linear infinite;
 }
 .ai-main[data-ai-state='thinking'] .ai-orbit i:nth-child(2) {
-  animation: ai-orbit-spin 3.6s linear reverse infinite;
+  animation: ai-orbit-spin 4.8s linear reverse infinite;
 }
+.ai-main[data-ai-state='thinking'] .ai-orbit i:nth-child(3) {
+  animation: ai-orbit-pulse 2.2s ease-in-out infinite;
+}
+/* streaming：快而亮——双环提速、核心点加暖光投影，传达"正在出字" */
 .ai-main[data-ai-state='streaming'] .ai-orbit i:nth-child(1) {
-  animation: ai-orbit-spin 1.6s linear infinite;
+  animation: ai-orbit-spin 1.2s linear infinite;
 }
 .ai-main[data-ai-state='streaming'] .ai-orbit i:nth-child(2) {
-  animation: ai-orbit-spin 1.1s linear reverse infinite;
+  animation: ai-orbit-spin 0.85s linear reverse infinite;
+}
+.ai-main[data-ai-state='streaming'] .ai-orbit i:nth-child(3) {
+  animation: ai-orbit-pulse 0.85s ease-in-out infinite;
+  box-shadow: 0 0 8px 2px var(--warm-ring);
 }
 .ai-bubble {
   position: relative;
   overflow: hidden;
 }
+/* 流式光标：细竖线呼吸（替换原先横扫的 2px 方块光带），停在气泡尾端轻微明灭 */
 .ai-main[data-ai-state='streaming'] .ai-bubble::after {
   content: '';
   position: absolute;
-  inset: 0 auto 0 -2px;
-  width: 2px;
+  inset: auto 3px 3px auto;
+  width: 1px;
+  height: 1em;
   background: var(--warm);
-  animation: ai-stream-sweep 1.2s linear infinite;
+  animation: ai-stream-sweep 1s ease-in-out infinite;
 }
 @keyframes ai-ring-breathe {
   0%,
@@ -9047,27 +9290,245 @@ body.ai-chat-fullscreen .ai-history {
 @keyframes ai-orbit-pulse {
   0%,
   100% {
-    opacity: 0.35;
-    transform: translate(-50%, -50%) scale(0.8);
+    opacity: 0.4;
+    transform: translate(-50%, -50%) scale(0.9);
   }
   50% {
     opacity: 1;
-    transform: translate(-50%, -50%) scale(1.2);
+    transform: translate(-50%, -50%) scale(1.15);
   }
 }
+/* 细竖线呼吸：只做透明度明灭，不再位移横扫 */
 @keyframes ai-stream-sweep {
-  from {
-    left: -2px;
+  0%,
+  100% {
+    opacity: 0.15;
   }
-  to {
-    left: 100%;
+  50% {
+    opacity: 0.95;
   }
+}
+/* Q2 完成收束：回答结束（streaming→idle）时双环收拢成一点 + 暖色余辉淡出，
+   与浏览模式松手余辉同源（暖色版）。一次性动画，结束由 JS 清 data-ai-done。 */
+/* O3 弹性物理收尾：双环不是线性缩小，而是先收过冲（scale 低于终点）再回弹一次，
+   随后收拢成点。两条曲线错开方向与回弹位置，呼应浏览模式墨迹松手的张力感。 */
+@keyframes ai-orbit-settle {
+  0% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  42% {
+    opacity: 0.82;
+    transform: scale(0.34) rotate(76deg);
+    animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  66% {
+    opacity: 0.56;
+    transform: scale(0.47) rotate(116deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.08) rotate(160deg);
+  }
+}
+@keyframes ai-orbit-settle-inner {
+  0% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+  38% {
+    opacity: 0.78;
+    transform: scale(0.3) rotate(-68deg);
+    animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+  64% {
+    opacity: 0.5;
+    transform: scale(0.44) rotate(-108deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.08) rotate(-150deg);
+  }
+}
+@keyframes ai-orbit-afterglow {
+  0% {
+    opacity: 0.7;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(3.4);
+  }
+}
+.ai-main[data-ai-done] .ai-orbit {
+  opacity: 1;
+}
+.ai-main[data-ai-done] .ai-orbit i:nth-child(1) {
+  animation: ai-orbit-settle 760ms var(--ease-out) forwards;
+}
+.ai-main[data-ai-done] .ai-orbit i:nth-child(2) {
+  animation: ai-orbit-settle-inner 760ms var(--ease-out) forwards;
+}
+.ai-main[data-ai-done] .ai-orbit i:nth-child(3) {
+  animation: ai-orbit-afterglow 760ms var(--ease-out) forwards;
+  box-shadow: 0 0 10px 3px var(--warm-ring);
 }
 @media (prefers-reduced-motion: reduce) {
   .ai-empty__ring i,
   .ai-orbit i,
   .ai-main[data-ai-state='streaming'] .ai-bubble::after {
     animation: none !important;
+  }
+  /* 全量降级：动效停住但保留可辨识的静默光标与核心点，不靠动画传达状态 */
+  .ai-main[data-ai-state='streaming'] .ai-bubble::after {
+    opacity: 0.6;
+  }
+  .ai-main[data-ai-state='thinking'] .ai-orbit i:nth-child(3),
+  .ai-main[data-ai-state='streaming'] .ai-orbit i:nth-child(3) {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  /* Q2 完成收束降级：不做收拢动画，轨道直接隐去 */
+  .ai-main[data-ai-done] .ai-orbit i:nth-child(1),
+  .ai-main[data-ai-done] .ai-orbit i:nth-child(2),
+  .ai-main[data-ai-done] .ai-orbit i:nth-child(3) {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* ===== L3 内容层动效：让动效发生在内容本身，而非内容之外 ===== */
+/* R2 新消息气泡弹性落位：从下方 7px 带回弹地进入，用户/AI 错峰 90ms */
+@keyframes ai-bubble-land {
+  0% {
+    opacity: 0;
+    transform: translateY(7px) scale(0.985);
+  }
+  62% {
+    opacity: 1;
+    transform: translateY(-1.5px) scale(1.004);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+.ai-log [data-fresh] {
+  animation: ai-bubble-land 460ms var(--ease-out) both;
+}
+/* R1 逐字流光：delta 追加时在气泡尾端扫过一道暖光，不改 textContent 结构。
+   JS 每次 delta 重放 data-flow 动画（伪元素 ::before 不参与文本布局）。 */
+@keyframes ai-bubble-flow {
+  0% {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  35% {
+    opacity: 0.85;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(0);
+  }
+}
+.ai-bubble[data-flow]::before {
+  content: '';
+  position: absolute;
+  right: 6px;
+  bottom: 5px;
+  width: 14px;
+  height: 2px;
+  border-radius: var(--r-pill);
+  background: var(--warm);
+  box-shadow: 0 0 6px var(--warm-ring);
+  pointer-events: none;
+  animation: ai-bubble-flow 260ms var(--ease-out) both;
+}
+/* O1 提交连锁叙事：首屏丝带收束成一枚光点，飞向顶栏 AI 图标并点亮它；
+   与面板展开并行（纯叠加视觉层，不改交互时序），结束后自动移除。 */
+@keyframes ai-launch-flight {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(0, 0) scale(0.4);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(calc(var(--dx, 0px) * 0.18), calc(var(--dy, 0px) * 0.18)) scale(1.25);
+  }
+  75% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate(calc(var(--dx, 0px) * 0.75), calc(var(--dy, 0px) * 0.75)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) translate(var(--dx, 0px), var(--dy, 0px)) scale(0.35);
+  }
+}
+.ai-launch-spark {
+  position: fixed;
+  z-index: 9999;
+  width: 10px;
+  height: 10px;
+  border-radius: var(--r-pill);
+  background: var(--warm);
+  box-shadow: 0 0 12px 4px var(--warm-ring);
+  pointer-events: none;
+  animation: ai-launch-flight 620ms var(--ease-out) both;
+}
+#btnAiChat[data-ping] {
+  animation: ai-btn-ping 620ms var(--ease-out);
+}
+@keyframes ai-btn-ping {
+  0%,
+  100% {
+    box-shadow: none;
+  }
+  40% {
+    box-shadow: 0 0 0 4px var(--warm-ring);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-launch-spark,
+  #btnAiChat[data-ping] {
+    animation: none;
+  }
+  .ai-launch-spark {
+    display: none;
+  }
+}
+/* R3 思考显形：thinking 阶段在轨道中心下方浮出三个错峰暖点，把"等待"变成看得见的进程 */
+@keyframes ai-think-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.25;
+    transform: translate(-50%, 0) scale(0.7);
+  }
+  30% {
+    opacity: 1;
+    transform: translate(-50%, -3px) scale(1);
+  }
+}
+.ai-main[data-ai-state='thinking'] .ai-orbit::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 62%;
+  width: 3px;
+  height: 3px;
+  border-radius: var(--r-pill);
+  background: var(--warm);
+  box-shadow: 9px 0 0 var(--warm), -9px 0 0 var(--warm);
+  animation: ai-think-dot 1.35s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-log [data-fresh],
+  .ai-bubble[data-flow]::before,
+  .ai-main[data-ai-state='thinking'] .ai-orbit::after {
+    animation: none;
+  }
+  .ai-bubble[data-flow]::before {
+    opacity: 0.5;
   }
 }
 

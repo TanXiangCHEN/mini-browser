@@ -370,6 +370,65 @@
     );
   }
 
+  /* AI 首屏静态暖色墨迹：复用同一条 SPINE_CP 骨架 + cr() 采样，
+     但完全脱离 S/CFG/rAF——纯函数，输入尺寸与丝缕数，输出 SVG path 数组。
+     与浏览模式丝带同源（控制点/插值一致），只是不动画、由渲染层用暖色描边。 */
+  function aiSpinePaths(w, h, filaments) {
+    w = w > 0 ? w : 1000;
+    h = h > 0 ? h : 420;
+    filaments = filaments > 0 ? filaments : 5;
+    var aspect = w / Math.max(1, h);
+    var spineW = w * (aspect < 1.05 ? 0.8 : 0.63);
+    var spineH = spineW * (aspect < 1.05 ? 1.15 : 0.92);
+    var x0 = w * (aspect < 1.05 ? 0.04 : 0.076);
+    var baseY = h * (aspect < 1.05 ? 0.34 : 0.5);
+
+    var CP = SPINE_CP,
+      n = CP.length,
+      segs = n - 1;
+    var ext = new Array(n + 2);
+    ext[0] = CP[0];
+    for (var e = 0; e < n; e++) ext[e + 1] = CP[e];
+    ext[n + 1] = CP[n - 1];
+    var per = 8,
+      raw = [];
+    for (var i = 0; i < segs; i++) {
+      var p0 = ext[i],
+        p1 = ext[i + 1],
+        p2 = ext[i + 2],
+        p3 = ext[i + 3];
+      for (var j = 0; j < per; j++) {
+        var t = j / per;
+        raw.push([
+          x0 + cr(p0[0], p1[0], p2[0], p3[0], t) * spineW,
+          baseY + (cr(p0[1], p1[1], p2[1], p3[1], t) - SPINE_YC) * spineH,
+        ]);
+      }
+    }
+    raw.push([x0 + CP[n - 1][0] * spineW, baseY + (CP[n - 1][1] - SPINE_YC) * spineH]);
+
+    var cnt = raw.length,
+      paths = [];
+    for (var f = 0; f < filaments; f++) {
+      /* 偏移：中心 0，两侧对称展开；两端 taper 收窄模拟丝缕聚散 */
+      var off = (f - (filaments - 1) / 2) * 2.4;
+      var d = '';
+      for (var k = 0; k < cnt; k++) {
+        var prev = raw[Math.max(0, k - 1)],
+          next = raw[Math.min(cnt - 1, k + 1)];
+        var tx = next[0] - prev[0],
+          ty = next[1] - prev[1];
+        var tl = Math.sqrt(tx * tx + ty * ty) || 1;
+        var taper = Math.sin((Math.PI * k) / (cnt - 1));
+        var px = raw[k][0] + (-ty / tl) * off * taper;
+        var py = raw[k][1] + (tx / tl) * off * taper;
+        d += (k === 0 ? 'M' : 'L') + px.toFixed(1) + ' ' + py.toFixed(1);
+      }
+      paths.push(d);
+    }
+    return paths;
+  }
+
   /* ---------------- 模块状态 ---------------- */
   var S = {
     canvas: null,
@@ -2139,6 +2198,10 @@
     },
     presets: function () {
       return Object.keys(PRESETS);
+    },
+    /* AI 首屏静态暖色墨迹：复用骨架采样的纯函数，不触碰 S/rAF */
+    aiSpinePaths: function (w, h, filaments) {
+      return aiSpinePaths(w, h, filaments);
     },
     setPreset: function (name) {
       if (!PRESETS[name]) return false;

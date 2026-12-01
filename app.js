@@ -4194,8 +4194,23 @@ function renderStartPage() {
     <div class="start__scroll">
     <!-- ==================== AI 首屏：参考 Tabbit 新标签页，数据仍全在本机 ==================== -->
     <section class="ai-hero" id="aiHero" data-view-pane="ai" aria-label="AI 起始页">
+      <div class="ai-hero__paper" aria-hidden="true"></div>
+      <div class="ai-hero__ghost" aria-hidden="true">MINI</div>
+      <svg class="ai-hero__ink" viewBox="0 0 1000 420" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><defs>
+        <linearGradient id="aiInkStroke" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="var(--warm)" stop-opacity="0" />
+          <stop offset="0.35" stop-color="var(--warm)" stop-opacity="0.9" />
+          <stop offset="0.7" stop-color="var(--warm-strong)" stop-opacity="0.8" />
+          <stop offset="1" stop-color="var(--warm)" stop-opacity="0" />
+        </linearGradient>
+        <filter id="aiInkGlow" x="-20%" y="-40%" width="140%" height="180%">
+          <feGaussianBlur stdDeviation="6" result="b" />
+          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+      </defs><g class="ai-hero__ink-group"></g><g class="ai-hero__motes" aria-hidden="true"></g></svg>
       <div class="ai-hero__glow" aria-hidden="true"></div>
       <div class="ai-hero__mark" aria-hidden="true"><img src="app/brand.png" alt="" /></div>
+      <div class="ai-hero__eyebrow">本地优先 · 零上传</div>
       <h1 class="ai-hero__title">问网页，也问本机</h1>
       <p class="ai-hero__sub">一个问题，两种答案。</p>
       <form class="ai-hero__composer" id="aiHeroForm" autocomplete="off">
@@ -4503,6 +4518,99 @@ function renderStartPage() {
         } else if (action === 'new') {
           void createAiConversation();
         }
+      });
+    }
+    // 静态暖色墨迹：复用浏览模式骨架（纯函数，零 rAF），注入一次即可
+    const inkGroup = hero.querySelector('.ai-hero__ink-group');
+    if (inkGroup && typeof window.__liquid?.aiSpinePaths === 'function') {
+      const paths = window.__liquid.aiSpinePaths(1000, 420, 7);
+      const ns = 'http://www.w3.org/2000/svg';
+      const frag = document.createDocumentFragment();
+      for (const d of paths) {
+        const p = document.createElementNS(ns, 'path');
+        p.setAttribute('d', d);
+        p.setAttribute('fill', 'none');
+        p.setAttribute('stroke', 'url(#aiInkStroke)');
+        p.setAttribute('stroke-width', '1.6');
+        p.setAttribute('stroke-linecap', 'round');
+        frag.appendChild(p);
+      }
+      inkGroup.appendChild(frag);
+      hero.dataset.inkReady = '1';
+    }
+
+    // Q1 输入反馈：字数越多丝带越收（--ink-tight 0→1），清空回位。
+    // Q3 微尘：仅在墨迹就绪时生成少量装饰点；指针跟随走 CSS 变量 + transition，无 rAF。
+    const ink = hero.querySelector('.ai-hero__ink');
+    const moteGroup = hero.querySelector('.ai-hero__motes');
+    if (ink && heroInput) {
+      const syncTyping = () => {
+        const len = (heroInput.value || '').trim().length;
+        if (len > 0) {
+          ink.dataset.typing = '';
+          ink.style.setProperty('--ink-tight', String(Math.min(1, len / 24)));
+        } else {
+          delete ink.dataset.typing;
+          ink.style.removeProperty('--ink-tight');
+        }
+      };
+      heroInput.addEventListener('input', syncTyping);
+      syncTyping();
+      // 提交瞬间收束：由表单 submit 触发，动画结束清标记以便下次提问复位
+      page.querySelector('#aiHeroForm')?.addEventListener('submit', () => {
+        if (!ink) return;
+        ink.dataset.launch = '';
+        const clear = () => {
+          delete ink.dataset.launch;
+          ink.removeEventListener('transitionend', clear);
+        };
+        ink.addEventListener('transitionend', clear);
+        setTimeout(clear, 600);
+      });
+    }
+
+    if (ink && moteGroup && typeof window.__liquid?.aiSpinePaths === 'function') {
+      const ns = 'http://www.w3.org/2000/svg';
+      const base = window.__liquid.aiSpinePaths(1000, 420, 1)[0] || '';
+      const anchors = [0.18, 0.34, 0.52, 0.68, 0.82];
+      // 从骨架 path 上取锚点作为微尘初始位置（path 形如 Mx yLx y…）
+      const coords = base.match(/-?\d+(?:\.\d+)?/g) || [];
+      const pts = [];
+      for (const frac of anchors) {
+        const idx = Math.min(coords.length - 2, Math.max(0, Math.floor(frac * (coords.length / 2)) * 2));
+        pts.push([parseFloat(coords[idx]) || 500, parseFloat(coords[idx + 1]) || 210]);
+      }
+      for (const [x, y] of pts) {
+        const c = document.createElementNS(ns, 'circle');
+        c.setAttribute('cx', String(x));
+        c.setAttribute('cy', String(y));
+        c.setAttribute('r', '2.1');
+        moteGroup.appendChild(c);
+      }
+      // 指针进入首屏：微尘朝指针缓动聚拢；离开：回骨架锚位。
+      // 只写 transform 变量，transition 承担动画，无逐帧循环。
+      hero.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch') return;
+        const rect = hero.getBoundingClientRect();
+        const px = ((e.clientX - rect.left) / rect.width) * 1000;
+        const py = ((e.clientY - rect.top) / rect.height) * 420;
+        // O2 视差纵深：同一份指针坐标写归一化偏移，四层按 CSS 里的不同幅度位移（零 rAF）
+        hero.style.setProperty('--px', (((e.clientX - rect.left) / rect.width) * 2 - 1).toFixed(3));
+        hero.style.setProperty('--py', (((e.clientY - rect.top) / rect.height) * 2 - 1).toFixed(3));
+        hero.dataset.motes = 'near';
+        moteGroup.querySelectorAll('circle').forEach((c) => {
+          const bx = parseFloat(c.getAttribute('cx'));
+          const by = parseFloat(c.getAttribute('cy'));
+          c.style.transform = `translate(${((px - bx) * 0.18).toFixed(1)}px, ${((py - by) * 0.18).toFixed(1)}px)`;
+        });
+      });
+      hero.addEventListener('pointerleave', () => {
+        delete hero.dataset.motes;
+        hero.style.removeProperty('--px');
+        hero.style.removeProperty('--py');
+        moteGroup.querySelectorAll('circle').forEach((c) => {
+          c.style.transform = '';
+        });
       });
     }
   }
@@ -13582,10 +13690,43 @@ function toggleAiPalette(force) {
   if (input) input.focus({ preventScroll: true });
 }
 
+/** O1 首屏提问的连锁叙事：丝带中心 → 顶栏 AI 图标，发射一枚一次性暖光点。 */
+function launchAiSpark() {
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const from = document.querySelector('.ai-hero__ink') || document.getElementById('aiHeroInput');
+  const to = document.getElementById('btnAiChat');
+  if (!from || !to) return;
+  const a = from.getBoundingClientRect();
+  const b = to.getBoundingClientRect();
+  const sx = a.left + a.width / 2;
+  const sy = a.top + a.height / 2;
+  const dx = b.left + b.width / 2 - sx;
+  const dy = b.top + b.height / 2 - sy;
+  const spark = document.createElement('div');
+  spark.className = 'ai-launch-spark';
+  spark.setAttribute('aria-hidden', 'true');
+  spark.style.left = sx + 'px';
+  spark.style.top = sy + 'px';
+  spark.style.setProperty('--dx', dx.toFixed(1) + 'px');
+  spark.style.setProperty('--dy', dy.toFixed(1) + 'px');
+  document.body.appendChild(spark);
+  // 顶栏图标错峰点亮：光点飞抵时（约 460ms）触发 ping
+  setTimeout(() => {
+    to.dataset.ping = '';
+    setTimeout(() => delete to.dataset.ping, 660);
+  }, 440);
+  const clear = () => spark.remove();
+  spark.addEventListener('animationend', clear);
+  setTimeout(clear, 900);
+}
+
 /** 起始页 AI 输入框：直接把问题送进右侧对话面板 */
 async function submitAiHero(text, withPage) {
   const q = String(text || '').trim();
   if (!q) return;
+  // O1 提交连锁叙事：首屏丝带收束成一枚光点飞向顶栏 AI 图标并点亮它。
+  // 纯叠加视觉层——与面板展开并行，不改交互时序；一次性元素，动画结束即移除。
+  launchAiSpark();
   openAiChat();
   enterAiChatFullscreen();
   if (aiChatWithPage !== withPage) {
@@ -13881,7 +14022,10 @@ function pushAiChatEntry(entry) {
   if (isAiChatOpen()) {
     const log = $('aiChatLog');
     if (log) {
-      log.appendChild(aiChatNode(entry));
+      const node = aiChatNode(entry);
+      // R2 弹性落位：仅对新追加的消息打标记；renderAiChatLog 全量重建时不带此标记
+      if (node && node.classList.contains('rt-bubble-row')) node.dataset.fresh = '';
+      log.appendChild(node);
       aiChatScrollToEnd();
     }
   }
@@ -14123,6 +14267,50 @@ function renderAiChatLog() {
   aiChatScrollToEnd();
 }
 
+/** R4 引用溯源：从用户消息的 @当前页芯片到答案气泡画一条一次性暖线（纯装饰 SVG，零 rAF） */
+function drawAiRefWire() {
+  const log = $('aiChatLog');
+  if (!log || !isAiChatOpen()) return;
+  log.querySelector('.ai-ref-wire')?.remove();
+  const rows = log.querySelectorAll('.rt-bubble-row:not(.right)');
+  const bubble = rows.length ? rows[rows.length - 1].querySelector('.ai-bubble') : null;
+  const chips = log.querySelectorAll('.ai-page-ref');
+  const chip = chips.length ? chips[chips.length - 1] : null;
+  if (!bubble || !chip) return;
+  const lr = log.getBoundingClientRect();
+  const cr = chip.getBoundingClientRect();
+  const br = bubble.getBoundingClientRect();
+  const offX = log.scrollLeft - lr.left;
+  const offY = log.scrollTop - lr.top;
+  const toX = br.left + offX + 8;
+  const chipLeft = cr.left + offX;
+  const chipRight = cr.right + offX;
+  const fromX = Math.abs(toX - chipLeft) < Math.abs(toX - chipRight) ? chipLeft : chipRight;
+  const fromY = cr.top + cr.height / 2 + offY;
+  const toY = br.top + 12 + offY;
+  if (![fromX, fromY, toX, toY].every(Number.isFinite)) return;
+  const w = Math.max(log.scrollWidth, toX + 16, fromX + 16);
+  const h = Math.max(log.scrollHeight, fromY + 16, toY + 16);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'ai-ref-wire');
+  svg.setAttribute('width', String(w));
+  svg.setAttribute('height', String(h));
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('class', 'ai-ref-wire__path');
+  path.setAttribute('pathLength', '1');
+  const dir = toX >= fromX ? 1 : -1;
+  const bend = Math.max(24, Math.min(90, Math.abs(toX - fromX) / 2)) * dir;
+  path.setAttribute(
+    'd',
+    `M${fromX.toFixed(1)} ${fromY.toFixed(1)} C${(fromX + bend).toFixed(1)} ${fromY.toFixed(1)} ${(toX - bend).toFixed(1)} ${toY.toFixed(1)} ${toX.toFixed(1)} ${toY.toFixed(1)}`,
+  );
+  svg.appendChild(path);
+  log.appendChild(svg);
+}
+
 function syncAiChatButton() {
   const btn = $('btnAiChat');
   if (btn) btn.classList.toggle('ag-on', aiChatRunning || aiChatWork || isAiChatOpen());
@@ -14133,7 +14321,18 @@ function syncAiChatMotionState(force) {
   const main = document.querySelector('.ai-main');
   if (!main) return;
   const next = force || (aiChatRunning ? (aiChatStreamEntry ? 'streaming' : 'thinking') : 'idle');
-  if (main.dataset.aiState !== next) main.dataset.aiState = next;
+  const prev = main.dataset.aiState;
+  if (prev !== next) main.dataset.aiState = next;
+  // Q2 完成收束：streaming/talking→idle 时打一次性标记，轨道双环收拢成点 + 暖色余辉淡出。
+  if ((prev === 'streaming' || prev === 'thinking') && next === 'idle') {
+    main.dataset.aiDone = '';
+    const clear = () => {
+      delete main.dataset.aiDone;
+      main.removeEventListener('animationend', clear);
+    };
+    main.addEventListener('animationend', clear);
+    setTimeout(clear, 900);
+  }
 }
 
 /**
@@ -15747,6 +15946,10 @@ function handleAiChatEvent(ev) {
       log && log.lastElementChild ? log.lastElementChild.querySelector('.ai-bubble') : null;
     if (bubble && isAiChatOpen()) {
       bubble.textContent = aiChatStreamEntry.text || '…';
+      // R1 逐字流光：每次 delta 重放一次性流光（删除→强制重排→补标记），不改文本结构
+      delete bubble.dataset.flow;
+      void bubble.offsetWidth;
+      bubble.dataset.flow = '';
       aiChatScrollToEnd();
     }
     return;
@@ -15854,6 +16057,8 @@ function handleAiChatEvent(ev) {
     aiChatTurnUsage = null; // 下一轮重新计数
     syncAiChatComposer();
     syncAiChatButton();
+    // 单测把 handleAiChatEvent 抠进 new Function 沙箱，DOM 钩子不一定注入，需 typeof 守卫
+    if (typeof drawAiRefWire === 'function') drawAiRefWire();
     return;
   }
   if (ev.type === 'error') {
