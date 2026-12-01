@@ -3597,6 +3597,32 @@ function scholarDirective(raw) {
   return m && m[1].trim() ? m[1].trim() : null;
 }
 
+/**
+ * 学术增强闸门引导：关闭时给可一键开启的确认卡，而不是让用户自己翻设置。
+ * 确认后开启并回调原操作；取消则维持零外发。开关始终默认关，绝不自动打开。
+ */
+function ensureScholarEnabled(continueAction) {
+  openModal({
+    title: '学术增强当前关闭（零外发）',
+    okText: '开启并继续',
+    bodyHTML:
+      '<p style="margin:0 0 10px;font-size:13px;line-height:1.7">联网检索会向 Crossref / OpenAlex / arXiv / PubMed / Unpaywall 白名单域名发送<b>查询词或 DOI</b>，绝不含页面正文、Cookie 与令牌；走独立会话，不复用网页登录态。</p>' +
+      '<p style="margin:0;font-size:12.5px;line-height:1.7;opacity:.8">只要本机文献库与论文阅读，无需开启——顶栏「更多工具 → 学术工作台」可直接零外发打开。</p>',
+    onSubmit: () => {
+      void (async () => {
+        const r = await window.omnibox.scholarEnable(true);
+        if (!r?.ok) {
+          toast('开启失败，未发出任何请求');
+          return;
+        }
+        toast('学术增强已开启（仅白名单域名）');
+        void renderScholarSetting();
+        if (typeof continueAction === 'function') await continueAction();
+      })();
+    },
+  });
+}
+
 /** S2-2 学术检索结果（内存态，不落盘；侧栏重开时从此处读）。 */
 let scholarResults = null;
 /** S4 论文阅读视图：{ id, paper?, data?, answers: [], error? } */
@@ -3642,7 +3668,7 @@ async function runScholarSearch(query) {
   try {
     const status = await window.omnibox.scholarStatus();
     if (!status?.enabled) {
-      toast('学术增强关闭中：到 设置 → 效率工具 → AI 工作模式 · 安全 开启');
+      ensureScholarEnabled(() => runScholarSearch(query));
       return;
     }
     toast('学术检索中：' + query);
@@ -3676,7 +3702,7 @@ async function openScholarCard(identifier) {
   try {
     const status = await window.omnibox.scholarStatus();
     if (!status?.enabled) {
-      toast('学术增强关闭中：到 设置 → 效率工具 → AI 工作模式 · 安全 开启');
+      ensureScholarEnabled(() => openScholarCard(identifier));
       return;
     }
     const card = await window.omnibox.scholarCard(identifier, true);
@@ -3777,7 +3803,9 @@ function showSuggestFor(query) {
   }
   const scholarId = scholarQuery(String(query || '').trim());
   const scholarQueryText = scholarDirective(String(query || '').trim());
-  if (!items.length && !scholarId && !scholarQueryText) {
+  // 前缀半成品（论文 / scholar 未带冒号）：给可点的引导，别让用户猜语法
+  const scholarHint = /^(?:论文|scholar)\s*$/i.test(String(query || '').trim());
+  if (!items.length && !scholarId && !scholarQueryText && !scholarHint) {
     hideSuggest();
     return;
   }
@@ -3785,6 +3813,23 @@ function showSuggestFor(query) {
   const top = items.slice(0, 8).map((x) => x.it);
 
   box.innerHTML = '';
+  if (scholarHint) {
+    const hintBtn = document.createElement('button');
+    hintBtn.type = 'button';
+    hintBtn.className = 'sg-item';
+    hintBtn.innerHTML =
+      '<span class="sg-fav">研</span><span class="sg-main"><span class="sg-t">学术检索 · 输入查询词后回车</span>' +
+      '<span class="sg-u">例：论文: 大语言模型检索增强　·　scholar: attention is all you need</span></span>' +
+      '<span class="sg-kind">提示</span>';
+    hintBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    hintBtn.addEventListener('click', () => {
+      const addr = $('addrInput');
+      addr.value = '论文: ';
+      addr.focus();
+      handleAddrInput(addr.value);
+    });
+    box.appendChild(hintBtn);
+  }
   if (scholarQueryText) {
     const searchBtn = document.createElement('button');
     searchBtn.type = 'button';
@@ -4037,6 +4082,7 @@ function renderStartPage() {
         <button type="button" data-hero-action="chats" title="全部对话">对话</button>
         <button type="button" data-hero-action="prompts" title="妙招广场">妙招</button>
         <button type="button" data-hero-action="work" title="工作模式">工作</button>
+        <button type="button" data-hero-action="scholar" title="学术工作台（本地文献库）">学术</button>
         <button type="button" data-hero-action="new" title="新增对话">新对话</button>
       </div>
     </section>
@@ -4127,6 +4173,23 @@ function renderStartPage() {
             <button type="button" id="viewHistoryBtn">查看全部</button>
           </div>
           ${recentHtml}
+        </div>
+
+        <div class="lb__sec" id="lbScholar">
+          <div class="lb__sec-head">
+            <h2>学术研究</h2>
+            <span class="cnt">本机优先</span>
+          </div>
+          <div class="lb__scholar-entry">
+            <div class="lse__copy">
+              <b>文献库 · 论文阅读 · 问答</b>
+              <span>零外发，全部留在本机。联网检索需在设置里单独开启，只发查询词。</span>
+            </div>
+            <div class="lse__acts">
+              <button class="lb__pill" type="button" id="lbScholarLib" title="打开本地文献库（零外发）">打开文献库</button>
+              <button class="lb__link" type="button" id="lbScholarSearch" title="地址栏输入 论文: 查询词 即可检索">怎么用 <span class="arw">→</span></button>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -4293,6 +4356,9 @@ function renderStartPage() {
           const toggle = $('aiChatWorkToggle');
           if (toggle && !toggle.disabled && !aiChatWork) toggle.click();
           else toast(aiChatWork ? '工作模式已开启' : '请先关闭 AI 驾驶模式');
+        } else if (action === 'scholar') {
+          void refreshLibrary();
+          openDrawer('library');
         } else if (action === 'new') {
           void createAiConversation();
         }
@@ -4321,6 +4387,17 @@ function renderStartPage() {
     setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
   });
   page.querySelector('#lbDownloads').addEventListener('click', () => openDrawer('downloads'));
+  page.querySelector('#lbScholarLib').addEventListener('click', () => {
+    void refreshLibrary();
+    openDrawer('library');
+  });
+  page.querySelector('#lbScholarSearch').addEventListener('click', () => {
+    const input = $('addrInput');
+    input.value = '论文: ';
+    input.focus();
+    handleAddrInput(input.value);
+    toast('输入查询词后回车即可检索；联网检索需先在设置里开启学术增强');
+  });
 
   page.querySelectorAll('.lb__nav button[data-lb]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -6969,6 +7046,8 @@ async function renderScholarSetting() {
     stateEl.textContent = s?.enabled
       ? '已开启 · 仅查询词/DOI 外发，独立会话，审计只记归因'
       : '关闭（零外发）· 仅本机识别与缓存可用';
+    const liveBadge = $('scholarBadge');
+    if (liveBadge) liveBadge.hidden = !s?.enabled;
     const on = $('scholarOn');
     const off = $('scholarOff');
     if (on && !on.dataset.bound) {
@@ -11005,6 +11084,10 @@ function bindEvents() {
   $('btnPrint').addEventListener('click', openPrintModal);
   $('btnTranslate').addEventListener('click', openTranslateModal);
   $('btnReader').addEventListener('click', () => toggleReaderMode());
+  $('btnScholar').addEventListener('click', () => {
+    void refreshLibrary();
+    openDrawer('library');
+  });
   $('btnDevTools').addEventListener('click', toggleDevTools);
   $('backdrop').addEventListener('click', closeDrawer);
 

@@ -9883,3 +9883,55 @@ html[data-theme='light'] [data-workbench] {
     transform: none;
   }
 }
+
+/* 学术工作台入口徽标（沿用品牌蓝，橙辅只点亮 AI） */
+.badge.scholar-live {
+  background: var(--brand);
+  color: #fff;
+  font-size: var(--fs-xs);
+  min-width: 14px;
+  height: 14px;
+  border-radius: var(--r-md);
+  padding: 0 3px;
+}
+
+/* 起始页学术入口卡：与工作台玻璃材质呼应，色值走主题 token */
+.lb__scholar-entry {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4, 16px);
+  padding: var(--sp-4, 16px);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-lg);
+  background: var(--paper-2);
+  box-shadow: inset 0 1px 0 var(--ghost);
+}
+.lse__copy {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--sp-1, 4px);
+}
+.lse__copy b {
+  font-size: var(--fs-base);
+  font-family: var(--font-art, Georgia, serif);
+  font-weight: 500;
+}
+.lse__copy span {
+  font-size: var(--fs-xs);
+  color: var(--text-secondary, var(--muted, #8a8678));
+  line-height: 1.6;
+}
+.lse__acts {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--sp-3, 12px);
+}
+@media (max-width: 640px) {
+  .lb__scholar-entry {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}

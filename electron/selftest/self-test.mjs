@@ -1440,7 +1440,7 @@ export async function selfTest(deps) {
         hasBtn: !!btn,
         hasMenu: !!menu,
         beforeOpen: menu ? menu.hidden : null,
-        foldedIds: ['btnRoundtable','btnDesktop','btnGrabber','btnPrint','btnTranslate','btnReader','btnDevTools']
+        foldedIds: ['btnRoundtable','btnDesktop','btnGrabber','btnPrint','btnTranslate','btnReader','btnScholar','btnDevTools']
           .filter(id => !!document.getElementById(id)).length,
         glyphCount: document.querySelectorAll('.navbar-tools .glyph').length
       };
@@ -1462,17 +1462,17 @@ export async function selfTest(deps) {
       !toolMore.hasBtn ||
       !toolMore.hasMenu ||
       toolMore.beforeOpen !== true ||
-      toolMore.foldedIds !== 7 ||
-      !(toolMore.glyphCount >= 10) ||
+      toolMore.foldedIds !== 8 ||
+      !(toolMore.glyphCount >= 11) ||
       toolMore.afterOpen !== true ||
       toolMore.expanded !== "true" ||
-      toolMore.labelCount !== 7 ||
+      toolMore.labelCount !== 8 ||
       toolMore.afterOutside !== true ||
       toolMore.afterEsc !== true
     ) {
       throw new Error("更多工具菜单契约失败：" + JSON.stringify(toolMore));
     }
-    log("更多工具菜单：OK（7 项折叠、glyph 层就位、点空白与 Esc 均可收起）");
+    log("更多工具菜单：OK（8 项折叠、glyph 层就位、点空白与 Esc 均可收起）");
 
     // 页面缩放：按钮/档位菜单渲染 + IPC 往返 + 加减/重置 + 与更多菜单互斥 + Esc 收起
     const zoomUi = await deps.win.webContents.executeJavaScript(`(async () => {
