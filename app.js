@@ -5214,15 +5214,18 @@ async function renderWorkbenchPanel(body, opts = {}) {
       .map(([n, text]) => '<div><b>' + n + '</b><span>' + esc(text) + '</span></div>')
       .join('') +
     '</details>' +
+    /* P1 骨架去重：guide 与 hint 语义重复，合并为互斥的一条——
+       guide 未关闭时把「填入示例」收进 guide，不再渲染第二条 hint；
+       guide 关闭后仍首次使用时才退回 hint，保证示例入口不丢。 */
     (!wbGuideDismissed()
       ? '<div class="sw-note wb-guide" id="wbGuide">' +
-        '<b>30 秒上手</b><span>选模板 → 写问题 → 生成综述 → 验收导出。全程只在本机处理，随时可关掉这条提示。</span>' +
+        '<b>30 秒上手</b><span>选模板 → 写问题 → 生成综述 → 验收导出。全程只在本机处理。</span>' +
+        (firstTime ? '<button type="button" class="ag-btn" id="wbExample">填入示例</button>' : '') +
         '<button type="button" id="wbGuideClose" title="不再显示">知道了</button></div>'
-      : '') +
-    (firstTime
-      ? '<div class="sw-note wb-hint">第一次用？先选模板、填研究问题，再生成综述；所有结果都留在本地。' +
-        '<button type="button" class="ag-btn" id="wbExample">填入示例</button></div>'
-      : '') +
+      : firstTime
+        ? '<div class="sw-note wb-hint">第一次用？先选模板、填研究问题，再生成综述；所有结果都留在本地。' +
+          '<button type="button" class="ag-btn" id="wbExample">填入示例</button></div>'
+        : '') +
     '<div class="sw-section"><span class="sw-label">第 1 步 · 选一个工作方式</span>' +
     '<div class="sw-stack">' +
     (tplCards || '<div class="muted">暂无模板</div>') +

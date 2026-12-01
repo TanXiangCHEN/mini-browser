@@ -11483,3 +11483,59 @@ html[data-theme='light'] [data-workbench] {
   color: var(--sw-accent);
   border-color: var(--sw-accent);
 }
+
+/* P0+P1 首屏收敛：抬头瘦身、失效装饰降级、两条引导归一（2026-12-01）。
+   全部锁在 [data-workbench] 作用域，字号/圆角/间距一律走 token，不新增色板。 */
+[data-workbench] .sw-hero {
+  padding: var(--sp-2) 0 var(--sp-3);
+  margin-bottom: var(--sp-3);
+}
+[data-workbench] .sw-hero h3 {
+  /* vw 按整窗算，窄抽屉里原 clamp(…,8vw,…) 顶到上限撑成 45px；压到 2em 上限 */
+  font-size: clamp(1.5em, 3.6vw, 2em);
+  letter-spacing: 0.06em;
+}
+[data-workbench] .sw-hero p {
+  margin-top: var(--sp-2);
+}
+[data-workbench] .sw-index {
+  margin-bottom: var(--sp-2);
+}
+/* 01—04 刻度真机按 WCO 安全区让位，是抬头让位的实测探针，不能 display:none
+   （否则 selftest 的 rect 探针归零）；只把装饰压淡，让标题成为唯一视觉重心。 */
+[data-workbench] .sw-scale {
+  opacity: 0.42;
+}
+[data-workbench] .sw-segments {
+  margin-bottom: var(--sp-4);
+}
+/* guide 与 hint 现由 JS 互斥渲染（合并留一），这里只精修 guide 内的按钮排布：
+   文字 flex:1，示例与关闭两个按钮靠右同排，窄屏不折成两行。 */
+[data-workbench] .wb-guide {
+  flex-wrap: wrap;
+  align-items: baseline;
+  row-gap: var(--sp-2);
+}
+[data-workbench] .wb-guide span {
+  flex: 1 1 100%;
+  min-width: 0;
+  line-height: 1.55;
+}
+[data-workbench] .wb-guide button {
+  white-space: nowrap;
+}
+[data-workbench] .wb-guide .ag-btn {
+  margin-left: auto;
+}
+/* 帮助条贴住步骤条右端，summary 胶囊化，作为步骤条的扩展位而非独立一行 */
+[data-workbench] .wb-help {
+  margin: calc(var(--sp-3) * -1) 0 var(--sp-4);
+  text-align: right;
+}
+[data-workbench] .wb-help summary {
+  display: inline-flex;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--sw-line);
+  border-radius: var(--r-pill);
+  background: var(--sw-inset);
+}
