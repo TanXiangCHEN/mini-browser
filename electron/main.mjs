@@ -176,6 +176,7 @@ import { createStateStore } from "./session/state-store.mjs";
 import { createEngineLauncher } from "./engine/launcher.mjs";
 import { explainNetError } from "./net/errors.mjs";
 import { createUrlGuards } from "./net/url-guards.mjs";
+import { setupScholar } from "./scholar/main-wire.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -3439,7 +3440,7 @@ function ensureView(tabId, url, opts = {}) {
     menu.popup({ window: win });
   });
 
-  if (url && url !== "about:blank" && canNavigate(url)) {
+  if (url && url !== "about:blank" && canNavigate(url, { allowFile: true })) {
     wc.loadURL(url).catch(() => {});
   }
   return entry;
@@ -4197,7 +4198,7 @@ ipcMain.on("perf:frame", (_e, sample) => perf.writeFrame(sample));
 
 ipcMain.on("tab:navigate", (_e, { tabId, url, incognito }) => {
   const target = String(url ?? "");
-  if (!canNavigate(target)) {
+  if (!canNavigate(target, { allowFile: true })) {
     sendToUI("omnibox:tab-fail", {
       tabId: String(tabId),
       code: -1,
@@ -4205,7 +4206,7 @@ ipcMain.on("tab:navigate", (_e, { tabId, url, incognito }) => {
       url: target,
       explain: {
         title: "地址被拒绝",
-        detail: "只允许 http(s)、view-source: 与 about:blank；本地文件需设置 OMNIBOX_ALLOW_FILE=1",
+        detail: "只允许 http(s)、本机 file://、view-source: 与 about:blank；网络共享路径不支持",
       },
     });
     return;
@@ -5027,6 +5028,7 @@ const product = registerProductivity({
   assertTrustedSender,
 });
 void product.p3.flushOnStart();
+const scholar = setupScholar({ ipcMain, app, assertTrustedSender, aiChat });
 // 账号与档案：身份保险库 + 可插拔同步引擎，默认 offline（不发任何网络请求）。
 // 云同步只有在显式配置 mode=http + endpoint + token 后才会启用，避免破坏 local-first 承诺。
 const account = registerAccount({
@@ -5791,6 +5793,7 @@ app.whenReady().then(async () => {
     const translator = createTranslator({
       getConfig: () => product.translate.getPrivateConfig(),
       fetchImpl: globalThis.fetch,
+      getGlossary: () => scholar.library.glossaryList(),
     });
     translateEndpoint = await createTranslateServer({
       translator,

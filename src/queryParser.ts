@@ -715,7 +715,7 @@ export interface LocalHit {
   prefixLen: number;
 }
 
-export type DirectiveType = 'command' | 'site' | 'bang';
+export type DirectiveType = 'command' | 'site' | 'bang' | 'scholar';
 
 export interface Directive {
   type: DirectiveType;
@@ -891,6 +891,13 @@ const DIRECTIVE_MARKER_TYPES: Record<string, DirectiveType> = {
   '！': 'bang',
 };
 
+/**
+ * S2-1 学术指令前缀：多字符前缀，按开头最长匹配，先于单字符 marker 判定。
+ * 只认规范小写与中文冒号；空值不视为指令（与 `>` / `@` 行为一致）。
+ * 不进 DIRECTIVE_MARKER_TYPES，避免影响既有单字符指令与 IntentKey 打分。
+ */
+const SCHOLAR_PREFIXES: readonly string[] = ['论文:', '论文：', 'scholar:', 'scholar：'];
+
 function isWhitespaceChar(ch: string): boolean {
   return /\s/.test(ch);
 }
@@ -911,6 +918,24 @@ export function extractDirectives(raw: string): {
 
   if (i >= input.length) {
     return { directives: [], rest: '', restStart: input.length };
+  }
+
+  // S2-1：学术前缀是多字符指令，必须在单字符 marker 之前判定。
+  // 命中后 value 延伸到末尾（查询词可含空格）；rest 即查询词本身。
+  for (const prefix of SCHOLAR_PREFIXES) {
+    if (input.startsWith(prefix, i)) {
+      let k = i + prefix.length;
+      while (k < input.length && isWhitespaceChar(input[k])) k += 1;
+      const value = input.slice(k).trim();
+      if (value) {
+        return {
+          directives: [{ type: 'scholar', value, start: i, end: input.trimEnd().length }],
+          rest: value,
+          restStart: k,
+        };
+      }
+      break;
+    }
   }
 
   const type = DIRECTIVE_MARKER_TYPES[input[i]];

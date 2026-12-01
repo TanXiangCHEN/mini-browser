@@ -1,0 +1,268 @@
+/**
+ * S 线学术能力主进程接线（S0-2/3/4 + S1-3/4）。
+ *
+ * 为什么单独成模块：main.mjs 受 S0-1 棘轮预算约束，所有学术实现
+ * （隐私门、fetchers、paperCard）都在 electron/scholar/ 域模块里，
+ * 这里只做「独立会话 fetch 注入 + IPC 注册」，主进程只留两行调用。
+ *
+ * 红线：
+ * - 隐私门默认关，fetch 前强制 assertOutbound；
+ * - 学术请求用独立 session，绝不复用页面 session，credentials:'omit'；
+ * - 所有 IPC 经 assertTrustedSender；写操作（开关 / 回滚）显式登记。
+ */
+
+import { join } from "node:path";
+import { writeFileSync } from "node:fs";
+import { dialog, session } from "electron";
+import { createScholarPrivacy } from "./privacy.mjs";
+import { createFetchers, DEFAULT_MAILTO } from "./fetchers.mjs";
+import { createPaperCard } from "./paperCard.mjs";
+import { createScholarSearch } from "./search.mjs";
+import { createLibraryStore } from "./store.mjs";
+import { createPdfExtractor } from "./pdfExtract.mjs";
+import { createPaperChat } from "./paperChat.mjs";
+import {
+  renderExport,
+  defaultFileName,
+  saveDialogFilters,
+  assertSafeExportPath,
+} from "./export.mjs";
+
+const DENY = { ok: false, error: "untrusted sender" };
+const PARTITION = "persist:mini-browser-scholar";
+
+export function setupScholar({
+  ipcMain,
+  app,
+  proc = process,
+  assertTrustedSender = null,
+  fetchImpl = null,
+  getWindow = null,
+  dialogImpl = dialog,
+  aiChat = null,
+} = {}) {
+  if (!ipcMain || !app) throw new Error("scholar: 缺少 ipcMain / app");
+  const userData = app.getPath("userData");
+  const privacy = createScholarPrivacy({
+    file: join(userData, "scholar", "privacy.json"),
+    auditFile: join(userData, "scholar", "audit.jsonl"),
+    log: (line) => console.warn(line),
+  });
+
+  // 独立 session：与页面 session 隔离，cookie / 登录态都不共享。
+  // Electron 规定 session.fromPartition 只能在 app.ready 之后调用，而 setupScholar
+  // 在模块加载期就执行；因此惰性取，真正发请求时才解析。
+  let scholarSession = null;
+  const getSession = () => {
+    if (!scholarSession) scholarSession = session.fromPartition(PARTITION);
+    return scholarSession;
+  };
+  const independentFetch =
+    typeof fetchImpl === "function" ? fetchImpl : (url, opts) => getSession().fetch(url, opts);
+
+  const fetchers = createFetchers({
+    fetch: independentFetch,
+    privacy,
+    cacheDir: join(userData, "scholar", "cache"),
+    mailto: proc.env?.OMNIBOX_SCHOLAR_MAILTO || DEFAULT_MAILTO,
+  });
+  const paperCard = createPaperCard({ fetchers });
+  const scholarSearch = createScholarSearch({ fetchers });
+
+  // S3 文献库：纯本地 SQLite，零网络；所有读写 IPC 都走下面的 register 守卫。
+  const library = createLibraryStore({ dir: join(userData, "scholar") });
+
+  // S4-0/2：PDF 抽取与论文问答。抽取结果按文献 id 缓存在进程内，避免每问一句重解一遍 PDF。
+  const extractor = createPdfExtractor();
+  const paperChat = createPaperChat({
+    // 模型端点/密钥只在主进程内部读取，绝不进渲染层；aichat 尚未注册时零行为
+    getSecrets: () => (aiChat?.config ? aiChat.config.secrets() : null),
+  });
+  /** paperId -> { extract, chunks }；换 PDF / 重装 / 文件变动后重建 */
+  const paperCache = new Map();
+  async function loadPaper(id) {
+    const key = String(id || "");
+    if (paperCache.has(key)) return paperCache.get(key);
+    const paper = library.get(key);
+    if (!paper) return { ok: false, error: "文献不存在" };
+    const pdf = (paper.files || [])[0];
+    if (!pdf) return { ok: false, error: "这篇文献还没有归档 PDF，请先点「档」选择本地 PDF" };
+    const info = library.fileInfo(pdf.name);
+    if (!info) return { ok: false, error: "PDF 文件已不在库中" };
+    const result = await extractor.extract(info.path);
+    if (!result.ok) return result;
+    const entry = { extract: result, chunks: extractor.chunk(result), paper };
+    paperCache.set(key, entry);
+    return { ok: true, ...entry };
+  }
+
+  /** 写操作确认闸：删除/移除笔记必须带精确 id，杜绝误触与越权批量删除。 */
+  const requireConfirm = (id, confirmId) => {
+    if (id !== confirmId || typeof id !== "string" || !id)
+      return { ok: false, code: "CONFIRM_REQUIRED", error: "需要针对该条目的显式确认" };
+    return null;
+  };
+
+  const trusted = (event) =>
+    typeof assertTrustedSender === "function" ? assertTrustedSender(event) : { ok: true };
+  const register = (name, fn) => {
+    ipcMain.handle(name, async (event, arg) => {
+      const verdict = trusted(event);
+      if (!verdict.ok) return { ...DENY, error: verdict.error || DENY.error };
+      try {
+        return await fn(arg || {});
+      } catch (e) {
+        return { ok: false, error: e?.message || String(e), code: e?.code || null };
+      }
+    });
+  };
+
+  register("scholar:status", () => privacy.status());
+  register("scholar:enable", ({ enabled }) => privacy.setEnabled(enabled === true));
+  register("scholar:rollback", () => privacy.rollback());
+  register("scholar:audit", ({ limit }) => ({ ok: true, events: privacy.auditList(limit ?? 20) }));
+  register("scholar:card", async ({ identifier, enrich }) => {
+    const card = await paperCard.fromIdentifier(identifier);
+    return enrich && card?.ok ? paperCard.enrichOa(card) : card;
+  });
+  register("scholar:card-from-text", async ({ text, enrich }) => {
+    const card = await paperCard.fromText(text);
+    if (!card) return { ok: false, error: "no-identifier" };
+    return enrich ? paperCard.enrichOa(card) : card;
+  });
+  register("scholar:search", async ({ query }) => scholarSearch.search(query));
+
+  // --- S3 本地文献库 ------------------------------------------------------
+  register("library:list", ({ query, tag, limit }) => ({
+    ok: true,
+    items: library.list({ query, tag, limit }),
+    stats: library.stats(),
+  }));
+  register("library:add", ({ card, tags }) => {
+    if (!card || typeof card !== "object") return { ok: false, code: "INVALID_CARD" };
+    return library.add({ ...card, tags: Array.isArray(tags) ? tags : [] });
+  });
+  register("library:update", ({ id, patch }) => library.update(id, patch));
+  register("library:tag-add", ({ id, tag }) => library.addTag(id, tag));
+  register("library:tag-remove", ({ id, tag, confirmId }) => {
+    const denied = requireConfirm(id, confirmId);
+    return denied || library.removeTag(id, tag);
+  });
+  register("library:note-add", ({ id, text }) => library.addNote(id, text));
+  register("library:note-remove", ({ id, noteId, confirmId }) => {
+    const denied = requireConfirm(id, confirmId);
+    return denied || library.removeNote(id, noteId);
+  });
+  register("library:remove", ({ id, confirmId }) => {
+    const denied = requireConfirm(id, confirmId);
+    return denied || library.remove(id);
+  });
+  register("library:verify-files", () => ({ ok: true, files: library.verifyFiles() }));
+  /** S3-4：用户手动选本地 PDF，复制入库并记 sha256；非 OA 不代下载。 */
+  register("library:attach-pdf", ({ id }) => {
+    const picked = dialogImpl?.showOpenDialog?.(
+      typeof getWindow === "function" ? getWindow() || undefined : undefined,
+      {
+        title: "归档本地 PDF",
+        properties: ["openFile"],
+        filters: [{ name: "PDF 文档", extensions: ["pdf"] }],
+      },
+    );
+    return Promise.resolve(picked).then((result) => {
+      if (!result || result.canceled || !result.filePaths?.[0])
+        return { ok: false, canceled: true };
+      return library.attachPdf(id, result.filePaths[0]);
+    });
+  });
+  /** S3-3：导出 .bib / .json；路径经系统对话框选择 + assertSafeExportPath 双重校验。 */
+  register("library:export", async ({ format, ids }) => {
+    const rows =
+      Array.isArray(ids) && ids.length
+        ? ids.map((id) => library.get(id)).filter(Boolean)
+        : library.list({ limit: 500 });
+    if (!rows.length) return { ok: false, code: "EMPTY_LIBRARY" };
+    const content = renderExport(rows, format);
+    if (!content) return { ok: false, code: "EMPTY_EXPORT" };
+    const picked = await dialogImpl?.showSaveDialog?.(
+      typeof getWindow === "function" ? getWindow() || undefined : undefined,
+      {
+        title: "导出文献库",
+        defaultPath: defaultFileName(format),
+        filters: saveDialogFilters(format),
+      },
+    );
+    if (!picked || picked.canceled || !picked.filePath) return { ok: false, canceled: true };
+    const safe = assertSafeExportPath(picked.filePath, format);
+    writeFileSync(safe, content, "utf8");
+    return { ok: true, path: safe, count: rows.length };
+  });
+
+  // --- S4 阅读与问答 -------------------------------------------------------
+  /** S4-1：打开论文阅读视图——只返锚点与统计，正文不整坨塞 IPC（渲染层按需取段落） */
+  register("scholar:paper-open", async ({ id } = {}) => {
+    const p = await loadPaper(id);
+    if (!p.ok) return p;
+    return {
+      ok: true,
+      id: String(id),
+      title: p.paper.title,
+      pages: p.extract.pages,
+      anchors: p.extract.anchors,
+      stats: p.extract.stats,
+      text: p.extract.text,
+    };
+  });
+  /** S4-2：一句一问，答案必须带原文锚点；核验不通过时 warned=true 由 UI 显式提醒 */
+  register("scholar:paper-ask", async ({ id, question, history } = {}) => {
+    const p = await loadPaper(id);
+    if (!p.ok) return p;
+    return paperChat.ask({
+      question,
+      chunks: p.chunks,
+      anchors: p.extract.anchors,
+      history,
+    });
+  });
+  /** S6-2：对任意回答机器核验锚点，脚本与 UI 共用同一实现 */
+  register("scholar:paper-cite-check", async ({ id, answer } = {}) => {
+    const p = await loadPaper(id);
+    if (!p.ok) return p;
+    return {
+      ok: true,
+      verdict: paperChat.verify(
+        answer,
+        p.extract.anchors.map((a) => a.id),
+      ),
+    };
+  });
+  /** PDF 归档变动后清缓存，避免读到旧抽取结果 */
+  register("scholar:paper-invalidate", ({ id } = {}) => {
+    paperCache.delete(String(id || ""));
+    return { ok: true };
+  });
+
+  /** S4-3 个人术语表：纯本地，写操作不改变翻译端点行为（只影响本地词典分支） */
+  register("scholar:glossary-list", () => ({ ok: true, items: library.glossaryList() }));
+  register("scholar:glossary-add", ({ term, translation }) =>
+    library.glossaryAdd(term, translation),
+  );
+  register("scholar:glossary-remove", ({ term }) => library.glossaryRemove(term));
+
+  console.log(
+    `[scholar] 已启用 · 学术外发 ${privacy.isEnabled() ? "已授权" : "关闭（零外发）"} · 独立会话 ${PARTITION}`,
+  );
+  return {
+    privacy,
+    fetchers,
+    paperCard,
+    scholarSearch,
+    library,
+    extractor,
+    paperChat,
+    paperCache,
+    get session() {
+      return scholarSession;
+    },
+    status: () => privacy.status(),
+  };
+}

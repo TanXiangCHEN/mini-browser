@@ -101,7 +101,11 @@ export async function callUpstream(text, up = {}, lang = {}, fetchImpl = globalT
  * getConfig 必须返回**含 apiKey 的私有配置**（由 engine.getPrivateConfig 提供）。
  * 这个回调只在主进程内部使用，绝不经过 IPC / 渲染进程。
  */
-export function createTranslator({ getConfig, fetchImpl = globalThis.fetch } = {}) {
+export function createTranslator({
+  getConfig,
+  fetchImpl = globalThis.fetch,
+  getGlossary = null,
+} = {}) {
   if (typeof getConfig !== "function") throw new Error("translator: 缺少 getConfig");
   const mode = () => {
     const cfg = getConfig() || {};
@@ -140,7 +144,7 @@ export function createTranslator({ getConfig, fetchImpl = globalThis.fetch } = {
         partial: false,
       };
     }
-    const g = glossText(text);
+    const g = glossText(text, typeof getGlossary === "function" ? getGlossary() : null);
     return {
       text: g.text,
       engine: "local-dictionary",

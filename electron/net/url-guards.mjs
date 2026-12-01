@@ -21,13 +21,34 @@ export function createUrlGuards({
     return typeof u === "string" && /^https?:\/\//i.test(u);
   }
 
-  /** 顶层导航单一真相源：UI 与主进程共用同一套协议判定，避免规则漂移 */
-  function canNavigate(u) {
+  /**
+   * 顶层导航单一真相源：UI 与主进程共用同一套协议判定，避免规则漂移。
+   *
+   * @param {string} u 目标地址
+   * @param {{allowFile?: boolean}} opts allowFile=true 仅用于**内容标签页**：
+   *        放行本机 file://（用户打开本地 html）。默认 false，UI 主窗口 /
+   *        window.open / 外部链接仍一律拒绝 file://——preload.cjs 挂在 UI 窗口上，
+   *        一旦它落到 file:// 页面，那个页面就继承全部敏感 IPC（令牌 / 保险库 / 更新源）。
+   *        内容视图挂的是受限 content-preload，拿不到那些能力，所以放行是安全的。
+   *        即便 allowFile，仍拒绝 UNC 网络共享（file://host/share）与 data:/javascript:。
+   */
+  function canNavigate(u, { allowFile = false } = {}) {
     if (typeof u !== "string" || !u) return false;
     if (isHttpUrl(u)) return true; // 任意站点（含内网 / 本地 IP）
     if (/^view-source:https?:\/\//i.test(u)) return true; // 右键「查看页面源码」
     if (/^about:blank$/i.test(u)) return true; // OAuth 空白弹窗
-    if (allowLocalFile && /^file:\/\//i.test(u)) return true; // dev 开关
+    if (/^file:\/\//i.test(u)) {
+      // OMNIBOX_ALLOW_FILE=1 是全开关（dev 自检用）；否则仅内容标签页放行
+      if (!allowFile && !allowLocalFile) return false;
+      try {
+        const parsed = new URL(u);
+        // host 为空（file:///D:/x.html）或 localhost 才是本机文件；UNC 共享拒绝
+        const host = parsed.hostname;
+        return host === "" || host.toLowerCase() === "localhost";
+      } catch {
+        return false;
+      }
+    }
     return false; // javascript: / data: / 自定义协议一律拒绝
   }
 

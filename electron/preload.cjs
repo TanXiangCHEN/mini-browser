@@ -370,4 +370,42 @@ contextBridge.exposeInMainWorld('omnibox', {
   flagsSetOverride: (key, value) =>
     ipcRenderer.invoke('flags:set-override', { key, value: value === null ? null : !!value }),
   flagsResetOverrides: () => ipcRenderer.invoke('flags:reset-overrides'),
+
+  // --- 学术增强（S 线）：默认关；状态/开关/回滚/卡片全经主进程来源守卫 ---
+  scholarStatus: () => ipcRenderer.invoke('scholar:status'),
+  scholarEnable: (enabled) => ipcRenderer.invoke('scholar:enable', { enabled: !!enabled }),
+  scholarRollback: () => ipcRenderer.invoke('scholar:rollback', {}),
+  scholarAudit: (limit) => ipcRenderer.invoke('scholar:audit', { limit }),
+  scholarCard: (identifier, enrich) =>
+    ipcRenderer.invoke('scholar:card', { identifier, enrich: !!enrich }),
+  scholarCardFromText: (text, enrich) =>
+    ipcRenderer.invoke('scholar:card-from-text', { text, enrich: !!enrich }),
+  scholarSearch: (query) => ipcRenderer.invoke('scholar:search', { query }),
+
+  // --- S3 本地文献库（local-first，写操作需精确 confirmId） ---
+  libraryList: (opts) => ipcRenderer.invoke('library:list', opts || {}),
+  libraryAdd: (card, tags) => ipcRenderer.invoke('library:add', { card, tags }),
+  libraryUpdate: (id, patch) => ipcRenderer.invoke('library:update', { id, patch }),
+  libraryTagAdd: (id, tag) => ipcRenderer.invoke('library:tag-add', { id, tag }),
+  libraryTagRemove: (id, tag) =>
+    ipcRenderer.invoke('library:tag-remove', { id, tag, confirmId: id }),
+  libraryNoteAdd: (id, text) => ipcRenderer.invoke('library:note-add', { id, text }),
+  libraryNoteRemove: (id, noteId) =>
+    ipcRenderer.invoke('library:note-remove', { id, noteId, confirmId: id }),
+  libraryRemove: (id) => ipcRenderer.invoke('library:remove', { id, confirmId: id }),
+  libraryVerifyFiles: () => ipcRenderer.invoke('library:verify-files'),
+  libraryAttachPdf: (id) => ipcRenderer.invoke('library:attach-pdf', { id }),
+  libraryExport: (format, ids) => ipcRenderer.invoke('library:export', { format, ids }),
+
+  // --- S4 论文阅读与问答（PDF 只在主进程解析，锚点由渲染层渲染） ---
+  scholarPaperOpen: (id) => ipcRenderer.invoke('scholar:paper-open', { id }),
+  scholarPaperAsk: (id, question, history) =>
+    ipcRenderer.invoke('scholar:paper-ask', { id, question, history }),
+  scholarPaperCiteCheck: (id, answer) =>
+    ipcRenderer.invoke('scholar:paper-cite-check', { id, answer }),
+  scholarPaperInvalidate: (id) => ipcRenderer.invoke('scholar:paper-invalidate', { id }),
+  scholarGlossaryList: () => ipcRenderer.invoke('scholar:glossary-list', {}),
+  scholarGlossaryAdd: (term, translation) =>
+    ipcRenderer.invoke('scholar:glossary-add', { term, translation }),
+  scholarGlossaryRemove: (term) => ipcRenderer.invoke('scholar:glossary-remove', { term }),
 });

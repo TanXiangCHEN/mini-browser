@@ -1,0 +1,471 @@
+/**
+ * S3-1 本地文献库存储层（local-first）。
+ *
+ * 纪律：
+ * - 纯模块，库路径 / fs / 时间 / 打开方式全注入，不 import electron；
+ * - 复用 roundtable/sqlite.mjs 的 openDatabase 适配（node:sqlite 优先、better-sqlite3 兜底）；
+ * - schema 版本写在 meta 表，首次建库与后续迁移都走同一个 migrate()；
+ * - 所有 SQL 用占位符，标签/笔记长度受限，禁止外部传 id；
+ * - 文件路径只记库内相对名，绝不把绝对路径写进库（换机/换 userData 可搬）。
+ *
+ * 数据全部留在本机 userData/scholar/library.db；本模块不联网、不读页面正文。
+ */
+
+import {
+  existsSync as nodeExistsSync,
+  mkdirSync as nodeMkdirSync,
+  copyFileSync as nodeCopyFileSync,
+  rmSync as nodeRmSync,
+  readFileSync as nodeReadFileSync,
+  statSync as nodeStatSync,
+  readdirSync as nodeReaddirSync,
+} from "node:fs";
+import { createHash as nodeCreateHash, randomBytes as nodeRandomBytes } from "node:crypto";
+import { basename, extname, join } from "node:path";
+import { openDatabase as defaultOpenDatabase } from "../roundtable/sqlite.mjs";
+
+export const LIBRARY_SCHEMA_VERSION = 1;
+export const DB_FILE = "library.db";
+const MAX_TAG = 48;
+const MAX_NOTE = 2000;
+const MAX_TITLE = 500;
+const MAX_PDF_BYTES = 100 * 1024 * 1024;
+const ID = (prefix) =>
+  prefix + "-" + Date.now().toString(36) + "-" + nodeRandomBytes(4).toString("hex");
+
+const DEFAULT_FS = {
+  existsSync: nodeExistsSync,
+  mkdirSync: nodeMkdirSync,
+  copyFileSync: nodeCopyFileSync,
+  rmSync: nodeRmSync,
+  readFileSync: nodeReadFileSync,
+  statSync: nodeStatSync,
+  readdirSync: nodeReaddirSync,
+};
+
+function clean(value, max, fallback = "") {
+  if (typeof value !== "string" && typeof value !== "number") return fallback;
+  return String(value)
+    .replace(/[\r\n]+/g, " ")
+    .trim()
+    .slice(0, max);
+}
+
+function parseJson(raw, fallback) {
+  try {
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function sha256Of(buffer, createHash = nodeCreateHash) {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
+/**
+ * @param {object} deps
+ * @param {string} deps.dir 库目录（userData/scholar）
+ * @param {object} [deps.fs] fs 注入（测试用内存实现）
+ * @param {Function} [deps.openDatabase] 打开 SQLite 的工厂
+ * @param {Function} [deps.now] 时间注入
+ */
+export function createLibraryStore({
+  dir,
+  fs = DEFAULT_FS,
+  openDatabase = defaultOpenDatabase,
+  now = () => Date.now(),
+} = {}) {
+  if (!dir) throw new Error("library store 需要 dir");
+  fs.mkdirSync(dir, { recursive: true });
+  const dbPath = join(dir, DB_FILE);
+  const filesDir = join(dir, "files");
+  fs.mkdirSync(filesDir, { recursive: true });
+
+  const db = openDatabase(dbPath);
+  db.pragma("journal_mode = WAL");
+  db.pragma("synchronous = NORMAL");
+  db.pragma("busy_timeout = 5000");
+  db.pragma("foreign_keys = ON");
+
+  const metaGet = (key) => db.prepare("SELECT value FROM meta WHERE key = ?").get(key)?.value;
+  const metaSet = (key, value) =>
+    db
+      .prepare(
+        "INSERT INTO meta(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+      )
+      .run(key, String(value));
+
+  function migrate() {
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS papers (
+        id TEXT PRIMARY KEY,
+        kind TEXT NOT NULL,
+        identifier TEXT NOT NULL,
+        title TEXT NOT NULL,
+        authors TEXT NOT NULL,
+        year INTEGER,
+        venue TEXT NOT NULL,
+        citations INTEGER,
+        doi TEXT NOT NULL,
+        oa_url TEXT NOT NULL,
+        oa_source TEXT NOT NULL,
+        source TEXT NOT NULL,
+        url TEXT NOT NULL,
+        note TEXT NOT NULL,
+        added_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE(kind, identifier)
+      );
+      CREATE INDEX IF NOT EXISTS papers_added ON papers(added_at DESC);
+      CREATE INDEX IF NOT EXISTS papers_doi ON papers(doi);
+      CREATE TABLE IF NOT EXISTS files (
+        id TEXT PRIMARY KEY,
+        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+        name TEXT NOT NULL,
+        sha256 TEXT NOT NULL,
+        size INTEGER NOT NULL,
+        at INTEGER NOT NULL,
+        UNIQUE(paper_id, name)
+      );
+      CREATE TABLE IF NOT EXISTS tags (
+        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+        tag TEXT NOT NULL,
+        PRIMARY KEY(paper_id, tag)
+      );
+      CREATE INDEX IF NOT EXISTS tags_tag ON tags(tag);
+      CREATE TABLE IF NOT EXISTS notes (
+        id TEXT PRIMARY KEY,
+        paper_id TEXT NOT NULL REFERENCES papers(id) ON DELETE CASCADE,
+        text TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS notes_paper ON notes(paper_id, at DESC);
+      -- S4-3 个人术语表：纯本地，翻译时优先套用；不改变 schema 版本（无数据迁移）
+      CREATE TABLE IF NOT EXISTS glossary (
+        term TEXT PRIMARY KEY,
+        translation TEXT NOT NULL,
+        at INTEGER NOT NULL
+      );
+    `);
+    const current = Number(metaGet("schema_version") || 0);
+    if (current < LIBRARY_SCHEMA_VERSION) metaSet("schema_version", LIBRARY_SCHEMA_VERSION);
+    return Number(metaGet("schema_version"));
+  }
+
+  const version = migrate();
+
+  function hydrate(row) {
+    if (!row) return null;
+    const id = row.id;
+    return {
+      ...row,
+      authors: parseJson(row.authors, []),
+      tags: db
+        .prepare("SELECT tag FROM tags WHERE paper_id = ? ORDER BY tag")
+        .all(id)
+        .map((r) => r.tag),
+      notes: db
+        .prepare("SELECT id, text, at FROM notes WHERE paper_id = ? ORDER BY at DESC")
+        .all(id),
+      files: db
+        .prepare("SELECT id, name, sha256, size, at FROM files WHERE paper_id = ? ORDER BY at DESC")
+        .all(id),
+    };
+  }
+
+  function get(id) {
+    return hydrate(db.prepare("SELECT * FROM papers WHERE id = ?").get(String(id || "")));
+  }
+
+  function list({ query = "", tag = "", limit = 200 } = {}) {
+    const clauses = [];
+    const args = [];
+    const q = clean(query, 200).toLowerCase();
+    if (q) {
+      clauses.push("(lower(p.title) LIKE ? OR lower(p.doi) LIKE ? OR lower(p.identifier) LIKE ?)");
+      const needle = `%${q}%`;
+      args.push(needle, needle, needle);
+    }
+    if (tag) {
+      clauses.push("EXISTS (SELECT 1 FROM tags t WHERE t.paper_id = p.id AND t.tag = ?)");
+      args.push(clean(tag, MAX_TAG));
+    }
+    const where = clauses.length ? "WHERE " + clauses.join(" AND ") : "";
+    const n = Math.max(1, Math.min(500, Number(limit) || 200));
+    const rows = db
+      .prepare(`SELECT p.* FROM papers p ${where} ORDER BY p.added_at DESC LIMIT ?`)
+      .all(...args, n);
+    return rows.map((row) => ({
+      ...row,
+      authors: parseJson(row.authors, []),
+      tags: db
+        .prepare("SELECT tag FROM tags WHERE paper_id = ? ORDER BY tag")
+        .all(row.id)
+        .map((r) => r.tag),
+      noteCount: Number(
+        db.prepare("SELECT COUNT(*) AS n FROM notes WHERE paper_id = ?").get(row.id)?.n || 0,
+      ),
+      fileCount: Number(
+        db.prepare("SELECT COUNT(*) AS n FROM files WHERE paper_id = ?").get(row.id)?.n || 0,
+      ),
+    }));
+  }
+
+  /** 从 S1 卡片入库；重复标识符返回已有记录（不覆盖用户笔记/标签）。 */
+  function add(card = {}) {
+    const kind = clean(card?.identifier?.kind || "doi", 16, "doi").toLowerCase();
+    const identifier = clean(card?.identifier?.value || "", 256);
+    if (!identifier) throw new Error("library.add 缺少标识符");
+    const existing = db
+      .prepare("SELECT id FROM papers WHERE kind = ? AND identifier = ?")
+      .get(kind, identifier.toLowerCase());
+    if (existing) return { ok: true, duplicate: true, paper: get(existing.id) };
+
+    const id = ID("p");
+    const at = Number(now()) || Date.now();
+    const doi = clean(card.doi || (kind === "doi" ? identifier : ""), 256).toLowerCase();
+    db.prepare(
+      `INSERT INTO papers(id, kind, identifier, title, authors, year, venue, citations, doi,
+        oa_url, oa_source, source, url, note, added_at, updated_at)
+       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      kind,
+      identifier.toLowerCase(),
+      clean(card.title, MAX_TITLE),
+      JSON.stringify(Array.isArray(card.authors) ? card.authors.slice(0, 30) : []),
+      Number.isFinite(Number(card.year)) && card.year ? Number(card.year) : null,
+      clean(card.venue, 300),
+      Number.isFinite(Number(card.citations)) && card.citations !== null
+        ? Number(card.citations)
+        : null,
+      doi,
+      clean(card.oaUrl, 1000),
+      clean(card.oaSource, 80),
+      clean(card.source, 80),
+      clean(card.url, 1000),
+      clean(card.note, MAX_NOTE),
+      at,
+      at,
+    );
+    for (const tag of Array.isArray(card.tags) ? card.tags.slice(0, 20) : []) addTag(id, tag);
+    return { ok: true, duplicate: false, paper: get(id) };
+  }
+
+  function update(id, patch = {}) {
+    const row = db.prepare("SELECT id FROM papers WHERE id = ?").get(String(id || ""));
+    if (!row) return { ok: false, code: "NOT_FOUND" };
+    const fields = [];
+    const args = [];
+    if (patch.title !== undefined) {
+      fields.push("title = ?");
+      args.push(clean(patch.title, MAX_TITLE));
+    }
+    if (patch.venue !== undefined) {
+      fields.push("venue = ?");
+      args.push(clean(patch.venue, 300));
+    }
+    if (patch.year !== undefined) {
+      fields.push("year = ?");
+      args.push(patch.year === null ? null : Number(patch.year) || null);
+    }
+    if (patch.note !== undefined) {
+      fields.push("note = ?");
+      args.push(clean(patch.note, MAX_NOTE));
+    }
+    if (!fields.length) return { ok: true, unchanged: true, paper: get(row.id) };
+    fields.push("updated_at = ?");
+    args.push(Number(now()) || Date.now(), row.id);
+    db.prepare(`UPDATE papers SET ${fields.join(", ")} WHERE id = ?`).run(...args);
+    return { ok: true, paper: get(row.id) };
+  }
+
+  function remove(id) {
+    const result = db.prepare("DELETE FROM papers WHERE id = ?").run(String(id || ""));
+    if (!result.changes) return { ok: false, code: "NOT_FOUND" };
+    for (const name of listOrphanFiles()) {
+      try {
+        fs.rmSync(join(filesDir, name), { force: true });
+      } catch {}
+    }
+    return { ok: true };
+  }
+
+  function listOrphanFiles() {
+    const names = new Set(
+      db
+        .prepare("SELECT name FROM files")
+        .all()
+        .map((r) => r.name),
+    );
+    return fs.existsSync(filesDir)
+      ? fs.readdirSync(filesDir).filter((name) => name.endsWith(".pdf") && !names.has(name))
+      : [];
+  }
+
+  function addTag(id, tag) {
+    const value = clean(tag, MAX_TAG);
+    if (!value) return { ok: false, code: "INVALID_TAG" };
+    db.prepare("INSERT OR IGNORE INTO tags(paper_id, tag) VALUES(?, ?)").run(
+      String(id || ""),
+      value,
+    );
+    return { ok: true };
+  }
+
+  function removeTag(id, tag) {
+    db.prepare("DELETE FROM tags WHERE paper_id = ? AND tag = ?").run(
+      String(id || ""),
+      clean(tag, MAX_TAG),
+    );
+    return { ok: true };
+  }
+
+  function addNote(id, text) {
+    const value = clean(text, MAX_NOTE);
+    if (!value) return { ok: false, code: "INVALID_NOTE" };
+    const noteId = ID("n");
+    db.prepare("INSERT INTO notes(id, paper_id, text, at) VALUES(?, ?, ?, ?)").run(
+      noteId,
+      String(id || ""),
+      value,
+      Number(now()) || Date.now(),
+    );
+    return { ok: true, note: { id: noteId, text: value, at: Number(now()) || Date.now() } };
+  }
+
+  function removeNote(id, noteId) {
+    db.prepare("DELETE FROM notes WHERE id = ? AND paper_id = ?").run(
+      String(noteId || ""),
+      String(id || ""),
+    );
+    return { ok: true };
+  }
+
+  /**
+   * S3-4：把用户手动选择的本地 PDF 复制入库并记 sha256。
+   * 只接受 .pdf、≥1 字节、≤100MB；绝不访问网络，也不绕过付费墙。
+   */
+  function attachPdf(id, sourcePath) {
+    const paper = db.prepare("SELECT id FROM papers WHERE id = ?").get(String(id || ""));
+    if (!paper) return { ok: false, code: "NOT_FOUND" };
+    const src = clean(sourcePath, 1000);
+    if (!src || extname(src).toLowerCase() !== ".pdf") return { ok: false, code: "NOT_PDF" };
+    const stat = fs.statSync(src);
+    if (!stat?.isFile?.() || stat.size <= 0 || stat.size > MAX_PDF_BYTES)
+      return { ok: false, code: "INVALID_PDF" };
+    const name = ID("f") + ".pdf";
+    fs.copyFileSync(src, join(filesDir, name));
+    const buffer = fs.readFileSync(join(filesDir, name));
+    const digest = sha256Of(buffer);
+    if (digest !== sha256Of(fs.readFileSync(src))) {
+      try {
+        fs.rmSync(join(filesDir, name), { force: true });
+      } catch {}
+      return { ok: false, code: "HASH_MISMATCH" };
+    }
+    const fileId = ID("file");
+    db.prepare(
+      "INSERT INTO files(id, paper_id, name, sha256, size, at) VALUES(?, ?, ?, ?, ?, ?)",
+    ).run(fileId, paper.id, name, digest, stat.size, Number(now()) || Date.now());
+    return { ok: true, file: { id: fileId, name, sha256: digest, size: stat.size } };
+  }
+
+  /** 核验库内文件：返回每条记录 sha256 是否仍与记账一致。 */
+  function verifyFiles() {
+    return db
+      .prepare("SELECT id, name, sha256, size FROM files")
+      .all()
+      .map((row) => {
+        let ok = false;
+        try {
+          const buffer = fs.readFileSync(join(filesDir, basename(row.name)));
+          ok = sha256Of(buffer) === row.sha256 && buffer.length === row.size;
+        } catch {}
+        return { id: row.id, name: row.name, ok };
+      });
+  }
+
+  // --- S4-3 个人术语表 ------------------------------------------------------
+  function glossaryList() {
+    return db
+      .prepare("SELECT term, translation, at FROM glossary ORDER BY length(term) DESC, term")
+      .all()
+      .map((r) => ({ term: r.term, translation: r.translation, at: r.at }));
+  }
+
+  function glossaryAdd(term, translation) {
+    const t = clean(term, 80).trim();
+    const v = clean(translation, 200).trim();
+    if (!t || !v) return { ok: false, code: "INVALID_TERM" };
+    db.prepare(
+      "INSERT INTO glossary(term, translation, at) VALUES(?, ?, ?) " +
+        "ON CONFLICT(term) DO UPDATE SET translation = excluded.translation, at = excluded.at",
+    ).run(t, v, Number(now()) || Date.now());
+    return { ok: true, term: t, translation: v };
+  }
+
+  function glossaryRemove(term) {
+    const t = clean(term, 80).trim();
+    if (!t) return { ok: false, code: "INVALID_TERM" };
+    db.prepare("DELETE FROM glossary WHERE term = ?").run(t);
+    return { ok: true };
+  }
+
+  /**
+   * 把个人术语优先套用到文本（最长条目优先，ASCII 词加边界避免误改子串）。
+   * 这是纯本地替换，不翻译、不联网、不调用模型；术语表为空时原样返回。
+   */
+  function applyGlossary(text) {
+    let out = String(text ?? "");
+    if (!out) return out;
+    for (const { term, translation } of glossaryList()) {
+      if (!out.toLowerCase().includes(term.toLowerCase())) continue;
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const ascii = /^[\x20-\x7e]+$/.test(term);
+      const re = new RegExp(ascii ? `(?<![A-Za-z])${escaped}(?![A-Za-z])` : escaped, "gi");
+      out = out.replace(re, translation);
+    }
+    return out;
+  }
+
+  function fileInfo(name) {
+    const row = db
+      .prepare("SELECT name, sha256, size FROM files WHERE name = ?")
+      .get(basename(clean(name, 300)));
+    if (!row) return null;
+    return { ...row, path: join(filesDir, row.name) };
+  }
+
+  return {
+    version: () => version,
+    dbPath: () => dbPath,
+    filesDir: () => filesDir,
+    list,
+    get,
+    add,
+    update,
+    remove,
+    addTag,
+    removeTag,
+    addNote,
+    removeNote,
+    attachPdf,
+    verifyFiles,
+    fileInfo,
+    glossaryList,
+    glossaryAdd,
+    glossaryRemove,
+    applyGlossary,
+    stats: () => ({
+      papers: Number(db.prepare("SELECT COUNT(*) AS n FROM papers").get()?.n || 0),
+      tags: Number(db.prepare("SELECT COUNT(*) AS n FROM tags").get()?.n || 0),
+      notes: Number(db.prepare("SELECT COUNT(*) AS n FROM notes").get()?.n || 0),
+      files: Number(db.prepare("SELECT COUNT(*) AS n FROM files").get()?.n || 0),
+      version,
+    }),
+    close: () => db.close(),
+  };
+}

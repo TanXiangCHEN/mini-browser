@@ -82,6 +82,11 @@ const STEPS = [
   { name: 'aichat:check', label: '内置 AI 对话与工作模式', slow: false },
   // CLI-Anything：按需命令目录 / 4 个通用工具 / 语义动作映射与回滚开关
   { name: 'cli:check', label: 'CLI-Anything 按需调用', slow: false },
+  // S 线学术增强：隐私门三负例 / fetchers 白名单 / 卡片三态（纯模块，零网络）
+  { name: 'scholar:check', label: '学术增强隐私门与卡片', slow: false },
+  { name: 'scholar:citation:check', label: '学术句级引用核验', slow: false },
+  // 本地文件打开：内容标签页放行本机 file://，UI 窗口导航锁仍严格
+  { name: 'local:file:check', label: '本地 index.html 打开守卫', slow: false },
   // AI 接线：动作层→受控桌面控制器（假执行器，不开窗口）
   { name: 'agent:desktop', label: 'AI 动作层桌面接线贯通', slow: false },
   // MCP 工具发现：假 bridge 验证三工具与令牌不外泄（不开窗口）

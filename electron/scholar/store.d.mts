@@ -1,0 +1,32 @@
+/** S3-1 文献库存储类型声明（TS strict 导入用；运行时不加载）。 */
+export const LIBRARY_SCHEMA_VERSION: number;
+export const DB_FILE: string;
+export interface LibraryStore {
+  version(): number;
+  dbPath(): string;
+  filesDir(): string;
+  list(opts?: { query?: string; tag?: string; limit?: number }): any[];
+  get(id: string): any | null;
+  add(card: any): { ok: boolean; duplicate?: boolean; paper?: any };
+  update(id: string, patch: any): any;
+  remove(id: string): any;
+  addTag(id: string, tag: string): any;
+  removeTag(id: string, tag: string): any;
+  addNote(id: string, text: string): any;
+  removeNote(id: string, noteId: string): any;
+  attachPdf(id: string, sourcePath: string): any;
+  verifyFiles(): Array<{ id: string; name: string; ok: boolean }>;
+  fileInfo(name: string): any | null;
+  glossaryList(): Array<{ term: string; translation: string; at: number }>;
+  glossaryAdd(term: string, translation: string): any;
+  glossaryRemove(term: string): any;
+  applyGlossary(text: string): string;
+  stats(): { papers: number; tags: number; notes: number; files: number; version: number };
+  close(): void;
+}
+export function createLibraryStore(deps?: {
+  dir: string;
+  fs?: any;
+  openDatabase?: (path: string) => any;
+  now?: () => number;
+}): LibraryStore;

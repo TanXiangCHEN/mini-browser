@@ -20,6 +20,9 @@ _*.json
 _*.txt
 
 # 生成物（机器产出，格式化会破坏与源文件的对应关系）
+# S4-0 vendor：pdf.js 官方预编译 bundle，格式化会改写 3MB 产物且与上游漂移
+electron/scholar/vendor/pdf.mjs
+electron/scholar/vendor/pdf.worker.mjs
 docs/privacy/index.html
 electron/omni/engine.js
 electron/reputation/blocklist.json

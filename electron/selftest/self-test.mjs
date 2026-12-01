@@ -2462,6 +2462,36 @@ export async function selfTest(deps) {
     log(`增量渲染冒烟（连续 3 次 renderTabs 不累积节点）：${incr}`);
     if (!JSON.parse(incr).ok) throw new Error("增量渲染验证失败：" + incr);
 
+    // 本地文件打开实测：内容标签页能加载本机 file:// html（用户打开本地 index.html 的路径）。
+    // UI 窗口自身的导航锁另由下方 nodeGuard 断言，二者不可混为一谈。
+    const localHtml = join(app.getPath("temp"), "omnibox-local-file-probe.html");
+    writeFileSync(
+      localHtml,
+      "<!doctype html><title>本地文件探针</title><h1 id=probe>OK</h1>",
+      "utf8",
+    );
+    const localUrl = "file:///" + localHtml.replace(/\\/g, "/");
+    const localEntry = ensureView("selftest-local-file", localUrl);
+    const localWc = wcOf(localEntry);
+    if (!localWc) throw new Error("本地文件视图创建失败");
+    await new Promise((resolve) => {
+      const t = setTimeout(resolve, 8000);
+      localWc.once("did-stop-loading", () => {
+        clearTimeout(t);
+        resolve();
+      });
+    });
+    const localProbe = await localWc
+      .executeJavaScript("document.getElementById('probe')?.textContent || ''")
+      .catch(() => "");
+    log(`本地文件打开实测：${JSON.stringify({ url: localWc.getURL(), probe: localProbe })}`);
+    if (localProbe !== "OK") throw new Error("本地 file:// html 未能加载");
+    try {
+      unlinkSync(localHtml);
+    } catch {
+      /* 临时文件清理失败不影响结论 */
+    }
+
     // 阶段 0 安全基线：UI 导航锁 / IPC 来源校验 / 令牌不下发 / 下载路径白名单
     // 这些都是「不回退就没事，回退就很贵」的性质，必须进常规门禁而不是只靠人工记忆。
     const guard = await deps.win.webContents.executeJavaScript(`(async () => {

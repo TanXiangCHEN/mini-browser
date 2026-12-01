@@ -37,7 +37,8 @@ export interface RankerCandidate {
 
 /** 解析出的显式指令（结构上兼容 queryParser 的 Directive） */
 export interface RankerDirective {
-  type: 'command' | 'site' | 'bang';
+  // S2-1 新增 scholar 前缀；ranker 只消费 command/bang，scholar 由 UI 层接管
+  type: 'command' | 'site' | 'bang' | 'scholar';
   value: string;
 }
 

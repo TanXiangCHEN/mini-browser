@@ -422,13 +422,25 @@ export function dictionarySize() {
  * 保护 URL / 邮箱 / 反引号代码 / 纯数字，保留标点和未知词；返回覆盖率，
  * 让调用方能如实告诉用户「这只是部分替换」，而不是伪装成完整译文。
  */
-export function glossText(rawText) {
+export function glossText(rawText, customGlossary = null) {
   const text = String(rawText ?? "");
   if (!text.trim() || !/[A-Za-z]/.test(text)) {
     return { text, hits: 0, total: 0, partial: false, offline: true };
   }
   const PROTECTED =
     /(https?:\/\/[^\s<>"']+|[\w.+-]+@[\w.-]+\.[A-Za-z]{2,}|`[^`]*`|\b\d[\d.,:%/-]*\b)/g;
+  // S4-3 个人术语表优先：用户条目压过内置词典，最长条目先匹配，避免短词抢先。
+  const custom = Array.isArray(customGlossary)
+    ? customGlossary
+    : customGlossary && typeof customGlossary === "object"
+      ? Object.entries(customGlossary).map(([term, translation]) => ({ term, translation }))
+      : [];
+  const customTerms = custom
+    .filter(
+      (x) => x && typeof x.term === "string" && x.term.trim() && typeof x.translation === "string",
+    )
+    .map((x) => ({ term: x.term.trim(), translation: x.translation.trim() }))
+    .sort((a, b) => b.term.length - a.term.length);
   const phraseKeys = Object.keys(PHRASES).sort((a, b) => b.length - a.length);
   let hits = 0;
   let total = 0;
@@ -437,8 +449,24 @@ export function glossText(rawText) {
     return "";
   };
 
+  // 个人术语替换后先占位，避免译文里的英文再被内置词典二次改写
+  const glossSlots = [];
+  const slotFor = (value) => {
+    glossSlots.push(value);
+    return `\u0000G${glossSlots.length - 1}\u0000`;
+  };
   const translateChunk = (chunk) => {
     let out = chunk;
+    for (const { term, translation } of customTerms) {
+      const escaped = term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const ascii = /^[\x20-\x7e]+$/.test(term);
+      const re = new RegExp(ascii ? `(?<![A-Za-z])${escaped}(?![A-Za-z])` : escaped, "gi");
+      out = out.replace(re, () => {
+        hits += 1;
+        total += 1;
+        return slotFor(translation);
+      });
+    }
     for (const p of phraseKeys) {
       const escaped = p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
       const re = new RegExp("(?<![A-Za-z])" + escaped + "(?![A-Za-z])", "gi");
@@ -471,5 +499,6 @@ export function glossText(rawText) {
   }
   result += translateChunk(text.slice(last));
   result = result.replace(/([\u4e00-\u9fff])\s+([\u4e00-\u9fff])/g, "$1$2");
+  result = result.replace(/\u0000G(\d+)\u0000/g, (_, i) => glossSlots[Number(i)] ?? "");
   return { text: result, hits, total, partial: hits < total, offline: true };
 }

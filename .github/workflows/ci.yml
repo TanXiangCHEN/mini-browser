@@ -110,6 +110,15 @@ jobs:
         # 其中「安装包未签名」在 CI 里必然是 WARN，属预期，不会让本步失败。
         run: npm run security:check
 
+      - name: scholar:check
+        # S 线学术增强隐私门：默认关 / 域名与载荷白名单 / 独立会话 / 卡片三态
+        # 纯模块真跑，零网络、零 Electron，Ubuntu 上可直接执行。
+        run: npm run scholar:check
+
+      - name: scholar:citation:check
+        # S6-2 句级引用核验：本地 PDF 真跑抽取 + 编造/无锚点负例，零网络零 Electron。
+        run: npm run scholar:citation:check
+
   # ---------- 构建配置可打包性（dry-run，不出包） ----------
   build-check:
     name: 打包配置校验

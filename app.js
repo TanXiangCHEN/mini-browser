@@ -2676,9 +2676,11 @@ function navigateActiveUrl(url, title) {
   $('addrInput').blur();
 }
 
-/** 处理地址栏输入：完整网址直接访问，关键词走默认搜索引擎 */
+/** 处理地址栏输入：学术指令优先；完整网址直接访问，关键词走默认搜索引擎 */
 function submitAddress() {
-  const url = normalizeInput($('addrInput').value);
+  const raw = $('addrInput').value;
+  if (handleScholarCommand(raw)) return;
+  const url = normalizeInput(raw);
   if (url) navigateActiveUrl(url);
 }
 
@@ -2982,6 +2984,12 @@ function handleAddrInput(raw) {
   const q = String(raw || '').trim();
   if (!q) {
     hideOmni();
+    return;
+  }
+  if (scholarDirective(q)) {
+    // 学术指令：清掉在线联想行，回车直接走前缀检索，不被在线候选覆盖
+    hideOmni();
+    showSuggestFor(q);
     return;
   }
   showSuggestFor(q); // 即时本地命中（也是引擎不可达时的最终形态）
@@ -3565,6 +3573,174 @@ function omniScoreItem(it, q, qf, qinit) {
   return score;
 }
 
+/** 地址栏里的学术标识符（DOI / arXiv / PMID:）；仅识别，不外发。 */
+function scholarQuery(text) {
+  const raw = String(text || '').trim();
+  if (/^10\.\d{4,9}\/[^\s]+$/i.test(raw)) return raw;
+  if (/^(?:arxiv:)?\d{4}\.\d{4,5}(?:v\d+)?$/i.test(raw)) return raw.replace(/^arxiv:/i, '');
+  if (/^pmid:\d{1,9}$/i.test(raw)) return raw;
+  return '';
+}
+
+/** S2-1 学术指令前缀识别：与 MiniQuery directives 同源，Web 演示用正则兜底。 */
+function scholarDirective(raw) {
+  const s = String(raw || '');
+  try {
+    if (window.MiniQuery && typeof window.MiniQuery.extractDirectives === 'function') {
+      const dirs = window.MiniQuery.extractDirectives(s).directives || [];
+      const hit = dirs.find((d) => d.type === 'scholar');
+      if (hit) return hit.value;
+      if (dirs.length) return null; // >/@/! 是既有指令，不抢占
+    }
+  } catch (_) {}
+  const m = /^\s*(?:论文[:：]|scholar[:：])\s*([\s\S]+)$/.exec(s);
+  return m && m[1].trim() ? m[1].trim() : null;
+}
+
+/** S2-2 学术检索结果（内存态，不落盘；侧栏重开时从此处读）。 */
+let scholarResults = null;
+/** S4 论文阅读视图：{ id, paper?, data?, answers: [], error? } */
+let paperView = null;
+
+/** S3 本地文献库（只存筛选条件，数据每次从主进程 SQLite 读）。 */
+let libraryItems = [];
+let libraryStats = null;
+const libraryFilter = { query: '', tag: '' };
+
+async function refreshLibrary() {
+  if (!window.omnibox || typeof window.omnibox.libraryList !== 'function') return;
+  try {
+    const r = await window.omnibox.libraryList(libraryFilter);
+    libraryItems = Array.isArray(r?.items) ? r.items : [];
+    libraryStats = r?.stats || null;
+    if (isDrawerOpen() && panelKind === 'library') renderPanel('library');
+  } catch (e) {
+    toast('文献库读取失败：' + String(e?.message || e));
+  }
+}
+
+/** 论文卡片一键入库：不额外外发，直接复用已取到的卡片字段。 */
+async function addCardToLibrary(card) {
+  if (!window.omnibox || typeof window.omnibox.libraryAdd !== 'function') {
+    toast('Web 演示：文献库仅在桌面端可用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.libraryAdd(card);
+    toast(r?.duplicate ? '该文献已在库中' : '已存入本地文献库');
+    void refreshLibrary();
+  } catch (e) {
+    toast('入库失败：' + String(e?.message || e));
+  }
+}
+
+async function runScholarSearch(query) {
+  if (!window.omnibox || typeof window.omnibox.scholarSearch !== 'function') {
+    toast('Web 演示：学术检索仅在桌面端可用');
+    return;
+  }
+  try {
+    const status = await window.omnibox.scholarStatus();
+    if (!status?.enabled) {
+      toast('学术增强关闭中：到 设置 → 效率工具 → AI 工作模式 · 安全 开启');
+      return;
+    }
+    toast('学术检索中：' + query);
+    const r = await window.omnibox.scholarSearch(query);
+    scholarResults = r;
+    hideSuggest();
+    openDrawer('scholar');
+    if (!r?.items?.length) {
+      const denied = (r?.sources || []).some((s) => /disabled/.test(s.error || ''));
+      toast(denied ? '学术增强已关闭，零外发' : '学术检索无结果（来源状态见侧栏）');
+    }
+  } catch (e) {
+    toast('学术检索失败：' + String(e?.message || e));
+  }
+}
+
+/** 提交前拦截学术指令；命中返回 true，调用方不再走直达/搜索判定。 */
+function handleScholarCommand(raw) {
+  const query = scholarDirective(raw);
+  if (!query) return false;
+  void runScholarSearch(query);
+  return true;
+}
+
+/** 论文卡片浮层：先确认开关（默认关），再由主进程过隐私门取数。 */
+async function openScholarCard(identifier) {
+  if (!window.omnibox || typeof window.omnibox.scholarCard !== 'function') {
+    toast('Web 演示：论文卡片仅在桌面端可用');
+    return;
+  }
+  try {
+    const status = await window.omnibox.scholarStatus();
+    if (!status?.enabled) {
+      toast('学术增强关闭中：到 设置 → 效率工具 → AI 工作模式 · 安全 开启');
+      return;
+    }
+    const card = await window.omnibox.scholarCard(identifier, true);
+    if (!card?.ok) {
+      toast('卡片获取失败：' + String(card?.error || '未知错误'));
+      return;
+    }
+    const esc = (v) => escapeHtml(String(v ?? ''));
+    const authors = (card.authors || []).join('、');
+    const body =
+      '<div class="scholar-card">' +
+      '<h3>' +
+      esc(card.title || '（无标题）') +
+      '</h3>' +
+      '<p class="muted">' +
+      esc(authors) +
+      (card.year ? ' · ' + esc(card.year) : '') +
+      (card.venue ? ' · ' + esc(card.venue) : '') +
+      '</p>' +
+      '<p>引用数：' +
+      esc(card.citations ?? '未知') +
+      (card.cached ? ' · 来自本机缓存' : '') +
+      '</p>' +
+      (card.oaUrl
+        ? '<p><a href="' + esc(card.oaUrl) + '" target="_blank" rel="noopener">打开 OA 全文</a></p>'
+        : '') +
+      '<p class="muted">来源：' +
+      esc(card.source || '本机') +
+      ' · 外发仅查询词/DOI，独立会话</p>' +
+      '<p><button type="button" class="btn ghost" id="scholarSaveToLibrary">存入本地文献库</button></p>' +
+      '</div>';
+    openModal({
+      title: '论文卡片',
+      bodyHTML: body,
+      okText: '复制引文',
+      onOpen: () => {
+        const saveBtn = $('scholarSaveToLibrary');
+        if (saveBtn)
+          saveBtn.addEventListener('click', () => {
+            void addCardToLibrary(card);
+          });
+      },
+      onSubmit: () => {
+        void (async () => {
+          try {
+            const text = await window.omnibox.scholarCard(identifier, false);
+            const line =
+              [text?.title, text?.authors?.join(', '), text?.year, text?.venue]
+                .filter(Boolean)
+                .join('. ') + '.';
+            await navigator.clipboard.writeText(line);
+            toast('已复制引文');
+          } catch (e) {
+            toast('复制失败：' + String(e?.message || e));
+          }
+        })();
+        return false;
+      },
+    });
+  } catch (e) {
+    toast('论文卡片失败：' + String(e?.message || e));
+  }
+}
+
 function showSuggestFor(query) {
   const q = String(query || '')
     .trim()
@@ -3599,7 +3775,9 @@ function showSuggestFor(query) {
     seen.add(it.url);
     items.push({ it, score });
   }
-  if (!items.length) {
+  const scholarId = scholarQuery(String(query || '').trim());
+  const scholarQueryText = scholarDirective(String(query || '').trim());
+  if (!items.length && !scholarId && !scholarQueryText) {
     hideSuggest();
     return;
   }
@@ -3607,6 +3785,36 @@ function showSuggestFor(query) {
   const top = items.slice(0, 8).map((x) => x.it);
 
   box.innerHTML = '';
+  if (scholarQueryText) {
+    const searchBtn = document.createElement('button');
+    searchBtn.type = 'button';
+    searchBtn.className = 'sg-item';
+    searchBtn.innerHTML =
+      '<span class="sg-fav">研</span><span class="sg-main"><span class="sg-t">学术检索 · ' +
+      escapeHtml(scholarQueryText) +
+      '</span><span class="sg-u">OpenAlex / arXiv / PubMed 三源聚合；仅查询词外发</span></span><span class="sg-kind">学术</span>';
+    searchBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    searchBtn.addEventListener('click', () => {
+      hideSuggest();
+      void runScholarSearch(scholarQueryText);
+    });
+    box.appendChild(searchBtn);
+  }
+  if (scholarId) {
+    const cardBtn = document.createElement('button');
+    cardBtn.type = 'button';
+    cardBtn.className = 'sg-item';
+    cardBtn.innerHTML =
+      '<span class="sg-fav">论</span><span class="sg-main"><span class="sg-t">论文卡片 · ' +
+      escapeHtml(scholarId) +
+      '</span><span class="sg-u">需先开启学术增强；仅查询词/DOI 外发</span></span><span class="sg-kind">学术</span>';
+    cardBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    cardBtn.addEventListener('click', () => {
+      hideSuggest();
+      void openScholarCard(scholarId);
+    });
+    box.appendChild(cardBtn);
+  }
   top.forEach((it) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -3992,6 +4200,7 @@ function renderStartPage() {
   syncKind();
   page.querySelector('#startForm').addEventListener('submit', (e) => {
     e.preventDefault();
+    if (handleScholarCommand(input.value)) return;
     const url = normalizeInput(input.value);
     if (url) navigateActiveUrl(url);
   });
@@ -4262,6 +4471,258 @@ async function runFind(text, forward = true, findNext = false) {
   }
 }
 
+/**
+ * S4-1 论文阅读视图：从本地文献库拿锚点化正文，衬线限宽排版（沿用 reader 先例）。
+ * PDF 解析全在主进程，渲染层只拿到句子锚点与文本；关掉侧栏不丢状态，切回即重绘。
+ */
+async function openPaperView(id) {
+  if (!window.omnibox || typeof window.omnibox.scholarPaperOpen !== 'function') {
+    toast('当前环境不支持论文阅读');
+    return;
+  }
+  const key = String(id || '');
+  paperView = { id: key, data: null, answers: [], loading: true, error: '' };
+  openDrawer('paper');
+  try {
+    const r = await window.omnibox.scholarPaperOpen(key);
+    if (!paperView || paperView.id !== key) return;
+    if (!r?.ok) {
+      paperView.error = r?.message || r?.error || '论文读取失败';
+    } else {
+      paperView.data = r;
+    }
+    paperView.loading = false;
+    renderPanel('paper');
+  } catch (e) {
+    if (!paperView || paperView.id !== key) return;
+    paperView.loading = false;
+    paperView.error = '读取失败：' + String(e?.message || e);
+    renderPanel('paper');
+  }
+}
+
+/** S4-2 回答渲染：每个锚点做成可点按钮，核验失败显式提醒，不把伪引用伪装成有据。 */
+function renderPaperAnswer(item) {
+  const v = item.citations || {};
+  const cls = v.ok ? ' ok' : v.unanchored ? ' none' : ' bad';
+  const label = v.ok
+    ? '引用已核验 ' + v.valid + '/' + v.total
+    : v.unanchored
+      ? '未标注原文锚点'
+      : '无法核验 ' + v.invalid.length + ' 处';
+  const body = escapeHtml(item.answer || '').replace(
+    /\[(p\d+-b\d+-s\d+)\]/g,
+    (_, id) =>
+      '<button type="button" class="paper-cite" data-cite="' +
+      escapeHtml(id) +
+      '" title="定位到原文">[' +
+      escapeHtml(id) +
+      ']</button>',
+  );
+  return (
+    '<div class="paper-qa">' +
+    '<div class="paper-q">问：' +
+    escapeHtml(item.question || '') +
+    '</div>' +
+    '<div class="paper-a">' +
+    body +
+    '</div>' +
+    '<div class="paper-verify' +
+    cls +
+    '">' +
+    escapeHtml(label) +
+    '</div>' +
+    '</div>'
+  );
+}
+
+/** S4 UI 共用抬头：编号刻度 + 超大轻衬线标题 + 胶囊分段导航（检索/馆藏/问答）。 */
+function workbenchHead(index, title, meta, active) {
+  const seg = (key, label) =>
+    '<button type="button" data-sw="' +
+    key +
+    '" aria-pressed="' +
+    (key === active ? 'true' : 'false') +
+    '">' +
+    label +
+    '</button>';
+  return (
+    '<div class="sw-hero">' +
+    '<div class="sw-index"><span>' +
+    index +
+    ' / 03</span><i></i><em>LOCAL-FIRST SCHOLAR</em></div>' +
+    '<h3>' +
+    escapeHtml(title) +
+    '</h3>' +
+    '<p>' +
+    meta +
+    '</p>' +
+    '<div class="sw-scale" aria-hidden="true"><span>01</span><span>02</span><span>03</span><span>04</span></div>' +
+    '</div>' +
+    '<nav class="sw-segments" aria-label="学术面板切换">' +
+    seg('scholar', '检索') +
+    seg('library', '馆藏') +
+    seg('paper', '问答') +
+    '</nav>'
+  );
+}
+
+/** 分段导航接线：三个面板统一切 drawer，问答未打开论文时给明确提示。 */
+function bindWorkbenchNav(body) {
+  body.querySelectorAll('[data-sw]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const kind = btn.dataset.sw;
+      if (kind === 'paper' && !paperView?.data) return toast('先从馆藏打开一篇论文');
+      openDrawer(kind);
+    }),
+  );
+}
+
+function renderPaperPanel(body) {
+  const view = paperView;
+  if (!view) {
+    body.innerHTML = '<div class="panel-empty">还没有打开论文。</div>';
+    return;
+  }
+  if (view.loading) {
+    body.innerHTML = '<div class="panel-empty">正在解析本地 PDF…</div>';
+    return;
+  }
+  if (view.error || !view.data) {
+    body.innerHTML =
+      '<div data-workbench>' +
+      workbenchHead('03', '论文阅读', '本地抽取 · 不联网', 'paper') +
+      '<div class="panel-empty">' +
+      escapeHtml(view.error || '读取失败') +
+      '</div>' +
+      '<p><button class="btn ghost" type="button" id="paperBack">返回文献库</button></p>' +
+      '</div>';
+    bindWorkbenchNav(body);
+    $('paperBack')?.addEventListener('click', () => openDrawer('library'));
+    return;
+  }
+  const d = view.data;
+  const stats = d.stats || {};
+  const prose = (d.pages || [])
+    .map(
+      (p) =>
+        '<section class="paper-page" data-page="' +
+        Number(p.page) +
+        '"><h4>第 ' +
+        Number(p.page) +
+        ' 页</h4>' +
+        (p.blocks || [])
+          .map(
+            (b) =>
+              '<p class="paper-para" data-block="' +
+              escapeHtml(b.id) +
+              '">' +
+              escapeHtml(b.text) +
+              '<span class="paper-anchor">[' +
+              escapeHtml(b.id) +
+              ']</span></p>',
+          )
+          .join('') +
+        '</section>',
+    )
+    .join('');
+  body.innerHTML =
+    '<div data-workbench>' +
+    workbenchHead(
+      '03',
+      d.title || '论文阅读',
+      '本地抽取 · ' +
+        Number(stats.pages || 0) +
+        ' 页 · ' +
+        Number(stats.anchors || 0) +
+        ' 个句级锚点' +
+        (stats.truncated ? ' · 已截断' : '') +
+        ' · 不联网',
+      'paper',
+    ) +
+    '<div class="sw-actions">' +
+    '<button class="btn ghost" type="button" id="paperBack">返回文献库</button>' +
+    '<button class="btn ghost" type="button" id="paperCopy">复制引用</button>' +
+    '</div>' +
+    '<section class="sw-section">' +
+    '<span class="sw-label">页边批注 · 答案须带原文锚点</span>' +
+    '<div class="sw-command">' +
+    '<form id="paperAskForm" class="scholar-filter">' +
+    '<input name="q" placeholder="就这篇论文提问…" maxlength="500">' +
+    '<button class="btn ghost" type="submit">问</button>' +
+    '</form>' +
+    '</div>' +
+    '<div id="paperAnswers">' +
+    (view.answers || []).map(renderPaperAnswer).join('') +
+    '</div>' +
+    '</section>' +
+    '<section class="sw-section">' +
+    '<span class="sw-label">正文 · 锚点可点定位</span>' +
+    '<article class="paper-prose">' +
+    prose +
+    '</article>' +
+    '</section>' +
+    '</div>';
+
+  bindWorkbenchNav(body);
+  $('paperBack')?.addEventListener('click', () => openDrawer('library'));
+  $('paperCopy')?.addEventListener('click', () => {
+    const text = (view.answers || []).map((a) => a.answer || '').join('\n\n');
+    if (!text) return toast('还没有可复制的回答');
+    const task = navigator.clipboard?.writeText?.(text);
+    if (task && typeof task.then === 'function')
+      void task.then(
+        () => toast('已复制回答'),
+        () => toast('复制失败'),
+      );
+    else toast('当前环境不支持剪贴板');
+  });
+  body.querySelectorAll('[data-cite]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const el = body.querySelector('[data-block="' + btn.dataset.cite.split('-s')[0] + '"]');
+      if (!el) return toast('锚点不在当前视图');
+      body.querySelectorAll('.sw-cited').forEach((n) => n.classList.remove('sw-cited'));
+      el.classList.add('sw-cited');
+      el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }),
+  );
+  $('paperAskForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const q = String(form.querySelector('[name=q]')?.value || '').trim();
+    if (!q) return;
+    form.querySelector('[name=q]').value = '';
+    void (async () => {
+      const host = $('paperAnswers');
+      if (host)
+        host.insertAdjacentHTML(
+          'beforeend',
+          '<div class="paper-q muted">问：' + escapeHtml(q) + ' …</div>',
+        );
+      try {
+        const r = await window.omnibox.scholarPaperAsk(
+          view.id,
+          q,
+          (view.answers || []).slice(-3).flatMap((a) => [
+            { role: 'user', content: a.question },
+            { role: 'assistant', content: a.answer },
+          ]),
+        );
+        if (!r?.ok) {
+          toast('问答失败：' + String(r?.error || '未知错误'));
+          renderPanel('paper');
+          return;
+        }
+        view.answers.push({ question: q, answer: r.answer, citations: r.citations });
+        renderPanel('paper');
+      } catch (err) {
+        toast('问答失败：' + String(err?.message || err));
+        renderPanel('paper');
+      }
+    })();
+  });
+}
+
 function openDrawer(kind) {
   panelKind = kind;
   $('drawer').hidden = false;
@@ -4299,6 +4760,448 @@ function applyTabLayout() {
   const vertical = state.settings.tabLayout === 'vertical';
   document.querySelector('.app')?.classList.toggle('vertical-tabs', vertical);
   if (IS_ELECTRON) applyContentViewLayout();
+}
+
+/** S2-2 学术检索侧栏：三源状态 + DOI 去重结果，每条挂 S1 卡片动作。 */
+function renderScholarPanel(body) {
+  const r = scholarResults;
+  if (!r) {
+    body.innerHTML =
+      '<div class="panel-empty">尚无学术检索结果。在地址栏输入「论文: 查询词」或「scholar: 查询词」。</div>';
+    return;
+  }
+  const sourcesHtml = (r.sources || [])
+    .map(
+      (s) =>
+        '<span class="chip' +
+        (s.ok ? '' : ' off') +
+        '">' +
+        escapeHtml(String(s.name)) +
+        ' · ' +
+        (s.ok ? escapeHtml(String(s.count ?? 0)) : '失败') +
+        '</span>',
+    )
+    .join('');
+  const cardIdOf = (it) =>
+    it.doi ||
+    (it.source === 'arXiv'
+      ? String(it.url || '')
+          .split('/abs/')
+          .pop()
+      : '') ||
+    (it.source === 'PubMed' ? String(it.url || '').match(/\d+/)?.[0] : '');
+  const rowsHtml = (r.items || [])
+    .map((it, index) => {
+      const cardId = cardIdOf(it);
+      const meta = [...(it.authors || [])].slice(0, 3).join('、');
+      return (
+        '<article class="sw-card">' +
+        '<span class="sw-card-no">' +
+        String(index + 1).padStart(2, '0') +
+        '</span>' +
+        '<div class="sw-card-main">' +
+        '<span class="sw-kicker">' +
+        escapeHtml(String(it.source || 'SOURCE') + (it.year ? ' · ' + it.year : '')) +
+        (it.doi ? ' · ' + escapeHtml(it.doi) : '') +
+        '</span>' +
+        '<span class="sw-title">' +
+        escapeHtml(it.title || '（无标题）') +
+        '</span>' +
+        '<span class="sw-meta">' +
+        escapeHtml(
+          meta + (it.venue ? ' · ' + it.venue : '') + (it.doi ? '' : ' · ' + (it.url || '')),
+        ) +
+        '</span>' +
+        '</div>' +
+        (cardId
+          ? '<div class="sw-tools">' +
+            '<button type="button" data-scholar-card="' +
+            escapeHtml(String(cardId)) +
+            '" title="论文卡片">卡</button>' +
+            '<button type="button" data-scholar-store="' +
+            escapeHtml(String(cardId)) +
+            '" title="存入本地文献库">存</button>' +
+            '</div>'
+          : '') +
+        '</article>'
+      );
+    })
+    .join('');
+  body.innerHTML =
+    '<div data-workbench>' +
+    workbenchHead(
+      '01',
+      String(r.query || '学术检索'),
+      '三源聚合 · 去重 ' +
+        escapeHtml(String(r.dedup?.before ?? 0)) +
+        ' → ' +
+        escapeHtml(String(r.dedup?.after ?? 0)) +
+        ' · 外发仅查询词，独立会话',
+      'scholar',
+    ) +
+    '<div class="scholar-sources">' +
+    sourcesHtml +
+    '</div>' +
+    '<section class="sw-section">' +
+    '<span class="sw-label">检索结果 · 三源去重</span>' +
+    '<div class="sw-stack">' +
+    (rowsHtml || '<div class="muted">无结果（各来源状态见上）</div>') +
+    '</div></section></div>';
+  bindWorkbenchNav(body);
+  body.querySelectorAll('[data-scholar-card]').forEach((btn) => {
+    btn.addEventListener('click', () => void openScholarCard(btn.dataset.scholarCard));
+  });
+  body.querySelectorAll('[data-scholar-store]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.scholarStore;
+      const found = (r?.items || []).find(
+        (it) =>
+          (it.doi || '').toLowerCase() === String(id).toLowerCase() ||
+          String(it.url || '').includes(String(id)),
+      );
+      if (found) {
+        void addCardToLibrary({
+          ok: true,
+          identifier: {
+            kind: found.doi ? 'doi' : found.source === 'arXiv' ? 'arxiv' : 'pmid',
+            value: id,
+          },
+          title: found.title,
+          authors: Array.isArray(found.authors) ? found.authors : [],
+          year: found.year || null,
+          venue: found.venue || '',
+          citations: found.citations ?? null,
+          oaUrl: found.oaUrl || '',
+          source: found.source || '',
+          url: found.url || '',
+        });
+      } else void openScholarCard(id);
+    });
+  });
+}
+
+/** S3 本地文献库侧栏：筛选 / 标签 / 笔记 / PDF 归档 / 导出互操作。 */
+/** S4-3 个人术语表：纯本地读写，删除走确认卡（对齐写操作确认闸纪律） */
+async function refreshGlossary() {
+  const host = $('glossaryList');
+  if (!host || !window.omnibox?.scholarGlossaryList) return;
+  try {
+    const r = await window.omnibox.scholarGlossaryList();
+    const items = r?.items || [];
+    host.innerHTML = items.length
+      ? items
+          .map(
+            (x) =>
+              '<div class="sw-glossary-row"><b>' +
+              escapeHtml(x.term) +
+              '</b><span>' +
+              escapeHtml(x.translation) +
+              '</span><button class="row-x" type="button" data-glossary-remove="' +
+              escapeHtml(x.term) +
+              '" title="删除术语">×</button></div>',
+          )
+          .join('')
+      : '<span>暂无自定义术语</span>';
+    host.querySelectorAll('[data-glossary-remove]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const term = btn.dataset.glossaryRemove;
+        openModal({
+          title: '删除术语',
+          bodyHTML: '<p>确定删除「' + escapeHtml(term) + '」？翻译时将不再优先套用它。</p>',
+          okText: '确认删除',
+          onSubmit: () => {
+            void (async () => {
+              const res = await window.omnibox.scholarGlossaryRemove(term);
+              toast(res?.ok ? '已删除' : '删除失败');
+              void refreshGlossary();
+            })();
+          },
+        });
+      }),
+    );
+  } catch (e) {
+    host.textContent = '读取失败：' + String(e?.message || e);
+  }
+}
+
+function renderLibraryPanel(body) {
+  const esc = (v) => escapeHtml(String(v ?? ''));
+  const s = libraryStats || {};
+  const rows = libraryItems
+    .map((p, index) => {
+      const tags = (p.tags || [])
+        .map(
+          (t) =>
+            '<span class="chip">' +
+            esc(t) +
+            '<button type="button" class="row-x" data-lib-untag="' +
+            esc(p.id) +
+            '|' +
+            esc(t) +
+            '" title="移除标签">×</button></span>',
+        )
+        .join('');
+      const notes = (p.notes || [])
+        .map(
+          (n) =>
+            '<div class="sw-note">' +
+            esc(n.text) +
+            '<button type="button" class="row-x" data-lib-unote="' +
+            esc(p.id) +
+            '|' +
+            esc(n.id) +
+            '" title="移除笔记">×</button></div>',
+        )
+        .join('');
+      return (
+        '<article class="sw-card">' +
+        '<span class="sw-card-no">' +
+        String(index + 1).padStart(2, '0') +
+        '</span>' +
+        '<div class="sw-card-main">' +
+        '<span class="sw-kicker">' +
+        esc(p.year ? String(p.year) : 'NO YEAR') +
+        (p.venue ? ' · ' + esc(p.venue) : '') +
+        (p.doi ? ' · ' + esc(p.doi) : '') +
+        '</span>' +
+        '<span class="sw-title">' +
+        esc(p.title || '（无标题）') +
+        '</span>' +
+        '<span class="sw-meta">' +
+        esc((p.authors || []).slice(0, 3).join('、') || '作者未记录') +
+        '</span>' +
+        (tags ? '<div class="sw-tagrow">' + tags + '</div>' : '') +
+        notes +
+        '</div>' +
+        '<div class="sw-tools">' +
+        '<button type="button" data-lib-tag="' +
+        esc(p.id) +
+        '" title="添加标签">签</button>' +
+        '<button type="button" data-lib-note="' +
+        esc(p.id) +
+        '" title="添加笔记">笔</button>' +
+        (p.files && p.files.length
+          ? '<button type="button" data-lib-read="' + esc(p.id) + '" title="阅读并提问">读</button>'
+          : '') +
+        '<button type="button" data-lib-pdf="' +
+        esc(p.id) +
+        '" title="归档本地 PDF">档</button>' +
+        '<button type="button" data-lib-remove="' +
+        esc(p.id) +
+        '" title="移除文献">删</button>' +
+        '</div>' +
+        '</article>'
+      );
+    })
+    .join('');
+  body.innerHTML =
+    '<div data-workbench>' +
+    workbenchHead(
+      '02',
+      '本地文献库',
+      '共 ' +
+        esc(s.papers ?? 0) +
+        ' 篇 · 标签 ' +
+        esc(s.tags ?? 0) +
+        ' · 笔记 ' +
+        esc(s.notes ?? 0) +
+        ' · PDF ' +
+        esc(s.files ?? 0) +
+        ' · 全部留在本机',
+      'library',
+    ) +
+    '<section class="sw-section">' +
+    '<span class="sw-label">筛选 · 标题 / DOI / 标签</span>' +
+    '<div class="sw-command">' +
+    '<form id="libFilterForm" class="scholar-filter">' +
+    '<input name="query" placeholder="筛选标题 / DOI" value="' +
+    esc(libraryFilter.query) +
+    '">' +
+    '<input name="tag" placeholder="按标签筛选" value="' +
+    esc(libraryFilter.tag) +
+    '">' +
+    '<button class="btn ghost" type="submit">筛选</button>' +
+    '</form>' +
+    '</div>' +
+    '<div class="sw-actions">' +
+    '<button class="btn ghost" type="button" id="libExportBib">导出 BibTeX</button>' +
+    '<button class="btn ghost" type="button" id="libExportCsl">导出 CSL-JSON</button>' +
+    '<button class="btn ghost" type="button" id="libVerify">核验 PDF</button>' +
+    '</div>' +
+    '</section>' +
+    '<section class="sw-section">' +
+    '<span class="sw-label">馆藏 · 逐篇卡片</span>' +
+    '<div class="sw-stack">' +
+    (rows ||
+      '<div class="panel-empty">库为空。在地址栏输入标识符出卡片，点「存入本地文献库」。</div>') +
+    '</div>' +
+    '</section>' +
+    '<section class="paper-glossary sw-glossary">' +
+    '<h4>个人术语表 <small>翻译时优先套用 · 仅存本机</small></h4>' +
+    '<div class="sw-command">' +
+    '<form id="glossaryForm" class="scholar-filter">' +
+    '<input name="term" placeholder="原文术语" maxlength="80">' +
+    '<input name="translation" placeholder="我的译法" maxlength="200">' +
+    '<button class="btn ghost" type="submit">添加</button>' +
+    '</form>' +
+    '</div>' +
+    '<div id="glossaryList" class="sw-glossary-list muted">读取中…</div>' +
+    '</section>' +
+    '</div>';
+
+  bindWorkbenchNav(body);
+  void refreshGlossary();
+  $('glossaryForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    const term = String(f.querySelector('[name=term]')?.value || '').trim();
+    const translation = String(f.querySelector('[name=translation]')?.value || '').trim();
+    if (!term || !translation) return;
+    void (async () => {
+      const r = await window.omnibox.scholarGlossaryAdd(term, translation);
+      toast(r?.ok ? '术语已保存' : '保存失败：' + String(r?.error || '未知错误'));
+      if (r?.ok) {
+        f.querySelector('[name=term]').value = '';
+        f.querySelector('[name=translation]').value = '';
+      }
+      void refreshGlossary();
+    })();
+  });
+
+  const form = $('libFilterForm');
+  if (form)
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      libraryFilter.query = String(form.querySelector('[name=query]')?.value || '').slice(0, 200);
+      libraryFilter.tag = String(form.querySelector('[name=tag]')?.value || '').slice(0, 48);
+      void refreshLibrary();
+    });
+  const bind = (sel, fn) => {
+    const el = $(sel);
+    if (el) el.addEventListener('click', fn);
+  };
+  bind('libExportBib', () => void exportLibrary('bibtex'));
+  bind('libExportCsl', () => void exportLibrary('csl-json'));
+  bind('libVerify', () => void verifyLibraryFiles());
+  body
+    .querySelectorAll('[data-lib-tag]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => void promptLibraryTag(btn.dataset.libTag)),
+    );
+  body
+    .querySelectorAll('[data-lib-note]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => void promptLibraryNote(btn.dataset.libNote)),
+    );
+  body.querySelectorAll('[data-lib-remove]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.libRemove;
+      openModal({
+        title: '确认移除文献',
+        bodyHTML: '<p>将删除这条文献及其标签、笔记与 PDF 记录。此操作不可撤销。</p>',
+        okText: '确认移除',
+        onSubmit: () => {
+          void (async () => {
+            try {
+              const r = await window.omnibox.libraryRemove(id);
+              toast(r?.ok ? '已移除' : '移除失败：' + String(r?.error || r?.code || '未知'));
+              void refreshLibrary();
+            } catch (e) {
+              toast('移除失败：' + String(e?.message || e));
+            }
+          })();
+        },
+      });
+    }),
+  );
+  body
+    .querySelectorAll('[data-lib-read]')
+    .forEach((btn) => btn.addEventListener('click', () => void openPaperView(btn.dataset.libRead)));
+  body
+    .querySelectorAll('[data-lib-pdf]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => void attachLibraryPdf(btn.dataset.libPdf)),
+    );
+  body.querySelectorAll('[data-lib-untag]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const [id, tag] = btn.dataset.libUntag.split('|');
+      void (async () => {
+        await window.omnibox.libraryTagRemove(id, tag);
+        void refreshLibrary();
+      })();
+    }),
+  );
+  body.querySelectorAll('[data-lib-unote]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const [id, noteId] = btn.dataset.libUnote.split('|');
+      void (async () => {
+        await window.omnibox.libraryNoteRemove(id, noteId);
+        void refreshLibrary();
+      })();
+    }),
+  );
+}
+
+async function exportLibrary(format) {
+  try {
+    const r = await window.omnibox.libraryExport(format);
+    if (r?.ok) toast('已导出 ' + String(r.count ?? 0) + ' 条：' + r.path);
+    else if (!r?.canceled) toast('导出失败：' + String(r?.error || r?.code || '未知'));
+  } catch (e) {
+    toast('导出失败：' + String(e?.message || e));
+  }
+}
+
+async function verifyLibraryFiles() {
+  try {
+    const r = await window.omnibox.libraryVerifyFiles();
+    const bad = (r?.files || []).filter((f) => !f.ok).length;
+    toast(bad ? '核验完成：' + bad + ' 个文件哈希不匹配' : '核验完成：全部一致');
+  } catch (e) {
+    toast('核验失败：' + String(e?.message || e));
+  }
+}
+
+function promptLibraryTag(id) {
+  openModal({
+    title: '添加标签',
+    bodyHTML: '<input name="tag" maxlength="48" placeholder="例如：机器学习">',
+    okText: '添加',
+    onSubmit: (values) => {
+      const tag = String(values.tag || '').trim();
+      if (!tag) return false;
+      void (async () => {
+        await window.omnibox.libraryTagAdd(id, tag);
+        void refreshLibrary();
+      })();
+    },
+  });
+}
+
+function promptLibraryNote(id) {
+  openModal({
+    title: '添加笔记',
+    bodyHTML: '<textarea name="text" maxlength="2000" rows="5" placeholder="只存本机"></textarea>',
+    okText: '保存',
+    onSubmit: (values) => {
+      const text = String(values.text || '').trim();
+      if (!text) return false;
+      void (async () => {
+        await window.omnibox.libraryNoteAdd(id, text);
+        void refreshLibrary();
+      })();
+    },
+  });
+}
+
+async function attachLibraryPdf(id) {
+  try {
+    const r = await window.omnibox.libraryAttachPdf(id);
+    if (r?.ok) toast('已归档 PDF（sha256 记账）');
+    else if (!r?.canceled) toast('归档失败：' + String(r?.error || r?.code || '未知'));
+  } catch (e) {
+    toast('归档失败：' + String(e?.message || e));
+  }
 }
 
 /** 渲染抽屉：历史 / 书签 / 设置 */
@@ -4343,6 +5246,21 @@ function renderPanel(kind) {
 
   if (kind === 'privacy') {
     renderPrivacyPanel(body);
+    return;
+  }
+
+  if (kind === 'scholar') {
+    renderScholarPanel(body);
+    return;
+  }
+
+  if (kind === 'paper') {
+    renderPaperPanel(body);
+    return;
+  }
+
+  if (kind === 'library') {
+    renderLibraryPanel(body);
     return;
   }
 
@@ -6038,9 +6956,54 @@ async function renderCliMcpList() {
 }
 
 /** P5 安全总闸 + 本机审计复核：全部走真实 IPC，不伪造状态。 */
+/** 学术增强开关：默认关，展示外发域名清单，写操作经主进程守卫。 */
+async function renderScholarSetting() {
+  const stateEl = $('scholarState');
+  if (!stateEl) return;
+  if (!window.omnibox || typeof window.omnibox.scholarStatus !== 'function') {
+    stateEl.textContent = 'Web 演示：学术增强仅在桌面端可用';
+    return;
+  }
+  try {
+    const s = await window.omnibox.scholarStatus();
+    stateEl.textContent = s?.enabled
+      ? '已开启 · 仅查询词/DOI 外发，独立会话，审计只记归因'
+      : '关闭（零外发）· 仅本机识别与缓存可用';
+    const on = $('scholarOn');
+    const off = $('scholarOff');
+    if (on && !on.dataset.bound) {
+      on.dataset.bound = '1';
+      on.addEventListener('click', async () => {
+        const r = await window.omnibox.scholarEnable(true);
+        toast(r?.ok ? '学术增强已开启（仅白名单域名）' : '开启失败');
+        void renderScholarSetting();
+      });
+    }
+    if (off && !off.dataset.bound) {
+      off.dataset.bound = '1';
+      off.addEventListener('click', async () => {
+        const r = await window.omnibox.scholarEnable(false);
+        toast(r?.ok ? '学术增强已关闭：零外发' : '关闭失败');
+        void renderScholarSetting();
+      });
+    }
+    const openLib = $('openLibraryBtn');
+    if (openLib && !openLib.dataset.bound) {
+      openLib.dataset.bound = '1';
+      openLib.addEventListener('click', () => {
+        void refreshLibrary();
+        openDrawer('library');
+      });
+    }
+  } catch (e) {
+    stateEl.textContent = '学术状态读取失败：' + String(e?.message || e);
+  }
+}
+
 async function renderCliSecurity() {
   const stateBox = $('cliSecurityState');
   const auditBox = $('cliAuditList');
+  void renderScholarSetting();
   if (!stateBox && !auditBox) return;
   if (!window.omnibox || typeof window.omnibox.cliSecurityState !== 'function') {
     if (stateBox)
@@ -6632,6 +7595,15 @@ function renderSettingsPanel(body) {
           <button type="button" id="cliRollbackReadBtn" class="btn ghost">仅保留只读命令</button>
           <button type="button" id="cliRestoreBtn" class="btn ghost">恢复（需二次确认）</button>
         </div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">学术增强<small id="scholarState">读取中…</small></div>
+        <div class="seg">
+          <button type="button" data-scholar="on" id="scholarOn">开</button>
+          <button type="button" data-scholar="off" id="scholarOff">关（默认）</button>
+        </div>
+        <div class="muted">开启后仅向 api.crossref.org / api.openalex.org / export.arxiv.org / api.unpaywall.org / eutils.ncbi.nlm.nih.gov 发送查询词或 DOI，绝不含页面正文、Cookie 与令牌；学术请求走独立会话，不复用网页登录态。审计只记归因，可一键回滚到零外发。</div>
+        <div class="cli-security-actions"><button type="button" id="openLibraryBtn" class="btn ghost">打开本地文献库（零外发）</button></div>
       </div>
       <div class="set-row col">
         <div class="lbl">本机审计<small>只记录本机命令的归因（时间/事件/来源/应用/结果），不记命令正文与返回值，只存在这台设备上、绝不外发。链式摘要可检出篡改与截断；可显式导出 JSONL 供评审核对，也可随时清空。</small></div>
@@ -7611,6 +8583,7 @@ function openModal(opts) {
   form.innerHTML = opts.bodyHTML || '';
   card.querySelector('[data-ok]').textContent = opts.okText || '确定';
   root.appendChild(card);
+  if (typeof opts.onOpen === 'function') opts.onOpen(card);
 
   const close = () => {
     root.hidden = true;
