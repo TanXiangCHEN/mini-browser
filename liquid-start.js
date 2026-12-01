@@ -71,6 +71,22 @@
 
   var TAU = Math.PI * 2;
 
+  /* 固定种子：同一组参数每次刷新得到同一幅墨迹，截图可逐帧对比。
+     可用 URL ?liquidSeed=123 覆盖；交互中的随机沿同一序列推进，依然可复现。 */
+  var DEFAULT_SEED = 20261201;
+  var activeSeed = DEFAULT_SEED;
+  var rngState = DEFAULT_SEED;
+  function rand() {
+    rngState = (rngState + 0x6d2b79f5) | 0;
+    var t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  function reseed(n) {
+    activeSeed = (n >>> 0) || DEFAULT_SEED;
+    rngState = activeSeed;
+  }
+
   var CFG = {
     fieldCols: 78, // 流场列数
     fieldRows: 36, // 流场行数
@@ -82,6 +98,9 @@
     damping: 0.926, // 速度阻尼
     mouseRadius: 240, // 鼠标影响半径（CSS px）
     mouseGain: 6.8, // 鼠标斥力强度
+    hoverGain: 0.6, // 指针速度对局部亮度/暖色温的影响
+    afterglowLife: 320, // 松手余辉时长 ms
+    afterglowGain: 1.0, // 松手余辉强度
     /* --- 中心抓取：按住彩色线条拖拽，松手放出涟漪 --- */
     grabRadius: 175, // 抓取半径（CSS px，按骨架命中，不按整块画布）
     grabGain: 1.0, // 向指针汇聚的吸力系数
@@ -99,13 +118,15 @@
     pulseBoostGain: 1.45, // 加强点外推系数
     pulseDampGain: 0.85, // 减弱点内收系数
     pulseSparkLife: 560, // 节点火花寿命 ms
+    boostStreak: 0.7, // 加强点亮线长度系数（更短更亮）
+    dampTrail: 2.6, // 减弱点冷雾拖尾长度 px
     fade: 0.043, // 每帧擦除强度（越小拖尾越长，"丝绢流光"靠拖尾支撑）
     perSilk: 24, // 每根丝上的粒子数（越少丝越多）
     spineSamples: 1800, // 骨架密集采样数
     spineLUT: 560, // 骨架等弧长查找表长度
     /* 银河喷发：飞尘占比从 44% 提到 60%，丝条数下降约 1/4 */
-    dustLeft: 0.34, // 左侧喷发粒子占比
-    dustRight: 0.26, // 右侧炸散粒子占比
+    dustLeft: 0.42, // 左侧聚拢喷发占比（右端收敛为微光）
+    dustRight: 0.16, // 右侧剩余微光占比
     offsetRatio: 0.082, // 丝束半厚 / spineH（边缘更修长）
     curveClamp: 1.15, // 偏移/曲率半径 的上限（>1 允许内侧交叠编织）
     waveFreq: 22.0, // 丝沿弧向的波动频率（降低 → 长波纹而非碎噪）
@@ -114,7 +135,7 @@
     /* --- 扭曲：缠绕（收敛交叉噪点，保留轻微编织） --- */
     twistTurns: 1.08,
     twistSpread: 0.46,
-    twistDepth: 0.5,
+    twistDepth: 0.38, // 减弱涡环里的银球式紧密交叉
     twistJitter: 0.22,
     /* --- 扭曲：整体流动畸变 --- */
     warpFreq: 3.1, // 扭曲场特征频率（波长 ≈ 1500 / warpFreq px）
@@ -136,7 +157,77 @@
     bleedMix: 0.92, // 晕染层整体不透明度
     bleedScale: 0.42, // 晕染层离屏分辨率比例（放大即自然柔化）
     dustAlpha: 0.09, // 飞尘在晕染层的浓度（银河喷发需要更亮的尘雾底）
+    /* --- S2 材质：细丝纤维 + 色散边 + 前后层次 --- */
+    fiberLen: 1.5, // 纤维高光短划长度 px
+    fiberGap: 6.8, // 纤维高光间隔 px（沿丝方向形成细密反光）
+    fiberGain: 0.085, // 纤维高光 alpha（加色，克制）
+    fiberDrift: 0.006, // 纤维相位漂移 ≈6px/s（缓慢反光，不是跑马灯）
+    edgeGain: 0.06, // 色散边 alpha
+    edgeOffset: 0.75, // 色散边上下错位 px（露出冷青/香槟两侧）
+    backFade: 0.56, // 后侧伴丝 alpha 系数（前侧保持锐利）
+    coreGain: 0.032, // 墨核加色高光（从 0.045 压低，避免过曝）
+    rightDustGain: 0.42, // 右端飞尘 alpha 系数（收敛为几粒微光）
+    rightDustSpread: 0.55, // 右端飞尘扩散半径系数
     maxDpr: 1.75, // 墨迹为柔和艺术效果，无需 2x 锐度；描边成本随像素面积线性上升
+  };
+
+  /* 三套视觉预设：只覆盖数值参数，不换色板/不改交互契约。
+     brand 与当前基线完全一致；gallery 更克制，climax 脉冲最强。 */
+  var PRESETS = {
+    gallery: {
+      dustLeft: 0.34,
+      dustRight: 0.1,
+      fade: 0.05,
+      curlGain: 0.54,
+      twistTurns: 0.94,
+      twistDepth: 0.29,
+      bleedInk: 0.014,
+      fiberGain: 0.055, // 丝带仍可见：纤维高光只略收，不熄灭
+      edgeGain: 0.045,
+      backFade: 0.5,
+      hoverGain: 0.45,
+      pulseGain: 0.62,
+      pulseSparkLife: 380,
+      afterglowGain: 0.55,
+      boostStreak: 0.55,
+      dampTrail: 1.8,
+    },
+    brand: {
+      dustLeft: 0.42,
+      dustRight: 0.16,
+      fade: 0.043,
+      curlGain: 0.62,
+      twistTurns: 1.08,
+      twistDepth: 0.38,
+      bleedInk: 0.017,
+      fiberGain: 0.085,
+      edgeGain: 0.06,
+      backFade: 0.56,
+      hoverGain: 0.6,
+      pulseGain: 1.0,
+      pulseSparkLife: 560,
+      afterglowGain: 1.0,
+      boostStreak: 0.7,
+      dampTrail: 2.6,
+    },
+    climax: {
+      dustLeft: 0.48,
+      dustRight: 0.2,
+      fade: 0.038, // 不再拖到 0.034，避免糊成一团
+      curlGain: 0.78,
+      twistTurns: 1.2,
+      twistDepth: 0.44,
+      bleedInk: 0.02,
+      fiberGain: 0.125,
+      edgeGain: 0.078,
+      backFade: 0.62,
+      hoverGain: 1.1,
+      pulseGain: 1.35,
+      pulseSparkLife: 720,
+      afterglowGain: 1.5,
+      boostStreak: 0.9,
+      dampTrail: 3.6,
+    },
   };
 
   /* ---------------- 骨架控制点（局部坐标，0..1）----------------
@@ -145,37 +236,37 @@
    * 涡眼位于 EYE 标记处，被第 ③ 段绕出。
    */
   var SPINE_CP = [
-    // 0  喷发源头
-    [0.0, 0.4],
-    [0.15, 0.452],
-    [0.31, 0.462],
-    [0.455, 0.412],
-    [0.57, 0.3],
-    [0.648, 0.196],
-    // 7  卷曲起点
-    [0.689, 0.121],
-    [0.727, 0.074],
-    [0.774, 0.065],
-    [0.817, 0.098],
-    [0.845, 0.163],
-    [0.848, 0.243],
-    [0.828, 0.315],
-    [0.789, 0.359],
-    // 14  卷曲终点
-    [0.741, 0.364],
-    [0.812, 0.412],
-    [0.898, 0.412],
-    [1.0, 0.386], // 17 炸散末端
+    // 0  左下喷发源头（贴近标题上缘，让墨迹与标题发生前后关系）
+    [0.0, 0.6],
+    [0.13, 0.57],
+    [0.27, 0.5],
+    [0.4, 0.38],
+    [0.52, 0.24],
+    [0.61, 0.14],
+    // 6  开放卷曲：上行 → 顶部 → 右侧回旋
+    [0.68, 0.1],
+    [0.75, 0.09],
+    [0.81, 0.13],
+    [0.855, 0.2],
+    [0.86, 0.28],
+    [0.835, 0.35],
+    [0.79, 0.38],
+    [0.735, 0.37],
+    // 14 开口收笔：向内回勾后即离开，不再绕成闭环
+    [0.715, 0.31],
+    [0.77, 0.4],
+    [0.87, 0.43],
+    [1.0, 0.4], // 17 右侧炸散末端
   ];
 
   /* 控制点 y 范围的几何中心（映射时以此居中） */
-  var SPINE_YC = 0.2634;
+  var SPINE_YC = 0.35;
 
   /* 涡眼（局部坐标）：中心 + 椭圆半径。落在其中的粒子被排开并留白 */
-  var EYE = { x: 0.752, y: 0.372, rx: 0.075, ry: 0.058 };
+  var EYE = { x: 0.8, y: 0.28, rx: 0.06, ry: 0.05 };
 
   /* 丝缕在骨架上的覆盖区间：两端留给飞尘 */
-  var SILK_U0 = 0.055;
+  var SILK_U0 = 0.11;
   var SILK_U1 = 0.985;
 
   /* ---------------- 多元色板 ----------------
@@ -222,11 +313,19 @@
     light: { boost: ['#B65320', '#DB9C5C'], damp: ['#2F557A', '#7B93AC'] },
   };
 
+  function applyPreset(name) {
+    var p = PRESETS[name] || PRESETS.brand;
+    for (var k in p) if (k in CFG) CFG[k] = p[k];
+    S.preset = PRESETS[name] ? name : 'brand';
+    return S.preset;
+  }
+
   /* 浓度档 → 透明度 / 线宽（越靠核心越浓、越粗） */
   /* 丝绢流光：核心更细更亮，中/边缘档更淡更长；飞尘变多后单颗浓度相应下调 */
-  var FIL_ALPHA = [0.54, 0.235, 0.095];
-  var FIL_WIDTH = [0.82, 0.58, 0.38];
-  var DUST_ALPHA = [0.36, 0.2, 0.09];
+  /* S2：压低墨核浓度、收细线径，靠纤维高光而非整体提亮制造"极细不断"的流光 */
+  var FIL_ALPHA = [0.42, 0.205, 0.082];
+  var FIL_WIDTH = [0.78, 0.55, 0.36];
+  var DUST_ALPHA = [0.34, 0.19, 0.06];
 
   /* Path2D.addPath 支持检测（晕染层族级归并依赖它） */
   var HAS_ADDPATH = typeof Path2D !== 'undefined' && typeof Path2D.prototype.addPath === 'function';
@@ -289,8 +388,8 @@
   function gauss() {
     var u = 0,
       v = 0;
-    while (u === 0) u = Math.random();
-    while (v === 0) v = Math.random();
+    while (u === 0) u = rand();
+    while (v === 0) v = rand();
     return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
   }
   /** Catmull-Rom 单分量插值 */
@@ -335,7 +434,17 @@
     spineBaseY: 0,
     eye: { x: 0, y: 0, rx: 1, ry: 1 },
     dustR: 0, // 飞尘扩散半径 px
-    mouse: { x: -9999, y: -9999, px: -9999, py: -9999, energy: 0, burst: 0, active: false },
+    mouse: {
+      x: -9999,
+      y: -9999,
+      px: -9999,
+      py: -9999,
+      energy: 0,
+      burst: 0,
+      speed: 0,
+      speedNorm: 0,
+      active: false,
+    },
     grab: {
       active: false,
       id: null,
@@ -348,6 +457,9 @@
       power: 0,
     },
     pulse: { x: -9999, y: -9999, t: 0, life: 0, power: 0, seed: 0 },
+    afterglow: { x: -9999, y: -9999, t: 0, life: 0, power: 0 },
+    hoverGlow: 0, // 指针速度驱动的局部亮度（帧间平滑）
+    preset: 'brand',
     sparks: [], // 双相涟漪的临时火花（不参与 silk/dust 常驻粒子场）
     raf: 0,
     last: 0,
@@ -462,15 +574,14 @@
      * 两者比值决定雕塑的纵横比（参考图约 1000:320 ≈ 3.1） */
     /* 比例来自对参考图的像素实测：墨迹宽 830 / 高 379（纵横比 0.46），
      * 中心位于纸面中心上方 15%。控制点 y 跨度 0.37，故 spineH = spineW * 1.0513。 */
-    /* 排版安全带（首屏文字不被墨迹贯穿）：
-     *   顶栏导航位于视口 y≈130-155，页内小字位于 y≈540，说明块位于 y≈590。
-     *   因此墨迹纵向必须收进「画布 62 ~ 430」（约画布高的 52%）。
-     *   这要求骨架的横纵比独立于参考图实测值 —— 故宽屏用 0.78，
-     *   把有效纵向跨度从 491px 压到约 368px，横向反而略放宽。 */
+    /* 构图安全带：顶栏导航仍在上方保留净空，但墨迹不再整幅缩在上半部。
+     *   左下尾端下沉到标题上缘，由 .lb__foot(z=6) 压在画布(z=2)前方 →
+     *   标题与墨迹产生明确前后关系，而不是上下两张海报表。
+     *   宽屏纵向跨度放大到 spineW*0.92，基准线下移到 0.40H。 */
     S.spineW = W * (aspect < 1.05 ? 0.8 : 0.63);
-    S.spineH = S.spineW * (aspect < 1.05 ? 1.0513 : 0.78);
+    S.spineH = S.spineW * (aspect < 1.05 ? 1.15 : 0.92);
     S.spineX0 = W * (aspect < 1.05 ? 0.04 : 0.076);
-    S.spineBaseY = H * (aspect < 1.05 ? 0.26 : 0.348);
+    S.spineBaseY = H * (aspect < 1.05 ? 0.34 : 0.5);
     S.dustR = Math.min(W * (aspect < 1.05 ? 0.125 : 0.095), H * (aspect < 1.05 ? 0.155 : 0.115));
     S.offsetMax = S.spineH * CFG.offsetRatio;
 
@@ -810,27 +921,29 @@
     var nSilk = Math.round(count * (1 - CFG.dustLeft - CFG.dustRight));
     var per = CFG.perSilk;
     var nSilkCount = Math.max(20, Math.round(nSilk / per));
+    var majorCount = Math.min(10, Math.max(4, Math.round(nSilkCount * 0.07)));
     var silks = new Array(nSilkCount);
     var parts = [];
     var i, j, k;
 
-    /* ---- 丝缕 ---- */
+    /* ---- 丝缕：少量连续主丝 + 大量低对比伴丝 ---- */
     for (k = 0; k < nSilkCount; k++) {
-      var sgn = Math.random() < 0.5 ? -1 : 1;
-      var vc = sgn * Math.pow(Math.random(), 1.85) * S.offsetMax;
+      var major = k < majorCount;
+      var sgn = rand() < 0.5 ? -1 : 1;
+      var vc = major
+        ? sgn * Math.pow(rand(), 2.4) * S.offsetMax * 0.55
+        : sgn * Math.pow(rand(), 1.85) * S.offsetMax;
       var sk = {
+        major: major,
         v: vc,
-        phase: Math.random() * Math.PI * 2,
-        wavePhase: Math.random() * Math.PI * 2,
-        flowRate: 0.3 + Math.random() * 0.34,
-        /* 缠绕基准相位：每丝随机偏移 */
-        twistAng: (Math.random() - 0.5) * CFG.twistJitter * TAU,
-        /* 归一化半径 → 差动旋转的转速差（外圈转得更快） */
-        rNorm: Math.min(1, Math.abs(vc) / (S.offsetMax || 1)),
-        /* 色带相位：让不同丝的色相边界错开 → 交叠处混色 */
-        filPhase: Math.random(),
-        /* 叠加子层：相邻丝分属不同子层 → 交叠处 alpha 真正叠加 */
-        sub: k % Math.max(1, CFG.subLayers),
+        phase: rand() * Math.PI * 2,
+        wavePhase: rand() * Math.PI * 2,
+        flowRate: 0.3 + rand() * 0.34,
+        /* 主丝几乎不缠绕、相位统一 → 高亮连续；伴丝保留随机缠绕与错身 */
+        twistAng: major ? 0 : (rand() - 0.5) * CFG.twistJitter * TAU,
+        rNorm: major ? 0.18 : Math.min(1, Math.abs(vc) / (S.offsetMax || 1)),
+        filPhase: major ? 0 : rand(),
+        sub: major ? 0 : k % Math.max(1, CFG.subLayers),
         parts: [],
       };
       for (j = 0; j < per; j++) {
@@ -853,21 +966,22 @@
           twistAng: sk.twistAng,
           rNorm: sk.rNorm,
           filPhase: sk.filPhase,
-          wob: 0.3 + Math.random() * 0.85,
-          wobAmp: (0.014 + Math.random() * 0.03) * edgeBoost,
+          major: major,
+          wob: 0.3 + rand() * 0.85,
+          wobAmp: (0.014 + rand() * 0.03) * edgeBoost * (major ? 0.35 : 1),
           x: 0,
           y: 0,
           vx: 0,
           vy: 0,
           hx: 0,
           hy: 0,
-          size: 0.8 + Math.random() * 1.7,
-          gap: Math.random() < 0.1,
+          size: 0.8 + rand() * 1.7,
+          gap: major ? false : rand() < 0.1,
           hidden: false,
-          /* 浓度档：径向越靠内越浓 */
-          dep: depthOf(Math.abs(vc * taper) / (S.offsetMax || 1)),
+          /* 浓度档：主丝固定墨核，伴丝按径向判定 */
+          dep: major ? 0 : depthOf(Math.abs(vc * taper) / (S.offsetMax || 1)),
           /* 稳定抖动：决定边界附近的混色归属 */
-          jit: Math.random(),
+          jit: rand(),
           tone: 0,
         };
         /* 涡眼留白：落在涡眼内的粒子不渲染 → 清晰的空洞边界 */
@@ -875,9 +989,10 @@
         var dx = (hp.x - S.eye.x) / S.eye.rx,
           dy = (hp.y - S.eye.y) / S.eye.ry;
         var er = Math.sqrt(dx * dx + dy * dy);
-        if (er < 1.0) {
-          p.hidden = true;
-        } else if (er < 1.45) {
+        if (er < 1.16) {
+          p.hidden = true; // 涡心留白略放大，避免丝线在眼里编成银球
+        } else if (er < 1.48) {
+          p.gap = true; // 眼缘断开 → 涡环有开口，不再闭合
           p.dep = 0; /* 墨核：紧贴涡眼的一圈最浓 */
         } else if (er < 1.85) {
           p.dep = Math.min(1, p.dep); /* 过渡带略浓 */
@@ -893,55 +1008,55 @@
     var nL = Math.round(nDust * (CFG.dustLeft / (CFG.dustLeft + CFG.dustRight)));
     /* 簇心：喷发区不是均匀云，而是一簇簇离散喷发 */
     var clusters = [];
-    for (var ci2 = 0; ci2 < 7; ci2++) clusters.push(0.005 + Math.random() * 0.075);
+    for (var ci2 = 0; ci2 < 9; ci2++) clusters.push(0.005 + rand() * 0.07);
     for (i = 0; i < nL; i++) {
       /* 源点沿骨架左段取样，颗粒再向左扇形炸出 */
-      var r = Math.pow(Math.random(), 1.7) * S.dustR;
-      var th = Math.PI + (Math.random() - 0.5) * 1.95; // 以「向左」为中心 ±56°
+      var r = Math.pow(rand(), 1.7) * S.dustR;
+      var th = Math.PI + (rand() - 0.5) * 1.95; // 以「向左」为中心 ±56°
       parts.push({
         kind: 'dustL',
         src:
-          Math.random() < 0.78
-            ? clusters[(Math.random() * clusters.length) | 0] + (Math.random() - 0.5) * 0.022
-            : Math.random() * 0.11,
+          rand() < 0.78
+            ? clusters[(rand() * clusters.length) | 0] + (rand() - 0.5) * 0.022
+            : rand() * 0.11,
         r: r,
         th: th,
-        phase: Math.random() * Math.PI * 2,
-        flowRate: 0.25 + Math.random() * 0.4,
+        phase: rand() * Math.PI * 2,
+        flowRate: 0.25 + rand() * 0.4,
         x: 0,
         y: 0,
         vx: 0,
         vy: 0,
         hx: 0,
         hy: 0,
-          size: 0.6 + Math.random() * 1.25, // 银河喷发：颗粒更细，靠数量而非大块噪点取胜
+          size: 0.6 + rand() * 1.25, // 银河喷发：颗粒更细，靠数量而非大块噪点取胜
         hidden: false,
         filPhase: 0,
-        jit: Math.random(),
+        jit: rand(),
         dep: depthOf(Math.min(1, r / (S.dustR || 1)) * 1.2),
         tone: 0,
       });
     }
     for (i = nL; i < nDust; i++) {
-      var r2 = Math.pow(Math.random(), 1.8) * S.dustR * 0.98;
-      var th2 = -0.26 + (Math.random() - 0.5) * 2.25; // 以「右上」为中心 ±64°（向右上方炸散，避开下方文字区）
+      var r2 = Math.pow(rand(), 1.8) * S.dustR * 0.98;
+      var th2 = -0.26 + (rand() - 0.5) * 2.25; // 以「右上」为中心 ±64°（向右上方炸散，避开下方文字区）
       parts.push({
         kind: 'dustR',
-        src: 0.8 + Math.random() * 0.19,
+        src: 0.8 + rand() * 0.19,
         r: r2,
         th: th2,
-        phase: Math.random() * Math.PI * 2,
-        flowRate: 0.25 + Math.random() * 0.4,
+        phase: rand() * Math.PI * 2,
+        flowRate: 0.25 + rand() * 0.4,
         x: 0,
         y: 0,
         vx: 0,
         vy: 0,
         hx: 0,
         hy: 0,
-          size: 0.6 + Math.random() * 1.25, // 银河喷发：颗粒更细，靠数量而非大块噪点取胜
+          size: 0.6 + rand() * 1.25, // 银河喷发：颗粒更细，靠数量而非大块噪点取胜
         hidden: false,
         filPhase: 0,
-        jit: Math.random(),
+        jit: rand(),
         dep: depthOf(Math.min(1, r2 / (S.dustR || 1)) * 1.2),
         tone: 0,
       });
@@ -1001,7 +1116,8 @@
   }
   function dustRightHome(p, ts) {
     var sp = spineAt(p.src);
-    var rr = p.r * (1 + Math.sin(ts * p.flowRate + p.phase) * 0.09);
+    /* 右端收敛：把喷发半径压到 55%，只留贴近骨架的几粒微光 */
+    var rr = p.r * CFG.rightDustSpread * (1 + Math.sin(ts * p.flowRate + p.phase) * 0.09);
     var tt = p.th + Math.sin(ts * p.flowRate * 0.7 + p.phase) * 0.1;
     var x = sp.x + Math.cos(tt) * rr,
       y = sp.y + Math.sin(tt) * rr * 0.78;
@@ -1076,18 +1192,18 @@
   }
 
   /* ---------------- 主循环 ---------------- */
-  function frame(now) {
-    S.raf = requestAnimationFrame(frame);
+  function frame(now, once) {
+    if (!once) S.raf = requestAnimationFrame(frame);
     var ctx = S.ctx;
     if (!ctx) return;
-    if (document.hidden) {
+    if (!once && document.hidden) {
       S.last = now;
       stop();
       return;
     }
     // 切到网页标签时 #startPage.hidden=true，但 document.hidden 仍是 false：
     // 不主动停，粒子物理与双 canvas 会继续每帧占满 UI 主线程。
-    if (S.host && S.host.hidden) {
+    if (!once && S.host && S.host.hidden) {
       S.last = now;
       stop();
       return;
@@ -1112,10 +1228,15 @@
       var sp = Math.sqrt(dx * dx + dy * dy);
       m.energy = m.energy * 0.78 + Math.min(1.8, sp / 11) * 0.22;
       m.burst = Math.min(1, sp / 22);
+      /* 指针速度：快划过 → 局部偏暖并提亮；慢停 → 回到冷铂本色 */
+      m.speed = m.speed * 0.72 + (sp / Math.max(0.5, dtN)) * 0.28;
     } else {
       m.energy *= 0.92;
       m.burst *= 0.9;
+      m.speed *= 0.82;
     }
+    m.speedNorm = Math.min(1, m.speed / 26);
+    S.hoverGlow = S.hoverGlow * 0.8 + m.speedNorm * 0.2;
     m.px = m.x;
     m.py = m.y;
 
@@ -1137,6 +1258,12 @@
     if (pulse.life > 0) {
       pulse.t += dt;
       if (pulse.t >= pulse.life) pulse.life = 0;
+    }
+    /* 松手余辉：比涟漪短，留在指尖位置作短暂的暖色余温 */
+    var ag = S.afterglow;
+    if (ag.life > 0) {
+      ag.t += dt;
+      if (ag.t >= ag.life) ag.life = 0;
     }
 
     /* 双相火花：加强点快速外扩并拖出亮线，减弱点减速内收并留下冷色微尘 */
@@ -1210,6 +1337,20 @@
 
       /* 中心抓取：吸向指针 + 环流 + 拖拽惯性；被抓住的丝段暂时放松 home 弹簧 */
       var glow = 0;
+      /* 悬停速度 → 局部色温：快划过的丝段偏暖（琥珀），慢停则回到冷铂 */
+      var hoverWarm = 0;
+      if (m.speedNorm > 0.02) {
+        var whx = p.x - m.x,
+          why = p.y - m.y;
+        var hoverR = R * 0.85;
+        var whd2 = whx * whx + why * why;
+        if (whd2 < hoverR * hoverR) {
+          var hf = 1 - Math.sqrt(whd2) / hoverR;
+          hoverWarm = hf * hf * m.speedNorm * CFG.hoverGain;
+        }
+      }
+      p.hoverTint = hoverWarm;
+      glow = hoverWarm * 0.45;
       if (g.active) {
         var gx = p.x - g.x,
           gy = p.y - g.y;
@@ -1231,6 +1372,8 @@
         }
       }
       var pTint = p.pulseTint ? p.pulseTint * 0.9 : 0;
+      /* 悬停暖色只在没有更强脉冲冷色时接管，避免两种反馈互相抹掉 */
+      if (hoverWarm > Math.abs(pTint)) pTint = hoverWarm;
       if (pulse.life > 0) {
         var pt = pulse.t / pulse.life;
         var pr = pt * CFG.pulseRadius;
@@ -1291,18 +1434,28 @@
     ctx.fillRect(0, 0, S.w, S.h);
     ctx.globalCompositeOperation = 'source-over';
 
-    /* 路径分桶：色调 × 子层 —— 同色分多层，交叠处 alpha 真正叠加 */
+    /* 路径分桶：伴丝按色调 × 子层；主丝独立成桶，单独加亮加粗 */
     var filPaths = new Array(TONE_COUNT * nSub);
+    var majorPaths = new Array(TONE_COUNT);
     var dustPaths = new Array(TONE_COUNT);
+    var dustRPaths = new Array(TONE_COUNT); // 右端微光单独分桶，避免被常驻尘 alpha 拉亮
+    var glintPaths = new Array(TONE_COUNT);
+    var hoverPts = []; // 指针快速划过时的局部高光点（不进常驻粒子场）
     for (var b = 0; b < filPaths.length; b++) filPaths[b] = null;
-    for (var b2 = 0; b2 < dustPaths.length; b2++) dustPaths[b2] = null;
+    for (var b1 = 0; b1 < majorPaths.length; b1++) majorPaths[b1] = null;
+    for (var b2 = 0; b2 < dustPaths.length; b2++) {
+      dustPaths[b2] = null;
+      dustRPaths[b2] = null;
+      glintPaths[b2] = null;
+    }
 
     /* 丝：按 s 连成连续流线；离位过远的点处断开，表现「被撕碎」 */
     var silks = S.silks;
-    var breakAt = 34 + burst * 30;
+    var breakAt = 24 + burst * 20; // 避免离位粒子被连成贯穿涡心的长直线
     for (var s = 0; s < silks.length; s++) {
       var sk = silks[s];
       var pts = sk.parts;
+      var localBreak = sk.major ? breakAt * 1.6 : breakAt;
       var curTone = -1,
         path = null,
         pen = false;
@@ -1314,16 +1467,20 @@
         var q = pts[j];
         var ddx = q.x - q.hx,
           ddy = q.y - q.hy;
-        if (q.hidden || ddx * ddx + ddy * ddy > breakAt * breakAt) {
+        if (q.hidden || ddx * ddx + ddy * ddy > localBreak * localBreak) {
           pen = false;
           continue;
         }
+        if (q.hoverTint > 0.12 && hoverPts.length < 720) hoverPts.push(q);
         var tone = toneOf(q, drift);
         if (tone !== curTone) {
           curTone = tone;
-          path = filPaths[tone * nSub + sk.sub];
-          if (!path) {
-            path = filPaths[tone * nSub + sk.sub] = new Path2D();
+          if (sk.major) {
+            path = majorPaths[tone];
+            if (!path) path = majorPaths[tone] = new Path2D();
+          } else {
+            path = filPaths[tone * nSub + sk.sub];
+            if (!path) path = filPaths[tone * nSub + sk.sub] = new Path2D();
           }
           if (pen) {
             /* 换色但不断线：从上一个锚点续接 → 色相在途中平滑过渡 */
@@ -1363,15 +1520,24 @@
       var w = parts[i2];
       if (w.kind === 'silk' || w.hidden) continue;
       var tone2 = toneOf(w, drift);
-      var dp = dustPaths[tone2];
+      var isRight = w.kind === 'dustR';
+      var dp = isRight ? dustRPaths[tone2] : dustPaths[tone2];
       if (!dp) {
-        dp = dustPaths[tone2] = new Path2D();
+        dp = isRight ? (dustRPaths[tone2] = new Path2D()) : (dustPaths[tone2] = new Path2D());
       }
       var dd = w.x - w.hx,
         de = w.y - w.hy;
       var shattered = dd * dd + de * de > breakAt * breakAt;
-      var sz = w.size * (shattered ? 1.05 : 0.88);
+      /* 三层飞尘：远景更小更暗，近景略大且少量带琥珀微光 */
+      var layerScale = w.dep === 2 ? 0.78 : w.dep === 0 ? 1.08 : 1;
+      var sz = w.size * (shattered ? 1.05 : 0.88) * layerScale;
       dp.rect(w.x - sz * 0.5, w.y - sz * 0.5, sz, sz);
+      if (!isRight && w.dep === 0 && w.jit > 0.86) {
+        var gp = glintPaths[6];
+        if (!gp) gp = glintPaths[6] = new Path2D();
+        var gs = Math.max(0.7, sz * 0.42);
+        gp.rect(w.x - gs * 0.5, w.y - gs * 0.5, gs, gs);
+      }
     }
 
     /* ---- 晕染层：宽线宽 + 低浓度落墨，缓慢消退 → 纸面洇散质感 ----
@@ -1400,6 +1566,12 @@
             if (!bleedFam[famIdx]) bleedFam[famIdx] = new Path2D();
             bleedFam[famIdx].addPath(filPaths[t]);
           }
+          for (var mt = 0; mt < majorPaths.length; mt++) {
+            if (!majorPaths[mt]) continue;
+            var mf = (mt / TONE_DEPTHS) | 0;
+            if (!bleedFam[mf]) bleedFam[mf] = new Path2D();
+            bleedFam[mf].addPath(majorPaths[mt]);
+          }
         }
         /* 族代表色取该族中档（深度 1），线宽取该族最粗档 */
         for (var bf2 = 0; bf2 < TONE_FAMILIES; bf2++) {
@@ -1419,12 +1591,25 @@
             bctx.lineWidth = FIL_WIDTH[toneIdx9 % TONE_DEPTHS] * CFG.bleedWidth;
             bctx.stroke(filPaths[t9]);
           }
+          for (var mt9 = 0; mt9 < majorPaths.length; mt9++) {
+            if (!majorPaths[mt9]) continue;
+            bctx.globalAlpha = CFG.bleedInk;
+            bctx.strokeStyle = tones[mt9];
+            bctx.lineWidth = FIL_WIDTH[mt9 % TONE_DEPTHS] * CFG.bleedWidth;
+            bctx.stroke(majorPaths[mt9]);
+          }
         }
         for (var t5 = 0; t5 < dustPaths.length; t5++) {
-          if (!dustPaths[t5]) continue;
-          bctx.globalAlpha = CFG.dustAlpha;
-          bctx.fillStyle = tones[t5];
-          bctx.fill(dustPaths[t5]);
+          if (dustPaths[t5]) {
+            bctx.globalAlpha = CFG.dustAlpha;
+            bctx.fillStyle = tones[t5];
+            bctx.fill(dustPaths[t5]);
+          }
+          if (dustRPaths[t5]) {
+            bctx.globalAlpha = CFG.dustAlpha * CFG.rightDustGain * 0.55;
+            bctx.fillStyle = tones[t5];
+            bctx.fill(dustRPaths[t5]);
+          }
         }
         bctx.globalAlpha = 1;
       }
@@ -1433,54 +1618,152 @@
     /* ---- 主层：清晰的丝线与飞尘 ---- */
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
+    /* 伴丝：前层保持锐利，后层降 alpha 与线宽 → 真实的前后遮挡而非均匀噪点 */
     for (var t3 = 0; t3 < TONE_COUNT; t3++) {
       var dep3 = t3 % TONE_DEPTHS;
       for (var sl = 0; sl < nSub; sl++) {
         var pth = filPaths[t3 * nSub + sl];
         if (!pth) continue;
-        ctx.globalAlpha = FIL_ALPHA[dep3];
+        var back = sl === nSub - 1 && nSub > 1;
+        ctx.globalAlpha = FIL_ALPHA[dep3] * (back ? CFG.backFade : 1);
         ctx.strokeStyle = tones[t3];
-        ctx.lineWidth = FIL_WIDTH[dep3];
+        ctx.lineWidth = FIL_WIDTH[dep3] * (back ? 0.86 : 1);
         ctx.stroke(pth);
       }
     }
-    /* 暗色主题给象牙墨核叠一层极弱的加色高光：细如金属丝的"流光"，不增加 draw call 类别 */
+    /* 主丝：细而不断的经线。先铺两侧色散边 → 描本体 → 走纤维高光。
+       色散边用同一路径上下微移实现，随丝的走向自然落在两侧，无额外路径桶。 */
+    var warmTone = S.theme === 'dark' ? 7 : 8;
+    var coolTone = S.theme === 'dark' ? 4 : 4;
+    for (var tm = 0; tm < TONE_COUNT; tm++) {
+      var mp = majorPaths[tm];
+      if (!mp) continue;
+      var depm = tm % TONE_DEPTHS;
+      var fiberFam = (tm / TONE_DEPTHS) | 0;
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.lineWidth = FIL_WIDTH[depm] * 1.12 + 1.6;
+      ctx.globalAlpha = CFG.edgeGain;
+      ctx.strokeStyle = tones[warmTone];
+      ctx.translate(0, CFG.edgeOffset);
+      ctx.stroke(mp);
+      ctx.strokeStyle = tones[coolTone];
+      ctx.translate(0, -CFG.edgeOffset * 2);
+      ctx.stroke(mp);
+      ctx.restore();
+
+      ctx.globalAlpha = Math.min(0.7, FIL_ALPHA[depm] * 1.5);
+      ctx.strokeStyle = tones[tm];
+      ctx.lineWidth = FIL_WIDTH[depm] * 1.12;
+      ctx.stroke(mp);
+
+      /* 纤维高光：沿丝方向的细密短划，相位按色族/时间错开，去掉 airbrush 渐变感 */
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = CFG.fiberGain;
+      ctx.strokeStyle = tones[0];
+      ctx.lineWidth = 0.55;
+      ctx.setLineDash([CFG.fiberLen, CFG.fiberGap]);
+      ctx.lineDashOffset = -(ts * CFG.fiberDrift * 1000) + tm * 0.9 + fiberFam * 1.7;
+      ctx.stroke(mp);
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+    /* 墨核加色高光：只描最核心一档，从 0.045 压低避免过曝 */
     if (S.theme === 'dark') {
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = 0.075;
+      ctx.globalAlpha = CFG.coreGain;
       ctx.strokeStyle = tones[0];
-      ctx.lineWidth = FIL_WIDTH[0] * 0.5;
+      ctx.lineWidth = FIL_WIDTH[0] * 0.42;
       for (var sh = 0; sh < nSub; sh++) {
         var corePath = filPaths[sh];
         if (corePath) ctx.stroke(corePath);
       }
+      if (majorPaths[0]) ctx.stroke(majorPaths[0]);
       ctx.restore();
     }
     for (var t4 = 0; t4 < TONE_COUNT; t4++) {
-      if (!dustPaths[t4]) continue;
-      ctx.globalAlpha = DUST_ALPHA[t4 % TONE_DEPTHS];
-      ctx.fillStyle = tones[t4];
-      ctx.fill(dustPaths[t4]);
+      if (dustPaths[t4]) {
+        ctx.globalAlpha = DUST_ALPHA[t4 % TONE_DEPTHS];
+        ctx.fillStyle = tones[t4];
+        ctx.fill(dustPaths[t4]);
+      }
+      if (dustRPaths[t4]) {
+        ctx.globalAlpha = DUST_ALPHA[t4 % TONE_DEPTHS] * CFG.rightDustGain;
+        ctx.fillStyle = tones[t4];
+        ctx.fill(dustRPaths[t4]);
+      }
+    }
+    /* 近景飞尘的琥珀微光：只点缀少数颗粒，避免大面积泛黄 */
+    if (glintPaths[6]) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = S.theme === 'dark' ? 0.24 : 0.12;
+      ctx.fillStyle = tones[6];
+      ctx.fill(glintPaths[6]);
+      ctx.restore();
     }
     ctx.globalAlpha = 1;
 
+    /* 速度高光：指针快划过时附近丝段浮出细密暖点，停下来即散去 */
+    if (hoverPts.length && S.hoverGlow > 0.012) {
+      var hp = new Path2D();
+      for (var hi = 0; hi < hoverPts.length; hi++) {
+        var hq = hoverPts[hi];
+        var hs = 0.7 + hq.hoverTint * 1.1;
+        hp.rect(hq.x - hs * 0.5, hq.y - hs * 0.5, hs, hs);
+      }
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = Math.min(0.42, 0.06 + S.hoverGlow * 0.3);
+      ctx.fillStyle = tones[6];
+      ctx.fill(hp);
+      ctx.restore();
+    }
+
     /* 交互反馈：抓取点的同心光晕 + 双相扩散环 + 两类节点火花 */
-    if (g.active || pulse.life > 0 || sparks.length) {
+    if (g.active || pulse.life > 0 || ag.life > 0 || sparks.length) {
       var pc = PULSE_COLORS[S.theme === 'dark' ? 'dark' : 'light'];
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       if (g.active) {
-        ctx.globalAlpha = 0.12 + g.power * 0.16;
+        /* 按住：光晕收成一枚聚焦的暖核，外圈只留极弱轮廓 */
+        var ac = 0.28 + g.power * 0.34;
+        var ar = 5 + g.power * 6;
+        var agRad = ctx.createRadialGradient(g.x, g.y, 0, g.x, g.y, ar * 2.4);
+        agRad.addColorStop(0, 'rgba(255,248,232,' + ac.toFixed(3) + ')');
+        agRad.addColorStop(0.35, 'rgba(248,206,124,' + (ac * 0.45).toFixed(3) + ')');
+        agRad.addColorStop(1, 'rgba(248,206,124,0)');
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = agRad;
+        ctx.beginPath();
+        ctx.arc(g.x, g.y, ar * 2.4, 0, TAU);
+        ctx.fill();
+        ctx.globalAlpha = 0.18 + g.power * 0.2;
         ctx.strokeStyle = tones[4];
-        ctx.lineWidth = 1;
+        ctx.lineWidth = 0.9;
         ctx.beginPath();
-        ctx.arc(g.x, g.y, 12 + g.power * 12, 0, TAU);
+        ctx.arc(g.x, g.y, 9 + g.power * 7, 0, TAU);
         ctx.stroke();
-        ctx.globalAlpha = 0.08 + g.power * 0.1;
+        ctx.globalAlpha = 0.06 + g.power * 0.08;
         ctx.beginPath();
-        ctx.arc(g.x, g.y, 26 + g.power * 18, 0, TAU);
+        ctx.arc(g.x, g.y, 20 + g.power * 12, 0, TAU);
         ctx.stroke();
+      }
+      if (ag.life > 0) {
+        /* 松手余辉：短促的暖色余温，不与双相涟漪抢焦点 */
+        var at = 1 - ag.t / ag.life;
+        var af = at * at * ag.power * CFG.afterglowGain;
+        var arr = 16 + (1 - at) * 26;
+        var glowRad = ctx.createRadialGradient(ag.x, ag.y, 0, ag.x, ag.y, arr);
+        glowRad.addColorStop(0, 'rgba(248,214,150,' + (af * 0.32).toFixed(3) + ')');
+        glowRad.addColorStop(1, 'rgba(248,214,150,0)');
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = glowRad;
+        ctx.beginPath();
+        ctx.arc(ag.x, ag.y, arr, 0, TAU);
+        ctx.fill();
       }
       if (pulse.life > 0) {
         var pn = Math.max(2, CFG.pulseNodes | 0);
@@ -1514,16 +1797,40 @@
         var colorSet = pc[sk2.kind];
         var col = colorSet[sk2.tone];
         if (sk2.kind === 'boost') {
-          ctx.globalAlpha = fade * 0.78;
+          /* 加强点：更短、更亮的琥珀 streak + 一枚暖白针尖 */
+          var bl = CFG.boostStreak;
+          ctx.globalAlpha = fade * 0.95;
           ctx.strokeStyle = col;
-          ctx.lineWidth = sk2.size;
+          ctx.lineWidth = sk2.size * 1.2;
           ctx.beginPath();
-          ctx.moveTo(sk2.x - sk2.vx * 1.7, sk2.y - sk2.vy * 1.7);
+          ctx.moveTo(sk2.x - sk2.vx * bl, sk2.y - sk2.vy * bl);
           ctx.lineTo(sk2.x, sk2.y);
           ctx.stroke();
+          ctx.globalAlpha = fade * 0.82;
+          ctx.fillStyle = '#FFF6E6';
+          ctx.beginPath();
+          ctx.arc(sk2.x, sk2.y, sk2.size * 0.5, 0, TAU);
+          ctx.fill();
         } else {
-          ctx.globalAlpha = fade * 0.42;
+          /* 减弱点：冷色柔点 + 一小段反向冷雾拖尾 */
+          var tl = CFG.dampTrail;
+          var vn = Math.sqrt(sk2.vx * sk2.vx + sk2.vy * sk2.vy) || 1;
+          var ux2 = sk2.vx / vn,
+            uy2 = sk2.vy / vn;
           ctx.fillStyle = col;
+          for (var tr = 3; tr >= 1; tr--) {
+            ctx.globalAlpha = fade * (0.1 - tr * 0.018);
+            ctx.beginPath();
+            ctx.arc(
+              sk2.x - ux2 * tl * tr * 0.5,
+              sk2.y - uy2 * tl * tr * 0.5,
+              sk2.size * (1.5 - tr * 0.25),
+              0,
+              TAU
+            );
+            ctx.fill();
+          }
+          ctx.globalAlpha = fade * 0.48;
           ctx.beginPath();
           ctx.arc(sk2.x, sk2.y, sk2.size, 0, TAU);
           ctx.fill();
@@ -1580,9 +1887,9 @@
       var base = pulse.seed + (i / pn) * TAU;
       var n = isBoost ? 6 : 4;
       for (var j = 0; j < n; j++) {
-        var a = base + (Math.random() - 0.5) * (isBoost ? 0.2 : 0.32);
-        var speed = ringSpeed * (isBoost ? 1.05 + Math.random() * 0.45 : 0.62 + Math.random() * 0.22);
-        var r0 = 6 + Math.random() * 10;
+        var a = base + (rand() - 0.5) * (isBoost ? 0.2 : 0.32);
+        var speed = ringSpeed * (isBoost ? 1.05 + rand() * 0.45 : 0.62 + rand() * 0.22);
+        var r0 = 6 + rand() * 10;
         sparks.push({
           kind: isBoost ? 'boost' : 'damp',
           x: pulse.x + Math.cos(a) * r0,
@@ -1592,8 +1899,8 @@
           cx: pulse.x,
           cy: pulse.y,
           t: 0,
-          life: CFG.pulseSparkLife * (isBoost ? 0.85 + Math.random() * 0.3 : 1.08 + Math.random() * 0.22),
-          size: isBoost ? 0.9 + Math.random() * 0.8 : 0.8 + Math.random() * 0.9,
+          life: CFG.pulseSparkLife * (isBoost ? 0.85 + rand() * 0.3 : 1.08 + rand() * 0.22),
+          size: isBoost ? 0.9 + rand() * 0.8 : 0.8 + rand() * 0.9,
           tone: (i >> 1) % 2,
         });
       }
@@ -1621,6 +1928,7 @@
     g.vx = g.vy = 0;
     g.power = 0;
     S.pulse.life = 0;
+    S.afterglow.life = 0;
     S.sparks.length = 0;
     S.moved = true;
     if (S.hint) S.hint.classList.add('is-off');
@@ -1639,8 +1947,14 @@
     S.pulse.t = 0;
     S.pulse.life = CFG.pulseLife;
     S.pulse.power = 0.55 + Math.min(1, sp / 16) * 0.45;
-    S.pulse.seed = Math.random() * TAU;
+    S.pulse.seed = rand() * TAU;
     spawnPulseSparks(S.pulse);
+    var ag = S.afterglow;
+    ag.x = g.x;
+    ag.y = g.y;
+    ag.t = 0;
+    ag.life = CFG.afterglowLife;
+    ag.power = 0.5 + Math.min(1, sp / 16) * 0.5;
   }
 
   function onBlur() {
@@ -1664,6 +1978,10 @@
     S.grab.active = false;
     S.grab.id = null;
     S.pulse.life = 0;
+    S.afterglow.life = 0;
+    S.hoverGlow = 0;
+    S.mouse.speed = 0;
+    S.mouse.speedNorm = 0;
     S.sparks.length = 0;
   }
   /** 起始页重新可见时恢复循环（不重建粒子场） */
@@ -1727,6 +2045,18 @@
     }
 
     S.moved = false;
+    /* 固定种子 + 视觉预设：截图可复现，预设可由起始页控件切换 */
+    try {
+      var seedParam = new URLSearchParams(window.location.search).get('liquidSeed');
+      reseed(seedParam == null ? DEFAULT_SEED : Number(seedParam));
+    } catch (_) {
+      reseed(DEFAULT_SEED);
+    }
+    var savedPreset = 'brand';
+    try {
+      savedPreset = localStorage.getItem('mini-browser.liquid-preset.v1') || 'brand';
+    } catch (_) {}
+    applyPreset(savedPreset);
     readTheme();
     resize(true);
 
@@ -1812,6 +2142,11 @@
     silkCount: function () {
       return S.silks.length;
     },
+    majorSilkCount: function () {
+      var n = 0;
+      for (var i = 0; i < S.silks.length; i++) if (S.silks[i].major) n++;
+      return n;
+    },
     energy: function () {
       return S.mouse.energy;
     },
@@ -1832,8 +2167,61 @@
     theme: function () {
       return S.theme;
     },
+    preset: function () {
+      return S.preset;
+    },
+    presets: function () {
+      return Object.keys(PRESETS);
+    },
+    setPreset: function (name) {
+      if (!PRESETS[name]) return false;
+      applyPreset(name);
+      try {
+        localStorage.setItem('mini-browser.liquid-preset.v1', name);
+      } catch (_) {}
+      reseed(activeSeed);
+      S.parts = [];
+      resize(true);
+      return true;
+    },
+    seed: function () {
+      return activeSeed;
+    },
+    reseed: function (n) {
+      reseed(n);
+      S.parts = [];
+      resize(true);
+    },
+    hoverState: function () {
+      return {
+        speed: +S.mouse.speedNorm.toFixed(3),
+        glow: +S.hoverGlow.toFixed(3),
+        afterglow: S.afterglow.life > 0,
+      };
+    },
+    /** 调试：粒子场指纹（只取构造参数，不受时间演化影响） */
+    fingerprint: function () {
+      var h = 0;
+      for (var i = 0; i < S.parts.length; i++) {
+        var p = S.parts[i];
+        h = (h * 31 + Math.round((p.sBase || p.src || 0) * 1000) + Math.round((p.vc || p.r || 0) * 1000)) | 0;
+      }
+      return h;
+    },
     running: function () {
       return !!S.raf;
+    },
+    /** 验收专用：窗口不可见时强制推进 n 帧并导出画布 PNG（不启动 RAF） */
+    snapshot: function (n) {
+      if (!S.canvas || !S.ctx) return null;
+      var count = Math.max(1, Math.min(240, n || 120));
+      var t = performance.now();
+      S.last = 0;
+      for (var i = 0; i < count; i++) {
+        t += 16.7;
+        frame(t, true);
+      }
+      return S.canvas.toDataURL('image/png');
     },
     /** 立即停转（供切标签等显式调用，不必等下一帧命中 hidden 判断） */
     stop: stop,

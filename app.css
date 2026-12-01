@@ -34,7 +34,7 @@
      让两种模式看起来是同一款产品（品牌色 --brand/--warm 由主题块提供）。
      只在此「定义」，具体小点缀在各模式内克制引用。 */
   --energy-gradient: linear-gradient(135deg, var(--brand), var(--warm));
-  --view-xfade: var(--dur-3) var(--ease-out);
+  --view-xfade: 200ms var(--ease-out);
 }
 
 /* ==================== 主题变量 ==================== */
@@ -83,6 +83,13 @@ html[data-theme='dark'] {
     transparent 70%
   );
   --lume-shadow-layer: linear-gradient(transparent, transparent);
+  /* 丝带背后的局部光池：把墨迹从「浮在平底上」改成「落在空间里」 */
+  --lume-ribbon: radial-gradient(
+    ellipse 30% 30% at 72% 30%,
+    rgba(190, 214, 245, 0.12) 0%,
+    rgba(190, 214, 245, 0.04) 42%,
+    transparent 76%
+  );
 }
 html[data-theme='light'] {
   --bg: #eceff4;
@@ -132,6 +139,12 @@ html[data-theme='light'] {
     ellipse 96% 100% at 0% 100%,
     rgba(118, 106, 86, 0.075) 0%,
     transparent 74%
+  );
+  --lume-ribbon: radial-gradient(
+    ellipse 30% 30% at 72% 30%,
+    rgba(255, 242, 210, 0.3) 0%,
+    rgba(255, 242, 210, 0.1) 42%,
+    transparent 76%
   );
 }
 
@@ -3340,7 +3353,7 @@ html[data-theme='dark'] .frames {
   --ink-3: #6e685e;
   --rule: rgba(27, 24, 19, 0.13);
   --rule-2: rgba(27, 24, 19, 0.3);
-  --ghost: rgba(27, 24, 19, 0.052);
+  --ghost: rgba(27, 24, 19, 0.032);
   --chip: #1b1813;
   --chip-ink: #f4f1ea;
   /* 文字光晕：首屏墨迹会漂到顶栏与眉标下方，纯色字压在亮带上会糊掉。
@@ -3366,7 +3379,7 @@ html[data-theme='dark'] .start {
   --ink-3: #8b8478;
   --rule: rgba(240, 235, 225, 0.13);
   --rule-2: rgba(240, 235, 225, 0.3);
-  --ghost: rgba(240, 235, 225, 0.048);
+  --ghost: rgba(240, 235, 225, 0.026);
   --chip: #f0ebe1;
   --chip-ink: #15130f;
   --halo: rgba(15, 13, 10, 0.92);
@@ -3426,7 +3439,7 @@ html[data-theme='dark'] .lb__paper {
   transform: translate(-50%, -50%);
   z-index: 1;
   font-family: Georgia, 'Times New Roman', 'Songti SC', STSong, serif;
-  font-size: clamp(140px, 27vw, 470px);
+  font-size: clamp(160px, 36vw, 560px);
   font-weight: 400;
   letter-spacing: 0.01em;
   line-height: 0.9;
@@ -3442,6 +3455,15 @@ html[data-theme='dark'] .lb__paper {
   inset: 0;
   z-index: 2;
   pointer-events: none;
+}
+/* 墨迹背后的局部光池：z-index -1 保证只在画布下方，不污染标题层 */
+.lb__stage::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: var(--lume-ribbon);
 }
 #lbCanvas {
   display: block;
@@ -3613,9 +3635,15 @@ html[data-theme='dark'] .lb__paper {
   /* 与 AI 曜环共用蓝→橙能量渐变：编辑页的「通电点」，骨架仍是纸感墨色 */
   background: var(--energy-gradient);
 }
+/* 墨迹左下尾端现在会压到标题上缘；把眉标右移，避开最亮的一段丝束 */
+@media (min-width: 900px) {
+  .lb__eyebrow {
+    margin-left: clamp(120px, 22vw, 320px);
+  }
+}
 .lb__title {
   margin: 16px 0 0;
-  font-size: clamp(44px, 7.6vw, 112px);
+  font-size: clamp(44px, 7.1vw, 104px);
   line-height: 0.92;
   letter-spacing: -0.042em;
   font-weight: 800;
@@ -3634,11 +3662,20 @@ html[data-theme='dark'] .lb__paper {
   max-width: 400px;
   padding-bottom: 6px;
 }
+/* 说明块上方一道短细线：把文字从墨迹背景里"框"出来，而不是浮在画面上 */
+.lb__aside::before {
+  content: '';
+  display: block;
+  width: 42px;
+  height: 1px;
+  margin-bottom: 18px;
+  background: var(--rule-2);
+}
 .lb__para {
   margin: 0 0 20px;
   font-size: var(--fs-md);
-  line-height: 1.85;
-  color: var(--ink-2);
+  line-height: 1.72;
+  color: var(--ink);
 }
 .lb__row {
   display: flex;
@@ -3657,11 +3694,13 @@ html[data-theme='dark'] .lb__paper {
   padding: 12px 20px;
   cursor: pointer;
   font-size: var(--fs-md);
-  font-weight: 600;
+  font-weight: 700;
   letter-spacing: 0.03em;
+  box-shadow: 0 0 0 1px var(--brand-ring);
   transition:
     transform 0.16s ease,
-    opacity 0.16s ease;
+    opacity 0.16s ease,
+    box-shadow 0.16s ease;
 }
 .lb__solid:hover {
   transform: translateY(-2px);
@@ -3690,14 +3729,18 @@ html[data-theme='dark'] .lb__paper {
   border-bottom: 1px solid var(--rule-2);
   padding: 0 0 3px;
   cursor: pointer;
-  color: var(--ink);
+  /* 次操作：字重与色阶都让一档，主按钮 .lb__solid 成为唯一焦点 */
+  color: var(--ink-2);
   font-size: var(--fs-md);
-  font-weight: 600;
+  font-weight: 500;
   letter-spacing: 0.02em;
-  transition: border-color var(--dur-2) var(--ease-out);
+  transition:
+    border-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out);
 }
 .lb__link:hover {
   border-color: var(--ink);
+  color: var(--ink);
 }
 .lb__sign {
   margin: 26px 0 0;
@@ -3758,12 +3801,12 @@ html[data-theme='dark'] .lb__paper {
     max-width: 320px;
   }
   .lb__title {
-    font-size: clamp(44px, 7.2vw, 112px);
+    font-size: clamp(44px, 6.8vw, 104px);
   }
 }
 @media (max-width: 1180px) {
   .lb__title {
-    font-size: clamp(44px, 6.9vw, 90px);
+    font-size: clamp(44px, 6.6vw, 86px);
   }
 }
 
@@ -3840,6 +3883,60 @@ html[data-theme='dark'] .lb__paper {
 }
 .lb__hint.is-off {
   opacity: 0;
+}
+
+/* 墨迹视觉预设：收进顶栏工具区，不遮挡雕塑与标题 */
+.lb__presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-pill);
+  background: var(--ghost);
+  opacity: 0.6;
+  transition: opacity var(--dur-2) var(--ease-out), border-color var(--dur-2) var(--ease-out);
+}
+.lb__presets:hover,
+.lb__presets:focus-within {
+  opacity: 1;
+  border-color: var(--rule-2);
+}
+.lb__presets-k {
+  display: none;
+}
+.lb__presets button {
+  padding: 2px var(--sp-2);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink-3);
+  font: inherit;
+  font-size: var(--fs-xs);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  transition: color var(--dur-1) var(--ease-out), background var(--dur-1) var(--ease-out);
+}
+.lb__presets button:hover {
+  color: var(--ink);
+}
+.lb__presets button.on {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+.lb__presets button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+@media (max-width: 900px) {
+  .lb__presets {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb__presets {
+    transition: none;
+  }
 }
 
 /* ---------- 功能区 ---------- */
