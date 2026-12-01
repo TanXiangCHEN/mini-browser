@@ -4203,11 +4203,21 @@ function renderStartPage() {
           <stop offset="0.7" stop-color="var(--warm-strong)" stop-opacity="0.8" />
           <stop offset="1" stop-color="var(--warm)" stop-opacity="0" />
         </linearGradient>
+        <linearGradient id="aiInkCore" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="var(--warm)" stop-opacity="0" />
+          <stop offset="0.28" stop-color="var(--warm)" stop-opacity="0.6" />
+          <stop offset="0.5" stop-color="#fff4e6" stop-opacity="1" />
+          <stop offset="0.72" stop-color="var(--warm-strong)" stop-opacity="0.7" />
+          <stop offset="1" stop-color="var(--warm)" stop-opacity="0" />
+        </linearGradient>
         <filter id="aiInkGlow" x="-20%" y="-40%" width="140%" height="180%">
           <feGaussianBlur stdDeviation="6" result="b" />
           <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
         </filter>
-      </defs><g class="ai-hero__ink-group"></g><g class="ai-hero__motes" aria-hidden="true"></g></svg>
+        <filter id="aiInkBloom" x="-40%" y="-80%" width="180%" height="260%">
+          <feGaussianBlur stdDeviation="18" />
+        </filter>
+      </defs><g class="ai-hero__ink-halo"></g><g class="ai-hero__ink-group"></g><g class="ai-hero__ink-core"></g><g class="ai-hero__ink-flow"></g><g class="ai-hero__motes" aria-hidden="true"></g></svg>
       <div class="ai-hero__glow" aria-hidden="true"></div>
       <div class="ai-hero__mark" aria-hidden="true"><img src="app/brand.png" alt="" /></div>
       <div class="ai-hero__eyebrow">本地优先 · 零上传</div>
@@ -4520,22 +4530,58 @@ function renderStartPage() {
         }
       });
     }
-    // 静态暖色墨迹：复用浏览模式骨架（纯函数，零 rAF），注入一次即可
+    // 暖色丝带：复用浏览模式骨架（纯函数、零 rAF），一次注入四层——
+    // 光雾底 / 11 股纤维 / 高光芯线 / 沿路径奔跑的光点。动效全交给 CSS。
     const inkGroup = hero.querySelector('.ai-hero__ink-group');
     if (inkGroup && typeof window.__liquid?.aiSpinePaths === 'function') {
-      const paths = window.__liquid.aiSpinePaths(1000, 420, 7);
       const ns = 'http://www.w3.org/2000/svg';
-      const frag = document.createDocumentFragment();
-      for (const d of paths) {
+      const paths = window.__liquid.aiSpinePaths(1000, 420, 11);
+      const mkPath = (d, cls, width, stroke) => {
         const p = document.createElementNS(ns, 'path');
         p.setAttribute('d', d);
+        p.setAttribute('class', cls);
         p.setAttribute('fill', 'none');
-        p.setAttribute('stroke', 'url(#aiInkStroke)');
-        p.setAttribute('stroke-width', '1.6');
+        p.setAttribute('stroke', stroke);
+        p.setAttribute('stroke-width', String(width));
         p.setAttribute('stroke-linecap', 'round');
-        frag.appendChild(p);
+        return p;
+      };
+      const halo = hero.querySelector('.ai-hero__ink-halo');
+      const haloFrag = document.createDocumentFragment();
+      for (const d of window.__liquid.aiSpinePaths(1000, 420, 3)) {
+        haloFrag.appendChild(mkPath(d, 'ai-ink-halo__path', 16, 'url(#aiInkStroke)'));
       }
+      halo?.appendChild(haloFrag);
+      const frag = document.createDocumentFragment();
+      paths.forEach((d, i) => {
+        const p = mkPath(d, 'ai-ink-fiber', i === 5 ? 2.2 : 1.45, 'url(#aiInkStroke)');
+        p.style.setProperty('--fiber', String(i));
+        frag.appendChild(p);
+      });
       inkGroup.appendChild(frag);
+      const core = hero.querySelector('.ai-hero__ink-core');
+      if (core) {
+        const coreFrag = document.createDocumentFragment();
+        [4, 5, 6].forEach((i) => {
+          const p = mkPath(paths[i], 'ai-ink-core__path', 1.15, 'url(#aiInkCore)');
+          p.style.setProperty('--fiber', String(i));
+          coreFrag.appendChild(p);
+        });
+        core.appendChild(coreFrag);
+      }
+      const flow = hero.querySelector('.ai-hero__ink-flow');
+      if (flow) {
+        const flowFrag = document.createDocumentFragment();
+        [1, 5, 9].forEach((i, k) => {
+          const dot = document.createElementNS(ns, 'circle');
+          dot.setAttribute('class', 'ai-ink-flow__dot');
+          dot.setAttribute('r', k === 1 ? '3.2' : '2.2');
+          dot.style.setProperty('--fiber', String(k));
+          dot.style.offsetPath = `path('${paths[i]}')`;
+          flowFrag.appendChild(dot);
+        });
+        flow.appendChild(flowFrag);
+      }
       hero.dataset.inkReady = '1';
     }
 
