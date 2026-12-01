@@ -9,7 +9,8 @@
  *       ③ 卷曲涡环 —— 丝缕上扬成浪尖并绕出一枚涡眼空腔
  *       ④ 炸散区 —— 丝缕末端分离成游离颗粒
  *   · 鼠标划过时丝缕被斥力撕开、碎成粒子，随后重新聚拢
- *   · 按住丝束中心可拖拽塑形：吸力汇聚 + 环流 + 惯性跟随；松手放出扩散涟漪
+ *   · 按住丝束中心可拖拽塑形：吸力汇聚 + 环流 + 惯性跟随；松手放出双相扩散涟漪
+ *     —— 圈上交替出现暖色「加强点」（外推 + 亮线火花）与冷色「减弱点」（内收 + 微尘）
  *   · 编辑式版面：底部左为超大无衬线 + 衬线斜体两行错位标题，右为说明与行动点
  *
  * 几何模型：
@@ -89,42 +90,52 @@
     pulseLife: 620, // 松手涟漪时长 ms
     pulseRadius: 390, // 涟漪最终半径 px
     pulseGain: 1.0, // 涟漪冲量系数
-    fade: 0.05, // 每帧擦除强度（拖尾长度）
+    /* --- 双相涟漪：加强点向外迸发 / 减弱点向内收束 --- */
+    pulseNodes: 8, // 圈上节点数：偶数为加强点，奇数为减弱点
+    pulseSpin: 0.95, // 节点随涟漪推进旋转的弧度
+    pulseNodeArc: 0.34, // 节点环弧宽（弧度）
+    pulseBoostWidth: 56, // 加强点径向作用带 px
+    pulseDampWidth: 64, // 减弱点径向作用带 px
+    pulseBoostGain: 1.45, // 加强点外推系数
+    pulseDampGain: 0.85, // 减弱点内收系数
+    pulseSparkLife: 560, // 节点火花寿命 ms
+    fade: 0.043, // 每帧擦除强度（越小拖尾越长，"丝绢流光"靠拖尾支撑）
     perSilk: 24, // 每根丝上的粒子数（越少丝越多）
     spineSamples: 1800, // 骨架密集采样数
     spineLUT: 560, // 骨架等弧长查找表长度
-    dustLeft: 0.27, // 左侧喷发粒子占比
-    dustRight: 0.17, // 右侧炸散粒子占比
-    offsetRatio: 0.075, // 丝束半厚 / spineH（实测中段丝束约 150px 高）
+    /* 银河喷发：飞尘占比从 44% 提到 60%，丝条数下降约 1/4 */
+    dustLeft: 0.34, // 左侧喷发粒子占比
+    dustRight: 0.26, // 右侧炸散粒子占比
+    offsetRatio: 0.082, // 丝束半厚 / spineH（边缘更修长）
     curveClamp: 1.15, // 偏移/曲率半径 的上限（>1 允许内侧交叠编织）
-    waveFreq: 28.0, // 丝沿弧向的波动频率（每根丝相位不同 → 波浪丝）
-    waveRatio: 0.022, // 沿弧向波动幅度 / spineH
-    edgeTaper: 0.16, // 丝束在两端的收窄比例
-    /* --- 扭曲：缠绕 --- */
-    twistTurns: 1.25, // 丝束沿弧向缠绕的圈数（>1 才有编织感）
-    twistSpread: 0.55, // 差动旋转：外圈比内圈多转的圈数比例
-    twistDepth: 0.6, // 切向错身幅度（相对法向偏移）
-    twistJitter: 0.3, // 每根丝的随机缠绕相位（圈）
+    waveFreq: 22.0, // 丝沿弧向的波动频率（降低 → 长波纹而非碎噪）
+    waveRatio: 0.018, // 沿弧向波动幅度 / spineH
+    edgeTaper: 0.11, // 丝束在两端的收窄比例（收窄更缓 → 边缘更长）
+    /* --- 扭曲：缠绕（收敛交叉噪点，保留轻微编织） --- */
+    twistTurns: 1.08,
+    twistSpread: 0.46,
+    twistDepth: 0.5,
+    twistJitter: 0.22,
     /* --- 扭曲：整体流动畸变 --- */
     warpFreq: 3.1, // 扭曲场特征频率（波长 ≈ 1500 / warpFreq px）
-    warpAmp: 26, // 整体流动畸变幅度（px）
+    warpAmp: 22, // 整体流动畸变幅度（px）
     warpSpeed: 0.22, // 整体流动畸变的时间流速
     /* --- 多元色 --- */
     hueFreq: 1.05, // 色相沿弧向循环的圈数（1 = 整条墨迹走完一轮色环）
-    familyMix: 0.34, // 边界处的混色概率（避免硬分界）
-    familyDrift: 0.035, // 色环沿弧向的漂移速度（圈/秒）
+    familyMix: 0.3, // 边界处的混色概率（避免硬分界）
+    familyDrift: 0.028, // 色环沿弧向的漂移速度（圈/秒）
     /* --- 叠加 --- */
     subLayers: 2, // 同色再分层 → 交叠处 alpha 真正叠加
     /* --- 晕染 --- */
     bleedEnabled: true, // 晕染层总开关（性能敏感时可关）
     bleedInterval: 3, // 落墨降频：每 N 帧落一次墨（淡化仍每帧做，稳态浓度不变）
-    bleedWidth: 4.4, // 晕染层线宽倍数（墨在纸上洇开的毛边）
-    bleedInk: 0.019, // 晕染层每次落墨浓度
+    bleedWidth: 5.0, // 晕染层线宽倍数（柔化丝绢边缘）
+    bleedInk: 0.017, // 晕染层每次落墨浓度
     bleedFade: 0.03, // 晕染层消退速度（越小晕越持久）
-    bleedBlur: 1.2, // 晕染层 CSS 模糊半径 px（低分辨率上采样已提供主要柔化）
+    bleedBlur: 1.45, // 晕染层 CSS 模糊半径 px（低分辨率上采样已提供主要柔化）
     bleedMix: 0.92, // 晕染层整体不透明度
     bleedScale: 0.42, // 晕染层离屏分辨率比例（放大即自然柔化）
-    dustAlpha: 0.07, // 飞尘在晕染层的浓度
+    dustAlpha: 0.09, // 飞尘在晕染层的浓度（银河喷发需要更亮的尘雾底）
     maxDpr: 1.75, // 墨迹为柔和艺术效果，无需 2x 锐度；描边成本随像素面积线性上升
   };
 
@@ -204,10 +215,17 @@
     '#6B5296',
   ];
 
+  /* 双相涟漪色：加强＝暖色迸发，减弱＝冷色收束。浅色主题改用更浓的颜料色。 */
+  var PULSE_COLORS = {
+    dark: { boost: ['#F8CE7C', '#DEC9F2'], damp: ['#74B4D2', '#6B5296'] },
+    light: { boost: ['#B65320', '#7C2E0E'], damp: ['#2F557A', '#466136'] },
+  };
+
   /* 浓度档 → 透明度 / 线宽（越靠核心越浓、越粗） */
-  var FIL_ALPHA = [0.44, 0.26, 0.125];
-  var FIL_WIDTH = [0.95, 0.66, 0.44];
-  var DUST_ALPHA = [0.4, 0.23, 0.115];
+  /* 丝绢流光：核心更细更亮，中/边缘档更淡更长；飞尘变多后单颗浓度相应下调 */
+  var FIL_ALPHA = [0.54, 0.235, 0.095];
+  var FIL_WIDTH = [0.82, 0.58, 0.38];
+  var DUST_ALPHA = [0.36, 0.2, 0.09];
 
   /* Path2D.addPath 支持检测（晕染层族级归并依赖它） */
   var HAS_ADDPATH = typeof Path2D !== 'undefined' && typeof Path2D.prototype.addPath === 'function';
@@ -328,7 +346,8 @@
       vy: 0,
       power: 0,
     },
-    pulse: { x: -9999, y: -9999, t: 0, life: 0, power: 0 },
+    pulse: { x: -9999, y: -9999, t: 0, life: 0, power: 0, seed: 0 },
+    sparks: [], // 双相涟漪的临时火花（不参与 silk/dust 常驻粒子场）
     raf: 0,
     last: 0,
     theme: 'dark',
@@ -451,7 +470,7 @@
     S.spineH = S.spineW * (aspect < 1.05 ? 1.0513 : 0.78);
     S.spineX0 = W * (aspect < 1.05 ? 0.04 : 0.076);
     S.spineBaseY = H * (aspect < 1.05 ? 0.26 : 0.348);
-    S.dustR = Math.min(W * (aspect < 1.05 ? 0.115 : 0.085), H * (aspect < 1.05 ? 0.145 : 0.105));
+    S.dustR = Math.min(W * (aspect < 1.05 ? 0.125 : 0.095), H * (aspect < 1.05 ? 0.155 : 0.115));
     S.offsetMax = S.spineH * CFG.offsetRatio;
 
     var CP = SPINE_CP;
@@ -773,6 +792,10 @@
     var u = p.kind === 'silk' ? p.sBase : p.src;
     var band = u * CFG.hueFreq * TONE_FAMILIES + p.filPhase + drift + (p.toneShift || 0);
     var fam = familyOfBand(band, p.jit);
+    /* 双相脉冲期间临时改写色族，让加强/减弱区域一眼可分；强度衰减后自动回归本色 */
+    var tint = p.pulseTint || 0;
+    if (tint > 0.08) fam = p.jit > 0.46 ? 3 : 2; // 加强：琥珀 / 淡紫
+    else if (tint < -0.08) fam = p.jit > 0.72 ? 0 : 1; // 减弱：象牙 / 冷青
     return fam * TONE_DEPTHS + p.dep;
   }
 
@@ -890,7 +913,7 @@
         vy: 0,
         hx: 0,
         hy: 0,
-        size: 0.85 + Math.random() * 1.75,
+          size: 0.6 + Math.random() * 1.25, // 银河喷发：颗粒更细，靠数量而非大块噪点取胜
         hidden: false,
         filPhase: 0,
         jit: Math.random(),
@@ -914,7 +937,7 @@
         vy: 0,
         hx: 0,
         hy: 0,
-        size: 0.85 + Math.random() * 1.75,
+          size: 0.6 + Math.random() * 1.25, // 银河喷发：颗粒更细，靠数量而非大块噪点取胜
         hidden: false,
         filPhase: 0,
         jit: Math.random(),
@@ -992,8 +1015,9 @@
 
   /* ---------------- 尺寸 ---------------- */
   function density(w, h) {
-    var n = Math.round((w * h) / 150);
-    return clamp(n, 3200, 12000);
+    // 银河喷发：总量提高约 8%，但丝条数下降、飞尘占比上升，开销仍以廉价的 rect 为主
+    var n = Math.round((w * h) / 140);
+    return clamp(n, 3600, 13200);
   }
   /** force=true 时忽略尺寸缓存（画布被重新创建后必须重设 width/height） */
   function resize(force) {
@@ -1114,6 +1138,31 @@
       if (pulse.t >= pulse.life) pulse.life = 0;
     }
 
+    /* 双相火花：加强点快速外扩并拖出亮线，减弱点减速内收并留下冷色微尘 */
+    var sparks = S.sparks;
+    for (var si = sparks.length - 1; si >= 0; si--) {
+      var sp2 = sparks[si];
+      sp2.t += dt;
+      if (sp2.t >= sp2.life) {
+        sparks.splice(si, 1);
+        continue;
+      }
+      var sd = Math.pow(sp2.kind === 'boost' ? 0.968 : 0.94, dtN);
+      sp2.vx *= sd;
+      sp2.vy *= sd;
+      if (sp2.kind === 'damp') {
+        var sx = sp2.x - sp2.cx,
+          sy = sp2.y - sp2.cy;
+        var sr = Math.sqrt(sx * sx + sy * sy) || 1;
+        sp2.vx -= (sx / sr) * 0.16 * dtN;
+        sp2.vy -= (sy / sr) * 0.16 * dtN;
+        sp2.vx += (-sy / sr) * 0.05 * dtN;
+        sp2.vy += (sx / sr) * 0.05 * dtN;
+      }
+      sp2.x += sp2.vx * dtN;
+      sp2.y += sp2.vy * dtN;
+    }
+
     var curlGain = CFG.curlGain;
     var damping = Math.pow(CFG.damping, dtN);
     var mouseGain = CFG.mouseGain * m.energy;
@@ -1180,21 +1229,37 @@
           k *= 1 - 0.7 * gf;
         }
       }
+      var pTint = p.pulseTint ? p.pulseTint * 0.9 : 0;
       if (pulse.life > 0) {
-        var pr = (pulse.t / pulse.life) * CFG.pulseRadius;
+        var pt = pulse.t / pulse.life;
+        var pr = pt * CFG.pulseRadius;
         var qx = p.x - pulse.x,
           qy = p.y - pulse.y;
         var qd = Math.sqrt(qx * qx + qy * qy) || 1;
-        var bandD = Math.abs(qd - pr);
-        if (bandD < 46) {
-          var wf = (1 - bandD / 46) * (1 - pulse.t / pulse.life) * pulse.power;
-          ax += (qx / qd) * wf * CFG.pulseGain * 7;
-          ay += (qy / qd) * wf * CFG.pulseGain * 7;
-          if (wf > glow) glow = wf;
+        /* 节点沿圈缓慢旋转；cos 的正负半周分别落在加强点与减弱点上 */
+        var wave = Math.cos(CFG.pulseNodes * (Math.atan2(qy, qx) - pulse.seed - pt * CFG.pulseSpin));
+        var lobe = wave * wave;
+        var boostBand = Math.max(0, 1 - Math.abs(qd - pr) / CFG.pulseBoostWidth);
+        var dampBand = Math.max(0, 1 - Math.abs(qd - pr) / CFG.pulseDampWidth);
+        var boost = wave > 0 ? lobe * boostBand * pulse.power : 0;
+        var damp = wave < 0 ? lobe * dampBand * pulse.power : 0;
+        if (boost > 0.002 || damp > 0.002) {
+          var ux = qx / qd,
+            uy = qy / qd;
+          var push = (boost * CFG.pulseBoostGain - damp * CFG.pulseDampGain) * CFG.pulseGain * 9;
+          ax += ux * push;
+          ay += uy * push;
+          /* 减弱点附带轻微切向收束，让丝束像被"捻"回去 */
+          ax += -uy * damp * CFG.pulseGain * 2.4;
+          ay += ux * damp * CFG.pulseGain * 2.4;
+          if (boost > 0) pTint = boost;
+          else if (damp > 0) pTint = -damp;
+          glow = Math.max(glow, boost, damp * 0.55);
         }
       }
       /* 局部色相偏移：被抓住的丝段颜色加速流转，松手后缓慢回落 */
-      p.toneShift = Math.max(p.toneShift ? p.toneShift * 0.92 : 0, glow * 0.85);
+      p.pulseTint = pTint;
+      p.toneShift = Math.max(p.toneShift ? p.toneShift * 0.92 : 0, glow * 0.7);
 
       ax += (h.x - p.x) * k;
       ay += (h.y - p.y) * k;
@@ -1378,6 +1443,19 @@
         ctx.stroke(pth);
       }
     }
+    /* 暗色主题给象牙墨核叠一层极弱的加色高光：细如金属丝的"流光"，不增加 draw call 类别 */
+    if (S.theme === 'dark') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.075;
+      ctx.strokeStyle = tones[0];
+      ctx.lineWidth = FIL_WIDTH[0] * 0.5;
+      for (var sh = 0; sh < nSub; sh++) {
+        var corePath = filPaths[sh];
+        if (corePath) ctx.stroke(corePath);
+      }
+      ctx.restore();
+    }
     for (var t4 = 0; t4 < TONE_COUNT; t4++) {
       if (!dustPaths[t4]) continue;
       ctx.globalAlpha = DUST_ALPHA[t4 % TONE_DEPTHS];
@@ -1386,8 +1464,9 @@
     }
     ctx.globalAlpha = 1;
 
-    /* 交互反馈：抓取点的同心光晕 + 松手扩散环 */
-    if (g.active || pulse.life > 0) {
+    /* 交互反馈：抓取点的同心光晕 + 双相扩散环 + 两类节点火花 */
+    if (g.active || pulse.life > 0 || sparks.length) {
+      var pc = PULSE_COLORS[S.theme === 'dark' ? 'dark' : 'light'];
       ctx.save();
       ctx.globalCompositeOperation = 'lighter';
       if (g.active) {
@@ -1403,17 +1482,51 @@
         ctx.stroke();
       }
       if (pulse.life > 0) {
-        var rr = (pulse.t / pulse.life) * CFG.pulseRadius;
-        var ra = (1 - pulse.t / pulse.life) * 0.42 * pulse.power;
-        ctx.globalAlpha = ra;
-        ctx.strokeStyle = tones[4];
-        ctx.lineWidth = 1.1;
-        ctx.beginPath();
-        ctx.arc(pulse.x, pulse.y, rr, 0, TAU);
-        ctx.stroke();
-        ctx.globalAlpha = ra * 0.32;
-        ctx.lineWidth = 4;
-        ctx.stroke();
+        var pn = Math.max(2, CFG.pulseNodes | 0);
+        var pt2 = pulse.t / pulse.life;
+        var rr = pt2 * CFG.pulseRadius;
+        var ra = (1 - pt2) * 0.62 * pulse.power;
+        var phase2 = pulse.seed + pt2 * CFG.pulseSpin;
+        for (var ni = 0; ni < pn; ni++) {
+          var isBoost = ni % 2 === 0;
+          var na = phase2 + (ni / pn) * TAU;
+          ctx.globalAlpha = ra * (isBoost ? 0.9 : 0.44);
+          ctx.strokeStyle = pc[isBoost ? 'boost' : 'damp'][(ni >> 1) % 2];
+          ctx.lineWidth = isBoost ? 1.8 : 1;
+          ctx.beginPath();
+          ctx.arc(pulse.x, pulse.y, rr, na - CFG.pulseNodeArc, na + CFG.pulseNodeArc);
+          ctx.stroke();
+          /* 节点刻度：加强点向外长针，减弱点向内短针 */
+          var r0 = rr + (isBoost ? 2 : -9);
+          var r1 = rr + (isBoost ? 11 : -1);
+          ctx.globalAlpha = ra * (isBoost ? 0.8 : 0.38);
+          ctx.beginPath();
+          ctx.moveTo(pulse.x + Math.cos(na) * r0, pulse.y + Math.sin(na) * r0);
+          ctx.lineTo(pulse.x + Math.cos(na) * r1, pulse.y + Math.sin(na) * r1);
+          ctx.stroke();
+        }
+      }
+      /* 火花绘制：加强＝暖色亮线，减弱＝冷色柔点 */
+      for (var sj = 0; sj < sparks.length; sj++) {
+        var sk2 = sparks[sj];
+        var fade = 1 - sk2.t / sk2.life;
+        var colorSet = pc[sk2.kind];
+        var col = colorSet[sk2.tone];
+        if (sk2.kind === 'boost') {
+          ctx.globalAlpha = fade * 0.78;
+          ctx.strokeStyle = col;
+          ctx.lineWidth = sk2.size;
+          ctx.beginPath();
+          ctx.moveTo(sk2.x - sk2.vx * 1.7, sk2.y - sk2.vy * 1.7);
+          ctx.lineTo(sk2.x, sk2.y);
+          ctx.stroke();
+        } else {
+          ctx.globalAlpha = fade * 0.42;
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(sk2.x, sk2.y, sk2.size, 0, TAU);
+          ctx.fill();
+        }
       }
       ctx.restore();
     }
@@ -1455,6 +1568,38 @@
     S.mouse.burst = 0;
   }
 
+  /** 松手瞬间按节点角度撒出两类火花：暖色外扩亮线 / 冷色内收微尘 */
+  function spawnPulseSparks(pulse) {
+    var pn = Math.max(2, CFG.pulseNodes | 0);
+    var sparks = S.sparks;
+    sparks.length = 0;
+    var ringSpeed = (CFG.pulseRadius / CFG.pulseLife) * 16.67;
+    for (var i = 0; i < pn; i++) {
+      var isBoost = i % 2 === 0;
+      var base = pulse.seed + (i / pn) * TAU;
+      var n = isBoost ? 5 : 3;
+      for (var j = 0; j < n; j++) {
+        var a = base + (Math.random() - 0.5) * (isBoost ? 0.2 : 0.32);
+        var speed = ringSpeed * (isBoost ? 1.05 + Math.random() * 0.45 : 0.62 + Math.random() * 0.22);
+        var r0 = 6 + Math.random() * 10;
+        sparks.push({
+          kind: isBoost ? 'boost' : 'damp',
+          x: pulse.x + Math.cos(a) * r0,
+          y: pulse.y + Math.sin(a) * r0,
+          vx: Math.cos(a) * speed,
+          vy: Math.sin(a) * speed,
+          cx: pulse.x,
+          cy: pulse.y,
+          t: 0,
+          life: CFG.pulseSparkLife * (isBoost ? 0.85 + Math.random() * 0.3 : 1.08 + Math.random() * 0.22),
+          size: isBoost ? 0.9 + Math.random() * 0.8 : 0.8 + Math.random() * 0.9,
+          tone: (i >> 1) % 2,
+        });
+      }
+    }
+    if (sparks.length > 96) sparks.splice(0, sparks.length - 96);
+  }
+
   /** 按住丝束中心：只有点在骨架附近才接管，按钮/链接上的点击不抢 */
   function onDown(e) {
     if (!S.canvas || S.grab.active) return;
@@ -1475,6 +1620,7 @@
     g.vx = g.vy = 0;
     g.power = 0;
     S.pulse.life = 0;
+    S.sparks.length = 0;
     S.moved = true;
     if (S.hint) S.hint.classList.add('is-off');
   }
@@ -1492,6 +1638,8 @@
     S.pulse.t = 0;
     S.pulse.life = CFG.pulseLife;
     S.pulse.power = 0.55 + Math.min(1, sp / 16) * 0.45;
+    S.pulse.seed = Math.random() * TAU;
+    spawnPulseSparks(S.pulse);
   }
 
   function onBlur() {
@@ -1515,6 +1663,7 @@
     S.grab.active = false;
     S.grab.id = null;
     S.pulse.life = 0;
+    S.sparks.length = 0;
   }
   /** 起始页重新可见时恢复循环（不重建粒子场） */
   function resume() {
@@ -1673,6 +1822,10 @@
         active: S.grab.active,
         power: +S.grab.power.toFixed(3),
         pulse: S.pulse.life > 0,
+        pulseNodes: CFG.pulseNodes | 0,
+        sparks: S.sparks.length,
+        boostSparks: S.sparks.filter(function (s) { return s.kind === 'boost'; }).length,
+        dampSparks: S.sparks.filter(function (s) { return s.kind === 'damp'; }).length,
       };
     },
     theme: function () {

@@ -4238,7 +4238,7 @@ function renderStartPage() {
         <div class="rp"><span class="rp__k">窗口</span><span class="rp__v">${winNo}</span></div>
       </aside>
 
-      <div class="lb__hint" id="lbHint">移动指针拨动墨迹 · 按住中心拖拽塑形</div>
+      <div class="lb__hint" id="lbHint">移动指针拨动墨迹 · 按住中心拖拽，松手迸发暖点 / 冷点</div>
     </section>
 
     <!-- ==================== 功能区 ==================== -->
