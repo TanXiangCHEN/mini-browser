@@ -1,7 +1,7 @@
 # Mini Browser（迷你浏览器）项目全景总结
 
 > 快照基线：v0.1.96 · commit `7985d83` · 2026-11-30（CodeLens 精读时的历史基线，不改写）
-> 现行版本：v0.1.99 · 2026-12-01 E-04 源码补齐后重新打包（下方「当前状态」「关键数字速查」按此口径；提交后 HEAD 见 git）
+> 现行版本：v0.1.100 · 2026-12-01 E-04 第三批后重新打包（下方「当前状态」「关键数字速查」按此口径；提交后 HEAD 见 git）
 > 数据来源：源码实测、`README.md`、CodeLens 精读报告 `run_20261130_fbc792`、项目开发记录
 > 用途：比赛／评审材料底稿、交接说明。本文刻意补上 CodeLens 报告读不到、或读错的部分。
 > 范围：聚焦桌面端全量内容。
@@ -28,7 +28,7 @@
 | 自研内核 | 地址栏检索（QueryParser + 多路召回 + 排序）与浏览器外壳均为自研 |
 | 安全边界 | `contextIsolation` 保持 `true`；IPC 一律经 `registerUiHandler`／`assertTrustedSender`；令牌在主进程 DPAPI／AES-256-GCM 加密落盘，渲染层无 `getToken` |
 | 外部能力受控 | 插件不定义可执行文件、不执行脚本；MCP／插件工具一律进同一确认闸；写操作必须显式确认；外部文本标 `untrusted`，只当数据不进 system |
-| 主进程行数契约 | `electron/main.mjs` < 6227 行（授权上限 6500，棘轮只降不升；+100 行仅供 S 线薄接线；真相源 `scripts/main-line-budget.mjs`）；新逻辑拆模块。E-04 前两批落地后当前 **6127 行**，S 线预算余 100 行 |
+| 主进程行数契约 | `electron/main.mjs` < 6150 行（授权上限 6500，棘轮只降不升；+100 行仅供 S 线薄接线；真相源 `scripts/main-line-budget.mjs`）；新逻辑拆模块。E-04 前三批落地后当前 **6050 行**，S 线预算余 100 行 |
 | 不引入原生模块到主进程 | 主进程纯 ESM JS，只依赖 `electron` 与 `node:*`；SQLite 用 Electron 内置 `node:sqlite` |
 | 门禁全绿 ≠ 可发版 | 部署、外发、上线类动作仍需用户明确确认；门禁只保证代码与配置自洽 |
 
@@ -62,7 +62,7 @@
 └────────────────────────┬────────────────────────────────┘
                          │ registerUiHandler / assertTrustedSender
 ┌────────────────────────┴────────────────────────────────┐
-│ 主进程 electron/main.mjs (6127 行)                       │
+│ 主进程 electron/main.mjs (6050 行)                       │
 │  窗口与原生 View 布局 / 更新中心 / 性能采集 / 崩溃上报      │
 │  ├─ aichat/     对话工具循环、wire IPC、模型连接           │
 │  ├─ cli/        executor / gate / registry / plugins /    │
@@ -95,7 +95,7 @@ CodeLens 把仓库聚成 11 个模块；下表聚焦桌面端，重新整理为 
 
 | # | 模块 | 行数 | 关键文件 | 职责 |
 | --- | --- | --- | --- | --- |
-| 01 | 主进程外壳与运行保障 | 7,946 | `main.mjs`(6127)、`preload.cjs`、`permissions.mjs`、update/perf | 窗口、原生 View、IPC 白名单、更新、性能、崩溃上报 |
+| 01 | 主进程外壳与运行保障 | 7,946 | `main.mjs`(6050)、`preload.cjs`、`permissions.mjs`、update/perf | 窗口、原生 View、IPC 白名单、更新、性能、崩溃上报 |
 | 02 | 地址栏检索内核 | 8,772 | `queryParser.ts`、`recall/persistentStore.ts`、`ranker.ts` | 意图判定、多路召回、统一排序 |
 | 03 | 媒体抓取与页面内容工具 | 8,474 | `grabber/content-preload.cjs`、`bilibili.mjs`、`aes128.mjs`、`media-relay.mjs`、`translate/*` | 原图原视频嗅探下载、HLS 解密、会话保活、翻译、阅读、打印 |
 | 04 | 内置 AI 命令工具 | 3,162 | `cli/executor.mjs`、`gate.mjs`、`mcp-client.mjs`、`bundled.mjs`、`security.mjs` | 命令白名单、确认闸、MCP、插件、安全回滚、依赖 |
@@ -285,7 +285,7 @@ CodeLens 把仓库聚成 11 个模块；下表聚焦桌面端，重新整理为 
 
 - IPC 一律走 `registerUiHandler`；`allowContent: true` 仅给内容视图的 6 条抓取接口；裸写 `ipcMain.handle` 会失败。
 - 不打 asar；不设 `productName`；UI 三件套缺一不可。
-- 主进程 < 6227 行（S0-1 棘轮预算，授权上限 6500，只降不升）；新逻辑拆模块，接线收在 `main-wire.mjs` 之类的薄层。
+- 主进程 < 6150 行（S0-1 棘轮预算，授权上限 6500，只降不升）；新逻辑拆模块，接线收在 `main-wire.mjs` 之类的薄层。
 - UI token 门禁禁硬编码字号／圆角，一律用 `--fs-*`／`--r-*`。
 - 生成物不参与格式化：`electron/omni/engine.js` 是 esbuild 产物，已进 `.prettierignore`；改它必须改源再 `npm run build:omni`。
 - 新增设置分组须同步 selftest 与 `check-settings` 的分组数（当前 18 组）。
@@ -323,7 +323,7 @@ CodeLens 报告顶部挂「部分降级」标记，原因是 S5 阶段每张导�
 
 ## 9. 当前状态与待办
 
-**当前状态（2026-12-01 E-04 补包闭环完成）**：本机已安装 **0.1.99**（安装版 `version-meta.json` 实读，E-04 四个域模块随包落地；`installed:check` 五项 PASS，含首启落库/重开回读/令牌封存）；安装包 `release/MiniBrowser-0.1.99-20261201025105-nsis.exe`（149.2 MB / 156,435,596 B，sha256 `80cece1a…2a2ed`，未签名）；离线合集 `dist/MiniBrowser-0.1.99-install-bundle.zip`（153.5 MB / 161,007,263 B，sha256 `03b083bc…f891`，内嵌 exe 哈希与安装包一致）**尚未同步微信 temp**（微信 temp 仍为 0.1.98）；`npm run package:hash` **142/142 一致**（138 原文件 + 4 个 E-04 域模块），configDrift 0。旧 0.1.96/0.1.97/0.1.98 包与合集保留回滚；本地 HEAD 以 git 为准，远端仍 `99d37b7`（本次补包未推送）。本机 LibreOffice 与 Whisper 依赖已装齐，五个内置插件真机可用。
+**当前状态（2026-12-01 E-04 第三批补包闭环完成）**：本机已安装 **0.1.100**（安装版 `version-meta.json` 实读，E-04 五个域模块随包落地；`installed:check` 五项 PASS，含首启落库/重开回读/令牌封存）；安装包 `release/MiniBrowser-0.1.100-20261201032329-nsis.exe`（149.2 MB / 156,437,161 B，sha256 `65bd8afc…afe32`，未签名）；离线合集 `dist/MiniBrowser-0.1.100-install-bundle.zip`（153.5 MB / 161,008,840 B，sha256 `086320c6…80bd4`，内嵌 exe 哈希与安装包一致）**尚未同步微信 temp**（微信 temp 仍为 0.1.98）；`npm run package:hash` **143/143 一致**（138 原文件 + 5 个 E-04 域模块），configDrift 0。旧 0.1.97/0.1.98/0.1.100 包与合集保留回滚；本地 HEAD `14db31b`，远端 `579f517`（第三批提交未推送）。本机 LibreOffice 与 Whisper 依赖已装齐，五个内置插件真机可用。
 
 **待用户提供**：
 
@@ -336,10 +336,10 @@ CodeLens 报告顶部挂「部分降级」标记，原因是 S5 阶段每张导�
 - 双人协作 + CI 双通道（main 开发版 + tag 正式版），仅规划未实施。
 - MSIX full trust 模式的 userData 隔离待验证（当前 full trust MSIX 复用 userData）。
 - E-04 已解冻并立即启动（用户 2026-12-01 改判）：按域分批外移 `main.mjs` 实现，每批落地后实测行数并把上限从 6500 下调到「实测 + 100」保留 S 线预算；S 线六域接线完成后再下调到「实测 + 50」。
-- ~~包源码一致性待复核~~ **已解决（2026-12-01）**：补齐 E-04 四模块并重打包 0.1.99 后 `npm run package:hash` **142/142 一致**；旧的 137/138 是"包落后于 E-04 未入包源码"，非发布缺陷。
+- ~~包源码一致性待复核~~ **已解决（2026-12-01）**：补齐 E-04 五模块并重打包 0.1.100 后 `npm run package:hash` **143/143 一致**；旧的 141/142 是"包落后于 E-04 第三批未入包源码"，非发布缺陷。
 - ~~`README.md` 历史数字待同步~~ **已解决（2026-12-01）**：fast 41→51、main 约 6170→6398 行，契约改 6500 棘轮预算。
-- ~~全景总结 / 申报表版本与门禁数字~~ **已解决（2026-12-01）**：现行口径 0.1.99、cli 73/73、aichat 74/74、settings 59/59；0.1.99 离线合集尚未同步微信 temp（微信 temp 仍为 0.1.98）。
-- ~~本机安装版落后于源码~~ **已解决（2026-12-01）**：0.1.99 已静默安装 + `installed:check` 五项 PASS；E-04 提交 `2aa5de8` 与补包版本材料均在本地，本次未推送。
+- ~~全景总结 / 申报表版本与门禁数字~~ **已解决（2026-12-01）**：现行口径 0.1.100、cli 73/73、aichat 74/74、settings 59/59；0.1.100 离线合集尚未同步微信 temp（微信 temp 仍为 0.1.98）。
+- ~~本机安装版落后于源码~~ **已解决（2026-12-01）**：0.1.100 已静默安装 + `installed:check` 五项 PASS；E-04 第三批提交 `14db31b` 未推送（远端 `579f517`）。
 
 ---
 
@@ -347,15 +347,15 @@ CodeLens 报告顶部挂「部分降级」标记，原因是 S5 阶段每张导�
 
 | 项 | 值 |
 | --- | --- |
-| 当前版本 | 0.1.99（buildSeq=99） |
+| 当前版本 | 0.1.100（buildSeq=100） |
 | 仓库规模 | 654 文件 / 412,472 行；去重源码 217 文件 / 131,026 行 |
 | CodeLens 精读覆盖 | 84 文件 / 63,150 行（占去重源码 48.2%） |
-| 主进程 | `electron/main.mjs` 6127 行（契约 < 6227，S0-1 棘轮预算；E-04 前两批已外移 zoom / state-store / engine / net-errors） |
+| 主进程 | `electron/main.mjs` 6050 行（契约 < 6150，S0-1 棘轮预算；E-04 前三批已外移 zoom / state-store / engine / net-errors / net-url-guards） |
 | 渲染层 | `app.js` 15217 行 / `app.css` 9061 行 |
 | 模块数 / 依赖连线 | 桌面端 9 个模块（CodeLens 口径 11 个）；16 条依赖连线 |
-| 安装包 | 0.1.99 · 149.2 MB · 未签名（`sha256 80cece1a…2a2ed`） |
-| 离线合集 | 0.1.99 · 153.5 MB · Windows 安装包 + 离线安装中心页面（`sha256 03b083bc…f891`） |
-| 包源码一致性 | `package:hash` 142/142 一致（2026-12-01，0.1.99 全量包清单） |
+| 安装包 | 0.1.100 · 149.2 MB · 未签名（`sha256 65bd8afc…afe32`） |
+| 离线合集 | 0.1.100 · 153.5 MB · Windows 安装包 + 离线安装中心页面（`sha256 086320c6…80bd4`） |
+| 包源码一致性 | `package:hash` 143/143 一致（2026-12-01，0.1.100 全量包清单） |
 | 快速门禁 | `verify:all:fast` 51/51 ALL_GREEN（2026-12-01 实测） |
 | 专项门禁 | cli 73/73 · aichat 74/74 · settings 59/59 · tokens 49/49（2026-12-01 实测） |
 | 内置插件 | 5 个（Agent Browser / 办公四件套 / Local Whisper / Skill scanner / Find skills） |

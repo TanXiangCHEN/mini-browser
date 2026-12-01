@@ -163,7 +163,7 @@ UI 由 **`index.html` + `app.css` + `app.js` 三件套**组成，缺任一个打
    覆盖 AI 驾驶桥、MCP 工具、多 AI 圆桌、桌面控制器契约等；它不下载 Electron 二进制（fast 档不需要）。
    已配置 `origin` 远端（`github.com/TanXiangCHEN/mini-browser`）。
 4. **下载记录上限 1000 条**，面板支持按文件名 / 地址 / 失败原因搜索（`#dlSearch`）。
-5. `electron/main.mjs` **6127 行**（E-04 前两批拆分后实测，初版 6398 行），契约 `<6227`
+5. `electron/main.mjs` **6050 行**（E-04 前三批拆分后实测，初版 6398 行），契约 `<6150`
    是 S0-1 棘轮预算（授权上限 6500，只降不升；现留 +100 行仅供 S 线薄接线），真相源
    `scripts/main-line-budget.mjs`；自检、页面缩放（`viewport/zoom.mjs`）与窗口/代理状态
    （`session/state-store.mjs`）已移出主进程，新逻辑一律拆域模块。
