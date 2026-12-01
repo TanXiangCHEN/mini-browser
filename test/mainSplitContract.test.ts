@@ -51,11 +51,22 @@ describe('拆分成果', () => {
   });
 
   it('行数上限只降不升，且门禁与决策文档同读一个真相源', () => {
+    const authorizedMatch = budgetSrc.match(/MAIN_LINE_AUTHORIZED\s*=\s*(\d+)/);
+    expect(authorizedMatch, '授权上限必须定义在真相源').not.toBeNull();
     expect(mainLineLimit).toBeGreaterThan(0);
-    expect(mainLineLimit).toBeLessThanOrEqual(6500);
+    expect(mainLineLimit).toBeLessThanOrEqual(Number(authorizedMatch?.[1]));
     const decision = read('MiniBrowser-方向决策-主进程行数契约S0-1-20261201.md');
     expect(decision).toContain(String(mainLineLimit));
     expect(read('scripts/check-cli-anything.mjs')).toContain('assertMainLineLimit');
+  });
+
+  it('E-04 棘轮已生效：上限 = 当前实测行数 + S 线预算', () => {
+    const sBudgetMatch = budgetSrc.match(/S_LINE_WIRING_BUDGET\s*=\s*(\d+)/);
+    expect(sBudgetMatch, 'S 线预算必须定义在真相源').not.toBeNull();
+    // 先拆后接阶段：E-04 每批落地后下调到「实测 +100」；S 线六域接完再改为 +50。
+    // 用 wc -l 口径（去掉末尾换行产生的空元素），与决策文档/真相源记录的 6127 一致。
+    const lines = main.replace(/\n$/, '').split('\n').length;
+    expect(mainLineLimit).toBe(lines + Number(sBudgetMatch?.[1]));
   });
 
   it('自检模块全部存在且非空', () => {

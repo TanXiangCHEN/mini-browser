@@ -149,7 +149,10 @@ check('onnx 只保留一个平台目录', platformCount === 1, `platformDirs=${p
 const yml = readFileSync(join(ROOT, 'electron-builder.yml'), 'utf8');
 check('打包白名单纳入 engine/', /^\s*-\s+engine\/\*\*\/\*\s*$/m.test(yml));
 
-const mainSrc = readFileSync(join(ROOT, 'electron', 'main.mjs'), 'utf8');
+// E-04：启动实现已外移到 electron/engine/launcher.mjs，断言读合并源保持原样。
+const mainSrc =
+  readFileSync(join(ROOT, 'electron', 'main.mjs'), 'utf8') +
+  readFileSync(join(ROOT, 'electron', 'engine', 'launcher.mjs'), 'utf8');
 check(
   '主进程启动逻辑指向 engine/server.mjs',
   /join\(ROOT, "engine", "server\.mjs"\)/.test(mainSrc),

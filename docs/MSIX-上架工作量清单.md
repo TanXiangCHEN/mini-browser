@@ -144,7 +144,7 @@
 
 - **构建标记**：`scripts/build.mjs` 写 `storeBuild: false`，`scripts/build-store.mjs` 临时写 `true` 并在打包后还原；运行时 `electron/store-mode.mjs` 只读包内 `version-meta.json`，不依赖构建机环境变量（用户启动时没有构建机 env）。
 - **W4 自更新**：`update:check` 在请求前短路返回 `{ managedByStore: true, updateAvailable: false }`，`update:apply` 在 spawn 前拒绝，`getSourceUrl` / `setSourceUrl` 返回空且不写 `update.json`。设置面板隐藏「自检更新 / 立即更新 / 更新源 / 角标 / 启动自检 / 提醒设置」，显示「更新由 Microsoft Store 管理」。自检在商店版断言 `managedByStore`。
-- **W5 协议**：`main.mjs` 的 `setAsDefaultProtocolClient` 加 `isStoreBuild()` 守卫（行数仍受 <6500 棘轮契约约束）；`build/appx-extensions.xml` 声明 `windows.protocol Name="minibrowser"`（与 `CAPTURE_PROTOCOL` 常量一致），经 `customExtensionsPath` 接入商店配置；`second-instance` / `open-url` / 首启 `argv` 三入口保留不变，NSIS 版行为零改动。
+- **W5 协议**：`main.mjs` 的 `setAsDefaultProtocolClient` 加 `isStoreBuild()` 守卫（行数仍受 <6227 棘轮契约约束）；`build/appx-extensions.xml` 声明 `windows.protocol Name="minibrowser"`（与 `CAPTURE_PROTOCOL` 常量一致），经 `customExtensionsPath` 接入商店配置；`second-instance` / `open-url` / 首启 `argv` 三入口保留不变，NSIS 版行为零改动。
 - **契约**：`msix:check` 从 6 项扩到 11 项，锁住构建标记双轨写入、请求/spawn 短路顺序、UI 隐藏、manifest 协议名一致性；`verify:all:fast` 46/46，真机自检 PASS。
 - **真实构建验证**：产出 `release/store/0.1.78/MiniBrowser-0.1.78-Store.appx`（194.2 MB），解包确认 `AppxManifest.xml` 含协议扩展、包内 `electron/version-meta.json` 为 `storeBuild: true`。验证用临时提序的 `buildSeq.json` 与 `store-build.json` 已还原，0.1.76 更新通道未动。
 

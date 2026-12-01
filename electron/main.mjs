@@ -171,6 +171,10 @@ import { createAgentActions } from "./agent/actions.mjs";
 import { HUD_SOURCE, hudCall } from "./agent/hud.mjs";
 import { registerAiChat, cliConnectText } from "./aichat/wire.mjs";
 import { createAiChatWindows } from "./aichat/windows.mjs";
+import { createZoomController } from "./viewport/zoom.mjs";
+import { createStateStore } from "./session/state-store.mjs";
+import { createEngineLauncher } from "./engine/launcher.mjs";
+import { explainNetError } from "./net/errors.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -3087,76 +3091,14 @@ function startStreamGrab(wc, payload = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// 页面缩放：Chromium 的 setZoomLevel 按 origin 记忆（刷新后保持），
-// 这里只负责把「当前页面的档位」变成 UI 可读的百分比，并在变化时回推。
-// 历史行为：Ctrl +/=、-、0 已在 before-input-event 里直接调 zoomBy / setZoomLevel。
+// 页面缩放：实现拆在 electron/viewport/zoom.mjs（E-04），主进程只保留控制器接线。
+// 可变状态 tabViews / activeTabId 通过 getter 注入，避免跨窗口读到旧引用。
 // ---------------------------------------------------------------------------
 
-/** zoom level → 百分比。Chromium 每级是 1.2 倍，level 0 = 100%。 */
-function zoomPercent(level) {
-  const n = Number(level);
-  if (!Number.isFinite(n)) return 100;
-  return Math.round(Math.pow(1.2, n) * 100);
-}
-
-/** 百分比 → 最近的 zoom level（UI 档位菜单用） */
-function zoomLevelFromPercent(percent) {
-  const n = Number(percent);
-  if (!Number.isFinite(n) || n <= 0) return 0;
-  return Math.log(n / 100) / Math.log(1.2);
-}
-
-/** 缩放档位的合法边界：50% ~ 250%，与既有 -3~5 基本一致 */
-const ZOOM_MIN = -3;
-const ZOOM_MAX = 5;
-
-/** 当前活动页的 WebContents（起始页 / 无标签时为 null） */
-function zoomCurrentWc() {
-  const entry = tabViews.get(String(activeTabId));
-  const wc = entry?.view?.webContents;
-  return wc && !wc.isDestroyed() ? wc : null;
-}
-
-/** 缩放状态快照：UI 用它渲染百分比按钮，切标签/导航后主动拉一次 */
-function zoomStateForUI() {
-  const wc = zoomCurrentWc();
-  const level = wc ? wc.getZoomLevel() : 0;
-  return { ok: true, level, percent: zoomPercent(level), min: ZOOM_MIN, max: ZOOM_MAX };
-}
-
-/** 把最新档位推给 UI：快捷键在网页视图里触发，UI 自己收不到 keydown */
-function publishZoom() {
-  sendToUI("omnibox:zoom-changed", zoomStateForUI());
-}
-
-/** 每站点缩放（保留原函数名与 ±0.1 步进，快捷键/滚轮共用） */
-function zoomBy(wc, delta) {
-  if (!wc || wc.isDestroyed()) return zoomStateForUI();
-  const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, wc.getZoomLevel() + delta));
-  wc.setZoomLevel(next);
-  publishZoom();
-  return zoomStateForUI();
-}
-
-/** 按绝对 level / 百分比设置缩放，供 UI 档位菜单调用 */
-function zoomSet(level, percent) {
-  const wc = zoomCurrentWc();
-  if (!wc) return zoomStateForUI();
-  const raw = level === undefined || level === null ? zoomLevelFromPercent(percent) : Number(level);
-  const next = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Number.isFinite(raw) ? raw : 0));
-  wc.setZoomLevel(next);
-  publishZoom();
-  return zoomStateForUI();
-}
-
-/** 重置为 100%（档位 0） */
-function zoomReset() {
-  const wc = zoomCurrentWc();
-  if (!wc) return zoomStateForUI();
-  wc.setZoomLevel(0);
-  publishZoom();
-  return zoomStateForUI();
-}
+const zoom = createZoomController({
+  getWc: () => tabViews.get(String(activeTabId))?.view?.webContents,
+  sendToUI,
+});
 
 /** 无痕会话的分区名：非 persist 前缀 → 纯内存，进程退出即消失 */
 const INCOGNITO_PARTITION = "minibrowser-incognito";
@@ -3264,7 +3206,7 @@ function ensureView(tabId, url, opts = {}) {
   wc.on("did-navigate", (_e, finalUrl) => {
     sendToUI("omnibox:tab-url", { tabId, url: finalUrl });
     // 缩放按 origin 记忆：导航到新站点后回推一次，百分比按钮才不会显示上一个站的值
-    if (String(tabId) === String(activeTabId)) publishZoom();
+    if (String(tabId) === String(activeTabId)) zoom.publish();
     void recordVisit(finalUrl, wc.getTitle());
   });
   wc.on("did-navigate-in-page", (_e, finalUrl, isMainFrame) => {
@@ -3344,7 +3286,7 @@ function ensureView(tabId, url, opts = {}) {
     // 只拦「按下控制键的滚轮」，普通滚动原样交给页面，避免影响正常浏览。
     if (input.type === "mouseWheel" && (input.control || input.meta)) {
       event.preventDefault();
-      zoomBy(wc, input.deltaY > 0 ? -0.1 : +0.1);
+      zoom.by(wc, input.deltaY > 0 ? -0.1 : +0.1);
       return;
     }
     if (input.type !== "keyDown") return;
@@ -3461,15 +3403,15 @@ function ensureView(tabId, url, opts = {}) {
         case "=":
         case "+":
           event.preventDefault();
-          zoomBy(wc, +0.5);
+          zoom.by(wc, +0.5);
           return;
         case "-":
           event.preventDefault();
-          zoomBy(wc, -0.5);
+          zoom.by(wc, -0.5);
           return;
         case "0":
           event.preventDefault();
-          zoomReset();
+          zoom.reset();
           return;
         default:
           break;
@@ -3598,99 +3540,17 @@ function destroyView(tabId) {
 }
 
 // ---------------------------------------------------------------------------
-// 本地检索引擎（子进程）：best-effort，失败不影响浏览
+// 本地检索引擎（子进程）：实现拆在 electron/engine/launcher.mjs（E-04），
+// 主进程只保留可变引用 engineProc 与薄接线；失败仍不影响浏览。
 // ---------------------------------------------------------------------------
 
 let engineProc = null;
-
-/**
- * 引擎生命周期日志。
- *
- * 装机版是 GUI 进程，stdout/stderr 没有控制台可看 —— 引擎起不来时用户只会看到
- * 「地址栏联想变少」，等于静默降级。这里把启动/退出码/最后一段 stderr 追加到
- * userData/engine.log，出问题时有据可查；日志失败绝不影响浏览。
- */
-const ENGINE_LOG_MAX_BYTES = 512 * 1024;
-const ENGINE_STDERR_TAIL = 8 * 1024;
-
-function engineLog(line) {
-  try {
-    const file = join(app.getPath("userData"), "engine.log");
-    appendFileSync(file, `${new Date().toISOString()} ${line}\n`, "utf8");
-    if (statSync(file).size > ENGINE_LOG_MAX_BYTES) {
-      const kept = readFileSync(file, "utf8").slice(-128 * 1024);
-      writeFileSync(file, kept, "utf8");
-    }
-  } catch {
-    /* 日志写入失败不能影响启动 */
-  }
-}
-
-/** 引擎数据目录：装机版写 userData（程序目录只读），源码模式沿用 demo/.data */
-function engineDataDir() {
-  return app.isPackaged || process.env.OMNIBOX_FORCE_ENGINE === "1"
-    ? join(app.getPath("userData"), "engine-data")
-    : join(ROOT, "demo", ".data");
-}
-
-function startEngine() {
-  if (process.env.OMNIBOX_NO_ENGINE === "1") {
-    engineLog(`[skip] OMNIBOX_NO_ENGINE=1 version=${app.getVersion()}`);
-    return;
-  }
-  try {
-    // Electron 里 process.execPath 是 electron.exe，用 ELECTRON_RUN_AS_NODE=1 以纯 Node 身份跑引擎。
-    // 源码模式用 tsx 直接跑 TS；装机版用 build-engine.mjs 预编译的纯 JS 产物（含精简依赖与模型）。
-    const packagedEngine = join(ROOT, "engine", "server.mjs");
-    const usePackaged = app.isPackaged || process.env.OMNIBOX_FORCE_ENGINE === "1";
-    const entry =
-      usePackaged && existsSync(packagedEngine) ? packagedEngine : join(ROOT, "demo", "server.ts");
-    const args = entry.endsWith(".mjs") ? [entry] : ["--import", "tsx", entry];
-    const env = {
-      ...process.env,
-      PORT: "4321",
-      ELECTRON_RUN_AS_NODE: "1",
-    };
-    if (entry.endsWith(".mjs")) {
-      // 预编译入口：指向随包携带的 worker 与模型，不需要 tsx loader
-      env.OMNIBOX_WORKER_FILE = join(ROOT, "engine", "storeWorker.mjs");
-      env.OMNIBOX_WORKER_PRECOMPILED = "1";
-      env.OMNIBOX_MODEL_DIR = join(ROOT, "engine", "models", "bge-small-zh-v1.5");
-    }
-    env.OMNIBOX_DATA_DIR = engineDataDir();
-    engineProc = spawn(process.execPath, args, {
-      cwd: ROOT,
-      env,
-      stdio: ["ignore", "pipe", "pipe"],
-      windowsHide: true,
-    });
-    const stderrTail = [];
-    const pushTail = (text) => {
-      stderrTail.push(text);
-      while (stderrTail.join("").length > ENGINE_STDERR_TAIL) stderrTail.shift();
-    };
-    engineLog(
-      `[start] version=${app.getVersion()} mode=${entry.endsWith(".mjs") ? "packaged" : "source"} ` +
-        `pid=${engineProc.pid} entry=${entry} data=${env.OMNIBOX_DATA_DIR}`,
-    );
-    engineProc.stdout?.on("data", (b) => process.stdout.write(`[engine] ${b}`));
-    engineProc.stderr?.on("data", (b) => {
-      process.stderr.write(`[engine] ${b}`);
-      pushTail(String(b));
-    });
-    engineProc.on("error", (err) => engineLog(`[error] ${err.message}`));
-    engineProc.on("exit", (code, signal) => {
-      const tail = stderrTail.join("").trim();
-      engineLog(
-        `[exit] code=${code ?? "-"} signal=${signal || "-"}` +
-          (tail ? `\n--- stderr tail ---\n${tail}` : ""),
-      );
-    });
-  } catch (err) {
-    engineLog(`[error] 启动异常：${err.message}`);
-    console.warn("[engine] 启动异常：", err.message);
-  }
-}
+const engine = createEngineLauncher({
+  app,
+  setProc: (proc) => {
+    engineProc = proc;
+  },
+});
 
 /** 历史回写：走引擎 HTTP（UI 同一条通道），失败静默 */
 function recordVisit(url, title) {
@@ -3699,7 +3559,7 @@ function recordVisit(url, title) {
   // 隐私防护：引擎要求本机请求带 token 才写真实库；token 只有本机进程可读（0600）
   const headers = { "content-type": "application/json" };
   try {
-    const token = readFileSync(join(engineDataDir(), "omni-token"), "utf8").trim();
+    const token = readFileSync(join(engine.dataDir(), "omni-token"), "utf8").trim();
     if (token) headers["x-omni-token"] = token;
   } catch {
     /* token 不可读时请求会被服务端导向诱饵库，真实库不受影响 */
@@ -3712,122 +3572,21 @@ function recordVisit(url, title) {
 }
 
 // ---------------------------------------------------------------------------
-// 窗口状态持久化（尺寸 / 位置 / 最大化）
+// 窗口 / 代理状态持久化：实现拆在 electron/session/state-store.mjs（E-04），
+// 主进程只保留可变状态与薄接线；win 这类会被替换的引用通过 getter 注入。
 // ---------------------------------------------------------------------------
-
-const STATE_FILE = join(app.getPath("userData"), "window-state.json");
-const PROXY_FILE = join(app.getPath("userData"), "proxy.json");
-/** 使用者自行维护的分流域名（相对内置清单「追加」，不覆盖） */
-const HOSTS_FILE = join(app.getPath("userData"), "proxy-hosts.json");
+const stateStore = createStateStore({
+  fs: nodeFs,
+  userDataDir: app.getPath("userData"),
+  normalizeHosts,
+  mergeHosts,
+  screen,
+  getWin: () => win,
+});
 /** 异常退出留痕：实现拆在 electron/session/restore.mjs，避免主进程回涨 */
 let pendingSessionRestore = null;
-
-function readProxySetting() {
-  try {
-    const fs = nodeFs;
-    const raw = fs.readFileSync(PROXY_FILE, "utf8");
-    const obj = JSON.parse(raw);
-    return typeof obj.proxyUrl === "string" ? obj.proxyUrl : "";
-  } catch {
-    return "";
-  }
-}
-
-function writeProxySetting(proxyUrl) {
-  try {
-    const fs = nodeFs;
-    fs.writeFileSync(PROXY_FILE, JSON.stringify({ proxyUrl: proxyUrl || "" }), "utf8");
-  } catch {
-    // 写失败不影响当前会话
-  }
-}
-
-/** 读取自定义分流域名；文件缺失 / 损坏时视为空，绝不让坏配置阻断启动 */
-function readExtraHosts() {
-  try {
-    const fs = nodeFs;
-    const obj = JSON.parse(fs.readFileSync(HOSTS_FILE, "utf8"));
-    return normalizeHosts(Array.isArray(obj?.extraHosts) ? obj.extraHosts : []);
-  } catch {
-    return [];
-  }
-}
-
-function writeExtraHosts(hosts) {
-  try {
-    const fs = nodeFs;
-    fs.writeFileSync(
-      HOSTS_FILE,
-      JSON.stringify({ extraHosts: normalizeHosts(hosts) }, null, 2),
-      "utf8",
-    );
-  } catch {
-    // 写失败不影响当前会话
-  }
-}
-
-/**
- * 本次会话实际生效的分流清单。
- * 来源：内置清单（或 OMNIBOX_SLOW_HOSTS 整体替换）+ 设置面板持久化 + OMNIBOX_EXTRA_HOSTS。
- * 三处都只是「域名清单」，不含任何代理服务地址。
- */
-function effectiveHosts() {
-  const envExtra = (process.env.OMNIBOX_EXTRA_HOSTS || "").trim();
-  return mergeHosts({
-    customBase: (process.env.OMNIBOX_SLOW_HOSTS || "").trim(),
-    extras: [...readExtraHosts(), ...(envExtra ? envExtra.split(/[,;\s]+/) : [])],
-  });
-}
-
 /** 当前是否启用智能分流（供 net:diagnose 判断某域名会不会走代理） */
 let proxySplitState = process.env.OMNIBOX_PROXY_SPLIT !== "0";
-
-function readWindowState() {
-  try {
-    const fs = nodeFs;
-    const raw = fs.readFileSync(STATE_FILE, "utf8");
-    const st = JSON.parse(raw);
-    if (typeof st.width === "number" && typeof st.height === "number") return st;
-  } catch {
-    // 首次启动或文件损坏：用默认值
-  }
-  return null;
-}
-
-let saveStateTimer = null;
-function saveWindowState() {
-  if (!win || win.isDestroyed()) return;
-  if (saveStateTimer) clearTimeout(saveStateTimer);
-  saveStateTimer = setTimeout(() => {
-    try {
-      const fs = nodeFs;
-      const b = win.isMaximized() ? win.getNormalBounds() : win.getBounds();
-      fs.writeFileSync(STATE_FILE, JSON.stringify({ ...b, maximized: win.isMaximized() }), "utf8");
-    } catch {
-      // 写失败不影响使用
-    }
-  }, 400);
-}
-
-/** 校验保存的位置仍在某块显示器内，避免拔掉外接屏后窗口跑到屏幕外 */
-function clampToDisplay(bounds) {
-  try {
-    const displays = screen.getAllDisplays();
-    const visible = displays.some((d) => {
-      const a = d.workArea;
-      return (
-        bounds.x < a.x + a.width &&
-        bounds.x + bounds.width > a.x &&
-        bounds.y < a.y + a.height &&
-        bounds.y + bounds.height > a.y
-      );
-    });
-    if (visible) return bounds;
-  } catch {
-    // screen 不可用时忽略
-  }
-  return { width: bounds.width, height: bounds.height };
-}
 
 // ---------------------------------------------------------------------------
 // 窗口
@@ -3852,8 +3611,8 @@ const CHROME_COLORS = {
 
 function createWindow(opts = {}) {
   // 多窗口：新窗口不继承旧窗口的位置记录（否则两个窗口完全重叠）
-  const saved = opts.isNew ? null : readWindowState();
-  const base = saved ? clampToDisplay(saved) : { width: 1440, height: 900 };
+  const saved = opts.isNew ? null : stateStore.readWindowState();
+  const base = saved ? stateStore.clampToDisplay(saved) : { width: 1440, height: 900 };
   // 窗口序号取现存最大值 +1：关掉一个窗口后再开不会与仍在的窗口重号
   const windowNo = Math.max(0, ...[...windowContexts.values()].map((c) => c.windowNo || 0)) + 1;
 
@@ -3967,15 +3726,15 @@ function createWindow(opts = {}) {
 
   const relayout = () => {
     layoutActiveView();
-    saveWindowState();
+    stateStore.saveWindowState();
   };
   win.on("resize", relayout);
-  win.on("move", saveWindowState);
+  win.on("move", stateStore.saveWindowState);
   win.on("maximize", relayout);
   win.on("unmaximize", relayout);
   win.on("enter-full-screen", relayout);
   win.on("leave-full-screen", relayout);
-  win.on("close", saveWindowState);
+  win.on("close", stateStore.saveWindowState);
   win.on("closed", () => {
     /**
      * 此时 win.webContents 已不可访问（读它会抛 "Object has been destroyed"），
@@ -4557,7 +4316,7 @@ ipcMain.on("tab:activate", (_e, { tabId, bounds }) => {
   activeTabId = tabId === null || tabId === undefined ? null : String(tabId);
   layoutActiveView();
   // 每个标签/站点的缩放档位可能不同，切换后把新页面的档位推给 UI
-  publishZoom();
+  zoom.publish();
 });
 
 ipcMain.on("tab:close", (_e, { tabId }) => destroyView(String(tabId)));
@@ -4635,15 +4394,15 @@ registerUiHandler(
 registerUiHandler(
   "proxy:get",
   async () => {
-    const saved = readProxySetting();
-    const extraHosts = readExtraHosts();
+    const saved = stateStore.readProxySetting();
+    const extraHosts = stateStore.readExtraHosts();
     return {
       proxyUrl: saved,
       envProxy: process.env.OMNIBOX_PROXY || "",
       effective: saved || process.env.OMNIBOX_PROXY || "",
       split: proxySplitState,
       extraHosts,
-      hostCount: effectiveHosts().length,
+      hostCount: stateStore.effectiveHosts().length,
     };
   },
   { deny: DENY_OBJ },
@@ -4658,15 +4417,15 @@ registerUiHandler(
   "proxy:set",
   async (_e, { proxyUrl, split, extraHosts } = {}) => {
     const value = typeof proxyUrl === "string" ? proxyUrl.trim() : "";
-    if (Array.isArray(extraHosts)) writeExtraHosts(extraHosts);
-    writeProxySetting(value);
+    if (Array.isArray(extraHosts)) stateStore.writeExtraHosts(extraHosts);
+    stateStore.writeProxySetting(value);
     const applied = await applyProxy(value, typeof split === "boolean" ? split : undefined);
     return {
       ok: applied.mode !== "error",
       ...applied,
       proxyUrl: value,
-      extraHosts: readExtraHosts(),
-      hostCount: effectiveHosts().length,
+      extraHosts: stateStore.readExtraHosts(),
+      hostCount: stateStore.effectiveHosts().length,
     };
   },
   { deny: DENY_OBJ },
@@ -4680,12 +4439,12 @@ registerUiHandler(
     try {
       const host = new URL(target).hostname;
       // 与 applyProxy 同一优先级：设置面板 > 环境变量 > 系统代理
-      const effective = readProxySetting() || process.env.OMNIBOX_PROXY || "";
+      const effective = stateStore.readProxySetting() || process.env.OMNIBOX_PROXY || "";
       const proxyMode = effective ? "manual" : "system";
       // 手动代理 + 智能分流时，明确告诉调用方这个域名到底会不会走代理
       const viaProxy = effective
         ? proxySplitState
-          ? hostMatches(host, effectiveHosts())
+          ? hostMatches(host, stateStore.effectiveHosts())
           : true
         : null;
       const notInList = viaProxy === false;
@@ -4695,7 +4454,7 @@ registerUiHandler(
         proxyMode,
         proxyRules: effective,
         viaProxy,
-        hostCount: effectiveHosts().length,
+        hostCount: stateStore.effectiveHosts().length,
         hint:
           "Chromium 已按" +
           (proxyMode === "manual" ? "手动代理" : "系统代理") +
@@ -4712,37 +4471,7 @@ registerUiHandler(
   { deny: DENY_OBJ },
 );
 
-/** Chromium 网络错误码 → 中文可读原因（用于失败提示） */
-function explainNetError(code, desc) {
-  const map = {
-    "-2": ["连接失败", "Chromium 返回通用失败，需结合原始错误描述继续判断"],
-    "-3": ["加载被中止", "通常是用户主动停止或页面跳转"],
-    "-6": ["文件未找到", "请求的文件或目录不存在，不是 DNS 错误；请检查本地文件路径或资源地址"],
-    "-7": ["操作超时", "可能发生在连接或 TLS 等阶段；先交叉测试其他网站和网络"],
-    "-21": ["网络连接已变化", "例如切换了 Wi-Fi、VPN 或代理，请重新加载"],
-    "-100": ["连接被关闭", "服务器或中间设备主动断开"],
-    "-101": ["连接被重置", "连接被对端或中间设备重置，可稍后重试或更换网络交叉测试"],
-    "-102": ["连接被拒绝", "目标端口无服务或防火墙拦截"],
-    "-105": [
-      "域名解析失败",
-      "DNS 未返回可用地址。先核对完整网址，并用其他设备或网络交叉测试；若公共 DNS 也返回 NXDOMAIN，需更换有效网址或由网站方修复 DNS，代理无法恢复不存在的域名",
-    ],
-    "-106": ["网络连接已断开", "本机网络连接已断开，请检查网络后重试"],
-    "-109": ["地址不可达", "没有到目标地址的可用路由"],
-    "-118": ["连接超时", "连接建立阶段超时；请检查目标服务、本地网络及代理配置"],
-    "-137": [
-      "域名解析服务失败",
-      "DNS 解析过程失败；可更换 DNS、检查网络或稍后重试，不等同于域名一定不存在",
-    ],
-    "-200": ["证书域名不匹配", "证书对应的域名与当前网址不一致，不应忽略警告继续访问"],
-    "-201": ["证书日期无效", "证书尚未生效或已过期，也请核对本机日期和时间"],
-    "-202": ["证书颁发机构不受信任", "证书链不受信任，不应忽略警告继续访问"],
-    "-501": ["不安全响应", "HTTPS 页面返回了不安全内容"],
-  };
-  const hit = map[String(code)];
-  if (hit) return { title: hit[0], detail: hit[1] };
-  return { title: "加载失败", detail: desc || "未知网络错误" };
-}
+// 网络错误解释表已外移到 electron/net/errors.mjs（E-04），此处只保留 import 与调用。
 
 registerUiHandler(
   "tab:find",
@@ -5386,11 +5115,11 @@ const account = registerAccount({
     : null,
 });
 
-// 页面缩放：只从 UI 帧接受调用；档位落在 [min,max] 内，由 zoomSet/zoomBy 统一钳制。
-registerUiHandler("zoom:get", () => zoomStateForUI());
-registerUiHandler("zoom:set", (_e, { level, percent } = {}) => zoomSet(level, percent));
-registerUiHandler("zoom:by", (_e, { delta } = {}) => zoomBy(zoomCurrentWc(), Number(delta) || 0));
-registerUiHandler("zoom:reset", () => zoomReset());
+// 页面缩放：只从 UI 帧接受调用；档位落在 [min,max] 内，由 zoom.set/zoom.by 统一钳制。
+registerUiHandler("zoom:get", () => zoom.stateForUI());
+registerUiHandler("zoom:set", (_e, { level, percent } = {}) => zoom.set(level, percent));
+registerUiHandler("zoom:by", (_e, { delta } = {}) => zoom.by(zoom.currentWc(), Number(delta) || 0));
+registerUiHandler("zoom:reset", () => zoom.reset());
 /** 内置翻译端点（仅 127.0.0.1，token 每次启动更换）；未启用 builtin 时不会发送任何页面文本。 */
 let translateEndpoint = null;
 /**
@@ -5918,7 +5647,7 @@ function configureSession(partition = "persist:main") {
   //   2) 命令行 --proxy-server=...
   //   3) 系统代理（Windows 的 Internet 选项 / macOS 网络设置）
   // 代理：设置面板保存的值优先，其次环境变量，最后系统代理
-  void applyProxy(readProxySetting());
+  void applyProxy(stateStore.readProxySetting());
 
   // 代理认证：需要用户名密码的代理，这里统一拒绝（避免无限弹窗卡死页面）
   ses.on("login", (event, _details, authInfo, callback) => {
@@ -5957,7 +5686,7 @@ async function applyProxy(proxyUrl, splitOverride) {
           : process.env.OMNIBOX_PROXY_SPLIT !== "0";
       proxySplitState = smart;
       if (smart) {
-        const hosts = effectiveHosts();
+        const hosts = stateStore.effectiveHosts();
         // pacScript 必须是 PAC 的 URL：直接传脚本文本会被 Chromium 判为非法并静默退回 DIRECT
         const pac = buildPac(manual, hosts);
         await ses.setProxy({ mode: "pac_script", pacScript: toPacUrl(pac) });
@@ -5983,7 +5712,7 @@ async function applyProxy(proxyUrl, splitOverride) {
 
 // 分流域名清单、精确匹配与 PAC / proxyRules 生成已抽到 electron/proxy/pac.mjs
 // （纯函数，可用 npm run proxy:check 离线自检）。
-// 本次会话的清单由 effectiveHosts() 合并：内置清单（或 OMNIBOX_SLOW_HOSTS 整体替换）
+// 本次会话的清单由 stateStore.effectiveHosts() 合并：内置清单（或 OMNIBOX_SLOW_HOSTS 整体替换）
 // + 设置面板持久化（userData/proxy-hosts.json）+ OMNIBOX_EXTRA_HOSTS 追加。
 
 /** 同名文件自动加 (1)(2) 后缀，避免覆盖 */
@@ -6167,7 +5896,7 @@ app.whenReady().then(async () => {
    */
   configureSession(INCOGNITO_PARTITION);
   await privacy?.ready; // 「退出后清空」必须在任何页面加载前跑完
-  startEngine();
+  engine.start();
   createWindow();
   /**
    * 第二段：窗口已创建。
@@ -6284,7 +6013,7 @@ function grabberDeps() {
     getGrabberConfig,
     getPlaybackCache,
     mirrorMediaSegment,
-    readProxySetting,
+    readProxySetting: stateStore.readProxySetting,
     saveGrabberConfig,
     sendToUI,
     startStreamGrab,
@@ -6328,7 +6057,7 @@ function selfTestDeps() {
     grabberE2E,
     isUiOwnUrl,
     layoutActiveView,
-    readProxySetting,
+    readProxySetting: stateStore.readProxySetting,
     sendToUI,
     wcOf,
     reader,
@@ -6341,9 +6070,9 @@ function selfTestDeps() {
     get proxySplitState() {
       return proxySplitState;
     },
-    effectiveHosts,
+    effectiveHosts: stateStore.effectiveHosts,
     findFfmpeg,
-    readExtraHosts,
+    readExtraHosts: stateStore.readExtraHosts,
     mediaRelayEnabled,
     get win() {
       return win;

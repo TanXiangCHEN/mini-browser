@@ -15,6 +15,8 @@ models/
 downloads/
 # 装机版引擎产物（npm run build:engine，约 183MB / 2900+ 文件）
 engine/
+# E-04 例外：electron/engine/launcher.mjs 是源码，不能跟构建产物一起被忽略
+!electron/engine/
 # 启动探针的逐次样本目录（每次连测新增 6 个目录）
 perf/startup-runs/
 # 本机评测视频素材（单个数十 MB）

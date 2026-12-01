@@ -28,7 +28,7 @@
 | 自研内核 | 地址栏检索（QueryParser + 多路召回 + 排序）与浏览器外壳均为自研 |
 | 安全边界 | `contextIsolation` 保持 `true`；IPC 一律经 `registerUiHandler`／`assertTrustedSender`；令牌在主进程 DPAPI／AES-256-GCM 加密落盘，渲染层无 `getToken` |
 | 外部能力受控 | 插件不定义可执行文件、不执行脚本；MCP／插件工具一律进同一确认闸；写操作必须显式确认；外部文本标 `untrusted`，只当数据不进 system |
-| 主进程行数契约 | `electron/main.mjs` < 6500 行（S0-1 棘轮预算，一次性 +100 行仅供 S 线薄接线，只降不升；真相源 `scripts/main-line-budget.mjs`）；新逻辑拆模块。当前 **6398 行**，预算余 102 行 |
+| 主进程行数契约 | `electron/main.mjs` < 6227 行（授权上限 6500，棘轮只降不升；+100 行仅供 S 线薄接线；真相源 `scripts/main-line-budget.mjs`）；新逻辑拆模块。E-04 前两批落地后当前 **6127 行**，S 线预算余 100 行 |
 | 不引入原生模块到主进程 | 主进程纯 ESM JS，只依赖 `electron` 与 `node:*`；SQLite 用 Electron 内置 `node:sqlite` |
 | 门禁全绿 ≠ 可发版 | 部署、外发、上线类动作仍需用户明确确认；门禁只保证代码与配置自洽 |
 
@@ -62,7 +62,7 @@
 └────────────────────────┬────────────────────────────────┘
                          │ registerUiHandler / assertTrustedSender
 ┌────────────────────────┴────────────────────────────────┐
-│ 主进程 electron/main.mjs (6398 行)                       │
+│ 主进程 electron/main.mjs (6127 行)                       │
 │  窗口与原生 View 布局 / 更新中心 / 性能采集 / 崩溃上报      │
 │  ├─ aichat/     对话工具循环、wire IPC、模型连接           │
 │  ├─ cli/        executor / gate / registry / plugins /    │
@@ -95,7 +95,7 @@ CodeLens 把仓库聚成 11 个模块；下表聚焦桌面端，重新整理为 
 
 | # | 模块 | 行数 | 关键文件 | 职责 |
 | --- | --- | --- | --- | --- |
-| 01 | 主进程外壳与运行保障 | 7,946 | `main.mjs`(6398)、`preload.cjs`、`permissions.mjs`、update/perf | 窗口、原生 View、IPC 白名单、更新、性能、崩溃上报 |
+| 01 | 主进程外壳与运行保障 | 7,946 | `main.mjs`(6127)、`preload.cjs`、`permissions.mjs`、update/perf | 窗口、原生 View、IPC 白名单、更新、性能、崩溃上报 |
 | 02 | 地址栏检索内核 | 8,772 | `queryParser.ts`、`recall/persistentStore.ts`、`ranker.ts` | 意图判定、多路召回、统一排序 |
 | 03 | 媒体抓取与页面内容工具 | 8,474 | `grabber/content-preload.cjs`、`bilibili.mjs`、`aes128.mjs`、`media-relay.mjs`、`translate/*` | 原图原视频嗅探下载、HLS 解密、会话保活、翻译、阅读、打印 |
 | 04 | 内置 AI 命令工具 | 3,162 | `cli/executor.mjs`、`gate.mjs`、`mcp-client.mjs`、`bundled.mjs`、`security.mjs` | 命令白名单、确认闸、MCP、插件、安全回滚、依赖 |
@@ -285,7 +285,7 @@ CodeLens 把仓库聚成 11 个模块；下表聚焦桌面端，重新整理为 
 
 - IPC 一律走 `registerUiHandler`；`allowContent: true` 仅给内容视图的 6 条抓取接口；裸写 `ipcMain.handle` 会失败。
 - 不打 asar；不设 `productName`；UI 三件套缺一不可。
-- 主进程 < 6500 行（S0-1 棘轮预算，只降不升）；新逻辑拆模块，接线收在 `main-wire.mjs` 之类的薄层。
+- 主进程 < 6227 行（S0-1 棘轮预算，授权上限 6500，只降不升）；新逻辑拆模块，接线收在 `main-wire.mjs` 之类的薄层。
 - UI token 门禁禁硬编码字号／圆角，一律用 `--fs-*`／`--r-*`。
 - 生成物不参与格式化：`electron/omni/engine.js` 是 esbuild 产物，已进 `.prettierignore`；改它必须改源再 `npm run build:omni`。
 - 新增设置分组须同步 selftest 与 `check-settings` 的分组数（当前 18 组）。
@@ -335,7 +335,7 @@ CodeLens 报告顶部挂「部分降级」标记，原因是 S5 阶段每张导�
 - 沙箱 JS 扩展（当前插件只声明命令包，不执行脚本）。
 - 双人协作 + CI 双通道（main 开发版 + tag 正式版），仅规划未实施。
 - MSIX full trust 模式的 userData 隔离待验证（当前 full trust MSIX 复用 userData）。
-- 主进程继续按域拆分（当前 6398 行 / 上限 6500；E-04 冻结，S 线六域接线完成后再补并按棘轮下调上限）。
+- E-04 已解冻并立即启动（用户 2026-12-01 改判）：按域分批外移 `main.mjs` 实现，每批落地后实测行数并把上限从 6500 下调到「实测 + 100」保留 S 线预算；S 线六域接线完成后再下调到「实测 + 50」。
 - ~~包源码一致性待复核~~ **已解决（2026-12-01）**：重新打包 0.1.98 后 `npm run package:hash` **138/138 一致**；旧的 133/136 是"包落后于未提交源码"，非发布缺陷。
 - ~~`README.md` 历史数字待同步~~ **已解决（2026-12-01）**：fast 41→51、main 约 6170→6398 行，契约改 6500 棘轮预算。
 - ~~全景总结 / 申报表版本与门禁数字~~ **已解决（2026-12-01）**：现行口径 0.1.98、cli 73/73、aichat 74/74、settings 59/59；0.1.98 离线合集尚未同步微信 temp（个人目录待确认）。
@@ -350,7 +350,7 @@ CodeLens 报告顶部挂「部分降级」标记，原因是 S5 阶段每张导�
 | 当前版本 | 0.1.98（buildSeq=98） |
 | 仓库规模 | 654 文件 / 412,472 行；去重源码 217 文件 / 131,026 行 |
 | CodeLens 精读覆盖 | 84 文件 / 63,150 行（占去重源码 48.2%） |
-| 主进程 | `electron/main.mjs` 6398 行（契约 < 6500，S0-1 棘轮预算） |
+| 主进程 | `electron/main.mjs` 6127 行（契约 < 6227，S0-1 棘轮预算；E-04 前两批已外移 zoom / state-store / engine / net-errors） |
 | 渲染层 | `app.js` 15217 行 / `app.css` 9061 行 |
 | 模块数 / 依赖连线 | 桌面端 9 个模块（CodeLens 口径 11 个）；16 条依赖连线 |
 | 安装包 | 0.1.98 · 149.2 MB · 未签名（`sha256 9fba4681…1155e489`） |

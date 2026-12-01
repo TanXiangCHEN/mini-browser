@@ -59,7 +59,8 @@ console.log('[W7] 新机器首启验证 ----------------------------------------
 // 1) 静态契约：数据落盘点必须全部走注入的 userData，不得有硬编码绝对路径
 // ---------------------------------------------------------------------------
 const readSrc = (rel) => readFileSync(join(ROOT, rel), 'utf8');
-const mainSrc = readSrc('electron/main.mjs');
+// E-04：引擎启动实现外移到 electron/engine/launcher.mjs，静态落盘点计数读合并源。
+const mainSrc = readSrc('electron/main.mjs') + readSrc('electron/engine/launcher.mjs');
 const profileSrc = readSrc('app/account-profiles.cjs');
 const vaultSrc = readSrc('electron/account/vault.mjs');
 const cfgStore = readSrc('electron-builder.store.yml');
