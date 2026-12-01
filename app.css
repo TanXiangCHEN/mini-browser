@@ -9640,6 +9640,115 @@ body.ai-chat-fullscreen .ai-history {
 .ai-history__foot[hidden] {
   display: none;
 }
+
+/* ===== P0+P1 面板统一：蓝主结构 / 橙仅 AI 行动点 / 三栏层级沉浮 =====
+   纯 CSS 重排，不动 DOM 与 JS：测试沙箱与 IPC 契约保持原样。 */
+/* 侧栏：控件分区更清晰，清空降权，新建回归结构蓝（橙只留给 AI 行动点） */
+.ai-history__head {
+  padding-bottom: var(--sp-2);
+}
+.ai-history__trash {
+  color: var(--ai-muted);
+  opacity: 0.7;
+}
+.ai-history__trash:hover {
+  color: var(--danger);
+  opacity: 1;
+}
+.ai-history__add {
+  background: var(--brand-soft);
+  border: 1px solid var(--brand-ring);
+  color: var(--brand);
+  box-shadow: none;
+  font-weight: 500;
+}
+.ai-history__add:hover {
+  background: var(--brand);
+  color: var(--brand-ink);
+  filter: none;
+}
+/* 工作区切换：分段控件取代双 tab 堆叠，与云端/本地拉开层级 */
+.ai-workspace-switch {
+  gap: 0;
+  padding: 0 var(--sp-3) var(--sp-2);
+  background: var(--chrome-2);
+  border-radius: var(--r-md);
+}
+.ai-workspace-tab {
+  height: 28px;
+  border: 0;
+  border-radius: var(--r-md);
+}
+.ai-workspace-tab.on {
+  background: var(--brand-soft);
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--brand-ring);
+  color: var(--brand);
+}
+/* 云端/本地：降权为轻量文字 tab，不再与工作区分段争主次 */
+.ai-history__tabs {
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-2);
+}
+.ai-history__tab {
+  height: 26px;
+  border: 0;
+  background: transparent;
+}
+.ai-history__tab.on {
+  background: var(--elev);
+  border: 0;
+  box-shadow: inset 0 -2px 0 var(--brand);
+}
+/* 头部：标题只留一处，右侧压缩/清空/全屏统一为图标组 */
+.ai-main-head .sub {
+  font-size: var(--fs-lg);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+}
+.ai-main-head .btn.ghost,
+.ai-main-head > .icon-btn:not(.ai-side-toggle) {
+  min-width: 44px;
+  height: 28px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-md);
+  background: var(--chrome-2);
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+}
+.ai-main-head .btn.ghost:hover,
+.ai-main-head > .icon-btn:not(.ai-side-toggle):hover {
+  border-color: var(--brand-ring);
+  color: var(--text);
+}
+/* 单会话时会话条隐去（标题由头部独占）；多会话才出现切换条 */
+.ai-conv-bar:not(:has(.ai-conv-chip ~ .ai-conv-chip)) {
+  display: none;
+}
+.ai-conv-chip {
+  border-color: transparent;
+  background: var(--chrome-2);
+}
+.ai-conv-chip.active {
+  border-color: var(--brand-ring);
+  background: var(--brand-soft);
+  color: var(--text);
+}
+.ai-conv-busy {
+  background: var(--warm);
+  box-shadow: 0 0 6px var(--warm-ring);
+}
+/* 引用芯片：蓝=结构信息，青绿只留给成功状态 */
+.ai-page-ref {
+  color: var(--brand);
+}
+/* 输入台再浮一层，与消息流拉开三栏层级 */
+.ai-inputbar {
+  border-top: 1px solid var(--ai-line);
+  background: linear-gradient(180deg, var(--elev), var(--ai-card-2));
+  box-shadow: 0 -8px 24px color-mix(in srgb, var(--ai-card-solid) 60%, transparent);
+}
 /* 项目群视图：对话主区让位，项目群挂载区占满 shell 剩余宽度 */
 .ai-shell[data-ai-workspace='groups'] .ai-main {
   display: none;
