@@ -345,7 +345,8 @@ check('设置安全区接线误报放行与自维护单条添加', () => {
     if (!app.includes(`id="${id}"`)) throw new Error('缺少 UI 入口：' + id);
   }
   if (!app.includes('reputationAllow(host)')) throw new Error('未接 reputationAllow');
-  if (!app.includes('reputationAddCustom(host, finalCat)')) throw new Error('未接 reputationAddCustom');
+  if (!app.includes('reputationAddCustom(host, finalCat)'))
+    throw new Error('未接 reputationAddCustom');
   for (const m of ['reputationAllow', 'reputationAddCustom']) {
     if (!pre.includes(m + ':')) throw new Error('preload 未暴露：' + m);
   }

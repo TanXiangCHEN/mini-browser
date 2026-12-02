@@ -182,9 +182,7 @@ check(
   'P3 全屏回伴随仅恢复真实已读上下文，不做假伴随',
 );
 check(
-  has(uiSrc, 'wbTraceAll') &&
-    has(uiSrc, 'wbTraceList()') &&
-    has(uiSrc, 'wbTraceAllBody'),
+  has(uiSrc, 'wbTraceAll') && has(uiSrc, 'wbTraceList()') && has(uiSrc, 'wbTraceAllBody'),
   'P1 全局轨迹接线：跨交付物清单入口 → wbTraceList',
 );
 check(

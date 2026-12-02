@@ -7488,7 +7488,9 @@ html[data-theme='dark'] .ai-hero__paper {
   pointer-events: none;
   opacity: 0.78;
   filter: drop-shadow(0 0 10px var(--warm-ring));
-  transition: transform 620ms var(--ease-out), opacity 620ms var(--ease-out);
+  transition:
+    transform 620ms var(--ease-out),
+    opacity 620ms var(--ease-out);
 }
 /* 丝带四层：光雾底（宽、柔、低透明）→ 11 股纤维 → 白热芯线 → 沿骨架奔跑的光点。
    全部静态 SVG + CSS 动画，零 rAF、不进粒子场主循环。 */
@@ -7599,7 +7601,9 @@ html[data-theme='dark'] .ai-hero__paper {
   opacity: 0.28;
   transform-box: fill-box;
   transform-origin: center;
-  transition: transform 900ms var(--ease-out), opacity 900ms var(--ease-out);
+  transition:
+    transform 900ms var(--ease-out),
+    opacity 900ms var(--ease-out);
 }
 .ai-hero[data-motes='near'] .ai-hero__motes circle {
   opacity: 0.5;
@@ -7635,7 +7639,9 @@ html[data-theme='dark'] .ai-hero__paper {
   animation: none;
   transform: translate(-50%, -34%) scaleX(0.34) scaleY(0.28);
   opacity: 0;
-  transition: transform 340ms ease-in, opacity 340ms ease-in;
+  transition:
+    transform 340ms ease-in,
+    opacity 340ms ease-in;
 }
 @media (prefers-reduced-motion: reduce) {
   .ai-hero__ink,
@@ -7668,8 +7674,7 @@ html[data-theme='dark'] .ai-hero__paper {
   background: var(--energy-gradient);
 }
 /* 内容层统一抬到纸面/幽灵字之上（浏览模式同款 z 分层）；装饰层保持底层 */
-.ai-hero
-  > *:not(.ai-hero__paper):not(.ai-hero__ghost):not(.ai-hero__ink):not(.ai-hero__glow) {
+.ai-hero > *:not(.ai-hero__paper):not(.ai-hero__ghost):not(.ai-hero__ink):not(.ai-hero__glow) {
   position: relative;
   z-index: 2;
 }
@@ -9564,11 +9569,13 @@ body.ai-chat-fullscreen .ai-history {
   }
   18% {
     opacity: 1;
-    transform: translate(-50%, -50%) translate(calc(var(--dx, 0px) * 0.18), calc(var(--dy, 0px) * 0.18)) scale(1.25);
+    transform: translate(-50%, -50%)
+      translate(calc(var(--dx, 0px) * 0.18), calc(var(--dy, 0px) * 0.18)) scale(1.25);
   }
   75% {
     opacity: 1;
-    transform: translate(-50%, -50%) translate(calc(var(--dx, 0px) * 0.75), calc(var(--dy, 0px) * 0.75)) scale(1);
+    transform: translate(-50%, -50%)
+      translate(calc(var(--dx, 0px) * 0.75), calc(var(--dy, 0px) * 0.75)) scale(1);
   }
   100% {
     opacity: 0;
@@ -9629,7 +9636,9 @@ body.ai-chat-fullscreen .ai-history {
   height: 3px;
   border-radius: var(--r-pill);
   background: var(--warm);
-  box-shadow: 9px 0 0 var(--warm), -9px 0 0 var(--warm);
+  box-shadow:
+    9px 0 0 var(--warm),
+    -9px 0 0 var(--warm);
   animation: ai-think-dot 1.35s ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
@@ -11995,7 +12004,9 @@ html[data-theme='light'] [data-workbench] {
   font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
-  transition: border-color 160ms var(--ease-out), color 160ms var(--ease-out);
+  transition:
+    border-color 160ms var(--ease-out),
+    color 160ms var(--ease-out);
 }
 .wb-home__exit:hover,
 .wb-home__companion:hover {
@@ -12016,7 +12027,9 @@ html[data-theme='light'] [data-workbench] {
   font-size: var(--fs-sm);
   text-align: left;
   cursor: pointer;
-  transition: background 160ms var(--ease-out), color 160ms var(--ease-out);
+  transition:
+    background 160ms var(--ease-out),
+    color 160ms var(--ease-out);
 }
 .wb-home__nav button:hover {
   color: var(--text);

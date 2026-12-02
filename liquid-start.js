@@ -83,7 +83,7 @@
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   }
   function reseed(n) {
-    activeSeed = (n >>> 0) || DEFAULT_SEED;
+    activeSeed = n >>> 0 || DEFAULT_SEED;
     rngState = activeSeed;
   }
 
@@ -930,7 +930,8 @@
     var fam = familyOfBand(band, p.jit);
     /* 双相脉冲期间临时改写色族，让加强/减弱区域一眼可分；强度衰减后自动回归本色 */
     var tint = p.pulseTint || 0;
-    if (tint > 0.08) fam = p.jit > 0.82 ? 3 : 2; // 加强：琥珀为主，少量香槟高光
+    if (tint > 0.08)
+      fam = p.jit > 0.82 ? 3 : 2; // 加强：琥珀为主，少量香槟高光
     else if (tint < -0.08) fam = p.jit > 0.72 ? 0 : 1; // 减弱：冰青为主，少量冷铂
     return fam * TONE_DEPTHS + p.dep;
   }
@@ -1053,7 +1054,7 @@
         vy: 0,
         hx: 0,
         hy: 0,
-          size: 0.6 + rand() * 1.25, // 银河喷发：颗粒更细，靠数量而非大块噪点取胜
+        size: 0.6 + rand() * 1.25, // 银河喷发：颗粒更细，靠数量而非大块噪点取胜
         hidden: false,
         filPhase: 0,
         jit: rand(),
@@ -1077,7 +1078,7 @@
         vy: 0,
         hx: 0,
         hy: 0,
-          size: 0.6 + rand() * 1.25, // 银河喷发：颗粒更细，靠数量而非大块噪点取胜
+        size: 0.6 + rand() * 1.25, // 银河喷发：颗粒更细，靠数量而非大块噪点取胜
         hidden: false,
         filPhase: 0,
         jit: rand(),
@@ -1405,7 +1406,9 @@
           qy = p.y - pulse.y;
         var qd = Math.sqrt(qx * qx + qy * qy) || 1;
         /* 节点沿圈缓慢旋转；cos 的正负半周分别落在加强点与减弱点上 */
-        var wave = Math.cos(CFG.pulseNodes * (Math.atan2(qy, qx) - pulse.seed - pt * CFG.pulseSpin));
+        var wave = Math.cos(
+          CFG.pulseNodes * (Math.atan2(qy, qx) - pulse.seed - pt * CFG.pulseSpin),
+        );
         var lobe = wave * wave;
         var boostBand = Math.max(0, 1 - Math.abs(qd - pr) / CFG.pulseBoostWidth);
         var dampBand = Math.max(0, 1 - Math.abs(qd - pr) / CFG.pulseDampWidth);
@@ -1850,7 +1853,7 @@
               sk2.y - uy2 * tl * tr * 0.5,
               sk2.size * (1.5 - tr * 0.25),
               0,
-              TAU
+              TAU,
             );
             ctx.fill();
           }
@@ -1937,7 +1940,11 @@
     if (!S.canvas || S.grab.active) return;
     if (e.button != null && e.button !== 0) return;
     var t = e.target;
-    if (t && typeof t.closest === 'function' && t.closest('button, a, input, textarea, select, [role="button"]')) {
+    if (
+      t &&
+      typeof t.closest === 'function' &&
+      t.closest('button, a, input, textarea, select, [role="button"]')
+    ) {
       return;
     }
     var r = S.canvas.getBoundingClientRect();
@@ -2189,8 +2196,12 @@
         pulse: S.pulse.life > 0,
         pulseNodes: CFG.pulseNodes | 0,
         sparks: S.sparks.length,
-        boostSparks: S.sparks.filter(function (s) { return s.kind === 'boost'; }).length,
-        dampSparks: S.sparks.filter(function (s) { return s.kind === 'damp'; }).length,
+        boostSparks: S.sparks.filter(function (s) {
+          return s.kind === 'boost';
+        }).length,
+        dampSparks: S.sparks.filter(function (s) {
+          return s.kind === 'damp';
+        }).length,
       };
     },
     theme: function () {
@@ -2237,7 +2248,11 @@
       var h = 0;
       for (var i = 0; i < S.parts.length; i++) {
         var p = S.parts[i];
-        h = (h * 31 + Math.round((p.sBase || p.src || 0) * 1000) + Math.round((p.vc || p.r || 0) * 1000)) | 0;
+        h =
+          (h * 31 +
+            Math.round((p.sBase || p.src || 0) * 1000) +
+            Math.round((p.vc || p.r || 0) * 1000)) |
+          0;
       }
       return h;
     },

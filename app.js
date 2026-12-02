@@ -451,8 +451,14 @@ function syncStageBounds() {
 /* ===== 知网伴随（P1）：本地 hostname 命中 → 浮层提示 → 用户点一下才开侧栏 =====
  * 只读用户已打开的那一页，不抓站、不外发；数据链路见 window.omnibox.scholarPageMeta。 */
 const SCHOLAR_PAGE_HOSTS = [
-  'cnki.net', 'wanfangdata.com.cn', 'cqvip.com', 'arxiv.org',
-  'pubmed.ncbi.nlm.nih.gov', 'sciencedirect.com', 'springer.com', 'doi.org',
+  'cnki.net',
+  'wanfangdata.com.cn',
+  'cqvip.com',
+  'arxiv.org',
+  'pubmed.ncbi.nlm.nih.gov',
+  'sciencedirect.com',
+  'springer.com',
+  'doi.org',
 ];
 function isAcademicPageUrl(url) {
   let host;
@@ -580,7 +586,9 @@ function renderWorkbenchCompanionError(body, foot, message) {
   if (!body) return;
   body.innerHTML =
     '<div class="wbc-card"><span class="wbc-badge miss">读取失败</span>' +
-    '<div class="wbc-value">' + escapeHtml(message || '未知错误') + '</div></div>';
+    '<div class="wbc-value">' +
+    escapeHtml(message || '未知错误') +
+    '</div></div>';
   if (foot) foot.innerHTML = '';
 }
 
@@ -601,11 +609,22 @@ async function renderWorkbenchCompanion(body, foot, ctx) {
   const card =
     '<div class="wbc-card">' +
     '<span class="wbc-badge">学术页伴随</span>' +
-    '<div class="wbc-title">' + esc(title) + '</div>' +
-    '<div class="wbc-meta">' + esc(host) + (fields.venue ? ' · ' + esc(fields.venue) : '') + '</div>' +
-    (fields.doi ? '<span class="wbc-label">DOI</span><div class="wbc-value">' + esc(fields.doi) + '</div>' : '') +
-    (authors ? '<span class="wbc-label">作者</span><div class="wbc-value">' + esc(authors) + '</div>' : '') +
-    (fields.date ? '<span class="wbc-label">年份</span><div class="wbc-value">' + esc(fields.date) + '</div>' : '') +
+    '<div class="wbc-title">' +
+    esc(title) +
+    '</div>' +
+    '<div class="wbc-meta">' +
+    esc(host) +
+    (fields.venue ? ' · ' + esc(fields.venue) : '') +
+    '</div>' +
+    (fields.doi
+      ? '<span class="wbc-label">DOI</span><div class="wbc-value">' + esc(fields.doi) + '</div>'
+      : '') +
+    (authors
+      ? '<span class="wbc-label">作者</span><div class="wbc-value">' + esc(authors) + '</div>'
+      : '') +
+    (fields.date
+      ? '<span class="wbc-label">年份</span><div class="wbc-value">' + esc(fields.date) + '</div>'
+      : '') +
     '</div>' +
     '<div class="wbc-privacy">只读你已打开的这一页 · 不联网、不抓站 · 自动补全元数据需另行开启学术增强</div>';
   body.innerHTML = card;
@@ -4176,7 +4195,13 @@ async function openScholarCard(identifier) {
       ]
         .map(
           ([v, l]) =>
-            '<option value="' + v + '"' + (v === 'gbt7714' ? ' selected' : '') + '>' + l + '</option>',
+            '<option value="' +
+            v +
+            '"' +
+            (v === 'gbt7714' ? ' selected' : '') +
+            '>' +
+            l +
+            '</option>',
         )
         .join('') +
       '</select></p>' +
@@ -5009,7 +5034,10 @@ function renderStartPage() {
       const coords = base.match(/-?\d+(?:\.\d+)?/g) || [];
       const pts = [];
       for (const frac of anchors) {
-        const idx = Math.min(coords.length - 2, Math.max(0, Math.floor(frac * (coords.length / 2)) * 2));
+        const idx = Math.min(
+          coords.length - 2,
+          Math.max(0, Math.floor(frac * (coords.length / 2)) * 2),
+        );
         pts.push([parseFloat(coords[idx]) || 500, parseFloat(coords[idx + 1]) || 210]);
       }
       for (const [x, y] of pts) {
@@ -6246,7 +6274,11 @@ async function renderWorkbenchPanel(body, opts = {}) {
           return;
         }
         host.innerHTML =
-          '<div class="muted">共 ' + edges.length + ' 条边 · ' + corrections.length + ' 条修正</div>' +
+          '<div class="muted">共 ' +
+          edges.length +
+          ' 条边 · ' +
+          corrections.length +
+          ' 条修正</div>' +
           '<div class="sw-stack">' +
           edges
             .slice(0, 30)
@@ -6278,13 +6310,15 @@ async function renderWorkbenchPanel(body, opts = {}) {
     })();
   });
   // P3 三态互通：输入即写回模块草稿，切到抽屉/全屏后重渲染能原样回填
-  [['#wbQuestion', 'question'], ['#wbInclude', 'include'], ['#wbExclude', 'exclude']].forEach(
-    ([sel, key]) => {
-      body.querySelector(sel)?.addEventListener('input', (e) => {
-        workbenchDraft[key] = String(e.target.value || '');
-      });
-    },
-  );
+  [
+    ['#wbQuestion', 'question'],
+    ['#wbInclude', 'include'],
+    ['#wbExclude', 'exclude'],
+  ].forEach(([sel, key]) => {
+    body.querySelector(sel)?.addEventListener('input', (e) => {
+      workbenchDraft[key] = String(e.target.value || '');
+    });
+  });
 
   body.querySelectorAll('[data-wb-fix]').forEach((btn) =>
     btn.addEventListener('click', () => {
@@ -6461,7 +6495,7 @@ function renderPaperPanel(body) {
   $('paperBack')?.addEventListener('click', () => openDrawer('library'));
   $('paperExportQA')?.addEventListener('click', () => {
     const answers = view.answers || [];
-    const notes = (view.data?.notes || []) || [];
+    const notes = view.data?.notes || [] || [];
     if (!answers.length && !notes.length) return toast('还没有问答或笔记可导出');
     const lines = [
       '# ' + (view.data?.title || '论文阅读') + ' · 问答与笔记',
@@ -6483,7 +6517,9 @@ function renderPaperPanel(body) {
         lines.push('- ' + (n.anchor ? '[' + n.anchor + '] ' : '') + (n.text || ''));
       });
     }
-    const safe = String(view.data?.title || '论文').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+    const safe = String(view.data?.title || '论文')
+      .replace(/[\\/:*?"<>|]/g, '_')
+      .slice(0, 60);
     wbDownloadText(lines.join('\n'), safe + '-问答笔记.md', 'text/markdown');
     toast('已导出问答与笔记');
   });
@@ -7239,14 +7275,12 @@ function renderLibraryPanel(body) {
       });
     }),
   );
-  body
-    .querySelectorAll('[data-lib-edit]')
-    .forEach((btn) =>
-      btn.addEventListener('click', () => {
-        const paper = libraryItems.find((p) => p.id === btn.dataset.libEdit);
-        if (paper) openLibraryEdit(paper);
-      }),
-    );
+  body.querySelectorAll('[data-lib-edit]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const paper = libraryItems.find((p) => p.id === btn.dataset.libEdit);
+      if (paper) openLibraryEdit(paper);
+    }),
+  );
   body
     .querySelectorAll('[data-lib-read]')
     .forEach((btn) => btn.addEventListener('click', () => void openPaperView(btn.dataset.libRead)));
@@ -7281,10 +7315,18 @@ function openLibraryEdit(paper) {
   const body =
     '<div class="sw-command" data-workbench>' +
     '<form id="libEditForm" class="scholar-filter">' +
-    '<label>标题<input name="title" maxlength="200" value="' + esc(paper.title) + '"></label>' +
-    '<label>刊名/来源<input name="venue" maxlength="300" value="' + esc(paper.venue) + '"></label>' +
-    '<label>年份<input name="year" type="number" value="' + esc(paper.year) + '"></label>' +
-    '<label>备注<textarea name="note" maxlength="1000">' + esc(paper.note) + '</textarea></label>' +
+    '<label>标题<input name="title" maxlength="200" value="' +
+    esc(paper.title) +
+    '"></label>' +
+    '<label>刊名/来源<input name="venue" maxlength="300" value="' +
+    esc(paper.venue) +
+    '"></label>' +
+    '<label>年份<input name="year" type="number" value="' +
+    esc(paper.year) +
+    '"></label>' +
+    '<label>备注<textarea name="note" maxlength="1000">' +
+    esc(paper.note) +
+    '</textarea></label>' +
     '<p class="muted">只改本地元数据，不发任何网络请求。</p>' +
     '</form></div>';
   openModal({

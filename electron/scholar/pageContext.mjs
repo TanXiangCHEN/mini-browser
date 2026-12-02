@@ -118,7 +118,11 @@ export function normalizePageMeta(raw) {
   );
 
   let doi = src.citation_doi || src.jsonld_doi || "";
-  if (!doi && typeof src["dc.identifier"] === "string" && /10\.\d{4,9}\//.test(src["dc.identifier"])) {
+  if (
+    !doi &&
+    typeof src["dc.identifier"] === "string" &&
+    /10\.\d{4,9}\//.test(src["dc.identifier"])
+  ) {
     doi = src["dc.identifier"];
   }
   set("doi", doi, META_LIMITS.other);

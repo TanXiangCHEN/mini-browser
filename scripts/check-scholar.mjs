@@ -213,8 +213,10 @@ check(
   'P0 注入脚本只读 DOM、不写页面',
 );
 check(
-  has(metaScript, 'citation_doi') && has(metaScript, 'application/ld+json') &&
-    has(metaScript, "'og:title'") && has(metaScript, "'dc.title'"),
+  has(metaScript, 'citation_doi') &&
+    has(metaScript, 'application/ld+json') &&
+    has(metaScript, "'og:title'") &&
+    has(metaScript, "'dc.title'"),
   'P0 注入脚本覆盖 citation_*/DC.*/JSON-LD/og:* 四类元数据',
 );
 check(
@@ -236,8 +238,11 @@ check(
     has(wireSrc, '!wc.isDestroyed?.()'),
   'P0 活动页 getter 注入 + 销毁态保护',
 );
+// 断言按「调用存在 + 关键实参存在」的组合匹配，而不是绑定某一行的排版形态
+// （排版变化不该让语义门禁变红；main.mjs 是有意不格式化的行数棘轮真相源）。
 check(
-  has(mainSrc, 'setupScholar({ ipcMain, app, assertTrustedSender') &&
+  has(mainSrc, 'const scholar = setupScholar({') &&
+    has(mainSrc, 'assertTrustedSender,') &&
     has(mainSrc, 'getActiveWc: () => tabViews.get(String(activeTabId))'),
   'P0 main.mjs 仍薄接线：末尾注入 getter、行数不增',
 );
@@ -254,8 +259,8 @@ check(has(preloadSrc, 'scholarFormatCitation:'), 'P1 preload 暴露引文格式�
 check(
   has(uiSrc, 'scholarCiteStyle') &&
     has(uiSrc, 'scholarFormatCitation(card, style)') &&
-    has(uiSrc, "libExportApa") &&
-    has(uiSrc, "libExportGbt"),
+    has(uiSrc, 'libExportApa') &&
+    has(uiSrc, 'libExportGbt'),
   'P1 UI 接线：卡片格式选择 + 馆藏 APA/GB-T 导出入口',
 );
 check(
@@ -273,8 +278,7 @@ check(
   'P1 元数据编辑接线：馆藏「编」按钮 → libraryUpdate 四字段表单',
 );
 check(
-  has(uiSrc, 'data-paper-recheck') &&
-    has(uiSrc, 'scholarPaperCiteCheck(view.id, answer)'),
+  has(uiSrc, 'data-paper-recheck') && has(uiSrc, 'scholarPaperCiteCheck(view.id, answer)'),
   'P1 引用复核接线：每条回答「复核」→ paper-cite-check 用本地锚点重验',
 );
 check(
@@ -301,7 +305,10 @@ try {
 
   // P0 真跑：元数据归一化的四类页面 + 字段白名单
   const emptyMeta = normalizePageMeta({});
-  check(emptyMeta.ok === false && Object.keys(emptyMeta.fields).length === 0, 'P0 真跑 无 meta 页返回空上下文');
+  check(
+    emptyMeta.ok === false && Object.keys(emptyMeta.fields).length === 0,
+    'P0 真跑 无 meta 页返回空上下文',
+  );
   const doiMeta = normalizePageMeta({
     citation_title: '  Reading  Study  ',
     citation_doi: '10.1234/Test.2026',
@@ -460,26 +467,42 @@ try {
     'S3-3 真跑 CSL-JSON 导出内容',
   );
   const { formatCitation, CITE_STYLES } = await import('../electron/scholar/cite.mjs');
-  const rec = { title: 'Attention Is All You Need', authors: ['Vaswani, Ashish'], year: 2017, venue: 'NeurIPS', doi: '10.48550/arXiv.1706.03762' };
+  const rec = {
+    title: 'Attention Is All You Need',
+    authors: ['Vaswani, Ashish'],
+    year: 2017,
+    venue: 'NeurIPS',
+    doi: '10.48550/arXiv.1706.03762',
+  };
   const apa = formatCitation(rec, 'apa');
   const gbt = formatCitation(rec, 'gbt7714');
   const bibtex = formatCitation(rec, 'bibtex');
   const cslJson = JSON.parse(formatCitation(rec, 'csl-json'));
   check(
-    CITE_STYLES.length === 4 && apa.includes('(2017).') && apa.includes('doi.org/') &&
-      gbt.includes('[J]') && gbt.includes('DOI:') &&
-      bibtex.startsWith('@article{') && cslJson.title === rec.title,
+    CITE_STYLES.length === 4 &&
+      apa.includes('(2017).') &&
+      apa.includes('doi.org/') &&
+      gbt.includes('[J]') &&
+      gbt.includes('DOI:') &&
+      bibtex.startsWith('@article{') &&
+      cslJson.title === rec.title,
     'P1 真跑四格式快照：APA/GB-T/BibTeX/CSL-JSON 各命中关键字段',
   );
   const apaExport = renderExport(rows, 'apa');
   const gbtExport = renderExport(rows, 'gbt7714');
   check(
-    apaExport.includes('APA 7') && apaExport.includes('[1]') &&
-      gbtExport.includes('GB/T 7714-2015') && gbtExport.includes('[J]'),
+    apaExport.includes('APA 7') &&
+      apaExport.includes('[1]') &&
+      gbtExport.includes('GB/T 7714-2015') &&
+      gbtExport.includes('[J]'),
     'P1 真跑导出：APA/GB-T 文本列表带抬头与编号',
   );
   let badStyle = false;
-  try { formatCitation(rec, 'not-a-style'); } catch (e) { badStyle = String(e.message).includes('UNKNOWN_STYLE'); }
+  try {
+    formatCitation(rec, 'not-a-style');
+  } catch (e) {
+    badStyle = String(e.message).includes('UNKNOWN_STYLE');
+  }
   check(badStyle, 'P1 负例：未知引文样式被拒绝');
   let traversalDenied = false;
   try {
@@ -502,5 +525,7 @@ if (failures.length) {
   for (const f of failures) console.error('  [FAIL] ' + f);
   process.exitCode = 1;
 } else {
-  console.log('[scholar] ALL_GREEN · 隐私门三负例 + fetchers 白名单 + 卡片三态 + S4 阅读/术语表全部通过');
+  console.log(
+    '[scholar] ALL_GREEN · 隐私门三负例 + fetchers 白名单 + 卡片三态 + S4 阅读/术语表全部通过',
+  );
 }

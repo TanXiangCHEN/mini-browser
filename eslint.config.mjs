@@ -22,6 +22,13 @@ export default [
       // 对生成物做 lint 只会产生 no-undef 噪声（实测 84 条），
       // 真正的源文件在 src/ 与 demo/ 下，已被正常覆盖。
       'engine/**',
+      // pdf.js 官方预编译 bundle（S4-0 vendor，4.10.38）：3MB 生成物，
+      // 含大量 es/no-* 规则不支持的旧写法；源文件不在本仓，lint 无判别力。
+      // 与 .prettierignore 对这两个文件的排除保持同一口径。
+      'electron/scholar/vendor/pdf.mjs',
+      'electron/scholar/vendor/pdf.worker.mjs',
+      // 本机 Python 语音依赖 venv（faster-whisper 等），CI 干净 clone 上不存在。
+      '.deps-venv/**',
       '.tmp/**',
       '.box-agent/**',
       '.box-agent-scratch/**',
