@@ -4101,6 +4101,20 @@ async function openScholarCard(identifier) {
       '<p class="muted">来源：' +
       esc(card.source || '本机') +
       ' · 外发仅查询词/DOI，独立会话</p>' +
+      '<p class="scholar-cite-row"><label for="scholarCiteStyle">引文格式</label>' +
+      '<select id="scholarCiteStyle">' +
+      [
+        ['apa', 'APA 7'],
+        ['gbt7714', 'GB/T 7714'],
+        ['bibtex', 'BibTeX'],
+        ['csl-json', 'CSL-JSON'],
+      ]
+        .map(
+          ([v, l]) =>
+            '<option value="' + v + '"' + (v === 'gbt7714' ? ' selected' : '') + '>' + l + '</option>',
+        )
+        .join('') +
+      '</select></p>' +
       '<p><button type="button" class="btn ghost" id="scholarSaveToLibrary">存入本地文献库</button></p>' +
       '</div>';
     openModal({
@@ -4117,13 +4131,16 @@ async function openScholarCard(identifier) {
       onSubmit: () => {
         void (async () => {
           try {
-            const text = await window.omnibox.scholarCard(identifier, false);
-            const line =
-              [text?.title, text?.authors?.join(', '), text?.year, text?.venue]
-                .filter(Boolean)
-                .join('. ') + '.';
-            await navigator.clipboard.writeText(line);
-            toast('已复制引文');
+            const style = $('scholarCiteStyle')?.value || 'gbt7714';
+            const r = await (window.omnibox.scholarFormatCitation
+              ? window.omnibox.scholarFormatCitation(card, style)
+              : Promise.resolve(null));
+            if (!r?.ok) {
+              toast('引文格式化失败：' + String(r?.code || r?.error || '不可用'));
+              return;
+            }
+            await navigator.clipboard.writeText(r.text);
+            toast('已复制 ' + style + ' 引文');
           } catch (e) {
             toast('复制失败：' + String(e?.message || e));
           }
@@ -5147,7 +5164,7 @@ async function openPaperView(id) {
 }
 
 /** S4-2 回答渲染：每个锚点做成可点按钮，核验失败显式提醒，不把伪引用伪装成有据。 */
-function renderPaperAnswer(item) {
+function renderPaperAnswer(item, answerIndex) {
   const v = item.citations || {};
   const cls = v.ok ? ' ok' : v.unanchored ? ' none' : ' bad';
   const label = v.ok
@@ -5176,6 +5193,9 @@ function renderPaperAnswer(item) {
     cls +
     '">' +
     escapeHtml(label) +
+    '<button type="button" class="paper-recheck" data-paper-recheck="' +
+    escapeHtml(String(answerIndex ?? 0)) +
+    '" title="用当前本地锚点重新核验">复核</button>' +
     '</div>' +
     '</div>'
   );
@@ -5521,6 +5541,9 @@ async function renderWorkbenchPanel(body, opts = {}) {
     (artifactRows ||
       '<div class="muted wb-empty"><span>尚无交付物，先运行一次综述。</span></div>') +
     '</div></div>' +
+    '<div class="sw-section"><span class="sw-label">全局轨迹 · 跨全部交付物</span>' +
+    '<div class="wb-actions"><button type="button" class="ag-btn" id="wbTraceAll">查看全部轨迹</button></div>' +
+    '<div id="wbTraceAllBody"></div></div>' +
     '<div class="sw-section" id="wbTraceHost" hidden><span class="sw-label">每条结论的依据（可展开）</span>' +
     '<div class="wb-actions"><button type="button" class="ag-btn" id="wbTraceVerify">核验轨迹</button></div>' +
     '<div id="wbTraceBody"></div></div>' +
@@ -6039,6 +6062,50 @@ async function renderWorkbenchPanel(body, opts = {}) {
       }
     })();
   });
+  body.querySelector('#wbTraceAll')?.addEventListener('click', () => {
+    void (async () => {
+      try {
+        const r = await window.omnibox.wbTraceList();
+        const host = body.querySelector('#wbTraceAllBody');
+        if (!r?.ok || !host) return toast('全部轨迹读取失败');
+        const edges = Array.isArray(r.edges) ? r.edges : [];
+        const corrections = Array.isArray(r.corrections) ? r.corrections : [];
+        if (!edges.length && !corrections.length) {
+          host.innerHTML = '<div class="muted">尚无轨迹记录</div>';
+          return;
+        }
+        host.innerHTML =
+          '<div class="muted">共 ' + edges.length + ' 条边 · ' + corrections.length + ' 条修正</div>' +
+          '<div class="sw-stack">' +
+          edges
+            .slice(0, 30)
+            .map(
+              (e) =>
+                '<div class="sw-note">' +
+                escapeHtml(String(e.from || e.source || '')) +
+                ' → ' +
+                escapeHtml(String(e.to || e.target || '')) +
+                (e.basis ? ' · 依据 ' + escapeHtml(String(e.basis)) : '') +
+                '</div>',
+            )
+            .join('') +
+          corrections
+            .slice(0, 10)
+            .map(
+              (c) =>
+                '<div class="sw-note">修正 ' +
+                escapeHtml(String(c.edgeId || '')) +
+                ' · ' +
+                escapeHtml(String(c.actor || '用户')) +
+                '</div>',
+            )
+            .join('') +
+          '</div>';
+      } catch (e) {
+        toast('全部轨迹读取失败：' + String(e?.message || e));
+      }
+    })();
+  });
   // P3 三态互通：输入即写回模块草稿，切到抽屉/全屏后重渲染能原样回填
   [['#wbQuestion', 'question'], ['#wbInclude', 'include'], ['#wbExclude', 'exclude']].forEach(
     ([sel, key]) => {
@@ -6171,6 +6238,7 @@ function renderPaperPanel(body) {
     '<div class="sw-actions">' +
     '<button class="btn ghost" type="button" id="paperBack">返回文献库</button>' +
     '<button class="btn ghost" type="button" id="paperCopy">复制引用</button>' +
+    '<button class="btn ghost" type="button" id="paperReindex" title="PDF 已替换时重抽文本与锚点">重抽正文</button>' +
     '</div>' +
     '<div class="paper-find-row">' +
     '<input id="paperFind" type="search" placeholder="页内搜索正文…" aria-label="页内搜索" />' +
@@ -6230,6 +6298,18 @@ function renderPaperPanel(body) {
       );
     else toast('当前环境不支持剪贴板');
   });
+  $('paperReindex')?.addEventListener('click', () => {
+    void (async () => {
+      try {
+        const r = await window.omnibox.scholarPaperInvalidate(view.id);
+        if (!r?.ok) return toast('重抽失败：' + String(r?.error || '未知'));
+        await openPaperView(view.id);
+        toast('正文与锚点已重抽');
+      } catch (e) {
+        toast('重抽失败：' + String(e?.message || e));
+      }
+    })();
+  });
   const jumpToAnchor = (anchor) => {
     const el = body.querySelector('[data-block="' + String(anchor).split('-s')[0] + '"]');
     if (!el) return toast('锚点不在当前视图');
@@ -6280,6 +6360,28 @@ function renderPaperPanel(body) {
   });
   $('paperFindPrev')?.addEventListener('click', () => runFind(-1));
   $('paperFindNext')?.addEventListener('click', () => runFind(1));
+  body.querySelectorAll('[data-paper-recheck]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const answer = view.answers?.[Number(btn.dataset.paperRecheck)]?.answer;
+      if (!answer) return;
+      void (async () => {
+        try {
+          const r = await window.omnibox.scholarPaperCiteCheck(view.id, answer);
+          if (!r?.ok) return toast('复核失败：' + String(r?.error || '未知'));
+          const verdict = r.verdict || {};
+          toast(
+            verdict.ok
+              ? '复核通过：' + verdict.valid + '/' + verdict.total + ' 处锚点有效'
+              : verdict.unanchored
+                ? '复核：回答未标注原文锚点'
+                : '复核发现 ' + (verdict.invalid?.length || 0) + ' 处问题',
+          );
+        } catch (e) {
+          toast('复核失败：' + String(e?.message || e));
+        }
+      })();
+    }),
+  );
   body
     .querySelectorAll('[data-paper-note]')
     .forEach((btn) =>
@@ -6667,6 +6769,9 @@ function renderLibraryPanel(body) {
         notes +
         '</div>' +
         '<div class="sw-tools">' +
+        '<button type="button" data-lib-edit="' +
+        esc(p.id) +
+        '" title="编辑元数据">编</button>' +
         '<button type="button" data-lib-tag="' +
         esc(p.id) +
         '" title="添加标签">签</button>' +
@@ -6739,6 +6844,8 @@ function renderLibraryPanel(body) {
     '<div class="sw-actions">' +
     '<button class="btn ghost" type="button" id="libExportBib">导出 BibTeX</button>' +
     '<button class="btn ghost" type="button" id="libExportCsl">导出 CSL-JSON</button>' +
+    '<button class="btn ghost" type="button" id="libExportApa">导出 APA</button>' +
+    '<button class="btn ghost" type="button" id="libExportGbt">导出 GB/T 7714</button>' +
     '<button class="btn ghost" type="button" id="libExportSelected">导出选中（<span id="libPickCount">' +
     librarySelected.size +
     '</span>）</button>' +
@@ -6818,6 +6925,8 @@ function renderLibraryPanel(body) {
   };
   bind('libExportBib', () => void exportLibrary('bibtex'));
   bind('libExportCsl', () => void exportLibrary('csl-json'));
+  bind('libExportApa', () => void exportLibrary('apa'));
+  bind('libExportGbt', () => void exportLibrary('gbt7714'));
   bind('libExportSelected', () => {
     const ids = Array.from(librarySelected);
     if (!ids.length) return toast('先勾选要导出的文献');
@@ -6876,6 +6985,14 @@ function renderLibraryPanel(body) {
     }),
   );
   body
+    .querySelectorAll('[data-lib-edit]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const paper = libraryItems.find((p) => p.id === btn.dataset.libEdit);
+        if (paper) openLibraryEdit(paper);
+      }),
+    );
+  body
     .querySelectorAll('[data-lib-read]')
     .forEach((btn) => btn.addEventListener('click', () => void openPaperView(btn.dataset.libRead)));
   body
@@ -6901,6 +7018,48 @@ function renderLibraryPanel(body) {
       })();
     }),
   );
+}
+
+/** 馆藏元数据编辑：libraryUpdate 复用既有 IPC，只提交 store.update 支持的四个字段。 */
+function openLibraryEdit(paper) {
+  const esc = (v) => escapeHtml(String(v ?? ''));
+  const body =
+    '<div class="sw-command" data-workbench>' +
+    '<form id="libEditForm" class="scholar-filter">' +
+    '<label>标题<input name="title" maxlength="200" value="' + esc(paper.title) + '"></label>' +
+    '<label>刊名/来源<input name="venue" maxlength="300" value="' + esc(paper.venue) + '"></label>' +
+    '<label>年份<input name="year" type="number" value="' + esc(paper.year) + '"></label>' +
+    '<label>备注<textarea name="note" maxlength="1000">' + esc(paper.note) + '</textarea></label>' +
+    '<p class="muted">只改本地元数据，不发任何网络请求。</p>' +
+    '</form></div>';
+  openModal({
+    title: '编辑文献元数据',
+    bodyHTML: body,
+    okText: '保存',
+    onSubmit: () => {
+      void (async () => {
+        try {
+          const form = $('libEditForm');
+          if (!form) return;
+          const yearRaw = String(form.querySelector('[name=year]')?.value || '').trim();
+          const patch = {
+            title: String(form.querySelector('[name=title]')?.value || '').trim(),
+            venue: String(form.querySelector('[name=venue]')?.value || '').trim(),
+            year: yearRaw ? Number(yearRaw) : null,
+            note: String(form.querySelector('[name=note]')?.value || '').trim(),
+          };
+          if (!patch.title) return toast('标题不能为空');
+          const r = await window.omnibox.libraryUpdate(paper.id, patch);
+          if (!r?.ok) return toast('保存失败：' + String(r?.code || r?.error || '未知'));
+          toast('元数据已保存到本机');
+          void refreshLibrary();
+        } catch (e) {
+          toast('保存失败：' + String(e?.message || e));
+        }
+      })();
+      return false;
+    },
+  });
 }
 
 async function exportLibrary(format, ids) {

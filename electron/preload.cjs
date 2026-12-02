@@ -402,6 +402,8 @@ contextBridge.exposeInMainWorld('omnibox', {
   // 知网伴随 P0：只读当前页元数据（title/url/正文/文献 meta），零外发
   scholarPageMeta: () => ipcRenderer.invoke('scholar:page-meta'),
   scholarStatus: () => ipcRenderer.invoke('scholar:status'),
+  scholarFormatCitation: (record, style) =>
+    ipcRenderer.invoke('scholar:format-citation', { record, style }),
   scholarEnable: (enabled) => ipcRenderer.invoke('scholar:enable', { enabled: !!enabled }),
   scholarRollback: () => ipcRenderer.invoke('scholar:rollback', {}),
   scholarAudit: (limit) => ipcRenderer.invoke('scholar:audit', { limit }),

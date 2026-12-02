@@ -17,6 +17,7 @@ import { dialog, session } from "electron";
 import { createScholarPrivacy } from "./privacy.mjs";
 import { createFetchers, DEFAULT_MAILTO } from "./fetchers.mjs";
 import { createPaperCard } from "./paperCard.mjs";
+import { formatCitation, CITE_STYLES } from "./cite.mjs";
 import { readPageContext } from "../agent/context.mjs";
 import { PAGE_META_SCRIPT, normalizePageMeta } from "./pageContext.mjs";
 import { createScholarSearch } from "./search.mjs";
@@ -143,6 +144,18 @@ export function setupScholar({
       text: base.text,
       fields,
     };
+  });
+
+  // P1 引文四格式：纯读 IPC，只调 cite.mjs 纯函数，不读文件/不发网络/不落状态
+  register("scholar:format-citation", ({ record, style } = {}) => {
+    const wanted = String(style || "apa");
+    if (!CITE_STYLES.includes(wanted))
+      return { ok: false, code: "UNKNOWN_STYLE", styles: CITE_STYLES };
+    try {
+      return { ok: true, styles: CITE_STYLES, text: formatCitation(record || {}, wanted) };
+    } catch (e) {
+      return { ok: false, code: "FORMAT_FAILED", error: String(e?.message || e) };
+    }
   });
 
   register("scholar:status", () => privacy.status());

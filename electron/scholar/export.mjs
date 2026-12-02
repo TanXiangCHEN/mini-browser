@@ -9,13 +9,25 @@
  */
 
 import { isAbsolute, basename, extname, normalize, resolve, sep } from "node:path";
-import { formatBibtex, formatCSLJSON } from "./cite.mjs";
+import { formatBibtex, formatCSLJSON, formatApa, formatGbt7714 } from "./cite.mjs";
 
-export const EXPORT_FORMATS = Object.freeze({ BIBTEX: "bibtex", CSL_JSON: "csl-json" });
-const EXT_BY_FORMAT = Object.freeze({ bibtex: ".bib", "csl-json": ".json" });
+export const EXPORT_FORMATS = Object.freeze({
+  BIBTEX: "bibtex",
+  CSL_JSON: "csl-json",
+  APA: "apa",
+  GBT7714: "gbt7714",
+});
+const EXT_BY_FORMAT = Object.freeze({
+  bibtex: ".bib",
+  "csl-json": ".json",
+  apa: ".txt",
+  gbt7714: ".txt",
+});
 const DEFAULT_NAME = Object.freeze({
   bibtex: "mini-browser-library.bib",
   "csl-json": "mini-browser-library.json",
+  apa: "mini-browser-library-apa.txt",
+  gbt7714: "mini-browser-library-gbt7714.txt",
 });
 
 /** 把 store 的 paper（authors 是字符串数组）转成 cite.mjs 期望的记录形状。 */
@@ -51,6 +63,20 @@ export function renderExport(papers = [], format = EXPORT_FORMATS.BIBTEX) {
         ) + "\n"
       : "";
   }
+  if (format === EXPORT_FORMATS.APA || format === EXPORT_FORMATS.GBT7714) {
+    if (!rows.length) return "";
+    const label = format === EXPORT_FORMATS.APA ? "APA 7" : "GB/T 7714-2015";
+    const fn = format === EXPORT_FORMATS.APA ? formatApa : formatGbt7714;
+    return (
+      "% Mini Browser 本地文献库导出 · " +
+      label +
+      "\n% 共 " +
+      rows.length +
+      " 条\n\n" +
+      rows.map((p, i) => "[" + (i + 1) + "] " + fn(toRecord(p))).join("\n") +
+      "\n"
+    );
+  }
   throw new Error("UNKNOWN_EXPORT_FORMAT: " + format);
 }
 
@@ -65,6 +91,8 @@ export function saveDialogFilters(format = EXPORT_FORMATS.BIBTEX) {
   if (format === EXPORT_FORMATS.BIBTEX) return [{ name: "BibTeX 文献库", extensions: ["bib"] }];
   if (format === EXPORT_FORMATS.CSL_JSON)
     return [{ name: "CSL-JSON 文献库", extensions: ["json"] }];
+  if (format === EXPORT_FORMATS.APA || format === EXPORT_FORMATS.GBT7714)
+    return [{ name: "引文列表（文本）", extensions: ["txt"] }];
   throw new Error("UNKNOWN_EXPORT_FORMAT: " + format);
 }
 

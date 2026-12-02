@@ -243,6 +243,47 @@ check(
 );
 check(has(preloadSrc, 'scholarPageMeta:'), 'P0 preload 暴露只读元数据桥');
 
+// --- P1 引文四格式接线 -----------------------------------------------------
+check(
+  has(wireSrc, 'scholar:format-citation') &&
+    has(wireSrc, 'formatCitation(record || {}, wanted)') &&
+    has(wireSrc, 'CITE_STYLES.includes(wanted)'),
+  'P1 引文格式化纯读 IPC：复用 cite.mjs 且样式白名单守卫',
+);
+check(has(preloadSrc, 'scholarFormatCitation:'), 'P1 preload 暴露引文格式化桥');
+check(
+  has(uiSrc, 'scholarCiteStyle') &&
+    has(uiSrc, 'scholarFormatCitation(card, style)') &&
+    has(uiSrc, "libExportApa") &&
+    has(uiSrc, "libExportGbt"),
+  'P1 UI 接线：卡片格式选择 + 馆藏 APA/GB-T 导出入口',
+);
+check(
+  has(exportSrc, 'EXPORT_FORMATS.APA') &&
+    has(exportSrc, 'EXPORT_FORMATS.GBT7714') &&
+    has(exportSrc, 'formatApa') &&
+    has(exportSrc, 'formatGbt7714'),
+  'P1 导出扩 APA/GB-T：复用 cite.mjs 不另造格式',
+);
+check(
+  has(uiSrc, 'data-lib-edit') &&
+    has(uiSrc, 'openLibraryEdit') &&
+    has(uiSrc, 'libraryUpdate(paper.id, patch)') &&
+    has(uiSrc, 'name="title"'),
+  'P1 元数据编辑接线：馆藏「编」按钮 → libraryUpdate 四字段表单',
+);
+check(
+  has(uiSrc, 'data-paper-recheck') &&
+    has(uiSrc, 'scholarPaperCiteCheck(view.id, answer)'),
+  'P1 引用复核接线：每条回答「复核」→ paper-cite-check 用本地锚点重验',
+);
+check(
+  has(uiSrc, 'paperReindex') &&
+    has(uiSrc, 'scholarPaperInvalidate(view.id)') &&
+    has(uiSrc, 'openPaperView(view.id)'),
+  'P1 PDF 失效接线：重抽正文 → paper-invalidate + 重新打开',
+);
+
 // --- 真跑负例 -------------------------------------------------------------
 const { createScholarPrivacy, PAYLOAD_KINDS } = await import('../electron/scholar/privacy.mjs');
 const { createFetchers } = await import('../electron/scholar/fetchers.mjs');
@@ -418,6 +459,28 @@ try {
     Array.isArray(csl) && csl[0].title === 'Attention Is All You Need',
     'S3-3 真跑 CSL-JSON 导出内容',
   );
+  const { formatCitation, CITE_STYLES } = await import('../electron/scholar/cite.mjs');
+  const rec = { title: 'Attention Is All You Need', authors: ['Vaswani, Ashish'], year: 2017, venue: 'NeurIPS', doi: '10.48550/arXiv.1706.03762' };
+  const apa = formatCitation(rec, 'apa');
+  const gbt = formatCitation(rec, 'gbt7714');
+  const bibtex = formatCitation(rec, 'bibtex');
+  const cslJson = JSON.parse(formatCitation(rec, 'csl-json'));
+  check(
+    CITE_STYLES.length === 4 && apa.includes('(2017).') && apa.includes('doi.org/') &&
+      gbt.includes('[J]') && gbt.includes('DOI:') &&
+      bibtex.startsWith('@article{') && cslJson.title === rec.title,
+    'P1 真跑四格式快照：APA/GB-T/BibTeX/CSL-JSON 各命中关键字段',
+  );
+  const apaExport = renderExport(rows, 'apa');
+  const gbtExport = renderExport(rows, 'gbt7714');
+  check(
+    apaExport.includes('APA 7') && apaExport.includes('[1]') &&
+      gbtExport.includes('GB/T 7714-2015') && gbtExport.includes('[J]'),
+    'P1 真跑导出：APA/GB-T 文本列表带抬头与编号',
+  );
+  let badStyle = false;
+  try { formatCitation(rec, 'not-a-style'); } catch (e) { badStyle = String(e.message).includes('UNKNOWN_STYLE'); }
+  check(badStyle, 'P1 负例：未知引文样式被拒绝');
   let traversalDenied = false;
   try {
     assertSafeExportPath(dir + '/../escape.bib', 'bibtex');

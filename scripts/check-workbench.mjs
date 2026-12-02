@@ -177,6 +177,12 @@ check(
   has(uiSrc, 'if (wbCompanionCtx) void openWorkbenchCompanion(state.activeId)'),
   'P3 全屏回伴随仅恢复真实已读上下文，不做假伴随',
 );
+check(
+  has(uiSrc, 'wbTraceAll') &&
+    has(uiSrc, 'wbTraceList()') &&
+    has(uiSrc, 'wbTraceAllBody'),
+  'P1 全局轨迹接线：跨交付物清单入口 → wbTraceList',
+);
 
 // --- A-01 模板 -------------------------------------------------------------
 check(listTemplates().length === 4, 'A-01 四个预设模板');
