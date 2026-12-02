@@ -11722,3 +11722,161 @@ html[data-theme='light'] [data-workbench] {
     display: none;
   }
 }
+
+/* ---------- 知网伴随侧栏（P1）：网页在左、只读伴随在右，共享工作台蓝系 token ---------- */
+.wb-companion {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  width: 420px;
+  max-width: 48%;
+  display: flex;
+  flex-direction: column;
+  background: var(--chrome-2);
+  border-left: 1px solid var(--brand-ring);
+  box-shadow: -12px 0 32px rgba(0, 0, 0, 0.24);
+}
+.wb-companion[hidden] {
+  display: none;
+}
+.wb-companion-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 10px 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.wb-companion-title {
+  flex: 1 1 auto;
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--sw-accent);
+}
+.wb-companion-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px;
+}
+.wb-companion-foot {
+  flex: 0 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  border-top: 1px solid var(--border);
+}
+.wb-companion-foot:empty {
+  display: none;
+}
+/* 页面线索卡与论文卡：沿用工作台细线分节语言 */
+.wbc-card {
+  padding: 12px 14px;
+  border: 1px solid var(--sw-line);
+  border-radius: var(--sw-r);
+  background: var(--sw-glass);
+  margin-bottom: 12px;
+}
+.wbc-title {
+  font-family: var(--sw-serif);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  line-height: 1.45;
+  margin-bottom: 6px;
+  overflow-wrap: anywhere;
+}
+.wbc-meta {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.wbc-badge {
+  display: inline-block;
+  font-size: var(--fs-xs);
+  padding: 2px 8px;
+  border-radius: var(--sw-r);
+  border: 1px solid var(--brand-ring);
+  color: var(--sw-accent);
+  background: var(--brand-soft);
+  margin-bottom: 8px;
+}
+.wbc-badge.miss {
+  border-color: var(--sw-line-strong);
+  color: var(--muted);
+  background: transparent;
+}
+.wbc-label {
+  display: block;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  margin: 8px 0 4px;
+}
+.wbc-value {
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.wbc-privacy {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  border-left: 2px solid var(--brand-ring);
+  padding-left: 10px;
+  line-height: 1.6;
+}
+/* 命中提示浮层：贴在内容区底部中央，点击才开启，绝不自动展开 */
+.wb-companion-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 7;
+  padding: 10px 18px;
+  font-size: var(--fs-sm);
+  color: var(--sw-accent);
+  background: var(--chrome-2);
+  border: 1px solid var(--brand-ring);
+  border-radius: var(--sw-r);
+  box-shadow: var(--sw-elev-2);
+  cursor: pointer;
+  animation: wbc-hint-in 320ms var(--ease-out, ease-out) both;
+}
+.wb-companion-hint[hidden] {
+  display: none;
+}
+.wb-companion-hint:hover {
+  border-color: var(--sw-accent);
+  background: var(--brand-soft);
+}
+@keyframes wbc-hint-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 10px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+/* 窄屏：伴随栏折到内容区下方全宽，让位计算在 contentLayoutNow 里按实测宽度处理 */
+@media (max-width: 720px) {
+  .wb-companion {
+    top: auto;
+    left: 0;
+    width: 100%;
+    max-width: 100%;
+    height: 46%;
+    border-left: 0;
+    border-top: 1px solid var(--brand-ring);
+  }
+  .wb-companion-hint {
+    bottom: 12px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wb-companion-hint {
+    animation: none;
+  }
+}

@@ -768,6 +768,19 @@
         <aside class="chat-side" id="chatSide" hidden aria-label="AI 对话">
           <div class="chat-side-body" id="chatSideBody"></div>
         </aside>
+        <!-- 知网伴随侧栏：用户打开学术页时可选开启，只读当前页元数据，网页在左、伴随在右 -->
+        <aside class="wb-companion" id="wbCompanion" hidden aria-label="学术工作台伴随">
+          <div class="wb-companion-head">
+            <span class="wb-companion-title">工作台伴随</span>
+            <button class="icon-btn" id="wbCompanionClose" type="button" title="关闭伴随" aria-label="关闭伴随">×</button>
+          </div>
+          <div class="wb-companion-body" id="wbCompanionBody"></div>
+          <div class="wb-companion-foot" id="wbCompanionFoot"></div>
+        </aside>
+        <!-- 学术页命中提示：本地 hostname 匹配，用户点一下才开启伴随（不自动打扰） -->
+        <button class="wb-companion-hint" id="wbCompanionHint" type="button" hidden>
+          本页可用工作台伴随 · 开启
+        </button>
         <div class="findbar" id="findBar" hidden>
           <input
             class="find-input"

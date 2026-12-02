@@ -369,6 +369,12 @@ function contentLayoutNow() {
     const w = Math.round(chatSide.getBoundingClientRect().width);
     if (w > 0 && sideW + w < base.width) sideW += w;
   }
+  // 知网伴随侧栏：与 AI 两侧栏同款让位（开启时已互斥关闭 AI 侧栏，见 openWorkbenchCompanion）
+  const wbCompanion = el('wbCompanion');
+  if (wbCompanion && !wbCompanion.hidden) {
+    const w = Math.round(wbCompanion.getBoundingClientRect().width);
+    if (w > 0 && sideW + w < base.width) sideW += w;
+  }
   if (sideW > 0) {
     return {
       bounds: { x: base.x, y: base.y, width: base.width - sideW, height: base.height },
@@ -438,6 +444,178 @@ function syncStageBounds() {
   });
 }
 
+/* ===== 知网伴随（P1）：本地 hostname 命中 → 浮层提示 → 用户点一下才开侧栏 =====
+ * 只读用户已打开的那一页，不抓站、不外发；数据链路见 window.omnibox.scholarPageMeta。 */
+const SCHOLAR_PAGE_HOSTS = [
+  'cnki.net', 'wanfangdata.com.cn', 'cqvip.com', 'arxiv.org',
+  'pubmed.ncbi.nlm.nih.gov', 'sciencedirect.com', 'springer.com', 'doi.org',
+];
+function isAcademicPageUrl(url) {
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch (_) {
+    return false;
+  }
+  return SCHOLAR_PAGE_HOSTS.some((h) => host === h || host.endsWith('.' + h));
+}
+let wbCompanionOpen = false;
+let wbCompanionCtx = null;
+let wbCompanionTabId = null; // 异步回写竞态校验：只接受发起时的那次读取
+
+function closeWorkbenchCompanion() {
+  if (!wbCompanionOpen) return;
+  wbCompanionOpen = false;
+  wbCompanionTabId = null;
+  const el = document.getElementById('wbCompanion');
+  if (el) el.hidden = true;
+  syncStageBounds();
+}
+
+async function openWorkbenchCompanion(tabId) {
+  const el = document.getElementById('wbCompanion');
+  const body = document.getElementById('wbCompanionBody');
+  const foot = document.getElementById('wbCompanionFoot');
+  const hint = document.getElementById('wbCompanionHint');
+  if (!el || !body) return;
+  if (hint) hint.hidden = true;
+  // 互斥：伴随栏与两个 AI 侧栏不同屏叠加，否则页面被挤没
+  const agentSide = document.getElementById('agentSide');
+  const chatSide = document.getElementById('chatSide');
+  if (agentSide) agentSide.hidden = true;
+  if (chatSide) chatSide.hidden = true;
+  wbCompanionOpen = true;
+  wbCompanionTabId = tabId ?? state.activeId;
+  el.hidden = false;
+  syncStageBounds();
+  renderWorkbenchCompanionLoading(body, foot);
+  if (!window.omnibox?.scholarPageMeta) {
+    renderWorkbenchCompanionError(body, foot, '当前环境不支持页面元数据读取');
+    return;
+  }
+  try {
+    const ctx = await window.omnibox.scholarPageMeta();
+    // 竞态：用户已关闭或切到别的标签，丢弃这次回写
+    if (!wbCompanionOpen || wbCompanionTabId !== tabId) return;
+    wbCompanionCtx = ctx || {};
+    renderWorkbenchCompanion(body, foot, wbCompanionCtx);
+  } catch (e) {
+    if (!wbCompanionOpen || wbCompanionTabId !== tabId) return;
+    renderWorkbenchCompanionError(body, foot, String(e?.message || e));
+  }
+}
+
+function renderWorkbenchCompanionLoading(body, foot) {
+  if (!body) return;
+  body.innerHTML = '<div class="wbc-card"><span class="wbc-meta">正在读取本页元数据…</span></div>';
+  if (foot) foot.innerHTML = '';
+}
+
+function renderWorkbenchCompanionError(body, foot, message) {
+  if (!body) return;
+  body.innerHTML =
+    '<div class="wbc-card"><span class="wbc-badge miss">读取失败</span>' +
+    '<div class="wbc-value">' + escapeHtml(message || '未知错误') + '</div></div>';
+  if (foot) foot.innerHTML = '';
+}
+
+/** 轻量渲染：页面线索卡 + 标识符卡 + 隐私说明 + 三行动。不复用四步流水线渲染器。 */
+async function renderWorkbenchCompanion(body, foot, ctx) {
+  if (!body) return;
+  const esc = (v) => escapeHtml(String(v ?? ''));
+  const fields = ctx?.fields || {};
+  const title = fields.title || ctx?.title || '（页面无标题）';
+  const url = String(ctx?.url || '');
+  let host = '';
+  try {
+    host = new URL(url).hostname;
+  } catch (_) {
+    host = url;
+  }
+  const authors = Array.isArray(fields.authors) ? fields.authors.join('、') : '';
+  const card =
+    '<div class="wbc-card">' +
+    '<span class="wbc-badge">学术页伴随</span>' +
+    '<div class="wbc-title">' + esc(title) + '</div>' +
+    '<div class="wbc-meta">' + esc(host) + (fields.venue ? ' · ' + esc(fields.venue) : '') + '</div>' +
+    (fields.doi ? '<span class="wbc-label">DOI</span><div class="wbc-value">' + esc(fields.doi) + '</div>' : '') +
+    (authors ? '<span class="wbc-label">作者</span><div class="wbc-value">' + esc(authors) + '</div>' : '') +
+    (fields.date ? '<span class="wbc-label">年份</span><div class="wbc-value">' + esc(fields.date) + '</div>' : '') +
+    '</div>' +
+    '<div class="wbc-privacy">只读你已打开的这一页 · 不联网、不抓站 · 自动补全元数据需另行开启学术增强</div>';
+  body.innerHTML = card;
+
+  // 三行动：存库 / 带入综述 / 阅读问答（问答需本地 PDF 锚点，无则置灰）
+  if (!foot) return;
+  foot.innerHTML =
+    '<button class="btn" type="button" id="wbcSave">存入文献库</button>' +
+    '<button class="btn ghost" type="button" id="wbcReview">带入综述</button>' +
+    '<button class="btn ghost" type="button" id="wbcAsk" disabled title="需先归档本地 PDF 才能逐句问答">阅读问答</button>';
+
+  // 构造本地卡片：优先页面标识符，enrich=false 保证零外发
+  let paperCard = null;
+  try {
+    if (window.omnibox?.scholarCardFromText) {
+      const text = [title, fields.doi, authors, fields.description].filter(Boolean).join(' ');
+      paperCard = await window.omnibox.scholarCardFromText(text, false);
+    }
+  } catch (_) {
+    paperCard = null;
+  }
+
+  foot.querySelector('#wbcSave')?.addEventListener('click', async () => {
+    if (!window.omnibox?.libraryAdd) return toast('当前环境不支持文献库');
+    const fallback = {
+      identifier: fields.doi ? { kind: 'doi', value: fields.doi } : { kind: 'url', value: url },
+      title: title,
+      authors: Array.isArray(fields.authors) ? fields.authors : [],
+      year: fields.date || '',
+      venue: fields.venue || host,
+    };
+    const card = paperCard?.ok ? paperCard : fallback;
+    try {
+      const r = await window.omnibox.libraryAdd(card, ['知网伴随']);
+      if (r?.ok) toast('已存入文献库');
+      else toast('入库失败：' + String(r?.error || '未知错误'));
+    } catch (e) {
+      toast('入库失败：' + String(e?.message || e));
+    }
+  });
+
+  foot.querySelector('#wbcReview')?.addEventListener('click', () => {
+    // P1：带入抽屉工作台，把页面线索预填进研究问题输入框（P2 全屏出来后改开全屏）
+    const q = [title, host].filter(Boolean).join(' · ');
+    if (typeof openDrawer === 'function') openDrawer('workbench');
+    // renderPanel 异步渲染，等输入框出现后再预填（轮询上限 ~1.2s）
+    let tries = 0;
+    const fill = () => {
+      const input = document.getElementById('wbQuestion');
+      if (input) {
+        input.value = q;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      } else if (tries++ < 12) {
+        setTimeout(fill, 100);
+      }
+    };
+    setTimeout(fill, 60);
+    closeWorkbenchCompanion();
+  });
+
+  // 阅读问答：本轮不提供无锚点问答，按钮保持禁用并给出明确提示
+  foot.querySelector('#wbcAsk')?.addEventListener('click', () => {
+    toast('需先归档本地 PDF 才能逐句问答');
+  });
+}
+
+function initWorkbenchCompanionUI() {
+  const hint = document.getElementById('wbCompanionHint');
+  const close = document.getElementById('wbCompanionClose');
+  hint?.addEventListener('click', () => {
+    void openWorkbenchCompanion(state.activeId);
+  });
+  close?.addEventListener('click', () => closeWorkbenchCompanion());
+}
+
 if (IS_ELECTRON) {
   const mountObservers = () => {
     // 只观察 stage 内容区的尺寸变化即可覆盖窗口缩放（不再额外监听 window.resize，
@@ -481,6 +659,11 @@ if (IS_ELECTRON) {
       // AI 侧栏跟随当前页导航刷新（只展示，不影响导航本身）
       const side = $('agentSide');
       if (side && !side.hidden) void refreshAgentSide();
+      // 知网伴随：本地 hostname 命中显示浮层小条；离开学术页则关闭伴随
+      const hint = document.getElementById('wbCompanionHint');
+      const academic = isAcademicPageUrl(url);
+      if (hint) hint.hidden = !academic || wbCompanionOpen;
+      if (!academic && wbCompanionOpen) closeWorkbenchCompanion();
     }
     saveState();
   });
@@ -18137,6 +18320,7 @@ function init() {
   bindToolMoreMenu();
   initAgentUI();
   initAiChatUI();
+  initWorkbenchCompanionUI();
   initSuggestStatus();
   void initP3Status();
   // W6：商店版 UI 过滤外部 CLI 入口；失败按非商店版处理，不阻塞启动。
