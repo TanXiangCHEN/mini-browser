@@ -337,6 +337,20 @@ try {
   }
 }
 
+// UI 接线：误报放行 / 自维护单条添加入口已暴露给渲染层（拦截页文案承诺了这些入口）
+check('设置安全区接线误报放行与自维护单条添加', () => {
+  const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  const pre = readFileSync(join(ROOT, 'electron', 'preload.cjs'), 'utf8');
+  for (const id of ['reputationAllowInput', 'reputationAllowBtn', 'reputationAddCustomBtn']) {
+    if (!app.includes(`id="${id}"`)) throw new Error('缺少 UI 入口：' + id);
+  }
+  if (!app.includes('reputationAllow(host)')) throw new Error('未接 reputationAllow');
+  if (!app.includes('reputationAddCustom(host, finalCat)')) throw new Error('未接 reputationAddCustom');
+  for (const m of ['reputationAllow', 'reputationAddCustom']) {
+    if (!pre.includes(m + ':')) throw new Error('preload 未暴露：' + m);
+  }
+});
+
 console.log('');
 console.log(
   `[reputation] ${passed} 项检查完成 · ${failures.length ? failures.length + ' 项失败' : '全部通过'}`,

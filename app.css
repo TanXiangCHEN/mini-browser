@@ -2474,6 +2474,20 @@ html[data-theme='dark'] .frames {
   cursor: pointer;
   line-height: 1;
 }
+/* 行内编辑：与删除并列，走品牌蓝而非危险色 */
+.ce-edit {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--brand);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  line-height: 1;
+  padding: 2px 4px;
+}
+.ce-edit:hover {
+  color: var(--brand-strong);
+}
 .ce-form {
   display: flex;
   gap: 6px;

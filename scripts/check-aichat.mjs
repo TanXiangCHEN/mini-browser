@@ -1643,6 +1643,8 @@ check('wire.mjs / preload.cjs / app.js：@ 引用 IPC 与渲染层接线齐全',
   has(app, 'addAiChatRef');
   has(app, 'renderAiChatRefs');
   has(app, 'aiChatLocalRead');
+  // 移除引用必须同步主进程白名单，不能只 splice 渲染层数组
+  has(app, 'aiChatLocalRemove(ref.path)');
   has(app, 'refs,');
   const main = read('electron/main.mjs');
   // prettier 可能把 registerAiChat 的参数拆成多行，断言只验证接线存在、不绑定排版

@@ -187,6 +187,27 @@ check(
     has(uiSrc, 'wbTraceAllBody'),
   'P1 全局轨迹接线：跨交付物清单入口 → wbTraceList',
 );
+check(
+  has(uiSrc, 'id="wbArtifactNew"') &&
+    has(uiSrc, 'wbArtifactAdd({') &&
+    has(uiSrc, 'data-wb-meta') &&
+    has(uiSrc, 'wbArtifactGet(btn.dataset.wbMeta)'),
+  'P1 交付物手动新建与元信息查看接线',
+);
+check(
+  has(uiSrc, 'id="libBatchRemove"') &&
+    has(uiSrc, 'libraryRemove(id)') &&
+    has(uiSrc, 'id="libCopyCite"') &&
+    has(uiSrc, "scholarFormatCitation(p, 'gbt7714')"),
+  '文献库批量删除（走确认闸）与选中引文复制接线',
+);
+check(
+  has(uiSrc, 'id="paperExportQA"') &&
+    has(uiSrc, 'wbDownloadText(lines.join') &&
+    has(uiSrc, 'id="wbcEditSave"') &&
+    has(uiSrc, "['知网伴随', '已校对']"),
+  '问答笔记导出与知网伴随元数据校对入库接线',
+);
 
 // --- A-01 模板 -------------------------------------------------------------
 check(listTemplates().length === 4, 'A-01 四个预设模板');

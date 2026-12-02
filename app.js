@@ -614,6 +614,7 @@ async function renderWorkbenchCompanion(body, foot, ctx) {
   if (!foot) return;
   foot.innerHTML =
     '<button class="btn" type="button" id="wbcSave">存入文献库</button>' +
+    '<button class="btn ghost" type="button" id="wbcEditSave" title="先校对元数据再入库">校对入库</button>' +
     '<button class="btn ghost" type="button" id="wbcReview">带入综述</button>' +
     '<button class="btn ghost" type="button" id="wbcAsk" disabled title="需先归档本地 PDF 才能逐句问答">阅读问答</button>';
 
@@ -645,6 +646,70 @@ async function renderWorkbenchCompanion(body, foot, ctx) {
     } catch (e) {
       toast('入库失败：' + String(e?.message || e));
     }
+  });
+
+  foot.querySelector('#wbcEditSave')?.addEventListener('click', () => {
+    if (!window.omnibox?.libraryAdd) return toast('当前环境不支持文献库');
+    const base = paperCard?.ok
+      ? paperCard
+      : {
+          identifier: fields.doi ? { kind: 'doi', value: fields.doi } : { kind: 'url', value: url },
+          title: title,
+          authors: Array.isArray(fields.authors) ? fields.authors : [],
+          year: fields.date || '',
+          venue: fields.venue || host,
+        };
+    openModal({
+      title: '校对元数据后入库',
+      okText: '存入文献库',
+      bodyHTML:
+        '<p class="muted">页面元数据可能不准，改完再存。全程只写本地库，不联网补全。</p>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">标题<input name="title" maxlength="200" value="' +
+        escapeHtml(base.title || '') +
+        '" style="' +
+        p1InputStyle +
+        '"></label>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">作者（逗号分隔）<input name="authors" value="' +
+        escapeHtml((base.authors || []).join('、')) +
+        '" style="' +
+        p1InputStyle +
+        '"></label>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">年份<input name="year" value="' +
+        escapeHtml(String(base.year || '')) +
+        '" style="' +
+        p1InputStyle +
+        '"></label>' +
+        '<label style="display:block;font-size:12px">期刊 / 来源<input name="venue" value="' +
+        escapeHtml(base.venue || '') +
+        '" style="' +
+        p1InputStyle +
+        '"></label>',
+      onSubmit: (v) => {
+        const card = {
+          ...base,
+          title: String(v.title || '').trim() || base.title,
+          authors: String(v.authors || '')
+            .split(/[、,，]/)
+            .map((s) => s.trim())
+            .filter(Boolean),
+          year: String(v.year || '').trim(),
+          venue: String(v.venue || '').trim(),
+        };
+        if (!card.title) {
+          toast('标题不能为空');
+          return false;
+        }
+        void (async () => {
+          try {
+            const r = await window.omnibox.libraryAdd(card, ['知网伴随', '已校对']);
+            toast(r?.ok ? '已存入文献库（已校对）' : '入库失败：' + String(r?.error || '未知'));
+            if (r?.ok) closeWorkbenchCompanion();
+          } catch (e) {
+            toast('入库失败：' + String(e?.message || e));
+          }
+        })();
+      },
+    });
   });
 
   foot.querySelector('#wbcReview')?.addEventListener('click', () => {
@@ -5414,7 +5479,9 @@ async function renderWorkbenchPanel(body, opts = {}) {
         esc(a.id) +
         '" title="查看每条结论的依据">依据</button><button type="button" data-wb-versions="' +
         esc(a.id) +
-        '" title="查看历史版本、对比与回滚">版本</button><button type="button" data-wb-accept="' +
+        '" title="查看历史版本、对比与回滚">版本</button><button type="button" data-wb-meta="' +
+        esc(a.id) +
+        '" title="查看交付物元信息">元信息</button><button type="button" data-wb-accept="' +
         esc(a.id) +
         '" title="验收通过">通过</button><button type="button" data-wb-reject="' +
         esc(a.id) +
@@ -5576,9 +5643,10 @@ async function renderWorkbenchPanel(body, opts = {}) {
     '<span>3 · 验收后导出或存入本地文献库</span></details></div>' +
     draftHtml +
     '<div class="sw-section"><span class="sw-label">第 4 步 · 验收与导出</span>' +
+    '<div class="wb-actions"><button type="button" class="ag-btn" id="wbArtifactNew">新建交付物</button></div>' +
     '<div class="sw-stack">' +
     (artifactRows ||
-      '<div class="muted wb-empty"><span>尚无交付物，先运行一次综述。</span></div>') +
+      '<div class="muted wb-empty"><span>尚无交付物，先运行一次综述或手动新建。</span></div>') +
     '</div></div>' +
     '<div class="sw-section"><span class="sw-label">全局轨迹 · 跨全部交付物</span>' +
     '<div class="wb-actions"><button type="button" class="ag-btn" id="wbTraceAll">查看全部轨迹</button></div>' +
@@ -5711,6 +5779,70 @@ async function renderWorkbenchPanel(body, opts = {}) {
       }
     }),
   );
+  body.querySelectorAll('[data-wb-meta]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      try {
+        const m = await window.omnibox.wbArtifactGet(btn.dataset.wbMeta);
+        if (!m) return toast('读不到交付物元信息');
+        const lines = [
+          '标题：' + m.title,
+          '类型：' + m.kind,
+          '状态：' + statusLabel(m.status),
+          '版本数：' + (m.versionCount || 0),
+          '来源：' + (m.sourceLabel || '未署名'),
+          '创建：' + (m.createdAt || ''),
+          '更新：' + (m.updatedAt || ''),
+          'ID：' + m.id,
+        ];
+        openModal({
+          title: '交付物元信息',
+          okText: '关闭',
+          content: '<pre class="wb-preview">' + escapeHtml(lines.join('\n')) + '</pre>',
+        });
+      } catch (e) {
+        toast('读取失败：' + String(e?.message || e));
+      }
+    }),
+  );
+  body.querySelector('#wbArtifactNew')?.addEventListener('click', () => {
+    openModal({
+      title: '新建交付物',
+      okText: '创建',
+      bodyHTML:
+        '<label style="display:block;margin-bottom:8px;font-size:12px">标题<input name="title" maxlength="120" style="' +
+        p1InputStyle +
+        '"></label>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">类型<select name="kind" style="' +
+        p1InputStyle +
+        '">' +
+        ['report', 'note', 'text', 'csv', 'json']
+          .map((k) => '<option value="' + k + '">' + k + '</option>')
+          .join('') +
+        '</select></label>' +
+        '<label style="display:block;font-size:12px">内容（可选，稍后可在版本里补）<textarea name="content" rows="5" style="' +
+        p1InputStyle +
+        ';resize:vertical"></textarea></label>',
+      onSubmit: (v) => {
+        if (!v.title || !v.title.trim()) {
+          toast('请填写标题');
+          return false;
+        }
+        window.omnibox
+          .wbArtifactAdd({
+            title: v.title.trim(),
+            kind: v.kind,
+            content: v.content || '（手动创建的空白交付物）',
+            by: '手动新建',
+            source: '工作台第 4 步',
+          })
+          .then((r) => {
+            toast(r && r.ok ? '已创建交付物' : '创建失败：' + ((r && r.error) || '未知'));
+            if (r && r.ok) void renderWorkbenchPanel(body);
+          })
+          .catch(() => toast('创建失败'));
+      },
+    });
+  });
   body.querySelectorAll('[data-wb-trace]').forEach((btn) =>
     btn.addEventListener('click', async () => {
       try {
@@ -6287,6 +6419,7 @@ function renderPaperPanel(body) {
     '</div>' +
     '<section class="sw-section">' +
     '<span class="sw-label">页边批注 · 答案须带原文锚点</span>' +
+    '<div class="wb-actions"><button type="button" class="ag-btn" id="paperExportQA">导出问答与笔记</button></div>' +
     '<div class="sw-command">' +
     '<form id="paperAskForm" class="scholar-filter">' +
     '<input name="q" placeholder="就这篇论文提问…" maxlength="500">' +
@@ -6326,6 +6459,34 @@ function renderPaperPanel(body) {
 
   bindWorkbenchNav(body);
   $('paperBack')?.addEventListener('click', () => openDrawer('library'));
+  $('paperExportQA')?.addEventListener('click', () => {
+    const answers = view.answers || [];
+    const notes = (view.data?.notes || []) || [];
+    if (!answers.length && !notes.length) return toast('还没有问答或笔记可导出');
+    const lines = [
+      '# ' + (view.data?.title || '论文阅读') + ' · 问答与笔记',
+      '',
+      '> 本机生成 · 答案锚点均指向本地 PDF 抽取文本，未外发。',
+      '',
+    ];
+    answers.forEach((a, i) => {
+      lines.push('## 问 ' + (i + 1) + '：' + (a.question || ''));
+      lines.push('');
+      lines.push(a.answer || '');
+      const v = a.citations || {};
+      if (v.ok) lines.push('', '（引用已核验 ' + v.valid + '/' + v.total + '）');
+      lines.push('');
+    });
+    if (notes.length) {
+      lines.push('## 我的锚点笔记', '');
+      notes.forEach((n) => {
+        lines.push('- ' + (n.anchor ? '[' + n.anchor + '] ' : '') + (n.text || ''));
+      });
+    }
+    const safe = String(view.data?.title || '论文').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+    wbDownloadText(lines.join('\n'), safe + '-问答笔记.md', 'text/markdown');
+    toast('已导出问答与笔记');
+  });
   $('paperCopy')?.addEventListener('click', () => {
     const text = (view.answers || []).map((a) => a.answer || '').join('\n\n');
     if (!text) return toast('还没有可复制的回答');
@@ -6888,7 +7049,9 @@ function renderLibraryPanel(body) {
     '<button class="btn ghost" type="button" id="libExportSelected">导出选中（<span id="libPickCount">' +
     librarySelected.size +
     '</span>）</button>' +
+    '<button class="btn ghost" type="button" id="libCopyCite">复制选中引文</button>' +
     '<button class="btn ghost" type="button" id="libBatchTag">批量标签</button>' +
+    '<button class="btn ghost" type="button" id="libBatchRemove">批量删除</button>' +
     '<button class="btn ghost" type="button" id="libImportBib">导入 BibTeX</button>' +
     '<button class="btn ghost" type="button" id="libDuplicates">查重合并</button>' +
     '<button class="btn ghost" type="button" id="libVerify">核验 PDF</button>' +
@@ -6970,6 +7133,59 @@ function renderLibraryPanel(body) {
     const ids = Array.from(librarySelected);
     if (!ids.length) return toast('先勾选要导出的文献');
     void exportLibrary('bibtex', ids);
+  });
+  bind('libCopyCite', () => {
+    const ids = Array.from(librarySelected);
+    if (!ids.length) return toast('先勾选要复制引文的文献');
+    const picked = libraryItems.filter((p) => ids.includes(p.id));
+    if (!window.omnibox?.scholarFormatCitation) return toast('引文格式化不可用');
+    void (async () => {
+      try {
+        const parts = [];
+        for (const p of picked) {
+          const r = await window.omnibox.scholarFormatCitation(p, 'gbt7714');
+          if (r?.ok && r.text) parts.push(r.text);
+        }
+        if (!parts.length) return toast('没有可复制的引文');
+        await navigator.clipboard.writeText(parts.join('\n\n'));
+        toast('已复制 ' + parts.length + ' 条 GB/T 7714 引文到剪贴板');
+      } catch (e) {
+        toast('复制失败：' + String(e?.message || e));
+      }
+    })();
+  });
+  bind('libBatchRemove', () => {
+    const ids = Array.from(librarySelected);
+    if (!ids.length) return toast('先勾选要删除的文献');
+    openModal({
+      title: '批量删除文献（' + ids.length + ' 篇）',
+      bodyHTML:
+        '<p class="muted">将逐条从本地文献库移除，仅删库内记录，不删除已归档的 PDF 文件。</p>' +
+        '<ul style="max-height:200px;overflow:auto;font-size:12.5px">' +
+        libraryItems
+          .filter((p) => ids.includes(p.id))
+          .map((p) => '<li>' + escapeHtml(p.title || '（无标题）') + '</li>')
+          .join('') +
+        '</ul>',
+      okText: '确认删除',
+      onSubmit: () => {
+        void (async () => {
+          let ok = 0;
+          for (const id of ids) {
+            // preload 的 libraryRemove(id) 内部已按 confirmId=id 走严格确认闸
+            try {
+              const r = await window.omnibox.libraryRemove(id);
+              if (r?.ok !== false) ok += 1;
+            } catch (_) {
+              /* 单条失败不影响其余 */
+            }
+          }
+          librarySelected.clear();
+          toast('已删除 ' + ok + ' 篇');
+          void refreshLibrary();
+        })();
+      },
+    });
   });
   bind('libBatchTag', () => void batchTagLibrary());
   bind('libImportBib', () => void importLibraryBib());
@@ -9611,13 +9827,18 @@ function renderSettingsPanel(body) {
       </div>
       <div class="set-row col">
         <div class="lbl">误报放行<small>确认安全的域名加入后永久放行（含其子域）。</small></div>
-        <div id="reputationAllowList" class="ce-list"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <input id="reputationAllowInput" type="text" placeholder="example.com" aria-label="要放行的域名" style="flex:1;min-width:160px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px;box-sizing:border-box" />
+          <button class="btn" id="reputationAllowBtn" type="button">加入放行</button>
+        </div>
+        <div id="reputationAllowList" class="ce-list" style="margin-top:8px"></div>
       </div>
       <div class="set-row col">
         <div class="lbl">自维护信誉名单<small>每行一个域名，可附类别（phishing / malware / scam / suspicious）。导入后立即生效，名单只存在本机。</small></div>
         <textarea id="reputationCustom" rows="3" placeholder="bad-site.example phishing" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px;font-family:monospace;resize:vertical;box-sizing:border-box"></textarea>
         <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
           <button class="btn" id="reputationImportBtn" type="button">导入名单</button>
+          <button class="btn" id="reputationAddCustomBtn" type="button">添加单条</button>
           <button class="btn ghost" id="reputationResetBtn" type="button">恢复默认</button>
         </div>
         <div id="reputationCustomList" class="ce-list" style="margin-top:8px"></div>
@@ -10311,9 +10532,12 @@ function renderSettingsPanel(body) {
   const repAllowList = $('reputationAllowList');
   const repCustomList = $('reputationCustomList');
   const repCustomInput = $('reputationCustom');
+  const repAllowInput = $('reputationAllowInput');
   const repLevelBtns = Array.prototype.slice.call(body.querySelectorAll('[data-rep-level]'));
   const repCheckBtn = $('reputationCheckBtn');
+  const repAllowBtn = $('reputationAllowBtn');
   const repImportBtn = $('reputationImportBtn');
+  const repAddCustomBtn = $('reputationAddCustomBtn');
   const repResetBtn = $('reputationResetBtn');
 
   if (!IS_ELECTRON || !window.omnibox.reputationGet) {
@@ -10322,7 +10546,7 @@ function renderSettingsPanel(body) {
     repLevelBtns.forEach((b) => {
       b.disabled = true;
     });
-    [repCheckBtn, repImportBtn, repResetBtn].forEach((b) => {
+    [repCheckBtn, repAllowBtn, repImportBtn, repAddCustomBtn, repResetBtn].forEach((b) => {
       if (b) b.disabled = true;
     });
   } else {
@@ -10457,6 +10681,51 @@ function renderSettingsPanel(body) {
             escapeHtml(lines.join('\n')) +
             '</pre>',
         });
+      });
+
+    if (repAllowBtn)
+      repAllowBtn.addEventListener('click', async () => {
+        const host = (repAllowInput ? repAllowInput.value : '').trim();
+        if (!host) {
+          toast('请先填写要放行的域名');
+          return;
+        }
+        const r = await window.omnibox.reputationAllow(host).catch(() => null);
+        if (!r) {
+          toast('加入放行失败');
+          return;
+        }
+        if (repAllowInput) repAllowInput.value = '';
+        toast('已放行：' + host);
+        repRefresh();
+      });
+
+    if (repAddCustomBtn)
+      repAddCustomBtn.addEventListener('click', async () => {
+        // 首行格式：域名 [类别]，类别省略时按 phishing 处理（与批量导入一致）
+        const line = (repCustomInput ? repCustomInput.value : '').split('\n')[0].trim();
+        const parts = line.split(/\s+/);
+        const host = parts[0] || '';
+        const cat = parts[1] || 'phishing';
+        if (!host) {
+          toast('请先在文本框首行填写「域名 类别」');
+          return;
+        }
+        // 与引擎同口径：域名须含点，类别白名单，非法类别降级为 suspicious
+        const validCats = ['phishing', 'malware', 'scam', 'suspicious'];
+        const finalCat = validCats.includes(cat) ? cat : 'suspicious';
+        if (!host.includes('.')) {
+          toast('域名无效：请填写完整域名（含点）');
+          return;
+        }
+        const r = await window.omnibox.reputationAddCustom(host, finalCat).catch(() => null);
+        if (!r) {
+          toast('添加失败');
+          return;
+        }
+        toast('已加入自维护名单：' + host + '（' + finalCat + '）');
+        if (repCustomInput) repCustomInput.value = '';
+        repRefresh();
       });
 
     if (repImportBtn)
@@ -11566,7 +11835,9 @@ function wireP1Settings(body) {
               escapeHtml(e.username || '(无用户名)') +
               ' · ' +
               escapeHtml(e.site) +
-              '</span><button class="ce-del" type="button" data-del="' +
+              '</span><button class="ce-edit" type="button" data-edit="' +
+              escapeHtml(e.id) +
+              '" title="编辑">编</button><button class="ce-del" type="button" data-del="' +
               escapeHtml(e.id) +
               '" title="删除">×</button></div>',
           )
@@ -11577,6 +11848,50 @@ function wireP1Settings(body) {
         if (!confirm('删除这条登录凭据？')) return;
         await window.omnibox.vaultRemove(btn.dataset.del);
         refreshVault();
+      });
+    });
+    listEl.querySelectorAll('[data-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const entry = (list || []).find((e) => e.id === btn.dataset.edit);
+        if (!entry) return;
+        openModal({
+          title: '编辑登录',
+          okText: '保存',
+          bodyHTML:
+            '<label style="display:block;margin-bottom:8px;font-size:12px">网址（决定填充到哪个站点）<input name="url" type="url" value="' +
+            escapeHtml(entry.url || '') +
+            '" style="' +
+            p1InputStyle +
+            '"></label>' +
+            '<label style="display:block;margin-bottom:8px;font-size:12px">用户名 / 邮箱<input name="username" value="' +
+            escapeHtml(entry.username || '') +
+            '" style="' +
+            p1InputStyle +
+            '"></label>' +
+            '<label style="display:block;margin-bottom:8px;font-size:12px">新密码<small>（留空表示不修改；出于安全不回显原密码）</small><input name="password" type="text" placeholder="留空不修改" style="' +
+            p1InputStyle +
+            '"></label>' +
+            '<label style="display:block;font-size:12px">备注（可选）<input name="note" value="' +
+            escapeHtml(entry.note || '') +
+            '" style="' +
+            p1InputStyle +
+            '"></label>',
+          onSubmit: (v) => {
+            if (!v.url) {
+              toast('网址不能为空');
+              return false;
+            }
+            // 空密码/备注不写入，沿用 update() 的「!== '' 才改」白名单语义
+            const patch = { url: v.url, username: v.username, note: v.note, password: v.password };
+            window.omnibox
+              .vaultUpdate(entry.id, patch)
+              .then((r) => {
+                toast(r && r.ok ? '已更新' : '更新失败：' + ((r && r.error) || '未知'));
+                if (r && r.ok) refreshVault();
+              })
+              .catch(() => toast('更新失败'));
+          },
+        });
       });
     });
   };
@@ -15664,8 +15979,17 @@ function renderAiChatRefs() {
     del.className = 'ai-ref__del';
     del.setAttribute('aria-label', '移除引用 ' + aiRefLabel(ref));
     del.textContent = '×';
-    del.addEventListener('click', () => {
-      aiChatRefs.splice(i, 1);
+    del.addEventListener('click', async () => {
+      // 同步主进程白名单：否则 @ 提及的「最近使用」仍列出这份已移除的资料。
+      if (window.omnibox && typeof window.omnibox.aiChatLocalRemove === 'function') {
+        try {
+          await window.omnibox.aiChatLocalRemove(ref.path);
+        } catch (_) {
+          // 主进程清理失败也要让渲染层移除，避免这张胶囊卡住删不掉。
+        }
+      }
+      const at = aiChatRefs.findIndex((r) => r.path === ref.path);
+      if (at >= 0) aiChatRefs.splice(at, 1);
       renderAiChatRefs();
     });
     chip.append(icon, name, path, del);

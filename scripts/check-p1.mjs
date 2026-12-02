@@ -655,6 +655,13 @@ check('UI：联网建议默认关 + 本地池含已开标签 + 设置开关', ()
   );
 });
 
+check('UI：保险库条目编辑接 vaultUpdate（空密码不回显）', () => {
+  const s = readUiSource(ROOT);
+  ok(s.includes('vaultUpdate(entry.id, patch)'), 'UI 未接 vaultUpdate');
+  ok(s.includes('data-edit='), '列表缺编辑按钮');
+  ok(s.includes('留空表示不修改'), '缺密码不回显提示');
+});
+
 rmSync(tmp, { recursive: true, force: true });
 console.log('');
 console.log(`[P1] ${passed} 项通过，${failures.length} 项失败`);
