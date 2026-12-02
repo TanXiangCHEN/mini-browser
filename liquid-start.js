@@ -2157,6 +2157,9 @@
   window.initLiquid = init;
   window.resumeLiquid = resume;
   window.__liquid = {
+    initialized: function () {
+      return !!S.ctx;
+    },
     particleCount: function () {
       return S.parts.length;
     },

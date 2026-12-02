@@ -4304,6 +4304,15 @@ let liquidInitHandle = 0;
 function scheduleLiquidInit() {
   const run = () => {
     liquidInitHandle = 0;
+    // 视图切换的 commit 走 200ms 淡出定时器，而本初始化只有 160ms：
+    // 从 AI 态点浏览按钮时，160ms 处 view 仍是 ai，init() 会被 AI 守卫挡掉，
+    // 之后的 resume() 又因 S.ctx 为空而 no-op，粒子场永久缺失（首屏只剩文字）。
+    // 这里复查 view 已落地再初始化，未落地则重新排期。
+    const p = $('startPage');
+    if (p && p.dataset.view !== 'browse') {
+      liquidInitHandle = setTimeout(run, 80);
+      return;
+    }
     if (typeof window.initLiquid === 'function') window.initLiquid();
   };
   // 连续重渲染时取消上一次，避免同一个粒子场初始化两遍
@@ -4379,7 +4388,14 @@ function applyStartView(view, animate) {
     });
     // 粒子场只在浏览模式跑：AI 与工作台模式都立即停帧，省电且不抢主线程
     if (next === 'browse') {
-      if (window.resumeLiquid) window.resumeLiquid();
+      // dataset.view 此时已落地为 browse。若 160ms 的抢跑被 AI 守卫挡掉，
+      // 这里补一次真初始化；已初始化则只恢复循环，不重建（避免闪一下）。
+      const liquid = window.__liquid;
+      if (liquid && typeof liquid.initialized === 'function' && !liquid.initialized()) {
+        if (typeof window.initLiquid === 'function') window.initLiquid();
+      } else if (window.resumeLiquid) {
+        window.resumeLiquid();
+      }
     } else if (window.__liquid && typeof window.__liquid.stop === 'function') {
       window.__liquid.stop();
     }
