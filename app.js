@@ -511,6 +511,25 @@ async function openWorkbenchCompanion(tabId) {
 
 let workbenchHomeOpen = false;
 
+// P3 三态互通：研究问题/筛选词原本只存在 DOM 里，切容器就丢。
+// 提到模块级草稿后，抽屉 / 伴随带入 / 全屏共用同一份输入状态。
+const workbenchDraft = { question: '', include: '', exclude: '' };
+const WB_MODE_KEY = 'mini-browser.workbench-mode.v1';
+
+/** 工作台落地形态（二元）：上次用的是抽屉还是全屏主页；伴随是临时态，不改它 */
+function getWorkbenchMode() {
+  try {
+    return localStorage.getItem(WB_MODE_KEY) === 'home' ? 'home' : 'drawer';
+  } catch (_) {
+    return 'drawer';
+  }
+}
+function setWorkbenchMode(mode) {
+  try {
+    localStorage.setItem(WB_MODE_KEY, mode === 'home' ? 'home' : 'drawer');
+  } catch (_) {}
+}
+
 /** 全屏主页 rail 的四步高亮跟随 workbenchWizard（面板内部点步骤由事件委托回写） */
 function syncWorkbenchHomeNav() {
   document.querySelectorAll('#wbHome [data-wb-home-step]').forEach((btn) => {
@@ -522,6 +541,7 @@ function syncWorkbenchHomeNav() {
 function setWorkbenchHome(on) {
   const next = !!on;
   workbenchHomeOpen = next;
+  if (next) setWorkbenchMode('home');
   document.body.classList.toggle('workbench-home', next);
   const home = document.getElementById('wbHome');
   if (home) home.hidden = !next;
@@ -628,22 +648,12 @@ async function renderWorkbenchCompanion(body, foot, ctx) {
   });
 
   foot.querySelector('#wbcReview')?.addEventListener('click', () => {
-    // P1：带入抽屉工作台，把页面线索预填进研究问题输入框（P2 全屏出来后改开全屏）
-    const q = [title, host].filter(Boolean).join(' · ');
-    if (typeof openDrawer === 'function') openDrawer('workbench');
-    // renderPanel 异步渲染，等输入框出现后再预填（轮询上限 ~1.2s）
-    let tries = 0;
-    const fill = () => {
-      const input = document.getElementById('wbQuestion');
-      if (input) {
-        input.value = q;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      } else if (tries++ < 12) {
-        setTimeout(fill, 100);
-      }
-    };
-    setTimeout(fill, 60);
+    // P3 互通：写进模块草稿（不再轮询 DOM），按上次形态落到全屏主页或工作台抽屉
+    workbenchDraft.question = [title, host].filter(Boolean).join(' · ');
+    const mode = getWorkbenchMode();
     closeWorkbenchCompanion();
+    if (mode === 'home' && typeof setWorkbenchHome === 'function') setWorkbenchHome(true);
+    else if (typeof openDrawer === 'function') openDrawer('workbench');
   });
 
   // 阅读问答：本轮不提供无锚点问答，按钮保持禁用并给出明确提示
@@ -5488,10 +5498,16 @@ async function renderWorkbenchPanel(body, opts = {}) {
     '</div></div>' +
     '<div class="sw-section wb-two-col"><div class="wb-col-main"><span class="sw-label">第 2 步 · 写下研究问题</span>' +
     '<div class="wb-review-form">' +
-    '<input id="wbQuestion" class="sw-command" type="text" placeholder="一句话即可，例如：大模型的检索增强生成有哪些评测方法？" maxlength="500" />' +
+    '<input id="wbQuestion" class="sw-command" type="text" placeholder="一句话即可，例如：大模型的检索增强生成有哪些评测方法？" maxlength="500" value="' +
+    esc(workbenchDraft.question) +
+    '" />' +
     '<details class="wb-filters"><summary>精细筛选（可选，可留空）</summary>' +
-    '<input id="wbInclude" class="sw-command" type="text" placeholder="纳入词，逗号分隔" maxlength="200" />' +
-    '<input id="wbExclude" class="sw-command" type="text" placeholder="排除词，逗号分隔" maxlength="200" />' +
+    '<input id="wbInclude" class="sw-command" type="text" placeholder="纳入词，逗号分隔" maxlength="200" value="' +
+    esc(workbenchDraft.include) +
+    '" />' +
+    '<input id="wbExclude" class="sw-command" type="text" placeholder="排除词，逗号分隔" maxlength="200" value="' +
+    esc(workbenchDraft.exclude) +
+    '" />' +
     '</details>' +
     '<button type="button" class="ag-btn primary" id="wbRunReview">生成综述</button>' +
     '</div></div>' +
@@ -6023,6 +6039,15 @@ async function renderWorkbenchPanel(body, opts = {}) {
       }
     })();
   });
+  // P3 三态互通：输入即写回模块草稿，切到抽屉/全屏后重渲染能原样回填
+  [['#wbQuestion', 'question'], ['#wbInclude', 'include'], ['#wbExclude', 'exclude']].forEach(
+    ([sel, key]) => {
+      body.querySelector(sel)?.addEventListener('input', (e) => {
+        workbenchDraft[key] = String(e.target.value || '');
+      });
+    },
+  );
+
   body.querySelectorAll('[data-wb-fix]').forEach((btn) =>
     btn.addEventListener('click', () => {
       const edgeId = btn.dataset.wbFix;
@@ -6300,6 +6325,8 @@ function renderPaperPanel(body) {
 function openDrawer(kind) {
   // 互斥：抽屉要盖在内容区之上，先退出全屏主页避免两种全屏叠层
   if (workbenchHomeOpen) setWorkbenchHome(false);
+  // P3：记住落地形态，伴随「带入综述」据此决定回抽屉还是全屏主页
+  if (kind === 'workbench') setWorkbenchMode('drawer');
   panelKind = kind;
   $('drawer').hidden = false;
   $('backdrop').hidden = false;

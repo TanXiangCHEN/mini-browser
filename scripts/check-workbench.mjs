@@ -149,6 +149,35 @@ check(
   'S7 preload 已暴露全部工作台操作 API',
 );
 
+// --- P3 三态互通 ----------------------------------------------------------
+check(
+  has(uiSrc, 'const workbenchDraft = { question:') &&
+    has(uiSrc, "workbenchDraft[key] = String(e.target.value || '')"),
+  'P3 研究问题/筛选词为模块草稿，输入即写回',
+);
+check(
+  has(uiSrc, 'esc(workbenchDraft.question)') &&
+    has(uiSrc, 'esc(workbenchDraft.include)') &&
+    has(uiSrc, 'esc(workbenchDraft.exclude)'),
+  'P3 三态切换重渲染时草稿原样回填',
+);
+check(
+  has(uiSrc, "const WB_MODE_KEY = 'mini-browser.workbench-mode.v1'") &&
+    has(uiSrc, 'localStorage.setItem(WB_MODE_KEY') &&
+    has(uiSrc, 'localStorage.getItem(WB_MODE_KEY'),
+  'P3 wbMode 仅持久化到 localStorage，不进设置页',
+);
+check(
+  has(uiSrc, "setWorkbenchMode('home')") &&
+    has(uiSrc, "setWorkbenchMode('drawer')") &&
+    has(uiSrc, 'const mode = getWorkbenchMode()'),
+  'P3 落地形态按入口记录，带回综述据形态分流',
+);
+check(
+  has(uiSrc, 'if (wbCompanionCtx) void openWorkbenchCompanion(state.activeId)'),
+  'P3 全屏回伴随仅恢复真实已读上下文，不做假伴随',
+);
+
 // --- A-01 模板 -------------------------------------------------------------
 check(listTemplates().length === 4, 'A-01 四个预设模板');
 check(
