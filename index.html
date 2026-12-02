@@ -670,6 +670,20 @@
           </button>
           <button
             class="icon-btn tool-more-item"
+            id="btnWorkbenchHome"
+            type="button"
+            role="menuitem"
+            title="全屏工作台：铺满内容区，零外发"
+            aria-label="打开全屏学术工作台"
+          >
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" />
+              </svg></span
+            ><span class="tool-label">全屏工作台</span>
+          </button>
+          <button
+            class="icon-btn tool-more-item"
             id="btnDevTools"
             type="button"
             role="menuitem"
@@ -781,6 +795,38 @@
         <button class="wb-companion-hint" id="wbCompanionHint" type="button" hidden>
           本页可用工作台伴随 · 开启
         </button>
+        <!-- 全屏主页：工作台铺满内容区，复用 renderWorkbenchPanel 唯一渲染源（与抽屉态同一套四步面板） -->
+        <section class="wb-home" id="wbHome" hidden aria-label="全屏学术工作台">
+          <aside class="wb-home__rail">
+            <div class="wb-home__brand">
+              <span class="wb-home__mark">研</span>
+              <span class="wb-home__brand-copy"
+                ><b>学术工作台</b><small>本机优先 · 零外发</small></span
+              >
+            </div>
+            <button class="wb-home__exit" id="wbHomeExit" type="button" title="退出全屏工作台">
+              ← 返回浏览
+            </button>
+            <nav class="wb-home__nav" aria-label="四步导航">
+              <button type="button" data-wb-home-step="1">选模板</button>
+              <button type="button" data-wb-home-step="2">写问题</button>
+              <button type="button" data-wb-home-step="3">看草稿</button>
+              <button type="button" data-wb-home-step="4">验收导出</button>
+            </nav>
+            <div class="wb-home__privacy">
+              只读本机文献库；联网检索需单独开启学术增强，仅发查询词。
+            </div>
+            <button
+              class="wb-home__companion"
+              id="wbHomeCompanion"
+              type="button"
+              title="退出全屏并回到本页的伴随栏"
+            >
+              回到伴随模式
+            </button>
+          </aside>
+          <main class="wb-home__main" id="wbHomeMain"></main>
+        </section>
         <div class="findbar" id="findBar" hidden>
           <input
             class="find-input"

@@ -344,6 +344,9 @@ function contentLayoutNow() {
   const aiFullscreen =
     document.body.classList.contains('ai-chat-fullscreen') &&
     !!(el('chatSide') && !el('chatSide').hidden);
+  // 学术工作台全屏主页：整块铺满内容区，原生视图同样必须隐藏。
+  // 用 DOM 实测而非闭包状态，避免初始化早期读取未提升的 let 变量。
+  const wbHome = !!(el('wbHome') && !el('wbHome').hidden);
   if (
     drawerOpen ||
     modalOpen ||
@@ -351,7 +354,8 @@ function contentLayoutNow() {
     accountOpen ||
     zoomOpen ||
     toolMoreOpen ||
-    aiFullscreen
+    aiFullscreen ||
+    wbHome
   )
     return { bounds: base, hidden: true };
 
@@ -505,6 +509,47 @@ async function openWorkbenchCompanion(tabId) {
   }
 }
 
+let workbenchHomeOpen = false;
+
+/** 全屏主页 rail 的四步高亮跟随 workbenchWizard（面板内部点步骤由事件委托回写） */
+function syncWorkbenchHomeNav() {
+  document.querySelectorAll('#wbHome [data-wb-home-step]').forEach((btn) => {
+    btn.classList.toggle('is-on', Number(btn.dataset.wbHomeStep) === workbenchWizard);
+  });
+}
+
+/** 全屏主页：工作台铺满内容区。四步面板复用 renderWorkbenchPanel，与抽屉态同一渲染源。 */
+function setWorkbenchHome(on) {
+  const next = !!on;
+  workbenchHomeOpen = next;
+  document.body.classList.toggle('workbench-home', next);
+  const home = document.getElementById('wbHome');
+  if (home) home.hidden = !next;
+  if (!next) return syncStageBounds();
+
+  // 与另两种形态互斥：抽屉 / AI 全屏 / 两个 AI 侧栏 / 伴随栏都不叠在全屏主页上
+  if (aiChatFullscreen) exitAiChatFullscreen();
+  const drawer = document.getElementById('drawer');
+  const backdrop = document.getElementById('backdrop');
+  if (drawer) drawer.hidden = true;
+  if (backdrop) backdrop.hidden = true;
+  panelKind = null;
+  closeWorkbenchCompanion();
+  const agentSide = document.getElementById('agentSide');
+  const chatSide = document.getElementById('chatSide');
+  if (agentSide) agentSide.hidden = true;
+  if (chatSide) chatSide.hidden = true;
+
+  const main = document.getElementById('wbHomeMain');
+  if (main) void renderWorkbenchPanel(main);
+  syncWorkbenchHomeNav();
+  syncStageBounds();
+}
+
+function toggleWorkbenchHome() {
+  setWorkbenchHome(!workbenchHomeOpen);
+}
+
 function renderWorkbenchCompanionLoading(body, foot) {
   if (!body) return;
   body.innerHTML = '<div class="wbc-card"><span class="wbc-meta">正在读取本页元数据…</span></div>';
@@ -614,6 +659,32 @@ function initWorkbenchCompanionUI() {
     void openWorkbenchCompanion(state.activeId);
   });
   close?.addEventListener('click', () => closeWorkbenchCompanion());
+}
+
+function initWorkbenchHomeUI() {
+  const main = document.getElementById('wbHomeMain');
+  document.getElementById('wbHomeExit')?.addEventListener('click', () => setWorkbenchHome(false));
+  document.getElementById('wbHomeCompanion')?.addEventListener('click', () => {
+    setWorkbenchHome(false);
+    // 记住 P1 伴随态最后一次读到的页面上下文；没有则只退出，不做假伴随
+    if (wbCompanionCtx) void openWorkbenchCompanion(state.activeId);
+    else toast('当前没有伴随页，已退出全屏工作台');
+  });
+  // rail 步骤 → 点击面板内真实步骤按钮，复用 renderWorkbenchPanel 的事件绑定
+  document.querySelectorAll('#wbHome [data-wb-home-step]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const n = Number(btn.dataset.wbHomeStep);
+      const target = main?.querySelector('[data-wb-step="' + n + '"]');
+      if (target) {
+        target.click();
+        syncWorkbenchHomeNav();
+      }
+    }),
+  );
+  // 面板内部切步骤时同步 rail 高亮：委托挂在容器上，面板重渲染不失效
+  main?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-wb-step]')) queueMicrotask(syncWorkbenchHomeNav);
+  });
 }
 
 if (IS_ELECTRON) {
@@ -4536,6 +4607,7 @@ function renderStartPage() {
             <div class="lse__acts">
               <button class="lb__pill" type="button" id="lbScholarLib" title="打开本地文献库（零外发）">打开文献库</button>
               <button class="lb__pill" type="button" id="lbScholarWB" title="四步完成一次文献综述：选模板、写问题、看草稿、验收导出">学生工作台 · 四步综述</button>
+              <button class="lb__pill" type="button" id="wbHomeOpen" title="全屏铺开工作台，铺满内容区（零外发）">全屏工作台</button>
               <button class="lb__link" type="button" id="lbScholarSearch" title="地址栏输入 论文: 查询词 即可检索">怎么用 <span class="arw">→</span></button>
             </div>
           </div>
@@ -4870,6 +4942,7 @@ function renderStartPage() {
     openDrawer('library');
   });
   page.querySelector('#lbScholarWB').addEventListener('click', () => openDrawer('workbench'));
+  page.querySelector('#wbHomeOpen')?.addEventListener('click', () => setWorkbenchHome(true));
   page.querySelector('#lbScholarSearch').addEventListener('click', () => {
     const input = $('addrInput');
     input.value = '论文: ';
@@ -6225,6 +6298,8 @@ function renderPaperPanel(body) {
 }
 
 function openDrawer(kind) {
+  // 互斥：抽屉要盖在内容区之上，先退出全屏主页避免两种全屏叠层
+  if (workbenchHomeOpen) setWorkbenchHome(false);
   panelKind = kind;
   $('drawer').hidden = false;
   $('backdrop').hidden = false;
@@ -12905,6 +12980,8 @@ function bindEvents() {
       openDrawer('scholar');
     })();
   });
+  // 顶栏「更多工具」二级入口：开关全屏工作台，不动 btnScholar 的智能路由
+  $('btnWorkbenchHome')?.addEventListener('click', toggleWorkbenchHome);
   $('btnDevTools').addEventListener('click', toggleDevTools);
   $('backdrop').addEventListener('click', closeDrawer);
 
@@ -14163,6 +14240,8 @@ async function loadActiveConversation() {
 
 /** 全屏对话：给根容器加 class，让原生视图让位；网页特效仍在标签栏可见 */
 function setAiChatFullscreen(on) {
+  // 互斥：进入 AI 全屏先退出工作台全屏（反向退出不回调本函数，不会循环）
+  if (on && workbenchHomeOpen) setWorkbenchHome(false);
   aiChatFullscreen = !!on;
   document.body.classList.toggle('ai-chat-fullscreen', aiChatFullscreen);
   // 全屏工作区固定显示左侧对话列表：之前手动收起后，侧栏上半截看起来像被顶栏截断。
@@ -18321,6 +18400,7 @@ function init() {
   initAgentUI();
   initAiChatUI();
   initWorkbenchCompanionUI();
+  initWorkbenchHomeUI();
   initSuggestStatus();
   void initP3Status();
   // W6：商店版 UI 过滤外部 CLI 入口；失败按非商店版处理，不阻塞启动。
