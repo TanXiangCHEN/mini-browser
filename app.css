@@ -11640,3 +11640,85 @@ html[data-theme='light'] [data-workbench] {
 [data-workbench] .wb-explain summary::-webkit-details-marker {
   display: none;
 }
+
+/* ===== P4 空态与微动效：与 AI 面板 P4 同构，蓝色系（橙专属 AI，不在此出现）=====
+   空态衬线幽灵字只作底材不抢文案；卡片错峰入场、主按钮点击回馈、零 rAF。 */
+[data-workbench] .wb-empty {
+  position: relative;
+  isolation: isolate;
+  min-height: 96px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+[data-workbench] .wb-empty > span {
+  position: relative;
+  z-index: 1;
+}
+[data-workbench] .wb-empty::before {
+  content: '研';
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  transform: translate(-50%, -50%);
+  z-index: -1;
+  color: var(--sw-accent);
+  opacity: 0.06;
+  font-family: var(--sw-serif);
+  font-size: clamp(80px, 12vw, 144px);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+[data-workbench] .wb-empty::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: min(72%, 300px);
+  height: 64px;
+  transform: translate(-50%, -50%);
+  z-index: -1;
+  background: radial-gradient(ellipse, var(--brand-soft), transparent 70%);
+  pointer-events: none;
+}
+/* 卡片依次落位：模板卡与交付物卡错峰入场，零 rAF */
+[data-workbench] .wb-tpl,
+[data-workbench] .wb-artifact {
+  animation: wb-card-in 420ms var(--ease-out) both;
+}
+[data-workbench] .wb-tpl:nth-child(2n),
+[data-workbench] .wb-artifact:nth-child(2n) {
+  animation-delay: 90ms;
+}
+@keyframes wb-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* 主按钮点击回馈：键体轻收 + 蓝环，与工作台强调色一致 */
+[data-workbench] #wbRunReview:active {
+  transform: scale(0.97);
+  box-shadow: 0 0 0 4px var(--brand-ring);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-workbench] .wb-tpl,
+  [data-workbench] .wb-artifact {
+    animation: none;
+  }
+  [data-workbench] #wbRunReview:active {
+    transform: none;
+    box-shadow: none;
+  }
+  [data-workbench] .wb-empty::before,
+  [data-workbench] .wb-empty::after {
+    display: none;
+  }
+}

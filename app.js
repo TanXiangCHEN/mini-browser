@@ -5246,7 +5246,8 @@ async function renderWorkbenchPanel(body, opts = {}) {
     draftHtml +
     '<div class="sw-section"><span class="sw-label">第 4 步 · 验收与导出</span>' +
     '<div class="sw-stack">' +
-    (artifactRows || '<div class="muted">尚无交付物，先运行一次综述。</div>') +
+    (artifactRows ||
+      '<div class="muted wb-empty"><span>尚无交付物，先运行一次综述。</span></div>') +
     '</div></div>' +
     '<div class="sw-section" id="wbTraceHost" hidden><span class="sw-label">每条结论的依据（可展开）</span>' +
     '<div class="wb-actions"><button type="button" class="ag-btn" id="wbTraceVerify">核验轨迹</button></div>' +
