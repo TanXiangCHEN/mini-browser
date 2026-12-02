@@ -4331,19 +4331,27 @@ function syncStartHud() {
   if (el && el.textContent !== next) el.textContent = next;
 }
 
-/** 起始页视图模式：ai（默认，一屏）/ browse（液态首屏 + 功能区）。
- *  与档案快照无关，属于设备级 UI 偏好；不进 startPageSig，切换时不重建 DOM。 */
+/** 起始页视图模式：ai（默认，一屏）/ browse（液态首屏 + 功能区）/ workbench（工作台）。
+ *  与档案快照无关，属于设备级 UI 偏好；不进 startPageSig，切换时不重建 DOM。
+ *  旧值只有 ai/browse，读时归一；workbench 是第三态，旧档案零迁移。 */
 const START_VIEW_KEY = 'mini-browser.start-view.v1';
+const START_VIEWS = Object.freeze(['ai', 'browse', 'workbench']);
+const START_PANE_SELECTORS = Object.freeze({
+  ai: '.ai-hero[data-view-pane]',
+  browse: '.lb[data-view-pane], .lb__panel[data-view-pane]',
+  workbench: '.wb-start[data-view-pane]',
+});
 function readStartView() {
   try {
-    return localStorage.getItem(START_VIEW_KEY) === 'browse' ? 'browse' : 'ai';
+    const saved = localStorage.getItem(START_VIEW_KEY);
+    return START_VIEWS.includes(saved) ? saved : 'ai';
   } catch (_) {
     return 'ai';
   }
 }
 let viewSwitchTimer = 0;
 function applyStartView(view, animate) {
-  const next = view === 'browse' ? 'browse' : 'ai';
+  const next = START_VIEWS.includes(view) ? view : 'ai';
   const page = $('startPage');
   if (!page) return;
   const prev = page.dataset.view;
@@ -4369,11 +4377,19 @@ function applyStartView(view, animate) {
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     });
-    // 粒子场只在浏览模式跑：AI 模式立即停帧，省电且不抢主线程
-    if (next === 'ai') {
-      if (window.__liquid && typeof window.__liquid.stop === 'function') window.__liquid.stop();
-    } else if (window.resumeLiquid) {
-      window.resumeLiquid();
+    // 粒子场只在浏览模式跑：AI 与工作台模式都立即停帧，省电且不抢主线程
+    if (next === 'browse') {
+      if (window.resumeLiquid) window.resumeLiquid();
+    } else if (window.__liquid && typeof window.__liquid.stop === 'function') {
+      window.__liquid.stop();
+    }
+    // 工作台第三态复用四步面板唯一渲染源；DOM 重建后只渲染一次，切走切回内容保留
+    if (next === 'workbench') {
+      const main = page.querySelector('#wbStartMain');
+      if (main && !main.dataset.wbRendered) {
+        main.dataset.wbRendered = '1';
+        void renderWorkbenchPanel(main);
+      }
     }
     if (typeof syncStartHud === 'function') syncStartHud();
   };
@@ -4384,11 +4400,7 @@ function applyStartView(view, animate) {
     clearPaneInline();
   }
   if (animate && prev && prev !== next) {
-    const leaving = page.querySelectorAll(
-      prev === 'ai'
-        ? '.ai-hero[data-view-pane]'
-        : '.lb[data-view-pane], .lb__panel[data-view-pane]',
-    );
+    const leaving = page.querySelectorAll(START_PANE_SELECTORS[prev] || START_PANE_SELECTORS.ai);
     leaving.forEach((el) => {
       el.style.transition = 'opacity 200ms var(--ease-out)';
       el.style.opacity = '0';
@@ -4467,8 +4479,9 @@ function renderStartPage() {
     <!-- 模式切换条：滚动层之外的兄弟节点，固定在顶部，不随内容滚动 -->
     <div class="start__modeswitch" role="tablist" aria-label="起始页模式">
       <span class="start__modeswitch-track">
-        <button class="start__mode${page.dataset.view === 'browse' ? '' : ' on'}" type="button" role="tab" data-start-view="ai" aria-selected="${page.dataset.view === 'browse' ? 'false' : 'true'}"><i aria-hidden="true"></i>AI 模式</button>
+        <button class="start__mode${page.dataset.view === 'ai' ? ' on' : ''}" type="button" role="tab" data-start-view="ai" aria-selected="${page.dataset.view === 'ai' ? 'true' : 'false'}"><i aria-hidden="true"></i>AI 模式</button>
         <button class="start__mode${page.dataset.view === 'browse' ? ' on' : ''}" type="button" role="tab" data-start-view="browse" aria-selected="${page.dataset.view === 'browse' ? 'true' : 'false'}"><i aria-hidden="true"></i>浏览模式</button>
+        <button class="start__mode${page.dataset.view === 'workbench' ? ' on' : ''}" type="button" role="tab" data-start-view="workbench" aria-selected="${page.dataset.view === 'workbench' ? 'true' : 'false'}"><i aria-hidden="true"></i>工作台</button>
       </span>
     </div>
     <!-- 滚动层：状态条是它的兄弟节点，不参与滚动，也就遮不住任何内容 -->
@@ -4641,6 +4654,10 @@ function renderStartPage() {
         </div>
       </div>
     </section>
+    <!-- ==================== 工作台起始页：与全屏 overlay 共用四步面板渲染源 ==================== -->
+    <section class="wb-start" id="wbStartPane" data-view-pane="workbench" aria-label="工作台起始页">
+      <main class="wb-start__main" id="wbStartMain"></main>
+    </section>
     </div>
 
     <!-- ==================== 底部状态条（只显示本机真实读数） ==================== -->
@@ -4668,13 +4685,19 @@ function renderStartPage() {
       if (scroller) scroller.scrollTop = 0;
     });
   });
-  // 左右方向键在 tablist 内切换模式，符合 role=tablist 键盘约定
+  // DOM 重建后若停在第三态，复用 commit 路径补渲染（未重建则不重复渲染）
+  if (page.dataset.view === 'workbench') applyStartView(page.dataset.view, false);
+
+  // 左右方向键在三态 tablist 内循环切换，符合 role=tablist 键盘约定
   const switcher = page.querySelector('.start__modeswitch');
   if (switcher) {
     switcher.addEventListener('keydown', (e) => {
       if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
       e.preventDefault();
-      const next = page.dataset.view === 'ai' ? 'browse' : 'ai';
+      const idx = START_VIEWS.indexOf(page.dataset.view);
+      const base = idx < 0 ? 0 : idx;
+      const step = e.key === 'ArrowRight' ? 1 : START_VIEWS.length - 1;
+      const next = START_VIEWS[(base + step) % START_VIEWS.length];
       applyStartView(next, true);
       if (next === 'browse') scheduleLiquidInit();
       const target = page.querySelector(`[data-start-view="${next}"]`);

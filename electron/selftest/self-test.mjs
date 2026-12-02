@@ -2308,17 +2308,23 @@ export async function selfTest(deps) {
           if (!page) return JSON.stringify({ error: 'no #startPage' });
           const wait = (ms) => new Promise((r) => setTimeout(r, ms));
           const before = page.dataset.view || 'ai';
-          // 先无动画落到 browse，再走两次带动画切换，覆盖淡出->提交->再切回
+          // 先无动画落到 browse，再走 browse→ai→workbench→browse 带动画切换，
+          // 覆盖淡出->提交->再切回，并把第三态 pane 纳入内联 opacity 检查
           applyStartView('browse', false);
           applyStartView('ai', true);
+          await wait(300);
+          applyStartView('workbench', true);
           await wait(300);
           applyStartView('browse', true);
           await wait(300);
           const panel = page.querySelector('.lb__panel[data-view-pane]');
           const lb = page.querySelector('.lb[data-view-pane]');
+          const wb = page.querySelector('.wb-start[data-view-pane]');
           out.view = page.dataset.view;
           out.panelFound = !!panel;
           out.lbFound = !!lb;
+          out.wbFound = !!wb;
+          if (wb) out.wbInlineOpacity = wb.style.opacity;
           if (panel) {
             out.panelInlineOpacity = panel.style.opacity;
             out.panelInlineTransition = panel.style.transition;
@@ -2326,13 +2332,14 @@ export async function selfTest(deps) {
           }
           // 后台窗口的 rAF 不推进，xfade 动画会停在 currentTime:0；
           // 这里强制走到终点，验证「内联清除后动画终态 = 可见」。
-          [panel, lb].filter(Boolean).forEach((el) => {
+          [panel, lb, wb].filter(Boolean).forEach((el) => {
             (el.getAnimations ? el.getAnimations() : []).forEach((a) => {
               try { a.finish(); } catch (_) {}
             });
           });
           out.panelFinalOpacity = panel ? getComputedStyle(panel).opacity : '';
           out.lbFinalOpacity = lb ? getComputedStyle(lb).opacity : '';
+          out.wbFinalOpacity = wb ? getComputedStyle(wb).opacity : '';
           // 还原进入前的视图，不污染后续多窗口 / 其它探针
           applyStartView(before, false);
           out.restored = page.dataset.view === before;
@@ -2346,6 +2353,8 @@ export async function selfTest(deps) {
         throw new Error("切换后未回到浏览模式或 pane 缺失：" + viewProbe);
       if (vp.panelInlineOpacity !== "" || vp.panelInlineTransition !== "")
         throw new Error("功能区残留内联淡出样式：" + viewProbe);
+      if (!vp.wbFound || vp.wbInlineOpacity !== "")
+        throw new Error("第三态 pane 缺失或残留内联淡出样式：" + viewProbe);
       if (vp.panelDisplay === "none") throw new Error("功能区切回浏览模式后仍被隐藏：" + viewProbe);
       if (Number(vp.panelFinalOpacity) < 0.99)
         throw new Error("功能区动画终态仍不可见：" + viewProbe);

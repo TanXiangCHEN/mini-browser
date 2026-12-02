@@ -1787,7 +1787,9 @@ check('起始页模式切换：淡出内联 opacity 必须在提交时清除', (
   const css = read('app.css');
   const start = app.indexOf('function applyStartView(');
   if (start < 0) throw new Error('缺少 applyStartView');
-  const fn = app.slice(start, start + 1800);
+  // 按函数边界截取：固定 1800 字符窗口会被第三态代码撑破，尾部断言随之失效
+  const end = app.indexOf('\nfunction ', start + 10);
+  const fn = end > 0 ? app.slice(start, end) : app.slice(start, start + 2600);
   // 淡出仍写内联 opacity（这是动画所需，不能整段删掉）
   has(fn, "el.style.opacity = '0'");
   // 修复点：提交视图后调用 clearPaneInline 清掉全部 pane 的内联样式
@@ -1809,6 +1811,16 @@ check('起始页模式切换：淡出内联 opacity 必须在提交时清除', (
     reduceBlock.indexOf('}', reduceBlock.indexOf('.start .ai-hero')) + 1,
   );
   has(reducePane, '.start .lb__panel[data-view-pane]');
+  // P2 真三态 tab：第三态、旧值归一、粒子停帧与面板唯一渲染源
+  has(app, "const START_VIEWS = Object.freeze(['ai', 'browse', 'workbench'])");
+  has(app, 'data-start-view="workbench"');
+  has(fn, 'START_VIEWS.includes(view)');
+  has(fn, "if (next === 'browse')");
+  has(fn, 'window.__liquid.stop()');
+  has(fn, 'void renderWorkbenchPanel(main)');
+  has(css, ".start__mode[data-start-view='workbench'].on");
+  has(css, ".start[data-view='workbench'] .ai-hero[data-view-pane]");
+  has(css, '.start .wb-start[data-view-pane]');
   return true;
 });
 

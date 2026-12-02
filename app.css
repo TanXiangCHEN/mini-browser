@@ -7341,6 +7341,9 @@ html[data-theme='light'] {
 .start__mode[data-start-view='browse'] i {
   background: var(--brand);
 }
+.start__mode[data-start-view='workbench'] i {
+  background: var(--sw-accent);
+}
 .start__mode:hover {
   color: var(--ink);
   background: var(--paper);
@@ -7366,21 +7369,42 @@ html[data-theme='light'] {
   color: var(--brand-ink);
   box-shadow: 0 2px 10px var(--brand-ring);
 }
+.start__mode[data-start-view='workbench'].on {
+  background: linear-gradient(135deg, var(--sw-accent), var(--brand-strong));
+  color: var(--brand-ink);
+  box-shadow: 0 2px 10px var(--brand-ring);
+}
 .start__mode.on i {
   background: currentColor;
   opacity: 1;
 }
-/* 两个视图互斥：AI 模式只留一屏表单，浏览模式保留液态首屏 + 功能区 */
+/* 三态互斥：AI 只留一屏表单，浏览保留液态首屏 + 功能区，工作台只留四步面板 */
 .start[data-view='ai'] .lb[data-view-pane],
 .start[data-view='ai'] .lb__panel[data-view-pane],
-.start[data-view='browse'] .ai-hero[data-view-pane] {
+.start[data-view='ai'] .wb-start[data-view-pane],
+.start[data-view='browse'] .ai-hero[data-view-pane],
+.start[data-view='browse'] .wb-start[data-view-pane],
+.start[data-view='workbench'] .ai-hero[data-view-pane],
+.start[data-view='workbench'] .lb[data-view-pane],
+.start[data-view='workbench'] .lb__panel[data-view-pane] {
   display: none;
 }
-/* 模式切换交叉淡入：三块 pane 共用同一过渡时长/曲线，切换不再是硬切。
+/* 起始页第三态：工作台四步面板落在滚动层内，与全屏 overlay 共用同一个渲染源 */
+.wb-start {
+  box-sizing: border-box;
+  min-height: 100%;
+  padding: calc(var(--sp-6) * 3) var(--sp-6) var(--sp-6);
+}
+.wb-start__main {
+  max-width: 1080px;
+  margin: 0 auto;
+}
+/* 模式切换交叉淡入：四块 pane 共用同一过渡时长/曲线，切换不再是硬切。
    .lb__panel 必须在列——否则它既无动画兜底、又会残留淡出时的内联 opacity:0。 */
 .start .ai-hero[data-view-pane],
 .start .lb[data-view-pane],
-.start .lb__panel[data-view-pane] {
+.start .lb__panel[data-view-pane],
+.start .wb-start[data-view-pane] {
   animation: start-view-xfade var(--view-xfade) both;
 }
 @keyframes start-view-xfade {
@@ -7396,7 +7420,8 @@ html[data-theme='light'] {
      fill-mode:both 会把动画钉在起始帧 opacity:0，导致降效用户看不到任何 pane。 */
   .start .ai-hero[data-view-pane],
   .start .lb[data-view-pane],
-  .start .lb__panel[data-view-pane] {
+  .start .lb__panel[data-view-pane],
+  .start .wb-start[data-view-pane] {
     animation: none !important;
   }
 }

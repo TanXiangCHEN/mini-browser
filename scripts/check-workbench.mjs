@@ -80,6 +80,10 @@ check(
   has(uiSrc, 'id="lbScholarWB"') && has(uiSrc, "openDrawer('workbench')"),
   '起始页有学生工作台入口',
 );
+check(
+  has(uiSrc, 'id="wbStartMain"') && has(uiSrc, 'void renderWorkbenchPanel(main)'),
+  '起始页第三态复用四步面板渲染源',
+);
 // UI 升级 P1-P4：用户语言 / 智能入口 / 隐私胶囊 / 引导条 / 上下文帮助
 check(
   !has(uiSrc, '（A-01）') &&
