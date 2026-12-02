@@ -7,6 +7,8 @@ export function setupScholar(deps?: {
   fetchImpl?: any;
   getWindow?: (() => any) | null;
   dialogImpl?: any;
+  aiChat?: any;
+  getActiveWc?: (() => any) | null;
 }): {
   privacy: any;
   fetchers: any;

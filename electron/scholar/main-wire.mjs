@@ -17,6 +17,8 @@ import { dialog, session } from "electron";
 import { createScholarPrivacy } from "./privacy.mjs";
 import { createFetchers, DEFAULT_MAILTO } from "./fetchers.mjs";
 import { createPaperCard } from "./paperCard.mjs";
+import { readPageContext } from "../agent/context.mjs";
+import { PAGE_META_SCRIPT, normalizePageMeta } from "./pageContext.mjs";
 import { createScholarSearch } from "./search.mjs";
 import { createLibraryStore } from "./store.mjs";
 import { createPdfExtractor } from "./pdfExtract.mjs";
@@ -41,6 +43,7 @@ export function setupScholar({
   getWindow = null,
   dialogImpl = dialog,
   aiChat = null,
+  getActiveWc = null,
 } = {}) {
   if (!ipcMain || !app) throw new Error("scholar: 缺少 ipcMain / app");
   const userData = app.getPath("userData");
@@ -117,6 +120,30 @@ export function setupScholar({
       }
     });
   };
+
+  // 知网伴随 P0：只读当前页元数据。复用 agent/context 的安全读取器拿
+  // title/url/正文（≤8000 字，不读表单/凭证），再注入只读脚本取文献 meta；
+  // 任何异常都退化为空字段，绝不抛错、绝不外发。
+  register("scholar:page-meta", async () => {
+    const wc = typeof getActiveWc === "function" ? getActiveWc() : null;
+    const base = await readPageContext(wc);
+    let fields = {};
+    if (wc && typeof wc.executeJavaScript === "function" && !wc.isDestroyed?.()) {
+      try {
+        const raw = await wc.executeJavaScript(PAGE_META_SCRIPT);
+        fields = normalizePageMeta(raw).fields;
+      } catch {
+        fields = {};
+      }
+    }
+    return {
+      ok: base.ok,
+      title: base.title,
+      url: base.url,
+      text: base.text,
+      fields,
+    };
+  });
 
   register("scholar:status", () => privacy.status());
   register("scholar:enable", ({ enabled }) => privacy.setEnabled(enabled === true));

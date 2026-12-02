@@ -399,6 +399,8 @@ contextBridge.exposeInMainWorld('omnibox', {
   flagsResetOverrides: () => ipcRenderer.invoke('flags:reset-overrides'),
 
   // --- 学术增强（S 线）：默认关；状态/开关/回滚/卡片全经主进程来源守卫 ---
+  // 知网伴随 P0：只读当前页元数据（title/url/正文/文献 meta），零外发
+  scholarPageMeta: () => ipcRenderer.invoke('scholar:page-meta'),
   scholarStatus: () => ipcRenderer.invoke('scholar:status'),
   scholarEnable: (enabled) => ipcRenderer.invoke('scholar:enable', { enabled: !!enabled }),
   scholarRollback: () => ipcRenderer.invoke('scholar:rollback', {}),

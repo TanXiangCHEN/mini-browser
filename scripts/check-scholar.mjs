@@ -30,6 +30,7 @@ const preloadSrc = read('electron/preload.cjs');
 const pdfSrc = read('electron/scholar/pdfExtract.mjs');
 const chatSrc = read('electron/scholar/paperChat.mjs');
 const dictSrc = read('electron/translate/dictionary.mjs');
+const pageCtxSrc = read('electron/scholar/pageContext.mjs');
 
 const failures = [];
 let total = 0;
@@ -196,10 +197,57 @@ check(
   'S4-3 翻译链路优先套用术语且不二次改写',
 );
 
+// --- P0 知网伴随数据层静态契约 ---------------------------------------------
+const metaScript = (pageCtxSrc.match(/PAGE_META_SCRIPT = `([\s\S]*?)`;/) || [])[1] || '';
+check(
+  !has(pageCtxSrc, "from 'electron'") && !has(pageCtxSrc, "from 'node:fs'"),
+  'P0 pageContext 纯函数模块零 electron / 零文件读写',
+);
+check(metaScript.length > 500, 'P0 存在自包含只读注入脚本');
+check(
+  !/fetch|XMLHttpRequest|cookie|localStorage|sessionStorage|password|\.value\b/i.test(metaScript),
+  'P0 注入脚本无网络/存储/凭证/表单值读取',
+);
+check(
+  !/setAttribute|innerHTML|outerHTML|appendChild|removeChild|document\.write/i.test(metaScript),
+  'P0 注入脚本只读 DOM、不写页面',
+);
+check(
+  has(metaScript, 'citation_doi') && has(metaScript, 'application/ld+json') &&
+    has(metaScript, "'og:title'") && has(metaScript, "'dc.title'"),
+  'P0 注入脚本覆盖 citation_*/DC.*/JSON-LD/og:* 四类元数据',
+);
+check(
+  has(pageCtxSrc, 'export const META_LIMITS') &&
+    has(pageCtxSrc, 'export function normalizePageMeta') &&
+    has(pageCtxSrc, 'META_LIMITS.description'),
+  'P0 字段限长与归一化纯函数已导出',
+);
+check(
+  has(wireSrc, 'scholar:page-meta') &&
+    has(wireSrc, 'readPageContext(wc)') &&
+    has(wireSrc, 'PAGE_META_SCRIPT') &&
+    has(wireSrc, 'normalizePageMeta(raw).fields'),
+  'P0 主进程注册 page-meta：复用安全读取器 + 只读脚本 + 归一化',
+);
+check(
+  has(wireSrc, 'getActiveWc = null') &&
+    has(wireSrc, 'typeof getActiveWc === "function"') &&
+    has(wireSrc, '!wc.isDestroyed?.()'),
+  'P0 活动页 getter 注入 + 销毁态保护',
+);
+check(
+  has(mainSrc, 'setupScholar({ ipcMain, app, assertTrustedSender') &&
+    has(mainSrc, 'getActiveWc: () => tabViews.get(String(activeTabId))'),
+  'P0 main.mjs 仍薄接线：末尾注入 getter、行数不增',
+);
+check(has(preloadSrc, 'scholarPageMeta:'), 'P0 preload 暴露只读元数据桥');
+
 // --- 真跑负例 -------------------------------------------------------------
 const { createScholarPrivacy, PAYLOAD_KINDS } = await import('../electron/scholar/privacy.mjs');
 const { createFetchers } = await import('../electron/scholar/fetchers.mjs');
 const { createPaperCard } = await import('../electron/scholar/paperCard.mjs');
+const { normalizePageMeta, META_LIMITS } = await import('../electron/scholar/pageContext.mjs');
 
 const dir = join(tmpdir(), `scholar-check-${Date.now()}-${Math.random().toString(16).slice(2)}`);
 mkdirSync(dir, { recursive: true });
@@ -209,6 +257,39 @@ try {
     auditFile: join(dir, 'audit.jsonl'),
   });
   check(privacy.isEnabled() === false, '负例① 默认关闭');
+
+  // P0 真跑：元数据归一化的四类页面 + 字段白名单
+  const emptyMeta = normalizePageMeta({});
+  check(emptyMeta.ok === false && Object.keys(emptyMeta.fields).length === 0, 'P0 真跑 无 meta 页返回空上下文');
+  const doiMeta = normalizePageMeta({
+    citation_title: '  Reading  Study  ',
+    citation_doi: '10.1234/Test.2026',
+    citation_author: ['Ada', 'Lin'],
+    onclick: 'alert(1)',
+  });
+  check(
+    doiMeta.fields.doi === '10.1234/Test.2026' &&
+      doiMeta.fields.title === 'Reading Study' &&
+      Array.isArray(doiMeta.fields.authors) &&
+      !('onclick' in doiMeta.fields),
+    'P0 真跑 含 DOI 页命中且未白名单键被丢弃',
+  );
+  const jsonldMeta = normalizePageMeta({
+    jsonld_title: 'Graph Learning',
+    jsonld_author: 'Hopfield',
+    jsonld_doi: '10.5555/jsonld.2026',
+  });
+  check(
+    jsonldMeta.fields.title === 'Graph Learning' &&
+      jsonldMeta.fields.doi === '10.5555/jsonld.2026' &&
+      jsonldMeta.fields.authors[0] === 'Hopfield',
+    'P0 真跑 JSON-LD 页归一化',
+  );
+  const longMeta = normalizePageMeta({ 'og:description': 'x'.repeat(3000) });
+  check(
+    longMeta.fields.description.length === META_LIMITS.description,
+    'P0 真跑 超长描述按上限截断',
+  );
 
   let fetchCalled = false;
   const fetchers = createFetchers({

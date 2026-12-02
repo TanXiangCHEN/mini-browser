@@ -5031,7 +5031,7 @@ const product = registerProductivity({
   assertTrustedSender,
 });
 void product.p3.flushOnStart();
-const scholar = setupScholar({ ipcMain, app, assertTrustedSender, aiChat });
+const scholar = setupScholar({ ipcMain, app, assertTrustedSender, aiChat, getActiveWc: () => tabViews.get(String(activeTabId))?.view?.webContents ?? null });
 setupWorkbench({ ipcMain, app, assertTrustedSender, scholarService: () => scholar });
 // 账号与档案：身份保险库 + 可插拔同步引擎，默认 offline（不发任何网络请求）。
 // 云同步只有在显式配置 mode=http + endpoint + token 后才会启用，避免破坏 local-first 承诺。
