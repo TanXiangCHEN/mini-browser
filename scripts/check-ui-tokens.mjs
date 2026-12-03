@@ -213,6 +213,31 @@ for (const e of EXEMPTIONS) {
   check(hit, `豁免条目仍有效：${e.sel} / ${e.value}`);
 }
 
+// --- 5b. WCO caption 安全区收敛：唯一真相源 + 禁止散落 ---------------------
+// 系统最小化/最大化/关闭按钮是 Chromium 以 overlay 叠在页面右上角的，页面 z-index 盖不过，
+// 只能让内容主动避开。这条公式过去在 app.css 抄了 5 处且偏移不一（+10/+10/+12/0/0），
+// 每加一个新浮层都要「记得」再写一遍，漏一次就复发遮挡。
+// 现在收敛为 :root 两个变量：env 只允许出现在定义处，组件层只准引用 var()。
+const wcoEnvCount = (css.match(/env\(titlebar-area-/g) || []).length;
+check(
+  wcoEnvCount === 3,
+  `WCO env 只在 :root 定义处出现（当前 ${wcoEnvCount} 处，应为 3：x/width/height）`,
+);
+check(
+  /--wco-caption-w:\s*calc\(100vw - env\(titlebar-area-x, 0px\) - env\(titlebar-area-width, 100vw\)\)/.test(
+    css,
+  ),
+  '定义 --wco-caption-w 作为唯一右端让位量',
+);
+check(
+  /--wco-caption-h:\s*env\(titlebar-area-height, 46px\)/.test(css),
+  '定义 --wco-caption-h 作为唯一顶栏高度量',
+);
+check(
+  (css.match(/var\(--wco-caption-/g) || []).length >= 5,
+  '需让位的浮层头部统一引用 --wco-caption-* 变量（至少 5 处）',
+);
+
 // --- 6. 收敛度统计（信息项，不参与判定）-----------------------------------
 const stat = (arr) => {
   const m = new Map();

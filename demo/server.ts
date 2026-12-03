@@ -905,6 +905,10 @@ const ASSET_MIME: Record<string, string> = {
 const PAGE_ASSETS: Record<string, { file: string; type: string }> = {
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
+  '/app/shortcuts-registry.cjs': {
+    file: 'app/shortcuts-registry.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
   '/app/ui-pure.cjs': { file: 'app/ui-pure.cjs', type: 'text/javascript; charset=utf-8' },
   '/app/account-profiles.cjs': {
     file: 'app/account-profiles.cjs',

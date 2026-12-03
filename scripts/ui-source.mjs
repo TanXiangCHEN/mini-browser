@@ -14,7 +14,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * 读取「UI 源码」的全量文本：index.html + app.css + app.js + app/ui-pure.cjs（存在才拼）。
+ * 读取「UI 源码」的全量文本：index.html + app.css + app.js + app/ui-pure.cjs
+ * + app/shortcuts-registry.cjs（存在才拼）。
  * @param {string} root 项目根目录
  * @returns {string}
  */
@@ -29,6 +30,8 @@ export function readUiSource(root) {
     readIf('app.js'),
     // 纯函数被抽走后，针对它们的源码断言要能在这里看到（如 escapeHtml 的转义表）
     readIf('app/ui-pure.cjs'),
+    // 快捷键注册表 UMD：源码断言要能看到 combo / RESERVED 定义
+    readIf('app/shortcuts-registry.cjs'),
   ].join('\n');
 }
 

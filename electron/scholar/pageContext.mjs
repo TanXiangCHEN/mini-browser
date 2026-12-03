@@ -12,6 +12,31 @@
  * normalizePageMeta 归一化；渲染层拿到的是纯数据对象。
  */
 
+/**
+ * 学术页域名白名单：只有这些域名下「用户已经打开的标签」才允许被批量读取元数据。
+ * 与渲染层 app.js 的 SCHOLAR_PAGE_HOSTS 同口径，主进程侧独立校验，绝不信任渲染层传来的 URL。
+ */
+export const SCHOLAR_PAGE_HOSTS = [
+  "cnki.net",
+  "wanfangdata.com.cn",
+  "cqvip.com",
+  "arxiv.org",
+  "pubmed.ncbi.nlm.nih.gov",
+  "sciencedirect.com",
+  "springer.com",
+  "doi.org",
+];
+
+/** 严格后缀匹配：host === h 或 host.endsWith('.' + h)，防 cnki.net.evil.com 伪造。 */
+export function isAcademicPageUrl(url) {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    return SCHOLAR_PAGE_HOSTS.some((h) => host === h || host.endsWith("." + h));
+  } catch {
+    return false;
+  }
+}
+
 /** 归一化后各字段的长度上限（字符）。 */
 export const META_LIMITS = {
   title: 200,

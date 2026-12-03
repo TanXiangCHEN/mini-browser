@@ -3247,10 +3247,10 @@ function ensureView(tabId, url, opts = {}) {
         return;
       }
     }
-    // Alt+V 直填 / Alt+Home 主页 / F5 刷新 / Ctrl+1..9 跳标签（与 UI 焦点同语义）
-    if (input.alt && !ctrl && !input.shift && (key === "v" || input.key === "Home")) {
+    // Alt+V 直填 / Alt+I 当前论文入库 / Alt+Home 主页（与 UI 焦点同语义）
+    if (input.alt && !ctrl && !input.shift && (key === "v" || key === "i" || input.key === "Home")) {
       event.preventDefault();
-      sendToUI("omnibox:shortcut", key === "v" ? "vault-quick-fill" : "home");
+      sendToUI("omnibox:shortcut", key === "v" ? "vault-quick-fill" : key === "i" ? "scholar-quick-import" : "home");
       return;
     }
     if (input.key === "F5") {
@@ -5031,7 +5031,7 @@ const product = registerProductivity({
   assertTrustedSender,
 });
 void product.p3.flushOnStart();
-const scholar = setupScholar({ ipcMain, app, assertTrustedSender, aiChat, getActiveWc: () => tabViews.get(String(activeTabId))?.view?.webContents ?? null });
+const scholar = setupScholar({ ipcMain, app, assertTrustedSender, aiChat, getActiveWc: () => tabViews.get(String(activeTabId))?.view?.webContents ?? null, getWcForTab: (id) => tabViews.get(String(id))?.view?.webContents ?? null });
 setupWorkbench({ ipcMain, app, assertTrustedSender, scholarService: () => scholar });
 // 账号与档案：身份保险库 + 可插拔同步引擎，默认 offline（不发任何网络请求）。
 // 云同步只有在显式配置 mode=http + endpoint + token 后才会启用，避免破坏 local-first 承诺。

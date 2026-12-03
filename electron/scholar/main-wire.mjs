@@ -19,7 +19,7 @@ import { createFetchers, DEFAULT_MAILTO } from "./fetchers.mjs";
 import { createPaperCard } from "./paperCard.mjs";
 import { formatCitation, CITE_STYLES } from "./cite.mjs";
 import { readPageContext } from "../agent/context.mjs";
-import { PAGE_META_SCRIPT, normalizePageMeta } from "./pageContext.mjs";
+import { PAGE_META_SCRIPT, normalizePageMeta, isAcademicPageUrl } from "./pageContext.mjs";
 import { createScholarSearch } from "./search.mjs";
 import { createLibraryStore } from "./store.mjs";
 import { createPdfExtractor } from "./pdfExtract.mjs";
@@ -34,6 +34,8 @@ import {
 
 const DENY = { ok: false, error: "untrusted sender" };
 const PARTITION = "persist:mini-browser-scholar";
+/** 主动选择导入：单次最多读取的已打开学术标签数，防止一次扫过多页面。 */
+const PAGE_META_BATCH_LIMIT = 20;
 
 export function setupScholar({
   ipcMain,
@@ -45,6 +47,7 @@ export function setupScholar({
   dialogImpl = dialog,
   aiChat = null,
   getActiveWc = null,
+  getWcForTab = null,
 } = {}) {
   if (!ipcMain || !app) throw new Error("scholar: 缺少 ipcMain / app");
   const userData = app.getPath("userData");
@@ -144,6 +147,42 @@ export function setupScholar({
       text: base.text,
       fields,
     };
+  });
+
+  // 主动选择导入：按 tabId 列表读「用户已经打开的」学术页元数据。
+  // 红线与单页一致：只从 tabViews 取已存在的 wc，按 URL 再校验学术域名，
+  // 注入同一只读脚本、字段白名单 + 限长、销毁态跳过；不导航、不抓站、不外发。
+  // 渲染层拿到的只是纯数据；入库仍走 library:add 单独确认，不在这里写库。
+  register("scholar:page-meta-batch", async ({ tabIds } = {}) => {
+    const ids = Array.isArray(tabIds) ? tabIds.slice(0, PAGE_META_BATCH_LIMIT) : [];
+    const items = [];
+    for (const tabId of ids) {
+      if (!getWcForTab || typeof getWcForTab !== "function") break;
+      const wc = getWcForTab(tabId);
+      const base = await readPageContext(wc);
+      // 二次校验：不是学术页 / 已销毁 / 读不到 URL 的，一律跳过，不返回任何字段
+      if (!base.ok || !isAcademicPageUrl(base.url)) {
+        items.push({ tabId, ok: false, reason: "skipped" });
+        continue;
+      }
+      let fields = {};
+      if (typeof wc.executeJavaScript === "function" && !wc.isDestroyed?.()) {
+        try {
+          const raw = await wc.executeJavaScript(PAGE_META_SCRIPT);
+          fields = normalizePageMeta(raw).fields;
+        } catch {
+          fields = {};
+        }
+      }
+      items.push({
+        tabId,
+        ok: true,
+        title: base.title,
+        url: base.url,
+        fields,
+      });
+    }
+    return { ok: true, items };
   });
 
   // P1 引文四格式：纯读 IPC，只调 cite.mjs 纯函数，不读文件/不发网络/不落状态

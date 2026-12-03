@@ -321,6 +321,35 @@ export async function selfTest(deps) {
       writeFileSync(swShot, (await deps.win.webContents.capturePage()).toPNG());
       log(`学术面板抬头让位截图：${swShot}`);
     }
+    // 通用 caption 遮挡探针：变量化后任何新浮层只要把可交互元素放进右上角 caption 区，
+    // 就会被这里抓住，不再靠人肉「记得」写让位。用临时元素把 --wco-caption-w 解析成像素宽度。
+    const captionProbe = await deps.win.webContents.executeJavaScript(`(() => {
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;top:-9999px;left:0;width:var(--wco-caption-w);height:1px;pointer-events:none;';
+      document.body.appendChild(probe);
+      const captionW = probe.getBoundingClientRect().width;
+      probe.remove();
+      const safeLeft = window.innerWidth - captionW;
+      const offenders = [];
+      const scopes = ['#drawer', '#wbHome', '.ai-shell']
+        .map((s) => document.querySelector(s))
+        .filter((el) => el && !el.hidden && el.getBoundingClientRect().width > 0);
+      for (const scope of scopes) {
+        for (const el of scope.querySelectorAll('button, a, input, [role="button"]')) {
+          const r = el.getBoundingClientRect();
+          if (r.width <= 0 || r.height <= 0 || r.top >= 46 || r.bottom <= 0) continue;
+          if (r.right > safeLeft + 2 && r.left < window.innerWidth) {
+            offenders.push({
+              scope: scope.id || scope.className,
+              el: el.id || (typeof el.className === 'string' ? el.className : el.tagName),
+              right: Math.round(r.right),
+              top: Math.round(r.top),
+            });
+          }
+        }
+      }
+      return { captionW: Math.round(captionW), safeLeft: Math.round(safeLeft), scopes: scopes.length, offenders };
+    })()`);
     await deps.win.webContents.executeJavaScript(`closeDrawer()`);
     if (swProbe.missing) log("学术面板抬头让位：FAIL · 抬头节点缺失");
     else {
@@ -337,6 +366,14 @@ export async function selfTest(deps) {
           `emRight=${swProbe.emRight}/${swProbe.winW} scaleEdge=${swProbe.scaleRightEdge}/${swProbe.winW}`,
       );
       if (!okPad || !okScale || !okAligned) throw new Error("学术面板抬头未避开系统按钮区");
+    }
+    log(
+      `caption 安全区通用探针：captionW=${captionProbe.captionW} safeLeft=${captionProbe.safeLeft} ` +
+        `scopes=${captionProbe.scopes} offenders=${captionProbe.offenders.length}`,
+    );
+    if (captionProbe.offenders.length) {
+      log(`caption 遮挡元素：${JSON.stringify(captionProbe.offenders.slice(0, 5))}`);
+      throw new Error("浮层可交互元素侵入系统按钮安全区");
     }
 
     // S7 学生工作台：向导 / 模板 / 空态示例 / 操作入口须在真实 Electron UI 渲染并可用。

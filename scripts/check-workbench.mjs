@@ -71,6 +71,7 @@ check(has(wireSrc, 'workbench:artifact-remove') && has(wireSrc, 'confirmId'), '�
 check(has(wireSrc, 'SCHOLAR_DISABLED'), '综述流水线复用隐私门，关闭零外发');
 check(has(preloadSrc, 'wbTemplates:') && has(preloadSrc, 'wbReviewRun:'), 'preload 暴露工作台 API');
 const uiSrc = read('app.js');
+const cssSrc = read('app.css');
 check(has(uiSrc, "seg('workbench', '工作台')"), '学术面板第四个 tab 为工作台');
 check(
   has(uiSrc, "if (kind === 'workbench')") && has(uiSrc, 'renderWorkbenchPanel(body)'),
@@ -83,6 +84,49 @@ check(
 check(
   has(uiSrc, 'id="wbStartMain"') && has(uiSrc, 'void renderWorkbenchPanel(main)'),
   '起始页第三态复用四步面板渲染源',
+);
+// 知网伴随：浮层统一由 syncCompanionHint 重算，不能只在 onUrl 内联更新
+check(
+  !has(uiSrc, 'if (hint) hint.hidden = !academic || wbCompanionOpen;') &&
+    (uiSrc.match(/syncCompanionHint\(\)/g) || []).length >= 6,
+  '学术页浮层同步点覆盖导航 / 切标签 / 恢复 / 关伴随',
+);
+// 主动选择导入：勾选已打开学术页批量入库，双入口 + 汇总反馈
+check(
+  has(uiSrc, 'id="wbcPickImport"') &&
+    has(uiSrc, 'id="libImportOpen"') &&
+    has(uiSrc, 'class="wbc-pick-list"') &&
+    has(uiSrc, "'导入完成：新增 '") &&
+    has(uiSrc, 'void refreshLibrary()'),
+  '主动选择导入：伴随栏 / 馆藏双入口 + 勾选清单 + 结果汇总 + 刷新馆藏',
+);
+// Alt+I 一键入库：UI 焦点与网页视图两条路径都要接，非学术页明确提示
+check(
+  has(uiSrc, 'async function quickImportActivePage()') &&
+    has(uiSrc, "key === 'i'") &&
+    has(uiSrc, "action === 'scholar-quick-import'") &&
+    has(uiSrc, '当前页不是学术论文页') &&
+    has(mainSrc, 'scholar-quick-import') &&
+    has(mainSrc, 'key === "i"'),
+  'Alt+I 当前论文一键入库：UI keydown + 主进程转发双路径 + 非学术页提示',
+);
+// 学术面板空态必须可关闭：窄窗口抽屉铺满时 backdrop 点不到，抬头须自带关闭按钮
+check(
+  has(uiSrc, 'class="sw-close float-close" data-sw-close') &&
+    has(uiSrc, "workbenchHead('01', '学术检索'") &&
+    has(uiSrc, 'setWorkbenchHome(false)') &&
+    has(cssSrc, '[data-workbench] .sw-close'),
+  '学术面板空态带抬头与关闭按钮（全屏关主页 / 抽屉关抽屉）',
+);
+// 统一浮层头部：caption 让位与关闭按钮形状收敛进 .float-head / .float-close 基类，
+// 学术抬头挂基类复用，不再各写一遍 WCO padding / × 按钮样式。
+check(
+  has(cssSrc, '.float-head {') &&
+    has(cssSrc, 'padding-right: var(--wco-caption-w)') &&
+    has(cssSrc, '.float-close {') &&
+    has(uiSrc, 'class="sw-index float-head"') &&
+    has(uiSrc, 'class="sw-close float-close"'),
+  '浮层头部统一基类：caption 让位与关闭按钮形状收敛复用',
 );
 // UI 升级 P1-P4：用户语言 / 智能入口 / 隐私胶囊 / 引导条 / 上下文帮助
 check(
@@ -134,6 +178,13 @@ check(
   'S7 UI 暴露导出/验收/删除入口',
 );
 check(has(uiSrc, 'wbTraceVerify') && has(uiSrc, 'data-wb-fix'), 'S7 UI 暴露轨迹核验与人工修正入口');
+check(
+  has(cssSrc, '.wb-extract table') &&
+    has(cssSrc, 'min-width: 660px') &&
+    has(cssSrc, '.wb-extract-title') &&
+    has(cssSrc, 'overflow-wrap: anywhere'),
+  'S7 提取表保底宽度可横向滚动、标题折行不竖排',
+);
 check(
   has(uiSrc, 'id="wbDraftSave"') &&
     has(uiSrc, 'id="wbBatchImport"') &&

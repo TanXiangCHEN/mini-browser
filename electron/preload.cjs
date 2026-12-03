@@ -401,6 +401,8 @@ contextBridge.exposeInMainWorld('omnibox', {
   // --- 学术增强（S 线）：默认关；状态/开关/回滚/卡片全经主进程来源守卫 ---
   // 知网伴随 P0：只读当前页元数据（title/url/正文/文献 meta），零外发
   scholarPageMeta: () => ipcRenderer.invoke('scholar:page-meta'),
+  // 主动选择导入：按 tabId 批量只读已打开的学术页元数据，零外发
+  scholarPageMetaBatch: (tabIds) => ipcRenderer.invoke('scholar:page-meta-batch', { tabIds }),
   scholarStatus: () => ipcRenderer.invoke('scholar:status'),
   scholarFormatCitation: (record, style) =>
     ipcRenderer.invoke('scholar:format-citation', { record, style }),

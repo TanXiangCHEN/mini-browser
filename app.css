@@ -35,6 +35,45 @@
      只在此「定义」，具体小点缀在各模式内克制引用。 */
   --energy-gradient: linear-gradient(135deg, var(--brand), var(--warm));
   --view-xfade: 200ms var(--ease-out);
+  /* WCO caption 安全区（唯一真相源）：Electron hidden titleBar + titleBarOverlay 下，
+     系统最小化/最大化/关闭按钮以 overlay 叠在页面右上角，页面 z-index 盖不过，
+     只能让内容主动避开。所有需要让位的浮层头部统一引用这两个变量，
+     不再各处重写 env 公式——漏写一次就会复发遮挡。
+     普通 Web 预览 env 不生效：--wco-caption-w 退化为 0，--wco-caption-h 退化为 46px，
+     与历史排版一致。 */
+  --wco-caption-w: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+  --wco-caption-h: env(titlebar-area-height, 46px);
+}
+
+/* 统一浮层头部（横切构件）：覆盖整窗的浮层头部共用同一套 caption 让位 + 关闭按钮。
+   新增浮层头部只需挂 .float-head / .float-close，不再各自重写 WCO padding 或
+   临时补一个 × ——这两件事过去散落在各面板里，是「按键被系统窗口按钮盖住」
+   反复复发的根源。变量定义见 :root 的 --wco-caption-*。 */
+.float-head {
+  padding-right: var(--wco-caption-w);
+}
+.float-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--r-pill);
+  background: var(--elev);
+  color: var(--muted);
+  font-size: var(--fs-lg);
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out);
+}
+.float-close:hover {
+  color: var(--accent);
+  border-color: var(--accent);
 }
 
 /* ==================== 主题变量 ==================== */
@@ -233,8 +272,8 @@ a:focus-visible {
   align-items: center;
   gap: 6px;
   padding: 7px 8px 4px;
-  height: max(46px, env(titlebar-area-height, 46px));
-  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
+  height: max(46px, var(--wco-caption-h));
+  padding-right: calc(var(--wco-caption-w) + 10px);
   background: var(--chrome);
   border-bottom: 1px solid var(--border);
   -webkit-app-region: drag;
@@ -818,7 +857,7 @@ html[data-theme='light'] .lp-switch--sm .lp-switch__arrow {
    最右侧的功能键会被关闭栏盖住。与 .tabbar 同一套 WCO 计算；
    Web 模式 env 不生效，表达式退化为原 10px。 */
 .app.vertical-tabs .navbar {
-  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 10px);
+  padding-right: calc(var(--wco-caption-w) + 10px);
   /* 横置时整条 Tab 栏是拖拽区；垂直后顶行换成 navbar，必须接管拖拽，
      否则窗口顶部无处可拖。交互控件单独 no-drag，保留点击。 */
   -webkit-app-region: drag;
@@ -1446,7 +1485,7 @@ html[data-theme='dark'] .frames {
   /* 抽屉 top:0 覆盖整窗，系统 caption buttons 以 overlay 叠在右上角。
      头部右侧的副标题/关闭按钮必须按 WCO 安全区让位，否则被系统按钮盖住；
      Web 模式下 env 不生效，表达式退化为原 12px。 */
-  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px);
+  padding-right: calc(var(--wco-caption-w) + 12px);
   border-bottom: 1px solid var(--border);
 }
 .panel-head h2 {
@@ -10254,11 +10293,8 @@ html[data-theme='light'] [data-workbench] {
   align-items: center;
   gap: var(--sp-2);
   margin-bottom: var(--sp-3);
-  /* 抽屉 top:0 覆盖整窗，系统 caption buttons 以 overlay 叠在右上角。
-     学术面板无 .panel-head，抬头刻度须自己按 WCO 安全区让位，
-     否则 LOCAL-FIRST SCHOLAR 被系统按钮遮挡（"再次遮挡"复发）。
-     Web 模式 env 不生效，表达式退化为 0，排版不变。 */
-  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+  /* caption 让位改由 .float-head 统一基类提供（见 :root 后的定义），
+     学术抬头与该基类共用同一条 WCO 安全区，不再各写一遍。 */
   font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
   font-size: var(--fs-xs);
   letter-spacing: 0.12em;
@@ -10272,6 +10308,17 @@ html[data-theme='light'] [data-workbench] {
 [data-workbench] .sw-index em {
   font-style: normal;
   color: var(--sw-ink-3);
+}
+/* 学术面板关闭按钮：形状/尺寸/焦点统一继承 .float-close，这里只保留学术主题色。
+   窄窗口铺满时仍可关闭；两条路径（浮层头部 / 学术抬头）共用一套按钮语义。 */
+[data-workbench] .sw-close {
+  border-color: var(--sw-line);
+  background: var(--sw-inset);
+  color: var(--sw-ink-2);
+}
+[data-workbench] .sw-close:hover {
+  color: var(--sw-accent);
+  border-color: var(--sw-accent);
 }
 [data-workbench] .sw-hero h3 {
   margin: 0;
@@ -10293,7 +10340,7 @@ html[data-theme='light'] [data-workbench] {
 [data-workbench] .sw-scale {
   position: absolute;
   /* 同 sw-index：右侧刻度须避开系统 caption buttons 的 overlay 区域 */
-  right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw));
+  right: var(--wco-caption-w);
   top: var(--sp-4);
   display: flex;
   flex-direction: column;
@@ -10433,7 +10480,8 @@ html[data-theme='light'] [data-workbench] {
 }
 [data-workbench] .btn:focus-visible,
 [data-workbench] .sw-segments button:focus-visible,
-[data-workbench] .sw-tools button:focus-visible {
+[data-workbench] .sw-tools button:focus-visible,
+[data-workbench] .sw-close:focus-visible {
   outline: 2px solid var(--sw-accent);
   outline-offset: 2px;
 }
@@ -11359,6 +11407,8 @@ html[data-theme='light'] [data-workbench] {
 }
 [data-workbench] .wb-extract table {
   width: 100%;
+  /* 窄抽屉（约 400px）里保底宽度：列被挤成竖排、右侧列被裁；超出部分由 .wb-extract 横向滚动 */
+  min-width: 660px;
   border-collapse: collapse;
   font-size: var(--fs-xs);
 }
@@ -11375,7 +11425,11 @@ html[data-theme='light'] [data-workbench] {
   color: var(--sw-ink-3);
 }
 [data-workbench] .wb-extract-title {
-  max-width: 160px;
+  /* 固定列宽 + 折行，避免中文长标题在窄列里逐字竖排 */
+  min-width: 170px;
+  max-width: 170px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 [data-workbench] .wb-extract input {
   width: 100%;
@@ -11873,6 +11927,35 @@ html[data-theme='light'] [data-workbench] {
   border-left: 2px solid var(--brand-ring);
   padding-left: 10px;
   line-height: 1.6;
+}
+/* 主动选择导入：已打开学术页勾选清单 */
+.wbc-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 280px;
+  overflow: auto;
+  margin-top: 10px;
+}
+.wbc-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--sw-line);
+  border-radius: var(--sw-r);
+  background: var(--sw-glass);
+  cursor: pointer;
+}
+.wbc-pick-title {
+  font-size: var(--fs-sm);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.wbc-pick-url {
+  font-size: var(--fs-xs);
+  color: var(--muted);
+  overflow-wrap: anywhere;
 }
 /* 命中提示浮层：贴在内容区底部中央，点击才开启，绝不自动展开 */
 .wb-companion-hint {

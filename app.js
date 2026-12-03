@@ -473,6 +473,16 @@ let wbCompanionOpen = false;
 let wbCompanionCtx = null;
 let wbCompanionTabId = null; // 异步回写竞态校验：只接受发起时的那次读取
 
+/** 学术页浮层唯一同步点：导航 / 切标签 / 恢复 / 关伴随都重算，避免只在 onUrl 更新导致隐藏。 */
+function syncCompanionHint() {
+  const hint = document.getElementById('wbCompanionHint');
+  if (!hint) return;
+  const tab = state.tabs.find((t) => t.id === state.activeId);
+  const academic = !!tab && isAcademicPageUrl(tab.url || '');
+  hint.hidden = !academic || wbCompanionOpen;
+  if (!academic && wbCompanionOpen) closeWorkbenchCompanion();
+}
+
 function closeWorkbenchCompanion() {
   if (!wbCompanionOpen) return;
   wbCompanionOpen = false;
@@ -480,6 +490,7 @@ function closeWorkbenchCompanion() {
   const el = document.getElementById('wbCompanion');
   if (el) el.hidden = true;
   syncStageBounds();
+  syncCompanionHint();
 }
 
 async function openWorkbenchCompanion(tabId) {
@@ -592,6 +603,122 @@ function renderWorkbenchCompanionError(body, foot, message) {
   if (foot) foot.innerHTML = '';
 }
 
+/**
+ * 主动选择导入：列出「用户已经打开的」学术页标签供勾选，逐条只读元数据 → 入库。
+ * 只读本机的标签 URL，不导航、不抓站、不外发；不在这里写库，入库仍走 libraryAdd。
+ */
+async function openCompanionBatchImport() {
+  if (!window.omnibox?.scholarPageMetaBatch) return toast('当前环境不支持批量导入');
+  const pages = (state.tabs || [])
+    .filter((t) => t && t.kind === 'page' && isAcademicPageUrl(t.url || ''))
+    .map((t) => ({ id: t.id, title: t.title || hostOf(t.url), url: t.url }));
+  if (!pages.length) return toast('没有已打开的学术页可选（需先打开知网等论文页）');
+
+  const rows = pages
+    .map(
+      (p, i) =>
+        '<label class="wbc-pick">' +
+        '<input type="checkbox" name="wbcPick" value="' +
+        escapeHtml(String(p.id)) +
+        '" checked>' +
+        '<span class="wbc-pick-title">' +
+        escapeHtml(String(p.title)).slice(0, 100) +
+        '</span>' +
+        '<span class="wbc-pick-url">' +
+        escapeHtml(String(p.url)).slice(0, 120) +
+        '</span></label>',
+    )
+    .join('');
+  openModal({
+    title: '选择论文导入文献库',
+    okText: '导入选中',
+    bodyHTML:
+      '<p class="muted">只读取你已打开的这些学术页的公开元数据，逐条写入本地库；不联网、不抓站、不下 PDF。</p>' +
+      '<div class="wbc-pick-list">' +
+      rows +
+      '</div>',
+    // openModal 的 submit 只收 name→value、不看 checked，故在 onSubmit 直接读 DOM 勾选态
+    onSubmit: () => {
+      const checked = Array.from(
+        document.querySelectorAll('.wbc-pick input[name="wbcPick"]:checked'),
+      ).map((el) => el.value);
+      const picked = pages.filter((p) => checked.includes(String(p.id)));
+      if (!picked.length) {
+        toast('请至少勾选一篇论文');
+        return false;
+      }
+      void importPickedAcademicPages(picked);
+    },
+  });
+}
+
+/** Alt+I：把当前标签的论文一键入库；非学术页明确提示，不静默失败。 */
+async function quickImportActivePage() {
+  const tab = activeTab();
+  if (!tab || tab.kind !== 'page' || !isAcademicPageUrl(tab.url || '')) {
+    toast('当前页不是学术论文页，无法一键入库（需在知网等白名单学术页使用）');
+    return;
+  }
+  await importPickedAcademicPages([
+    { id: tab.id, title: tab.title || hostOf(tab.url), url: tab.url },
+  ]);
+}
+
+/** 逐条读已打开页元数据 → 组成本地 card → libraryAdd；全程 enrich=false 零外发。 */
+async function importPickedAcademicPages(pages) {
+  const ids = pages.map((p) => p.id);
+  try {
+    const res = await window.omnibox.scholarPageMetaBatch(ids);
+    const items = Array.isArray(res?.items) ? res.items : [];
+    const byId = new Map(items.map((it) => [String(it.tabId), it]));
+    let added = 0;
+    let duplicate = 0;
+    let failed = 0;
+    for (const page of pages) {
+      const it = byId.get(String(page.id));
+      if (!it?.ok) {
+        failed += 1;
+        continue;
+      }
+      const fields = it.fields || {};
+      const base = {
+        identifier: fields.doi
+          ? { kind: 'doi', value: fields.doi }
+          : { kind: 'url', value: it.url || page.url },
+        title: fields.title || it.title || page.title,
+        authors: Array.isArray(fields.authors) ? fields.authors : [],
+        year: fields.date || '',
+        venue: fields.venue || hostOf(it.url || page.url),
+      };
+      let card = base;
+      try {
+        if (window.omnibox?.scholarCardFromText) {
+          const text = [base.title, fields.doi, base.authors.join(' '), fields.description]
+            .filter(Boolean)
+            .join(' ');
+          const enriched = await window.omnibox.scholarCardFromText(text, false);
+          if (enriched?.ok) card = enriched;
+        }
+      } catch (_) {}
+      try {
+        const r = await window.omnibox.libraryAdd(card, ['已打开页导入']);
+        if (r?.ok) {
+          if (r.duplicate) duplicate += 1;
+          else added += 1;
+        } else {
+          failed += 1;
+        }
+      } catch (_) {
+        failed += 1;
+      }
+    }
+    void refreshLibrary();
+    toast('导入完成：新增 ' + added + ' · 重复 ' + duplicate + ' · 失败 ' + failed);
+  } catch (e) {
+    toast('批量导入失败：' + String(e?.message || e));
+  }
+}
+
 /** 轻量渲染：页面线索卡 + 标识符卡 + 隐私说明 + 三行动。不复用四步流水线渲染器。 */
 async function renderWorkbenchCompanion(body, foot, ctx) {
   if (!body) return;
@@ -634,6 +761,7 @@ async function renderWorkbenchCompanion(body, foot, ctx) {
   foot.innerHTML =
     '<button class="btn" type="button" id="wbcSave">存入文献库</button>' +
     '<button class="btn ghost" type="button" id="wbcEditSave" title="先校对元数据再入库">校对入库</button>' +
+    '<button class="btn ghost" type="button" id="wbcPickImport" title="勾选多个已打开的学术页批量入库">选择论文导入</button>' +
     '<button class="btn ghost" type="button" id="wbcReview">带入综述</button>' +
     '<button class="btn ghost" type="button" id="wbcAsk" disabled title="需先归档本地 PDF 才能逐句问答">阅读问答</button>';
 
@@ -731,6 +859,10 @@ async function renderWorkbenchCompanion(body, foot, ctx) {
     });
   });
 
+  foot
+    .querySelector('#wbcPickImport')
+    ?.addEventListener('click', () => void openCompanionBatchImport());
+
   foot.querySelector('#wbcReview')?.addEventListener('click', () => {
     // P3 互通：写进模块草稿（不再轮询 DOM），按上次形态落到全屏主页或工作台抽屉
     workbenchDraft.question = [title, host].filter(Boolean).join(' · ');
@@ -824,11 +956,8 @@ if (IS_ELECTRON) {
       // AI 侧栏跟随当前页导航刷新（只展示，不影响导航本身）
       const side = $('agentSide');
       if (side && !side.hidden) void refreshAgentSide();
-      // 知网伴随：本地 hostname 命中显示浮层小条；离开学术页则关闭伴随
-      const hint = document.getElementById('wbCompanionHint');
-      const academic = isAcademicPageUrl(url);
-      if (hint) hint.hidden = !academic || wbCompanionOpen;
-      if (!academic && wbCompanionOpen) closeWorkbenchCompanion();
+      // 知网伴随：统一由 syncCompanionHint 按当前激活标签重算浮层与伴随态
+      syncCompanionHint();
     }
     saveState();
   });
@@ -1223,6 +1352,11 @@ if (IS_ELECTRON) {
       quickFillVault();
       return;
     }
+    // Alt+I：网页视图有焦点时由主进程转发的「当前论文一键入库」
+    if (action === 'scholar-quick-import') {
+      void quickImportActivePage();
+      return;
+    }
     if (action === 'home') {
       goHome();
       return;
@@ -1615,6 +1749,7 @@ function createTab(opts = {}) {
   if (tab.id === state.activeId) {
     syncStage();
     syncChrome();
+    syncCompanionHint();
   }
   noteTabCount();
   saveState();
@@ -1647,6 +1782,8 @@ function activateTab(id) {
   syncChrome();
   // 阅读模式是每标签独立状态：切过去要把按钮同步成该标签的真实状态
   syncReaderButton();
+  // 知网伴随：切标签必须重算浮层，否则后台打开的学术页切回来仍然不显示
+  syncCompanionHint();
   // 缩放按站点记忆：切标签后把新页面的档位同步到百分比按钮
   refreshZoom();
   saveState();
@@ -1685,6 +1822,7 @@ function closeTab(id) {
   if (state.activeId) {
     syncStage();
     syncChrome();
+    syncCompanionHint();
   }
   saveState();
 }
@@ -5351,9 +5489,12 @@ function workbenchHead(index, title, meta, active) {
     '</button>';
   return (
     '<div class="sw-hero">' +
-    '<div class="sw-index"><span>' +
+    '<div class="sw-index float-head">' +
+    '<button type="button" class="sw-close float-close" data-sw-close title="关闭面板（Esc）" aria-label="关闭面板">×</button>' +
+    '<span>' +
     index +
-    ' / 04</span><i></i><em>LOCAL-FIRST SCHOLAR</em></div>' +
+    ' / 04</span><i></i><em>LOCAL-FIRST SCHOLAR</em>' +
+    '</div>' +
     '<h3>' +
     escapeHtml(title) +
     '</h3>' +
@@ -5378,6 +5519,13 @@ function bindWorkbenchNav(body) {
       const kind = btn.dataset.sw;
       if (kind === 'paper' && !paperView?.data) return toast('先从馆藏打开一篇论文');
       openDrawer(kind);
+    }),
+  );
+  // 关闭按钮随抬头每次重渲染重建，这里统一接线：全屏主页关主页，抽屉关抽屉
+  body.querySelectorAll('[data-sw-close]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      if (workbenchHomeOpen && $('wbHome')?.contains(btn)) setWorkbenchHome(false);
+      else closeDrawer();
     }),
   );
 }
@@ -6379,11 +6527,21 @@ async function applyWorkbenchTemplate(id, body) {
 function renderPaperPanel(body) {
   const view = paperView;
   if (!view) {
-    body.innerHTML = '<div class="panel-empty">还没有打开论文。</div>';
+    body.innerHTML =
+      '<div data-workbench>' +
+      workbenchHead('03', '论文阅读', '本地抽取 · 不联网', 'paper') +
+      '<div class="panel-empty">还没有打开论文。</div>' +
+      '</div>';
+    bindWorkbenchNav(body);
     return;
   }
   if (view.loading) {
-    body.innerHTML = '<div class="panel-empty">正在解析本地 PDF…</div>';
+    body.innerHTML =
+      '<div data-workbench>' +
+      workbenchHead('03', '论文阅读', '本地抽取 · 不联网', 'paper') +
+      '<div class="panel-empty">正在解析本地 PDF…</div>' +
+      '</div>';
+    bindWorkbenchNav(body);
     return;
   }
   if (view.error || !view.data) {
@@ -6707,8 +6865,13 @@ function applyTabLayout() {
 function renderScholarPanel(body) {
   const r = scholarResults;
   if (!r) {
+    // 空态也必须有抬头与关闭按钮：窄窗口下抽屉铺满，backdrop 点不到，否则只能靠 Esc
     body.innerHTML =
-      '<div class="panel-empty">尚无学术检索结果。在地址栏输入「论文: 查询词」或「scholar: 查询词」。</div>';
+      '<div data-workbench>' +
+      workbenchHead('01', '学术检索', '三源聚合 · 本机优先', 'scholar') +
+      '<div class="panel-empty">尚无学术检索结果。在地址栏输入「论文: 查询词」或「scholar: 查询词」。</div>' +
+      '</div>';
+    bindWorkbenchNav(body);
     return;
   }
   const esc = (v) => escapeHtml(String(v ?? ''));
@@ -7089,6 +7252,7 @@ function renderLibraryPanel(body) {
     '<button class="btn ghost" type="button" id="libBatchTag">批量标签</button>' +
     '<button class="btn ghost" type="button" id="libBatchRemove">批量删除</button>' +
     '<button class="btn ghost" type="button" id="libImportBib">导入 BibTeX</button>' +
+    '<button class="btn ghost" type="button" id="libImportOpen" title="勾选已打开的学术页批量导入">导入已打开论文</button>' +
     '<button class="btn ghost" type="button" id="libDuplicates">查重合并</button>' +
     '<button class="btn ghost" type="button" id="libVerify">核验 PDF</button>' +
     '</div>' +
@@ -7225,6 +7389,7 @@ function renderLibraryPanel(body) {
   });
   bind('libBatchTag', () => void batchTagLibrary());
   bind('libImportBib', () => void importLibraryBib());
+  bind('libImportOpen', () => void openCompanionBatchImport());
   bind('libDuplicates', () => void showLibraryDuplicates());
   bind('libVerify', () => void verifyLibraryFiles());
   bind('libPrev', () => {
@@ -13787,6 +13952,16 @@ function bindEvents() {
       }
       return;
     }
+    // Alt+I：当前论文一键入库（网页视图有焦点时由主进程同一语义转发）
+    if (e.altKey && !mod && !e.shiftKey && key === 'i') {
+      const tag = ((e.target && e.target.tagName) || '').toLowerCase();
+      // 输入框里不抢键：用户可能正在打字
+      if (tag !== 'input' && tag !== 'textarea') {
+        e.preventDefault();
+        void quickImportActivePage();
+      }
+      return;
+    }
     if (e.altKey && e.key === 'ArrowLeft') {
       e.preventDefault();
       goBack();
@@ -19014,6 +19189,7 @@ function init() {
     renderTabs();
     syncStage();
     syncChrome();
+    syncCompanionHint();
   }
 
   // 启动自检更新：延后到首屏稳定后，仅在发现新构建时弹窗（自检 / E2E 环境自动跳过）

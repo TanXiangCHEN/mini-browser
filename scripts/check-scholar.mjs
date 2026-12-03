@@ -248,6 +248,37 @@ check(
 );
 check(has(preloadSrc, 'scholarPageMeta:'), 'P0 preload 暴露只读元数据桥');
 
+// --- 主动选择导入：按已打开 tabId 批量只读元数据 ---------------------------
+check(
+  has(pageCtxSrc, 'export function isAcademicPageUrl') && has(pageCtxSrc, 'host.endsWith("." + h)'),
+  '批量导入：主进程侧学术域名严格后缀校验可复用',
+);
+check(
+  has(wireSrc, 'scholar:page-meta-batch') &&
+    has(wireSrc, 'getWcForTab(tabId)') &&
+    has(wireSrc, 'PAGE_META_BATCH_LIMIT') &&
+    has(wireSrc, 'isAcademicPageUrl(base.url)') &&
+    has(wireSrc, 'normalizePageMeta(raw).fields'),
+  '批量导入 IPC：按 tabId 取已打开 wc + 域名二次校验 + 只读归一化',
+);
+check(
+  has(wireSrc, 'getWcForTab = null') &&
+    has(mainSrc, 'getWcForTab: (id) => tabViews.get(String(id))'),
+  '批量导入：域模块 getter 注入 + main.mjs 薄接线（行数不增）',
+);
+check(has(preloadSrc, 'scholarPageMetaBatch:'), '批量导入 preload 暴露只读桥');
+check(
+  has(uiSrc, 'openCompanionBatchImport') &&
+    has(uiSrc, 'scholarPageMetaBatch(ids)') &&
+    has(uiSrc, "libImportOpen'") &&
+    has(uiSrc, "wbcPickImport'"),
+  '批量导入 UI：勾选清单 + 伴随栏与馆藏双入口 + 逐条入库',
+);
+check(
+  has(uiSrc, 'scholarCardFromText(text, false)') && !has(uiSrc, 'scholarPageMetaBatch(ids, true)'),
+  '批量导入零外发：元数据卡片 enrich=false',
+);
+
 // --- P1 引文四格式接线 -----------------------------------------------------
 check(
   has(wireSrc, 'scholar:format-citation') &&

@@ -56,6 +56,7 @@ const STEPS = [
   { name: 'update:channel:check', label: '更新通道去绝对路径', slow: false },
   { name: 'reputation:check', label: '本地信誉防护', slow: false },
   { name: 'p1:check', label: 'P1 日常可用项', slow: false },
+  { name: 'shortcuts:check', label: '快捷键注册表（双焦点路径一致）', slow: false },
   { name: 'settings:check', label: '设置栏分类与搜索', slow: false },
   { name: 'ui:tokens:check', label: '设计 token 收敛（字号/圆角/状态）', slow: false },
   { name: 'account:check', label: '账号与档案（离线优先 + 令牌边界）', slow: false },
