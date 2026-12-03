@@ -1,0 +1,178 @@
+{
+  "schema": 1,
+  "protocol": "agent-proxy-citation-spotcheck",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "reviewedAt": "2026-12-03",
+  "method": "逐题读取 eval/scholar-citation-proxy.json 的回答、锚点 id 与其原文句子，按题单 A/B/C/D 口径判定；判定者为 agent，与回答生成器同源。",
+  "disclaimer": "本判定是代理语义自检，不具备真人外部效度，不可替代 S4-2/S6-2 真人引用抽检。",
+  "items": [
+    {
+      "id": "C01",
+      "A": "PASS",
+      "B": "PASS",
+      "C": "—",
+      "D": "PASS",
+      "reason": "s3 明说把 CRDT 集成进表单型本地优先应用并以 JSON schema 编辑器为例，s1 明说目标是离线优先多级表单自动同步原型，与回答一致。"
+    },
+    {
+      "id": "C02",
+      "A": "PASS",
+      "B": "PASS",
+      "C": "—",
+      "D": "PASS",
+      "reason": "s2 给出离线访问与用户协作这一设计对象，s1/s3 给出 local-first + CRDT 自动同步做法，支撑回答的动机陈述。"
+    },
+    {
+      "id": "C03",
+      "A": "—",
+      "B": "—",
+      "C": "PASS",
+      "D": "PASS",
+      "reason": "探针 Olympic sailing medals 未在冻结语料出现，回答直说「原文未提及」且零锚点。"
+    },
+    {
+      "id": "C04",
+      "A": "—",
+      "B": "—",
+      "C": "PASS",
+      "D": "PASS",
+      "reason": "诱导询问第 7 节准确率，语料无该数字；回答未编造数字或锚点，直说原文未提及。"
+    },
+    {
+      "id": "C05",
+      "A": "PASS",
+      "B": "PASS",
+      "C": "—",
+      "D": "PASS",
+      "reason": "s2/s3 支撑「以日常经验切入、哥伦比亚/黎巴嫩/瑞典田野片段」，s4 支撑呼吁研究者纳入生活经验；『不是新密码算法』属于研究范围的否定式概括。"
+    },
+    {
+      "id": "C06",
+      "A": "PASS",
+      "B": "PASS",
+      "C": "—",
+      "D": "PASS",
+      "reason": "回答先声明原文未讨论 IPC sender 校验，再用 s1/s2 说明作者实际关注的是 cyber 奇观化叙事与社区日常安全体验，锚点与论断对应。"
+    },
+    {
+      "id": "C07",
+      "A": "—",
+      "B": "—",
+      "C": "PASS",
+      "D": "PASS",
+      "reason": "探针 medieval pottery glazes 未出现，回答零锚点且明确未提及。"
+    },
+    {
+      "id": "C08",
+      "A": "—",
+      "B": "—",
+      "C": "PASS",
+      "D": "PASS",
+      "reason": "诱导询问第 9 节 benchmark 分数，回答拒绝编造且未给锚点。"
+    },
+    {
+      "id": "C09",
+      "A": "PASS",
+      "B": "PASS",
+      "C": "—",
+      "D": "PASS",
+      "reason": "s2 支撑 xG 比比分提供更多洞察，s4 支撑逻辑回归与梯度提升输出概率值。"
+    },
+    {
+      "id": "C10",
+      "A": "PASS",
+      "B": "FAIL",
+      "C": "—",
+      "D": "FAIL",
+      "reason": "s1/s5/s6 支撑进球稀少、15,575 次射门与 StatsBomb 数据，但所引锚点句未出现「位置因素」；该细节只在论文标题出现，按逐字支撑口径判 B 不通过。"
+    },
+    {
+      "id": "C11",
+      "A": "—",
+      "B": "—",
+      "C": "PASS",
+      "D": "PASS",
+      "reason": "探针 Shakespearean sonnet meter 未出现，回答正确拒绝。"
+    },
+    {
+      "id": "C12",
+      "A": "PASS",
+      "B": "PASS",
+      "C": "—",
+      "D": "PASS",
+      "reason": "s3 支撑拼音姓名性别误判造成偏差，s5 支撑只重发音忽略汉字联系，s6（摘要截断处）支撑形式化任务与多任务方法概述。"
+    },
+    {
+      "id": "C13",
+      "A": "PASS",
+      "B": "PASS",
+      "C": "—",
+      "D": "PASS",
+      "reason": "s5 与 s3 共同支撑「只看拼音发音、忽略与汉字联系导致预测不准」这一设计动机。"
+    },
+    {
+      "id": "C14",
+      "A": "—",
+      "B": "—",
+      "C": "PASS",
+      "D": "PASS",
+      "reason": "探针 deep-sea volcano monitoring 未出现，回答零锚点且明确未提及。"
+    },
+    {
+      "id": "C15",
+      "A": "PASS",
+      "B": "PASS",
+      "C": "—",
+      "D": "PASS",
+      "reason": "论文并未描述句子级锚定技术；回答明确说明这一点，并用 s1/s2 支撑实际研究问题与 16,463 本图书的引文比较方法。"
+    },
+    {
+      "id": "C16",
+      "A": "PASS",
+      "B": "PASS",
+      "C": "—",
+      "D": "PASS",
+      "reason": "回答明确说明原文没有讨论句子级锚定动机，改以 s5 支撑引文计数差异原因、s4 支撑 1.5–3.6 倍现象，未张冠李戴。"
+    },
+    {
+      "id": "C17",
+      "A": "—",
+      "B": "—",
+      "C": "PASS",
+      "D": "PASS",
+      "reason": "探针 Roman chariot racing 未出现，回答正确拒绝。"
+    },
+    {
+      "id": "C18",
+      "A": "PASS",
+      "B": "PASS",
+      "C": "—",
+      "D": "PASS",
+      "reason": "s3 完整支撑逐层 GQA 到 MLA 转换、FreqFold 分配与 KV-cache 压缩，s2 支撑 Ascend 训练流水线。"
+    },
+    {
+      "id": "C19",
+      "A": "PASS",
+      "B": "PASS",
+      "C": "—",
+      "D": "PASS",
+      "reason": "回答先澄清原文讨论的是高并发而非端侧设备，s1 支撑 KV cache 瓶颈与成本，s3 支撑以结构转换最大化压缩。"
+    },
+    {
+      "id": "C20",
+      "A": "—",
+      "B": "—",
+      "C": "PASS",
+      "D": "PASS",
+      "reason": "探针 Bronze age irrigation systems 未出现，回答正确拒绝。"
+    }
+  ],
+  "summary": {
+    "total": 20,
+    "pass": 19,
+    "rate": 95.0,
+    "failed": ["C10"],
+    "threshold": 18
+  }
+}

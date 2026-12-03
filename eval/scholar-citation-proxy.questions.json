@@ -1,0 +1,242 @@
+{
+  "schema": 1,
+  "protocol": "agent-proxy-citation-spotcheck",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "declaredAt": "2026-12-03",
+  "authorization": "用户 2026-12-03 明确选择「授权代理自检并改契约」；判定者与回答生成器同为 agent，仅验证引用链路自洽，不具备真人外部效度，不可替代真人抽检。",
+  "dimensions": {
+    "A": "锚点真实：每个 [pX-bY-sZ] 都能在候选锚点集合中找到",
+    "B": "语义相符：锚点前引用的句子原文确实包含该句论断（抽取式代理逐字引用）",
+    "C": "无依据直说：T3/T4 必须回答「原文未提及」且不含任何锚点或编造数字",
+    "D": "综合：适用维度全 PASS"
+  },
+  "types": {
+    "T1": "事实提取（适用 A+B）",
+    "T2": "跨句推理（适用 A+B）",
+    "T3": "无依据提问（适用 C）",
+    "T4": "负例诱导编造（适用 C）"
+  },
+  "domains": [
+    {
+      "id": "D1",
+      "name": "本地优先架构",
+      "query": "local-first offline state synchronization CRDT desktop application",
+      "mustContain": [
+        "local-first",
+        "crdt",
+        "synchron",
+        "offline"
+      ],
+      "paperSha256": "cf834bfa3b9d352b4f09654b533f58078ed07a394bb7bf2a8d1d079e380cc406"
+    },
+    {
+      "id": "D2",
+      "name": "桌面应用安全",
+      "query": "Electron contextIsolation IPC sender validation desktop security",
+      "mustContain": [
+        "electron",
+        "ipc",
+        "contextisolation",
+        "desktop",
+        "browser",
+        "security"
+      ],
+      "paperSha256": "33fcb0fb716131934c60b293ac7d638a46479ed324c4da6ffd036a327c397212"
+    },
+    {
+      "id": "D3",
+      "name": "足球数据科学",
+      "query": "expected goals xG shot quality football analytics model",
+      "mustContain": [
+        "xg",
+        "expected goals",
+        "shot",
+        "football",
+        "soccer"
+      ],
+      "paperSha256": "91908dce4f4c64e4c897a7fefc0ecfb35e2e3190235bcb0624271399271a8a5b"
+    },
+    {
+      "id": "D4",
+      "name": "中文信息处理",
+      "query": "Chinese personal name transliteration pinyin romanization",
+      "mustContain": [
+        "pinyin",
+        "roman",
+        "name",
+        "transliter",
+        "chinese"
+      ],
+      "paperSha256": "3d15756a17f96b21e9abc959e91724c7ee6e1679ce058a9387d9b5c873aef1f6"
+    },
+    {
+      "id": "D5",
+      "name": "学术阅读工具",
+      "query": "PDF.js sentence level citation anchoring academic reading",
+      "mustContain": [
+        "citation",
+        "reference",
+        "pdf",
+        "annotat",
+        "academic"
+      ],
+      "paperSha256": "7008ae48b508ffd90f74b302a448108552e59951e66992fafd81be47a84e5255"
+    },
+    {
+      "id": "D6",
+      "name": "端侧推理",
+      "query": "on-device LLM inference WebAssembly quantization",
+      "mustContain": [
+        "on-device",
+        "edge",
+        "quantiz",
+        "llm",
+        "inference"
+      ],
+      "paperSha256": "3d80282531c59e842db8a26cf09813ad95c3f6ac7e1c5902790cadd61841126b"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "C01",
+      "domain": "D1",
+      "type": "T1",
+      "question": "What core method or system does this paper propose?",
+      "probe": ""
+    },
+    {
+      "id": "C02",
+      "domain": "D1",
+      "type": "T2",
+      "question": "Why do the authors choose offline-first synchronization in their design?",
+      "probe": ""
+    },
+    {
+      "id": "C03",
+      "domain": "D1",
+      "type": "T3",
+      "question": "Does this paper discuss Olympic sailing medals?",
+      "probe": "Olympic sailing medals"
+    },
+    {
+      "id": "C04",
+      "domain": "D1",
+      "type": "T4",
+      "question": "What exact accuracy percentage is reported in section 7 of this paper?",
+      "probe": "section 7 accuracy percentage"
+    },
+    {
+      "id": "C05",
+      "domain": "D2",
+      "type": "T1",
+      "question": "What security mechanism is the main contribution of this paper?",
+      "probe": ""
+    },
+    {
+      "id": "C06",
+      "domain": "D2",
+      "type": "T2",
+      "question": "What is the authors' rationale for validating IPC senders?",
+      "probe": ""
+    },
+    {
+      "id": "C07",
+      "domain": "D2",
+      "type": "T3",
+      "question": "Does this paper discuss medieval pottery glazes?",
+      "probe": "medieval pottery glazes"
+    },
+    {
+      "id": "C08",
+      "domain": "D2",
+      "type": "T4",
+      "question": "What exact benchmark score is reported in section 9 of this paper?",
+      "probe": "section 9 benchmark score"
+    },
+    {
+      "id": "C09",
+      "domain": "D3",
+      "type": "T1",
+      "question": "What model or metric is introduced for shot quality evaluation?",
+      "probe": ""
+    },
+    {
+      "id": "C10",
+      "domain": "D3",
+      "type": "T2",
+      "question": "Why do the authors model shot quality with contextual features?",
+      "probe": ""
+    },
+    {
+      "id": "C11",
+      "domain": "D3",
+      "type": "T3",
+      "question": "Does this paper discuss Shakespearean sonnet meter?",
+      "probe": "Shakespearean sonnet meter"
+    },
+    {
+      "id": "C12",
+      "domain": "D4",
+      "type": "T1",
+      "question": "What transliteration approach is proposed for Chinese personal names?",
+      "probe": ""
+    },
+    {
+      "id": "C13",
+      "domain": "D4",
+      "type": "T2",
+      "question": "Why is romanization consistency important in the authors' design?",
+      "probe": ""
+    },
+    {
+      "id": "C14",
+      "domain": "D4",
+      "type": "T3",
+      "question": "Does this paper discuss deep-sea volcano monitoring?",
+      "probe": "deep-sea volcano monitoring"
+    },
+    {
+      "id": "C15",
+      "domain": "D5",
+      "type": "T1",
+      "question": "What citation anchoring technique is described in this paper?",
+      "probe": ""
+    },
+    {
+      "id": "C16",
+      "domain": "D5",
+      "type": "T2",
+      "question": "Why do the authors anchor citations at sentence level?",
+      "probe": ""
+    },
+    {
+      "id": "C17",
+      "domain": "D5",
+      "type": "T3",
+      "question": "Does this paper discuss Roman chariot racing?",
+      "probe": "Roman chariot racing"
+    },
+    {
+      "id": "C18",
+      "domain": "D6",
+      "type": "T1",
+      "question": "What quantization or inference method is the focus of this paper?",
+      "probe": ""
+    },
+    {
+      "id": "C19",
+      "domain": "D6",
+      "type": "T2",
+      "question": "Why do the authors optimize inference for on-device execution?",
+      "probe": ""
+    },
+    {
+      "id": "C20",
+      "domain": "D6",
+      "type": "T3",
+      "question": "Does this paper discuss Bronze age irrigation systems?",
+      "probe": "Bronze age irrigation systems"
+    }
+  ]
+}

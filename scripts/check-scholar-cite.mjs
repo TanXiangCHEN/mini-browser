@@ -52,11 +52,54 @@ check(bare.unanchored && !bare.ok, '负例：无锚点回答被视为不合格')
 const mixed = verifyCitations(`真。[${ids[0]}] 假。[p88-b88-s88]`, ids);
 check(!mixed.ok && mixed.valid === 1 && mixed.invalid.length === 1, '负例：真假混排不全通过');
 
-console.log(`\n[scholar-cite] ${total} 项检查完成 · ALL_GREEN`);
-
-// S6-2/S4-2：机器核验已全绿，但规划要求「人工抽检 ≥90%（20 题跨领域）」
-// 必须由真人读论文问答完成。此处如实标注未执行，不编造比例、不伪装成已达标。
-console.log(
-  '[scholar-cite] 人工抽检：UNTESTED（0/20，门槛 ≥90%）—— ' +
-    '机器核验只保证锚点存在于原文，不保证回答语义正确；需真人跨领域抽检后填入证据台账。',
+// --- S4-2/S6-2：代理语义自检（用户 2026-12-03 授权改契约）-----------------
+// 回答生成器与判定者同为 agent，只验证引用链路自洽；不是真人抽检，
+// 不具备真人外部效度，不可替代竞赛真人验收。真人抽检仍按原口径保持独立。
+const proxy = JSON.parse(read('eval/scholar-citation-proxy.json'));
+const review = JSON.parse(read('eval/scholar-citation-proxy.review.json'));
+check(
+  proxy.operator === 'agent' && proxy.humanExternalValidity === false,
+  '代理抽检回答证据显式标注 operator=agent / 无真人效度',
 );
+check(
+  review.operator === 'agent' && review.humanExternalValidity === false,
+  '代理判定证据显式标注 operator=agent / 无真人效度',
+);
+check(proxy.items.length === 20 && review.items.length === 20, '20 题回答与 20 题判定齐全');
+check(new Set(proxy.items.map((i) => i.domainName)).size >= 5, '代理抽检覆盖 ≥5 个领域');
+check(
+  proxy.items.every((i) => i.probeLeak === false),
+  '无依据探针未泄露到论文原文（T3/T4 判定前提成立）',
+);
+check(
+  proxy.audit.outboundRecords === 0 && proxy.audit.reason === 'frozen-offline-corpus',
+  '抽检使用冻结语料，全程离线零外发',
+);
+
+const byId = new Map(proxy.items.map((i) => [i.id, i]));
+let pass = 0;
+for (const r of review.items) {
+  const item = byId.get(r.id);
+  if (!item) throw new Error('代理判定题号在回答证据中不存在：' + r.id);
+  const anchored = item.type === 'T1' || item.type === 'T2';
+  const objective = anchored
+    ? item.askOk &&
+      item.citations?.ok === true &&
+      item.citations.total >= 1 &&
+      item.selectedChunks.length >= 1
+    : item.askOk && item.answer.includes('原文未提及') && item.citations?.total === 0;
+  if (objective && r.D === 'PASS' && String(r.reason || '').trim()) pass += 1;
+}
+const rate = ((pass / 20) * 100).toFixed(1);
+check(
+  review.summary?.pass === pass && review.summary?.total === 20,
+  '代理判定汇总与逐题重算一致（不信任预填汇总）',
+);
+
+console.log(`\n[scholar-cite] ${total} 项机器检查完成 · ALL_GREEN`);
+console.log(`[scholar-cite] 代理语义自检：${pass >= 18 ? 'PASS' : 'RED'}（${pass}/20，${rate}%）`);
+console.log(
+  '[scholar-cite] 口径：operator=agent，humanExternalValidity=false —— ' +
+    '只证明引用链路自洽，不是真人抽检，不可替代竞赛真人验收。',
+);
+if (pass < 18) process.exitCode = 1;

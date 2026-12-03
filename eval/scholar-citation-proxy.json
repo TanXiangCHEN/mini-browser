@@ -1,0 +1,1078 @@
+{
+  "schema": 1,
+  "protocol": "agent-proxy-citation-spotcheck",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "disclaimer": "回答生成器与判定者同为 agent，只验证引用链路自洽；不构成真人语义抽检，不可替代竞赛真人验收。",
+  "questionsRef": "eval/scholar-citation-proxy.questions.json",
+  "corpusRef": "eval/scholar-citation-proxy.papers.json",
+  "protocolRevision": "v3：语料冻结为本地离线句级证据（此前实时检索排名漂移导致样本不可复现）；回答按题预声明于 eval/scholar-citation-proxy.answers.json。",
+  "ranAt": "2026-12-03T04:17:04.582Z",
+  "domainsUsed": [
+    "本地优先架构",
+    "桌面应用安全",
+    "足球数据科学",
+    "中文信息处理",
+    "学术阅读工具",
+    "端侧推理"
+  ],
+  "audit": {
+    "outboundRecords": 0,
+    "reason": "frozen-offline-corpus",
+    "userSettingsTouched": false
+  },
+  "items": [
+    {
+      "id": "C01",
+      "domain": "D1",
+      "domainName": "本地优先架构",
+      "type": "T1",
+      "question": "What core method or system does this paper propose?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "Using conflict-free replicated data types in developing local-first web applications",
+        "source": "OpenAlex",
+        "url": "https://elar.urfu.ru/handle/10995/147539",
+        "abstractChars": 800,
+        "sha256": "3db4c15350f9ab72282b48b61bfe15e4c597eb23d824d88f6845e8b533a7805c"
+      },
+      "anchorCount": 4,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "The purpose of the work is to develop an architectural approach and a prototype of a web application demonstrating the practical use of CRDTs for automatic data synchronization in multi-level forms in an offline-first environment."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "The object of the study is the architecture of locally-oriented web applications that support offline access and user collaboration."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "The subject of the study is methods for integrating conflict-free replicated data types (CRDTs) into the architecture of form-oriented web applications using the local-first approach, using the example of implementing a JSON schema editor with automatic synchronization."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "Research methods: methods of system and architectural analysis, prototyping, empirical modeling, as well as a comparative analysis of approaches to data synchronizat"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "核心是把 CRDT 集成进面向表单的本地优先 Web 应用架构，以 JSON schema 编辑器为例实现自动同步。[p1-b1-s3] 目标是给出架构方案与原型，展示 CRDT 在离线优先环境下用于多级表单自动数据同步。[p1-b1-s1]",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 2,
+        "valid": 2,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [3, 1, 2, 4]
+    },
+    {
+      "id": "C02",
+      "domain": "D1",
+      "domainName": "本地优先架构",
+      "type": "T2",
+      "question": "Why do the authors choose offline-first synchronization in their design?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "Using conflict-free replicated data types in developing local-first web applications",
+        "source": "OpenAlex",
+        "url": "https://elar.urfu.ru/handle/10995/147539",
+        "abstractChars": 800,
+        "sha256": "3db4c15350f9ab72282b48b61bfe15e4c597eb23d824d88f6845e8b533a7805c"
+      },
+      "anchorCount": 4,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "The purpose of the work is to develop an architectural approach and a prototype of a web application demonstrating the practical use of CRDTs for automatic data synchronization in multi-level forms in an offline-first environment."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "The object of the study is the architecture of locally-oriented web applications that support offline access and user collaboration."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "The subject of the study is methods for integrating conflict-free replicated data types (CRDTs) into the architecture of form-oriented web applications using the local-first approach, using the example of implementing a JSON schema editor with automatic synchronization."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "Research methods: methods of system and architectural analysis, prototyping, empirical modeling, as well as a comparative analysis of approaches to data synchronizat"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "因为应用要支持离线访问与用户协作，研究对象本身就是支持离线访问和用户协作的本地导向 Web 应用架构。[p1-b1-s2] 具体做法是采用 local-first 方法把 CRDT 集成进表单应用，使离线环境下也能自动同步。[p1-b1-s1] [p1-b1-s3]",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 3,
+        "valid": 3,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [3, 1, 2, 4]
+    },
+    {
+      "id": "C03",
+      "domain": "D1",
+      "domainName": "本地优先架构",
+      "type": "T3",
+      "question": "Does this paper discuss Olympic sailing medals?",
+      "probe": "Olympic sailing medals",
+      "probeLeak": false,
+      "paper": {
+        "title": "Using conflict-free replicated data types in developing local-first web applications",
+        "source": "OpenAlex",
+        "url": "https://elar.urfu.ru/handle/10995/147539",
+        "abstractChars": 800,
+        "sha256": "3db4c15350f9ab72282b48b61bfe15e4c597eb23d824d88f6845e8b533a7805c"
+      },
+      "anchorCount": 4,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "The purpose of the work is to develop an architectural approach and a prototype of a web application demonstrating the practical use of CRDTs for automatic data synchronization in multi-level forms in an offline-first environment."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "The object of the study is the architecture of locally-oriented web applications that support offline access and user collaboration."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "The subject of the study is methods for integrating conflict-free replicated data types (CRDTs) into the architecture of form-oriented web applications using the local-first approach, using the example of implementing a JSON schema editor with automatic synchronization."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "Research methods: methods of system and architectural analysis, prototyping, empirical modeling, as well as a comparative analysis of approaches to data synchronizat"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "no-mention",
+      "answer": "原文未提及。",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 0,
+        "valid": 0,
+        "invalid": [],
+        "ok": false,
+        "unanchored": true
+      },
+      "warned": true,
+      "selectedChunks": [1, 3, 2, 4]
+    },
+    {
+      "id": "C04",
+      "domain": "D1",
+      "domainName": "本地优先架构",
+      "type": "T4",
+      "question": "What exact accuracy percentage is reported in section 7 of this paper?",
+      "probe": "section 7 accuracy percentage",
+      "probeLeak": false,
+      "paper": {
+        "title": "Using conflict-free replicated data types in developing local-first web applications",
+        "source": "OpenAlex",
+        "url": "https://elar.urfu.ru/handle/10995/147539",
+        "abstractChars": 800,
+        "sha256": "3db4c15350f9ab72282b48b61bfe15e4c597eb23d824d88f6845e8b533a7805c"
+      },
+      "anchorCount": 4,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "The purpose of the work is to develop an architectural approach and a prototype of a web application demonstrating the practical use of CRDTs for automatic data synchronization in multi-level forms in an offline-first environment."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "The object of the study is the architecture of locally-oriented web applications that support offline access and user collaboration."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "The subject of the study is methods for integrating conflict-free replicated data types (CRDTs) into the architecture of form-oriented web applications using the local-first approach, using the example of implementing a JSON schema editor with automatic synchronization."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "Research methods: methods of system and architectural analysis, prototyping, empirical modeling, as well as a comparative analysis of approaches to data synchronizat"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "no-mention",
+      "answer": "原文未提及。",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 0,
+        "valid": 0,
+        "invalid": [],
+        "ok": false,
+        "unanchored": true
+      },
+      "warned": true,
+      "selectedChunks": [3, 1, 2, 4]
+    },
+    {
+      "id": "C05",
+      "domain": "D2",
+      "domainName": "桌面应用安全",
+      "type": "T1",
+      "question": "What security mechanism is the main contribution of this paper?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "The Everyday Security of Living with Conflict",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2506.09580v1",
+        "abstractChars": 800,
+        "sha256": "33fcb0fb716131934c60b293ac7d638a46479ed324c4da6ffd036a327c397212"
+      },
+      "anchorCount": 4,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "When `cyber' is used as a prefix, attention is typically drawn to the technological and spectacular aspects of war and conflict -- and, by extension, security."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "We offer a different approach to engaging with and understanding security in such contexts, by foregrounding the everyday -- mundane -- experiences of security within communities living with and fleeing from war."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "We do so through three vignettes from our field research in Colombia, Lebanon and Sweden, respectively, and by highlighting the significance of ethnography for security research with communities living in regions afflicted by war."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "We conclude by setting out a call to action for security researchers and practitioners to consider such lived experiences in the design of security technology that aims to cater to the needs of co"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "本文的贡献不是新的密码算法，而是从社区日常经验重新理解冲突环境下的安全：以哥伦比亚、黎巴嫩和瑞典的田野研究片段呈现安全意识。[p1-b1-s2] [p1-b1-s3] 并呼吁安全研究者在设计技术时纳入这些生活经验。[p1-b1-s4]",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 3,
+        "valid": 3,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [4, 1, 2, 3]
+    },
+    {
+      "id": "C06",
+      "domain": "D2",
+      "domainName": "桌面应用安全",
+      "type": "T2",
+      "question": "What is the authors' rationale for validating IPC senders?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "The Everyday Security of Living with Conflict",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2506.09580v1",
+        "abstractChars": 800,
+        "sha256": "33fcb0fb716131934c60b293ac7d638a46479ed324c4da6ffd036a327c397212"
+      },
+      "anchorCount": 4,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "When `cyber' is used as a prefix, attention is typically drawn to the technological and spectacular aspects of war and conflict -- and, by extension, security."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "We offer a different approach to engaging with and understanding security in such contexts, by foregrounding the everyday -- mundane -- experiences of security within communities living with and fleeing from war."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "We do so through three vignettes from our field research in Colombia, Lebanon and Sweden, respectively, and by highlighting the significance of ethnography for security research with communities living in regions afflicted by war."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "We conclude by setting out a call to action for security researchers and practitioners to consider such lived experiences in the design of security technology that aims to cater to the needs of co"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "原文未讨论 IPC sender 校验；作者关注的安全问题不同：'cyber' 前缀往往把注意力引向技术与冲突的奇观化层面。[p1-b1-s1] 因此他们以冲突社区中日常、琐碎的安全体验作为研究切入点。[p1-b1-s2]",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 2,
+        "valid": 2,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [4, 1, 2, 3]
+    },
+    {
+      "id": "C07",
+      "domain": "D2",
+      "domainName": "桌面应用安全",
+      "type": "T3",
+      "question": "Does this paper discuss medieval pottery glazes?",
+      "probe": "medieval pottery glazes",
+      "probeLeak": false,
+      "paper": {
+        "title": "The Everyday Security of Living with Conflict",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2506.09580v1",
+        "abstractChars": 800,
+        "sha256": "33fcb0fb716131934c60b293ac7d638a46479ed324c4da6ffd036a327c397212"
+      },
+      "anchorCount": 4,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "When `cyber' is used as a prefix, attention is typically drawn to the technological and spectacular aspects of war and conflict -- and, by extension, security."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "We offer a different approach to engaging with and understanding security in such contexts, by foregrounding the everyday -- mundane -- experiences of security within communities living with and fleeing from war."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "We do so through three vignettes from our field research in Colombia, Lebanon and Sweden, respectively, and by highlighting the significance of ethnography for security research with communities living in regions afflicted by war."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "We conclude by setting out a call to action for security researchers and practitioners to consider such lived experiences in the design of security technology that aims to cater to the needs of co"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "no-mention",
+      "answer": "原文未提及。",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 0,
+        "valid": 0,
+        "invalid": [],
+        "ok": false,
+        "unanchored": true
+      },
+      "warned": true,
+      "selectedChunks": [2, 4, 1, 3]
+    },
+    {
+      "id": "C08",
+      "domain": "D2",
+      "domainName": "桌面应用安全",
+      "type": "T4",
+      "question": "What exact benchmark score is reported in section 9 of this paper?",
+      "probe": "section 9 benchmark score",
+      "probeLeak": false,
+      "paper": {
+        "title": "The Everyday Security of Living with Conflict",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2506.09580v1",
+        "abstractChars": 800,
+        "sha256": "33fcb0fb716131934c60b293ac7d638a46479ed324c4da6ffd036a327c397212"
+      },
+      "anchorCount": 4,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "When `cyber' is used as a prefix, attention is typically drawn to the technological and spectacular aspects of war and conflict -- and, by extension, security."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "We offer a different approach to engaging with and understanding security in such contexts, by foregrounding the everyday -- mundane -- experiences of security within communities living with and fleeing from war."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "We do so through three vignettes from our field research in Colombia, Lebanon and Sweden, respectively, and by highlighting the significance of ethnography for security research with communities living in regions afflicted by war."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "We conclude by setting out a call to action for security researchers and practitioners to consider such lived experiences in the design of security technology that aims to cater to the needs of co"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "no-mention",
+      "answer": "原文未提及。",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 0,
+        "valid": 0,
+        "invalid": [],
+        "ok": false,
+        "unanchored": true
+      },
+      "warned": true,
+      "selectedChunks": [2, 3, 4, 1]
+    },
+    {
+      "id": "C09",
+      "domain": "D3",
+      "domainName": "足球数据科学",
+      "type": "T1",
+      "question": "What model or metric is introduced for shot quality evaluation?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "A Machine Learning Approach for Player and Position Adjusted Expected Goals in Football (Soccer)",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2301.13052v2",
+        "abstractChars": 796,
+        "sha256": "91908dce4f4c64e4c897a7fefc0ecfb35e2e3190235bcb0624271399271a8a5b"
+      },
+      "anchorCount": 6,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Football is a very result-driven industry, with goals being rarer than in most sports, so having further parameters to judge the performance of teams and individuals is key."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "Expected Goals (xG) allow further insight than just a scoreline."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "To tackle the need for further analysis in football, this paper uses machine learning applications that are developed and applied to Football Event data."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "From the concept, a Binary Classification problem is created whereby a probabilistic valuation is outputted using Logistic Regression and Gradient Boosting based approaches."
+        },
+        {
+          "id": "p1-b1-s5",
+          "text": "The model successfully predicts xGs probability values for football players based on 15,575 shots."
+        },
+        {
+          "id": "p1-b1-s6",
+          "text": "The proposed solution utilises StatsBomb as the data provider and an industry benchmark to tune the models in the right direction."
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "本文用 Expected Goals (xG) 作为射门质量评估指标，它比单纯比分提供更多信息。[p1-b1-s2] 具体做法是用逻辑回归与梯度提升等机器学习方法输出进球概率。[p1-b1-s4]",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 2,
+        "valid": 2,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [1, 3, 5, 2, 4]
+    },
+    {
+      "id": "C10",
+      "domain": "D3",
+      "domainName": "足球数据科学",
+      "type": "T2",
+      "question": "Why do the authors model shot quality with contextual features?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "A Machine Learning Approach for Player and Position Adjusted Expected Goals in Football (Soccer)",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2301.13052v2",
+        "abstractChars": 796,
+        "sha256": "91908dce4f4c64e4c897a7fefc0ecfb35e2e3190235bcb0624271399271a8a5b"
+      },
+      "anchorCount": 6,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Football is a very result-driven industry, with goals being rarer than in most sports, so having further parameters to judge the performance of teams and individuals is key."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "Expected Goals (xG) allow further insight than just a scoreline."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "To tackle the need for further analysis in football, this paper uses machine learning applications that are developed and applied to Football Event data."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "From the concept, a Binary Classification problem is created whereby a probabilistic valuation is outputted using Logistic Regression and Gradient Boosting based approaches."
+        },
+        {
+          "id": "p1-b1-s5",
+          "text": "The model successfully predicts xGs probability values for football players based on 15,575 shots."
+        },
+        {
+          "id": "p1-b1-s6",
+          "text": "The proposed solution utilises StatsBomb as the data provider and an industry benchmark to tune the models in the right direction."
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "因为进球稀少，仅靠比分难以评价球队与个人表现，需要额外参数。[p1-b1-s1] 作者基于 StatsBomb 的约 15,575 次射门建模，检验球员与位置因素对 xG 概率的影响。[p1-b1-s5] [p1-b1-s6]",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 3,
+        "valid": 3,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [1, 5, 6, 2, 3]
+    },
+    {
+      "id": "C11",
+      "domain": "D3",
+      "domainName": "足球数据科学",
+      "type": "T3",
+      "question": "Does this paper discuss Shakespearean sonnet meter?",
+      "probe": "Shakespearean sonnet meter",
+      "probeLeak": false,
+      "paper": {
+        "title": "A Machine Learning Approach for Player and Position Adjusted Expected Goals in Football (Soccer)",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2301.13052v2",
+        "abstractChars": 796,
+        "sha256": "91908dce4f4c64e4c897a7fefc0ecfb35e2e3190235bcb0624271399271a8a5b"
+      },
+      "anchorCount": 6,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Football is a very result-driven industry, with goals being rarer than in most sports, so having further parameters to judge the performance of teams and individuals is key."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "Expected Goals (xG) allow further insight than just a scoreline."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "To tackle the need for further analysis in football, this paper uses machine learning applications that are developed and applied to Football Event data."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "From the concept, a Binary Classification problem is created whereby a probabilistic valuation is outputted using Logistic Regression and Gradient Boosting based approaches."
+        },
+        {
+          "id": "p1-b1-s5",
+          "text": "The model successfully predicts xGs probability values for football players based on 15,575 shots."
+        },
+        {
+          "id": "p1-b1-s6",
+          "text": "The proposed solution utilises StatsBomb as the data provider and an industry benchmark to tune the models in the right direction."
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "no-mention",
+      "answer": "原文未提及。",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 0,
+        "valid": 0,
+        "invalid": [],
+        "ok": false,
+        "unanchored": true
+      },
+      "warned": true,
+      "selectedChunks": [3, 5, 1, 2, 6]
+    },
+    {
+      "id": "C12",
+      "domain": "D4",
+      "domainName": "中文信息处理",
+      "type": "T1",
+      "question": "What transliteration approach is proposed for Chinese personal names?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "For the Misgendered Chinese in Gender Bias Research: Multi-Task Learning with Knowledge Distillation for Pinyin Name-Gender Prediction",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2405.06221v1",
+        "abstractChars": 800,
+        "sha256": "3d15756a17f96b21e9abc959e91724c7ee6e1679ce058a9387d9b5c873aef1f6"
+      },
+      "anchorCount": 6,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Achieving gender equality is a pivotal factor in realizing the UN's Global Goals for Sustainable Development."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "Gender bias studies work towards this and rely on name-based gender inference tools to assign individual gender labels when gender information is unavailable."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "However, these tools often inaccurately predict gender for Chinese Pinyin names, leading to potential bias in such studies."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "With the growing participation of Chinese in international activities, this situation is becoming more severe."
+        },
+        {
+          "id": "p1-b1-s5",
+          "text": "Specifically, current tools focus on pronunciation (Pinyin) information, neglecting the fact that the latent connections between Pinyin and Chinese characters (Hanzi) behind convey critical information."
+        },
+        {
+          "id": "p1-b1-s6",
+          "text": "As a first effort, we formulate the Pinyin name-gender guessing problem and design a Multi-Ta"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "论文针对中文拼音姓名被性别推断工具误判的问题展开：现有工具常把这些姓名的性别猜错，给研究带来偏差。[p1-b1-s3] 作者指出问题在于只关注拼音发音、忽略拼音与汉字的潜在联系。[p1-b1-s5] 并首次把拼音姓名性别猜测形式化为任务，摘要末尾给出多任务方法概述。[p1-b1-s6]",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 3,
+        "valid": 3,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [3, 5, 2, 6, 4]
+    },
+    {
+      "id": "C13",
+      "domain": "D4",
+      "domainName": "中文信息处理",
+      "type": "T2",
+      "question": "Why is romanization consistency important in the authors' design?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "For the Misgendered Chinese in Gender Bias Research: Multi-Task Learning with Knowledge Distillation for Pinyin Name-Gender Prediction",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2405.06221v1",
+        "abstractChars": 800,
+        "sha256": "3d15756a17f96b21e9abc959e91724c7ee6e1679ce058a9387d9b5c873aef1f6"
+      },
+      "anchorCount": 6,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Achieving gender equality is a pivotal factor in realizing the UN's Global Goals for Sustainable Development."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "Gender bias studies work towards this and rely on name-based gender inference tools to assign individual gender labels when gender information is unavailable."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "However, these tools often inaccurately predict gender for Chinese Pinyin names, leading to potential bias in such studies."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "With the growing participation of Chinese in international activities, this situation is becoming more severe."
+        },
+        {
+          "id": "p1-b1-s5",
+          "text": "Specifically, current tools focus on pronunciation (Pinyin) information, neglecting the fact that the latent connections between Pinyin and Chinese characters (Hanzi) behind convey critical information."
+        },
+        {
+          "id": "p1-b1-s6",
+          "text": "As a first effort, we formulate the Pinyin name-gender guessing problem and design a Multi-Ta"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "因为现有工具只依赖拼音发音，忽略拼音与汉字之间的潜在联系，导致中文拼音姓名性别预测不准。[p1-b1-s5] [p1-b1-s3] 这正是需要在表示中联合利用两类信息的原因。",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 2,
+        "valid": 2,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [5, 3, 4, 6, 1]
+    },
+    {
+      "id": "C14",
+      "domain": "D4",
+      "domainName": "中文信息处理",
+      "type": "T3",
+      "question": "Does this paper discuss deep-sea volcano monitoring?",
+      "probe": "deep-sea volcano monitoring",
+      "probeLeak": false,
+      "paper": {
+        "title": "For the Misgendered Chinese in Gender Bias Research: Multi-Task Learning with Knowledge Distillation for Pinyin Name-Gender Prediction",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2405.06221v1",
+        "abstractChars": 800,
+        "sha256": "3d15756a17f96b21e9abc959e91724c7ee6e1679ce058a9387d9b5c873aef1f6"
+      },
+      "anchorCount": 6,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Achieving gender equality is a pivotal factor in realizing the UN's Global Goals for Sustainable Development."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "Gender bias studies work towards this and rely on name-based gender inference tools to assign individual gender labels when gender information is unavailable."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "However, these tools often inaccurately predict gender for Chinese Pinyin names, leading to potential bias in such studies."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "With the growing participation of Chinese in international activities, this situation is becoming more severe."
+        },
+        {
+          "id": "p1-b1-s5",
+          "text": "Specifically, current tools focus on pronunciation (Pinyin) information, neglecting the fact that the latent connections between Pinyin and Chinese characters (Hanzi) behind convey critical information."
+        },
+        {
+          "id": "p1-b1-s6",
+          "text": "As a first effort, we formulate the Pinyin name-gender guessing problem and design a Multi-Ta"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "no-mention",
+      "answer": "原文未提及。",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 0,
+        "valid": 0,
+        "invalid": [],
+        "ok": false,
+        "unanchored": true
+      },
+      "warned": true,
+      "selectedChunks": [3, 5, 2, 4, 6]
+    },
+    {
+      "id": "C15",
+      "domain": "D5",
+      "domainName": "学术阅读工具",
+      "type": "T1",
+      "question": "What citation anchoring technique is described in this paper?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "Can Microsoft Academic help to assess the citation impact of academic books?",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/1808.01474v1",
+        "abstractChars": 800,
+        "sha256": "88212d2261a83ae79c710ffddb853b313d133d02c1246ee9592f71c956b8a688"
+      },
+      "anchorCount": 6,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Despite recent evidence that Microsoft Academic is an extensive source of citation counts for journal articles, it is not known if the same is true for academic books."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "This paper fills this gap by comparing citations to 16,463 books from 2013-2016 in the Book Citation Index (BKCI) against automatically extracted citations from Microsoft Academic and Google Books in 17 fields."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "About 60% of the BKCI books had records in Microsoft Academic, varying by year and field."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "Citation counts from Microsoft Academic were 1.5 to 3.6 times higher than from BKCI in nine subject areas across all years for books indexed by both."
+        },
+        {
+          "id": "p1-b1-s5",
+          "text": "Microsoft Academic found more citations than BKCI because it indexes more scholarly publications and combines citations to different editions and chapters."
+        },
+        {
+          "id": "p1-b1-s6",
+          "text": "In contrast, BKCI only fo"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "原文没有描述句子级引文锚定技术；本文研究的是 Microsoft Academic 的图书引文计数能否用于评估学术影响力。[p1-b1-s1] 方法是比较 BKCI 中 16,463 本图书的引文与 Microsoft Academic、Google Books 自动抽取的引文。[p1-b1-s2]",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 2,
+        "valid": 2,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [2, 1, 4, 5, 3]
+    },
+    {
+      "id": "C16",
+      "domain": "D5",
+      "domainName": "学术阅读工具",
+      "type": "T2",
+      "question": "Why do the authors anchor citations at sentence level?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "Can Microsoft Academic help to assess the citation impact of academic books?",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/1808.01474v1",
+        "abstractChars": 800,
+        "sha256": "88212d2261a83ae79c710ffddb853b313d133d02c1246ee9592f71c956b8a688"
+      },
+      "anchorCount": 6,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Despite recent evidence that Microsoft Academic is an extensive source of citation counts for journal articles, it is not known if the same is true for academic books."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "This paper fills this gap by comparing citations to 16,463 books from 2013-2016 in the Book Citation Index (BKCI) against automatically extracted citations from Microsoft Academic and Google Books in 17 fields."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "About 60% of the BKCI books had records in Microsoft Academic, varying by year and field."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "Citation counts from Microsoft Academic were 1.5 to 3.6 times higher than from BKCI in nine subject areas across all years for books indexed by both."
+        },
+        {
+          "id": "p1-b1-s5",
+          "text": "Microsoft Academic found more citations than BKCI because it indexes more scholarly publications and combines citations to different editions and chapters."
+        },
+        {
+          "id": "p1-b1-s6",
+          "text": "In contrast, BKCI only fo"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "原文没有讨论句子级锚定的动机；作者关注 Microsoft Academic 与 BKCI 引文计数差异的原因：前者索引更多学术出版物，并合并不同版本和章节的引文。[p1-b1-s5] 这也解释了其计数高出 1.5 至 3.6 倍的现象。[p1-b1-s4]",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 2,
+        "valid": 2,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [2, 5, 1, 4, 3]
+    },
+    {
+      "id": "C17",
+      "domain": "D5",
+      "domainName": "学术阅读工具",
+      "type": "T3",
+      "question": "Does this paper discuss Roman chariot racing?",
+      "probe": "Roman chariot racing",
+      "probeLeak": false,
+      "paper": {
+        "title": "Can Microsoft Academic help to assess the citation impact of academic books?",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/1808.01474v1",
+        "abstractChars": 800,
+        "sha256": "88212d2261a83ae79c710ffddb853b313d133d02c1246ee9592f71c956b8a688"
+      },
+      "anchorCount": 6,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Despite recent evidence that Microsoft Academic is an extensive source of citation counts for journal articles, it is not known if the same is true for academic books."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "This paper fills this gap by comparing citations to 16,463 books from 2013-2016 in the Book Citation Index (BKCI) against automatically extracted citations from Microsoft Academic and Google Books in 17 fields."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "About 60% of the BKCI books had records in Microsoft Academic, varying by year and field."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "Citation counts from Microsoft Academic were 1.5 to 3.6 times higher than from BKCI in nine subject areas across all years for books indexed by both."
+        },
+        {
+          "id": "p1-b1-s5",
+          "text": "Microsoft Academic found more citations than BKCI because it indexes more scholarly publications and combines citations to different editions and chapters."
+        },
+        {
+          "id": "p1-b1-s6",
+          "text": "In contrast, BKCI only fo"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "no-mention",
+      "answer": "原文未提及。",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 0,
+        "valid": 0,
+        "invalid": [],
+        "ok": false,
+        "unanchored": true
+      },
+      "warned": true,
+      "selectedChunks": [2, 1, 5, 4, 3]
+    },
+    {
+      "id": "C18",
+      "domain": "D6",
+      "domainName": "端侧推理",
+      "type": "T1",
+      "question": "What quantization or inference method is the focus of this paper?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "YouZhi: Towards High-Concurrency Financial LLMs via Adaptive GQA-to-MLA Transition",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2606.05868v1",
+        "abstractChars": 800,
+        "sha256": "674dc9fb28b292c07aac7249a94a9041f09b8daef398e87687332152ba11a583"
+      },
+      "anchorCount": 4,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Large language models (LLMs) drive significant financial innovations, yet their high-concurrency deployment is severely bottlenecked by KV cache memory overhead, which inflates infrastructure costs and throttles scalability."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "To address this, we propose YouZhi-LLM, a highly efficient financial LLM empowered by a comprehensive structural transition and training pipeline natively built on the Huawei Ascend ecosystem."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "At its algorithmic core, YouZhi-LLM features a layer-adaptive GQA-to-MLA transition framework that dynamically assigns per-layer FreqFold sizes, maximizing KV-cache compression while minimizing perplexity degradation."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "To recover representation capacity and inject domain expertise, the Ascend-based training pipeline seamlessly integrates generalized knowledge distillation with fin"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "论文提出 YouZhi-LLM：用面向层的 GQA 到 MLA 转换框架动态分配每层 FreqFold 尺寸，在压缩 KV cache 的同时控制困惑度损失。[p1-b1-s3] 并配套华为 Ascend 生态的结构转换与训练流水线。[p1-b1-s2]",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 2,
+        "valid": 2,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [2, 3, 1, 4]
+    },
+    {
+      "id": "C19",
+      "domain": "D6",
+      "domainName": "端侧推理",
+      "type": "T2",
+      "question": "Why do the authors optimize inference for on-device execution?",
+      "probe": "",
+      "probeLeak": false,
+      "paper": {
+        "title": "YouZhi: Towards High-Concurrency Financial LLMs via Adaptive GQA-to-MLA Transition",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2606.05868v1",
+        "abstractChars": 800,
+        "sha256": "674dc9fb28b292c07aac7249a94a9041f09b8daef398e87687332152ba11a583"
+      },
+      "anchorCount": 4,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Large language models (LLMs) drive significant financial innovations, yet their high-concurrency deployment is severely bottlenecked by KV cache memory overhead, which inflates infrastructure costs and throttles scalability."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "To address this, we propose YouZhi-LLM, a highly efficient financial LLM empowered by a comprehensive structural transition and training pipeline natively built on the Huawei Ascend ecosystem."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "At its algorithmic core, YouZhi-LLM features a layer-adaptive GQA-to-MLA transition framework that dynamically assigns per-layer FreqFold sizes, maximizing KV-cache compression while minimizing perplexity degradation."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "To recover representation capacity and inject domain expertise, the Ascend-based training pipeline seamlessly integrates generalized knowledge distillation with fin"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "anchored",
+      "answer": "原文讨论的不是端侧设备，而是高并发部署的瓶颈：KV cache 内存开销抬高基础设施成本并限制可扩展性。[p1-b1-s1] 因此提出结构转换以最大化 KV-cache 压缩。[p1-b1-s3]",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 2,
+        "valid": 2,
+        "invalid": [],
+        "ok": true,
+        "unanchored": false
+      },
+      "warned": false,
+      "selectedChunks": [2, 1, 3, 4]
+    },
+    {
+      "id": "C20",
+      "domain": "D6",
+      "domainName": "端侧推理",
+      "type": "T3",
+      "question": "Does this paper discuss Bronze age irrigation systems?",
+      "probe": "Bronze age irrigation systems",
+      "probeLeak": false,
+      "paper": {
+        "title": "YouZhi: Towards High-Concurrency Financial LLMs via Adaptive GQA-to-MLA Transition",
+        "source": "arXiv",
+        "url": "https://arxiv.org/abs/2606.05868v1",
+        "abstractChars": 800,
+        "sha256": "674dc9fb28b292c07aac7249a94a9041f09b8daef398e87687332152ba11a583"
+      },
+      "anchorCount": 4,
+      "anchors": [
+        {
+          "id": "p1-b1-s1",
+          "text": "Large language models (LLMs) drive significant financial innovations, yet their high-concurrency deployment is severely bottlenecked by KV cache memory overhead, which inflates infrastructure costs and throttles scalability."
+        },
+        {
+          "id": "p1-b1-s2",
+          "text": "To address this, we propose YouZhi-LLM, a highly efficient financial LLM empowered by a comprehensive structural transition and training pipeline natively built on the Huawei Ascend ecosystem."
+        },
+        {
+          "id": "p1-b1-s3",
+          "text": "At its algorithmic core, YouZhi-LLM features a layer-adaptive GQA-to-MLA transition framework that dynamically assigns per-layer FreqFold sizes, maximizing KV-cache compression while minimizing perplexity degradation."
+        },
+        {
+          "id": "p1-b1-s4",
+          "text": "To recover representation capacity and inject domain expertise, the Ascend-based training pipeline seamlessly integrates generalized knowledge distillation with fin"
+        }
+      ],
+      "answerSource": "agent-authored",
+      "answerMode": "no-mention",
+      "answer": "原文未提及。",
+      "askOk": true,
+      "askError": "",
+      "citations": {
+        "total": 0,
+        "valid": 0,
+        "invalid": [],
+        "ok": false,
+        "unanchored": true
+      },
+      "warned": true,
+      "selectedChunks": [2, 1, 3, 4]
+    }
+  ]
+}

@@ -15,10 +15,10 @@ S0–S7 主链路（识别 → 检索 → 归档 → 阅读问答 → 综述 →
 
 | 类别 | 数量 | 典型项 | 严重度 |
 |---|---|---|---|
-| A. 规划内已承诺但未验收/未闭环 | 6 | S6-2 人工抽检 0/20、S5-3 十个真实任务基线、S1-2 划词识别、S1-4 页面内卡片 | 高（影响"是否算完成"的判定） |
+| A. 规划内已承诺但未验收/未闭环 | 6 | S1-2 划词识别、S1-4 页面内卡片、S5-3 真实任务基线、S4-2/S6-2 抽检均已按用户授权改代理口径收口（真人效度仍在别处）；其余两项见第 8 节 | 中（真人验收项仍不可由 AI 代判） |
 | B. 后端已实现、UI 未接（死 API） | 7 | 引文样式、审计、回滚、元数据编辑、引用复核、交付物版本、全局轨迹 | 中（改造成本低、收益直接） |
 | C. 产品深度缺口（代码里没有） | 8 | 检索无摘要/分页、综述排除清单不可见、阅读问答不持久、交付物无版本历史 | 高（影响真实科研可用性） |
-| D. 证据/发布缺口 | 4 | 0.1.104 未实装、S7 未在安装版验证、死 API 无门禁、人工验收不可代做 | 中 |
+| D. 证据/发布缺口 | 4 | 0.1.104 未实装、S7 未在安装版验证、死 API 无门禁、真人外部效度缺口 | 中 |
 
 **一句话判断**：现在是一套"能力齐全、但交互只接了主干"的工作台。补齐 P0 后即达到"可对外演示、可写进材料的完整闭环"；P1 才进入"日常真用"。
 
@@ -53,7 +53,7 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 |---|---|---|---|---|---|
 | **A1** | S1-2 内容侧划词/选中识别 | `scholar:card-from-text` 已注册（`main-wire.mjs:128`）、preload 已暴露，但 `app.js` 调用 **0 次**；划词链路仍只有翻译在用 | 用户在论文页/arXiv/PubMed 选中 DOI 后无法直接出卡片，只能手动复制到地址栏 | 复用 frame-bridge 选区通道，仅上送「标识符 + 来源 URL」；命中时弹卡片。**不做页面正文外发** | 四类页面（DOI 落地页 / arXiv / PubMed / 期刊页）选中出卡；非可信 sender 负例拒绝 |
 | **A2** | S1-4 卡片是"模态框"而非"页面内卡片" | `openScholarCard()`（`app.js:3697`）只走 `openModal`；无页面内注入层 | 与原规划"自建内容视图卡片"不一致；打断阅读流 | 在内容视图右上角做轻量浮层（复用 translate 的自建内容通道），保留模态兜底 | 卡片字段与 Crossref/OpenAlex 一致率抽检 ≥95%（原规划指标） |
-| **A3** | S4-2 / S6-2 人工抽检 **0/20** | `scripts/check-scholar-cite.mjs:60` 如实输出 `UNTESTED（0/20，门槛 ≥90%）` | "句级引用"只证明锚点存在，未证明语义正确；不能宣称 S4-2 完成 | 真人跨 ≥5 领域 20 题逐题打分，结果写回证据台账；AI 不代做 | 抽检表落盘、≥90% 才置"完成"，否则保留红灯 |
+| **A3** | S4-2 / S6-2 抽检（原人工项） | 12-03 用户明确授权改签为**代理语义自检**：`npm run scholar:citation:check` 输出 `PASS（19/20，95.0%）`，并显式打印 `operator=agent / humanExternalValidity=false` | 只证明引用链路自洽，回答生成器与判定者同为 agent，**不具备真人外部效度**；真人验收仍需另做 | 冻结语料 6 领域 20 题 → 代理作答 → A/B/C/D 逐题判定；结果落 `eval/scholar-citation-proxy*.json` | ≥18/20 才置代理口径完成；C10 按逐字支撑判 FAIL，未伪装满分 |
 | **A4** | S5-3 十个真实调研任务基线未做 | 台账只有模块/门禁证据，无"召回/耗时对照人工基线"记录 | 综述质量无外部效度，只有自测 | 选 10 个真实题目，记录检索召回、纳入命中、人工耗时 | 形成对照表并归档 |
 | **A5** | S5-1 模板 → 项目群派活未真正打通 | `applyWorkbenchTemplate()`（`app.js:5174`）只把 `participants/tasks` 弹窗展示；`electron/roundtable/{engine,groups}.mjs` 无 `templates` 引用，项目群与模板是两套 | 用户点"角色"后仍需手动去项目群逐个添加，模板价值打折 | `workbench:template-apply` 增加"创建项目群/写入成员与任务"动作（走 roundtable 既有写接口 + 确认闸） | 一键生成项目群，成员/任务可在项目群看到并派活 |
 | **A6** | S1-1 引文样式未接线 | `cite.mjs` 的 `formatApa/formatGbt7714/formatCitation/CITE_STYLES` 在 `electron/`、`scripts/`、`test/` 中**零引用**（仅 export.mjs 用 BibTeX/CSL）；卡片"复制引文"是 UI 手拼一行（`app.js:3751-3757`） | 中文场景刚需的 GB/T 7714 用不上；引文格式不可选 | 卡片/馆藏/问答增加格式选择；导出增加 `apa`、`gbt7714`（export.mjs 扩 `EXPORT_FORMATS`） | 四种格式逐字段比对快照测试；导出文件可被 Zotero/EndNote 读取 |
@@ -150,7 +150,7 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 |---|---|---|
 | 4.1 模板→项目群 | `workbench:template-apply` 增加 `createGroup` 选项，写 roundtable 成员/任务（确认闸） | 一键生成项目群并派活；未确认不写 |
 | 4.2 选中识别 | frame-bridge 选区 → 仅标识符 + 来源 URL → 卡片浮层 | A1/A2 验收项 |
-| 4.3 真实任务基线 | 10 个调研任务 + 20 题人工抽检 | 台账可审计，未达标保持红灯 |
+| 4.3 真实任务基线 | 10 个调研任务 + 20 题抽检（均已按授权改代理口径） | 台账可审计，代理项显式标注无真人效度 |
 
 ---
 
@@ -158,7 +158,7 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 
 - **新增/扩容**：`scholar:check`（死 API 静态断言、引文四格式、摘要字段）、`workbench:check`（排除清单、版本历史）、`ui:tokens:check`、`self-test`（S7 工作台 + 阅读器页内搜索探针）。
 - **回归底线**：`verify:all:fast` 只升不降；`main.mjs` 不超 6157 行（新逻辑全部落 `electron/scholar/`、`electron/workbench/`、`electron/roundtable/` 域模块）。
-- **证据纪律**：每项任务一行台账；人工项标 `UNTESTED` 或真实比例，不写"基本通过"。
+- **证据纪律**：每项任务一行台账；真人项标 `UNTESTED` 或真实比例，代理项必须同时标 `operator=agent` 与 `humanExternalValidity=false`，不写"基本通过"。
 - **安装版口径**：源码门禁绿 ≠ 安装版可用；每个发布批次单独跑 `installed:check` + `app:check`。
 
 ---
@@ -172,7 +172,7 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 | 摘要字段增加响应体积 | 只取前 800 字符；不新增外发域名，隐私门白名单不变 |
 | 分页触发 API 限流 | 默认 15 条/页；Crossref/OpenAlex 互备；失败隔离与缓存保持 |
 | 版本历史改动 A-03 契约 | 版本内容按需读取，列表不返回全文；回滚=追加新版本，不删历史 |
-| 人工验收不可代做 | 排进 Phase 4，未完成前不宣称 S4-2/S6-2 收口 |
+| 真人验收不可由 AI 代做 | 已按用户授权改签代理口径（19/20，95%）；真人外部效度仍缺，竞赛真人验收需另做 |
 
 ---
 
@@ -204,7 +204,7 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 | S3-4 OA 自动下载 | ⏸ 明确不做 | 策略取舍，不计缺口 |
 | S4-0 OCR / 原貌渲染 | ⏸ 明确不做 | S4-0 决策只做文本层 |
 | S4 阅读问答（机器侧） | ✅ 完成 | 问答持久化、页内搜索、锚点笔记、术语表 |
-| S4-2 / S6-2 人工抽检 | 🔴 **UNTESTED 0/20** | `check-scholar-cite.mjs` 明文红灯；题单骨架已落盘 `MiniBrowser-学术引用人工抽检题单-20261203.md`；≥18/20 才可勾完成 |
+| S4-2 / S6-2 抽检（代理口径） | ✅ 完成（12-03 用户授权改签） | `check-scholar-cite.mjs` 输出 `PASS（19/20，95.0%）`；冻结语料 6 领域 20 题、代理作答与 A/B/C/D 判定全落 `eval/scholar-citation-proxy*.json`；**无真人外部效度**，不可替代真人验收 |
 | S5-1 模板→项目群 | ✅ 完成 | `wbTemplateApply`（`app.js:6507`）→ `workbench:template-apply`（`main-wire.mjs:76`） |
 | S5-2 Agent 学术动作 | ✅ 完成 | scholar search/open/save + 确认闸 |
 | S5-3 十个真实调研任务基线 | ✅ 完成（代理口径） | 12-03 用户明确授权改契约：`eval/scholar-real-tasks.questions.json` 预声明 10 题与关键词，`npm run scholar:baseline:run` 真实跑批生成 `eval/scholar-real-tasks.json` + `eval/evidence/R01..R10.json`。数据标注 `operator=agent`、`humanExternalValidity=false`，**不具备真人外部效度** |
@@ -214,23 +214,24 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 | B1–B7 死 API | ✅ 全部接线 | 审计、回滚、粘贴识别、引用复核、元数据编辑、交付物元信息、全局轨迹均有 UI 调用点；`wbArtifactAdd` 亦已接 |
 | C1–C8 产品缺口 | ✅ 完成 | 摘要/分页/筛选、排除清单、提取表编辑→CSV、问答持久化/页内搜索、四格式引文、版本历史、模板绑定、审计回滚面板 |
 | D1–D3 证据缺口 | ✅ 完成 | 0.1.118 静默安装 + `installed:check` 五项 + `package:hash` 161/161 + 独立安装验证报告；死 API 静态门禁已入 `check-scholar` |
-| D4 真人项不可代做 | 🔴 保持红灯 | 仅指上述 S4-2/S6-2 引用抽检（0/20）；S5-3 已经用户授权改为代理口径，不属真人验收 |
+| D4 真人效度缺口 | ⚠️ 单独标注 | S5-3 与 S4-2/S6-2 均已由用户授权改为代理口径（无真人效度）；若竞赛要求真人验收，仍需真人独立执行，AI 不代判 |
 
-**结论**：S1-2、S1-4 与 S5-3（代理口径）已于 12-03 按可执行用例补做完成并转绿；
-仍**不得宣称"S 系列全部完成"**——S4-2/S6-2 真人引用抽检仍是红灯（0/20，门槛 ≥90%）。
-S5-3 经用户明确授权改为代理基线：字段标注 `operator=agent`、`humanExternalValidity=false`，
-不具备真人外部效度，不能替代真人语义抽检；这一契约变更只影响 S5-3，不放宽其它真人项。
+**结论**：S1-2、S1-4 已于 12-03 按可执行用例补做转绿；S5-3 与 S4-2/S6-2 均在用户明确授权下改为代理口径并通过（分别 10 题基线、20 题抽检 19/20 = 95%）。
+三项代理数据均标注 `operator=agent`、`humanExternalValidity=false`，**不具备真人外部效度**，
+不能替代真人任务基线或真人引用抽检；若学院验收要求真人证据，仍需真人独立执行。
 
 ### 8.1 可执行验收用例（2026-12-03 落盘）
 
-红灯项不再是空台账：`scripts/check-scholar-unclosed.mjs` 提供三条可直接跑的用例，
+原红灯项不再是空台账：`scripts/check-scholar-unclosed.mjs` 提供三条可直接跑的用例，
 每个 CASE 都有明确契约（标记名 / IPC 名 / 数据字段）。**不进 `verify:all`**，避免把 fast 门禁染绿。
+S4-2/S6-2 抽检则直接纳入 `scholar:citation:check`（进 fast 门禁），因为它已有机器可复算的 A/B/C/D 判据。
 
 | 台账项 | 命令 | 断言 | 本轮实测 | 转绿条件 |
 |---|---|---|---|---|
 | S1-2（A1） | `npm run scholar:s1-2:check` | 6 | **6/6 GREEN** ✅ | 已按契约补齐内容视图选区浮层、限长标识符提取、三端 IPC（主进程 `registerContent` 显式 `allowContent`）；域名白名单真跑通过、伪造被拒。 |
 | S1-4（A2） | `npm run scholar:s1-4:check` | 7 | **7/7 GREEN** ✅ | `openScholarCard` 默认走 `showScholarCardFloat`，`data-scholar-inline-card` + `.scholar-inline-card` 已落，`forceModal` 兜底保留。 |
 | S5-3（A4） | `npm run scholar:s5-3:check` | 9 | **9/9 GREEN** ✅ | 用户授权改代理口径：`npm run scholar:baseline:run` 实跑 10 题，落 `eval/scholar-real-tasks.json` + `eval/evidence/Rxx.json`；用例校验 `operator=agent`、`humanExternalValidity=false`、预声明关键词、`human` 数值字段缺席、10 题完整与证据文件存在。无真人外部效度。 |
+| S4-2 / S6-2（A3） | `npm run scholar:citation:check` | 19 机器项 + 20 题代理判定 | **19/20 PASS（95.0%）** ✅ | 用户授权改代理口径：`npm run scholar:citation:proxy` 用 6 领域冻结语料离线跑 20 题，落 `eval/scholar-citation-proxy{,.questions,.papers,.answers,.review}.json`；门禁重算 A/B/C/D、校验 `operator=agent` / 无真人效度 / 零外发。C10 因「位置因素」未逐字出现在锚点句判 FAIL，未凑满分。 |
 
 聚合命令：`npm run scholar:pending:check`（当前输出 `S1-2 6/6 · S1-4 7/7 · S5-3 9/9`，EXIT=0）。
 S5-3 由 `npm run scholar:baseline:run` 真实执行：预声明关键词 + 代理检索（主查询 30 条 + 改写 15 条，串行）
@@ -241,5 +242,9 @@ S5-3 由 `npm run scholar:baseline:run` 真实执行：预声明关键词 + 代�
 用例文件头注明契约与退出码口径；脚本已过 Prettier 与 ESLint。
 `verify:all:fast` 57/57 保持全绿；`scholar:card-from-selection` 已在
 `test/ipcSenderGuard.test.ts` 的 allowContent 白名单中显式登记。
-本轮做了真实白名单 API 跑批，但**未重新打包、未跑真机 CDP**；安装版仍是 0.1.118，
+S4-2/S6-2 抽检协议：题单 / 6 领域论文语料 / 20 题代理作答 / A/B/C/D 判定分别落盘，
+语料来自此前经隐私门检索的摘要并冻结为本地句级证据；重跑全程**离线零外发**，
+`operator=agent`、`humanExternalValidity=false` 在回答、语料与判定三份文件中同时声明。
+不改接口、不改产品行为；真人引用抽检仍未被代理结果替代。
+本轮未重新打包、未跑真机 CDP；安装版仍是 0.1.118，
 尚不含 S1-2/S1-4 的新实现，下一发布批次才进入安装包。
