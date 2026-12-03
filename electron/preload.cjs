@@ -413,6 +413,11 @@ contextBridge.exposeInMainWorld('omnibox', {
     ipcRenderer.invoke('scholar:card', { identifier, enrich: !!enrich }),
   scholarCardFromText: (text, enrich) =>
     ipcRenderer.invoke('scholar:card-from-text', { text, enrich: !!enrich }),
+  scholarCardFromSelection: (identifier, url) =>
+    ipcRenderer.invoke('scholar:card-from-selection', {
+      identifier: String(identifier || '').slice(0, 200),
+      url: String(url || '').slice(0, 2000),
+    }),
   scholarSearch: (query, opts) =>
     ipcRenderer.invoke('scholar:search', {
       query,

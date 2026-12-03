@@ -49,7 +49,7 @@ function report(id, title, checks) {
 // S1-2：内容侧划词 / 选中识别
 // 契约标记：content-preload.cjs 里 data-mb-scholar-selection + SCHOLAR_SELECTION_LIMIT，
 //          IPC 名 scholar:card-from-selection（preload 暴露 scholarCardFromSelection），
-//          主进程同样经 register()（即 assertTrustedSender）登记。
+//          主进程经 registerContent() 显式 allowContent + assertTrustedSender 登记。
 // ---------------------------------------------------------------------------
 function runS12() {
   const content = read('electron/grabber/content-preload.cjs');
@@ -77,8 +77,9 @@ function runS12() {
     ),
     ck(has(preload, 'scholarCardFromSelection'), 'preload 暴露 scholarCardFromSelection'),
     ck(
-      has(wire, 'register("scholar:card-from-selection"'),
-      '主进程经 register 登记该 IPC（assertTrustedSender 可信来源闸）',
+      has(wire, 'registerContent("scholar:card-from-selection"') &&
+        has(wire, 'assertTrustedSender(event, { allowContent: true })'),
+      '主进程经 registerContent 登记该 IPC（内容视图专用 allowContent + 可信来源闸）',
     ),
     ck(
       domainOk && spoofRejected,
@@ -104,7 +105,13 @@ function runS14() {
 
   report('S1-4', '页面内卡片', [
     ck(Boolean(fn), 'openScholarCard 函数存在'),
-    ck(fn && !has(fn, 'openModal('), 'openScholarCard 不再直接开模态框'),
+    ck(
+      fn &&
+        has(fn, 'showScholarCardFloat(') &&
+        fn.indexOf('forceModal') >= 0 &&
+        fn.indexOf('forceModal') < fn.indexOf('openModal('),
+      '默认走页面内浮层，openModal 仅留在 forceModal 兜底路径之后',
+    ),
     ck(has(fn, 'showScholarCardFloat('), '改走页面内浮层渲染器 showScholarCardFloat'),
     ck(has(ui, 'data-scholar-inline-card'), 'DOM 钩子 data-scholar-inline-card 存在'),
     ck(

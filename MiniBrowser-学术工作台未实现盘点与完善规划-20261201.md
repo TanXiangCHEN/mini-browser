@@ -195,9 +195,9 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 |---|---|---|
 | S0 隐私地基 | ✅ 完成 | 默认关 + `assertOutbound` + 双白名单 + 审计/回滚，红线未破 |
 | S1-1 引文四格式 | ✅ 完成 | `cite.mjs` 已接线：卡片格式选择器（`app.js:4328` 起）、导出四格式 |
-| S1-2 内容侧划词识别 | 🔴 未收口 | `scholarCardFromText` 的两处调用（`app.js:695/771`）属于**批量导入 / 伴随栏取数**，不是 frame-bridge 选区触发；页面选中 DOI 出卡仍未实现 |
+| S1-2 内容侧划词识别 | ✅ 完成（12-03 补做） | 内容视图 `initScholarSelection` 只提取标识符（限长 200）并上送 `scholar:card-from-selection`；preload 暴露，`registerContent` 显式 `allowContent` + `assertTrustedSender`；四类学术页域名真跑通过、伪造域名被拒。用例 6/6 GREEN |
 | S1-3 论文卡片归一化 | ✅ 完成 | `paperCard.mjs` 缓存/穿透/离线三态 |
-| S1-4 页面内卡片 | 🔴 未收口 | `openScholarCard()`（`app.js:4288` 起）仍走 `openModal`，无页面内浮层注入层 |
+| S1-4 页面内卡片 | ✅ 完成（12-03 补做） | `openScholarCard()` 默认走 `showScholarCardFloat`，挂在 `#stage` 的 `data-scholar-inline-card` 浮层（`.float-head` + `.float-close`），`forceModal` 保留模态兜底；字段契约仍在。用例 7/7 GREEN |
 | S2-1 / S2-2 路由与三源聚合 | ✅ 完成 | `queryParser.ts` 前缀路由；分页/排序/筛选/跨页去重、批量入库已接线 |
 | S2-3 评分意图升级 | ⏸ 明确后置 | 维持 12-01 决策，需真实使用数据后再动，不计完成 |
 | S3 馆藏与导出 | ✅ 完成 | .bib 导入、批量标签、查重合并、四格式导出 |
@@ -216,8 +216,9 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 | D1–D3 证据缺口 | ✅ 完成 | 0.1.118 静默安装 + `installed:check` 五项 + `package:hash` 161/161 + 独立安装验证报告；死 API 静态门禁已入 `check-scholar` |
 | D4 人工项不可代做 | 🔴 保持红灯 | 即上述 S4-2/S6-2 与 S5-3，AI 不代判定 |
 
-**结论**：主线能力已齐，但**不得宣称"S 系列全部完成"**——S1-2、S1-4、S5-3 与人工抽检 4 项未收口，
-按赛前优先级 R（真人验收）先处理抽检，划词/页面内卡片与真实基线归入赛后 Q 线评估。
+**结论**：S1-2 与 S1-4 已于 12-03 按可执行用例补做完成并转绿；
+仍**不得宣称"S 系列全部完成"**——S5-3 十个真实任务基线与 S4-2/S6-2 人工抽检仍是红灯，
+两者都是真人任务，AI 不代做。划词/页面内卡片的实现不替代人工语义抽检。
 
 ### 8.1 可执行验收用例（2026-12-03 落盘）
 
@@ -226,9 +227,13 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 
 | 台账项 | 命令 | 断言 | 本轮实测 | 转绿条件 |
 |---|---|---|---|---|
-| S1-2（A1） | `npm run scholar:s1-2:check` | 6 | **1/6 RED** | 内容视图加 `data-mb-scholar-selection` + `SCHOLAR_SELECTION_LIMIT`；`scholar:card-from-selection` 三端（content / preload / 主进程 `register`）齐备。域名白名单真跑用例已绿（四类页面命中 + `cnki.net.evil.com` 伪造被拒）。 |
-| S1-4（A2） | `npm run scholar:s1-4:check` | 7 | **2/7 RED** | `openScholarCard` 改调 `showScholarCardFloat`，加 `data-scholar-inline-card` 与 `.scholar-inline-card` 样式，保留 `forceModal` 兜底。函数存在与字段契约两条已绿。 |
+| S1-2（A1） | `npm run scholar:s1-2:check` | 6 | **6/6 GREEN** ✅ | 已按契约补齐内容视图选区浮层、限长标识符提取、三端 IPC（主进程 `registerContent` 显式 `allowContent`）；域名白名单真跑通过、伪造被拒。 |
+| S1-4（A2） | `npm run scholar:s1-4:check` | 7 | **7/7 GREEN** ✅ | `openScholarCard` 默认走 `showScholarCardFloat`，`data-scholar-inline-card` + `.scholar-inline-card` 已落，`forceModal` 兜底保留。 |
 | S5-3（A4） | `npm run scholar:s5-3:check` | 2 | **0/2 RED** | 真人复制 `eval/scholar-real-tasks.template.json` 为 `eval/scholar-real-tasks.json`，填 10 条真实题目的 `human` / `run` 数值与 `evidence` 证据文件（≥5 领域）。AI 不代填。 |
 
-聚合命令：`npm run scholar:pending:check`（本轮输出 `SCHOLAR_UNCLOSED RED`，EXIT=1；
-三项全绿才返回 0）。用例文件头注明契约与退出码口径；脚本已过 Prettier 与 ESLint。
+聚合命令：`npm run scholar:pending:check`（当前输出 `S1-2 6/6 · S1-4 7/7 · S5-3 0/2`，EXIT=1；
+S5-3 真人数据到位后才返回 0）。用例文件头注明契约与退出码口径；脚本已过 Prettier 与 ESLint。
+`verify:all:fast` 57/57 保持全绿；新增 `scholar:card-from-selection` 已在
+`test/ipcSenderGuard.test.ts` 的 allowContent 白名单中显式登记。
+本轮只做源码门禁与静态用例，**未重新打包、未跑真机 CDP**；安装版仍是 0.1.118，
+尚不含 S1-2/S1-4 的新实现，下一发布批次才进入安装包。

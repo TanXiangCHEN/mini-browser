@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const MAIN = readFileSync(join(ROOT, 'electron', 'main.mjs'), 'utf8').split('\n');
+const SCHOLAR_WIRE = readFileSync(join(ROOT, 'electron', 'scholar', 'main-wire.mjs'), 'utf8');
 
 /** 收集所有仍以 ipcMain.handle 直接注册的 handler 名 */
 function bareHandlers(): string[] {
@@ -58,6 +59,15 @@ function wrappedHandlers(): Array<{ name: string; allowContent: boolean }> {
     const seg = src.slice(m.index, end + 1);
     out.push({ name: m[1], allowContent: /allowContent:\s*true/.test(seg) });
   }
+  // 域模块里的 registerContent 同样显式放行内容视图，必须纳入同一张白名单审计。
+  const contentWire = /registerContent\(\s*["']([^"']+)["']/.exec(SCHOLAR_WIRE)?.[1] ?? null;
+  if (contentWire) {
+    const guard = /assertTrustedSender\(event,\s*\{\s*allowContent:\s*true\s*\}\)/.test(
+      SCHOLAR_WIRE,
+    );
+    expect(guard, 'registerContent 必须带 assertTrustedSender allowContent 守卫').toBe(true);
+    out.push({ name: contentWire, allowContent: true });
+  }
   return out;
 }
 
@@ -89,6 +99,8 @@ describe('IPC 来源校验覆盖率', () => {
       'grabber:save',
       'grabber:stream-candidates',
       'grabber:stream-save',
+      // S1-2 学术划词：内容视图选中标识符后出卡，只上送标识符 + 来源页 URL。
+      'scholar:card-from-selection',
     ]);
   });
 

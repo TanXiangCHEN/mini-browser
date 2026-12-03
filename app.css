@@ -1104,6 +1104,34 @@ html[data-theme='light'] .lp-switch--sm .lp-switch__arrow {
   background: var(--page-bg);
 }
 
+/* S1-4 页面内论文卡片：贴内容视图右上角，不遮挡整窗；模态仅在没有 stage 时兜底。 */
+.scholar-inline-card {
+  position: absolute;
+  top: var(--sp-3);
+  right: var(--sp-3);
+  z-index: 9;
+  width: min(360px, calc(100% - var(--sp-6)));
+  max-height: calc(100% - var(--sp-6));
+  overflow: auto;
+  padding: var(--sp-3);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--elev);
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.22);
+  font-size: var(--fs-sm);
+}
+.scholar-inline-card .float-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+  font-size: var(--fs-md);
+}
+.scholar-inline-card .scholar-copy-cite {
+  margin-top: var(--sp-2);
+}
+
 /* AI 驾驶常驻侧栏：DOM 浮层贴在 stage 右侧，原生视图按实测宽度让位（见 contentLayoutNow）。 */
 .agent-side {
   position: absolute;

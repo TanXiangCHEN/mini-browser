@@ -125,6 +125,25 @@ export function setupScholar({
     });
   };
 
+  /**
+   * S1-2 专用：划词由内容视图 preload 发起，必须显式 allowContent。
+   * 放行面仅限这一条 IPC，且仍走同一个 assertTrustedSender（非本浏览器标签一律拒绝）。
+   */
+  const registerContent = (name, fn) => {
+    ipcMain.handle(name, async (event, arg) => {
+      const verdict =
+        typeof assertTrustedSender === "function"
+          ? assertTrustedSender(event, { allowContent: true })
+          : { ok: true };
+      if (!verdict.ok) return { ...DENY, error: verdict.error || DENY.error };
+      try {
+        return await fn(arg || {});
+      } catch (e) {
+        return { ok: false, error: e?.message || String(e), code: e?.code || null };
+      }
+    });
+  };
+
   // 知网伴随 P0：只读当前页元数据。复用 agent/context 的安全读取器拿
   // title/url/正文（≤8000 字，不读表单/凭证），再注入只读脚本取文献 meta；
   // 任何异常都退化为空字段，绝不抛错、绝不外发。
@@ -209,6 +228,17 @@ export function setupScholar({
     const card = await paperCard.fromText(text);
     if (!card) return { ok: false, error: "no-identifier" };
     return enrich ? paperCard.enrichOa(card) : card;
+  });
+  // S1-2：只接受已提取的标识符 + 来源页 URL，限长；取数仍走 fetchers 的隐私门。
+  // 绝不接收整段正文，也不在这里开关隐私门。
+  registerContent("scholar:card-from-selection", async ({ identifier, url } = {}) => {
+    const value = String(identifier || "")
+      .trim()
+      .slice(0, 200);
+    if (!value) return { ok: false, code: "NO_IDENTIFIER" };
+    const card = await paperCard.fromText(value);
+    if (!card?.ok) return { ok: false, code: "CARD_FAILED", error: card?.error || "no-identifier" };
+    return { ok: true, card, sourcePage: String(url || "").slice(0, 2000) };
   });
   // C1：limit/offset 透传到检索层，UI 的「加载更多」才有真实分页
   register("scholar:search", async ({ query, limit, offset } = {}) =>

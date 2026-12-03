@@ -4284,8 +4284,53 @@ function handleScholarCommand(raw) {
   return true;
 }
 
+/** S1-4 页面内卡片：正文与模态兜底同源，贴在 #stage 右上角，不打断阅读流。 */
+function showScholarCardFloat(card, bodyHTML) {
+  const stage = $('stage');
+  if (!stage) return false;
+  document.querySelectorAll('[data-scholar-inline-card]').forEach((node) => node.remove());
+  const el = document.createElement('div');
+  el.setAttribute('data-scholar-inline-card', '');
+  el.className = 'scholar-inline-card';
+  el.innerHTML =
+    '<div class="float-head"><strong>论文卡片</strong>' +
+    '<button type="button" class="float-close" aria-label="关闭论文卡片">×</button></div>' +
+    bodyHTML;
+  stage.appendChild(el);
+  el.querySelector('.float-close')?.addEventListener('click', () => el.remove());
+  el.querySelector('#scholarSaveToLibrary')?.addEventListener(
+    'click',
+    () => void addCardToLibrary(card),
+  );
+  const citeBtn = document.createElement('button');
+  citeBtn.type = 'button';
+  citeBtn.className = 'btn ghost scholar-copy-cite';
+  citeBtn.textContent = '复制引文';
+  el.querySelector('.scholar-card')?.appendChild(citeBtn);
+  citeBtn.addEventListener('click', () => void copyScholarCitation(card, el));
+  return true;
+}
+
+/** 引文复制：浮层与模态共用，避免两条路径行为漂移。 */
+async function copyScholarCitation(card, root) {
+  try {
+    const style = root.querySelector('#scholarCiteStyle')?.value || 'gbt7714';
+    const r = await (window.omnibox.scholarFormatCitation
+      ? window.omnibox.scholarFormatCitation(card, style)
+      : Promise.resolve(null));
+    if (!r?.ok) {
+      toast('引文格式化失败：' + String(r?.code || r?.error || '不可用'));
+      return;
+    }
+    await navigator.clipboard.writeText(r.text);
+    toast('已复制 ' + style + ' 引文');
+  } catch (e) {
+    toast('复制失败：' + String(e?.message || e));
+  }
+}
+
 /** 论文卡片浮层：先确认开关（默认关），再由主进程过隐私门取数。 */
-async function openScholarCard(identifier) {
+async function openScholarCard(identifier, opts = {}) {
   if (!window.omnibox || typeof window.omnibox.scholarCard !== 'function') {
     toast('Web 演示：论文卡片仅在桌面端可用');
     return;
@@ -4345,6 +4390,7 @@ async function openScholarCard(identifier) {
       '</select></p>' +
       '<p><button type="button" class="btn ghost" id="scholarSaveToLibrary">存入本地文献库</button></p>' +
       '</div>';
+    if (!opts.forceModal && showScholarCardFloat(card, body)) return;
     openModal({
       title: '论文卡片',
       bodyHTML: body,

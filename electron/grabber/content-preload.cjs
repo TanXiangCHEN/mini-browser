@@ -2128,6 +2128,10 @@ function initTranslateSelection() {
   };
 
   const show = async (text, rect) => {
+    if (window.__mbScholarSelectionHandled) {
+      hide();
+      return;
+    }
     const mine = ++seq;
     const res = await ipcRenderer.invoke('translate:lookup', { text }).catch(() => null);
     if (mine !== seq || !res || !res.results || !res.results.length) {
@@ -2182,6 +2186,122 @@ function initTranslateSelection() {
       }
       void show(text, rect);
     }, 140);
+  });
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape') hide();
+    },
+    true,
+  );
+  document.addEventListener('scroll', hide, { passive: true });
+  window.addEventListener('resize', hide, { passive: true });
+}
+
+/** S1-2 学术划词：选区整段不外发，只把识别出的标识符交给主进程。 */
+const SCHOLAR_SELECTION_LIMIT = 200;
+
+/** 纯函数：从限长文本里提取 DOI / arXiv / PMID，取不到就返回 null（不硬造）。 */
+function extractScholarIdentifier(raw) {
+  const text = String(raw || '').slice(0, SCHOLAR_SELECTION_LIMIT);
+  const doi = /(?:doi:\s*)?(10\.\d{4,9}\/[^\s<>"'）)]+)/i.exec(text);
+  if (doi) return doi[1].replace(/[.,;:]+$/, '');
+  const arxiv = /(?:arxiv:\s*)?(\d{4}\.\d{4,5})(?:v\d+)?/i.exec(text);
+  if (arxiv) return arxiv[1];
+  const arxivOld = /(?:arxiv:\s*)?([a-z-]+(?:\.[A-Z]{2})?\/\d{7})(?:v\d+)?/i.exec(text);
+  if (arxivOld) return arxivOld[1];
+  const pmid = /(?:pmid:\s*|pubmed\/)(\d{1,9})(?![\d.])/i.exec(text);
+  return pmid ? pmid[1] : null;
+}
+
+/** 内容视图里的学术卡片浮层：与划词翻译并存，标识符命中时优先。 */
+function initScholarSelection() {
+  if (!ipcRenderer || typeof document === 'undefined') return;
+  let card = null;
+  let seq = 0;
+  let timer = 0;
+
+  const ensureCard = () => {
+    if (card && card.isConnected) return card;
+    card = document.createElement('div');
+    card.setAttribute('data-mb-scholar-selection', '');
+    card.setAttribute('data-mb-no-translate', '');
+    card.style.cssText = [
+      'position:fixed',
+      'z-index:2147483647',
+      'max-width:340px',
+      'display:none',
+      'padding:12px 14px',
+      'border-radius:10px',
+      'border:1px solid rgba(128,128,128,.35)',
+      'background:#fff',
+      'color:#1b1b1f',
+      'box-shadow:0 12px 36px rgba(0,0,0,.24)',
+      "font:13px/1.55 system-ui,-apple-system,'Segoe UI',sans-serif",
+      'pointer-events:auto',
+      'user-select:text',
+    ].join(';');
+    (document.body || document.documentElement).appendChild(card);
+    card.addEventListener('mousedown', (e) => e.stopPropagation());
+    return card;
+  };
+  const hide = () => {
+    if (card) card.style.display = 'none';
+  };
+
+  const show = async (identifier, rect) => {
+    const mine = ++seq;
+    const res = await ipcRenderer
+      .invoke('scholar:card-from-selection', {
+        identifier,
+        url: String(location.href || '').slice(0, 2000),
+      })
+      .catch(() => null);
+    if (mine !== seq) return;
+    const el = ensureCard();
+    while (el.firstChild) el.removeChild(el.firstChild);
+    const line = (text, bold) => {
+      const row = document.createElement('div');
+      row.textContent = String(text || '');
+      row.style.cssText = bold
+        ? 'font-weight:700;margin-bottom:5px;word-break:break-word'
+        : 'padding:2px 0;border-top:1px solid rgba(128,128,128,.16)';
+      el.appendChild(row);
+    };
+    if (!res?.ok) {
+      line(res?.error || '未取到论文卡片（学术外发可能未开启）', true);
+    } else {
+      const c = res.card || {};
+      line(c.title || '（无标题）', true);
+      line([(c.authors || []).join('、'), c.year, c.venue].filter(Boolean).join(' · '));
+      line('引用数：' + (c.citations ?? '未知'));
+    }
+    line('只读标识符 · 独立会话 · 本地卡片', false);
+    const x = Math.max(8, Math.min(rect.left || 20, (window.innerWidth || 1200) - 350));
+    const below = (rect.bottom || 40) + 10;
+    const y =
+      below + 170 > (window.innerHeight || 800) ? Math.max(8, (rect.top || 20) - 170) : below;
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+    el.style.display = 'block';
+  };
+
+  document.addEventListener('mouseup', (e) => {
+    if (card && card.contains(e.target)) return;
+    let identifier = null;
+    let rect = { left: 20, top: 20, bottom: 40 };
+    try {
+      const sel = window.getSelection ? window.getSelection() : document.getSelection();
+      identifier = extractScholarIdentifier(sel ? sel.toString() : '');
+      if (sel && sel.rangeCount) rect = sel.getRangeAt(0).getBoundingClientRect();
+    } catch {
+      identifier = null;
+    }
+    // 命中标识符时抢占同一选区，避免划词翻译浮层重复弹出。
+    window.__mbScholarSelectionHandled = Boolean(identifier);
+    clearTimeout(timer);
+    if (!identifier) return hide();
+    timer = setTimeout(() => void show(identifier, rect), 120);
   });
   document.addEventListener(
     'keydown',
@@ -2581,6 +2701,7 @@ if (typeof document !== 'undefined' && ipcRenderer && typeof ipcRenderer.invoke 
   initPrivacy();
   initVaultHint();
   initTranslateSelection();
+  initScholarSelection();
 }
 
 if (typeof module !== 'undefined' && module.exports) {
@@ -2596,6 +2717,8 @@ if (typeof module !== 'undefined' && module.exports) {
     looksLikeImage,
     looksLikeVideo,
     isPlaylist,
+    SCHOLAR_SELECTION_LIMIT,
+    extractScholarIdentifier,
     frameBridgeMain,
     FRAME_BRIDGE_SOURCE,
   };
