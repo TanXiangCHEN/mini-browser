@@ -1,0 +1,852 @@
+{
+  "schema": "scholar-proxy-evidence-v1",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "task": {
+    "id": "R07",
+    "domain": "学术阅读工具",
+    "topic": "PDF 句级引用锚点与阅读助手",
+    "question": "PDF.js sentence level citation anchoring academic reading",
+    "keywords": ["pdf", "citation", "anchor", "reading", "scholarly"],
+    "minHits": 2
+  },
+  "ranAt": "2026-12-03T03:45:10.938Z",
+  "proxy": {
+    "protocol": "逐条串行执行 queries（主查询 limit 30 + 改写查询 limit 15），合并去重得到代理候选池",
+    "queries": [
+      {
+        "query": "PDF.js sentence level citation anchoring academic reading",
+        "limit": 30,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 7,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 1,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 30
+          }
+        ],
+        "retrieved": 43
+      },
+      {
+        "query": "PDF annotation citation anchor scholarly reading assistant",
+        "limit": 15,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 15,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 15
+          }
+        ],
+        "retrieved": 30
+      }
+    ],
+    "candidateCount": 71,
+    "relevantCount": 26,
+    "elapsedMs": 6912,
+    "minutes": 0.115,
+    "judgments": [
+      {
+        "key": "citeview in situ citation sensemaking for scholarly reading",
+        "title": "CiteView: in-situ citation sensemaking for scholarly reading",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["pdf", "citation", "reading", "scholarly"]
+      },
+      {
+        "key": "10.1145/3772318.3791534",
+        "title": "TableTale: Reviving the Narrative Interplay Between Data Tables and Text in Scientific Papers",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1145/3772318.3791534",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.48550/arxiv.2608.00299",
+        "title": "ReVoicer: Conversational Voice Annotation for Human-Centered, LLM-Assisted Peer Review",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2608.00299",
+        "relevant": true,
+        "hits": ["anchor", "reading"]
+      },
+      {
+        "key": "10.14288/1.0314103",
+        "title": "Enhancing interfaces for scholarly peer review",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "10.14288/1.0314103",
+        "relevant": false,
+        "hits": ["scholarly"]
+      },
+      {
+        "key": "10.1145/3581641.3584034",
+        "title": "Scim: Intelligent Skimming Support for Scientific Papers",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1145/3581641.3584034",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.68526/aijcs.2026.04",
+        "title": "A Retrieval-Augmented Conversational Framework for Intelligent Personal Document Understanding",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.68526/aijcs.2026.04",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.15488/20967",
+        "title": "Interactive Knowledge Extraction: A Human-in-the-Loop Approach for PDF Structuring and Knowledge Graph Integration",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.15488/20967",
+        "relevant": false,
+        "hits": ["pdf"]
+      },
+      {
+        "key": "can microsoft academic help to assess the citation impact of academic books",
+        "title": "Can Microsoft Academic help to assess the citation impact of academic books?",
+        "year": 2018,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.1016/j.joi.2017.10.006",
+        "title": "Microsoft Academic: A multidisciplinary comparison of citation counts with Scopus and Mendeley for 29 journals",
+        "year": 2017,
+        "source": "arXiv",
+        "doi": "10.1016/j.joi.2017.10.006",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.1016/j.joi.2017.11.001",
+        "title": "Microsoft Academic Automatic Document Searches: Accuracy for Journal Articles and Suitability for Citation Analysis",
+        "year": 2017,
+        "source": "arXiv",
+        "doi": "10.1016/j.joi.2017.11.001",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "ai powered citation auditing a zero assumption protocol for systematic reference verification in academic research",
+        "title": "AI-Powered Citation Auditing: A Zero-Assumption Protocol for Systematic Reference Verification in Academic Research",
+        "year": 2025,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.71284/asc.2026173",
+        "title": "Psychological Determinants of Academic Integrity in the Use of Generative AI in Higher Education",
+        "year": 2026,
+        "source": "arXiv",
+        "doi": "10.71284/asc.2026173",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.2196/98343",
+        "title": "Teaching the Atomic Sentence Method for Source-Verified, AI-Assisted Literature Synthesis to Clinical Health Care Professionals: Single-Cohort Feasibility and Acceptability Study.",
+        "year": 2026,
+        "source": "PubMed",
+        "doi": "10.2196/98343",
+        "relevant": true,
+        "hits": ["citation", "anchor"]
+      },
+      {
+        "key": "10.1598/rt.58.5.6",
+        "title": "Sentence Combining: A Sentence-Level Writing Intervention",
+        "year": 2005,
+        "source": "Crossref",
+        "doi": "10.1598/rt.58.5.6",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.18653/v1/2026.bionlp-1.62",
+        "title": "VERICITE: Evaluating Sentence-Level Citation Faithfulness in Retrieval-Augmented Medical Question Answering",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.18653/v1/2026.bionlp-1.62",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.21203/rs.3.rs-11264021/v1",
+        "title": "The Invisible Infrastructure of Biomedical Research: An Exploratory Analysis of Software Mentions and Sentence-Level Citation Marking",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.21203/rs.3.rs-11264021/v1",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.2139/ssrn.6835678",
+        "title": "Academic Citation Infrastructure: Infrastructure-Level Interventions for Generative Engine Optimization",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.6835678",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.31096/pnaa-js-094",
+        "title": "Jim Shull Slide - JS-094: Citation",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.31096/pnaa-js-094",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.1111/j.1467-9345.1977.tb00775.x",
+        "title": "Language skills in sentence‐level reading tests",
+        "year": 1977,
+        "source": "Crossref",
+        "doi": "10.1111/j.1467-9345.1977.tb00775.x",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.2139/ssrn.4020738",
+        "title": "Assessing Books' Academic Impacts Via Integrated Computation of Multi-Level Citation Information",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.4020738",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.61686/yypez10593",
+        "title": "",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.61686/yypez10593",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1163/ej.9789004196186.i-584.95",
+        "title": "10. Discontinuous Sentence Connectors",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.1163/ej.9789004196186.i-584.95",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.1163/ej.9789004196186.i-584.8",
+        "title": "1. Word Order And Sentence Structure",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.1163/ej.9789004196186.i-584.8",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.3390/computation14090210",
+        "title": "GuidelineGuard: An Agentic Retrieval-Augmented Generation Framework with Sentence-Level Citation Auditing for Guideline-Grounded Question Answering",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.3390/computation14090210",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.4324/9780429197482-2",
+        "title": "Fundamental German and English grammar concepts; German sentence structure",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.4324/9780429197482-2",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.7717/peerj-cs.214/supp-2",
+        "title": "Data S1: Download counts of the citation-js npm package since October 2016",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerj-cs.214/supp-2",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.1111/cogs.70092",
+        "title": "Computational Sentence‐Level Metrics of Reading Speed and Its Ramifications for Sentence Comprehension",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1111/cogs.70092",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.7287/peerj.preprints.27466v2/supp-2",
+        "title": "",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7287/peerj.preprints.27466v2/supp-2",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.12794/metadc801951",
+        "title": "Academic Reading Online: Digital Reading Strategies of Graduate-level English Language Learners",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.12794/metadc801951",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.7287/peerj.preprints.27466/supp-2",
+        "title": "",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7287/peerj.preprints.27466/supp-2",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.2307/3585675",
+        "title": "Sentence-Level Expectancy as an Aid to Advanced Reading",
+        "year": 1973,
+        "source": "Crossref",
+        "doi": "10.2307/3585675",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.2307/jj.48791263.16",
+        "title": "SAMPLE ESSAY FOR SENTENCE-LEVEL REVISION",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2307/jj.48791263.16",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.21203/rs.3.rs-4362402/v1",
+        "title": "Exploring Sentence-level Revision Capabilities of LLMs in English for Academic Purposes Writing Assistance",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.21203/rs.3.rs-4362402/v1",
+        "relevant": false,
+        "hits": ["scholarly"]
+      },
+      {
+        "key": "10.33369/jwacana.v19i2.17130",
+        "title": "MENINGKATKAN KEMAMPUAN READING COMPREHENSION PADA MATA KULIAH ACADEMIC READING MENGGUNAKAN STRATEGI SENTENCE DECOMPOSITION",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.33369/jwacana.v19i2.17130",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.33015/dominican.edu/2013.edu.18",
+        "title": "Impact of Reading Ability on Academic Performance at the Primary Level",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.33015/dominican.edu/2013.edu.18",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.55277/researchhub.4p9x9jz8.1",
+        "title": "Download Pdf Academic Toolkit: College Composition Thinking, Reading, and Writing Critically Ancillary Content: by Professor Press",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.55277/researchhub.4p9x9jz8.1",
+        "relevant": true,
+        "hits": ["pdf", "reading"]
+      },
+      {
+        "key": "10.1016/s0010-9452(75)80021-9",
+        "title": "Critical Reading at the Sentence Level in Aphasia",
+        "year": 1975,
+        "source": "Crossref",
+        "doi": "10.1016/s0010-9452(75)80021-9",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.1598/rt.64.2.5",
+        "title": "Using Sentence Frames to Develop Academic Vocabulary for English Learners",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.1598/rt.64.2.5",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.55277/researchhub.9un5dwdg.1",
+        "title": "Download Pdf Academic Toolkit: College Composition Thinking, Reading, and Writing Critically Ancillary Content: by Professor Press",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.55277/researchhub.9un5dwdg.1",
+        "relevant": true,
+        "hits": ["pdf", "reading"]
+      },
+      {
+        "key": "10.1007/s11192-017-2466-z",
+        "title": "On academic reading: citation patterns and beyond",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/s11192-017-2466-z",
+        "relevant": true,
+        "hits": ["citation", "reading"]
+      },
+      {
+        "key": "10.52116/yth.vi1.107",
+        "title": "Reading Political Economy at the Level of the Sentence: Automated Translation and the Global South",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.52116/yth.vi1.107",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.1023/a:1007981921555",
+        "title": "Lexical- and sentence-level processes in comprehension of written sentences",
+        "year": 1997,
+        "source": "Crossref",
+        "doi": "10.1023/a:1007981921555",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.1167/15.12.911",
+        "title": "Word and Sentence Level Spatial Information In Reading",
+        "year": 2015,
+        "source": "Crossref",
+        "doi": "10.1167/15.12.911",
+        "relevant": false,
+        "hits": ["reading"]
+      },
+      {
+        "key": "10.48550/arxiv.2605.30966",
+        "title": "Reading Between the Citations: A Typed Claim Network for Scientific Literature",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2605.30966",
+        "relevant": true,
+        "hits": ["citation", "reading", "scholarly"]
+      },
+      {
+        "key": "10.48550/arxiv.2610.40196",
+        "title": "Towards Full-Text Scholarly Argument Mining using Entity-Anchored Claim Extraction",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2610.40196",
+        "relevant": true,
+        "hits": ["anchor", "scholarly"]
+      },
+      {
+        "key": "exploring automatic citation classification",
+        "title": "Exploring Automatic Citation Classification",
+        "year": 2008,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.1145/3576840.3578309",
+        "title": "How Data Scientists Review the Scholarly Literature",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1145/3576840.3578309",
+        "relevant": false,
+        "hits": ["scholarly"]
+      },
+      {
+        "key": "10.18653/v1/2024.sdp-1.1",
+        "title": "Overview of the Fourth Workshop on Scholarly Document Processing",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.18653/v1/2024.sdp-1.1",
+        "relevant": false,
+        "hits": ["scholarly"]
+      },
+      {
+        "key": "10.20532/cit.2020.1005160",
+        "title": "A Survey of Citation Recommendation Tasks and Methods",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.20532/cit.2020.1005160",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.1145/3774904.3792597",
+        "title": "PaperAsk: A Benchmark for Reliability Evaluation of LLMs in Paper Search and Reading",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1145/3774904.3792597",
+        "relevant": true,
+        "hits": ["citation", "reading", "scholarly"]
+      },
+      {
+        "key": "10.1145/3772318.3791101",
+        "title": "PaperTrail: A Claim-Evidence Interface for Grounding Provenance in LLM-based Scholarly Q&A",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1145/3772318.3791101",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.18452/39577",
+        "title": "Detection and Exploration of References between Scholarly Texts and Literary Works",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.18452/39577",
+        "relevant": false,
+        "hits": ["scholarly"]
+      },
+      {
+        "key": "10.18653/2026.findings-emnlp.2363",
+        "title": "Singing from the Same ANTHEM: An Enriched ACL Anthology for Scholarly Comparison",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.18653/2026.findings-emnlp.2363",
+        "relevant": false,
+        "hits": ["scholarly"]
+      },
+      {
+        "key": "10.1007/s10606-011-9155-x",
+        "title": "Contested Collective Intelligence: Rationale, Technologies, and a Human-Machine Annotation Study",
+        "year": 2011,
+        "source": "OpenAlex",
+        "doi": "10.1007/s10606-011-9155-x",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.48550/arxiv.2607.20916",
+        "title": "Traceable Scholarship: Page Anchors and Ariadne's Thread for Humanistic Inquiry in the Age of Generative AI",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2607.20916",
+        "relevant": true,
+        "hits": ["citation", "anchor", "scholarly"]
+      },
+      {
+        "key": "10.18452/39644",
+        "title": "A Novel Approach for Identification and Linking of Short Quotations in Scholarly Texts and Literary Works",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.18452/39644",
+        "relevant": false,
+        "hits": ["scholarly"]
+      },
+      {
+        "key": "10.21555/rpc.v7i2.3675",
+        "title": "Unraveling the Ai2 Asta Scholarly Research Assistant Citation System",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.21555/rpc.v7i2.3675",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.70121/001c.145124",
+        "title": "Bridging the Reading Gap: An AI-Based Dyslexia-Friendly Assistant For Enhanced Comprehension",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.70121/001c.145124",
+        "relevant": true,
+        "hits": ["reading", "scholarly"]
+      },
+      {
+        "key": "10.22230/src.2012v3n2a76",
+        "title": "Revolutionary Reading, Evolutionary Toolmaking: (Re)development of Scholarly Reading and Annotation Tools in Response to an Ever Changing Scholarly Climate",
+        "year": 2012,
+        "source": "Crossref",
+        "doi": "10.22230/src.2012v3n2a76",
+        "relevant": true,
+        "hits": ["reading", "scholarly"]
+      },
+      {
+        "key": "10.3115/1699750.1699753",
+        "title": "Anchor text extraction for academic search",
+        "year": 2009,
+        "source": "Crossref",
+        "doi": "10.3115/1699750.1699753",
+        "relevant": true,
+        "hits": ["citation", "anchor", "scholarly"]
+      },
+      {
+        "key": "10.83842/citationschimp",
+        "title": "Citation and Scholarly Impact Studies",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.83842/citationschimp",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.5040/9780755697793.0005",
+        "title": "Citation and Annotation",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.5040/9780755697793.0005",
+        "relevant": false,
+        "hits": ["citation"]
+      },
+      {
+        "key": "10.83842/citation_scholarly_impact",
+        "title": "African Journal of Citation and Scholarly Impact Studies",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.83842/citation_scholarly_impact",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.4135/9781071892589",
+        "title": "Citations and the Scholarly Conversation",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.4135/9781071892589",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.2139/ssrn.5297510",
+        "title": "Practices and Metrics of Citation in Scholarly Publishing",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.5297510",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.32614/cran.package.contentanalysis",
+        "title": "contentanalysis: Scientific Content and Citation Analysis from PDF Documents",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.contentanalysis",
+        "relevant": true,
+        "hits": ["pdf", "citation"]
+      },
+      {
+        "key": "10.4018/978-1-5225-8057-7.ch042",
+        "title": "Citation Essentials in Scholarly Communication",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.4018/978-1-5225-8057-7.ch042",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.2139/ssrn.7146058",
+        "title": "Citation Pathways in the AI Era: Interpretive Knowledge Nodes, Citation Compression Layers, and the Measurement Boundary of Scholarly Impact",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.7146058",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.1162/qss.a.490/v1/review2",
+        "title": "Review for \"The Role of Preprints in Neuroscience Scholarly Communication: A Citation Analysis\"",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1162/qss.a.490/v1/review2",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.1162/qss.a.490/v2/review1",
+        "title": "Review for \"The Role of Preprints in Neuroscience Scholarly Communication: A Citation Analysis\"",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1162/qss.a.490/v2/review1",
+        "relevant": true,
+        "hits": ["citation", "scholarly"]
+      },
+      {
+        "key": "10.18653/v1/w19-4012",
+        "title": "An Online Annotation Assistant for Argument Schemes",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.18653/v1/w19-4012",
+        "relevant": false,
+        "hits": []
+      }
+    ]
+  },
+  "pipeline": {
+    "ok": true,
+    "error": null,
+    "includedCount": 13,
+    "collectedItems": 13,
+    "excludedCount": 0,
+    "sources": [
+      {
+        "name": "OpenAlex",
+        "ok": true,
+        "error": null,
+        "count": 7,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "arXiv",
+        "ok": true,
+        "error": null,
+        "count": 5,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "PubMed",
+        "ok": true,
+        "error": null,
+        "count": 1,
+        "cached": false,
+        "stale": false
+      }
+    ],
+    "elapsedMs": 1420,
+    "minutes": 0.024,
+    "included": [
+      {
+        "key": "citeview in situ citation sensemaking for scholarly reading",
+        "title": "CiteView: in-situ citation sensemaking for scholarly reading",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3772318.3791534",
+        "title": "TableTale: Reviving the Narrative Interplay Between Data Tables and Text in Scientific Papers",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2608.00299",
+        "title": "ReVoicer: Conversational Voice Annotation for Human-Centered, LLM-Assisted Peer Review",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.14288/1.0314103",
+        "title": "Enhancing interfaces for scholarly peer review",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3581641.3584034",
+        "title": "Scim: Intelligent Skimming Support for Scientific Papers",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.68526/aijcs.2026.04",
+        "title": "A Retrieval-Augmented Conversational Framework for Intelligent Personal Document Understanding",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.15488/20967",
+        "title": "Interactive Knowledge Extraction: A Human-in-the-Loop Approach for PDF Structuring and Knowledge Graph Integration",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "can microsoft academic help to assess the citation impact of academic books",
+        "title": "Can Microsoft Academic help to assess the citation impact of academic books?",
+        "source": "arXiv"
+      },
+      {
+        "key": "10.1016/j.joi.2017.10.006",
+        "title": "Microsoft Academic: A multidisciplinary comparison of citation counts with Scopus and Mendeley for 29 journals",
+        "source": "arXiv"
+      },
+      {
+        "key": "10.1016/j.joi.2017.11.001",
+        "title": "Microsoft Academic Automatic Document Searches: Accuracy for Journal Articles and Suitability for Citation Analysis",
+        "source": "arXiv"
+      },
+      {
+        "key": "ai powered citation auditing a zero assumption protocol for systematic reference verification in academic research",
+        "title": "AI-Powered Citation Auditing: A Zero-Assumption Protocol for Systematic Reference Verification in Academic Research",
+        "source": "arXiv"
+      },
+      {
+        "key": "10.71284/asc.2026173",
+        "title": "Psychological Determinants of Academic Integrity in the Use of Generative AI in Higher Education",
+        "source": "arXiv"
+      },
+      {
+        "key": "10.2196/98343",
+        "title": "Teaching the Atomic Sentence Method for Source-Verified, AI-Assisted Literature Synthesis to Clinical Health Care Professionals: Single-Cohort Feasibility and Acceptability Study.",
+        "source": "PubMed"
+      }
+    ]
+  },
+  "recall": {
+    "formula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数",
+    "matchedRelevant": 4,
+    "relevantPool": 26,
+    "value": 0.1538
+  },
+  "audit": {
+    "outboundAllowed": 87,
+    "outboundBlocked": 0
+  }
+}

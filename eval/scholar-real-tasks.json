@@ -1,0 +1,199 @@
+{
+  "_note": "S5-3 十个真实调研任务【代理基线】对照表。由 agent 按固定协议执行，不是真人基线，不具备真人外部效度；真人验收仍以 S4-2/S6-2 抽检为准。",
+  "version": 1,
+  "protocol": {
+    "operator": "agent",
+    "humanExternalValidity": false,
+    "source": "scholar 白名单 API（OpenAlex / arXiv / PubMed），独立会话，仅查询词外发",
+    "relevanceRule": "候选标题+摘要小写化后，命中的 keywords 数量 >= minHits 即判相关；规则在跑批前固定",
+    "proxyPhase": "逐条串行执行 queries（主查询 limit 30 + 改写查询 limit 15），合并去重得到代理候选池",
+    "pipelinePhase": "同一主查询跑 createReviewPipeline（limit 30），取纳入文献与耗时",
+    "recallFormula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数",
+    "rateLimitPolicy": "OpenAlex 429 时退避重试最多 3 次（1.2s/2.4s/3.6s），题间隔 0.4s；重试仍只发查询词",
+    "agentExtraSource": "代理检索额外直连 api.crossref.org（经隐私门，仅查询词）；综述流水线保持产品默认三源，源差异计入召回对照",
+    "ranAt": "2026-12-03T03:45:31.741Z"
+  },
+  "humanExternalValidity": false,
+  "tasks": [
+    {
+      "id": "R01",
+      "domain": "本地优先架构",
+      "topic": "Electron 本地优先应用的离线状态同步",
+      "question": "local-first offline state synchronization CRDT desktop application",
+      "agent": {
+        "operator": "agent",
+        "proxyMinutes": 0.083,
+        "relevantCount": 33,
+        "notes": "代理协议：主查询+改写查询串行检索，关键词命中≥2判相关（候选池 86 条）"
+      },
+      "run": {
+        "recall": 0.2727,
+        "includedCount": 30,
+        "minutes": 0.017
+      },
+      "evidence": "eval/evidence/R01.json"
+    },
+    {
+      "id": "R02",
+      "domain": "桌面应用安全",
+      "topic": "Electron IPC 来源校验与上下文隔离",
+      "question": "Electron contextIsolation IPC sender validation desktop security",
+      "agent": {
+        "operator": "agent",
+        "proxyMinutes": 0.045,
+        "relevantCount": 14,
+        "notes": "代理协议：主查询+改写查询串行检索，关键词命中≥2判相关（候选池 58 条）"
+      },
+      "run": {
+        "recall": 0.0714,
+        "includedCount": 6,
+        "minutes": 0.016
+      },
+      "evidence": "eval/evidence/R02.json"
+    },
+    {
+      "id": "R03",
+      "domain": "移动端 WebView",
+      "topic": "Capacitor Android 离线 WebView 应用",
+      "question": "Capacitor Android WebView offline-first progressive web app",
+      "agent": {
+        "operator": "agent",
+        "proxyMinutes": 0.047,
+        "relevantCount": 20,
+        "notes": "代理协议：主查询+改写查询串行检索，关键词命中≥2判相关（候选池 72 条）"
+      },
+      "run": {
+        "recall": 0.15,
+        "includedCount": 13,
+        "minutes": 0.012
+      },
+      "evidence": "eval/evidence/R03.json"
+    },
+    {
+      "id": "R04",
+      "domain": "足球数据科学",
+      "topic": "xG 射门质量模型",
+      "question": "expected goals xG shot quality football analytics model",
+      "agent": {
+        "operator": "agent",
+        "proxyMinutes": 0.07,
+        "relevantCount": 61,
+        "notes": "代理协议：主查询+改写查询串行检索，关键词命中≥2判相关（候选池 70 条）"
+      },
+      "run": {
+        "recall": 0.4426,
+        "includedCount": 30,
+        "minutes": 0.02
+      },
+      "evidence": "eval/evidence/R04.json"
+    },
+    {
+      "id": "R05",
+      "domain": "前端可视化",
+      "topic": "Vue 3 + ECharts 大数据量渲染",
+      "question": "Vue 3 ECharts large dataset visualization performance",
+      "agent": {
+        "operator": "agent",
+        "proxyMinutes": 0.062,
+        "relevantCount": 28,
+        "notes": "代理协议：主查询+改写查询串行检索，关键词命中≥2判相关（候选池 90 条）"
+      },
+      "run": {
+        "recall": 0.25,
+        "includedCount": 30,
+        "minutes": 0.024
+      },
+      "evidence": "eval/evidence/R05.json"
+    },
+    {
+      "id": "R06",
+      "domain": "中文信息处理",
+      "topic": "中文人名拼音转写",
+      "question": "Chinese personal name transliteration pinyin romanization",
+      "agent": {
+        "operator": "agent",
+        "proxyMinutes": 0.063,
+        "relevantCount": 59,
+        "notes": "代理协议：主查询+改写查询串行检索，关键词命中≥2判相关（候选池 66 条）"
+      },
+      "run": {
+        "recall": 0.4576,
+        "includedCount": 30,
+        "minutes": 0.016
+      },
+      "evidence": "eval/evidence/R06.json"
+    },
+    {
+      "id": "R07",
+      "domain": "学术阅读工具",
+      "topic": "PDF 句级引用锚点与阅读助手",
+      "question": "PDF.js sentence level citation anchoring academic reading",
+      "agent": {
+        "operator": "agent",
+        "proxyMinutes": 0.115,
+        "relevantCount": 26,
+        "notes": "代理协议：主查询+改写查询串行检索，关键词命中≥2判相关（候选池 71 条）"
+      },
+      "run": {
+        "recall": 0.1538,
+        "includedCount": 13,
+        "minutes": 0.024
+      },
+      "evidence": "eval/evidence/R07.json"
+    },
+    {
+      "id": "R08",
+      "domain": "本地数据持久化",
+      "topic": "Electron 桌面应用 SQLite 离线存储",
+      "question": "SQLite offline storage desktop application local database",
+      "agent": {
+        "operator": "agent",
+        "proxyMinutes": 0.089,
+        "relevantCount": 53,
+        "notes": "代理协议：主查询+改写查询串行检索，关键词命中≥2判相关（候选池 86 条）"
+      },
+      "run": {
+        "recall": 0.4151,
+        "includedCount": 30,
+        "minutes": 0.021
+      },
+      "evidence": "eval/evidence/R08.json"
+    },
+    {
+      "id": "R09",
+      "domain": "端侧推理",
+      "topic": "WebAssembly 量化模型端侧推理",
+      "question": "on-device LLM inference WebAssembly quantization",
+      "agent": {
+        "operator": "agent",
+        "proxyMinutes": 0.08,
+        "relevantCount": 47,
+        "notes": "代理协议：主查询+改写查询串行检索，关键词命中≥2判相关（候选池 84 条）"
+      },
+      "run": {
+        "recall": 0.3617,
+        "includedCount": 30,
+        "minutes": 0.02
+      },
+      "evidence": "eval/evidence/R09.json"
+    },
+    {
+      "id": "R10",
+      "domain": "浏览器内容脚本",
+      "topic": "选区提取与隐私边界",
+      "question": "content script DOM text selection extraction privacy browser",
+      "agent": {
+        "operator": "agent",
+        "proxyMinutes": 0.091,
+        "relevantCount": 35,
+        "notes": "代理协议：主查询+改写查询串行检索，关键词命中≥2判相关（候选池 81 条）"
+      },
+      "run": {
+        "recall": 0.4,
+        "includedCount": 30,
+        "minutes": 0.019
+      },
+      "evidence": "eval/evidence/R10.json"
+    }
+  ]
+}

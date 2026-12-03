@@ -1,0 +1,1072 @@
+{
+  "schema": "scholar-proxy-evidence-v1",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "task": {
+    "id": "R01",
+    "domain": "本地优先架构",
+    "topic": "Electron 本地优先应用的离线状态同步",
+    "question": "local-first offline state synchronization CRDT desktop application",
+    "keywords": ["local-first", "crdt", "offline", "sync", "conflict-free"],
+    "minHits": 2
+  },
+  "ranAt": "2026-12-03T03:44:37.745Z",
+  "proxy": {
+    "protocol": "逐条串行执行 queries（主查询 limit 30 + 改写查询 limit 15），合并去重得到代理候选池",
+    "queries": [
+      {
+        "query": "local-first offline state synchronization CRDT desktop application",
+        "limit": 30,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 30,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 30
+          }
+        ],
+        "retrieved": 60
+      },
+      {
+        "query": "conflict-free replicated data type offline sync web app",
+        "limit": 15,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 15,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 15
+          }
+        ],
+        "retrieved": 30
+      }
+    ],
+    "candidateCount": 86,
+    "relevantCount": 33,
+    "elapsedMs": 4977,
+    "minutes": 0.083,
+    "judgments": [
+      {
+        "key": "using conflict free replicated data types in developing local first web applications",
+        "title": "Using conflict-free replicated data types in developing local-first web applications",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["local-first", "crdt", "offline", "sync", "conflict-free"]
+      },
+      {
+        "key": "10.71097/ijsat.v17.i1.10200",
+        "title": "Parallel Editing in p5.js and Paper.js with ShareDB: An OT‑based Architecture and a CRDT Metadata Lane",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.71097/ijsat.v17.i1.10200",
+        "relevant": true,
+        "hits": ["crdt", "offline"]
+      },
+      {
+        "key": "10.3390/fi15060198",
+        "title": "Synchronizing Many Filesystems in Near Linear Time",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.3390/fi15060198",
+        "relevant": true,
+        "hits": ["crdt", "sync", "conflict-free"]
+      },
+      {
+        "key": "10.1145/3654777.3676445",
+        "title": "MyWebstrates: Webstrates as Local-first Software",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1145/3654777.3676445",
+        "relevant": true,
+        "hits": ["local-first", "sync"]
+      },
+      {
+        "key": "10.55041/ijsrem59938",
+        "title": "Next-Generation Financial Operating Systems: A High-Fidelity, Offline-First Approach",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.55041/ijsrem59938",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1145/3633769",
+        "title": "LoRe: A Programming Model for Verifiably Safe Local-first Software",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1145/3633769",
+        "relevant": false,
+        "hits": ["local-first"]
+      },
+      {
+        "key": "reliable and scalable mobile technology architecture a formal model synchronization protocol and reference design",
+        "title": "Reliable and Scalable Mobile Technology Architecture: A Formal Model, Synchronization Protocol, and Reference Design",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["sync"]
+      },
+      {
+        "key": "10.1007/978-3-030-22496-7_1",
+        "title": "Syncpal: A Simple and Iterative Reconciliation Algorithm for File Synchronizers",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.1007/978-3-030-22496-7_1",
+        "relevant": false,
+        "hits": ["sync"]
+      },
+      {
+        "key": "10.55041/ijsrem68901",
+        "title": "Towards a Unified Local-First Computing Environment for Multi-Device Development",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.55041/ijsrem68901",
+        "relevant": false,
+        "hits": ["local-first"]
+      },
+      {
+        "key": "10.63282/3050-9246.ijetcsit-v5i3p123",
+        "title": "State Management Strategies for High-Frequency Mobile Enterprise Applications",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.63282/3050-9246.ijetcsit-v5i3p123",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.15662/ijsrat.2024.0705011",
+        "title": "State Management Strategies for High-Frequency Mobile Enterprise Applications",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.15662/ijsrat.2024.0705011",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/tpds.2023.3241963",
+        "title": "BeauForT: Robust Byzantine Fault Tolerance for Client-Centric Mobile Web Applications",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1109/tpds.2023.3241963",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.11648/j.se.20261201.12",
+        "title": "An Edge-Cloud Hybrid Architecture for Integrating Standalone and Web Applications in Mission-Critical Systems",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.11648/j.se.20261201.12",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "humanist a compositional entity component architecture for local first personal knowledge management",
+        "title": "Humanist: a compositional entity-component architecture for local-first personal knowledge management",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["local-first"]
+      },
+      {
+        "key": "10.1145/3380787.3393683",
+        "title": "PushPin: towards production-quality peer-to-peer collaboration",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "10.1145/3380787.3393683",
+        "relevant": true,
+        "hits": ["crdt", "sync"]
+      },
+      {
+        "key": "collaborative web notebook with dictation capability",
+        "title": "Collaborative web notebook with dictation capability",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["crdt", "offline"]
+      },
+      {
+        "key": "10.1109/tpds.2025.3611880",
+        "title": "The Art of the Fugue: Minimizing Interleaving in Collaborative Text Editing",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1109/tpds.2025.3611880",
+        "relevant": false,
+        "hits": ["crdt"]
+      },
+      {
+        "key": "a study of implementation methodologies for distributed real time collaboration",
+        "title": "A Study of Implementation Methodologies for Distributed Real Time Collaboration",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.5281/zenodo.22957598",
+        "title": "Dosezy: A Local-First, Accessibility-Centric Android System for Medication Scheduling and Reliable Reminder Delivery",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.22957598",
+        "relevant": false,
+        "hits": ["local-first"]
+      },
+      {
+        "key": "authenticated conflict free replicated data types",
+        "title": "Authenticated Conflict-free Replicated Data Types",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["crdt", "conflict-free"]
+      },
+      {
+        "key": "10.71781/10479",
+        "title": "Framework for Real-time collaboration on extensive Data Types using Strong Eventual Consistency",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "10.71781/10479",
+        "relevant": true,
+        "hits": ["crdt", "sync", "conflict-free"]
+      },
+      {
+        "key": "10.17863/cam.40124",
+        "title": "Privacy-preserving decentralised collaborative applications",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "10.17863/cam.40124",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/lcn52139.2021.9524983",
+        "title": "A Smartphone-Targeted Opportunistic Computing Environment for Decentralized Web Applications",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.1109/lcn52139.2021.9524983",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "spatial temporal connection a disaster resilient application level protocol",
+        "title": "Spatial temporal connection : a disaster-resilient application-level protocol",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "yleisk ytt isen synkronoinnin rajat arkkitehtuurien taksonomia suunnitteluvalinnat ja p t skriteerit",
+        "title": "Yleiskäyttöisen synkronoinnin rajat: Arkkitehtuurien taksonomia, suunnitteluvalinnat ja päätöskriteerit",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["offline", "sync"]
+      },
+      {
+        "key": "10.56553/popets-2026-0029",
+        "title": "Are we collaborative yet? A Usability Perspective on Mixnet Latency for Real-Time Applications",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.56553/popets-2026-0029",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.5281/zenodo.23866490",
+        "title": "Arkhe: The P2P AGI",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.23866490",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.48550/arxiv.1508.05545",
+        "title": "Decoupling conflicts for configurable resolution in an open replication system",
+        "year": 2015,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.1508.05545",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.36227/techrxiv.177138648.81352046/v1",
+        "title": "EVALUATING MULTIMODAL AGENTIC AI IN REDUCING COGNITIVE LOAD FOR HIGH-FREQUENCY TRAVELERS",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.36227/techrxiv.177138648.81352046/v1",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1007/978-3-030-16722-6_6",
+        "title": "Pyro: Generating Domain-Specific Collaborative Online Modeling Environments",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.1007/978-3-030-16722-6_6",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.32782/2663-5941/2025.6.2/03",
+        "title": "LOCAL – FIRST AND EDGE – DATABASE: CRDT SYNCHRONIZATION ON SQLITE (TURSO/ELECTRICSQL) FOR OFFLINE COLLABORATION",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.32782/2663-5941/2025.6.2/03",
+        "relevant": true,
+        "hits": ["crdt", "offline", "sync"]
+      },
+      {
+        "key": "10.2139/ssrn.7661429",
+        "title": "GenomicsOps: an offline-first desktop application for ACMG/AMP variant classification with a strength-aware combining engine and hash-chained auditing",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.7661429",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.32614/cran.package.automerge",
+        "title": "automerge: R Bindings for 'Automerge' 'CRDT' Library",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.automerge",
+        "relevant": false,
+        "hits": ["crdt"]
+      },
+      {
+        "key": "10.20944/preprints202610.0596.v1",
+        "title": "GenomicsOps: An Offline-First Desktop Application for ACMG/AMP Variant Classification with a Strength-Aware Combining Engine and Hash-Chained Auditing",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.20944/preprints202610.0596.v1",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.21275/sr24724162525",
+        "title": "Data Synchronization Techniques in Offline-First Android Applications",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.21275/sr24724162525",
+        "relevant": true,
+        "hits": ["offline", "sync"]
+      },
+      {
+        "key": "10.55277/researchhub.kuzcxq7z.1",
+        "title": "AIMP: AI Mesh Protocol Design and Evaluation of a Serverless Merkle-CRDT Protocol for Edge Agent Synchronization",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.55277/researchhub.kuzcxq7z.1",
+        "relevant": true,
+        "hits": ["crdt", "sync"]
+      },
+      {
+        "key": "10.64388/irev9i11-1717979",
+        "title": "Offline-First Architecture: Design Principles, Synchronization Mechanisms, and Real-World Applications",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.64388/irev9i11-1717979",
+        "relevant": true,
+        "hits": ["offline", "sync"]
+      },
+      {
+        "key": "10.36948/ijfmr.2026.v08i02.72219",
+        "title": "Preserving Offline AI Assistant Using Local Large Language Models for Intelligent Desktop Interaction Privacy",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.36948/ijfmr.2026.v08i02.72219",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1007/978-1-4842-7930-4_3",
+        "title": "Installing an Angular Application",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-7930-4_3",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.3390/fi18040180",
+        "title": "CAMS F Edge DTN: Context-Aware Offline-First Synchronization and Local Reasoning Using CRDTs and MQTT-SN",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.3390/fi18040180",
+        "relevant": true,
+        "hits": ["crdt", "offline", "sync", "conflict-free"]
+      },
+      {
+        "key": "10.1109/ic3e50159.2020.9288376",
+        "title": "Developing a Desktop-based Offline Quiz Application",
+        "year": 2020,
+        "source": "Crossref",
+        "doi": "10.1109/ic3e50159.2020.9288376",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1145/3721473.3722144",
+        "title": "CRDT-Based Game State Synchronization in Peer-to-Peer VR",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1145/3721473.3722144",
+        "relevant": true,
+        "hits": ["crdt", "sync"]
+      },
+      {
+        "key": "10.1109/icaicta.2017.8090961",
+        "title": "Database development supporting offline update using CRDT: (Conflict-free replicated data types)",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1109/icaicta.2017.8090961",
+        "relevant": true,
+        "hits": ["crdt", "offline", "conflict-free"]
+      },
+      {
+        "key": "10.1007/978-1-4842-7930-4_9",
+        "title": "Creating Data Offline",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-7930-4_9",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.32942/x2ch53",
+        "title": "wildtag.ai: an open-access end-to-end offline AI-assisted desktop application for managing camera trap projects",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.32942/x2ch53",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.29100/jipi.v11i2.8109",
+        "title": "PENERAPAN CONFLICT-FREE REPLICATED DATA TYPES (CRDT) BERBASIS VECTOR CLOCK UNTUK SINKRONISASI DATA ASINKRON PADA APLIKASI ANDROID BERBASIS OFFLINE-FIRST",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.29100/jipi.v11i2.8109",
+        "relevant": true,
+        "hits": ["crdt", "offline", "conflict-free"]
+      },
+      {
+        "key": "10.2139/ssrn.7243388",
+        "title": "Heili: A Local-First Algerian Native Dialect (Darija) Desktop AI Voice Companion and Agent",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.7243388",
+        "relevant": false,
+        "hits": ["local-first"]
+      },
+      {
+        "key": "10.2139/ssrn.6346365",
+        "title": "Offline-first warehouse management for remote mining: A Progressive Web Application deployment in East Kalimantan",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.6346365",
+        "relevant": true,
+        "hits": ["offline", "sync"]
+      },
+      {
+        "key": "10.1117/12.3013779.4730bc00-5b68-ee11-a99c-00505691c5e1",
+        "title": "",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.1117/12.3013779.4730bc00-5b68-ee11-a99c-00505691c5e1",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.5220/0005423206010612",
+        "title": "Offline-provisioning and Synchronization of Content for Mobile Webapps",
+        "year": 2015,
+        "source": "Crossref",
+        "doi": "10.5220/0005423206010612",
+        "relevant": true,
+        "hits": ["offline", "sync"]
+      },
+      {
+        "key": "10.1007/978-1-4842-7930-4",
+        "title": "Building Offline Applications with Angular",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-7930-4",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1007/978-0-387-69858-8_15",
+        "title": "Secure application deployment in the Hierarchical Local Desktop Grid",
+        "year": 2007,
+        "source": "Crossref",
+        "doi": "10.1007/978-0-387-69858-8_15",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.64643/ijirtv12i12-201309-459",
+        "title": "RoboPi: A Fully Offline Voice-Interactive Desktop Companion Robot.",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.64643/ijirtv12i12-201309-459",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1109/ici.2011.24",
+        "title": "Virtual Office Life Desktop Game Application",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.1109/ici.2011.24",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/imsa70415.2026.11700303",
+        "title": "DeepHealth-Sync: A Scalable Offline-First EHR System with Asynchronous SQLite-to-MongoDB Synchronization",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1109/imsa70415.2026.11700303",
+        "relevant": true,
+        "hits": ["offline", "sync"]
+      },
+      {
+        "key": "10.5210/spir.v2024i0.13940",
+        "title": "FROM GLOBAL TO LOCAL: A STUDY OF OFFLINE-FIRST COMMUNITY INFRASTRUCTURE DEVELOPMENT",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.5210/spir.v2024i0.13940",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1109/tencon.2010.5685899",
+        "title": "Offline web application and quiz synchronization for e-learning activity for mobile browser",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.1109/tencon.2010.5685899",
+        "relevant": true,
+        "hits": ["offline", "sync"]
+      },
+      {
+        "key": "10.1109/ispcs.2011.6070154",
+        "title": "Time synchronization performance of desktop computers",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.1109/ispcs.2011.6070154",
+        "relevant": false,
+        "hits": ["sync"]
+      },
+      {
+        "key": "10.56975/ijcrt.v14i10.401362",
+        "title": "SecureForegAI :An Offline-First, Zero-Telemetry Desktop Platform for Autonomous Software Engineering and Security Auditing",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.56975/ijcrt.v14i10.401362",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.7717/peerjcs.1117/fig-10",
+        "title": "Figure 10: Desktop application stores anomaly clips.",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerjcs.1117/fig-10",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1145/2535838.2535848",
+        "title": "Replicated data types: specification, verification, optimality",
+        "year": 2014,
+        "source": "OpenAlex",
+        "doi": "10.1145/2535838.2535848",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "optimization of data propagation algorithm for conflict free replicated data type based datastores in geo distributed edge environment",
+        "title": "Optimization of Data Propagation Algorithm for Conflict-Free Replicated Data Type-based Datastores in Geo-Distributed Edge Environment",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["conflict-free"]
+      },
+      {
+        "key": "10.1145/2578855.2535848",
+        "title": "Replicated data types: specification, verification, optimality",
+        "year": 2014,
+        "source": "OpenAlex",
+        "doi": "10.1145/2578855.2535848",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "offline data and synchronization for a mobile backend as a service system",
+        "title": "Offline Data and Synchronization for a Mobile Backend as a Service system",
+        "year": 2014,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["offline", "sync"]
+      },
+      {
+        "key": "10.37284/eajit.9.3.6081",
+        "title": "Architecting Resilient Offline-First Transaction Platforms for Mission-Critical Retail Commerce: Integrating Secure Payment Orchestration, Conflict-Resilient Synchronisation, and Distributed State Recovery",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.37284/eajit.9.3.6081",
+        "relevant": true,
+        "hits": ["offline", "sync"]
+      },
+      {
+        "key": "10.1177/00222429221100750",
+        "title": "Fields of Gold: Scraping Web Data for Marketing Insights",
+        "year": 2022,
+        "source": "OpenAlex",
+        "doi": "10.1177/00222429221100750",
+        "relevant": false,
+        "hits": ["sync"]
+      },
+      {
+        "key": "10.32782/2663-5941/2026.3.1/20",
+        "title": "DESIGN AND DATA SYNCHRONIZATION MODELS FOR OFFLINE-FIRST SCALABLE MOBILE APPLICATIONS",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.32782/2663-5941/2026.3.1/20",
+        "relevant": true,
+        "hits": ["offline", "sync"]
+      },
+      {
+        "key": "data synchronization in web based liquid software solutions",
+        "title": "Data synchronization in web-based liquid software solutions",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["sync"]
+      },
+      {
+        "key": "10.2196/16745",
+        "title": "One Drop App With an Activity Tracker for Adults With Type 1 Diabetes: Randomized Controlled Trial",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "10.2196/16745",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.5281/zenodo.24422584",
+        "title": "MedLink: Cloud-Native Architecture for Resilient Healthcare Data Exchange and Telemedicine Interoperability",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.24422584",
+        "relevant": true,
+        "hits": ["crdt", "offline", "sync", "conflict-free"]
+      },
+      {
+        "key": "10.18419/opus-9328",
+        "title": "Caching concept for mobile engineering apps",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "10.18419/opus-9328",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.36615/9781776460533-009",
+        "title": "Offline Internet for Remote Learning in Low-Resource Environments",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.36615/9781776460533-009",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1016/j.iswa.2022.200103",
+        "title": "Smartphone apps for tracking food consumption and recommendations: Evaluating artificial intelligence-based functionalities, features and quality of current apps",
+        "year": 2022,
+        "source": "OpenAlex",
+        "doi": "10.1016/j.iswa.2022.200103",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1145/2745947.2745952",
+        "title": "Collaborative offline web applications using conflict-free replicated data types",
+        "year": 2015,
+        "source": "Crossref",
+        "doi": "10.1145/2745947.2745952",
+        "relevant": true,
+        "hits": ["offline", "conflict-free"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3090-9_5",
+        "title": "Background Sync for Offline Apps with Service Workers",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3090-9_5",
+        "relevant": true,
+        "hits": ["offline", "sync"]
+      },
+      {
+        "key": "10.1109/icdcs.2013.10",
+        "title": "A Scalable Conflict-Free Replicated Set Data Type",
+        "year": 2013,
+        "source": "Crossref",
+        "doi": "10.1109/icdcs.2013.10",
+        "relevant": false,
+        "hits": ["conflict-free"]
+      },
+      {
+        "key": "10.5220/0011314500003266",
+        "title": "Resilient Conflict-free Replicated Data Types without Atomic Broadcast",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.5220/0011314500003266",
+        "relevant": false,
+        "hits": ["conflict-free"]
+      },
+      {
+        "key": "10.20944/preprints202512.1467.v1",
+        "title": "Policy-CRDT: Conflict-Free Replicated Data Type with Remove-Wins Strategy for Convergent Access Control in Asynchronous Environments",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.20944/preprints202512.1467.v1",
+        "relevant": true,
+        "hits": ["crdt", "sync", "conflict-free"]
+      },
+      {
+        "key": "10.1007/978-3-319-63962-8_185-2",
+        "title": "Conflict-Free Replicated Data Types (CRDTs)",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-319-63962-8_185-2",
+        "relevant": true,
+        "hits": ["crdt", "conflict-free"]
+      },
+      {
+        "key": "10.1007/978-3-319-63962-8_185-1",
+        "title": "Conflict-Free Replicated Data Types CRDTs",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-319-63962-8_185-1",
+        "relevant": true,
+        "hits": ["crdt", "conflict-free"]
+      },
+      {
+        "key": "10.1002/cpe.5670",
+        "title": "A conflict‐free replicated data type for collaborative annotation systems",
+        "year": 2020,
+        "source": "Crossref",
+        "doi": "10.1002/cpe.5670",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-3-319-77525-8_185",
+        "title": "Conflict-Free Replicated Data Types CRDTs",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-319-77525-8_185",
+        "relevant": true,
+        "hits": ["crdt", "conflict-free"]
+      },
+      {
+        "key": "10.5220/0011278800003266",
+        "title": "COAST: A Conflict-free Replicated Abstract Syntax Tree",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.5220/0011278800003266",
+        "relevant": false,
+        "hits": ["conflict-free"]
+      },
+      {
+        "key": "10.2139/ssrn.6545518",
+        "title": "Conflict-Free Replicated Data Types for Neural Network Model Merging: A Two-Layer Architecture Enabling CRDT-Compliant Model Merging Across 26 Strategies",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.6545518",
+        "relevant": true,
+        "hits": ["crdt", "conflict-free"]
+      },
+      {
+        "key": "10.1109/csf57540.2023.00030",
+        "title": "General-Purpose Secure Conflict-free Replicated Data Types",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1109/csf57540.2023.00030",
+        "relevant": false,
+        "hits": ["conflict-free"]
+      },
+      {
+        "key": "10.1109/smds49396.2020.00021",
+        "title": "Conflict-Free Replicated Relations for Multi-Synchronous Database Management at Edge",
+        "year": 2020,
+        "source": "Crossref",
+        "doi": "10.1109/smds49396.2020.00021",
+        "relevant": true,
+        "hits": ["sync", "conflict-free"]
+      }
+    ]
+  },
+  "pipeline": {
+    "ok": true,
+    "error": null,
+    "includedCount": 30,
+    "collectedItems": 30,
+    "excludedCount": 0,
+    "sources": [
+      {
+        "name": "OpenAlex",
+        "ok": true,
+        "error": null,
+        "count": 30,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "arXiv",
+        "ok": true,
+        "error": null,
+        "count": 5,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "PubMed",
+        "ok": true,
+        "error": null,
+        "count": 0,
+        "cached": false,
+        "stale": false
+      }
+    ],
+    "elapsedMs": 992,
+    "minutes": 0.017,
+    "included": [
+      {
+        "key": "using conflict free replicated data types in developing local first web applications",
+        "title": "Using conflict-free replicated data types in developing local-first web applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.71097/ijsat.v17.i1.10200",
+        "title": "Parallel Editing in p5.js and Paper.js with ShareDB: An OT‑based Architecture and a CRDT Metadata Lane",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3390/fi15060198",
+        "title": "Synchronizing Many Filesystems in Near Linear Time",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3654777.3676445",
+        "title": "MyWebstrates: Webstrates as Local-first Software",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.55041/ijsrem59938",
+        "title": "Next-Generation Financial Operating Systems: A High-Fidelity, Offline-First Approach",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3633769",
+        "title": "LoRe: A Programming Model for Verifiably Safe Local-first Software",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "reliable and scalable mobile technology architecture a formal model synchronization protocol and reference design",
+        "title": "Reliable and Scalable Mobile Technology Architecture: A Formal Model, Synchronization Protocol, and Reference Design",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1007/978-3-030-22496-7_1",
+        "title": "Syncpal: A Simple and Iterative Reconciliation Algorithm for File Synchronizers",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.55041/ijsrem68901",
+        "title": "Towards a Unified Local-First Computing Environment for Multi-Device Development",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.63282/3050-9246.ijetcsit-v5i3p123",
+        "title": "State Management Strategies for High-Frequency Mobile Enterprise Applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.15662/ijsrat.2024.0705011",
+        "title": "State Management Strategies for High-Frequency Mobile Enterprise Applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1109/tpds.2023.3241963",
+        "title": "BeauForT: Robust Byzantine Fault Tolerance for Client-Centric Mobile Web Applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.11648/j.se.20261201.12",
+        "title": "An Edge-Cloud Hybrid Architecture for Integrating Standalone and Web Applications in Mission-Critical Systems",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "humanist a compositional entity component architecture for local first personal knowledge management",
+        "title": "Humanist: a compositional entity-component architecture for local-first personal knowledge management",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3380787.3393683",
+        "title": "PushPin: towards production-quality peer-to-peer collaboration",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "collaborative web notebook with dictation capability",
+        "title": "Collaborative web notebook with dictation capability",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1109/tpds.2025.3611880",
+        "title": "The Art of the Fugue: Minimizing Interleaving in Collaborative Text Editing",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "a study of implementation methodologies for distributed real time collaboration",
+        "title": "A Study of Implementation Methodologies for Distributed Real Time Collaboration",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.22957598",
+        "title": "Dosezy: A Local-First, Accessibility-Centric Android System for Medication Scheduling and Reliable Reminder Delivery",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "authenticated conflict free replicated data types",
+        "title": "Authenticated Conflict-free Replicated Data Types",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.71781/10479",
+        "title": "Framework for Real-time collaboration on extensive Data Types using Strong Eventual Consistency",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.17863/cam.40124",
+        "title": "Privacy-preserving decentralised collaborative applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1109/lcn52139.2021.9524983",
+        "title": "A Smartphone-Targeted Opportunistic Computing Environment for Decentralized Web Applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "spatial temporal connection a disaster resilient application level protocol",
+        "title": "Spatial temporal connection : a disaster-resilient application-level protocol",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "yleisk ytt isen synkronoinnin rajat arkkitehtuurien taksonomia suunnitteluvalinnat ja p t skriteerit",
+        "title": "Yleiskäyttöisen synkronoinnin rajat: Arkkitehtuurien taksonomia, suunnitteluvalinnat ja päätöskriteerit",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.56553/popets-2026-0029",
+        "title": "Are we collaborative yet? A Usability Perspective on Mixnet Latency for Real-Time Applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.23866490",
+        "title": "Arkhe: The P2P AGI",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.1508.05545",
+        "title": "Decoupling conflicts for configurable resolution in an open replication system",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.36227/techrxiv.177138648.81352046/v1",
+        "title": "EVALUATING MULTIMODAL AGENTIC AI IN REDUCING COGNITIVE LOAD FOR HIGH-FREQUENCY TRAVELERS",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1007/978-3-030-16722-6_6",
+        "title": "Pyro: Generating Domain-Specific Collaborative Online Modeling Environments",
+        "source": "OpenAlex"
+      }
+    ]
+  },
+  "recall": {
+    "formula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数",
+    "matchedRelevant": 9,
+    "relevantPool": 33,
+    "value": 0.2727
+  },
+  "audit": {
+    "outboundAllowed": 11,
+    "outboundBlocked": 0
+  }
+}

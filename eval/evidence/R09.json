@@ -1,0 +1,1054 @@
+{
+  "schema": "scholar-proxy-evidence-v1",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "task": {
+    "id": "R09",
+    "domain": "端侧推理",
+    "topic": "WebAssembly 量化模型端侧推理",
+    "question": "on-device LLM inference WebAssembly quantization",
+    "keywords": ["on-device", "inference", "wasm", "quantization", "language model"],
+    "minHits": 2
+  },
+  "ranAt": "2026-12-03T03:45:24.350Z",
+  "proxy": {
+    "protocol": "逐条串行执行 queries（主查询 limit 30 + 改写查询 limit 15），合并去重得到代理候选池",
+    "queries": [
+      {
+        "query": "on-device LLM inference WebAssembly quantization",
+        "limit": 30,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 30,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 30
+          }
+        ],
+        "retrieved": 60
+      },
+      {
+        "query": "quantized transformer browser inference wasm local",
+        "limit": 15,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 15,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 15
+          }
+        ],
+        "retrieved": 30
+      }
+    ],
+    "candidateCount": 84,
+    "relevantCount": 47,
+    "elapsedMs": 4787,
+    "minutes": 0.08,
+    "judgments": [
+      {
+        "key": "10.1109/ipdpsw71298.2026.00120",
+        "title": "A Preliminary Study of LLM Inferencing on Sandboxed Environments for Jetson Edge Platforms",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1109/ipdpsw71298.2026.00120",
+        "relevant": true,
+        "hits": ["on-device", "inference", "wasm", "quantization"]
+      },
+      {
+        "key": "10.1007/978-3-032-16851-1_25",
+        "title": "Generative Web with LLMs: A Privacy-First Architecture for Secure Personalisation on the Edge",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1007/978-3-032-16851-1_25",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1145/3788873",
+        "title": "A First Look at Bugs in LLM Inference Engines",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1145/3788873",
+        "relevant": true,
+        "hits": ["inference", "language model"]
+      },
+      {
+        "key": "10.61801/ouaess.2026.1.18",
+        "title": "Quantization Techniques for Efficient Inference of Large Language Models",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.61801/ouaess.2026.1.18",
+        "relevant": true,
+        "hits": ["inference", "quantization", "language model"]
+      },
+      {
+        "key": "10.5281/zenodo.18917040",
+        "title": "On-Device Large Language Model Inference at the Network Edge: Architecture, Optimization, and Cross-Platform Runtime Design",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.18917040",
+        "relevant": true,
+        "hits": ["on-device", "inference", "language model"]
+      },
+      {
+        "key": "10.1145/3696410.3714553",
+        "title": "WeInfer: Unleashing the Power of WebGPU on LLM Inference in Web Browsers",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1145/3696410.3714553",
+        "relevant": true,
+        "hits": ["on-device", "inference", "language model"]
+      },
+      {
+        "key": "10.5281/zenodo.23074716",
+        "title": "What the Kernel Sees: An Exploratory Study of Quantized LLM Inference on a 6 GB Consumer Laptop, and Pitfalls in Comparing Local Runtimes",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.23074716",
+        "relevant": true,
+        "hits": ["inference", "wasm", "language model"]
+      },
+      {
+        "key": "10.34726/hss.2026.138985",
+        "title": "An Architecture for Web-Based Distributed LLM Inference",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.34726/hss.2026.138985",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.48550/arxiv.2605.20706",
+        "title": "Llamas on the Web: Memory-Efficient, Performance-Portable, and Multi-Precision LLM Inference with WebGPU",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2605.20706",
+        "relevant": true,
+        "hits": ["inference", "quantization", "language model"]
+      },
+      {
+        "key": "10.48550/arxiv.2607.23227",
+        "title": "INT8 Quantization Makes ARM Edge Inference Dispatch-Invariant",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2607.23227",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.5281/zenodo.24587798",
+        "title": "Running speech recognition entirely in the browser: a measurement study of Whisper and Parakeet on WebGPU and WebAssembly",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.24587798",
+        "relevant": false,
+        "hits": ["on-device"]
+      },
+      {
+        "key": "10.1145/3731569.3764814",
+        "title": "Pie: A Programmable Serving System for Emerging LLM Applications",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1145/3731569.3764814",
+        "relevant": false,
+        "hits": ["language model"]
+      },
+      {
+        "key": "10.48550/arxiv.2506.03656",
+        "title": "Client-Side Zero-Shot LLM Inference for Comprehensive In-Browser URL Analysis",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2506.03656",
+        "relevant": true,
+        "hits": ["inference", "language model"]
+      },
+      {
+        "key": "10.34726/hss.2026.138984",
+        "title": "Optimizing Distributed LLM Inference for Heterogeneous Workers through Dynamic Graph Partitioning",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.34726/hss.2026.138984",
+        "relevant": true,
+        "hits": ["inference", "language model"]
+      },
+      {
+        "key": "10.23939/acps2025.02.233",
+        "title": "A Comparative Study of Inference Frameworks for Node.js Microservices on Edge Devices",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.23939/acps2025.02.233",
+        "relevant": true,
+        "hits": ["on-device", "inference", "language model"]
+      },
+      {
+        "key": "10.5281/zenodo.22898006",
+        "title": "Quantization, Memory Bandwidth Bottlenecks, and Speculative Decoding in Local Large Language Model (LLM) Inference: An Empirical Benchmark of 4-bit/8-bit Transformers (Llama 3, Mistral) on Consumer GPU, Apple Silicon, and Embedded NPU Architectures",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.22898006",
+        "relevant": true,
+        "hits": ["on-device", "inference", "quantization", "language model"]
+      },
+      {
+        "key": "10.55670/fpll.futech.5.2.2",
+        "title": "Edge-AI microservice orchestration for private, real-time generative FinTech applications",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.55670/fpll.futech.5.2.2",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.32604/jai.2026.092496",
+        "title": "Accuracy-Invisible Safety Degradation in a Compressed On-Device Prompt-Injection Classifier",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.32604/jai.2026.092496",
+        "relevant": true,
+        "hits": ["on-device", "quantization", "language model"]
+      },
+      {
+        "key": "10.48550/arxiv.2605.29450",
+        "title": "Protecting On-Device AI Inference: A Systematic Review of Attacks and Defence Mechanisms",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2605.29450",
+        "relevant": true,
+        "hits": ["on-device", "inference"]
+      },
+      {
+        "key": "10.48550/arxiv.2608.28950",
+        "title": "The Web-CLI: Verifiable Privacy for Tools, Models, and Inference Engines in the Browser",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2608.28950",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.48550/arxiv.2611.17526",
+        "title": "User-Schedulable Approximations for Quantized Tensor Programs",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2611.17526",
+        "relevant": true,
+        "hits": ["quantization", "language model"]
+      },
+      {
+        "key": "10.1109/ccgrid68966.2026.00048",
+        "title": "SwiftBot: A Decentralized Platform for LLM-Powered Federated Robotic Task Execution",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1109/ccgrid68966.2026.00048",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/s10664-026-10865-9",
+        "title": "Green architectural tactics in ML-enabled systems: an LLM-based repository mining study",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1007/s10664-026-10865-9",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.3390/app15063348",
+        "title": "XSShield: Defending Against Stored XSS Attacks Using LLM-Based Semantic Understanding",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.3390/app15063348",
+        "relevant": false,
+        "hits": ["language model"]
+      },
+      {
+        "key": "10.30574/wjarr.2025.26.2.1832",
+        "title": "Benchmarking cross‑platform AI: Web Assembly, ONNX Runtime and TVM for Real‑Time Web, Mobile, and IoT Deployment",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.30574/wjarr.2025.26.2.1832",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.48550/arxiv.2604.04351",
+        "title": "Cognibit: From Digital Exhaustion to Real-World Connection Through Gamified Territory Control and LLM-Powered Twin Networking",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2604.04351",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.18653/v1/2025.tsar-1.7",
+        "title": "Efficient On-Device Text Simplification for Firefox with Synthetic Data Fine-Tuning",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.18653/v1/2025.tsar-1.7",
+        "relevant": true,
+        "hits": ["on-device", "quantization"]
+      },
+      {
+        "key": "10.36227/techrxiv.175502731.19924620/v1",
+        "title": "Integrating On-Device and Cloud Learning for Efficient AI Systems",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.36227/techrxiv.175502731.19924620/v1",
+        "relevant": true,
+        "hits": ["on-device", "inference"]
+      },
+      {
+        "key": "10.5281/zenodo.24184358",
+        "title": "A Zero-Dependency, Browser-Native Compute Pool for Heterogeneous and Untrusted Devices",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.24184358",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.48550/arxiv.2606.20295",
+        "title": "Token-Operations-Oriented Inference Optimization Techniques for Large Models",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2606.20295",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.36227/techrxiv.177203475.54045626/v1",
+        "title": "De-quantization Penalties for Interactive LLM Inference on Prosumer GPUs",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.36227/techrxiv.177203475.54045626/v1",
+        "relevant": true,
+        "hits": ["inference", "quantization", "language model"]
+      },
+      {
+        "key": "10.2139/ssrn.6146448",
+        "title": "Algorithmic Virtual Inertia: Dynamic Quantization of LLM Inference for Fast Frequency Response via Stochastic Impulse Control",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.6146448",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.2139/ssrn.7634934",
+        "title": "Algorithmic Virtual Inertia: Dynamic Quantization of LLM Inference for Fast Frequency Response via Stochastic Impulse Control",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.7634934",
+        "relevant": true,
+        "hits": ["inference", "quantization", "language model"]
+      },
+      {
+        "key": "10.2139/ssrn.6854700",
+        "title": "Weight-Only Quantization Does Not Always Save Energy: An Empirical Study of LLM Inference Across NVIDIA GPU Platforms",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.6854700",
+        "relevant": true,
+        "hits": ["inference", "quantization", "language model"]
+      },
+      {
+        "key": "10.36227/techrxiv.174286524.45842767/v1",
+        "title": "DOL-LLM - Optimizing Large Language Model Inference with Domain-Specific Adaptations and Efficiency Techniques via Quantization, Pruning, and Distillation",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.36227/techrxiv.174286524.45842767/v1",
+        "relevant": true,
+        "hits": ["inference", "quantization", "language model"]
+      },
+      {
+        "key": "10.1109/gaiss66401.2026.11779656",
+        "title": "Memory-Efficient On-Device LLM Inference on Android via Dynamic Quantization and ART GC Co-Design",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1109/gaiss66401.2026.11779656",
+        "relevant": true,
+        "hits": ["on-device", "inference", "quantization"]
+      },
+      {
+        "key": "10.1145/3858610.3859270",
+        "title": "High-Entropy String Hallucinations in LLM Inference: Quantization Sensitivity and Source-Constrained Decoding",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1145/3858610.3859270",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.2139/ssrn.6845541",
+        "title": "MemLLM: Zero-copy Shared Memory Interface for Unbounded Context Management in on-device LLM Inference",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.6845541",
+        "relevant": true,
+        "hits": ["on-device", "inference", "language model"]
+      },
+      {
+        "key": "10.1007/979-8-8688-2794-5_7",
+        "title": "Portability with WebAssembly and Native Runtimes",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1007/979-8-8688-2794-5_7",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/lca.2026.3659512",
+        "title": "De-Quantization Penalties for Interactive LLM Inference on Prosumer GPUs",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1109/lca.2026.3659512",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.23919/date69613.2026.11539596",
+        "title": "BOLD-Q: Blockwise Outlier-aware Logarithmic Dual-Bias Quantization for Hardware-Efficient LLM Inference",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.23919/date69613.2026.11539596",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.1145/3805621.3807631",
+        "title": "Balancing Compute in LLM Inference: Model Selection, Quantization, and Test-Time Scaling",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1145/3805621.3807631",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.23919/date64628.2025.10992912",
+        "title": "Cocktail: Chunk-Adaptive Mixed-Precision Quantization for Long-Context LLM Inference",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.23919/date64628.2025.10992912",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.18653/v1/2025.acl-long.531",
+        "title": "MoQAE: Mixed-Precision Quantization for Long-Context LLM Inference via Mixture of Quantization-Aware Experts",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.18653/v1/2025.acl-long.531",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.1109/icpc2t68221.2026.11646348",
+        "title": "SpecQuant – Speculative Decoding with Multi-Parent Quantization for Adaptive LLM Inference",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1109/icpc2t68221.2026.11646348",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.52202/079017-0040",
+        "title": "KVQuant: Towards 10 Million Context Length LLM Inference with KV Cache Quantization",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.52202/079017-0040",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.1007/979-8-8688-2794-5_2",
+        "title": "Why Device Independence Matters",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1007/979-8-8688-2794-5_2",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.18653/2026.emnlp-main.1524",
+        "title": "FAMPWQ: Fisher Information-based Adaptive Mixed Precision Weight Quantization for Effective LLM Inference",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.18653/2026.emnlp-main.1524",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.18653/2026.emnlp-main.1265",
+        "title": "PN-Mix: Pair-Norm Guided Mixed-Precision Key Cache Quantization for Efficient Long-Output LLM Inference",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.18653/2026.emnlp-main.1265",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.1109/dcc66757.2026.00068",
+        "title": "EmbdC: Error-Bounded Lossy Video Embedding Compression for On-Device LLM Inference",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1109/dcc66757.2026.00068",
+        "relevant": true,
+        "hits": ["on-device", "inference"]
+      },
+      {
+        "key": "10.1007/979-8-8688-2794-5",
+        "title": "Universal Microservices Architecture",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1007/979-8-8688-2794-5",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.18653/2026.groundlm-1.16",
+        "title": "Does Quantization Erode Grounding? A Faithfulness Audit of On-Device LLM Compression",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.18653/2026.groundlm-1.16",
+        "relevant": true,
+        "hits": ["on-device", "quantization", "language model"]
+      },
+      {
+        "key": "10.1109/ictc71249.2026.11797386",
+        "title": "Trigger Patience and Edge Generation Span for Device-Edge Collaborative LLM Inference",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1109/ictc71249.2026.11797386",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.1109/icc52391.2025.11161391",
+        "title": "Distributed on-Device LLM Inference with Over-the-Air Computation",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1109/icc52391.2025.11161391",
+        "relevant": true,
+        "hits": ["on-device", "inference"]
+      },
+      {
+        "key": "10.1109/icce67443.2026.11449769",
+        "title": "On-Device-First Hybrid LLM Inference on AI-PCs: Closing the Enterprise GenAI Divide",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1109/icce67443.2026.11449769",
+        "relevant": true,
+        "hits": ["on-device", "inference"]
+      },
+      {
+        "key": "10.1109/hpca68181.2026.11408453",
+        "title": "GyRot: Leveraging Hidden Synergy Between Rotation and Fine-Grained Group Quantization for Low-Bit LLM Inference",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1109/hpca68181.2026.11408453",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.2139/ssrn.6017945",
+        "title": "HybridCrypt-LLM: Lightweight Privacy for LLM Training and Inference",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.6017945",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.1109/hpca61900.2025.00112",
+        "title": "VQ-LLM: High-performance Code Generation for Vector Quantization Augmented LLM Inference",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1109/hpca61900.2025.00112",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.18653/2026.emnlp-industry.37",
+        "title": "Quantization Breaks the Format: How Weight Compression Undermines Chat Format Safety in On-Device LLM",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.18653/2026.emnlp-industry.37",
+        "relevant": true,
+        "hits": ["on-device", "quantization"]
+      },
+      {
+        "key": "10.1109/iceic64972.2025.10879617",
+        "title": "Enhancing Inference Performance of a Personalized Driver Assistance System through LLM Fine-Tuning and Quantization",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1109/iceic64972.2025.10879617",
+        "relevant": true,
+        "hits": ["inference", "quantization"]
+      },
+      {
+        "key": "10.48550/arxiv.2611.15302",
+        "title": "Browser Immune System (BIS): Innate and Adaptive Threat Detection in the Browser with a Cybersecurity Transformer",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2611.15302",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "automatic speech recognizer running in web browser",
+        "title": "Automatic speech recognizer running in web browser.",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.31449/inf.v50i14.10934",
+        "title": "A Lightweight BERT-Variant Optimized for WebGPU-Based Real-TimeInference in Web Browsers",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.31449/inf.v50i14.10934",
+        "relevant": true,
+        "hits": ["inference", "language model"]
+      },
+      {
+        "key": "10.18653/2026.aacl-demo.9",
+        "title": "LensLapse: In-Browser Logit Lens for Interactive Exploration of Language Model Training Dynamics",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.18653/2026.aacl-demo.9",
+        "relevant": true,
+        "hits": ["inference", "language model"]
+      },
+      {
+        "key": "10.5281/zenodo.24690055",
+        "title": "WebComfy Mobile: Zero-Leak Ephemeral-Worker Orchestration and Self-Healing Numerical Guards for In-Browser Mobile Diffusion DAGs",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.24690055",
+        "relevant": false,
+        "hits": ["language model"]
+      },
+      {
+        "key": "10.67149/yhjs2024.5/5wcbbc4m",
+        "title": "Precision versus Efficiency: A Quantized DistilBERT Framework for Automated Mental Health Text Triage",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.67149/yhjs2024.5/5wcbbc4m",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1038/s41598-025-14378-1",
+        "title": "Vision transformer framework for host based cryptojacking malware detection",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1038/s41598-025-14378-1",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.21275/sr26219113252",
+        "title": "WebGPU Accelerated Client-Side AI for Privacy Preserving Dermatological Diagnostics: Performance Benchmarking and Local Differential Privacy Integration",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.21275/sr26219113252",
+        "relevant": true,
+        "hits": ["on-device", "inference"]
+      },
+      {
+        "key": "10.48550/arxiv.2611.13814",
+        "title": "Swanada: Split-Encoder Capability-Routed Conformer CTC and Sub-30 MB On-Device Speech Recognition Across Twelve Scripts",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2611.13814",
+        "relevant": false,
+        "hits": ["on-device"]
+      },
+      {
+        "key": "10.36227/techrxiv.177015975.58711796/v1",
+        "title": "SecureOutbox: A Local-First, Context-Aware Browser-Extension Framework for Preventing Sensitive Data Exfiltration via Quantized Small Language Models",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.36227/techrxiv.177015975.58711796/v1",
+        "relevant": true,
+        "hits": ["on-device", "language model"]
+      },
+      {
+        "key": "10.1145/3366423.3380085",
+        "title": "MineThrottle: Defending against Wasm In-Browser Cryptojacking",
+        "year": 2020,
+        "source": "Crossref",
+        "doi": "10.1145/3366423.3380085",
+        "relevant": false,
+        "hits": ["wasm"]
+      },
+      {
+        "key": "10.1007/978-3-032-42929-2_11",
+        "title": "To WASM or Not to WASM: Evaluation of Browser Fingerprinting Defenses Under WASM Based Obfuscation",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-032-42929-2_11",
+        "relevant": false,
+        "hits": ["wasm"]
+      },
+      {
+        "key": "10.1145/3728725.3728743",
+        "title": "PPQformer: Privacy-Preserving Quantized Transformer for Efficient and Secure Inference.",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1145/3728725.3728743",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.1109/eecsi71504.2026.11801658",
+        "title": "Real-Time Browser-Based Phishing URL Detection with Low-Latency Transformer-Based Inference",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1109/eecsi71504.2026.11801658",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.1109/icoeca68095.2026.11485047",
+        "title": "Privacy-Preserving Medical Chatbot: A Local Deployment Framework using Parameter-Efficient Fine-Tuning and Quantized Inference",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1109/icoeca68095.2026.11485047",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.31979/etd.ffn9-m4gs",
+        "title": "Comparative Analysis of Adversarial Permeability in CPU-native, QAT and ONNX-based Quantized Transformer Models",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.31979/etd.ffn9-m4gs",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1163/1573-3912_islam_sim_7889",
+        "title": "Wasm",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.1163/1573-3912_islam_sim_7889",
+        "relevant": false,
+        "hits": ["wasm"]
+      },
+      {
+        "key": "10.1177/10943420251355115",
+        "title": "Characterization of quantized inference with transformer encoders on low power CPUs",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1177/10943420251355115",
+        "relevant": true,
+        "hits": ["inference", "quantization", "language model"]
+      },
+      {
+        "key": "10.1093/oed/9619948383",
+        "title": "wasm, n.",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1093/oed/9619948383",
+        "relevant": false,
+        "hits": ["wasm"]
+      },
+      {
+        "key": "10.1007/978-1-4842-7496-5_7",
+        "title": "Wasm and Kubernetes",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-7496-5_7",
+        "relevant": false,
+        "hits": ["wasm"]
+      },
+      {
+        "key": "10.2139/ssrn.6106673",
+        "title": "Development of A Vector-Quantized Transformer Autoencoder for Monitoring Bicycle Road Conditions",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.6106673",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.7717/peerj-cs.3899/table-103",
+        "title": "Algorithm 3: Host-based log anomaly detection with transformer inference.",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerj-cs.3899/table-103",
+        "relevant": false,
+        "hits": ["inference"]
+      },
+      {
+        "key": "10.1007/978-1-4842-7496-5_6",
+        "title": "Wasm Web Interface",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-7496-5_6",
+        "relevant": false,
+        "hits": ["wasm"]
+      },
+      {
+        "key": "10.1163/9789004206106_eifo_sim_7889",
+        "title": "Wasm",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.1163/9789004206106_eifo_sim_7889",
+        "relevant": false,
+        "hits": ["wasm"]
+      }
+    ]
+  },
+  "pipeline": {
+    "ok": true,
+    "error": null,
+    "includedCount": 30,
+    "collectedItems": 30,
+    "excludedCount": 0,
+    "sources": [
+      {
+        "name": "OpenAlex",
+        "ok": true,
+        "error": null,
+        "count": 30,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "arXiv",
+        "ok": true,
+        "error": null,
+        "count": 5,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "PubMed",
+        "ok": true,
+        "error": null,
+        "count": 0,
+        "cached": false,
+        "stale": false
+      }
+    ],
+    "elapsedMs": 1193,
+    "minutes": 0.02,
+    "included": [
+      {
+        "key": "10.1109/ipdpsw71298.2026.00120",
+        "title": "A Preliminary Study of LLM Inferencing on Sandboxed Environments for Jetson Edge Platforms",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1007/978-3-032-16851-1_25",
+        "title": "Generative Web with LLMs: A Privacy-First Architecture for Secure Personalisation on the Edge",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3788873",
+        "title": "A First Look at Bugs in LLM Inference Engines",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.61801/ouaess.2026.1.18",
+        "title": "Quantization Techniques for Efficient Inference of Large Language Models",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.18917040",
+        "title": "On-Device Large Language Model Inference at the Network Edge: Architecture, Optimization, and Cross-Platform Runtime Design",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3696410.3714553",
+        "title": "WeInfer: Unleashing the Power of WebGPU on LLM Inference in Web Browsers",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.23074716",
+        "title": "What the Kernel Sees: An Exploratory Study of Quantized LLM Inference on a 6 GB Consumer Laptop, and Pitfalls in Comparing Local Runtimes",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.34726/hss.2026.138985",
+        "title": "An Architecture for Web-Based Distributed LLM Inference",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2605.20706",
+        "title": "Llamas on the Web: Memory-Efficient, Performance-Portable, and Multi-Precision LLM Inference with WebGPU",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2607.23227",
+        "title": "INT8 Quantization Makes ARM Edge Inference Dispatch-Invariant",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.24587798",
+        "title": "Running speech recognition entirely in the browser: a measurement study of Whisper and Parakeet on WebGPU and WebAssembly",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3731569.3764814",
+        "title": "Pie: A Programmable Serving System for Emerging LLM Applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2506.03656",
+        "title": "Client-Side Zero-Shot LLM Inference for Comprehensive In-Browser URL Analysis",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.34726/hss.2026.138984",
+        "title": "Optimizing Distributed LLM Inference for Heterogeneous Workers through Dynamic Graph Partitioning",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.23939/acps2025.02.233",
+        "title": "A Comparative Study of Inference Frameworks for Node.js Microservices on Edge Devices",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.22898006",
+        "title": "Quantization, Memory Bandwidth Bottlenecks, and Speculative Decoding in Local Large Language Model (LLM) Inference: An Empirical Benchmark of 4-bit/8-bit Transformers (Llama 3, Mistral) on Consumer GPU, Apple Silicon, and Embedded NPU Architectures",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.55670/fpll.futech.5.2.2",
+        "title": "Edge-AI microservice orchestration for private, real-time generative FinTech applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.32604/jai.2026.092496",
+        "title": "Accuracy-Invisible Safety Degradation in a Compressed On-Device Prompt-Injection Classifier",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2605.29450",
+        "title": "Protecting On-Device AI Inference: A Systematic Review of Attacks and Defence Mechanisms",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2608.28950",
+        "title": "The Web-CLI: Verifiable Privacy for Tools, Models, and Inference Engines in the Browser",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2611.17526",
+        "title": "User-Schedulable Approximations for Quantized Tensor Programs",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1109/ccgrid68966.2026.00048",
+        "title": "SwiftBot: A Decentralized Platform for LLM-Powered Federated Robotic Task Execution",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1007/s10664-026-10865-9",
+        "title": "Green architectural tactics in ML-enabled systems: an LLM-based repository mining study",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3390/app15063348",
+        "title": "XSShield: Defending Against Stored XSS Attacks Using LLM-Based Semantic Understanding",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.30574/wjarr.2025.26.2.1832",
+        "title": "Benchmarking cross‑platform AI: Web Assembly, ONNX Runtime and TVM for Real‑Time Web, Mobile, and IoT Deployment",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2604.04351",
+        "title": "Cognibit: From Digital Exhaustion to Real-World Connection Through Gamified Territory Control and LLM-Powered Twin Networking",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.18653/v1/2025.tsar-1.7",
+        "title": "Efficient On-Device Text Simplification for Firefox with Synthetic Data Fine-Tuning",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.36227/techrxiv.175502731.19924620/v1",
+        "title": "Integrating On-Device and Cloud Learning for Efficient AI Systems",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.24184358",
+        "title": "A Zero-Dependency, Browser-Native Compute Pool for Heterogeneous and Untrusted Devices",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2606.20295",
+        "title": "Token-Operations-Oriented Inference Optimization Techniques for Large Models",
+        "source": "OpenAlex"
+      }
+    ]
+  },
+  "recall": {
+    "formula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数",
+    "matchedRelevant": 17,
+    "relevantPool": 47,
+    "value": 0.3617
+  },
+  "audit": {
+    "outboundAllowed": 109,
+    "outboundBlocked": 0
+  }
+}

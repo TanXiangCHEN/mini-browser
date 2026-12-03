@@ -1,0 +1,1108 @@
+{
+  "schema": "scholar-proxy-evidence-v1",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "task": {
+    "id": "R05",
+    "domain": "前端可视化",
+    "topic": "Vue 3 + ECharts 大数据量渲染",
+    "question": "Vue 3 ECharts large dataset visualization performance",
+    "keywords": ["echarts", "vue", "visualization", "performance", "canvas"],
+    "minHits": 2
+  },
+  "ranAt": "2026-12-03T03:44:57.069Z",
+  "proxy": {
+    "protocol": "逐条串行执行 queries（主查询 limit 30 + 改写查询 limit 15），合并去重得到代理候选池",
+    "queries": [
+      {
+        "query": "Vue 3 ECharts large dataset visualization performance",
+        "limit": 30,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 30,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 30
+          }
+        ],
+        "retrieved": 60
+      },
+      {
+        "query": "web chart rendering big dataset canvas performance",
+        "limit": 15,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 15,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 15
+          }
+        ],
+        "retrieved": 30
+      }
+    ],
+    "candidateCount": 90,
+    "relevantCount": 28,
+    "elapsedMs": 3747,
+    "minutes": 0.062,
+    "judgments": [
+      {
+        "key": "10.1016/j.visinf.2018.04.011",
+        "title": "ECharts: A declarative framework for rapid construction of web-based visualization",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "10.1016/j.visinf.2018.04.011",
+        "relevant": true,
+        "hits": ["echarts", "visualization", "performance", "canvas"]
+      },
+      {
+        "key": "10.1145/3576935",
+        "title": "Visualization and Visual Analytics Approaches for Image and Video Datasets: A Survey",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1145/3576935",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.1109/vis55277.2024.00011",
+        "title": "Counterpoint: Orchestrating Large-Scale Custom Animated Visualizations",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1109/vis55277.2024.00011",
+        "relevant": true,
+        "hits": ["visualization", "performance", "canvas"]
+      },
+      {
+        "key": "10.1109/access.2022.3205115",
+        "title": "A Comprehensive State-of-the-Art Survey on Data Visualization Tools: Research Developments, Challenges and Future Domain Specific Visualization Framework",
+        "year": 2022,
+        "source": "OpenAlex",
+        "doi": "10.1109/access.2022.3205115",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.1016/j.visinf.2021.12.003",
+        "title": "G6: A web-based library for graph visualization",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.1016/j.visinf.2021.12.003",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.3390/universe12030064",
+        "title": "SpecZoo: An AI-Powered Platform for Spectral Analysis and Visualization in Science and Education",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.3390/universe12030064",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.48550/arxiv.2412.10474",
+        "title": "CrossVIT-augmented Geospatial-Intelligence Visualization System for Tracking Economic Development Dynamics",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2412.10474",
+        "relevant": true,
+        "hits": ["vue", "visualization"]
+      },
+      {
+        "key": "10.1093/nar/gkae851",
+        "title": "PerturbAtlas: a comprehensive atlas of public genetic perturbation bulk RNA-seq datasets",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1093/nar/gkae851",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.34726/hss.2026.120863",
+        "title": "Comparative Evaluation of Business Analytics and Visualization Tools and Applications",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.34726/hss.2026.120863",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.1145/3776865.3776920",
+        "title": "Research on the Design of an Agricultural Visualization Risk Monitoring and Early Warning System Based on Three.js and Vue.js Technology",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1145/3776865.3776920",
+        "relevant": true,
+        "hits": ["vue", "visualization"]
+      },
+      {
+        "key": "10.7717/peerj-cs.1614",
+        "title": "Visual design of green information in urban environment based on global similarity calculation and multi-dimensional visualization technology",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.7717/peerj-cs.1614",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.3389/feart.2022.800924",
+        "title": "3D Visualization Monitoring and Early Warning System of a Tailings Dam—Gold Copper Mine Tailings Dam in Zijinshan, Fujian, China",
+        "year": 2022,
+        "source": "OpenAlex",
+        "doi": "10.3389/feart.2022.800924",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.48550/arxiv.2410.20746",
+        "title": "ElectionSim: Massive Population Election Simulation Powered by Large Language Model Driven Agents",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2410.20746",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1088/1742-6596/1544/1/012028",
+        "title": "Analysis decision-making system for aquaculture water quality based on deep learning",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "10.1088/1742-6596/1544/1/012028",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.62517/jike.202604128",
+        "title": "Design of Postgraduate Entrance Examination Recommendation Platform Based on Big Data and Ensemble Learning",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.62517/jike.202604128",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.3390/app14083149",
+        "title": "Intelligent Analysis System for Teaching and Learning Cognitive Engagement Based on Computer Vision in an Immersive Virtual Reality Environment",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.3390/app14083149",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1016/j.procs.2022.10.066",
+        "title": "Model Research of Visual Report Components",
+        "year": 2022,
+        "source": "OpenAlex",
+        "doi": "10.1016/j.procs.2022.10.066",
+        "relevant": false,
+        "hits": ["vue"]
+      },
+      {
+        "key": "10.1515/nleng-2025-0092",
+        "title": "A higher-performance big data-based movie recommendation system",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1515/nleng-2025-0092",
+        "relevant": true,
+        "hits": ["vue", "performance"]
+      },
+      {
+        "key": "10.1109/isctis65944.2025.11066028",
+        "title": "LSTM-based time series detection of abnormal electricity usage in smart meters",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1109/isctis65944.2025.11066028",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.21203/rs.3.rs-6601903/v1",
+        "title": "A Knowledge Graph Analytical Platform for Facial Phenotype-Genotype-Disease Associations in Rare Genetic Diseases",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.21203/rs.3.rs-6601903/v1",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/s10791-026-10726-5",
+        "title": "A web development method for transmission line O&M components based on multi-source data sensing and deep reinforcement learning algorithms",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1007/s10791-026-10726-5",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1080/27525783.2023.12519327",
+        "title": "REVISED A quick response data collection and management system for digital twin production line based on cloud-fog-edge computing collaboration [version 2; peer review: 2 approved, 3 approved with reservations]",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1080/27525783.2023.12519327",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1093/nar/gkaa796",
+        "title": "TCRdb: a comprehensive database for T-cell receptor sequences with powerful search function",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "10.1093/nar/gkaa796",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/s11069-024-07063-5",
+        "title": "Balancing method for landslide monitoring samples and construction of an early warning system",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1007/s11069-024-07063-5",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1186/s13321-025-01095-0",
+        "title": "TraceMetrix: a traceable metabolomics interactive analysis platform",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1186/s13321-025-01095-0",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1145/3724154.3724186",
+        "title": "Research on AI-Based Financial Intelligent Decision-Making System",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1145/3724154.3724186",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.21203/rs.3.rs-3986573/v1",
+        "title": "Construction and Application of Intelligent Landslide Warning System Based on Fusion of Multiple Source Data",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.21203/rs.3.rs-3986573/v1",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1145/3776942.3776989",
+        "title": "An Efficient Spark-Based Framework for E-Commerce Data Analysis and Processing",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1145/3776942.3776989",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "aastaaruannete tulevikku suunatud avalduste meelestatuse anal s suurte keelemudelite abil",
+        "title": "Aastaaruannete tulevikku suunatud avalduste meelestatuse analüüs suurte keelemudelite abil",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.48550/arxiv.2303.17930",
+        "title": "JobHam-place with smart recommend job options and candidate filtering options",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2303.17930",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/eebda56825.2023.10090728",
+        "title": "Design and Implementation of Epidemic Big Data Visualization Platform Based on Vue + ECharts",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1109/eebda56825.2023.10090728",
+        "relevant": true,
+        "hits": ["echarts", "vue", "visualization"]
+      },
+      {
+        "key": "10.62517/jbdc.202501428",
+        "title": "ECharts-Based Visualization of the Entire Operation Link for Homestay Platforms",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.62517/jbdc.202501428",
+        "relevant": true,
+        "hits": ["echarts", "visualization"]
+      },
+      {
+        "key": "10.1117/12.3012358",
+        "title": "The professional group development monitoring platform of double height plan based on Echarts+Vue+Element-UI",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1117/12.3012358",
+        "relevant": true,
+        "hits": ["echarts", "vue"]
+      },
+      {
+        "key": "10.32614/cran.package.echarty",
+        "title": "echarty: Minimal R/Shiny Interface to JavaScript Library 'ECharts'",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.echarty",
+        "relevant": false,
+        "hits": ["echarts"]
+      },
+      {
+        "key": "10.7717/peerj-cs.2911/fig-6",
+        "title": "Figure 6: Integrated gradients (IG) visualization of the proposed framework’s performance on the ETHOS dataset.",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerj-cs.2911/fig-6",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.7717/peerj-cs.2911/fig-4",
+        "title": "Figure 4: Integrated gradients (IG) visualization of the proposed framework’s performance on the GAB dataset.",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerj-cs.2911/fig-4",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.7717/peerj-cs.2911/fig-5",
+        "title": "Figure 5: Integrated gradients (IG) visualization of the proposed framework’s performance on the Twitter dataset.",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerj-cs.2911/fig-5",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.1109/dipca70202.2026.11565985",
+        "title": "ECharts-SynChart: A Synthetic Chart Dataset with Code-Level Augmentation for Chart Type Classification",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1109/dipca70202.2026.11565985",
+        "relevant": false,
+        "hits": ["echarts"]
+      },
+      {
+        "key": "10.32604/jbd.2020.01001",
+        "title": "Visualization Research and Application of Water Quality Monitoring Data Based on Echarts",
+        "year": 2020,
+        "source": "Crossref",
+        "doi": "10.32604/jbd.2020.01001",
+        "relevant": true,
+        "hits": ["echarts", "visualization"]
+      },
+      {
+        "key": "10.1109/pacificvis.2008.4475463",
+        "title": "Optimizing Parallel Performance of Streamline Visualization for Large Distributed Flow Datasets",
+        "year": 2008,
+        "source": "Crossref",
+        "doi": "10.1109/pacificvis.2008.4475463",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.1037/e578802012-017",
+        "title": "Potential performance costs associated with large-format tiled displays for surgical visualization",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.1037/e578802012-017",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.31390/gradschool_dissertations.3906",
+        "title": "Adaptive remote visualization system with optimized network performance for large scale scientific data",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.31390/gradschool_dissertations.3906",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.1109/cei52496.2021.9574521",
+        "title": "The Trend of Research on Alzheimer's Disease based on Bibliometrics and Visualization using Echarts",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.1109/cei52496.2021.9574521",
+        "relevant": true,
+        "hits": ["echarts", "visualization"]
+      },
+      {
+        "key": "10.1145/3776865.3776878",
+        "title": "Blender+Echarts based Hainan Tropical Rainforest Ecotourism Visualization Platform",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1145/3776865.3776878",
+        "relevant": true,
+        "hits": ["echarts", "visualization"]
+      },
+      {
+        "key": "10.32614/cran.package.echarts4r",
+        "title": "echarts4r: Create Interactive Graphs with 'Echarts JavaScript' Version 6",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.echarts4r",
+        "relevant": false,
+        "hits": ["echarts"]
+      },
+      {
+        "key": "10.62051/nq8zkq20",
+        "title": "Design and Implementation of a Microblog Public Opinion Visualization System Based on Flask and ECharts",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.62051/nq8zkq20",
+        "relevant": true,
+        "hits": ["echarts", "visualization"]
+      },
+      {
+        "key": "10.1007/s12650-014-0260-z",
+        "title": "Adaptive fused visualization for large-scale blood flow dataset with particle-based rendering",
+        "year": 2014,
+        "source": "Crossref",
+        "doi": "10.1007/s12650-014-0260-z",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.7717/peerj-cs.3704/fig-9",
+        "title": "Figure 9: Visualization of experimental results (A) Visualization of experimental results on the BDD100K dataset (B) Visualization of experimental results on the SODA10M dataset.",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerj-cs.3704/fig-9",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.1037/e577932012-004",
+        "title": "Strategy, spatial visualization ability, and performance on website navigation",
+        "year": 2007,
+        "source": "Crossref",
+        "doi": "10.1037/e577932012-004",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.1109/ldav.2015.7348074",
+        "title": "Exploring tradeoffs between power and performance for a scientific visualization algorithm",
+        "year": 2015,
+        "source": "Crossref",
+        "doi": "10.1109/ldav.2015.7348074",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.1037/e536982012-711",
+        "title": "Perception of meter in music performance",
+        "year": 1997,
+        "source": "Crossref",
+        "doi": "10.1037/e536982012-711",
+        "relevant": false,
+        "hits": ["performance"]
+      },
+      {
+        "key": "10.33915/etd.5928",
+        "title": "Evaluating the Performance of a Large-Scale Facial Image Dataset Using Agglomerated Match Score Statistics",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.33915/etd.5928",
+        "relevant": false,
+        "hits": ["performance"]
+      },
+      {
+        "key": "10.70010/ugqk5704",
+        "title": "Performance acoustique des alarmes de recul tonales et large bande en milieu ouvert en vue d’une utilisation optimale",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.70010/ugqk5704",
+        "relevant": true,
+        "hits": ["vue", "performance"]
+      },
+      {
+        "key": "10.7717/peerj-cs.3593/fig-13",
+        "title": "Figure 13: Visualization of dataset statistics.",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerj-cs.3593/fig-13",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.1109/iiki.2016.19",
+        "title": "Correlation and Visualization Analysis of Large Scale Dataset GDELT",
+        "year": 2016,
+        "source": "Crossref",
+        "doi": "10.1109/iiki.2016.19",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.1109/cibcb.2012.6217228",
+        "title": "Collaboration visualization on large dataset for protein-protein interaction network",
+        "year": 2012,
+        "source": "Crossref",
+        "doi": "10.1109/cibcb.2012.6217228",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.1037/e449772006-001",
+        "title": "Computer Aided Systems Human Engineering: Performance Visualization System--A Hypermedia Tool for Designers",
+        "year": 1997,
+        "source": "Crossref",
+        "doi": "10.1037/e449772006-001",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.1037/e501372016-001",
+        "title": "Large-scale analyses of non-word performance provide insight into lexical processing",
+        "year": 2015,
+        "source": "Crossref",
+        "doi": "10.1037/e501372016-001",
+        "relevant": false,
+        "hits": ["performance"]
+      },
+      {
+        "key": "10.7554/elife.37701.006",
+        "title": "Figure 2—figure supplement 3. Reproducibility of clusters across biological replicates.",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7554/elife.37701.006",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1016/j.procs.2015.06.065",
+        "title": "Hardware Accelerated Multi-coordinate Viewing Framework for Volumetric Visualization of Large 3D Medical Dataset",
+        "year": 2015,
+        "source": "Crossref",
+        "doi": "10.1016/j.procs.2015.06.065",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "line charts through canvas and svg using water related data drawing graphics on a web page",
+        "title": "Line charts through Canvas and SVG using water-related data : Drawing graphics on a web page",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["canvas"]
+      },
+      {
+        "key": "html canvas feature between constructive applications and security risks",
+        "title": "HTML Canvas Feature: Between Constructive Applications and Security Risks",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["canvas"]
+      },
+      {
+        "key": "10.3390/rs11212508",
+        "title": "An Integrated Approach to 3D Web Visualization of Cultural Heritage Heterogeneous Datasets",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.3390/rs11212508",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "interactive visual analytics of big data a web based approach",
+        "title": "Interactive Visual Analytics of Big Data - a Web-Based Approach",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "querying json and xml performance evaluation of querying tools for offline enabled web applications",
+        "title": "Querying JSON and XML : Performance evaluation of querying tools for offline-enabled web applications",
+        "year": 2012,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["performance", "canvas"]
+      },
+      {
+        "key": "10.1093/bioinformatics/btx752",
+        "title": "Reactome diagram viewer: data structures and strategies to boost performance",
+        "year": 2017,
+        "source": "OpenAlex",
+        "doi": "10.1093/bioinformatics/btx752",
+        "relevant": true,
+        "hits": ["visualization", "performance", "canvas"]
+      },
+      {
+        "key": "10.1109/tvcg.2018.2865141",
+        "title": "A Declarative Rendering Model for Multiclass Density Maps",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "10.1109/tvcg.2018.2865141",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "top tools for data visualisation in web development a performance first approach",
+        "title": "Top tools for Data Visualisation in web development : a performance first approach",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["performance"]
+      },
+      {
+        "key": "visualizations for the web",
+        "title": "Visualizations for the Web",
+        "year": 2009,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "study of earth observation business models by means of the business model canvas methodology",
+        "title": "Study of earth observation business models by means of the Business Model Canvas methodology",
+        "year": 2017,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["canvas"]
+      },
+      {
+        "key": "10.3390/ijgi5060088",
+        "title": "Global-Scale Resource Survey and Performance Monitoring of Public OGC Web Map Services",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "10.3390/ijgi5060088",
+        "relevant": false,
+        "hits": ["performance"]
+      },
+      {
+        "key": "10.1145/3173574.3174168",
+        "title": "Beagle: Automated Extraction and Interpretation of Visualizations from the Web",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "10.1145/3173574.3174168",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.3390/app15052782",
+        "title": "The Implementation of a WebGPU-Based Volume Rendering Framework for Interactive Visualization of Ocean Scalar Data",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.3390/app15052782",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.1109/mcg.2016.100",
+        "title": "Using Gap Charts to Visualize the Temporal Evolution of Ranks and Scores",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "10.1109/mcg.2016.100",
+        "relevant": true,
+        "hits": ["visualization", "performance"]
+      },
+      {
+        "key": "10.1109/tvcg.2023.3327354",
+        "title": "Mystique: Deconstructing SVG Charts for Layout Reuse",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1109/tvcg.2023.3327354",
+        "relevant": false,
+        "hits": ["visualization"]
+      },
+      {
+        "key": "10.31979/etd.bd4c-tyfd",
+        "title": "DART",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.31979/etd.bd4c-tyfd",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-3-642-22233-7_23",
+        "title": "Parallel Distributed Rendering of HTML5 Canvas Elements",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-642-22233-7_23",
+        "relevant": false,
+        "hits": ["canvas"]
+      },
+      {
+        "key": "10.7717/peerj-cs.2626/fig-14",
+        "title": "Figure 14: Scatter chart comparison of model performance on balanced dataset.",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerj-cs.2626/fig-14",
+        "relevant": false,
+        "hits": ["performance"]
+      },
+      {
+        "key": "10.1515/9781936420629-006",
+        "title": "Chapter 4: Rendering Basic 2D Shapes in HTML5 Canvas",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.1515/9781936420629-006",
+        "relevant": false,
+        "hits": ["canvas"]
+      },
+      {
+        "key": "10.3030/769623",
+        "title": "",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.3030/769623",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.13052/jwe1540-9589.21311",
+        "title": "Modern Web Frameworks: A Comparison of Rendering Performance",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.13052/jwe1540-9589.21311",
+        "relevant": true,
+        "hits": ["vue", "performance"]
+      },
+      {
+        "key": "10.3846/btp.2022.16916",
+        "title": "IDEA MANAGEMENT CANVAS: BIG PICTURE OF WEB-BASED IDEA MANAGEMENT MODELS",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.3846/btp.2022.16916",
+        "relevant": false,
+        "hits": ["canvas"]
+      },
+      {
+        "key": "10.5406/illinois/9780252040023.003.0004",
+        "title": "The Spider Web Chart",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.5406/illinois/9780252040023.003.0004",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/ms.2025.3557515",
+        "title": "Accelerating Web 3D Rendering Performance",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1109/ms.2025.3557515",
+        "relevant": false,
+        "hits": ["performance"]
+      },
+      {
+        "key": "10.1051/matecconf/20167709003",
+        "title": "3D Web-based HMI with WebGL Rendering Performance",
+        "year": 2016,
+        "source": "Crossref",
+        "doi": "10.1051/matecconf/20167709003",
+        "relevant": false,
+        "hits": ["performance"]
+      },
+      {
+        "key": "10.1007/978-1-4302-6536-8_19",
+        "title": "HTML5 Real-Time Rendering: Using the <canvas> Tag",
+        "year": 2016,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4302-6536-8_19",
+        "relevant": false,
+        "hits": ["canvas"]
+      },
+      {
+        "key": "10.55277/researchhub.dhhf91n6",
+        "title": "Big-O Complexity chart",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.55277/researchhub.dhhf91n6",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1145/1274871.1274874",
+        "title": "Modeling with rendering primitives",
+        "year": 2007,
+        "source": "Crossref",
+        "doi": "10.1145/1274871.1274874",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.7554/elife.14034.012",
+        "title": "Video 1. 3D rendering of HCR dataset.",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7554/elife.14034.012",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.7717/peerj.18850/fig-1",
+        "title": "Figure 1: Dataset selection flow chart.",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerj.18850/fig-1",
+        "relevant": false,
+        "hits": []
+      }
+    ]
+  },
+  "pipeline": {
+    "ok": true,
+    "error": null,
+    "includedCount": 30,
+    "collectedItems": 30,
+    "excludedCount": 0,
+    "sources": [
+      {
+        "name": "OpenAlex",
+        "ok": true,
+        "error": null,
+        "count": 30,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "arXiv",
+        "ok": true,
+        "error": null,
+        "count": 5,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "PubMed",
+        "ok": true,
+        "error": null,
+        "count": 0,
+        "cached": false,
+        "stale": false
+      }
+    ],
+    "elapsedMs": 1417,
+    "minutes": 0.024,
+    "included": [
+      {
+        "key": "10.1016/j.visinf.2018.04.011",
+        "title": "ECharts: A declarative framework for rapid construction of web-based visualization",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3576935",
+        "title": "Visualization and Visual Analytics Approaches for Image and Video Datasets: A Survey",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1109/vis55277.2024.00011",
+        "title": "Counterpoint: Orchestrating Large-Scale Custom Animated Visualizations",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1109/access.2022.3205115",
+        "title": "A Comprehensive State-of-the-Art Survey on Data Visualization Tools: Research Developments, Challenges and Future Domain Specific Visualization Framework",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1016/j.visinf.2021.12.003",
+        "title": "G6: A web-based library for graph visualization",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3390/universe12030064",
+        "title": "SpecZoo: An AI-Powered Platform for Spectral Analysis and Visualization in Science and Education",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2412.10474",
+        "title": "CrossVIT-augmented Geospatial-Intelligence Visualization System for Tracking Economic Development Dynamics",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1093/nar/gkae851",
+        "title": "PerturbAtlas: a comprehensive atlas of public genetic perturbation bulk RNA-seq datasets",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.34726/hss.2026.120863",
+        "title": "Comparative Evaluation of Business Analytics and Visualization Tools and Applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3776865.3776920",
+        "title": "Research on the Design of an Agricultural Visualization Risk Monitoring and Early Warning System Based on Three.js and Vue.js Technology",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.7717/peerj-cs.1614",
+        "title": "Visual design of green information in urban environment based on global similarity calculation and multi-dimensional visualization technology",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3389/feart.2022.800924",
+        "title": "3D Visualization Monitoring and Early Warning System of a Tailings Dam—Gold Copper Mine Tailings Dam in Zijinshan, Fujian, China",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2410.20746",
+        "title": "ElectionSim: Massive Population Election Simulation Powered by Large Language Model Driven Agents",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1088/1742-6596/1544/1/012028",
+        "title": "Analysis decision-making system for aquaculture water quality based on deep learning",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.62517/jike.202604128",
+        "title": "Design of Postgraduate Entrance Examination Recommendation Platform Based on Big Data and Ensemble Learning",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3390/app14083149",
+        "title": "Intelligent Analysis System for Teaching and Learning Cognitive Engagement Based on Computer Vision in an Immersive Virtual Reality Environment",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1016/j.procs.2022.10.066",
+        "title": "Model Research of Visual Report Components",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1515/nleng-2025-0092",
+        "title": "A higher-performance big data-based movie recommendation system",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1109/isctis65944.2025.11066028",
+        "title": "LSTM-based time series detection of abnormal electricity usage in smart meters",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.21203/rs.3.rs-6601903/v1",
+        "title": "A Knowledge Graph Analytical Platform for Facial Phenotype-Genotype-Disease Associations in Rare Genetic Diseases",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1007/s10791-026-10726-5",
+        "title": "A web development method for transmission line O&M components based on multi-source data sensing and deep reinforcement learning algorithms",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1080/27525783.2023.12519327",
+        "title": "REVISED A quick response data collection and management system for digital twin production line based on cloud-fog-edge computing collaboration [version 2; peer review: 2 approved, 3 approved with reservations]",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1093/nar/gkaa796",
+        "title": "TCRdb: a comprehensive database for T-cell receptor sequences with powerful search function",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1007/s11069-024-07063-5",
+        "title": "Balancing method for landslide monitoring samples and construction of an early warning system",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1186/s13321-025-01095-0",
+        "title": "TraceMetrix: a traceable metabolomics interactive analysis platform",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3724154.3724186",
+        "title": "Research on AI-Based Financial Intelligent Decision-Making System",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.21203/rs.3.rs-3986573/v1",
+        "title": "Construction and Application of Intelligent Landslide Warning System Based on Fusion of Multiple Source Data",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3776942.3776989",
+        "title": "An Efficient Spark-Based Framework for E-Commerce Data Analysis and Processing",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "aastaaruannete tulevikku suunatud avalduste meelestatuse anal s suurte keelemudelite abil",
+        "title": "Aastaaruannete tulevikku suunatud avalduste meelestatuse analüüs suurte keelemudelite abil",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2303.17930",
+        "title": "JobHam-place with smart recommend job options and candidate filtering options",
+        "source": "OpenAlex"
+      }
+    ]
+  },
+  "recall": {
+    "formula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数",
+    "matchedRelevant": 7,
+    "relevantPool": 28,
+    "value": 0.25
+  },
+  "audit": {
+    "outboundAllowed": 61,
+    "outboundBlocked": 0
+  }
+}

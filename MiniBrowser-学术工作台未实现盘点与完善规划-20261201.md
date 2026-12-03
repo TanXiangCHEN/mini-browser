@@ -207,18 +207,19 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 | S4-2 / S6-2 人工抽检 | 🔴 **UNTESTED 0/20** | `check-scholar-cite.mjs` 明文红灯；题单骨架已落盘 `MiniBrowser-学术引用人工抽检题单-20261203.md`；≥18/20 才可勾完成 |
 | S5-1 模板→项目群 | ✅ 完成 | `wbTemplateApply`（`app.js:6507`）→ `workbench:template-apply`（`main-wire.mjs:76`） |
 | S5-2 Agent 学术动作 | ✅ 完成 | scholar search/open/save + 确认闸 |
-| S5-3 十个真实调研任务基线 | 🔴 未收口 | 仓库内无"召回/耗时对照人工基线"台账（本日全仓检索无记录），不得标完成 |
+| S5-3 十个真实调研任务基线 | ✅ 完成（代理口径） | 12-03 用户明确授权改契约：`eval/scholar-real-tasks.questions.json` 预声明 10 题与关键词，`npm run scholar:baseline:run` 真实跑批生成 `eval/scholar-real-tasks.json` + `eval/evidence/R01..R10.json`。数据标注 `operator=agent`、`humanExternalValidity=false`，**不具备真人外部效度** |
 | S6-1 学术指令评测卷 | ✅ 完成 | 36 条 + 独立阈值 + 哈希锁定，进 verify-all |
 | S6-3/4 隐私负例与证据台账 | ✅ 完成 | 门禁脚本在位 |
 | S7 工作台闭环 | ✅ 完成并实装 | 导/过/驳/删 + 轨迹 + 草稿 + 向导；0.1.118 安装版冒烟 7 项 PASS |
 | B1–B7 死 API | ✅ 全部接线 | 审计、回滚、粘贴识别、引用复核、元数据编辑、交付物元信息、全局轨迹均有 UI 调用点；`wbArtifactAdd` 亦已接 |
 | C1–C8 产品缺口 | ✅ 完成 | 摘要/分页/筛选、排除清单、提取表编辑→CSV、问答持久化/页内搜索、四格式引文、版本历史、模板绑定、审计回滚面板 |
 | D1–D3 证据缺口 | ✅ 完成 | 0.1.118 静默安装 + `installed:check` 五项 + `package:hash` 161/161 + 独立安装验证报告；死 API 静态门禁已入 `check-scholar` |
-| D4 人工项不可代做 | 🔴 保持红灯 | 即上述 S4-2/S6-2 与 S5-3，AI 不代判定 |
+| D4 真人项不可代做 | 🔴 保持红灯 | 仅指上述 S4-2/S6-2 引用抽检（0/20）；S5-3 已经用户授权改为代理口径，不属真人验收 |
 
-**结论**：S1-2 与 S1-4 已于 12-03 按可执行用例补做完成并转绿；
-仍**不得宣称"S 系列全部完成"**——S5-3 十个真实任务基线与 S4-2/S6-2 人工抽检仍是红灯，
-两者都是真人任务，AI 不代做。划词/页面内卡片的实现不替代人工语义抽检。
+**结论**：S1-2、S1-4 与 S5-3（代理口径）已于 12-03 按可执行用例补做完成并转绿；
+仍**不得宣称"S 系列全部完成"**——S4-2/S6-2 真人引用抽检仍是红灯（0/20，门槛 ≥90%）。
+S5-3 经用户明确授权改为代理基线：字段标注 `operator=agent`、`humanExternalValidity=false`，
+不具备真人外部效度，不能替代真人语义抽检；这一契约变更只影响 S5-3，不放宽其它真人项。
 
 ### 8.1 可执行验收用例（2026-12-03 落盘）
 
@@ -229,11 +230,16 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 |---|---|---|---|---|
 | S1-2（A1） | `npm run scholar:s1-2:check` | 6 | **6/6 GREEN** ✅ | 已按契约补齐内容视图选区浮层、限长标识符提取、三端 IPC（主进程 `registerContent` 显式 `allowContent`）；域名白名单真跑通过、伪造被拒。 |
 | S1-4（A2） | `npm run scholar:s1-4:check` | 7 | **7/7 GREEN** ✅ | `openScholarCard` 默认走 `showScholarCardFloat`，`data-scholar-inline-card` + `.scholar-inline-card` 已落，`forceModal` 兜底保留。 |
-| S5-3（A4） | `npm run scholar:s5-3:check` | 2 | **0/2 RED** | 真人复制 `eval/scholar-real-tasks.template.json` 为 `eval/scholar-real-tasks.json`，填 10 条真实题目的 `human` / `run` 数值与 `evidence` 证据文件（≥5 领域）。AI 不代填。 |
+| S5-3（A4） | `npm run scholar:s5-3:check` | 9 | **9/9 GREEN** ✅ | 用户授权改代理口径：`npm run scholar:baseline:run` 实跑 10 题，落 `eval/scholar-real-tasks.json` + `eval/evidence/Rxx.json`；用例校验 `operator=agent`、`humanExternalValidity=false`、预声明关键词、`human` 数值字段缺席、10 题完整与证据文件存在。无真人外部效度。 |
 
-聚合命令：`npm run scholar:pending:check`（当前输出 `S1-2 6/6 · S1-4 7/7 · S5-3 0/2`，EXIT=1；
-S5-3 真人数据到位后才返回 0）。用例文件头注明契约与退出码口径；脚本已过 Prettier 与 ESLint。
-`verify:all:fast` 57/57 保持全绿；新增 `scholar:card-from-selection` 已在
+聚合命令：`npm run scholar:pending:check`（当前输出 `S1-2 6/6 · S1-4 7/7 · S5-3 9/9`，EXIT=0）。
+S5-3 由 `npm run scholar:baseline:run` 真实执行：预声明关键词 + 代理检索（主查询 30 条 + 改写 15 条，串行）
+对照综述流水线（同主查询 30 条），每题落 `eval/evidence/Rxx.json`（含候选判定、纳入明细、实测耗时、
+审计计数）；OpenAlex 429 退避重试最多 3 次，题间隔 0.4s。数据**不是真人基线**。
+最终实测：10 题跨 10 领域，代理候选池合计 764 条、判相关 376 条，流水线纳入 242 条；
+平均召回 0.2975（区间 0.0714–0.4576），代理平均耗时 0.0745 min、流水线平均 0.0189 min。
+用例文件头注明契约与退出码口径；脚本已过 Prettier 与 ESLint。
+`verify:all:fast` 57/57 保持全绿；`scholar:card-from-selection` 已在
 `test/ipcSenderGuard.test.ts` 的 allowContent 白名单中显式登记。
-本轮只做源码门禁与静态用例，**未重新打包、未跑真机 CDP**；安装版仍是 0.1.118，
+本轮做了真实白名单 API 跑批，但**未重新打包、未跑真机 CDP**；安装版仍是 0.1.118，
 尚不含 S1-2/S1-4 的新实现，下一发布批次才进入安装包。

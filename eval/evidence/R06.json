@@ -1,0 +1,892 @@
+{
+  "schema": "scholar-proxy-evidence-v1",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "task": {
+    "id": "R06",
+    "domain": "中文信息处理",
+    "topic": "中文人名拼音转写",
+    "question": "Chinese personal name transliteration pinyin romanization",
+    "keywords": ["chinese", "name", "pinyin", "transliteration", "romanization"],
+    "minHits": 2
+  },
+  "ranAt": "2026-12-03T03:45:02.191Z",
+  "proxy": {
+    "protocol": "逐条串行执行 queries（主查询 limit 30 + 改写查询 limit 15），合并去重得到代理候选池",
+    "queries": [
+      {
+        "query": "Chinese personal name transliteration pinyin romanization",
+        "limit": 30,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 30,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 30
+          }
+        ],
+        "retrieved": 60
+      },
+      {
+        "query": "Chinese name romanization pinyin English transliteration",
+        "limit": 15,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 15,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 15
+          }
+        ],
+        "retrieved": 30
+      }
+    ],
+    "candidateCount": 66,
+    "relevantCount": 59,
+    "elapsedMs": 3780,
+    "minutes": 0.063,
+    "judgments": [
+      {
+        "key": "10.1515/9781503638587-003",
+        "title": "A Note on Names and Transliterations",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1515/9781503638587-003",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.7312/chin20998-002",
+        "title": "A Note on Transliteration",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.7312/chin20998-002",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.1515/9781503620094-003",
+        "title": "A Note on Transliteration and Usage",
+        "year": 2003,
+        "source": "OpenAlex",
+        "doi": "10.1515/9781503620094-003",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration"]
+      },
+      {
+        "key": "10.1515/9783110740189-202",
+        "title": "Note on Romanization",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.1515/9783110740189-202",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.2307/jj.18252608.4",
+        "title": "Transliteration and Word Order",
+        "year": 2008,
+        "source": "OpenAlex",
+        "doi": "10.2307/jj.18252608.4",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.1515/9783110607642-203",
+        "title": "Transliteration and Orthography",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.1515/9783110607642-203",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration"]
+      },
+      {
+        "key": "10.1515/9783110607741-205",
+        "title": "Transliteration and Orthography",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.1515/9783110607741-205",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration"]
+      },
+      {
+        "key": "10.7312/zhon19262-002",
+        "title": "A NOTE ON ROMANIZATION",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.7312/zhon19262-002",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.59962/9780774856119-004",
+        "title": "Note on Romanization",
+        "year": 2009,
+        "source": "OpenAlex",
+        "doi": "10.59962/9780774856119-004",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.1515/9783110607628-205",
+        "title": "Transliteration and Orthography",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1515/9783110607628-205",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration"]
+      },
+      {
+        "key": "10.1515/9781503636255-005",
+        "title": "Notes on Romanization and Currencies",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1515/9781503636255-005",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.59962/9780774837804-002",
+        "title": "A Note on Romanization",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "10.59962/9780774837804-002",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.3115/980691.980789",
+        "title": "Automatic English-Chinese name transliteration for development of multilingual resources",
+        "year": 1998,
+        "source": "OpenAlex",
+        "doi": "10.3115/980691.980789",
+        "relevant": true,
+        "hits": ["chinese", "name", "transliteration"]
+      },
+      {
+        "key": "10.1515/9781438461694-002",
+        "title": "A Note on Romanization",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "10.1515/9781438461694-002",
+        "relevant": true,
+        "hits": ["chinese", "name", "romanization"]
+      },
+      {
+        "key": "10.1515/9781501766947-004",
+        "title": "Note on Transliteration",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1515/9781501766947-004",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.5287/ora-8j4ve400o",
+        "title": "The use of romanized Chinese by first- and second-grade pupils: challenges in learning pinyin",
+        "year": 2017,
+        "source": "OpenAlex",
+        "doi": "10.5287/ora-8j4ve400o",
+        "relevant": true,
+        "hits": ["chinese", "pinyin"]
+      },
+      {
+        "key": "10.1515/9781898823438-003",
+        "title": "Name Conventions",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "10.1515/9781898823438-003",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.32996/ijels.2022.4.4.11",
+        "title": "Variant Transliterations of the Same Arabic Personal Names on Facebook",
+        "year": 2022,
+        "source": "OpenAlex",
+        "doi": "10.32996/ijels.2022.4.4.11",
+        "relevant": true,
+        "hits": ["name", "transliteration"]
+      },
+      {
+        "key": "10.4324/9781032629407-7",
+        "title": "Listening in Pinyin",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.4324/9781032629407-7",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin"]
+      },
+      {
+        "key": "10.3115/980432.980789",
+        "title": "Automatic English-Chinese name transliteration for development of multilingual resources",
+        "year": 1998,
+        "source": "OpenAlex",
+        "doi": "10.3115/980432.980789",
+        "relevant": true,
+        "hits": ["chinese", "name", "transliteration"]
+      },
+      {
+        "key": "10.3115/1699571.1699599",
+        "title": "Can Chinese phonemes improve machine transliteration? a comparative study of English-to-Chinese transliteration models",
+        "year": 2009,
+        "source": "OpenAlex",
+        "doi": "10.3115/1699571.1699599",
+        "relevant": true,
+        "hits": ["chinese", "transliteration"]
+      },
+      {
+        "key": "10.20961/maobi.v2i1.86231",
+        "title": "Bridging Language Gaps: A Dive Into Cross-Lingual Named Entity Transliteration in Chinese",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.20961/maobi.v2i1.86231",
+        "relevant": true,
+        "hits": ["chinese", "name", "transliteration"]
+      },
+      {
+        "key": "10.3115/1699705.1699738",
+        "title": "Maximum N-gram HMM-based name transliteration: experiment in NEWS 2009 on English-Chinese corpus",
+        "year": 2009,
+        "source": "OpenAlex",
+        "doi": "10.3115/1699705.1699738",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration"]
+      },
+      {
+        "key": "final report on pinyin conversion by the ceal pinyin liaison group",
+        "title": "Final Report on Pinyin Conversion by the CEAL Pinyin Liaison Group",
+        "year": 2000,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["pinyin"]
+      },
+      {
+        "key": "10.1179/nam.1987.35.1.8",
+        "title": "Personal Names in Chinese",
+        "year": 1987,
+        "source": "OpenAlex",
+        "doi": "10.1179/nam.1987.35.1.8",
+        "relevant": true,
+        "hits": ["chinese", "name"]
+      },
+      {
+        "key": "pinyin conversion reports",
+        "title": "Pinyin Conversion Reports",
+        "year": 1998,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["pinyin"]
+      },
+      {
+        "key": "10.22178/pos.101-1",
+        "title": "On Transliteration of Chinese Anthroponyms and Toponyms Into Azerbaijani and Establishment of Guidelines",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.22178/pos.101-1",
+        "relevant": true,
+        "hits": ["chinese", "name", "transliteration"]
+      },
+      {
+        "key": "10.3115/1218955.1218976",
+        "title": "A joint source-channel model for machine transliteration",
+        "year": 2004,
+        "source": "OpenAlex",
+        "doi": "10.3115/1218955.1218976",
+        "relevant": true,
+        "hits": ["chinese", "name", "transliteration"]
+      },
+      {
+        "key": "10.1515/9780804797924-004",
+        "title": "NOTE ON TRANSLITERATION",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "10.1515/9780804797924-004",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration"]
+      },
+      {
+        "key": "summary of the survey on pinyin conversion",
+        "title": "Summary of the Survey on Pinyin Conversion",
+        "year": 1999,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["pinyin"]
+      },
+      {
+        "key": "10.1130/spe187-p255",
+        "title": "Chinese personal and geographic names in Wade-Giles and Pinyin romanization",
+        "year": 1981,
+        "source": "Crossref",
+        "doi": "10.1130/spe187-p255",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.2307/j.ctv1ddcxmc.18",
+        "title": "Appendix A:",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.2307/j.ctv1ddcxmc.18",
+        "relevant": false,
+        "hits": ["chinese"]
+      },
+      {
+        "key": "10.1515/9780691227757-014",
+        "title": "Appendix A PINYIN ROMANIZATION",
+        "year": 1994,
+        "source": "Crossref",
+        "doi": "10.1515/9780691227757-014",
+        "relevant": true,
+        "hits": ["chinese", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.4324/9781315764351-8",
+        "title": "Overview of pronunciation and Pinyin romanization",
+        "year": 2014,
+        "source": "Crossref",
+        "doi": "10.4324/9781315764351-8",
+        "relevant": true,
+        "hits": ["chinese", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.4324/9780203503645-6",
+        "title": "Overview of pronunciation and Pinyin romanization",
+        "year": 2006,
+        "source": "Crossref",
+        "doi": "10.4324/9780203503645-6",
+        "relevant": true,
+        "hits": ["chinese", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.4324/9781315814759-11",
+        "title": "Overview of pronunciation and Pinyin romanization",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.4324/9781315814759-11",
+        "relevant": true,
+        "hits": ["chinese", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.2307/j.ctv9hvs6k.5",
+        "title": "Comparison of Pinyin and Wade-Giles Romanizations",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.2307/j.ctv9hvs6k.5",
+        "relevant": true,
+        "hits": ["chinese", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.1515/9780691229485-062",
+        "title": "Appendix A PINYIN ROMANIZATION",
+        "year": 1994,
+        "source": "Crossref",
+        "doi": "10.1515/9780691229485-062",
+        "relevant": true,
+        "hits": ["chinese", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.2307/j.ctv9hvs6k.4",
+        "title": "Comparison of Yale and Pinyin Romanizations",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.2307/j.ctv9hvs6k.4",
+        "relevant": true,
+        "hits": ["chinese", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.5790/hongkong/9789888754342.002.0010",
+        "title": "Note on Romanization, Transliteration, and Translation",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.5790/hongkong/9789888754342.002.0010",
+        "relevant": true,
+        "hits": ["chinese", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.2307/jj.15136122.19",
+        "title": "APPENDIX A:",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.2307/jj.15136122.19",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.2307/jj.7994689.14",
+        "title": "Romanization Conversion Table:",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.2307/jj.7994689.14",
+        "relevant": false,
+        "hits": ["romanization"]
+      },
+      {
+        "key": "10.1525/9780520912304-012",
+        "title": "Romanization Conversion Table: Wade-Giles/Pinyin",
+        "year": 1993,
+        "source": "Crossref",
+        "doi": "10.1525/9780520912304-012",
+        "relevant": true,
+        "hits": ["pinyin", "romanization"]
+      },
+      {
+        "key": "10.2307/jj.40271824.7",
+        "title": "Note on Romanization, Transliteration, and Translation",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.2307/jj.40271824.7",
+        "relevant": true,
+        "hits": ["chinese", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.32614/cran.package.pinyin",
+        "title": "pinyin: Convert Chinese Characters into Pinyin, Sijiao, Wubi or Other Codes",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.pinyin",
+        "relevant": true,
+        "hits": ["chinese", "pinyin"]
+      },
+      {
+        "key": "10.1016/b978-044310063-5.50022-1",
+        "title": "Pinyin Name Index",
+        "year": 2007,
+        "source": "Crossref",
+        "doi": "10.1016/b978-044310063-5.50022-1",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin"]
+      },
+      {
+        "key": "10.1515/9789888754380-005",
+        "title": "Note on Romanization, Transliteration, and Translation",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.1515/9789888754380-005",
+        "relevant": true,
+        "hits": ["chinese", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.4324/9781003334521-2",
+        "title": "Overview of pronunciation and Pinyin romanization",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.4324/9781003334521-2",
+        "relevant": true,
+        "hits": ["chinese", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.1109/ialp.2013.22",
+        "title": "Research and Implementation of the Uyghur-Chinese Personal Name Transliteration Based on Syllabification",
+        "year": 2013,
+        "source": "Crossref",
+        "doi": "10.1109/ialp.2013.22",
+        "relevant": true,
+        "hits": ["chinese", "name", "transliteration"]
+      },
+      {
+        "key": "10.4337/9781800880160.00030",
+        "title": "Corresponding table of Wade-GilesTaigi and Pinyin romanization of Chinese names and terms",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.4337/9781800880160.00030",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.4324/9781003335078-2",
+        "title": "Overview of pronunciation and Pinyin romanization",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.4324/9781003335078-2",
+        "relevant": true,
+        "hits": ["chinese", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.1016/b978-343755371-4.50039-7",
+        "title": "Akupunkturpunkte (pinyin-Name)",
+        "year": 2006,
+        "source": "Crossref",
+        "doi": "10.1016/b978-343755371-4.50039-7",
+        "relevant": true,
+        "hits": ["name", "pinyin"]
+      },
+      {
+        "key": "10.1017/cbo9781139151016.014",
+        "title": "Arabic transcription/transliteration/romanization",
+        "year": 2014,
+        "source": "Crossref",
+        "doi": "10.1017/cbo9781139151016.014",
+        "relevant": true,
+        "hits": ["transliteration", "romanization"]
+      },
+      {
+        "key": "10.7591/9780801458439-011",
+        "title": "Appendix: Names in Pinyin Romanization and Other Spellings",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.7591/9780801458439-011",
+        "relevant": true,
+        "hits": ["name", "pinyin", "romanization"]
+      },
+      {
+        "key": "10.1016/b978-3-437-56141-2.18003-3",
+        "title": "Akupunkturpunkte (Pinyin-Name)",
+        "year": 2014,
+        "source": "Crossref",
+        "doi": "10.1016/b978-3-437-56141-2.18003-3",
+        "relevant": true,
+        "hits": ["name", "pinyin"]
+      },
+      {
+        "key": "10.3115/1118824.1118833",
+        "title": "Corpus-based Pinyin name resolution",
+        "year": 2002,
+        "source": "Crossref",
+        "doi": "10.3115/1118824.1118833",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin"]
+      },
+      {
+        "key": "10.1016/b978-343755118-5.50012-7",
+        "title": "Akupunkturpunkte (Pinyin-Name)",
+        "year": 2007,
+        "source": "Crossref",
+        "doi": "10.1016/b978-343755118-5.50012-7",
+        "relevant": true,
+        "hits": ["name", "pinyin"]
+      },
+      {
+        "key": "10.1016/b978-3-437-56483-3.10023-0",
+        "title": "Arzneimittel (Pinyin-Name)",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.1016/b978-3-437-56483-3.10023-0",
+        "relevant": true,
+        "hits": ["name", "pinyin"]
+      },
+      {
+        "key": "10.1016/b978-343756140-5.50017-9",
+        "title": "Akupunkturpunkte (Pinyin-Name)",
+        "year": 2005,
+        "source": "Crossref",
+        "doi": "10.1016/b978-343756140-5.50017-9",
+        "relevant": true,
+        "hits": ["name", "pinyin"]
+      },
+      {
+        "key": "10.14711/dataset/s0vvzb",
+        "title": "Romanization and Radical/Stroke Table of Unihan Characters",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.14711/dataset/s0vvzb",
+        "relevant": false,
+        "hits": ["romanization"]
+      },
+      {
+        "key": "10.1525/9780520912656-001",
+        "title": "Note on Chinese Transliteration and Pronunciation",
+        "year": 1990,
+        "source": "OpenAlex",
+        "doi": "10.1525/9780520912656-001",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.3115/1119394.1119398",
+        "title": "GeoName: a system for back-transliterating Pinyin place names",
+        "year": 2003,
+        "source": "OpenAlex",
+        "doi": "10.3115/1119394.1119398",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration"]
+      },
+      {
+        "key": "10.1075/jlp.19072.sha",
+        "title": "Wrestling between English and Pinyin: Language politics and ideologies of coding street names in China",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "10.1075/jlp.19072.sha",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin"]
+      },
+      {
+        "key": "10.7591/cornell/9781501777776.002.0008",
+        "title": "Note on Transliteration",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.7591/cornell/9781501777776.002.0008",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.1515/9781503611900-002",
+        "title": "Note on Transliteration and Names",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "10.1515/9781503611900-002",
+        "relevant": true,
+        "hits": ["chinese", "name", "pinyin", "transliteration", "romanization"]
+      },
+      {
+        "key": "10.1109/iccis.2013.159",
+        "title": "English-Chinese Name Transliteration by Latent Analogy",
+        "year": 2013,
+        "source": "Crossref",
+        "doi": "10.1109/iccis.2013.159",
+        "relevant": true,
+        "hits": ["chinese", "name", "transliteration"]
+      }
+    ]
+  },
+  "pipeline": {
+    "ok": true,
+    "error": null,
+    "includedCount": 30,
+    "collectedItems": 30,
+    "excludedCount": 0,
+    "sources": [
+      {
+        "name": "OpenAlex",
+        "ok": true,
+        "error": null,
+        "count": 30,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "arXiv",
+        "ok": true,
+        "error": null,
+        "count": 5,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "PubMed",
+        "ok": true,
+        "error": null,
+        "count": 0,
+        "cached": false,
+        "stale": false
+      }
+    ],
+    "elapsedMs": 937,
+    "minutes": 0.016,
+    "included": [
+      {
+        "key": "10.1515/9781503638587-003",
+        "title": "A Note on Names and Transliterations",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.7312/chin20998-002",
+        "title": "A Note on Transliteration",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1515/9781503620094-003",
+        "title": "A Note on Transliteration and Usage",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1515/9783110740189-202",
+        "title": "Note on Romanization",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.2307/jj.18252608.4",
+        "title": "Transliteration and Word Order",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1515/9783110607642-203",
+        "title": "Transliteration and Orthography",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1515/9783110607741-205",
+        "title": "Transliteration and Orthography",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.7312/zhon19262-002",
+        "title": "A NOTE ON ROMANIZATION",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.59962/9780774856119-004",
+        "title": "Note on Romanization",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1515/9783110607628-205",
+        "title": "Transliteration and Orthography",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1515/9781503636255-005",
+        "title": "Notes on Romanization and Currencies",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.59962/9780774837804-002",
+        "title": "A Note on Romanization",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3115/980691.980789",
+        "title": "Automatic English-Chinese name transliteration for development of multilingual resources",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1515/9781438461694-002",
+        "title": "A Note on Romanization",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1515/9781501766947-004",
+        "title": "Note on Transliteration",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5287/ora-8j4ve400o",
+        "title": "The use of romanized Chinese by first- and second-grade pupils: challenges in learning pinyin",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1515/9781898823438-003",
+        "title": "Name Conventions",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.32996/ijels.2022.4.4.11",
+        "title": "Variant Transliterations of the Same Arabic Personal Names on Facebook",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.4324/9781032629407-7",
+        "title": "Listening in Pinyin",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3115/980432.980789",
+        "title": "Automatic English-Chinese name transliteration for development of multilingual resources",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3115/1699571.1699599",
+        "title": "Can Chinese phonemes improve machine transliteration? a comparative study of English-to-Chinese transliteration models",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.20961/maobi.v2i1.86231",
+        "title": "Bridging Language Gaps: A Dive Into Cross-Lingual Named Entity Transliteration in Chinese",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3115/1699705.1699738",
+        "title": "Maximum N-gram HMM-based name transliteration: experiment in NEWS 2009 on English-Chinese corpus",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "final report on pinyin conversion by the ceal pinyin liaison group",
+        "title": "Final Report on Pinyin Conversion by the CEAL Pinyin Liaison Group",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1179/nam.1987.35.1.8",
+        "title": "Personal Names in Chinese",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "pinyin conversion reports",
+        "title": "Pinyin Conversion Reports",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.22178/pos.101-1",
+        "title": "On Transliteration of Chinese Anthroponyms and Toponyms Into Azerbaijani and Establishment of Guidelines",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3115/1218955.1218976",
+        "title": "A joint source-channel model for machine transliteration",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1515/9780804797924-004",
+        "title": "NOTE ON TRANSLITERATION",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "summary of the survey on pinyin conversion",
+        "title": "Summary of the Survey on Pinyin Conversion",
+        "source": "OpenAlex"
+      }
+    ]
+  },
+  "recall": {
+    "formula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数",
+    "matchedRelevant": 27,
+    "relevantPool": 59,
+    "value": 0.4576
+  },
+  "audit": {
+    "outboundAllowed": 72,
+    "outboundBlocked": 0
+  }
+}

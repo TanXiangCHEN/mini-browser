@@ -1,0 +1,928 @@
+{
+  "schema": "scholar-proxy-evidence-v1",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "task": {
+    "id": "R04",
+    "domain": "足球数据科学",
+    "topic": "xG 射门质量模型",
+    "question": "expected goals xG shot quality football analytics model",
+    "keywords": ["expected goals", "xg", "shot", "football", "soccer"],
+    "minHits": 2
+  },
+  "ranAt": "2026-12-03T03:44:51.492Z",
+  "proxy": {
+    "protocol": "逐条串行执行 queries（主查询 limit 30 + 改写查询 limit 15），合并去重得到代理候选池",
+    "queries": [
+      {
+        "query": "expected goals xG shot quality football analytics model",
+        "limit": 30,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 30,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 1,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 30
+          }
+        ],
+        "retrieved": 60
+      },
+      {
+        "query": "soccer shot quality expected goals machine learning",
+        "limit": 15,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 15,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 1,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 15
+          }
+        ],
+        "retrieved": 30
+      }
+    ],
+    "candidateCount": 70,
+    "relevantCount": 61,
+    "elapsedMs": 4198,
+    "minutes": 0.07,
+    "judgments": [
+      {
+        "key": "football shot quality visualizing the quality of soccer football shots",
+        "title": "Football Shot Quality: Visualizing the Quality of Soccer/ Football Shots",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["expected goals", "shot", "football", "soccer"]
+      },
+      {
+        "key": "10.3389/fspor.2021.624475",
+        "title": "A Goal Scoring Probability Model for Shots Based on Synchronized Positional and Event Data in Football (Soccer)",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.3389/fspor.2021.624475",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football", "soccer"]
+      },
+      {
+        "key": "10.1371/journal.pone.0282295",
+        "title": "Expected goals in football: Improving model performance and demonstrating value",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1371/journal.pone.0282295",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.26219/heal.aueb.9726",
+        "title": "Machine learning framework for expected goals inference: bridging statistical modeling and causal understadning in football analytics",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.26219/heal.aueb.9726",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.1123/jsm.2023-0022",
+        "title": "An xG of Their Own: Using Expected Goals to Explore the Analytical Shortcomings of Misapplied Gender Schemas in Football",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1123/jsm.2023-0022",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.2478/ijcss-2023-0010",
+        "title": "The Kos Angle, an optimizing parameter for football expected goals (xG) models",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.2478/ijcss-2023-0010",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.14198/jhse.2017.12.proc2.05",
+        "title": "An examination of expected goals and shot efficiency in soccer",
+        "year": 2017,
+        "source": "OpenAlex",
+        "doi": "10.14198/jhse.2017.12.proc2.05",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football", "soccer"]
+      },
+      {
+        "key": "a player dependent expected goals model for player performance analysis and game outcome prediction",
+        "title": "A player dependent expected goals model for player performance analysis and game outcome prediction",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.17605/osf.io/fwk25",
+        "title": "Non-linear effects in shot quality and goal probability: a generalized additive model analysis of open Bundesliga tracking and event data",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.17605/osf.io/fwk25",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot"]
+      },
+      {
+        "key": "10.1007/978-3-032-08333-3_1",
+        "title": "Glocal Explanations of Expected Goal Models in Football",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1007/978-3-032-08333-3_1",
+        "relevant": true,
+        "hits": ["shot", "football"]
+      },
+      {
+        "key": "10.1371/journal.pone.0312278",
+        "title": "Predicting goal probabilities with improved xG models using event sequences in association football",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1371/journal.pone.0312278",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.1016/j.fraope.2023.100034",
+        "title": "A machine learning approach for player and position adjusted expected goals in football (soccer)",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1016/j.fraope.2023.100034",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "football", "soccer"]
+      },
+      {
+        "key": "10.2139/ssrn.6962958",
+        "title": "Non-linear Effects in Shot Quality and Goal Probability: A Generalized Additive Model Analysis of Open Bundesliga Tracking and Event Data",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.2139/ssrn.6962958",
+        "relevant": false,
+        "hits": ["shot"]
+      },
+      {
+        "key": "10.3389/fspor.2024.1348983",
+        "title": "Bayes-xG: player and position correction on expected goals (xG) using Bayesian hierarchical approach",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.3389/fspor.2024.1348983",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot"]
+      },
+      {
+        "key": "10.47611/jsr.v10i1.1116",
+        "title": "Modeling of Football Match Outcomes with Expected Goals Statistic",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.47611/jsr.v10i1.1116",
+        "relevant": true,
+        "hits": ["expected goals", "football"]
+      },
+      {
+        "key": "creating a model for expected goals in football using qualitative player information",
+        "title": "Creating a model for expected Goals in football using qualitative player information",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["expected goals", "shot", "football"]
+      },
+      {
+        "key": "10.64336/001c.144180",
+        "title": "Improving expected Goals (xG) models: methods, results, and novel extensions",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.64336/001c.144180",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot"]
+      },
+      {
+        "key": "10.1016/j.cviu.2026.104732",
+        "title": "Once Upon a Goal: Towards orientation-based shot metrics in football",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1016/j.cviu.2026.104732",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.1038/s41598-026-80833-2",
+        "title": "Training and validation of an expected goals (xG) model in elite women’s football: a comparison with the data provider’s model",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1038/s41598-026-80833-2",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.5220/0015349900004981",
+        "title": "Towards Context-Aware Expected Assist Estimation in Football: A Clustering-Based Label Smoothing Framework with Preliminary Two-Stage Validation",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5220/0015349900004981",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.3390/bdcc10070214",
+        "title": "Temporal Patterns of Advanced Shot-Quality Metrics in Elite Men’s and Women’s European Football",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.3390/bdcc10070214",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.58962/ht.2024.2.3.47-54",
+        "title": "Statistical Metric xG in Football and Its Impact on Scoring Performance: a review article",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.58962/ht.2024.2.3.47-54",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.1007/s10479-025-06606-8",
+        "title": "The evaluation of football players: an in-depth look at the Expected Goal metric",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1007/s10479-025-06606-8",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "football"]
+      },
+      {
+        "key": "10.18826/useeabd.1854908",
+        "title": "The Relationship Between Expected Goals (xG) Based Performance Indicators and Match Outcomes in Elite Football: The 2024–2025 English Premier League Season",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.18826/useeabd.1854908",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.48550/arxiv.2512.00203",
+        "title": "Beyond Expected Goals: A Probabilistic Framework for Shot Occurrences in Soccer",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2512.00203",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "soccer"]
+      },
+      {
+        "key": "10.48550/arxiv.2604.21087",
+        "title": "Model quality in football: Quantifying the quality of an Expected Threat model",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2604.21087",
+        "relevant": false,
+        "hits": ["football"]
+      },
+      {
+        "key": "10.53905/inspiree.v7i01.161",
+        "title": "Association Between Expected Goals (xG) and Goal Scoring Across Club and National Team Competitions in Elite Football",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.53905/inspiree.v7i01.161",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "football", "soccer"]
+      },
+      {
+        "key": "10.3390/app15020998",
+        "title": "Leveraging the Chain on Goals Model in Football: Applications for Attack and Defensive Play",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.3390/app15020998",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "football"]
+      },
+      {
+        "key": "10.1201/9781003186496",
+        "title": "Predictive Modelling for Football Analytics",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1201/9781003186496",
+        "relevant": false,
+        "hits": ["football"]
+      },
+      {
+        "key": "10.3390/bdcc9030064",
+        "title": "An Expected Goals On Target (xGOT) Model: Accounting for Goalkeeper Performance in Football",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.3390/bdcc9030064",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.32614/cran.package.ggfootball",
+        "title": "ggfootball: Plotting Football Matches Expected Goals (xG) Stats with 'Understat' Data",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.ggfootball",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "football"]
+      },
+      {
+        "key": "10.1177/22150218261454824",
+        "title": "Adjusting expected goals (xG) and shots on target for game context in soccer",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1177/22150218261454824",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "soccer"]
+      },
+      {
+        "key": "10.2139/ssrn.5355475",
+        "title": "<p>Academic Review: The Expected Goals Philosophy -A Paradigm Shift in Football Analytics</p>",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.5355475",
+        "relevant": true,
+        "hits": ["expected goals", "football"]
+      },
+      {
+        "key": "10.1109/sita67914.2025.11273629",
+        "title": "A Data-Driven Framework for Performance Benchmarking in Football Using Normalized Expected Goals (xG) Metrics",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1109/sita67914.2025.11273629",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "football"]
+      },
+      {
+        "key": "10.14293/s2199-1006.1.sor-.pptaukv.v1",
+        "title": "Football analytics for better betting: Pitch partitioning, possession sequences, expected goal model and player evaluation on Dawson model",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.14293/s2199-1006.1.sor-.pptaukv.v1",
+        "relevant": true,
+        "hits": ["expected goals", "football"]
+      },
+      {
+        "key": "10.2139/ssrn.3852372",
+        "title": "Football analytics for better betting: Pitch partitioning, possession sequences, expected goal model and player evaluation on Dawson model",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.3852372",
+        "relevant": false,
+        "hits": ["football"]
+      },
+      {
+        "key": "10.20944/preprints202105.0619.v1",
+        "title": "Football analytics for better betting: Pitch partitioning, possession sequences, expected goal model and player evaluation on Dawson model",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.20944/preprints202105.0619.v1",
+        "relevant": true,
+        "hits": ["expected goals", "football"]
+      },
+      {
+        "key": "10.1007/978-3-032-23035-5_2",
+        "title": "Machine Based Learning for Evaluating Expected Goals (xG) Attributes in Football",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-032-23035-5_2",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "football"]
+      },
+      {
+        "key": "10.2139/ssrn.7549503",
+        "title": "Calibrating Expected Goals: An Out-of-Sample Test of xG-Based Match Probabilities Against Pinnacle Closing Lines",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.7549503",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "football"]
+      },
+      {
+        "key": "10.1007/978-3-031-27527-2_2",
+        "title": "Shot Analysis in Different Levels of German Football Using Expected Goals",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-031-27527-2_2",
+        "relevant": true,
+        "hits": ["expected goals", "shot", "football"]
+      },
+      {
+        "key": "10.1080/01605682.2024.2323669",
+        "title": "A new xG model for football analytics",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.1080/01605682.2024.2323669",
+        "relevant": true,
+        "hits": ["xg", "football"]
+      },
+      {
+        "key": "10.3390/app142210390",
+        "title": "Beyond xG: A Dual Prediction Model for Analyzing Player Performance Through Expected and Actual Goals in European Soccer Leagues",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.3390/app142210390",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "soccer"]
+      },
+      {
+        "key": "10.35957/algoritme.v6i2.13402",
+        "title": "Popularitas dan Tren Metode Pemodelan Expected Goals (xG): Sebuah Analisis Bibliometrik",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.35957/algoritme.v6i2.13402",
+        "relevant": true,
+        "hits": ["expected goals", "xg"]
+      },
+      {
+        "key": "10.1007/978-981-96-3287-9_31",
+        "title": "Advancements in Football Analytics: Optimising Expected Goals Modelling Using Machine Learning",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1007/978-981-96-3287-9_31",
+        "relevant": true,
+        "hits": ["expected goals", "football"]
+      },
+      {
+        "key": "10.55277/researchhub.3tjwx9vk.1",
+        "title": "[Pdf/ePub] xGenius: Expected Goals and the Science of Winning Football Matches by James Tippett download ebook",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.55277/researchhub.3tjwx9vk.1",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "football"]
+      },
+      {
+        "key": "10.20944/preprints202609.0090.v1",
+        "title": "From Shots to Forecasts: One-Step-Ahead Prediction of Team-Level Expected Goals in Football",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.20944/preprints202609.0090.v1",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football"]
+      },
+      {
+        "key": "10.3233/jsa-170207",
+        "title": "Spatial analysis of shots in MLS: A model for expected goals and fractal dimensionality",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.3233/jsa-170207",
+        "relevant": true,
+        "hits": ["expected goals", "shot", "soccer"]
+      },
+      {
+        "key": "10.1109/dsaa54385.2022.10032440",
+        "title": "Explainable expected goal models for performance analysis in football analytics",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.1109/dsaa54385.2022.10032440",
+        "relevant": false,
+        "hits": ["football"]
+      },
+      {
+        "key": "10.4000/15jg5",
+        "title": "Rory Smith, Expected Goals. The story of how Data Conquered Football And Changed The Game Forever",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.4000/15jg5",
+        "relevant": true,
+        "hits": ["expected goals", "football"]
+      },
+      {
+        "key": "10.3389/fspor.2025.1713852",
+        "title": "AI in Bundesliga match analysis—expected possession value (EPV) vs. expected goals (xG) to predict match outcomes in soccer",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.3389/fspor.2025.1713852",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "soccer"]
+      },
+      {
+        "key": "10.21203/rs.3.rs-9175702/v1",
+        "title": "Machine Learning Expected Goals Models in Soccer: Reproducible Shot-Outcome Prediction with StatsBomb Data",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.21203/rs.3.rs-9175702/v1",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "football", "soccer"]
+      },
+      {
+        "key": "10.5114/biolsport.2023.112970",
+        "title": "Machine learning application in soccer: a systematic review",
+        "year": 2022,
+        "source": "OpenAlex",
+        "doi": "10.5114/biolsport.2023.112970",
+        "relevant": false,
+        "hits": ["soccer"]
+      },
+      {
+        "key": "10.48550/arxiv.2104.03252",
+        "title": "Leaving Goals on the Pitch: Evaluating Decision Making in Soccer",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2104.03252",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "soccer"]
+      },
+      {
+        "key": "10.37591/ijdss.v03i02.232729",
+        "title": "Semantics Analysis of Expected Goals in Soccer Data Using Machine Learning",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.37591/ijdss.v03i02.232729",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "soccer"]
+      },
+      {
+        "key": "10.1145/3343172",
+        "title": "PlayeRank: Data-driven Performance Evaluation and Player Ranking in Soccer via a Machine Learning Approach",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.1145/3343172",
+        "relevant": true,
+        "hits": ["shot", "soccer"]
+      },
+      {
+        "key": "10.1126/scirobotics.adi8022",
+        "title": "Learning agile soccer skills for a bipedal robot with deep reinforcement learning",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1126/scirobotics.adi8022",
+        "relevant": true,
+        "hits": ["shot", "soccer"]
+      },
+      {
+        "key": "10.1007/978-3-031-76047-1_2",
+        "title": "Machine Learning for Soccer Match Result Prediction",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1007/978-3-031-76047-1_2",
+        "relevant": false,
+        "hits": ["soccer"]
+      },
+      {
+        "key": "10.1007/s10994-018-5763-8",
+        "title": "Guest editorial: special issue on machine learning for soccer",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "10.1007/s10994-018-5763-8",
+        "relevant": false,
+        "hits": ["soccer"]
+      },
+      {
+        "key": "using expected goals models for assessing the quality of soccer team play",
+        "title": "Using Expected Goals Models for Assessing the Quality of Soccer Team Play",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["expected goals", "soccer"]
+      },
+      {
+        "key": "a study on soccer prediction using goals and shots on target",
+        "title": "A Study on Soccer Prediction using Goals and Shots on Target",
+        "year": 2015,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["shot", "soccer"]
+      },
+      {
+        "key": "10.1109/access.2020.2992025",
+        "title": "Machine Learning Enabled Team Performance Analysis in the Dynamical Environment of Soccer",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "10.1109/access.2020.2992025",
+        "relevant": true,
+        "hits": ["shot", "soccer"]
+      },
+      {
+        "key": "10.3390/data11070164",
+        "title": "An Expected Goals Model for Analyzing a 5-a-Side Soccer for the Blind Using Ten Machine Learning Algorithms with SHAP Interpretability",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.3390/data11070164",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "football", "soccer"]
+      },
+      {
+        "key": "10.1016/j.cma.2023.116261",
+        "title": "Machine-learning a perfect bending soccer goal shot",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1016/j.cma.2023.116261",
+        "relevant": true,
+        "hits": ["shot", "soccer"]
+      },
+      {
+        "key": "10.1109/icmlc.2005.1527898",
+        "title": "An SVM-based soccer video shot classification",
+        "year": 2005,
+        "source": "Crossref",
+        "doi": "10.1109/icmlc.2005.1527898",
+        "relevant": true,
+        "hits": ["shot", "soccer"]
+      },
+      {
+        "key": "10.3390/s24237527",
+        "title": "Developing a New Expected Goals Metric to Quantify Performance in a Virtual Reality Soccer Goalkeeping App Called CleanSheet",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.3390/s24237527",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "soccer"]
+      },
+      {
+        "key": "10.54254/2755-2721/2024.18300",
+        "title": "Comparative Analysis of Expected Goals Models: Evaluating Predictive Accuracy and Feature Importance in European Soccer",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.54254/2755-2721/2024.18300",
+        "relevant": true,
+        "hits": ["expected goals", "xg", "shot", "soccer"]
+      },
+      {
+        "key": "10.1117/12.3064863",
+        "title": "Integrating physics models and machine learning for the soccer shot prediction: a trajectory analysis approach",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1117/12.3064863",
+        "relevant": true,
+        "hits": ["shot", "soccer"]
+      },
+      {
+        "key": "10.1007/978-3-662-70155-3_8",
+        "title": "Machine Learning in Soccer",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-662-70155-3_8",
+        "relevant": false,
+        "hits": ["soccer"]
+      },
+      {
+        "key": "10.5220/0013692000003985",
+        "title": "One-Shot Learning, Video-to-Audio Commentary System for Football and/or Soccer Games",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.5220/0013692000003985",
+        "relevant": true,
+        "hits": ["shot", "football", "soccer"]
+      },
+      {
+        "key": "10.1109/icce-taiwan58799.2023.10226874",
+        "title": "Shoot Event Prediction in Soccer Considering Expected Goals Based on Players’ Positions",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1109/icce-taiwan58799.2023.10226874",
+        "relevant": true,
+        "hits": ["expected goals", "soccer"]
+      }
+    ]
+  },
+  "pipeline": {
+    "ok": true,
+    "error": null,
+    "includedCount": 30,
+    "collectedItems": 30,
+    "excludedCount": 0,
+    "sources": [
+      {
+        "name": "OpenAlex",
+        "ok": true,
+        "error": null,
+        "count": 30,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "arXiv",
+        "ok": true,
+        "error": null,
+        "count": 5,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "PubMed",
+        "ok": true,
+        "error": null,
+        "count": 1,
+        "cached": false,
+        "stale": false
+      }
+    ],
+    "elapsedMs": 1188,
+    "minutes": 0.02,
+    "included": [
+      {
+        "key": "football shot quality visualizing the quality of soccer football shots",
+        "title": "Football Shot Quality: Visualizing the Quality of Soccer/ Football Shots",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3389/fspor.2021.624475",
+        "title": "A Goal Scoring Probability Model for Shots Based on Synchronized Positional and Event Data in Football (Soccer)",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1371/journal.pone.0282295",
+        "title": "Expected goals in football: Improving model performance and demonstrating value",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.26219/heal.aueb.9726",
+        "title": "Machine learning framework for expected goals inference: bridging statistical modeling and causal understadning in football analytics",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1123/jsm.2023-0022",
+        "title": "An xG of Their Own: Using Expected Goals to Explore the Analytical Shortcomings of Misapplied Gender Schemas in Football",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.2478/ijcss-2023-0010",
+        "title": "The Kos Angle, an optimizing parameter for football expected goals (xG) models",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.14198/jhse.2017.12.proc2.05",
+        "title": "An examination of expected goals and shot efficiency in soccer",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "a player dependent expected goals model for player performance analysis and game outcome prediction",
+        "title": "A player dependent expected goals model for player performance analysis and game outcome prediction",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.17605/osf.io/fwk25",
+        "title": "Non-linear effects in shot quality and goal probability: a generalized additive model analysis of open Bundesliga tracking and event data",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1007/978-3-032-08333-3_1",
+        "title": "Glocal Explanations of Expected Goal Models in Football",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1371/journal.pone.0312278",
+        "title": "Predicting goal probabilities with improved xG models using event sequences in association football",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1016/j.fraope.2023.100034",
+        "title": "A machine learning approach for player and position adjusted expected goals in football (soccer)",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.2139/ssrn.6962958",
+        "title": "Non-linear Effects in Shot Quality and Goal Probability: A Generalized Additive Model Analysis of Open Bundesliga Tracking and Event Data",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3389/fspor.2024.1348983",
+        "title": "Bayes-xG: player and position correction on expected goals (xG) using Bayesian hierarchical approach",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.47611/jsr.v10i1.1116",
+        "title": "Modeling of Football Match Outcomes with Expected Goals Statistic",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "creating a model for expected goals in football using qualitative player information",
+        "title": "Creating a model for expected Goals in football using qualitative player information",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.64336/001c.144180",
+        "title": "Improving expected Goals (xG) models: methods, results, and novel extensions",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1016/j.cviu.2026.104732",
+        "title": "Once Upon a Goal: Towards orientation-based shot metrics in football",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1038/s41598-026-80833-2",
+        "title": "Training and validation of an expected goals (xG) model in elite women’s football: a comparison with the data provider’s model",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5220/0015349900004981",
+        "title": "Towards Context-Aware Expected Assist Estimation in Football: A Clustering-Based Label Smoothing Framework with Preliminary Two-Stage Validation",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3390/bdcc10070214",
+        "title": "Temporal Patterns of Advanced Shot-Quality Metrics in Elite Men’s and Women’s European Football",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.58962/ht.2024.2.3.47-54",
+        "title": "Statistical Metric xG in Football and Its Impact on Scoring Performance: a review article",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1007/s10479-025-06606-8",
+        "title": "The evaluation of football players: an in-depth look at the Expected Goal metric",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.18826/useeabd.1854908",
+        "title": "The Relationship Between Expected Goals (xG) Based Performance Indicators and Match Outcomes in Elite Football: The 2024–2025 English Premier League Season",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2512.00203",
+        "title": "Beyond Expected Goals: A Probabilistic Framework for Shot Occurrences in Soccer",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2604.21087",
+        "title": "Model quality in football: Quantifying the quality of an Expected Threat model",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.53905/inspiree.v7i01.161",
+        "title": "Association Between Expected Goals (xG) and Goal Scoring Across Club and National Team Competitions in Elite Football",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3390/app15020998",
+        "title": "Leveraging the Chain on Goals Model in Football: Applications for Attack and Defensive Play",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1201/9781003186496",
+        "title": "Predictive Modelling for Football Analytics",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3390/bdcc9030064",
+        "title": "An Expected Goals On Target (xGOT) Model: Accounting for Goalkeeper Performance in Football",
+        "source": "OpenAlex"
+      }
+    ]
+  },
+  "recall": {
+    "formula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数",
+    "matchedRelevant": 27,
+    "relevantPool": 61,
+    "value": 0.4426
+  },
+  "audit": {
+    "outboundAllowed": 50,
+    "outboundBlocked": 0
+  }
+}

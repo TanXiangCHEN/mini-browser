@@ -1,0 +1,700 @@
+{
+  "schema": "scholar-proxy-evidence-v1",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "task": {
+    "id": "R02",
+    "domain": "桌面应用安全",
+    "topic": "Electron IPC 来源校验与上下文隔离",
+    "question": "Electron contextIsolation IPC sender validation desktop security",
+    "keywords": ["electron", "ipc", "contextisolation", "sender", "security"],
+    "minHits": 2
+  },
+  "ranAt": "2026-12-03T03:44:41.776Z",
+  "proxy": {
+    "protocol": "逐条串行执行 queries（主查询 limit 30 + 改写查询 limit 15），合并去重得到代理候选池",
+    "queries": [
+      {
+        "query": "Electron contextIsolation IPC sender validation desktop security",
+        "limit": 30,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 1,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 30
+          }
+        ],
+        "retrieved": 36
+      },
+      {
+        "query": "Electron renderer IPC sender origin check context isolation",
+        "limit": 15,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 3,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 15
+          }
+        ],
+        "retrieved": 23
+      }
+    ],
+    "candidateCount": 58,
+    "relevantCount": 14,
+    "elapsedMs": 2676,
+    "minutes": 0.045,
+    "judgments": [
+      {
+        "key": "10.48550/arxiv.2607.20698",
+        "title": "Buzz to Boom: Detecting Message Progression Vulnerabilities in Electron Applications via Segmented Directed Fuzzing",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2607.20698",
+        "relevant": true,
+        "hits": ["electron", "security"]
+      },
+      {
+        "key": "10.1109/msec.2025.3539504",
+        "title": "The Everyday Security of Living with Conflict",
+        "year": 2025,
+        "source": "arXiv",
+        "doi": "10.1109/msec.2025.3539504",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1016/j.cose.2025.104733",
+        "title": "Securing Automated Insulin Delivery Systems: A Review of Security Threats and Protective Strategies",
+        "year": 2025,
+        "source": "arXiv",
+        "doi": "10.1016/j.cose.2025.104733",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1016/j.cose.2021.102279",
+        "title": "Formal Modelling and Security Analysis of Bitcoin's Payment Protocol",
+        "year": 2021,
+        "source": "arXiv",
+        "doi": "10.1016/j.cose.2021.102279",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "a security suite for wireless body area networks",
+        "title": "A security suite for wireless body area networks",
+        "year": 2012,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "internet service providers and individuals attitudes barriers and incentives to secure iot",
+        "title": "Internet Service Providers' and Individuals' Attitudes, Barriers, and Incentives to Secure IoT",
+        "year": 2022,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1016/j.cose.2012.01.007",
+        "title": "Polite sender: A resource-saving spam email countermeasure based on sender responsibilities and recipient justifications",
+        "year": 2012,
+        "source": "Crossref",
+        "doi": "10.1016/j.cose.2012.01.007",
+        "relevant": true,
+        "hits": ["sender", "security"]
+      },
+      {
+        "key": "10.1007/0-387-23483-7_384",
+        "title": "Sender Anonymity",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.1007/0-387-23483-7_384",
+        "relevant": true,
+        "hits": ["sender", "security"]
+      },
+      {
+        "key": "10.7717/peerj.380/table-3",
+        "title": "",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerj.380/table-3",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1016/s1353-4858(97)83504-0",
+        "title": "Desktop encryption utility",
+        "year": 1997,
+        "source": "Crossref",
+        "doi": "10.1016/s1353-4858(97)83504-0",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1016/s1353-4858(96)90135-x",
+        "title": "IRIX desktop tool vulnerability",
+        "year": 1996,
+        "source": "Crossref",
+        "doi": "10.1016/s1353-4858(96)90135-x",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1007/978-1-4419-5906-5_226",
+        "title": "Sender Anonymity",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4419-5906-5_226",
+        "relevant": true,
+        "hits": ["sender", "security"]
+      },
+      {
+        "key": "10.1201/b12206-17",
+        "title": "Security and Result Certification",
+        "year": 2012,
+        "source": "Crossref",
+        "doi": "10.1201/b12206-17",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1016/s1353-4858(08)70138-7",
+        "title": "Desktop encryption",
+        "year": 2008,
+        "source": "Crossref",
+        "doi": "10.1016/s1353-4858(08)70138-7",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.7826/isr-um.06.res.01.01.07-3.1968x",
+        "title": "MICDA/SRC Enclave Virtual Desktop Infrastructure (VDI) Data Security Plan",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.7826/isr-um.06.res.01.01.07-3.1968x",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1016/s1353-4858(98)90079-4",
+        "title": "Vulnerabilities in common desktop environment",
+        "year": 1998,
+        "source": "Crossref",
+        "doi": "10.1016/s1353-4858(98)90079-4",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1016/s1361-3723(98)90086-0",
+        "title": "Security mouse patrols your desktop",
+        "year": 1998,
+        "source": "Crossref",
+        "doi": "10.1016/s1361-3723(98)90086-0",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1016/s1361-3723(98)90188-9",
+        "title": "New biometric desktop security solution",
+        "year": 1998,
+        "source": "Crossref",
+        "doi": "10.1016/s1361-3723(98)90188-9",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1007/978-1-4842-7987-8_4",
+        "title": "Manage Access and Security to Azure Virtual Desktop",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-7987-8_4",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1016/s0167-4048(97)80817-6",
+        "title": "Secure electronic-mail: return to sender",
+        "year": 1997,
+        "source": "Crossref",
+        "doi": "10.1016/s0167-4048(97)80817-6",
+        "relevant": true,
+        "hits": ["electron", "sender", "security"]
+      },
+      {
+        "key": "10.26226/morressier.608c2248dc2fa1af562471c9",
+        "title": "Project 5.19\nAdversarial Scene Generation for Virtual Validation and Testing of AV Performance",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.26226/morressier.608c2248dc2fa1af562471c9",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.32614/cran.package.ripc",
+        "title": "ripc: Download and Tidy IPC and CH Data",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.ripc",
+        "relevant": false,
+        "hits": ["ipc"]
+      },
+      {
+        "key": "10.1016/s0167-4048(97)87598-0",
+        "title": "Secure electronic-mail: return to sender",
+        "year": 1997,
+        "source": "Crossref",
+        "doi": "10.1016/s0167-4048(97)87598-0",
+        "relevant": true,
+        "hits": ["electron", "sender", "security"]
+      },
+      {
+        "key": "10.1007/978-3-030-71522-9_300056",
+        "title": "Antispam Based on Sender Reputation",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-030-71522-9_300056",
+        "relevant": true,
+        "hits": ["sender", "security"]
+      },
+      {
+        "key": "10.7826/isr-um.06.res.01.01.07-3x",
+        "title": "MICDA/SRC Enclave Virtual Desktop Infrastructure (VDI) Data Security Plan",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.7826/isr-um.06.res.01.01.07-3x",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1007/978-3-030-71522-9_1757",
+        "title": "Sender Anonymity",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-030-71522-9_1757",
+        "relevant": true,
+        "hits": ["sender", "security"]
+      },
+      {
+        "key": "10.1007/978-1-4419-5906-5_1363",
+        "title": "Antispam Based on Sender Reputation",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4419-5906-5_1363",
+        "relevant": true,
+        "hits": ["sender", "security"]
+      },
+      {
+        "key": "10.1007/978-3-642-27739-9_1757-1",
+        "title": "Sender Anonymity",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-642-27739-9_1757-1",
+        "relevant": true,
+        "hits": ["sender", "security"]
+      },
+      {
+        "key": "10.15407/scine10.02.055",
+        "title": "Solving Research Tasks Using Phenom Prox Desktop Scanning Electron Microscope",
+        "year": 2014,
+        "source": "Crossref",
+        "doi": "10.15407/scine10.02.055",
+        "relevant": false,
+        "hits": ["electron"]
+      },
+      {
+        "key": "10.1016/s1361-3723(98)90111-7",
+        "title": "Desktop solutions — all in one",
+        "year": 1998,
+        "source": "Crossref",
+        "doi": "10.1016/s1361-3723(98)90111-7",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1038/s41928-018-0082-4",
+        "title": "Return to sender",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1038/s41928-018-0082-4",
+        "relevant": true,
+        "hits": ["electron", "sender"]
+      },
+      {
+        "key": "10.1016/s1361-3723(07)70123-9",
+        "title": "US Government to standardise desktop configuration",
+        "year": 2007,
+        "source": "Crossref",
+        "doi": "10.1016/s1361-3723(07)70123-9",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1016/j.cose.2009.05.002",
+        "title": "DNS-based email sender authentication mechanisms: A critical review",
+        "year": 2009,
+        "source": "Crossref",
+        "doi": "10.1016/j.cose.2009.05.002",
+        "relevant": true,
+        "hits": ["sender", "security"]
+      },
+      {
+        "key": "10.1016/j.istr.2006.09.001",
+        "title": "Virtual machines for enterprise desktop security",
+        "year": 2006,
+        "source": "Crossref",
+        "doi": "10.1016/j.istr.2006.09.001",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.1016/s1361-3723(97)83550-6",
+        "title": "Desktop applications have weak password protection",
+        "year": 1997,
+        "source": "Crossref",
+        "doi": "10.1016/s1361-3723(97)83550-6",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "10.26226/morressier.578e3b4cd462b80292381dd5",
+        "title": "VALIDATION OF A FUSED DEPOSIT MOLDING (PLA) 3D DESKTOP PRINTER IN A HOSPITAL FACILITY: EUROPEAN DIRECTIVES.",
+        "year": 2016,
+        "source": "Crossref",
+        "doi": "10.26226/morressier.578e3b4cd462b80292381dd5",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/eurosp.2017.38",
+        "title": "Automated Verification for Secure Messaging Protocols and Their Implementations: A Symbolic and Computational Approach",
+        "year": 2017,
+        "source": "OpenAlex",
+        "doi": "10.1109/eurosp.2017.38",
+        "relevant": false,
+        "hits": ["security"]
+      },
+      {
+        "key": "design and implementation of an integrated software ecosystem for pre deployment assessment of low and zero emission zone policies through interactive policy configuration agent based simulation and visualization",
+        "title": "Design and Implementation of an Integrated Software Ecosystem for Pre-deployment Assessment of Low- and Zero-Emission Zone Policies Through Interactive Policy Configuration, Agent-Based Simulation, and Visualization",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "a systematic review of the knowledge attitudes and behaviour of the dental team and their adherence to infection control guidelines",
+        "title": "A systematic review of the knowledge, attitudes and behaviour of the dental team and their adherence to infection control guidelines",
+        "year": 2000,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "exploiting context to identify lexical atoms a statistical view of linguistic context",
+        "title": "Exploiting Context to Identify Lexical Atoms -- A Statistical View of Linguistic Context",
+        "year": 1997,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "generative world renderer at the speed of play",
+        "title": "Generative World Renderer at the Speed of Play",
+        "year": 2026,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "how far does a hash only sender go a pre registered map of sender memory versus bits for short text messages",
+        "title": "How far does a hash-only sender go? A pre-registered map of sender memory versus bits for short text messages",
+        "year": 2026,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": false,
+        "hits": ["sender"]
+      },
+      {
+        "key": "generative world renderer",
+        "title": "Generative World Renderer",
+        "year": 2026,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "ipc a benchmark data set for learning with graph structured data",
+        "title": "IPC: A Benchmark Data Set for Learning with Graph-Structured Data",
+        "year": 2019,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": false,
+        "hits": ["ipc"]
+      },
+      {
+        "key": "10.4016/28357.01",
+        "title": "Check Email Directly From The Mail Mascot - Mass Mailer _ Bulk Email Sender",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.4016/28357.01",
+        "relevant": false,
+        "hits": ["sender"]
+      },
+      {
+        "key": "10.7717/peerj-cs.3577/table-2",
+        "title": "Algorithm 1: Expert-guided synthesis (EGS) renderer (numeric defaults).",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.7717/peerj-cs.3577/table-2",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.5220/0010268902450252",
+        "title": "EasyPBR: A Lightweight Physically-based Renderer",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.5220/0010268902450252",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1016/0038-0717(70)90021-0",
+        "title": "Detoxication of isopropyL N-phenylcarbamate (IPC) and isopropyl N-3-chlorophenylcarbamate (CIPC) in soil, and isolation of IPC-metabolizing bacteria",
+        "year": 1970,
+        "source": "Crossref",
+        "doi": "10.1016/0038-0717(70)90021-0",
+        "relevant": false,
+        "hits": ["ipc"]
+      },
+      {
+        "key": "10.1093/oed/4546189402",
+        "title": "renderer, n.",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1093/oed/4546189402",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.66981/tnefp.geometry-travels.2026",
+        "title": "Does the Geometry Travel? Zone Replication, Receiver Context, and School Wealth in the Nashville–Clarksville Sender–Receiver System",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.66981/tnefp.geometry-travels.2026",
+        "relevant": false,
+        "hits": ["sender"]
+      },
+      {
+        "key": "10.5594/smpte.eg2098-3.2020",
+        "title": "Immersive Audio Renderer Expectations and Testing Recommendations",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.5594/smpte.eg2098-3.2020",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.2991/ipc-16.2017.119",
+        "title": "The phraseology of biblical origin in modern Russian mass media",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.2991/ipc-16.2017.119",
+        "relevant": false,
+        "hits": ["ipc"]
+      },
+      {
+        "key": "10.59350/s1sxs-8qb11",
+        "title": "Open Source Swing: Jmol renderer runs!",
+        "year": 2005,
+        "source": "Crossref",
+        "doi": "10.59350/s1sxs-8qb11",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/ipcon.2018.8527154",
+        "title": "High-Energy THz Pulses for Electron Acceleration",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1109/ipcon.2018.8527154",
+        "relevant": true,
+        "hits": ["electron", "ipc"]
+      },
+      {
+        "key": "10.32657/10356/160400",
+        "title": "Context-aware next point-of-interest recommendation with uncertain check-ins",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.32657/10356/160400",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1016/j.dcm.2023.100701",
+        "title": "Editorial Introduction: Normativities of languaging from the Global South: The social media discourse",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1016/j.dcm.2023.100701",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/ipcon.2018.8527332",
+        "title": "GHz-Bandwidth Optical Isolation Through Acoustic Pumping of a Nanophotonic Circuit",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1109/ipcon.2018.8527332",
+        "relevant": false,
+        "hits": ["ipc"]
+      },
+      {
+        "key": "10.1007/978-1-4842-2826-5_6",
+        "title": "Understanding the IPC Module",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-2826-5_6",
+        "relevant": true,
+        "hits": ["electron", "ipc"]
+      }
+    ]
+  },
+  "pipeline": {
+    "ok": true,
+    "error": null,
+    "includedCount": 6,
+    "collectedItems": 6,
+    "excludedCount": 0,
+    "sources": [
+      {
+        "name": "OpenAlex",
+        "ok": true,
+        "error": null,
+        "count": 1,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "arXiv",
+        "ok": true,
+        "error": null,
+        "count": 5,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "PubMed",
+        "ok": true,
+        "error": null,
+        "count": 0,
+        "cached": false,
+        "stale": false
+      }
+    ],
+    "elapsedMs": 944,
+    "minutes": 0.016,
+    "included": [
+      {
+        "key": "10.48550/arxiv.2607.20698",
+        "title": "Buzz to Boom: Detecting Message Progression Vulnerabilities in Electron Applications via Segmented Directed Fuzzing",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1109/msec.2025.3539504",
+        "title": "The Everyday Security of Living with Conflict",
+        "source": "arXiv"
+      },
+      {
+        "key": "10.1016/j.cose.2025.104733",
+        "title": "Securing Automated Insulin Delivery Systems: A Review of Security Threats and Protective Strategies",
+        "source": "arXiv"
+      },
+      {
+        "key": "10.1016/j.cose.2021.102279",
+        "title": "Formal Modelling and Security Analysis of Bitcoin's Payment Protocol",
+        "source": "arXiv"
+      },
+      {
+        "key": "a security suite for wireless body area networks",
+        "title": "A security suite for wireless body area networks",
+        "source": "arXiv"
+      },
+      {
+        "key": "internet service providers and individuals attitudes barriers and incentives to secure iot",
+        "title": "Internet Service Providers' and Individuals' Attitudes, Barriers, and Incentives to Secure IoT",
+        "source": "arXiv"
+      }
+    ]
+  },
+  "recall": {
+    "formula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数",
+    "matchedRelevant": 1,
+    "relevantPool": 14,
+    "value": 0.0714
+  },
+  "audit": {
+    "outboundAllowed": 22,
+    "outboundBlocked": 0
+  }
+}

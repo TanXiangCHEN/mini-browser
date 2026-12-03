@@ -121,6 +121,7 @@
     "scholar:s1-2:check": "node scripts/check-scholar-unclosed.mjs s1-2",
     "scholar:s1-4:check": "node scripts/check-scholar-unclosed.mjs s1-4",
     "scholar:s5-3:check": "node scripts/check-scholar-unclosed.mjs s5-3",
+    "scholar:baseline:run": "node scripts/run-scholar-proxy-baseline.mjs",
     "settings:check": "node scripts/check-settings.mjs",
     "ui:tokens:check": "node scripts/check-ui-tokens.mjs",
     "account:check": "node scripts/check-account.mjs",

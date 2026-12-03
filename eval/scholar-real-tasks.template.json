@@ -1,13 +1,23 @@
 {
-  "_note": "S5-3 真人调研任务基线模板。复制为 eval/scholar-real-tasks.json 后由真人逐条填写：human 字段来自人工检索计时与人工判定，run 字段来自本机综述流水线实跑；evidence 指向 eval/evidence/ 下对应记录文件。AI 不得代填数值。",
+  "_note": "S5-3 代理基线对照表模板（用户 2026-12-03 授权改契约）。由 npm run scholar:baseline:run 自动生成，不是真人基线，不具备真人外部效度。真人验收仍以 S4-2/S6-2 抽检为准。",
   "version": 1,
+  "protocol": {
+    "operator": "agent",
+    "humanExternalValidity": false,
+    "source": "scholar 白名单 API，仅查询词外发",
+    "relevanceRule": "标题+摘要命中预声明 keywords >= minHits 判相关（跑批前固定）",
+    "proxyPhase": "主查询 limit 30 + 改写查询 limit 15 串行检索并去重",
+    "pipelinePhase": "同一主查询跑综述流水线 limit 30",
+    "recallFormula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数"
+  },
+  "humanExternalValidity": false,
   "tasks": [
     {
       "id": "R01",
       "domain": "",
       "topic": "",
       "question": "",
-      "human": { "baselineMinutes": null, "relevantCount": null, "notes": "" },
+      "agent": { "operator": "agent", "proxyMinutes": null, "relevantCount": null, "notes": "" },
       "run": { "recall": null, "includedCount": null, "minutes": null },
       "evidence": ""
     },
@@ -16,7 +26,7 @@
       "domain": "",
       "topic": "",
       "question": "",
-      "human": { "baselineMinutes": null, "relevantCount": null, "notes": "" },
+      "agent": { "operator": "agent", "proxyMinutes": null, "relevantCount": null, "notes": "" },
       "run": { "recall": null, "includedCount": null, "minutes": null },
       "evidence": ""
     },
@@ -25,7 +35,7 @@
       "domain": "",
       "topic": "",
       "question": "",
-      "human": { "baselineMinutes": null, "relevantCount": null, "notes": "" },
+      "agent": { "operator": "agent", "proxyMinutes": null, "relevantCount": null, "notes": "" },
       "run": { "recall": null, "includedCount": null, "minutes": null },
       "evidence": ""
     },
@@ -34,7 +44,7 @@
       "domain": "",
       "topic": "",
       "question": "",
-      "human": { "baselineMinutes": null, "relevantCount": null, "notes": "" },
+      "agent": { "operator": "agent", "proxyMinutes": null, "relevantCount": null, "notes": "" },
       "run": { "recall": null, "includedCount": null, "minutes": null },
       "evidence": ""
     },
@@ -43,7 +53,7 @@
       "domain": "",
       "topic": "",
       "question": "",
-      "human": { "baselineMinutes": null, "relevantCount": null, "notes": "" },
+      "agent": { "operator": "agent", "proxyMinutes": null, "relevantCount": null, "notes": "" },
       "run": { "recall": null, "includedCount": null, "minutes": null },
       "evidence": ""
     },
@@ -52,7 +62,7 @@
       "domain": "",
       "topic": "",
       "question": "",
-      "human": { "baselineMinutes": null, "relevantCount": null, "notes": "" },
+      "agent": { "operator": "agent", "proxyMinutes": null, "relevantCount": null, "notes": "" },
       "run": { "recall": null, "includedCount": null, "minutes": null },
       "evidence": ""
     },
@@ -61,7 +71,7 @@
       "domain": "",
       "topic": "",
       "question": "",
-      "human": { "baselineMinutes": null, "relevantCount": null, "notes": "" },
+      "agent": { "operator": "agent", "proxyMinutes": null, "relevantCount": null, "notes": "" },
       "run": { "recall": null, "includedCount": null, "minutes": null },
       "evidence": ""
     },
@@ -70,7 +80,7 @@
       "domain": "",
       "topic": "",
       "question": "",
-      "human": { "baselineMinutes": null, "relevantCount": null, "notes": "" },
+      "agent": { "operator": "agent", "proxyMinutes": null, "relevantCount": null, "notes": "" },
       "run": { "recall": null, "includedCount": null, "minutes": null },
       "evidence": ""
     },
@@ -79,7 +89,7 @@
       "domain": "",
       "topic": "",
       "question": "",
-      "human": { "baselineMinutes": null, "relevantCount": null, "notes": "" },
+      "agent": { "operator": "agent", "proxyMinutes": null, "relevantCount": null, "notes": "" },
       "run": { "recall": null, "includedCount": null, "minutes": null },
       "evidence": ""
     },
@@ -88,7 +98,7 @@
       "domain": "",
       "topic": "",
       "question": "",
-      "human": { "baselineMinutes": null, "relevantCount": null, "notes": "" },
+      "agent": { "operator": "agent", "proxyMinutes": null, "relevantCount": null, "notes": "" },
       "run": { "recall": null, "includedCount": null, "minutes": null },
       "evidence": ""
     }

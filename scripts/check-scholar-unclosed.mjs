@@ -13,7 +13,9 @@
  *   npm run scholar:s5-3:check           # 只跑十个真实调研任务基线
  * 退出码：0 = 三项全绿；1 = 至少一项未收口（当前预期值）。
  *
- * 口径纪律：S5-3 的真人基线与耗时**只能由真人填写**，AI 不代填、不编造比例。
+ * 口径纪律：2026-12-03 用户明确授权把 S5-3 改为**代理基线**（agent 操作）。
+ * 数据必须标注 operator=agent、humanExternalValidity=false，且判定关键词在题单中预声明；
+ * 该口径不具备真人外部效度，不能替代 S4-2/S6-2 的真人抽检。
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -129,41 +131,64 @@ function runS14() {
 }
 
 // ---------------------------------------------------------------------------
-// S5-3：十个真实调研任务基线（对照表数据契约）
-// 数据文件 eval/scholar-real-tasks.json；模板 eval/scholar-real-tasks.template.json。
-// 真人任务：检索召回 / 纳入命中 / 人工耗时都必须来自真实执行，AI 不代填。
+// S5-3：十个真实调研任务【代理基线】（用户 2026-12-03 授权改契约）
+// 数据文件 eval/scholar-real-tasks.json；预声明题单 eval/scholar-real-tasks.questions.json。
+// 代理口径：operator=agent + humanExternalValidity=false；关键词必须在题单中预声明。
+// 该口径不具备真人外部效度，不得替代真人引用抽检。
 // ---------------------------------------------------------------------------
 function runS53() {
   const path = 'eval/scholar-real-tasks.json';
-  const checks = [ck(existsSync(join(ROOT, path)), `对照表 ${path} 已归档`)];
-  if (!existsSync(join(ROOT, path))) {
-    checks.push(ck(false, '真人基线：UNTESTED（0/10）—— 请复制 template 为数据文件并逐条填写'));
-    report('S5-3', '十个真实调研任务基线', checks);
+  const qPath = 'eval/scholar-real-tasks.questions.json';
+  const checks = [
+    ck(existsSync(join(ROOT, path)), `对照表 ${path} 已归档`),
+    ck(existsSync(join(ROOT, qPath)), `预声明题单 ${qPath} 已归档`),
+  ];
+  if (!existsSync(join(ROOT, path)) || !existsSync(join(ROOT, qPath))) {
+    checks.push(ck(false, '代理基线：UNTESTED（0/10）—— 请跑 npm run scholar:baseline:run'));
+    report('S5-3', '十个真实调研任务代理基线', checks);
     return;
   }
 
   let data = null;
+  let questions = null;
   try {
     data = JSON.parse(read(path));
+    questions = JSON.parse(read(qPath));
   } catch (e) {
-    checks.push(ck(false, `对照表 JSON 可解析（${e.message}）`));
-    report('S5-3', '十个真实调研任务基线', checks);
+    checks.push(ck(false, `JSON 可解析（${e.message}）`));
+    report('S5-3', '十个真实调研任务代理基线', checks);
     return;
   }
   const tasks = Array.isArray(data?.tasks) ? data.tasks : [];
   const idsOk =
     tasks.length === 10 && tasks.every((t, i) => t.id === `R${String(i + 1).padStart(2, '0')}`);
   const domains = new Set(tasks.map((t) => String(t.domain || '').trim()).filter(Boolean));
+  const labelsOk =
+    data?.protocol?.operator === 'agent' &&
+    data?.humanExternalValidity === false &&
+    has(String(data?._note || ''), '代理基线');
+  const rulesOk =
+    questions?.protocol?.operator === 'agent' &&
+    questions?.protocol?.humanExternalValidity === false &&
+    Array.isArray(questions?.tasks) &&
+    questions.tasks.length === 10 &&
+    questions.tasks.every(
+      (t) => Array.isArray(t.keywords) && t.keywords.length >= 3 && Number(t.minHits) >= 2,
+    );
+  const noHumanNumbers = !tasks.some((t) =>
+    Object.values(t?.human || {}).some((v) => typeof v === 'number'),
+  );
   const filled = tasks.filter((t) => {
     const num = (v) => typeof v === 'number' && Number.isFinite(v);
     return (
       String(t.topic || '').trim() &&
       String(t.question || '').trim() &&
-      num(t.human?.baselineMinutes) &&
-      t.human.baselineMinutes > 0 &&
-      num(t.human?.relevantCount) &&
-      t.human.relevantCount >= 0 &&
-      String(t.human?.notes || '').trim() &&
+      t.agent?.operator === 'agent' &&
+      num(t.agent?.proxyMinutes) &&
+      t.agent.proxyMinutes > 0 &&
+      num(t.agent?.relevantCount) &&
+      t.agent.relevantCount >= 0 &&
+      has(String(t.agent?.notes || ''), '代理协议') &&
       num(t.run?.recall) &&
       t.run.recall >= 0 &&
       t.run.recall <= 1 &&
@@ -178,14 +203,17 @@ function runS53() {
 
   checks.push(
     ck(data.version === 1, 'schema version = 1'),
+    ck(labelsOk, '显式标注 operator=agent / humanExternalValidity=false / 代理基线'),
+    ck(rulesOk, '题单预声明 10 题关键词与 minHits（跑批前固定，跑后不回调）'),
+    ck(noHumanNumbers, '不保留 human 数值字段（不得冒充真人基线）'),
     ck(idsOk, '任务恰好 10 条，编号 R01–R10 唯一连续'),
     ck(domains.size >= 5, `覆盖 ≥5 个领域（当前 ${domains.size}）`),
     ck(
       filled.length === 10,
-      `10 条均有真人题目 / 基线耗时 / 召回 / 纳入 / 证据文件（完整 ${filled.length}/10）`,
+      `10 条均有代理耗时 / 相关数 / 召回 / 纳入 / 证据文件（完整 ${filled.length}/10）`,
     ),
   );
-  report('S5-3', '十个真实调研任务基线', checks);
+  report('S5-3', '十个真实调研任务代理基线', checks);
 }
 
 const selected = process.argv[2] || 'all';

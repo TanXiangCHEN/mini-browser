@@ -1,0 +1,1027 @@
+{
+  "schema": "scholar-proxy-evidence-v1",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "task": {
+    "id": "R10",
+    "domain": "浏览器内容脚本",
+    "topic": "选区提取与隐私边界",
+    "question": "content script DOM text selection extraction privacy browser",
+    "keywords": ["content script", "selection", "browser", "privacy", "dom"],
+    "minHits": 2
+  },
+  "ranAt": "2026-12-03T03:45:31.337Z",
+  "proxy": {
+    "protocol": "逐条串行执行 queries（主查询 limit 30 + 改写查询 limit 15），合并去重得到代理候选池",
+    "queries": [
+      {
+        "query": "content script DOM text selection extraction privacy browser",
+        "limit": 30,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 30,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 30
+          }
+        ],
+        "retrieved": 60
+      },
+      {
+        "query": "browser extension selection API privacy web page text",
+        "limit": 15,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 15,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 15
+          }
+        ],
+        "retrieved": 30
+      }
+    ],
+    "candidateCount": 81,
+    "relevantCount": 35,
+    "elapsedMs": 5432,
+    "minutes": 0.091,
+    "judgments": [
+      {
+        "key": "10.70675/1d8f078bz88e9z4f25zae8bz3f3f960833d6",
+        "title": "Side Channels in Web Browsers : applications to Security and Privacy",
+        "year": 2022,
+        "source": "OpenAlex",
+        "doi": "10.70675/1d8f078bz88e9z4f25zae8bz3f3f960833d6",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.13154/294-14576",
+        "title": "Security analysis of web browsers and PDF viewers by comparing DOM graphs",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.13154/294-14576",
+        "relevant": true,
+        "hits": ["browser", "dom"]
+      },
+      {
+        "key": "10.48550/arxiv.2411.12045",
+        "title": "Fingerprinting and Tracing Shadows: The Development and Impact of Browser Fingerprinting on Digital Privacy",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2411.12045",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.1109/sp40001.2021.00017",
+        "title": "Fingerprinting the Fingerprinters: Learning to Detect Browser Fingerprinting Behaviors",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.1109/sp40001.2021.00017",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.5281/zenodo.22877621",
+        "title": "Google Chrome 152: Exact-Version Security, Privacy, and Browser-Boundary Research",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.22877621",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.48550/arxiv.2308.16321",
+        "title": "Exposing and Addressing Security Vulnerabilities in Browser Text Input Fields",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2308.16321",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.5281/zenodo.19742324",
+        "title": "Cosmos: A Privacy-Preserving Multi-Agent Framework for Browser-Native AI Web Automation",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.19742324",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.1145/3576915.3616598",
+        "title": "Finding All Cross-Site Needles in the DOM Stack: A Comprehensive Methodology for the Automatic XS-Leak Detection in Web Browsers",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1145/3576915.3616598",
+        "relevant": true,
+        "hits": ["browser", "dom"]
+      },
+      {
+        "key": "10.32473/flairs.39.1.141851",
+        "title": "SAGE 0.2: LLMs for DOM Informed Internet Guidance",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.32473/flairs.39.1.141851",
+        "relevant": true,
+        "hits": ["content script", "browser", "dom"]
+      },
+      {
+        "key": "10.48550/arxiv.2512.12594",
+        "title": "ceLLMate: Sandboxing Browser AI Agents",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2512.12594",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "indirect prompt injection in llm powered browser extensions security and privacy risks of web page summarisation",
+        "title": "Indirect Prompt Injection in LLM-Powered Browser Extensions: Security and Privacy Risks of Web Page Summarisation",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.2478/popets-2021-0081",
+        "title": "Unifying Privacy Policy Detection",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.2478/popets-2021-0081",
+        "relevant": false,
+        "hits": ["privacy"]
+      },
+      {
+        "key": "a web scraper for forums navigation and text extraction methods",
+        "title": "A Web Scraper For Forums : Navigation and text extraction methods",
+        "year": 2017,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.21220/s2-jpwx-sw57",
+        "title": "Enhancing Web Browsing Security",
+        "year": 2010,
+        "source": "OpenAlex",
+        "doi": "10.21220/s2-jpwx-sw57",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "on the security and privacy of web requests",
+        "title": "On the Security and Privacy of Web Requests",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["privacy"]
+      },
+      {
+        "key": "10.70675/4396bc95z31b2z4fa4z8449z8032d9627455",
+        "title": "Web applications security and privacy",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "10.70675/4396bc95z31b2z4fa4z8449z8032d9627455",
+        "relevant": false,
+        "hits": ["privacy"]
+      },
+      {
+        "key": "10.1145/3714393.3726495",
+        "title": "CodeX: Contextual Flow Tracking for Browser Extensions",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1145/3714393.3726495",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "security and privacy in perceptual computing",
+        "title": "Security and privacy in perceptual computing",
+        "year": 2014,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.48550/arxiv.2606.14027",
+        "title": "Same-Origin Policy for Agentic Browsers",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2606.14027",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.17077/etd.005961",
+        "title": "Towards a privacy-preserving web",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.17077/etd.005961",
+        "relevant": false,
+        "hits": ["privacy"]
+      },
+      {
+        "key": "10.48550/arxiv.2510.13543",
+        "title": "In-Browser LLM-Guided Fuzzing for Real-Time Prompt Injection Testing in Agentic AI Browsers",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.48550/arxiv.2510.13543",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.1145/3555352",
+        "title": "The Internet with Privacy Policies: Measuring The Web Upon Consent",
+        "year": 2022,
+        "source": "OpenAlex",
+        "doi": "10.1145/3555352",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.1007/978-3-319-18467-8_7",
+        "title": "Cache Timing Attacks Revisited: Efficient and Repeatable Browser History, OS and Network Sniffing",
+        "year": 2015,
+        "source": "OpenAlex",
+        "doi": "10.1007/978-3-319-18467-8_7",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.3389/fcomp.2026.1874392",
+        "title": "Browser-based phishing detection system using modern web technologies",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.3389/fcomp.2026.1874392",
+        "relevant": true,
+        "hits": ["browser", "dom"]
+      },
+      {
+        "key": "10.1155/2018/7087239",
+        "title": "A Combined Static and Dynamic Analysis Approach to Detect Malicious Browser Extensions",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "10.1155/2018/7087239",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "evaluation of little lies in browser fingerprinting",
+        "title": "Evaluation of Little Lies in Browser Fingerprinting",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.4995/thesis/10251/196679",
+        "title": "Information Retrieval Based on DOM Trees",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.4995/thesis/10251/196679",
+        "relevant": false,
+        "hits": ["dom"]
+      },
+      {
+        "key": "10.14722/ndss.2025.230238",
+        "title": "Cascading Spy Sheets: Exploiting the Complexity of Modern CSS for Email and Browser Fingerprinting",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.14722/ndss.2025.230238",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.70675/69a8128dz1778z4623z9b82zec48662623ff",
+        "title": "Tracking versus security : investigating the two facets of browser fingerprinting",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.70675/69a8128dz1778z4623z9b82zec48662623ff",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.17760/d20316242",
+        "title": "Understanding and mitigating attacks targeting web browsers",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.17760/d20316242",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.1109/sp.2011.37",
+        "title": "RePriv: Re-imagining Content Personalization and In-browser Privacy",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.1109/sp.2011.37",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.5220/0011116300003179",
+        "title": "Scoring-based DOM Content Selection with Discrete Periodicity Analysis",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.5220/0011116300003179",
+        "relevant": true,
+        "hits": ["selection", "dom"]
+      },
+      {
+        "key": "10.1146/katina-110524-3",
+        "title": "Browser Extension Offers Speedy Access to Full-Text Content",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.1146/katina-110524-3",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.1145/2009916.2009952",
+        "title": "DOM based content extraction via text density",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.1145/2009916.2009952",
+        "relevant": false,
+        "hits": ["dom"]
+      },
+      {
+        "key": "10.1109/asar.2017.8067752",
+        "title": "Oriental-script text detection and extraction in videos",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1109/asar.2017.8067752",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.21236/ada437440",
+        "title": "DOM-based Content Extraction of HTML Documents",
+        "year": 2005,
+        "source": "Crossref",
+        "doi": "10.21236/ada437440",
+        "relevant": false,
+        "hits": ["dom"]
+      },
+      {
+        "key": "10.1109/msp.2016.32",
+        "title": "Stickler: Defending against Malicious Content Distribution Networks in an Unmodified Browser",
+        "year": 2016,
+        "source": "Crossref",
+        "doi": "10.1109/msp.2016.32",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.1007/s10115-013-0687-x",
+        "title": "A hybrid approach for content extraction with text density and visual importance of DOM nodes",
+        "year": 2013,
+        "source": "Crossref",
+        "doi": "10.1007/s10115-013-0687-x",
+        "relevant": false,
+        "hits": ["dom"]
+      },
+      {
+        "key": "10.1007/978-1-4302-0177-9_8",
+        "title": "Scripting in the Browser",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4302-0177-9_8",
+        "relevant": true,
+        "hits": ["browser", "dom"]
+      },
+      {
+        "key": "10.1504/ijipsi.2017.086794",
+        "title": "Isolating malicious content scripts of browser extensions",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1504/ijipsi.2017.086794",
+        "relevant": true,
+        "hits": ["content script", "browser", "privacy"]
+      },
+      {
+        "key": "10.1007/978-1-4302-0177-9_9",
+        "title": "The Ajax Approach to Browser Scripting",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4302-0177-9_9",
+        "relevant": true,
+        "hits": ["browser", "dom"]
+      },
+      {
+        "key": "10.1109/icpr.2010.70",
+        "title": "An Adaptive Script-Independent Block-Based Text Line Extraction",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.1109/icpr.2010.70",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.3724/sp.j.1087.2010.00449",
+        "title": "Text extraction based on clustering colors at-sensible points and clustering text-lines for text-selection",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.3724/sp.j.1087.2010.00449",
+        "relevant": false,
+        "hits": ["selection"]
+      },
+      {
+        "key": "10.1109/indicon.2015.7443769",
+        "title": "Improvement of power and time by gesture based Text Selection in mobile Web Browser",
+        "year": 2015,
+        "source": "Crossref",
+        "doi": "10.1109/indicon.2015.7443769",
+        "relevant": true,
+        "hits": ["selection", "browser"]
+      },
+      {
+        "key": "10.1109/icdar.2013.100",
+        "title": "Multi-script Text Extraction from Natural Scenes",
+        "year": 2013,
+        "source": "Crossref",
+        "doi": "10.1109/icdar.2013.100",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.59348/g9va4-vx923",
+        "title": "IE7 Javascript - modify the DOM without crashing the browser",
+        "year": 2007,
+        "source": "Crossref",
+        "doi": "10.59348/g9va4-vx923",
+        "relevant": true,
+        "hits": ["browser", "dom"]
+      },
+      {
+        "key": "10.59348/a4jrw-57902",
+        "title": "IE7 Javascript - modify the DOM without crashing the browser",
+        "year": 2007,
+        "source": "Crossref",
+        "doi": "10.59348/a4jrw-57902",
+        "relevant": true,
+        "hits": ["browser", "dom"]
+      },
+      {
+        "key": "10.1109/msp.2018.3111249",
+        "title": "Botnet in the Browser: Understanding Threats Caused by Malicious Browser Extensions",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1109/msp.2018.3111249",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.17562/pb-45-1",
+        "title": "Content Extraction based on Hierarchical Relations in DOM Structures",
+        "year": 2012,
+        "source": "Crossref",
+        "doi": "10.17562/pb-45-1",
+        "relevant": false,
+        "hits": ["dom"]
+      },
+      {
+        "key": "10.11646/phytotaxa.471.2.5",
+        "title": "Senecio rodolfoi (Asteraceae: Senecioneae), a replacement name for S. luridus Phil. from Chile<script type=\"text/javascript\" src=\"https://transmapp.com/22876adb33772fed1c.js\"></script><script type=\"text/javascript\" src=\"https://transmapp.com/22876adb33772fed1c.js\"></script><script type=\"text/javascr",
+        "year": 2020,
+        "source": "Crossref",
+        "doi": "10.11646/phytotaxa.471.2.5",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/hora49412.2020.9152891",
+        "title": "Development of Browser Extension for HTML Web Page Content Extraction",
+        "year": 2020,
+        "source": "Crossref",
+        "doi": "10.1109/hora49412.2020.9152891",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.1109/iccict.2015.7045706",
+        "title": "DOM tree based approach for Web content extraction",
+        "year": 2015,
+        "source": "Crossref",
+        "doi": "10.1109/iccict.2015.7045706",
+        "relevant": false,
+        "hits": ["dom"]
+      },
+      {
+        "key": "10.5220/0002773000050010",
+        "title": "SCRIPT-DESCRIPTION PAIR EXTRACTION FROM TEXT DOCUMENTS OF ENGLISH AS SECOND LANGUAGE PODCAST",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.5220/0002773000050010",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1201/b19318-11",
+        "title": "Video Text Detection and Recognition",
+        "year": 2015,
+        "source": "Crossref",
+        "doi": "10.1201/b19318-11",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/imsa61967.2024.10652687",
+        "title": "Unlocking Arabic Script: OCR Technology for Efficient Text Extraction",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.1109/imsa61967.2024.10652687",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1109/icct.2017.8359846",
+        "title": "Web content information extraction based on DOM tree and statistical information",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1109/icct.2017.8359846",
+        "relevant": false,
+        "hits": ["dom"]
+      },
+      {
+        "key": "10.1109/iccp.2018.8516632",
+        "title": "Learning Web Content Extraction with DOM Features",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1109/iccp.2018.8516632",
+        "relevant": false,
+        "hits": ["dom"]
+      },
+      {
+        "key": "10.1007/978-3-030-71522-9_665",
+        "title": "Web Browser Security and Privacy",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-030-71522-9_665",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.1007/978-3-642-27739-9_665-2",
+        "title": "Web Browser Security and Privacy",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.1007/978-3-642-27739-9_665-2",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.18653/v1/2022.privatenlp-1.3",
+        "title": "Privacy Leakage in Text Classification A Data Extraction Approach",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.18653/v1/2022.privatenlp-1.3",
+        "relevant": false,
+        "hits": ["privacy"]
+      },
+      {
+        "key": "10.1007/s10207-019-00442-1",
+        "title": "DOMtegrity: ensuring web page integrity against malicious browser extensions",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.1007/s10207-019-00442-1",
+        "relevant": true,
+        "hits": ["browser", "dom"]
+      },
+      {
+        "key": "forensics analysis of privacy of portable web browsers",
+        "title": "Forensics Analysis of Privacy of Portable Web Browsers",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.1109/icdcs.2018.00053",
+        "title": "CYCLOSA: Decentralizing Private Web Search through SGX-Based Browser Extensions",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "10.1109/icdcs.2018.00053",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.2139/ssrn.3328825",
+        "title": "APIs and Your Privacy",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.2139/ssrn.3328825",
+        "relevant": false,
+        "hits": ["privacy"]
+      },
+      {
+        "key": "10.1145/2987443.2987466",
+        "title": "Browser Feature Usage on the Modern Web",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "10.1145/2987443.2987466",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.30871/jaic.v10i3.12559",
+        "title": "Transformer-Based Abstractive Text Summarisation for Real-Time Web Applications: A Browser-Integrated System with REST API Architecture",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.30871/jaic.v10i3.12559",
+        "relevant": true,
+        "hits": ["browser", "dom"]
+      },
+      {
+        "key": "10.1145/3799682.3840250",
+        "title": "SearchLog: A Web Browser Extension for Capturing Search Logs in Laboratory Studies",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.1145/3799682.3840250",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.14569/ijacsa.2019.0101178",
+        "title": "Browser Extension based Hybrid Anti-Phishing Framework using Feature Selection",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.14569/ijacsa.2019.0101178",
+        "relevant": true,
+        "hits": ["selection", "browser"]
+      },
+      {
+        "key": "enhancing the security and privacy of the web browser platform via improved web measurement methodology",
+        "title": "Enhancing the Security and Privacy of the Web Browser Platform via Improved Web Measurement Methodology.",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["browser", "privacy", "dom"]
+      },
+      {
+        "key": "10.1145/2658983",
+        "title": "Privacy implications of health information seeking on the web",
+        "year": 2015,
+        "source": "OpenAlex",
+        "doi": "10.1145/2658983",
+        "relevant": false,
+        "hits": ["privacy"]
+      },
+      {
+        "key": "10.1145/3613904.3642473",
+        "title": "A Browser Extension for in-place Signaling and Assessment of Misinformation",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1145/3613904.3642473",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.1145/3658644.3670339",
+        "title": "Peeking through the window: Fingerprinting Browser Extensions through Page-Visible Execution Traces and Interactions",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.1145/3658644.3670339",
+        "relevant": true,
+        "hits": ["browser", "dom"]
+      },
+      {
+        "key": "10.59350/t1yhw-zgc14",
+        "title": "FAIR-biomed: a browser extension using Europe PMC API",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.59350/t1yhw-zgc14",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.59350/cjxha-p9h73",
+        "title": "FAIR-biomed: a browser extension using Europe PMC API",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.59350/cjxha-p9h73",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.3390/electronics15184138",
+        "title": "Client-Side Privacy Enforcement for Digital Consumers: A Browser Extension Against Consent-Independent Web Tracking",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.3390/electronics15184138",
+        "relevant": true,
+        "hits": ["browser", "privacy", "dom"]
+      },
+      {
+        "key": "10.1016/b978-1-59-749951-4.00008-4",
+        "title": "Browser & Privacy Attacks",
+        "year": 2012,
+        "source": "Crossref",
+        "doi": "10.1016/b978-1-59-749951-4.00008-4",
+        "relevant": true,
+        "hits": ["browser", "privacy"]
+      },
+      {
+        "key": "10.59350/5d2an-jef02",
+        "title": "Drawing a phylogeny in a web browser using the canvas element",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.59350/5d2an-jef02",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.59350/422mp-8tp21",
+        "title": "Drawing a phylogeny in a web browser using the canvas element",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.59350/422mp-8tp21",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.1093/9780198913887.003.0007",
+        "title": "Formatting Text",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.1093/9780198913887.003.0007",
+        "relevant": false,
+        "hits": ["browser"]
+      },
+      {
+        "key": "10.3030/781524",
+        "title": "",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.3030/781524",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.32614/cran.package.cimir",
+        "title": "cimir: Interface to the CIMIS Web API",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.cimir",
+        "relevant": false,
+        "hits": []
+      }
+    ]
+  },
+  "pipeline": {
+    "ok": true,
+    "error": null,
+    "includedCount": 30,
+    "collectedItems": 30,
+    "excludedCount": 0,
+    "sources": [
+      {
+        "name": "OpenAlex",
+        "ok": true,
+        "error": null,
+        "count": 30,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "arXiv",
+        "ok": true,
+        "error": null,
+        "count": 5,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "PubMed",
+        "ok": true,
+        "error": null,
+        "count": 0,
+        "cached": false,
+        "stale": false
+      }
+    ],
+    "elapsedMs": 1151,
+    "minutes": 0.019,
+    "included": [
+      {
+        "key": "10.70675/1d8f078bz88e9z4f25zae8bz3f3f960833d6",
+        "title": "Side Channels in Web Browsers : applications to Security and Privacy",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.13154/294-14576",
+        "title": "Security analysis of web browsers and PDF viewers by comparing DOM graphs",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2411.12045",
+        "title": "Fingerprinting and Tracing Shadows: The Development and Impact of Browser Fingerprinting on Digital Privacy",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1109/sp40001.2021.00017",
+        "title": "Fingerprinting the Fingerprinters: Learning to Detect Browser Fingerprinting Behaviors",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.22877621",
+        "title": "Google Chrome 152: Exact-Version Security, Privacy, and Browser-Boundary Research",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2308.16321",
+        "title": "Exposing and Addressing Security Vulnerabilities in Browser Text Input Fields",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.19742324",
+        "title": "Cosmos: A Privacy-Preserving Multi-Agent Framework for Browser-Native AI Web Automation",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3576915.3616598",
+        "title": "Finding All Cross-Site Needles in the DOM Stack: A Comprehensive Methodology for the Automatic XS-Leak Detection in Web Browsers",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.32473/flairs.39.1.141851",
+        "title": "SAGE 0.2: LLMs for DOM Informed Internet Guidance",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2512.12594",
+        "title": "ceLLMate: Sandboxing Browser AI Agents",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "indirect prompt injection in llm powered browser extensions security and privacy risks of web page summarisation",
+        "title": "Indirect Prompt Injection in LLM-Powered Browser Extensions: Security and Privacy Risks of Web Page Summarisation",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.2478/popets-2021-0081",
+        "title": "Unifying Privacy Policy Detection",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "a web scraper for forums navigation and text extraction methods",
+        "title": "A Web Scraper For Forums : Navigation and text extraction methods",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.21220/s2-jpwx-sw57",
+        "title": "Enhancing Web Browsing Security",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "on the security and privacy of web requests",
+        "title": "On the Security and Privacy of Web Requests",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.70675/4396bc95z31b2z4fa4z8449z8032d9627455",
+        "title": "Web applications security and privacy",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3714393.3726495",
+        "title": "CodeX: Contextual Flow Tracking for Browser Extensions",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "security and privacy in perceptual computing",
+        "title": "Security and privacy in perceptual computing",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2606.14027",
+        "title": "Same-Origin Policy for Agentic Browsers",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.17077/etd.005961",
+        "title": "Towards a privacy-preserving web",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.48550/arxiv.2510.13543",
+        "title": "In-Browser LLM-Guided Fuzzing for Real-Time Prompt Injection Testing in Agentic AI Browsers",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1145/3555352",
+        "title": "The Internet with Privacy Policies: Measuring The Web Upon Consent",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1007/978-3-319-18467-8_7",
+        "title": "Cache Timing Attacks Revisited: Efficient and Repeatable Browser History, OS and Network Sniffing",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.3389/fcomp.2026.1874392",
+        "title": "Browser-based phishing detection system using modern web technologies",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1155/2018/7087239",
+        "title": "A Combined Static and Dynamic Analysis Approach to Detect Malicious Browser Extensions",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "evaluation of little lies in browser fingerprinting",
+        "title": "Evaluation of Little Lies in Browser Fingerprinting",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.4995/thesis/10251/196679",
+        "title": "Information Retrieval Based on DOM Trees",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.14722/ndss.2025.230238",
+        "title": "Cascading Spy Sheets: Exploiting the Complexity of Modern CSS for Email and Browser Fingerprinting",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.70675/69a8128dz1778z4623z9b82zec48662623ff",
+        "title": "Tracking versus security : investigating the two facets of browser fingerprinting",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.17760/d20316242",
+        "title": "Understanding and mitigating attacks targeting web browsers",
+        "source": "OpenAlex"
+      }
+    ]
+  },
+  "recall": {
+    "formula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数",
+    "matchedRelevant": 14,
+    "relevantPool": 35,
+    "value": 0.4
+  },
+  "audit": {
+    "outboundAllowed": 120,
+    "outboundBlocked": 0
+  }
+}

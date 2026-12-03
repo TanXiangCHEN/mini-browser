@@ -1,0 +1,1072 @@
+{
+  "schema": "scholar-proxy-evidence-v1",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "task": {
+    "id": "R08",
+    "domain": "本地数据持久化",
+    "topic": "Electron 桌面应用 SQLite 离线存储",
+    "question": "SQLite offline storage desktop application local database",
+    "keywords": ["sqlite", "offline", "desktop", "database", "local"],
+    "minHits": 2
+  },
+  "ranAt": "2026-12-03T03:45:17.962Z",
+  "proxy": {
+    "protocol": "逐条串行执行 queries（主查询 limit 30 + 改写查询 limit 15），合并去重得到代理候选池",
+    "queries": [
+      {
+        "query": "SQLite offline storage desktop application local database",
+        "limit": 30,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 30,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 30
+          }
+        ],
+        "retrieved": 60
+      },
+      {
+        "query": "embedded SQL database desktop app offline local storage",
+        "limit": 15,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 15,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 15
+          }
+        ],
+        "retrieved": 30
+      }
+    ],
+    "candidateCount": 86,
+    "relevantCount": 53,
+    "elapsedMs": 5341,
+    "minutes": 0.089,
+    "judgments": [
+      {
+        "key": "10.29130/dubited.441672",
+        "title": "A Performance Comparison of SQLite and Firebase Databases from A Practical Perspective",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.29130/dubited.441672",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.28991/hij-2022-03-02-06",
+        "title": "Forensic Analysis of WhatsApp SQLite Databases on the Unrooted Android Phones",
+        "year": 2022,
+        "source": "OpenAlex",
+        "doi": "10.28991/hij-2022-03-02-06",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.5281/zenodo.23723279",
+        "title": "Evaluation of Multimodal Sensitive Data Detection and Redaction in an Offline Desktop Application",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.23723279",
+        "relevant": true,
+        "hits": ["offline", "desktop", "local"]
+      },
+      {
+        "key": "digital forensic artifacts of sqlite based windows 1 0 applications",
+        "title": "DIGITAL FORENSIC ARTIFACTS OF SQLITE-BASED WINDOWS 1 0 APPLICATIONS",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["sqlite"]
+      },
+      {
+        "key": "security in offline web applications",
+        "title": "Security in Offline Web Applications",
+        "year": 2009,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["offline", "desktop", "local"]
+      },
+      {
+        "key": "html5 and its capability to develop offline web applications",
+        "title": "HTML5 and Its Capability to Develop Offline Web Applications",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["offline", "database", "local"]
+      },
+      {
+        "key": "10.22214/ijraset.2026.83180",
+        "title": "Enhancing Academic Evaluation: A Modern GUI-Based Quiz Application for Local Environments",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.22214/ijraset.2026.83180",
+        "relevant": true,
+        "hits": ["sqlite", "offline", "database", "local"]
+      },
+      {
+        "key": "10.56726/irjmets87483",
+        "title": "Forensic Face Sketch Constructor Application",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.56726/irjmets87483",
+        "relevant": true,
+        "hits": ["sqlite", "desktop", "local"]
+      },
+      {
+        "key": "10.51583/ijltemas.2026.150600028",
+        "title": "KAINAN: Design and Implementation of a Gui-Based Python Restaurant Ordering and Billing System with SQLite Integration",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.51583/ijltemas.2026.150600028",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.47392/irjaeh.2026.0221",
+        "title": "Artificial Intelligence Based Local Desktop Voice Assistant For Cross-Platform Automation",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.47392/irjaeh.2026.0221",
+        "relevant": true,
+        "hits": ["offline", "desktop", "local"]
+      },
+      {
+        "key": "10.22214/ijraset.2026.80102",
+        "title": "Academic Growth Tracker Pro: A Desktop-Based Integrated Platform for Student Performance Monitoring and Analytics",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.22214/ijraset.2026.80102",
+        "relevant": true,
+        "hits": ["sqlite", "desktop", "database"]
+      },
+      {
+        "key": "10.51583/ijltemas.2026.150600048",
+        "title": "Design and Evaluation of a GUI-Based GPA Tracker System Using Python and Sqlite for Student Academic Record Management",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.51583/ijltemas.2026.150600048",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.22214/ijraset.2026.85383",
+        "title": "KavachAI: A Privacy-Preserving Desktop System for Multimodal Sensitive Data Detection and Redaction",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.22214/ijraset.2026.85383",
+        "relevant": true,
+        "hits": ["desktop", "local"]
+      },
+      {
+        "key": "10.5281/zenodo.23392192",
+        "title": "Sales Order Management System: A Standalone Python-Based Desktop Application for Automated Inventory and Thermal Receipt Processing",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.23392192",
+        "relevant": true,
+        "hits": ["sqlite", "offline", "desktop"]
+      },
+      {
+        "key": "10.1021/acs.jproteome.0c00855",
+        "title": "Unipept Desktop: A Faster, More Powerful Metaproteomics Results Analysis Tool",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.1021/acs.jproteome.0c00855",
+        "relevant": false,
+        "hits": ["desktop"]
+      },
+      {
+        "key": "10.1553/giscience2016_01_s106",
+        "title": "Press the Button: Online/Offline Mobile Applications in an Agricultural Context",
+        "year": 2016,
+        "source": "OpenAlex",
+        "doi": "10.1553/giscience2016_01_s106",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.21427/c9p6-xh08",
+        "title": "Cloud-Based Storage Applications for Smart Phones: Forensic Investigation of Cloud Storage Applications",
+        "year": 2014,
+        "source": "OpenAlex",
+        "doi": "10.21427/c9p6-xh08",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1186/s12859-025-06238-6",
+        "title": "GenMasterTable: a user-friendly desktop application for filtering, summarising, and visualising large-scale annotated genetic variants",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.1186/s12859-025-06238-6",
+        "relevant": true,
+        "hits": ["desktop", "local"]
+      },
+      {
+        "key": "10.36456/b9sk2k62",
+        "title": "Offline Digital Assessment in Aviation Vocational Education: Architecture, Continuity, and Human Oversight",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.36456/b9sk2k62",
+        "relevant": true,
+        "hits": ["sqlite", "offline", "database", "local"]
+      },
+      {
+        "key": "10.55041/ijsrem36261",
+        "title": "Virtual Desktop Assistant for Linux",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.55041/ijsrem36261",
+        "relevant": false,
+        "hits": ["desktop"]
+      },
+      {
+        "key": "dessy desktop search and synchronization",
+        "title": "Dessy : desktop search and synchronization",
+        "year": 2009,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["desktop"]
+      },
+      {
+        "key": "10.14569/ijacsa.2019.0100830",
+        "title": "A New Security Model for Web Browser Local Storage",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.14569/ijacsa.2019.0100830",
+        "relevant": false,
+        "hits": ["local"]
+      },
+      {
+        "key": "10.5815/ijitcs.2020.02.02",
+        "title": "Real-Time Tree Counting Android Application and Central Monitoring System",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "10.5815/ijitcs.2020.02.02",
+        "relevant": true,
+        "hits": ["sqlite", "offline", "database", "local"]
+      },
+      {
+        "key": "10.4314/njt.v40i4.18",
+        "title": "Database management system for mobile crowdsourcing applications",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "10.4314/njt.v40i4.18",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.55041/ijsrem56634",
+        "title": "Offline Educational Chatbot",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.55041/ijsrem56634",
+        "relevant": true,
+        "hits": ["offline", "local"]
+      },
+      {
+        "key": "10.5281/zenodo.20624251",
+        "title": "DEEPSORTENGINE: A LOCAL-FIRST, PRIVACY-PRESERVING INTELLIGENT DESKTOP FILE ORGANIZER USING HYBRID SEMANTIC CLASSIFICATION",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.5281/zenodo.20624251",
+        "relevant": true,
+        "hits": ["desktop", "local"]
+      },
+      {
+        "key": "10.46647/icetetas095",
+        "title": "A Privacy-Centric Framework for Autonomous Desktop Orchestration Using Local LLMs and Voice-Driven Workflows",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.46647/icetetas095",
+        "relevant": true,
+        "hits": ["desktop", "local"]
+      },
+      {
+        "key": "authcrypt a hybrid authentication and encryption system for secure local data storage",
+        "title": "AuthCrypt, a Hybrid Authentication and Encryption System for Secure Local Data Storage",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["desktop", "local"]
+      },
+      {
+        "key": "database layer abstraction",
+        "title": "Database layer abstraction",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "migrating a mobile application towards a distributed database for simplified synchronisation",
+        "title": "Migrating a mobile application towards a distributed database for simplified synchronisation",
+        "year": 2013,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["offline", "database"]
+      },
+      {
+        "key": "10.14311/gi.7.6",
+        "title": "Implementation of SQLite database support in program gama-local",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.14311/gi.7.6",
+        "relevant": true,
+        "hits": ["sqlite", "database", "local"]
+      },
+      {
+        "key": "10.32614/cran.package.filehashsqlite",
+        "title": "filehashSQLite: Simple Key-Value Database using SQLite",
+        "year": 2006,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.filehashsqlite",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.1007/978-1-4842-2232-4_2",
+        "title": "Creating SQLite Databases",
+        "year": 2016,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-2232-4_2",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.1007/978-1-4842-2232-4_9",
+        "title": "Searching for Records in SQLite",
+        "year": 2016,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-2232-4_9",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.32782/2663-5941/2025.6.2/03",
+        "title": "LOCAL – FIRST AND EDGE – DATABASE: CRDT SYNCHRONIZATION ON SQLITE (TURSO/ELECTRICSQL) FOR OFFLINE COLLABORATION",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.32782/2663-5941/2025.6.2/03",
+        "relevant": true,
+        "hits": ["sqlite", "offline", "database", "local"]
+      },
+      {
+        "key": "10.1007/978-1-4842-2232-4_12",
+        "title": "Analyzing SQLite Databases",
+        "year": 2016,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-2232-4_12",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.1007/978-1-4842-2232-4_11",
+        "title": "Backing Up SQLite Databases",
+        "year": 2016,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-2232-4_11",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.1109/ifita.2009.408",
+        "title": "Application Research of Embedded Database SQLite",
+        "year": 2009,
+        "source": "Crossref",
+        "doi": "10.1109/ifita.2009.408",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.12720/jait.17.11.2049-2059",
+        "title": "A Unity-based Offline Task Management Application with Local Storage and Local Notifications",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.12720/jait.17.11.2049-2059",
+        "relevant": true,
+        "hits": ["offline", "local"]
+      },
+      {
+        "key": "10.2139/ssrn.7661429",
+        "title": "GenomicsOps: an offline-first desktop application for ACMG/AMP variant classification with a strength-aware combining engine and hash-chained auditing",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.7661429",
+        "relevant": true,
+        "hits": ["offline", "desktop", "local"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3899-8_1",
+        "title": "Touring the User Interface of DB Browser for SQLite",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3899-8_1",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3899-8_4",
+        "title": "Creating a Multi-table Database",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3899-8_4",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.59350/r7fpp-kxk10",
+        "title": "Getting the xkcd color survey sqlite database",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.59350/r7fpp-kxk10",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.1101/2021.08.25.457609",
+        "title": "From Text-based Genome, Population Variations, and Transcriptome Datafiles to SQLite Database and Web Application: A Bioinformatical Study on Alfalfa",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.1101/2021.08.25.457609",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.1117/12.3039708",
+        "title": "Embedded database SQLite application based on ARM platform",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.1117/12.3039708",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.14257/ijdta.2016.9.4.22",
+        "title": "Research on SQLite Database Query Optimization Based on Improved PSO Algorithm",
+        "year": 2016,
+        "source": "Crossref",
+        "doi": "10.14257/ijdta.2016.9.4.22",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3899-8",
+        "title": "Creating a Database with SQLite",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3899-8",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.1109/ifita.2010.241",
+        "title": "Research of Embedded Database SQLite Application in Intelligent Remote Monitoring System",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.1109/ifita.2010.241",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.1007/978-1-4842-2232-4",
+        "title": "Build iOS Database Apps with Swift and SQLite",
+        "year": 2016,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-2232-4",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.59350/h33c2-jym42",
+        "title": "Getting the xkcd color survey sqlite database",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.59350/h33c2-jym42",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.1109/icise.2010.5691551",
+        "title": "Study and application of SQLite embedded database system based on Windows cE",
+        "year": 2010,
+        "source": "Crossref",
+        "doi": "10.1109/icise.2010.5691551",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.20944/preprints202610.0596.v1",
+        "title": "GenomicsOps: An Offline-First Desktop Application for ACMG/AMP Variant Classification with a Strength-Aware Combining Engine and Hash-Chained Auditing",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.20944/preprints202610.0596.v1",
+        "relevant": true,
+        "hits": ["offline", "desktop"]
+      },
+      {
+        "key": "10.1088/1742-6596/803/1/012025",
+        "title": "Text Data Storage Method Modification for SQLite Relational Database",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1088/1742-6596/803/1/012025",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.36948/ijfmr.2026.v08i02.72219",
+        "title": "Preserving Offline AI Assistant Using Local Large Language Models for Intelligent Desktop Interaction Privacy",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.36948/ijfmr.2026.v08i02.72219",
+        "relevant": true,
+        "hits": ["offline", "desktop", "local"]
+      },
+      {
+        "key": "10.1007/978-1-4842-7930-4_3",
+        "title": "Installing an Angular Application",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-7930-4_3",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.14445/22312803/ijctt-v67i2p101",
+        "title": "SQLite Database and its Application on Embedded Platform",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.14445/22312803/ijctt-v67i2p101",
+        "relevant": true,
+        "hits": ["sqlite", "database"]
+      },
+      {
+        "key": "10.32614/cran.package.snowquery",
+        "title": "snowquery: SQL Interface to 'Snowflake', 'Redshift', 'Postgres', 'SQLite', and 'DuckDB'",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.snowquery",
+        "relevant": false,
+        "hits": ["sqlite"]
+      },
+      {
+        "key": "10.1109/ic3e50159.2020.9288376",
+        "title": "Developing a Desktop-based Offline Quiz Application",
+        "year": 2020,
+        "source": "Crossref",
+        "doi": "10.1109/ic3e50159.2020.9288376",
+        "relevant": true,
+        "hits": ["offline", "desktop"]
+      },
+      {
+        "key": "10.1109/ideas.2005.36",
+        "title": "Indexing Relational Database Content Offline for Efficient Keyword-Based Search",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.1109/ideas.2005.36",
+        "relevant": true,
+        "hits": ["offline", "database"]
+      },
+      {
+        "key": "10.32614/cran.package.sqliteutils",
+        "title": "sqliteutils: Utility Functions for 'SQLite'",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.sqliteutils",
+        "relevant": false,
+        "hits": ["sqlite"]
+      },
+      {
+        "key": "10.17148/ijarcce.2025.14453",
+        "title": "OWN JSON QUERY DATABASE: BRIDGING NoSQL and SQL",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.17148/ijarcce.2025.14453",
+        "relevant": true,
+        "hits": ["database", "local"]
+      },
+      {
+        "key": "10.63282/3050-9416.ijaibdcms-v3i1p119",
+        "title": "Comparative Analysis of Client-Side Storage Mechanisms",
+        "year": 2022,
+        "source": "OpenAlex",
+        "doi": "10.63282/3050-9416.ijaibdcms-v3i1p119",
+        "relevant": true,
+        "hits": ["database", "local"]
+      },
+      {
+        "key": "design and development of a python based multi game desktop application with customtkinter",
+        "title": "Design and Development of a Python-Based Multi-Game Desktop Application with CustomTkinter",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["desktop", "database"]
+      },
+      {
+        "key": "10.56726/irjmets91323",
+        "title": "ASTRA: AUTONOMOUS OFFLINE VOICE ASSISTANT FOR SMART DEVICE MANAGEMENT",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "10.56726/irjmets91323",
+        "relevant": true,
+        "hits": ["offline", "desktop", "local"]
+      },
+      {
+        "key": "implementing an offline first web application",
+        "title": "Implementing an Offline First Web Application",
+        "year": 2017,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "developing a framework for secure authentication of web and mobile apps",
+        "title": "Developing a framework for secure authentication of Web and Mobile apps",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "a solution for a common front end file system for desktop and smart device platforms",
+        "title": "A Solution for a Common Front-End File System for Desktop and Smart Device Platforms",
+        "year": 2013,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["desktop"]
+      },
+      {
+        "key": "from voice to verdict an ai based recitation app for judicial competitive exams",
+        "title": "From Voice to Verdict: An AI-Based recitation app for judicial Competitive Exams",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["desktop"]
+      },
+      {
+        "key": "offline data and synchronization for a mobile backend as a service system",
+        "title": "Offline Data and Synchronization for a Mobile Backend as a Service system",
+        "year": 2014,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "mobile health data investigating the data used by an mhealth app using different mobile app architectures",
+        "title": "Mobile health data: investigating the data used by an mHealth app using different mobile app architectures",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "a new framework for deploying virtual desktop infrastructure using containerization approach",
+        "title": "A new framework for deploying virtual desktop infrastructure using containerization approach",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["desktop"]
+      },
+      {
+        "key": "10.1201/9781003319832",
+        "title": "SQL Server Database Programming with C#",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1201/9781003319832",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.1201/9781003319832-1",
+        "title": "Introduction",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1201/9781003319832-1",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.1201/9781003319832-3",
+        "title": "Introduction to ADO.NET",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1201/9781003319832-3",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.1201/9781003319832-9",
+        "title": "ASP.NET Web Services",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1201/9781003319832-9",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.1201/9781003319832-2",
+        "title": "Introduction to Databases",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1201/9781003319832-2",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.1201/9781003319832-8",
+        "title": "Accessing Data in ASP.NET",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1201/9781003319832-8",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.1201/9781003319832-4",
+        "title": "Introduction to Language Integrated Query (LINQ)",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1201/9781003319832-4",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.1201/9781003319832-6",
+        "title": "Data Inserting with Visual C#.NET",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1201/9781003319832-6",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.1201/9781003319832-5",
+        "title": "Data Selection Query with Visual C#.NET",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1201/9781003319832-5",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.1201/9781003319832-7",
+        "title": "Data Updating and Deleting with Visual C#.NET",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1201/9781003319832-7",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.3403/30413970",
+        "title": "Information technology. Guidance for the use of database language SQL",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.3403/30413970",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.3403/30413970u",
+        "title": "Information technology. Guidance for the use of database language SQL",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.3403/30413970u",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.1201/9781003665359-18",
+        "title": "Deploying to the Cloud + Azure SQL Database",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.1201/9781003665359-18",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.3403/30293905u",
+        "title": "Information technology. Database languages. SQL Technical Reports",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.3403/30293905u",
+        "relevant": false,
+        "hits": ["database"]
+      },
+      {
+        "key": "10.3403/30293905",
+        "title": "Information technology. Database languages. SQL Technical Reports",
+        "year": null,
+        "source": "Crossref",
+        "doi": "10.3403/30293905",
+        "relevant": false,
+        "hits": ["database"]
+      }
+    ]
+  },
+  "pipeline": {
+    "ok": true,
+    "error": null,
+    "includedCount": 30,
+    "collectedItems": 30,
+    "excludedCount": 0,
+    "sources": [
+      {
+        "name": "OpenAlex",
+        "ok": true,
+        "error": null,
+        "count": 30,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "arXiv",
+        "ok": true,
+        "error": null,
+        "count": 5,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "PubMed",
+        "ok": true,
+        "error": null,
+        "count": 0,
+        "cached": false,
+        "stale": false
+      }
+    ],
+    "elapsedMs": 1265,
+    "minutes": 0.021,
+    "included": [
+      {
+        "key": "10.29130/dubited.441672",
+        "title": "A Performance Comparison of SQLite and Firebase Databases from A Practical Perspective",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.28991/hij-2022-03-02-06",
+        "title": "Forensic Analysis of WhatsApp SQLite Databases on the Unrooted Android Phones",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.23723279",
+        "title": "Evaluation of Multimodal Sensitive Data Detection and Redaction in an Offline Desktop Application",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "digital forensic artifacts of sqlite based windows 1 0 applications",
+        "title": "DIGITAL FORENSIC ARTIFACTS OF SQLITE-BASED WINDOWS 1 0 APPLICATIONS",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "security in offline web applications",
+        "title": "Security in Offline Web Applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "html5 and its capability to develop offline web applications",
+        "title": "HTML5 and Its Capability to Develop Offline Web Applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.22214/ijraset.2026.83180",
+        "title": "Enhancing Academic Evaluation: A Modern GUI-Based Quiz Application for Local Environments",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.56726/irjmets87483",
+        "title": "Forensic Face Sketch Constructor Application",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.51583/ijltemas.2026.150600028",
+        "title": "KAINAN: Design and Implementation of a Gui-Based Python Restaurant Ordering and Billing System with SQLite Integration",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.47392/irjaeh.2026.0221",
+        "title": "Artificial Intelligence Based Local Desktop Voice Assistant For Cross-Platform Automation",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.22214/ijraset.2026.80102",
+        "title": "Academic Growth Tracker Pro: A Desktop-Based Integrated Platform for Student Performance Monitoring and Analytics",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.51583/ijltemas.2026.150600048",
+        "title": "Design and Evaluation of a GUI-Based GPA Tracker System Using Python and Sqlite for Student Academic Record Management",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.22214/ijraset.2026.85383",
+        "title": "KavachAI: A Privacy-Preserving Desktop System for Multimodal Sensitive Data Detection and Redaction",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.23392192",
+        "title": "Sales Order Management System: A Standalone Python-Based Desktop Application for Automated Inventory and Thermal Receipt Processing",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1021/acs.jproteome.0c00855",
+        "title": "Unipept Desktop: A Faster, More Powerful Metaproteomics Results Analysis Tool",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1553/giscience2016_01_s106",
+        "title": "Press the Button: Online/Offline Mobile Applications in an Agricultural Context",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.21427/c9p6-xh08",
+        "title": "Cloud-Based Storage Applications for Smart Phones: Forensic Investigation of Cloud Storage Applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.1186/s12859-025-06238-6",
+        "title": "GenMasterTable: a user-friendly desktop application for filtering, summarising, and visualising large-scale annotated genetic variants",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.36456/b9sk2k62",
+        "title": "Offline Digital Assessment in Aviation Vocational Education: Architecture, Continuity, and Human Oversight",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.55041/ijsrem36261",
+        "title": "Virtual Desktop Assistant for Linux",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "dessy desktop search and synchronization",
+        "title": "Dessy : desktop search and synchronization",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.14569/ijacsa.2019.0100830",
+        "title": "A New Security Model for Web Browser Local Storage",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5815/ijitcs.2020.02.02",
+        "title": "Real-Time Tree Counting Android Application and Central Monitoring System",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.4314/njt.v40i4.18",
+        "title": "Database management system for mobile crowdsourcing applications",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.55041/ijsrem56634",
+        "title": "Offline Educational Chatbot",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.5281/zenodo.20624251",
+        "title": "DEEPSORTENGINE: A LOCAL-FIRST, PRIVACY-PRESERVING INTELLIGENT DESKTOP FILE ORGANIZER USING HYBRID SEMANTIC CLASSIFICATION",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.46647/icetetas095",
+        "title": "A Privacy-Centric Framework for Autonomous Desktop Orchestration Using Local LLMs and Voice-Driven Workflows",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "authcrypt a hybrid authentication and encryption system for secure local data storage",
+        "title": "AuthCrypt, a Hybrid Authentication and Encryption System for Secure Local Data Storage",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "database layer abstraction",
+        "title": "Database layer abstraction",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "migrating a mobile application towards a distributed database for simplified synchronisation",
+        "title": "Migrating a mobile application towards a distributed database for simplified synchronisation",
+        "source": "OpenAlex"
+      }
+    ]
+  },
+  "recall": {
+    "formula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数",
+    "matchedRelevant": 22,
+    "relevantPool": 53,
+    "value": 0.4151
+  },
+  "audit": {
+    "outboundAllowed": 98,
+    "outboundBlocked": 0
+  }
+}

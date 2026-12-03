@@ -1,0 +1,861 @@
+{
+  "schema": "scholar-proxy-evidence-v1",
+  "operator": "agent",
+  "humanExternalValidity": false,
+  "task": {
+    "id": "R03",
+    "domain": "移动端 WebView",
+    "topic": "Capacitor Android 离线 WebView 应用",
+    "question": "Capacitor Android WebView offline-first progressive web app",
+    "keywords": ["capacitor", "webview", "android", "offline", "hybrid"],
+    "minHits": 2
+  },
+  "ranAt": "2026-12-03T03:44:45.694Z",
+  "proxy": {
+    "protocol": "逐条串行执行 queries（主查询 limit 30 + 改写查询 limit 15），合并去重得到代理候选池",
+    "queries": [
+      {
+        "query": "Capacitor Android WebView offline-first progressive web app",
+        "limit": 30,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 8,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 30
+          }
+        ],
+        "retrieved": 43
+      },
+      {
+        "query": "hybrid mobile WebView offline first app performance",
+        "limit": 15,
+        "ok": true,
+        "sources": [
+          {
+            "name": "OpenAlex",
+            "ok": true,
+            "error": null,
+            "count": 15,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "arXiv",
+            "ok": true,
+            "error": null,
+            "count": 5,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "PubMed",
+            "ok": true,
+            "error": null,
+            "count": 0,
+            "cached": false,
+            "stale": false
+          },
+          {
+            "name": "Crossref",
+            "ok": true,
+            "error": null,
+            "count": 15
+          }
+        ],
+        "retrieved": 30
+      }
+    ],
+    "candidateCount": 72,
+    "relevantCount": 20,
+    "elapsedMs": 2823,
+    "minutes": 0.047,
+    "judgments": [
+      {
+        "key": "flutter kotlin multiplatform native android",
+        "title": "Συγκριτική ανάλυση απόδοσης των flutter, kotlin multiplatform και native android στην ανάπτυξη εφαρμογών κινητών τηλεφώνων",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["android"]
+      },
+      {
+        "key": "presence and performance of mobile development approaches",
+        "title": "Presence and Performance of Mobile Development Approaches",
+        "year": 2021,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "moveo frontend toteutus pwa sovellukselle",
+        "title": "Moveo : Frontend-toteutus PWA-sovellukselle",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.24251/hicss.2019.896",
+        "title": "Software Development for Mobile Computing, the Internet of Things and Wearable Devices: Inspecting the Past to Understand the Future",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "10.24251/hicss.2019.896",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "gcb 2033 gbb 2033 gab 2033 introduction to management",
+        "title": "GCB 2033 GBB 2033 GAB 2033 INTRODUCTION TO MANAGEMENT",
+        "year": 2011,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "alias designing an application for creating personalised comics aimed for the children and youth clinic at haukeland university hospital",
+        "title": "Alias - Designing an application for creating personalised comics aimed for the Children and Youth Clinic at Haukeland University Hospital",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "",
+        "title": "Мобільний застосунок для забезпечення релігійних потреб мусульман",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "mobile application for price conversion recognized from photograph",
+        "title": "Mobile Application for Price Conversion Recognized from Photograph",
+        "year": 2026,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "cross site scripting attacks on android webview",
+        "title": "Cross-site Scripting Attacks on Android WebView",
+        "year": 2013,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": true,
+        "hits": ["webview", "android"]
+      },
+      {
+        "key": "10.1145/3597926.3598112",
+        "title": "$ω$Test: WebView-Oriented Testing for Android Applications",
+        "year": 2023,
+        "source": "arXiv",
+        "doi": "10.1145/3597926.3598112",
+        "relevant": true,
+        "hits": ["webview", "android"]
+      },
+      {
+        "key": "cross site request forgery on android webview",
+        "title": "Cross Site Request Forgery on Android WebView",
+        "year": 2014,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": true,
+        "hits": ["webview", "android"]
+      },
+      {
+        "key": "do android app developers accurately report collection of privacy related data",
+        "title": "Do Android App Developers Accurately Report Collection of Privacy-Related Data?",
+        "year": 2024,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": false,
+        "hits": ["android"]
+      },
+      {
+        "key": "so u rcerer developer driven security testing framework for android apps",
+        "title": "SO{U}RCERER: Developer-Driven Security Testing Framework for Android Apps",
+        "year": 2021,
+        "source": "arXiv",
+        "doi": "",
+        "relevant": false,
+        "hits": ["android"]
+      },
+      {
+        "key": "10.32877/bt.v9i1.4044",
+        "title": "Implementation of an Offline-First Progressive Web App Architecture for Transactional System Resilience",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.32877/bt.v9i1.4044",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3090-9_4",
+        "title": "Caching and Offline Functionality with Service Workers",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3090-9_4",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3090-9_5",
+        "title": "Background Sync for Offline Apps with Service Workers",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3090-9_5",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.21070/ups.3430",
+        "title": "Management Information System Mosque Finance Management Android Based Webview",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.21070/ups.3430",
+        "relevant": true,
+        "hits": ["webview", "android"]
+      },
+      {
+        "key": "10.2139/ssrn.6346365",
+        "title": "Offline-first warehouse management for remote mining: A Progressive Web Application deployment in East Kalimantan",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.6346365",
+        "relevant": true,
+        "hits": ["offline", "hybrid"]
+      },
+      {
+        "key": "10.1007/978-1-4842-5334-2_1",
+        "title": "Making Your First Progressive Web App",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-5334-2_1",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4842-4448-7_9",
+        "title": "Resilient Angular App and Offline Browsing",
+        "year": 2019,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-4448-7_9",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1007/978-1-4842-8707-1_5",
+        "title": "Offline-First App",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-8707-1_5",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.21275/sr24724162525",
+        "title": "Data Synchronization Techniques in Offline-First Android Applications",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.21275/sr24724162525",
+        "relevant": true,
+        "hits": ["android", "offline"]
+      },
+      {
+        "key": "10.1007/978-1-4302-5747-9_2",
+        "title": "Exploring Android App Development: The Lingo of Android and Building Your First Hello World App!",
+        "year": 2013,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4302-5747-9_2",
+        "relevant": false,
+        "hits": ["android"]
+      },
+      {
+        "key": "10.1145/3167918.3167942",
+        "title": "Web access monitoring mechanism for Android webview",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1145/3167918.3167942",
+        "relevant": true,
+        "hits": ["webview", "android"]
+      },
+      {
+        "key": "10.55041/ijsrem68066",
+        "title": "Gram Aarogya App: Offline First Android Telemedicine Platform for Rural Indian Healthcare",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.55041/ijsrem68066",
+        "relevant": true,
+        "hits": ["android", "offline"]
+      },
+      {
+        "key": "10.32614/cran.package.shiny.pwa",
+        "title": "shiny.pwa: Progressive Web App Support for Shiny",
+        "year": 2020,
+        "source": "Crossref",
+        "doi": "10.32614/cran.package.shiny.pwa",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4842-3090-9_1",
+        "title": "Introduction to Progressive Web Apps",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3090-9_1",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4842-3090-9_2",
+        "title": "Tools to Measure Progressive Web Apps",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3090-9_2",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4842-9999-9_1",
+        "title": "Creating the project and first steps",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-9999-9_1",
+        "relevant": false,
+        "hits": ["android"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3090-9_6",
+        "title": "Adding your App to the Home Screen with Web App Manifest",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3090-9_6",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.33060/jik/2021/vol10.iss2.219",
+        "title": "Sistem Absensi Elektronik Berdasarkan GPS Menggunakan Frmamework Laravel dan Android Webview pada Satuan Brimob Polda Riau",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.33060/jik/2021/vol10.iss2.219",
+        "relevant": true,
+        "hits": ["webview", "android"]
+      },
+      {
+        "key": "10.21275/sr220912120313",
+        "title": "Asynchronous Data Processing with Machine Learning: Progressive Web Applications for Seamless Offline Functionality",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.21275/sr220912120313",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3090-9",
+        "title": "Beginning Progressive Web App Development",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3090-9",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4842-3090-9_8",
+        "title": "App Shell Architecture and Loading Performance",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3090-9_8",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4842-3090-9_10",
+        "title": "Turning a Real App into a PWA",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3090-9_10",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.56975/jetir.v13i3.576693",
+        "title": "Student Attendance Management App: An Offline Android-Based Solution",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.56975/jetir.v13i3.576693",
+        "relevant": true,
+        "hits": ["android", "offline"]
+      },
+      {
+        "key": "10.55248/gengpi.6.0525.18160",
+        "title": "Implementing Offline-First Web Apps for Remote Healthcare Monitoring",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.55248/gengpi.6.0525.18160",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3090-9_7",
+        "title": "Notifications",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3090-9_7",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4302-3277-3_4",
+        "title": "Constructing a Multipage App",
+        "year": 2011,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4302-3277-3_4",
+        "relevant": false,
+        "hits": ["android"]
+      },
+      {
+        "key": "10.47134/jte.v1i1.2478",
+        "title": "Sistem Informasi Manajemen Pengelolaan Keuangan Masjid Berbasis Android Webview",
+        "year": 2024,
+        "source": "Crossref",
+        "doi": "10.47134/jte.v1i1.2478",
+        "relevant": true,
+        "hits": ["webview", "android"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3090-9_3",
+        "title": "Service Workers",
+        "year": 2017,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3090-9_3",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.2991/ahe.k.210205.078",
+        "title": "Application of Tracking Letter Disposition at State Polytechnic of Sriwijaya Based on Android Webview",
+        "year": 2021,
+        "source": "Crossref",
+        "doi": "10.2991/ahe.k.210205.078",
+        "relevant": true,
+        "hits": ["webview", "android"]
+      },
+      {
+        "key": "10.1007/978-1-4302-4348-9_9",
+        "title": "Testing and Deploying Your Mobile Web App",
+        "year": 2012,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4302-4348-9_9",
+        "relevant": false,
+        "hits": ["android"]
+      },
+      {
+        "key": "attacks and countermeasures for webview on mobile systems",
+        "title": "ATTACKS AND COUNTERMEASURES FOR WEBVIEW ON MOBILE SYSTEMS",
+        "year": 2014,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["webview"]
+      },
+      {
+        "key": "when web meets mobile novel security threats and defenses in web mobile hybrid apps",
+        "title": "When Web Meets Mobile: Novel Security Threats and Defenses in Web/Mobile Hybrid Apps",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["webview", "android", "hybrid"]
+      },
+      {
+        "key": "10.32628/cseit2063239",
+        "title": "Developing Hybrid Mobile Apps Using Ionic and Cordova for Insurance Platforms",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "10.32628/cseit2063239",
+        "relevant": false,
+        "hits": ["hybrid"]
+      },
+      {
+        "key": "10.14711/thesis-991013270758203412",
+        "title": "Towards automated testing of WebViews in Android applications",
+        "year": 2024,
+        "source": "OpenAlex",
+        "doi": "10.14711/thesis-991013270758203412",
+        "relevant": true,
+        "hits": ["webview", "android"]
+      },
+      {
+        "key": "mobile web apps as an alternative to native mobile apps the future of mobile web apps on the competitive marketplace",
+        "title": "Mobile web apps as an alternative to native mobile apps : The future of mobile web apps on the competitive marketplace",
+        "year": 2013,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["hybrid"]
+      },
+      {
+        "key": "10.37547/tajet/volume07issue11-11",
+        "title": "Optimizing Web Interface Rendering for Mobile Apps with High User Traffic",
+        "year": 2025,
+        "source": "OpenAlex",
+        "doi": "10.37547/tajet/volume07issue11-11",
+        "relevant": true,
+        "hits": ["webview", "hybrid"]
+      },
+      {
+        "key": "10.14722/ndss.2018.23236",
+        "title": "Automated Generation of Event-Oriented Exploits in Android Hybrid Apps",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "10.14722/ndss.2018.23236",
+        "relevant": true,
+        "hits": ["webview", "android", "hybrid"]
+      },
+      {
+        "key": "evaluation of progressive web application to develop an offline first taskmanagement app",
+        "title": "Evaluation of Progressive Web Application to develop an Offline-First TaskManagement App",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "cross platform mobile applications development mobile apps mobility",
+        "title": "Cross platform Mobile Applications Development: Mobile Apps Mobility",
+        "year": 2012,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "from native to cross platform hybrid development codegt design and development of a mobile app for erp",
+        "title": "From native to cross-platform hybrid development : CodeGT, design and development of a mobile app for ERP",
+        "year": 2018,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": true,
+        "hits": ["android", "hybrid"]
+      },
+      {
+        "key": "10.1007/s10664-020-09827-6",
+        "title": "An empirical investigation of performance overhead in cross-platform mobile development frameworks",
+        "year": 2020,
+        "source": "OpenAlex",
+        "doi": "10.1007/s10664-020-09827-6",
+        "relevant": false,
+        "hits": ["android"]
+      },
+      {
+        "key": "10.1109/mobilsoft59058.2023.00017",
+        "title": "Energy-Saving Strategies for Mobile Web Apps and their Measurement: Results from a Decade of Research",
+        "year": 2023,
+        "source": "OpenAlex",
+        "doi": "10.1109/mobilsoft59058.2023.00017",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "progressive web apps and other mobile developing techniques a comparison",
+        "title": "Progressive Web Apps and other mobile developing techniques: a comparison",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": ["android"]
+      },
+      {
+        "key": "runtime repair and enhancement of mobile app accessibility",
+        "title": "Runtime Repair and Enhancement of Mobile App Accessibility",
+        "year": 2019,
+        "source": "OpenAlex",
+        "doi": "",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.5121/csit.2025.151208",
+        "title": "GOLFGLOW: AN OFFLINE-FIRST MOBILE APP FOR AMATEUR GOLF TOURNAMENT MANAGEMENT AND PERSONAL PROGRESS TRACKING",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.5121/csit.2025.151208",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.64388/irev9i11-1718182",
+        "title": "Securing Hybrid Financial Architectures: A Lightweight Encryption Protocol for Offline-First Mobile Transactions",
+        "year": 2026,
+        "source": "Crossref",
+        "doi": "10.64388/irev9i11-1718182",
+        "relevant": true,
+        "hits": ["offline", "hybrid"]
+      },
+      {
+        "key": "10.1109/ase63991.2025.00142",
+        "title": "Demystifying Cookie Sharing Risks in WebView-based Mobile App-in-app Ecosystems",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.1109/ase63991.2025.00142",
+        "relevant": false,
+        "hits": ["webview"]
+      },
+      {
+        "key": "10.2139/ssrn.4051404",
+        "title": "The Impact of Mobile Social App Usage on Offline Shopping Store Visits",
+        "year": 2022,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.4051404",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3775-5_4",
+        "title": "Basic App Structure",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3775-5_4",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4842-3775-5",
+        "title": "Build Mobile Apps with Ionic 4 and Firebase",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3775-5",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.2139/ssrn.3144434",
+        "title": "The Impact of Mobile App Failures on Online and Offline Purchases",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.3144434",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1109/icsec59635.2023.10329783",
+        "title": "Offline Interactive Map from Hybrid App Development: A Case from Geologic Map App",
+        "year": 2023,
+        "source": "Crossref",
+        "doi": "10.1109/icsec59635.2023.10329783",
+        "relevant": true,
+        "hits": ["offline", "hybrid"]
+      },
+      {
+        "key": "10.2139/ssrn.5918322",
+        "title": "VitaMate:A Hybrid, Offline-first Ai Framework For Personalized Fitness",
+        "year": 2025,
+        "source": "Crossref",
+        "doi": "10.2139/ssrn.5918322",
+        "relevant": true,
+        "hits": ["offline", "hybrid"]
+      },
+      {
+        "key": "10.4108/eai.21-6-2018.2276641",
+        "title": "Smartphone Internal Sensor-based Offline Displacement Estimation and An iOS App Development",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.4108/eai.21-6-2018.2276641",
+        "relevant": false,
+        "hits": ["offline"]
+      },
+      {
+        "key": "10.1007/978-1-4842-3775-5_15",
+        "title": "Publish",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3775-5_15",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4842-3775-5_10",
+        "title": "Manage Favorites",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3775-5_10",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4842-3775-5_5",
+        "title": "List Stories",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3775-5_5",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4842-3775-5_13",
+        "title": "Advanced Topics",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3775-5_13",
+        "relevant": false,
+        "hits": []
+      },
+      {
+        "key": "10.1007/978-1-4842-3775-5_1",
+        "title": "Getting Started",
+        "year": 2018,
+        "source": "Crossref",
+        "doi": "10.1007/978-1-4842-3775-5_1",
+        "relevant": false,
+        "hits": []
+      }
+    ]
+  },
+  "pipeline": {
+    "ok": true,
+    "error": null,
+    "includedCount": 13,
+    "collectedItems": 13,
+    "excludedCount": 0,
+    "sources": [
+      {
+        "name": "OpenAlex",
+        "ok": true,
+        "error": null,
+        "count": 8,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "arXiv",
+        "ok": true,
+        "error": null,
+        "count": 5,
+        "cached": false,
+        "stale": false
+      },
+      {
+        "name": "PubMed",
+        "ok": true,
+        "error": null,
+        "count": 0,
+        "cached": false,
+        "stale": false
+      }
+    ],
+    "elapsedMs": 691,
+    "minutes": 0.012,
+    "included": [
+      {
+        "key": "flutter kotlin multiplatform native android",
+        "title": "Συγκριτική ανάλυση απόδοσης των flutter, kotlin multiplatform και native android στην ανάπτυξη εφαρμογών κινητών τηλεφώνων",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "presence and performance of mobile development approaches",
+        "title": "Presence and Performance of Mobile Development Approaches",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "moveo frontend toteutus pwa sovellukselle",
+        "title": "Moveo : Frontend-toteutus PWA-sovellukselle",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "10.24251/hicss.2019.896",
+        "title": "Software Development for Mobile Computing, the Internet of Things and Wearable Devices: Inspecting the Past to Understand the Future",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "gcb 2033 gbb 2033 gab 2033 introduction to management",
+        "title": "GCB 2033 GBB 2033 GAB 2033 INTRODUCTION TO MANAGEMENT",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "alias designing an application for creating personalised comics aimed for the children and youth clinic at haukeland university hospital",
+        "title": "Alias - Designing an application for creating personalised comics aimed for the Children and Youth Clinic at Haukeland University Hospital",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "",
+        "title": "Мобільний застосунок для забезпечення релігійних потреб мусульман",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "mobile application for price conversion recognized from photograph",
+        "title": "Mobile Application for Price Conversion Recognized from Photograph",
+        "source": "OpenAlex"
+      },
+      {
+        "key": "cross site scripting attacks on android webview",
+        "title": "Cross-site Scripting Attacks on Android WebView",
+        "source": "arXiv"
+      },
+      {
+        "key": "10.1145/3597926.3598112",
+        "title": "$ω$Test: WebView-Oriented Testing for Android Applications",
+        "source": "arXiv"
+      },
+      {
+        "key": "cross site request forgery on android webview",
+        "title": "Cross Site Request Forgery on Android WebView",
+        "source": "arXiv"
+      },
+      {
+        "key": "do android app developers accurately report collection of privacy related data",
+        "title": "Do Android App Developers Accurately Report Collection of Privacy-Related Data?",
+        "source": "arXiv"
+      },
+      {
+        "key": "so u rcerer developer driven security testing framework for android apps",
+        "title": "SO{U}RCERER: Developer-Driven Security Testing Framework for Android Apps",
+        "source": "arXiv"
+      }
+    ]
+  },
+  "recall": {
+    "formula": "流水线检索到的相关文献数 / 代理候选池中的相关文献数",
+    "matchedRelevant": 3,
+    "relevantPool": 20,
+    "value": 0.15
+  },
+  "audit": {
+    "outboundAllowed": 33,
+    "outboundBlocked": 0
+  }
+}
