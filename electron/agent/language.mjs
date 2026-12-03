@@ -25,9 +25,12 @@ export const ACTION_SPECS = [
     action: "snapshot",
     label: "看看页面上有什么",
     icon: "🔎",
-    params: { limit: "最多列几个可点元素（可选，默认 60）" },
+    params: {
+      limit: "最多列几个可点元素（可选，默认 60）",
+      mode: '填 "ax" 走 CDP 语义树，返回 e1/e2 角色编号（可选，默认数字编号）',
+    },
     example: { action: "snapshot" },
-    note: "返回带编号的清单，例如 [3] 按钮 登录；后续 click / type 直接用这个编号",
+    note: "默认返回带编号的清单，例如 [3] 按钮 登录；mode=ax 时返回「e1 button 登录」，click/type 都能用这两种编号",
   },
   {
     action: "observe",
@@ -37,15 +40,20 @@ export const ACTION_SPECS = [
       limit: "最多列几项（可选，默认 60）",
       from: "从第几项开始（可选，翻页用）",
       delta: "只返回新增项（可选）",
+      mode: '填 "ax" 用语义角色编号 e1/e2（可选，默认数字编号）',
     },
     example: { action: "observe", limit: 30 },
-    note: "snapshot 的省 token 版：返回一行「1 按钮 登录|2 输入框 搜索」，编号体系相同，可直接 click。",
+    note: "默认返回一行「1 按钮 登录|2 输入框 搜索」；mode=ax 返回「e1 button 登录|e2 textbox 搜索」，编号体系与 snapshot(mode=ax) 相同。",
   },
   {
     action: "click",
     label: "点击",
     icon: "👆",
-    params: { ref: "snapshot 返回的编号", text: "或按可见文字找", selector: "或用 CSS 选择器" },
+    params: {
+      ref: "snapshot/observe 返回的数字编号，或 mode=ax 返回的角色编号 e1/e2",
+      text: "或按可见文字找",
+      selector: "或用 CSS 选择器",
+    },
     example: { action: "click", ref: 3 },
   },
   {
@@ -82,6 +90,29 @@ export const ACTION_SPECS = [
     icon: "📷",
     params: {},
     example: { action: "screenshot" },
+  },
+  {
+    action: "see",
+    label: "看一张带坐标网格的图（视觉兜底）",
+    icon: "🗺",
+    params: {
+      maxEdge: "缩略图长边上限（可选，默认 1024；再大只是烧 token）",
+    },
+    example: { action: "see" },
+    note: "返回带网格的缩略图 + 会话 ref + 几何参数。你在图上看到的坐标是图像像素，clickAt 会自己换算，不要自己除以倍率。",
+  },
+  {
+    action: "clickAt",
+    label: "按图上的坐标点击",
+    icon: "🎯",
+    params: {
+      ref: "see() 返回的会话编号（可选，但强烈建议带上，防止点过期坐标）",
+      x: "图上的横向图像像素坐标",
+      y: "图上的纵向图像像素坐标",
+      source: "image（默认，图像坐标）或 css（显式 CSS 坐标）",
+    },
+    example: { action: "clickAt", ref: "v1", x: 552, y: 540 },
+    note: "与 click 同级的网页内点击，不需要人工确认；点击前后会回读验证。被遮挡或点空会报 PICK_OCCLUDED，布局变了报 VIEW_CHANGED，重取 see() 即可恢复。",
   },
   {
     action: "wait",
@@ -249,14 +280,16 @@ export const ACTION_NAMES = ACTION_SPECS.map((s) => s.action);
  */
 export const ACTION_SIGS = {
   goto: "goto(url|text)",
-  snapshot: "snapshot([limit])",
-  observe: "observe([limit,from,delta])",
+  snapshot: "snapshot([limit,mode])",
+  observe: "observe([limit,from,delta,mode])",
   click: "click(ref|text|selector)",
   type: "type(target,value)",
   press: "press(key[,modifiers])",
   scroll: "scroll([dir,amount])",
   read: "read([limit])",
   screenshot: "screenshot()",
+  see: "see([maxEdge])",
+  clickAt: "clickAt(ref,x,y[,source])",
   wait: "wait([ms|selector])",
   say: "say(text)",
   plan: "plan(steps[])",
@@ -296,7 +329,13 @@ export function compactHelp(includeDesktop = false) {
   const names = includeDesktop ? ACTION_NAMES : BROWSER_ACTIONS;
   const sigs = names.map((n) => ACTION_SIGS[n]).filter(Boolean);
   // 规则要压到最短：每条只留「什么时候做什么」，去掉解释性文字
-  const rules = ["observe→click ref", "fail→run hint", "batch: steps[]"];
+  const rules = [
+    "observe→click ref",
+    "AX: observe(mode=ax)→click(eN)",
+    "see→clickAt(x,y)→查 verified",
+    "fail→run hint",
+    "batch: steps[]",
+  ];
   return {
     acts: sigs.join(" "),
     rules,
@@ -349,13 +388,21 @@ export function describe(name, p = {}) {
       return {
         icon,
         title: "看看这个页面上有哪些能点的地方",
-        detail: "把按钮、链接、输入框列成一份带编号的清单",
+        detail:
+          p.mode === "ax"
+            ? "读浏览器语义树，把可交互元素列成 role/name 型角色编号"
+            : "把按钮、链接、输入框列成一份带编号的清单",
       };
     case "observe":
       return {
         icon,
         title: "看一眼页面有什么（紧凑清单）",
-        detail: p.delta ? "只列与上次相比新增的项" : "按视口顺序列出可点元素，带编号",
+        detail:
+          p.mode === "ax"
+            ? "语义树紧凑清单 e1 button 登录|e2 textbox 搜索"
+            : p.delta
+              ? "只列与上次相比新增的项"
+              : "按视口顺序列出可点元素，带编号",
       };
     case "click":
       return { icon, title: "点击" + target, detail: "AI 正在代替你点页面上的这个元素" };
@@ -379,6 +426,26 @@ export function describe(name, p = {}) {
       return { icon, title: "阅读当前页面的文字", detail: "把页面正文取出来给 AI 看" };
     case "screenshot":
       return { icon, title: "给当前页面截一张图", detail: "截图只保存在 AI 那边，不会自动上传" };
+    case "see":
+      return {
+        icon,
+        title: "画出坐标网格再看一眼页面",
+        detail: p.maxEdge
+          ? "缩略图长边 " + Number(p.maxEdge) + " 像素"
+          : "给 AI 一张带坐标的缩略图",
+      };
+    case "clickAt":
+      return {
+        icon,
+        title: "按图上的坐标点一下",
+        detail:
+          "图像坐标 (" +
+          clip(p.x, 12) +
+          "," +
+          clip(p.y, 12) +
+          ")" +
+          (p.ref ? " · 会话 " + clip(p.ref, 8) : ""),
+      };
     case "wait":
       return {
         icon,
@@ -536,6 +603,8 @@ export const DATA_ACTIONS = new Set([
   "snapshot",
   "eval",
   "screenshot",
+  // P2 视觉兜底：标注图本身就是 AI 要的数据，必须原样回传（否则等于没图可看）
+  "see",
   // 学术动作的结果就是 AI 要的数据（检索结果 / 论文卡片）；
   // save 不在此列——它先回待确认预览，真正入库要等 UI 确认。
   "scholar.search",

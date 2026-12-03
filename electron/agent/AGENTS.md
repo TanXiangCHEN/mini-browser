@@ -30,9 +30,11 @@ curl -H "X-MB-Agent-Token: $TOKEN" -H "Content-Type: application/json" \
 
 ```
 goto(url|text)             打开网址或直接写搜索词
-observe([limit,from,delta]) 看页面有什么（紧凑，推荐）
-snapshot([limit])          看页面有什么（完整 JSON，费 token）
-click(ref|text|selector)   点击
+observe([limit,from,delta,mode]) 看页面有什么（紧凑，推荐；mode=ax 走语义树）
+snapshot([limit,mode])     看页面有什么（完整 JSON，费 token；mode=ax 返回 e1/e2）
+click(ref|text|selector)   点击（ref 可以是数字，也可以是 AX 的 eN）
+see([maxEdge])             视觉兜底：给一张带坐标网格的缩略图 + 会话 ref
+clickAt(ref,x,y[,source])  按图上的图像像素坐标点击（附注：不需人工确认，会回读验证）
 type(target,value)         输入文字
 press(key[,modifiers])     按键（Enter / Tab / Escape / 字母）
 scroll([dir,amount])       滚动
@@ -63,7 +65,7 @@ scholar.save(card[,confirm]) 存入本地文献库（写操作，需人确认）
 
 | # | 做法 | 省多少 |
 |---|---|---|
-| 1 | 用 `GET /help?compact=1` 而不是 `GET /help` | 1982 → **150** tokens |
+| 1 | 用 `GET /help?compact=1` 而不是 `GET /help` | 1982 → **180** tokens |
 | 2 | 一次 `observe` 拿够编号，别每步都 observe | 60 项 **1504 → 488** tokens |
 | 3 | 用 `observe` 的增量（`delta:true`），只看新增 | 整页 → **仅新增项** |
 | 4 | 多步一次提交 `steps:[...]`，别单步往返 | 单步往返 **6558 → 10** tokens |
@@ -118,8 +120,16 @@ scholar.save(card[,confirm]) 存入本地文献库（写操作，需人确认）
 | `IN_FRAME` | 元素在 iframe 内 | **否** | `say` 停下 |
 | `NO_PAGE` | 当前没有网页 | 否 | `goto` |
 | `BAD_URL` | 地址不支持 | 否 | `say` 换一个 |
+| `AX_UNAVAILABLE` | 语义树读不到 | 否 | 退回数字 `observe` |
+| `AX_STALE` | AX 角色编号过期 | 是 | `observe(mode=ax)` 重取 |
+| `PICK_OCCLUDED` | 选点被遮挡/点空 | 是 | `observe` / `see` 重取 |
+| `VIEW_CHANGED` | 布局重排或截图会话过期 | 是 | `see` 重取 |
+| `VISION_UNAVAILABLE` | 视觉通道不可用 | 否 | 退回数字 `observe` |
+| `PICK_OUT_OF_VIEWPORT` | 坐标落在视口外 | 否 | `see` 重取后重新给点 |
 
 **不可重试的类别不要硬试**：登录墙和 iframe 越试越费 token，且不会成功。
+**`AX_STALE` / `PICK_OCCLUDED` / `VIEW_CHANGED` 是同一族**：都属于"重新取快照即可恢复"，`recoverFrom()` 会带 `resnapshot:true`，按 hint 重取，不要换目标硬点。
+**`clickAt` 返回 `ok:true` 不等于生效**：先看 `verified`。`false` 只说明 CDP 事件发出去了，页面没有可验证的变化，别当成已完成。
 
 ---
 
@@ -131,6 +141,7 @@ scholar.save(card[,confirm]) 存入本地文献库（写操作，需人确认）
 4. **不能代替人确认桌面写操作**——`desktop.notepad` 只返回 pending，确认只能在面板点。
 5. **用户点「我来接管」后必须停手**——继续发动作会收到 423，不要重试。
 6. **学术增强默认关闭、零外发**——不能自己开启，也不能把页面正文当查询词发出；`scholar.save` 必须等人确认，不能自造 confirmId。
+7. **视觉点击等同普通网页点击**——`see` / `clickAt` 与 `click(ref)` 同级，走同一条审计时间线；不要指望它绕过人工确认，也不能用它代替桌面写操作的确认闸。标注图只在本地生成，不回传外网。
 
 ---
 

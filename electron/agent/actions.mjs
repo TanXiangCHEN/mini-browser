@@ -9,6 +9,8 @@
 import { PAGE_HELPERS_SOURCE, pageCall } from "./page.mjs";
 import { ACTION_NAMES, clip, hostLabel } from "./language.mjs";
 import { fail } from "./failure.mjs";
+import { createAxFromWc, isAxRef } from "./ax.mjs";
+import { createVisionFromWc } from "./vision.mjs";
 
 const KEY_MAP = {
   enter: { keyCode: "Return", text: "\r" },
@@ -41,6 +43,10 @@ export function normalizeAgentUrl(input) {
 }
 
 export function targetOf(p = {}) {
+  // 角色 ref（e1/e2…）必须保留字符串形态，不能 Number() 成 NaN；
+  // 纯数字 ref 仍转数字，保持旧调用方完全兼容。
+  if (isAxRef(p.ref)) return p.ref;
+  if (isAxRef(p.target)) return p.target;
   if (p.ref !== undefined && p.ref !== null) return Number(p.ref);
   if (p.text !== undefined && p.text !== null) return { text: String(p.text) };
   if (p.selector !== undefined && p.selector !== null) return { selector: String(p.selector) };
@@ -70,6 +76,42 @@ export function createAgentActions(deps = {}) {
     if (!svc) throw new Error("学术能力未就绪（学术工作台未加载）");
     return svc;
   };
+  // AX 语义树会话按 webContents 缓存（导航由 session 自己按 URL 失效）。
+  // deps.axSession 可注入假会话供纯 Node 自检，真机默认从 wc.debugger 构造。
+  const axCache = new WeakMap();
+  const axOf = (wc) => {
+    if (typeof deps.axSession === "function") {
+      const injected = deps.axSession(wc);
+      if (injected) return injected;
+    }
+    let s = axCache.get(wc);
+    if (!s) {
+      s = createAxFromWc(wc);
+      axCache.set(wc, s);
+    }
+    return s;
+  };
+
+  // P2 视觉会话按 webContents 缓存（导航由会话自己按 URL 失效）。
+  // deps.visionSession 可注入假会话供纯 Node 自检，真机默认从 wc 构造。
+  const visionCache = new WeakMap();
+  const visionOf = (wc) => {
+    if (typeof deps.visionSession === "function") {
+      const injected = deps.visionSession(wc);
+      if (injected) return injected;
+    }
+    let s = visionCache.get(wc);
+    if (!s) {
+      s = createVisionFromWc(wc);
+      visionCache.set(wc, s);
+    }
+    return s;
+  };
+  const isVisionFailure = (e) =>
+    e &&
+    ["VISION_UNAVAILABLE", "PICK_OUT_OF_VIEWPORT", "PICK_OCCLUDED", "VIEW_CHANGED"].includes(
+      e.code,
+    );
 
   async function inject(wc) {
     const has = await wc
@@ -175,7 +217,11 @@ export function createAgentActions(deps = {}) {
   }
 
   async function run(name, p = {}, ctx = {}) {
-    const action = String(name || "").toLowerCase();
+    const rawAction = String(name || "");
+    // 动作名统一按字典里的规范写法匹配（clickAt 是驼峰），但入口仍容忍大小写差异。
+    // 直接 toLowerCase() 会把 clickAt 变成 clickat 而找不到分支——P2 真机踩过。
+    const canonical = new Map(ACTION_NAMES.map((n) => [n.toLowerCase(), n]));
+    const action = canonical.get(rawAction.toLowerCase()) || rawAction.toLowerCase();
     switch (action) {
       case "goto":
       case "open":
@@ -200,6 +246,13 @@ export function createAgentActions(deps = {}) {
 
       case "snapshot": {
         const wc = needWc();
+        if (p.mode === "ax") {
+          const r = await axOf(wc).snapshot(Number(p.limit) || 60);
+          ctx.refine?.({
+            detail: "语义树里 " + r.count + " 个可交互元素，已给角色编号 e1、e2…",
+          });
+          return r;
+        }
         const r = await call(wc, "snapshot", Number(p.limit) || 60);
         ctx.refine?.({ detail: "看到 " + r.count + " 个能点的地方，已编号" });
         return r;
@@ -207,6 +260,14 @@ export function createAgentActions(deps = {}) {
 
       case "observe": {
         const wc = needWc();
+        if (p.mode === "ax") {
+          // AX 语义模式：role/name 型角色 ref，紧凑一行；数字 ref 走下面原路径。
+          const r = await axOf(wc).snapshot(Number(p.limit) || 60);
+          ctx.refine?.({
+            detail: r.n + " 个可交互语义节点" + (r.more ? "（还有 " + r.more + " 个未列出）" : ""),
+          });
+          return r;
+        }
         // 紧凑视图：编号体系与 snapshot 完全一致，只是输出压成一行
         const r = await call(wc, "observe", Number(p.limit) || 60, p.from, !!p.delta);
         ctx.refine?.({
@@ -223,20 +284,24 @@ export function createAgentActions(deps = {}) {
       case "click": {
         const wc = needWc();
         const target = targetOf(p);
-        await beforeVisibleAction(ctx, target, wc);
+        const ax = isAxRef(target) ? axOf(wc) : null;
+        if (!ax) await beforeVisibleAction(ctx, target, wc);
         const before = await snapshotProbe(wc);
         let r;
         try {
-          r = await call(wc, "click", target);
+          // 角色 ref 走 CDP objectId；数字/text/selector 仍走原页面助手，完全兼容。
+          r = ax ? await ax.click(target) : await call(wc, "click", target);
         } catch (e) {
+          if (ax && (e.code === "AX_STALE" || e.code === "AX_UNAVAILABLE")) throw e;
           // 页面还在跳转时先等一等，而不是让 AI 反复重试
           if (isLoading(wc)) throw fail("NOT_READY", "页面正在加载，稍后再点这个元素");
           throw fail("NO_TARGET", "没找到要点的元素，先看看页面上有哪些可选项");
         }
         ctx.refine?.({
           title: "点击「" + clip(r.name, 30) + "」",
-          detail:
-            r.tag + " · " + (typeof target === "number" ? "第 " + target + " 项" : "按名字找到"),
+          detail: ax
+            ? "AX 角色 " + r.role + " · " + target
+            : r.tag + " · " + (typeof target === "number" ? "第 " + target + " 项" : "按名字找到"),
         });
         await sleep(120);
         const ch = diffProbe(before, await snapshotProbe(wc));
@@ -249,12 +314,14 @@ export function createAgentActions(deps = {}) {
         const wc = needWc();
         const target = targetOf(p);
         const value = String(p.value ?? p.text ?? "");
-        await beforeVisibleAction(ctx, target, wc);
+        const ax = isAxRef(target) ? axOf(wc) : null;
+        if (!ax) await beforeVisibleAction(ctx, target, wc);
         const before = await snapshotProbe(wc);
         let r;
         try {
-          r = await call(wc, "type", target, value);
+          r = ax ? await ax.type(target, value) : await call(wc, "type", target, value);
         } catch (e) {
+          if (ax && (e.code === "AX_STALE" || e.code === "AX_UNAVAILABLE")) throw e;
           if (isLoading(wc)) throw fail("NOT_READY", "页面正在加载，稍后再输入");
           throw fail("NO_TARGET", "没找到这个输入框，先看看页面上有哪些可选项");
         }
@@ -263,7 +330,7 @@ export function createAgentActions(deps = {}) {
           title: "在「" + clip(r.name, 22) + "」里输入 " + shown,
           detail: r.sensitive
             ? "密码内容已自动隐藏，不会显示给旁观者"
-            : "输入了 " + value.length + " 个字",
+            : "输入了 " + value.length + " 个字" + (ax ? "（AX 角色 " + target + "）" : ""),
         });
         await sleep(100);
         const ch = diffProbe(before, await snapshotProbe(wc));
@@ -322,6 +389,54 @@ export function createAgentActions(deps = {}) {
         const wc = needWc();
         const r = await deps.screenshot?.(wc);
         if (!r?.dataURL) throw new Error("截图失败");
+        return r;
+      }
+
+      case "see": {
+        const wc = needWc();
+        let r;
+        try {
+          r = await visionOf(wc).see({ maxEdge: p.maxEdge });
+        } catch (e) {
+          if (isVisionFailure(e)) throw e;
+          throw fail("VISION_UNAVAILABLE", "看不清这一页：" + clip(e?.message || e, 80), {
+            action: "observe",
+          });
+        }
+        ctx.refine?.({
+          title: "已给页面画出坐标网格",
+          detail:
+            "缩略图 " + r.w + "×" + r.h + " · 会话 " + r.ref + " · 请按图上坐标给 clickAt(x,y)",
+        });
+        return r;
+      }
+
+      case "clickAt": {
+        const wc = needWc();
+        const before = await snapshotProbe(wc);
+        let r;
+        try {
+          r = await visionOf(wc).clickAt({
+            ref: p.ref,
+            x: p.x,
+            y: p.y,
+            source: p.source,
+          });
+        } catch (e) {
+          if (isVisionFailure(e)) throw e;
+          throw fail("VISION_UNAVAILABLE", "坐标点击没成功：" + clip(e?.message || e, 80), {
+            action: "see",
+          });
+        }
+        ctx.refine?.({
+          title: "按图上坐标点击 (" + Math.round(r.point.x) + "," + Math.round(r.point.y) + ")",
+          detail: r.verified
+            ? "页面已回读到可见变化"
+            : "CDP 已发出点击，但页面没有可验证的变化——别当成已生效",
+        });
+        await sleep(120);
+        const ch = diffProbe(before, await snapshotProbe(wc));
+        if (ctx.setDelta) ctx.setDelta(ch);
         return r;
       }
 

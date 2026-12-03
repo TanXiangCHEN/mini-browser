@@ -86,11 +86,23 @@ const {
   BROWSER_ACTIONS,
   DATA_ACTIONS,
 } = await import('../electron/agent/language.mjs');
-const { fail, recoverFrom, FAIL_CODES } = await import('../electron/agent/failure.mjs');
+const { fail, recoverFrom, FAIL_CODES, RESNAPSHOT_CODES, isResnapshotCode } =
+  await import('../electron/agent/failure.mjs');
 const { HUD_SOURCE, hudCall } = await import('../electron/agent/hud.mjs');
 const { PAGE_HELPERS_SOURCE, pageCall } = await import('../electron/agent/page.mjs');
 const { createAgentActions } = await import('../electron/agent/actions.mjs');
 const { normalizeAgentUrl, targetOf } = await import('../electron/agent/actions.mjs');
+const { parseAxTree, formatAxObserve, createAxSession, isAxRef } =
+  await import('../electron/agent/ax.mjs');
+const {
+  toCdpPoint,
+  looksBlocked,
+  fingerprintChanged,
+  isVisionRef,
+  createVisionSession,
+  GRID_SCRIPT,
+  REMOVE_GRID_SCRIPT,
+} = await import('../electron/agent/vision.mjs');
 const { createAgentBridge, INFO_FILE } = await import('../electron/agent/bridge.mjs');
 
 function freePort() {
@@ -272,8 +284,9 @@ function staticChecks() {
     return (
       missing.length === 0 &&
       c.rules.length >= 2 &&
-      // 实测：完整 /help ≈1982 tokens，compact ≈150；这里用字节防止体积回潮
-      text.length < 500
+      // 实测：完整 /help ≈1982 tokens，compact ≈180（含 P1 AX + P2 视觉规则）；
+      // 字节上限从 500 提到 620，仍远小于完整字典，防止后续无限回潮。
+      text.length < 620
     );
   });
   check('失败分类齐全，且每个 hint 都是可提交的 action', () => {
@@ -367,11 +380,118 @@ function staticChecks() {
       normalizeAgentUrl('天气 北京').startsWith('https://www.bing.com/search?q=')
     );
   });
-  check('目标解析：编号 / 文字 / 选择器', () => {
+  check('目标解析：编号 / 文字 / 选择器 / AX 角色 ref', () => {
     return (
       targetOf({ ref: 3 }) === 3 &&
       targetOf({ text: '登录' }).text === '登录' &&
-      targetOf({ selector: '#ok' }).selector === '#ok'
+      targetOf({ selector: '#ok' }).selector === '#ok' &&
+      targetOf({ ref: 'e3' }) === 'e3' &&
+      isAxRef('e12') &&
+      !isAxRef('3')
+    );
+  });
+  check('P1 AX 语义树：过滤无名/非交互节点、密码只标记不回显', () => {
+    const tree = {
+      nodes: [
+        { role: { value: 'button' }, name: { value: '登录' }, backendNodeId: 11 },
+        {
+          role: { value: 'textbox' },
+          name: { value: '密码' },
+          backendNodeId: 12,
+          properties: [{ name: 'password', value: { value: true } }],
+        },
+        { role: { value: 'link' }, name: { value: '隐藏' }, ignored: true, backendNodeId: 13 },
+        { role: { value: 'generic' }, name: { value: '文字' }, backendNodeId: 14 },
+        { role: { value: 'button' }, name: { value: '  ' }, backendNodeId: 15 },
+      ],
+    };
+    const p = parseAxTree(tree, { limit: 60 });
+    const line = formatAxObserve(p).i;
+    return (
+      p.items.map((x) => x.ref).join(',') === 'e1,e2' &&
+      p.items[1].sensitive === true &&
+      line.includes('e1 button 登录') &&
+      line.includes('e2 textbox 密码框 !') &&
+      !line.includes('密码框 密码')
+    );
+  });
+  check('P1 AX 失败分类：AX_UNAVAILABLE / AX_STALE 均可恢复且 hint 可执行', () => {
+    return (
+      FAIL_CODES.AX_UNAVAILABLE.retry === false &&
+      FAIL_CODES.AX_STALE.retry === true &&
+      FAIL_CODES.AX_UNAVAILABLE.hint.action === 'observe' &&
+      FAIL_CODES.AX_STALE.hint.action === 'observe' &&
+      FAIL_CODES.AX_STALE.hint.mode === 'ax'
+    );
+  });
+  check('P1/P2 失败分类统一：可重取快照族口径一致且按通道分流', () => {
+    const family = ['AX_STALE', 'PICK_OCCLUDED', 'VIEW_CHANGED'];
+    return (
+      [...RESNAPSHOT_CODES].join(',') === family.join(',') &&
+      family.every(
+        (k) =>
+          FAIL_CODES[k]?.retry === true &&
+          isResnapshotCode(k) &&
+          recoverFrom(fail(k)).resnapshot === true &&
+          typeof FAIL_CODES[k].hint.action === 'string' &&
+          FAIL_CODES[k].hint.action.length > 0,
+      ) &&
+      // AX 重取必须回 AX 快照；视觉重取退回普通 observe
+      FAIL_CODES.AX_STALE.hint.mode === 'ax' &&
+      FAIL_CODES.PICK_OCCLUDED.hint.action === 'observe' &&
+      FAIL_CODES.VIEW_CHANGED.hint.action === 'observe' &&
+      !isResnapshotCode('AX_UNAVAILABLE') &&
+      recoverFrom(new Error('未知')).resnapshot === false
+    );
+  });
+  check('P2 视觉兜底：统一换算 / 遮挡判定 / 网格只读', () => {
+    const geom = {
+      cssW: 850,
+      cssH: 592,
+      dpr: 2.5,
+      zoom: 1,
+      imageW: 1024,
+      imageH: 685,
+      origW: 2125,
+      origH: 1423,
+      imageScale: Number((1024 / 850).toFixed(4)),
+    };
+    const p = toCdpPoint(512, 342.5, geom);
+    let oob = null;
+    try {
+      toCdpPoint(-10, 10, geom);
+    } catch (e) {
+      oob = e;
+    }
+    let noGeom = null;
+    try {
+      toCdpPoint(100, 100, {});
+    } catch (e) {
+      noGeom = e;
+    }
+    return (
+      Math.abs(p.x - 425) < 1 &&
+      Math.abs(p.y - 342.5 / geom.imageScale) < 1 &&
+      oob?.code === 'PICK_OUT_OF_VIEWPORT' &&
+      noGeom?.code === 'VISION_UNAVAILABLE' &&
+      isVisionRef('v1') &&
+      !isVisionRef('e1') &&
+      looksBlocked({ id: 'veil', tag: 'DIV' }) &&
+      !looksBlocked({ id: 'target', tag: 'BUTTON' }) &&
+      fingerprintChanged({ url: 'a', nodes: 1, scrollY: 0 }, { url: 'b', nodes: 1, scrollY: 0 }) &&
+      !fingerprintChanged({ url: 'a', nodes: 1, scrollY: 0 }, { url: 'a', nodes: 1, scrollY: 0 }) &&
+      GRID_SCRIPT.includes('pointer-events:none') &&
+      REMOVE_GRID_SCRIPT.includes('.remove()')
+    );
+  });
+  check('P2 失败分类：新码不可重取，hint 都是可提交动作', () => {
+    return (
+      FAIL_CODES.VISION_UNAVAILABLE?.retry === false &&
+      FAIL_CODES.PICK_OUT_OF_VIEWPORT?.retry === false &&
+      FAIL_CODES.VISION_UNAVAILABLE?.hint.action === 'observe' &&
+      FAIL_CODES.PICK_OUT_OF_VIEWPORT?.hint.action === 'see' &&
+      !isResnapshotCode('VISION_UNAVAILABLE') &&
+      !isResnapshotCode('PICK_OUT_OF_VIEWPORT')
     );
   });
   check('令牌常量时间比较 & 回环 Host 判定', () => {
@@ -1043,6 +1163,115 @@ if (!ONLY_E2E) {
   staticChecks();
   await bridgeChecks();
   scriptChecks();
+  // P1：AX 会话层闭环（假 CDP，不开 Electron）：导航失效 + 点击/输入命令链
+  {
+    let url = 'https://example.com';
+    const calls = [];
+    const send = async (method, params) => {
+      calls.push(method);
+      if (method === 'Accessibility.getFullAXTree')
+        return {
+          nodes: [
+            { role: { value: 'button' }, name: { value: '登录' }, backendNodeId: 21 },
+            { role: { value: 'textbox' }, name: { value: '搜索' }, backendNodeId: 22 },
+          ],
+        };
+      if (method === 'DOM.resolveNode') return { object: { objectId: 'obj' } };
+      return {};
+    };
+    const ax = createAxSession({ send, url: () => url });
+    const snap = await ax.snapshot(60);
+    const clicked = await ax.click('e1');
+    const typed = await ax.type('e2', '关键词');
+    url = 'https://other.example.com';
+    let stale = null;
+    try {
+      await ax.click('e1');
+    } catch (e) {
+      stale = e;
+    }
+    const good =
+      snap.n === 2 &&
+      snap.mode === 'ax' &&
+      clicked.ref === 'e1' &&
+      typed.length === 3 &&
+      calls.includes('DOM.resolveNode') &&
+      calls.filter((m) => m === 'Runtime.callFunctionOn').length === 2 &&
+      stale?.code === 'AX_STALE';
+    if (!good) {
+      failures.push('P1 AX 会话层闭环（快照→角色 ref 操作→导航失效）');
+      console.log('  FAIL  P1 AX 会话层闭环');
+    } else {
+      pass += 1;
+      console.log('  ok  P1 AX 会话层闭环（快照→角色 ref 操作→导航失效）');
+    }
+  }
+  // P2：视觉会话层闭环（假 wc）——see → 坐标点击 → 遮挡拦截 → 导航失效 → 恢复
+  {
+    let url = 'https://example.com/one';
+    let hit = { id: 'target', tag: 'BUTTON', cls: '', text: '点我' };
+    let probeCount = 0;
+    const events = [];
+    const vision = createVisionSession({
+      send: async (method, params) => events.push({ method, params }),
+      attach: async () => {},
+      execute: async (code) => {
+        // 用严格相等区分三段注入脚本：GRID_SCRIPT 自身也含 .remove()，
+        // 用 includes 判断会把"加网格"误判成"移除网格"，进而丢掉几何参数。
+        if (code === GRID_SCRIPT) return { w: 850, h: 592, dpr: 2.5 };
+        if (code === REMOVE_GRID_SCRIPT) return true;
+        if (code.includes('elementFromPoint')) return hit;
+        if (code.includes('location.href')) {
+          probeCount += 1;
+          return { url, nodes: 1, scrollY: 0, textLen: probeCount, textTail: 'n' + probeCount };
+        }
+        return true;
+      },
+      capture: async () => ({
+        dataURL: 'data:image/jpeg;base64,AAAA',
+        width: 1024,
+        height: 685,
+        origW: 2125,
+        origH: 1423,
+      }),
+      url: () => url,
+      zoom: () => 1,
+    });
+    const shot = await vision.see();
+    const clicked = await vision.clickAt({ ref: shot.ref, x: 512, y: 342 });
+    hit = { id: 'veil', tag: 'DIV', cls: '', text: '' };
+    let blocked = null;
+    try {
+      await vision.clickAt({ ref: shot.ref, x: 512, y: 342 });
+    } catch (e) {
+      blocked = e;
+    }
+    url = 'https://example.com/two';
+    let stale = null;
+    try {
+      await vision.clickAt({ ref: shot.ref, x: 100, y: 100 });
+    } catch (e) {
+      stale = e;
+    }
+    const recovered = await vision.see();
+    const good =
+      isVisionRef(shot.ref) &&
+      shot.w === 1024 &&
+      clicked.point.x > 0 &&
+      events.length === 3 &&
+      events.every((e) => e.method === 'Input.dispatchMouseEvent') &&
+      blocked?.code === 'PICK_OCCLUDED' &&
+      stale?.code === 'VIEW_CHANGED' &&
+      isVisionRef(recovered.ref) &&
+      recovered.ref !== shot.ref;
+    if (!good) {
+      failures.push('P2 视觉会话层闭环（see→clickAt→遮挡→失效→恢复）');
+      console.log('  FAIL  P2 视觉会话层闭环');
+    } else {
+      pass += 1;
+      console.log('  ok  P2 视觉会话层闭环（see→clickAt→遮挡→失效→恢复）');
+    }
+  }
   // P2：当前页上下文读取器——纯函数级验证，不依赖 Electron
   {
     const empty = await readPageContext(null);
