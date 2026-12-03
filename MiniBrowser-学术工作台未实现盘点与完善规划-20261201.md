@@ -218,3 +218,17 @@ UI 入口：顶栏「更多工具 → 学术工作台」、起始页学术卡、
 
 **结论**：主线能力已齐，但**不得宣称"S 系列全部完成"**——S1-2、S1-4、S5-3 与人工抽检 4 项未收口，
 按赛前优先级 R（真人验收）先处理抽检，划词/页面内卡片与真实基线归入赛后 Q 线评估。
+
+### 8.1 可执行验收用例（2026-12-03 落盘）
+
+红灯项不再是空台账：`scripts/check-scholar-unclosed.mjs` 提供三条可直接跑的用例，
+每个 CASE 都有明确契约（标记名 / IPC 名 / 数据字段）。**不进 `verify:all`**，避免把 fast 门禁染绿。
+
+| 台账项 | 命令 | 断言 | 本轮实测 | 转绿条件 |
+|---|---|---|---|---|
+| S1-2（A1） | `npm run scholar:s1-2:check` | 6 | **1/6 RED** | 内容视图加 `data-mb-scholar-selection` + `SCHOLAR_SELECTION_LIMIT`；`scholar:card-from-selection` 三端（content / preload / 主进程 `register`）齐备。域名白名单真跑用例已绿（四类页面命中 + `cnki.net.evil.com` 伪造被拒）。 |
+| S1-4（A2） | `npm run scholar:s1-4:check` | 7 | **2/7 RED** | `openScholarCard` 改调 `showScholarCardFloat`，加 `data-scholar-inline-card` 与 `.scholar-inline-card` 样式，保留 `forceModal` 兜底。函数存在与字段契约两条已绿。 |
+| S5-3（A4） | `npm run scholar:s5-3:check` | 2 | **0/2 RED** | 真人复制 `eval/scholar-real-tasks.template.json` 为 `eval/scholar-real-tasks.json`，填 10 条真实题目的 `human` / `run` 数值与 `evidence` 证据文件（≥5 领域）。AI 不代填。 |
+
+聚合命令：`npm run scholar:pending:check`（本轮输出 `SCHOLAR_UNCLOSED RED`，EXIT=1；
+三项全绿才返回 0）。用例文件头注明契约与退出码口径；脚本已过 Prettier 与 ESLint。
