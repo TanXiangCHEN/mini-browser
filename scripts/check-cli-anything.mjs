@@ -51,6 +51,13 @@ import {
   invalidBindingReason,
 } from '../electron/cli/skills.mjs';
 import {
+  createAutomationStore,
+  validateJobCommand,
+  validateSchedule,
+  AUTOMATION_ORIGIN,
+  MIN_EVERY_MS,
+} from '../electron/automation/store.mjs';
+import {
   createDependencyManager,
   DEPENDENCIES,
   venvPython,
@@ -1846,6 +1853,193 @@ check('阶段2 接线：wire 注入绑定表 / bundled 转接 / executor 复用 
   has(exec, 'resolved.kind === "bundled"');
   has(skills, 'SKILL_BINDINGS');
   has(skills, 'TARGET_NOT_REGISTERED');
+  return true;
+});
+
+// ---- 阶段4 本地定时自动化 ----
+const AUTOMATION_TEMPLATES = {
+  'shell.info': { capability: 'read' },
+  'shell.version': { capability: 'read' },
+  'shell.list': { capability: 'read', needFile: true },
+  'libreoffice.convert': { capability: 'write-sandbox', needFile: true },
+};
+function automationBindings() {
+  return createSkillBindings({ allowedTargets: AUTOMATION_TEMPLATES });
+}
+
+check('阶段4 命令 fail-closed：只接受已注册技能命令 + @引用，拒绝任意命令串/位置参数', () => {
+  const sb = automationBindings();
+  if (!validateJobCommand({ plugin: 'sys-check', cmd: 'system' }, sb).ok)
+    throw new Error('已注册只读技能命令应通过');
+  const withRef = validateJobCommand({ plugin: 'doc-tools', cmd: 'pdf', argv: ['@doc'] }, sb);
+  if (!withRef.ok || withRef.cmdText !== 'doc-tools pdf @doc')
+    throw new Error('带 @引用技能命令应通过且 cmdText 由校验字段拼出');
+  if (!withRef.mutating) throw new Error('写技能应标记 mutating');
+  if (validateJobCommand({ plugin: 'shell', cmd: 'info' }, sb).code !== 'UNKNOWN_SKILL')
+    throw new Error('非技能 app（shell.*）应拒绝');
+  if (validateJobCommand({ plugin: 'sys-check', cmd: 'run' }, sb).ok)
+    throw new Error('技能未声明命令应拒绝');
+  if (validateJobCommand({ plugin: 'sys-check', cmd: 'system', argv: ['C:\\evil'] }, sb).ok)
+    throw new Error('位置参数应拒绝');
+  if (validateJobCommand({ plugin: 'doc-tools', cmd: 'pdf', argv: ['--to', 'docx'] }, sb).ok)
+    throw new Error('额外 flag 应拒绝');
+  if (validateJobCommand({ plugin: 'sys-check', cmd: 'system' }, null).code !== 'NO_SKILL_BINDINGS')
+    throw new Error('无绑定表应 fail-closed');
+  return true;
+});
+
+check('阶段4 调度校验：once/every 合法形态与间隔下限', () => {
+  const now = 1_700_000_000_000;
+  if (!validateSchedule({ kind: 'once', at: now + 1000 }, now).ok)
+    throw new Error('未来一次性任务应通过');
+  if (!validateSchedule({ kind: 'every', everyMs: MIN_EVERY_MS }, now).ok)
+    throw new Error('下限周期应通过');
+  if (validateSchedule({ kind: 'every', everyMs: MIN_EVERY_MS - 1 }, now).code !== 'BAD_INTERVAL')
+    throw new Error('低于间隔下限应拒绝（防高频轰炸确认闸）');
+  if (validateSchedule({ kind: 'cron', expr: '* * * * *' }, now).code !== 'BAD_SCHEDULE_KIND')
+    throw new Error('cron 表达式不在支持范围，应拒绝');
+  if (validateSchedule({ kind: 'once', at: now - 1000 }, now).ok)
+    throw new Error('过去时间点应拒绝');
+  return true;
+});
+
+acheck('阶段4 到期执行：once 执行一次后停用 / every 推进周期 / 重复 tick 不重跑', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-auto-'));
+  let clock = 1_700_000_000_000;
+  const fired = [];
+  try {
+    const store = createAutomationStore({
+      file: join(dir, 'jobs.db'),
+      skillBindings: automationBindings(),
+      now: () => clock,
+      run: async (job) => { fired.push(job); return { ok: true, text: 'ok' }; },
+    });
+    const one = store.add({ name: 'o', plugin: 'sys-check', cmd: 'system', schedule: { kind: 'once', at: clock + 1000 } });
+    if (!one.ok) throw new Error('一次性任务应添加成功');
+    clock += 2000;
+    const r1 = await store.tick();
+    if (r1.length !== 1 || r1[0].status !== 'done') throw new Error('到期应执行一次');
+    clock += 2000;
+    const r2 = await store.tick();
+    if (r2.length !== 0) throw new Error('一次性任务不得重复执行');
+    if (store.get(one.job.id).enabled !== false) throw new Error('一次性任务执行后应停用');
+    const every = store.add({ name: 'e', plugin: 'sys-check', cmd: 'version', schedule: { kind: 'every', everyMs: MIN_EVERY_MS } });
+    clock += MIN_EVERY_MS + 1000;
+    const r3 = await store.tick();
+    if (r3.length !== 1 || r3[0].id !== every.job.id) throw new Error('周期任务应到期执行');
+    if (store.get(every.job.id).lastStatus !== 'done') throw new Error('周期任务状态应更新');
+    if (store.get(every.job.id).nextAt <= clock) throw new Error('周期任务 nextAt 应推进到未来');
+    if (fired.some((j) => j.origin !== AUTOMATION_ORIGIN)) throw new Error('执行回调须带 automation origin');
+    store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+acheck('阶段4 mutating 进 pending 且模型/任务无法自确认：走真实 executor + gate', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-auto-gate-'));
+  let clock = 1_700_000_000_000;
+  const executed = [];
+  const runner = createLocalRunner({
+    resolveRef: (t) => (t === 'doc' ? 'C:\\whitelist\\doc.docx' : null),
+    execFile: (exe, args, opts, cb) => { executed.push({ exe, args }); cb(null, Buffer.from('done'), Buffer.from('')); return { on() {} }; },
+  });
+  const b = createBundledPlugins({
+    probe: async () => true,
+    runBrowser: async () => ({ ok: false }),
+    runRunner: (task) => runner.run(task),
+    skillBindings: automationBindings(),
+    skillDirs: [],
+  });
+  const sources = createSources({ bundled: b });
+  const gate = createCliGate({ run: (task) => (task.bundled ? b.run(task.bundled) : runner.run(task)) });
+  const exec = createCliExecutor({
+    runAction: async () => ({ ok: true, text: '' }),
+    gate,
+    sources,
+    targetCapabilities: AUTOMATION_TEMPLATES,
+  });
+  try {
+    const store = createAutomationStore({
+      file: join(dir, 'jobs.db'),
+      skillBindings: automationBindings(),
+      now: () => clock,
+      run: async (job) => exec.call('cli_run', { cmd: job.cmdText }, { origin: AUTOMATION_ORIGIN }),
+    });
+    if ('confirm' in store || 'reject' in store) throw new Error('自动化模块不得暴露 confirm/reject');
+    const job = store.add({ name: 'w', plugin: 'doc-tools', cmd: 'pdf', argv: ['@doc'], schedule: { kind: 'once', at: clock + 1000 } });
+    clock += 2000;
+    const before = executed.length;
+    const r = await store.fire(job.job.id);
+    if (r.status !== 'pending') throw new Error('mutating 定时任务应进 pending，而非直接执行');
+    if (executed.length !== before) throw new Error('未确认前不得触发进程');
+    const pendingIds = gate.state().pendings.map((p) => p.id);
+    if (!pendingIds.length) throw new Error('gate 应有待确认项');
+    // 只读任务仍直跑
+    const ro = store.add({ name: 'r', plugin: 'sys-check', cmd: 'system', schedule: { kind: 'once', at: clock + 1000 } });
+    clock += 2000;
+    await new Promise((res) => setImmediate(res));
+    const rr = await store.fire(ro.job.id);
+    if (rr.status !== 'done') throw new Error('只读定时任务应直跑');
+    store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+acheck('阶段4 持久化与 CRUD：关闭重开读回 / 删除 / 启停 / 总量上限', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-auto-persist-'));
+  const file = join(dir, 'jobs.db');
+  const clock = 1_700_000_000_000;
+  try {
+    let store = createAutomationStore({
+      file, skillBindings: automationBindings(), now: () => clock,
+      run: async () => ({ ok: true }),
+    });
+    const a = store.add({ name: '持久化', plugin: 'sys-check', cmd: 'system', schedule: { kind: 'every', everyMs: MIN_EVERY_MS } });
+    const id = a.job.id;
+    store.close();
+    store = createAutomationStore({
+      file, skillBindings: automationBindings(), now: () => clock,
+      run: async () => ({ ok: true }),
+    });
+    if (!store.get(id) || store.get(id).name !== '持久化') throw new Error('重启后应读回任务');
+    const off = store.toggle(id, false);
+    if (off.job.enabled !== false) throw new Error('停用应生效');
+    if (store.due().some((j) => j.id === id)) throw new Error('停用任务不得到期');
+    const on = store.toggle(id, true);
+    if (!on.job.enabled) throw new Error('重新启用应生效');
+    const rm = store.remove(id);
+    if (!rm.removed || store.get(id)) throw new Error('删除应生效');
+    if (!store.stats().ok || store.stats().origin !== AUTOMATION_ORIGIN) throw new Error('stats 应带 origin');
+    store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+check('阶段4 接线：wire 创建单例+定时器+IPC / preload 暴露 / 不碰 main.mjs', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  const pre = read('electron/preload.cjs');
+  const store = read('electron/automation/store.mjs');
+  has(wire, 'createAutomationStore');
+  has(wire, '"automation", "jobs.db"');
+  has(wire, 'AUTOMATION_ORIGIN');
+  has(wire, 'setInterval');
+  has(wire, '.unref?.()');
+  for (const name of ['automation:list', 'automation:add', 'automation:remove', 'automation:toggle', 'automation:stats', 'automation:run'])
+    has(wire, name);
+  has(wire, 'automation,');
+  has(pre, 'automationList:');
+  has(pre, 'automationAdd:');
+  has(pre, 'automationRun:');
+  if (/from ["']electron["']/.test(store)) throw new Error('store 不得 import electron');
+  if (!/from "node:fs"/.test(store) || !/from "node:path"/.test(store))
+    throw new Error('store 应只依赖 node 内置模块');
+  assertMainLineLimit(read('electron/main.mjs').split('\n').length);
   return true;
 });
 

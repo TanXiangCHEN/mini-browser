@@ -239,6 +239,13 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatMemoryRemove: (id) => ipcRenderer.invoke('aichat:memory-remove', { id }),
   aiChatMemoryClear: () => ipcRenderer.invoke('aichat:memory-clear'),
   aiChatMemoryStats: () => ipcRenderer.invoke('aichat:memory-stats'),
+  // 阶段4 本地定时自动化：任务只引用已注册技能命令，mutating 仍进确认闸
+  automationList: () => ipcRenderer.invoke('automation:list'),
+  automationAdd: (job) => ipcRenderer.invoke('automation:add', job),
+  automationRemove: (id) => ipcRenderer.invoke('automation:remove', { id }),
+  automationToggle: (id, enabled) => ipcRenderer.invoke('automation:toggle', { id, enabled: !!enabled }),
+  automationStats: () => ipcRenderer.invoke('automation:stats'),
+  automationRun: (id) => ipcRenderer.invoke('automation:run', { id }),
   // @ 引用本机文件：只能由用户在本机对话框挑选，渲染层不能凭路径直接读盘
   aiChatLocalList: () => ipcRenderer.invoke('aichat:local-list'),
   aiChatLocalPick: (kind) => ipcRenderer.invoke('aichat:local-pick', { kind }),

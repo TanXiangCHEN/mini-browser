@@ -1177,6 +1177,7 @@ await acheck('多窗口：会话按窗口隔离、事件只回发起窗口、关
     if (chat.sessionCount() !== 1) throw new Error('关窗后会话未清理');
   } finally {
     chat?.memory?.close?.();
+    chat?.automation?.close?.();
     rmSync(dir, { recursive: true, force: true });
   }
   return true;
@@ -2396,6 +2397,7 @@ await acheck('阶段3 记忆：IPC 端到端 list→add→remove→clear，来�
     chat.disposeWindow(1);
   } finally {
     chat?.memory?.close?.();
+    chat?.automation?.close?.();
     rmSync(dir, { recursive: true, force: true });
   }
   return true;
@@ -2420,6 +2422,56 @@ check('阶段3 接线：session 注入点 / wire IPC / preload API / main.mjs �
   // 行数棘轮：记忆模块独立成文件，main.mjs 不因阶段3 增行
   const mainLines = read('electron/main.mjs').split('\n').length;
   if (mainLines >= 6157) throw new Error('main.mjs 行数超限：' + mainLines);
+  return true;
+});
+
+await acheck('阶段4 自动化 IPC 端到端：注册齐全 / 非法技能拒绝 / 增删改停闭环 / teardown 无残留', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-automation-ipc-'));
+  const contexts = new Map([
+    [1, { windowNo: 1, win: { isDestroyed: () => false, webContents: { send: () => {} } } }],
+  ]);
+  const windows = createAiChatWindows({ windowContexts: contexts, activeWindowId: () => 1 });
+  let chat = null;
+  try {
+    const handlers = new Map();
+    chat = registerAiChat({
+      ipcMain: { handle: (n, f) => handlers.set(n, f) },
+      registerUiHandler: (n, f) => handlers.set(n, f),
+      assertTrustedSender: () => ({ ok: true }),
+      windows,
+      userDataDir: () => dir,
+      activeWc: () => null,
+      runAction: null,
+    });
+    const call = (name, arg) => handlers.get(name)({ sender: { id: 101 }, trusted: true }, arg || {});
+    for (const name of [
+      'automation:list', 'automation:add', 'automation:remove',
+      'automation:toggle', 'automation:stats', 'automation:run',
+    ]) if (!handlers.has(name)) throw new Error('缺少 IPC：' + name);
+    const st0 = await call('automation:stats');
+    if (!st0.ok || st0.total !== 0 || st0.origin !== 'automation') throw new Error('初始统计不对');
+    // 非技能 app 经真实 IPC 也应拒绝（fail-closed 不在模块层被绕过）
+    const bad = await call('automation:add', {
+      plugin: 'shell', cmd: 'info', schedule: { kind: 'once', at: Date.now() + 60000 },
+    });
+    if (bad.ok) throw new Error('真实 IPC 不得接受非技能命令');
+    const good = await call('automation:add', {
+      name: 'IPC自检', plugin: 'sys-check', cmd: 'system', schedule: { kind: 'every', everyMs: 60000 },
+    });
+    if (!good.ok || good.cmdText !== 'sys-check system') throw new Error('合法任务添加失败');
+    const list = await call('automation:list');
+    if (!Array.isArray(list) || list.length !== 1 || list[0].name !== 'IPC自检')
+      throw new Error('列出任务失败');
+    const off = await call('automation:toggle', { id: good.job.id, enabled: false });
+    if (off.job.enabled !== false) throw new Error('停用失败');
+    const rm = await call('automation:remove', { id: good.job.id });
+    if (!rm.removed) throw new Error('删除失败');
+    chat.disposeWindow(1);
+  } finally {
+    chat?.automation?.close?.();
+    chat?.memory?.close?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
   return true;
 });
 

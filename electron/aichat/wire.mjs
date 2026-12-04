@@ -28,6 +28,7 @@ import { createSources } from "../cli/sources.mjs";
 import { createPlugins } from "../cli/plugins.mjs";
 import { createBundledPlugins } from "../cli/bundled.mjs";
 import { createSkillBindings } from "../cli/skills.mjs";
+import { createAutomationStore, AUTOMATION_ORIGIN } from "../automation/store.mjs";
 import { createMemoryStore } from "../memory/store.mjs";
 import { createDependencyManager } from "../cli/deps.mjs";
 import { createMcpServers } from "../cli/mcp-servers.mjs";
@@ -209,6 +210,37 @@ export function registerAiChat({
   const hub = cliExecutor
     ? installCliHub({ call: (tool, args, opts) => cliExecutor.call(tool, args, opts) })
     : null;
+
+  // ---- 阶段4：本地定时自动化（设备级单例）----
+  // 到点只经 executor 的 automation origin 调用，复用同一确认闸；模块不持有 confirm，
+  // mutating 任务进 pending 后只能由用户在 UI 确认，定时任务无法自确认。
+  // 执行器不可用（如多窗口自检缺 runAction）时降级为空操作，不影响对话启动。
+  let automation = null;
+  try {
+    automation = createAutomationStore({
+      file: join(userDataDir(), "automation", "jobs.db"),
+      skillBindings: cliSkillBindings,
+      run: async (job) => {
+        if (!cliExecutor)
+          return { ok: false, code: "EXECUTOR_UNAVAILABLE", msg: "CLI 执行器不可用" };
+        return cliExecutor.call("cli_run", { cmd: job.cmdText }, { origin: AUTOMATION_ORIGIN });
+      },
+      log,
+    });
+    // 15 秒扫描一次到期任务；unref 避免拖住进程退出。tick 内每条失败独立降级。
+    const automationTimer = setInterval(() => {
+      void automation.tick().catch((e) => log("[automation] tick 失败：" + (e?.message || e)));
+    }, 15_000);
+    automationTimer.unref?.();
+    // close 时同时停表 + 关库，避免自检/关窗后残留句柄（Windows 下相关目录才能删净）。
+    const baseClose = automation.close.bind(automation);
+    automation.close = () => {
+      clearInterval(automationTimer);
+      baseClose();
+    };
+  } catch (e) {
+    log("本地自动化不可用，已降级：" + (e?.message || e));
+  }
 
   /** 某窗口的会话集合（按窗口号隔离，与既有结构一致） */
   function convSetFor(windowId) {
@@ -406,6 +438,54 @@ export function registerAiChat({
   registerUiHandler(
     "aichat:memory-stats",
     uiHandler(async () => (memory ? memory.stats() : memoryUnavailable())),
+  );
+
+  // ---- 阶段4：本地定时自动化 IPC（可信来源校验；只收结构化字段，不收原始命令串）----
+  const automationUnavailable = () => ({
+    ok: false,
+    code: "AUTOMATION_UNAVAILABLE",
+    error: "本机定时自动化不可用（缺少 SQLite 后端）",
+  });
+  registerUiHandler(
+    "automation:list",
+    uiHandler(async () => (automation ? automation.list() : automationUnavailable())),
+  );
+  registerUiHandler(
+    "automation:add",
+    uiHandler(async (raw = {}) =>
+      automation
+        ? automation.add({
+            name: raw.name,
+            plugin: raw.plugin,
+            cmd: raw.cmd,
+            argv: raw.argv,
+            schedule: raw.schedule,
+          })
+        : automationUnavailable(),
+    ),
+  );
+  registerUiHandler(
+    "automation:remove",
+    uiHandler(async ({ id } = {}) =>
+      automation ? automation.remove(id) : automationUnavailable(),
+    ),
+  );
+  registerUiHandler(
+    "automation:toggle",
+    uiHandler(async ({ id, enabled } = {}) =>
+      automation ? automation.toggle(id, enabled) : automationUnavailable(),
+    ),
+  );
+  registerUiHandler(
+    "automation:stats",
+    uiHandler(async () => (automation ? automation.stats() : automationUnavailable())),
+  );
+  // 手动触发一次（走同一 executor/gate，mutating 仍进 pending）——用于自检与用户即时运行。
+  registerUiHandler(
+    "automation:run",
+    uiHandler(async ({ id } = {}) =>
+      automation ? automation.fire(id) : automationUnavailable(),
+    ),
   );
   ipcMain.handle("aichat:state", (e) =>
     assertTrustedSender(e).ok ? convSetFor(windows.idForSender(e.sender))?.state() || null : null,
@@ -684,6 +764,7 @@ export function registerAiChat({
     cliExecutor,
     cliHub: hub,
     memory,
+    automation,
     sessionCount: () => convSets.size,
     disposeWindow: (windowId) => {
       const set = convSets.get(Number(windowId));
