@@ -2162,7 +2162,7 @@ check('阶段3 记忆 UI：折叠区按钮 + 审阅/添加/删除/清空 + 纯 a
   // UI 只调 aiChatMemory*，不碰对话正文 / 不自己拼 IPC
   has(app, 'window.omnibox.aiChatMemoryList()');
   has(app, 'window.omnibox.aiChatMemoryStats()');
-  has(app, 'window.omnibox.aiChatMemoryAdd(kind, text)');
+  has(app, 'window.omnibox.aiChatMemoryAdd(');
   has(app, 'window.omnibox.aiChatMemoryRemove(');
   has(app, 'window.omnibox.aiChatMemoryClear()');
   // 面板渲染函数体内不得调用发送动作（纯审阅）
@@ -2466,8 +2466,8 @@ check('阶段3 接线：session 注入点 / wire IPC / preload API / main.mjs �
   const wire = read('electron/aichat/wire.mjs');
   const pre = read('electron/preload.cjs');
   const store = read('electron/memory/store.mjs');
-  has(session, 'memoryBlock()');
-  has(session, 'deps.memoryContext');
+  has(session, 'memoryBlock(text)');
+  has(session, 'deps.memoryContext({ query })');
   has(wire, 'createMemoryStore');
   has(wire, 'memoryContext: memory');
   has(wire, '"aichat:memory-list"');
@@ -2605,6 +2605,112 @@ await acheck('阶段5 记忆：导出导入往返 + 指令式文本拒绝 + 来�
     b?.close?.();
     rmSync(dir, { recursive: true, force: true });
   }
+  return true;
+});
+
+await acheck('阶段5 记忆 IPC：新增 5 handler / 来源不可伪造 / 更正与导入导出闭环', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-memory-stage5-ipc-'));
+  const contexts = new Map([
+    [
+      1,
+      {
+        windowNo: 1,
+        win: { isDestroyed: () => false, webContents: { send: () => {} } },
+      },
+    ],
+  ]);
+  const windows = createAiChatWindows({ windowContexts: contexts, activeWindowId: () => 1 });
+  let chat = null;
+  try {
+    const handlers = new Map();
+    chat = registerAiChat({
+      ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+      registerUiHandler: (name, fn) => handlers.set(name, fn),
+      assertTrustedSender: () => ({ ok: true }),
+      windows,
+      userDataDir: () => dir,
+      activeWc: () => null,
+      runAction: null,
+    });
+    const call = (name, arg) => handlers.get(name)({ sender: { id: 101 }, trusted: true }, arg || {});
+    for (const name of [
+      'aichat:memory-recall',
+      'aichat:memory-supersede',
+      'aichat:memory-export',
+      'aichat:memory-import',
+      'aichat:memory-purge-expired',
+    ]) {
+      if (typeof handlers.get(name) !== 'function') throw new Error('缺少 IPC: ' + name);
+    }
+    const added = await call('aichat:memory-add', {
+      kind: 'preference',
+      text: 'IPC偏好',
+      source: 'import',
+      ttlDays: 30,
+    });
+    if (!added.ok || added.item.source !== 'user' || added.item.ttlDays !== 30)
+      throw new Error('IPC 写入来源/TTL 不对');
+    const sup = await call('aichat:memory-supersede', {
+      id: added.id,
+      kind: 'preference',
+      text: 'IPC新偏好',
+      source: 'import',
+    });
+    if (!sup.ok || sup.item.source !== 'user') throw new Error('更正来源应恒为 user');
+    const recall = await call('aichat:memory-recall', { query: '偏好', limit: 3 });
+    if (!recall.ok || !recall.items.length) throw new Error('IPC 召回失败');
+    const exported = await call('aichat:memory-export');
+    if (!exported.ok || exported.payload.schema !== 1) throw new Error('IPC 导出失败');
+    const imported = await call('aichat:memory-import', {
+      payload: { schema: 1, items: [{ kind: 'preference', text: '导入偏好' }] },
+      source: 'user',
+    });
+    if (!imported.ok || imported.added !== 1) throw new Error('IPC 导入失败');
+    const listed = await call('aichat:memory-list');
+    if (!listed.items.some((i) => i.text === '导入偏好' && i.source === 'import'))
+      throw new Error('IPC 导入来源应强制 import');
+    if (!(await call('aichat:memory-purge-expired')).ok) throw new Error('IPC 清理失败');
+    chat.disposeWindow(1);
+  } finally {
+    chat?.memory?.close?.();
+    chat?.automation?.close?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+check('阶段5 记忆 UI：更正 / TTL / 试召回 / 导入导出 / 清理 + 纯 aiChatMemory* 调用', () => {
+  const app = read('app.js');
+  const css = read('app.css');
+  const pre = read('electron/preload.cjs');
+  for (const needle of [
+    'id="aiMemoryTtl"',
+    'data-mem="edit"',
+    'data-mem="recall"',
+    'data-mem="export"',
+    'data-mem="import"',
+    'data-mem="purge"',
+    'window.omnibox.aiChatMemorySupersede(',
+    'window.omnibox.aiChatMemoryRecall(',
+    'window.omnibox.aiChatMemoryExport(',
+    'window.omnibox.aiChatMemoryImport(',
+    'window.omnibox.aiChatMemoryPurgeExpired(',
+  ]) {
+    has(app, needle);
+  }
+  for (const needle of [
+    'aiChatMemorySupersede:',
+    'aiChatMemoryRecall:',
+    'aiChatMemoryExport:',
+    'aiChatMemoryImport:',
+    'aiChatMemoryPurgeExpired:',
+  ]) {
+    has(pre, needle);
+  }
+  has(css, '.ai-memory-recall');
+  const fn = app.slice(app.indexOf('async function renderAiMemoryPanel'), app.indexOf('function aiMemoryMsg'));
+  if (/ipcRenderer|cliToolCall|session\.send|gate\.confirm/.test(fn))
+    throw new Error('记忆面板不得直接碰 IPC / 对话发送 / 确认闸');
   return true;
 });
 

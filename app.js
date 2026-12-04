@@ -15556,12 +15556,36 @@ const AI_MEMORY_KINDS = [
   ['project', '项目'],
   ['task', '任务'],
 ];
+const AI_MEMORY_TTL = [
+  [0, '永久'],
+  [30, '30 天'],
+  [90, '90 天'],
+  [365, '365 天'],
+];
 let aiMemoryDocBound = false;
 let aiMemoryClearArmed = false;
+let aiMemoryEditId = null;
+let aiMemoryPurgeArmed = false;
+let aiMemoryQuery = '';
+let aiMemoryNotice = '';
+let aiMemoryItemsById = new Map();
 
 function aiMemoryKindLabel(kind) {
   const hit = AI_MEMORY_KINDS.find(([k]) => k === kind);
   return hit ? hit[1] : String(kind || '');
+}
+
+function aiMemoryTtlLabel(days) {
+  const hit = AI_MEMORY_TTL.find(([d]) => d === Number(days));
+  return hit ? hit[1] : '永久';
+}
+
+function resetAiMemoryTransient() {
+  aiMemoryClearArmed = false;
+  aiMemoryEditId = null;
+  aiMemoryPurgeArmed = false;
+  aiMemoryQuery = '';
+  aiMemoryNotice = '';
 }
 
 async function renderAiMemoryPanel() {
@@ -15574,67 +15598,126 @@ async function renderAiMemoryPanel() {
   }
   box.innerHTML = empty('正在读取本机记忆…');
   try {
-    const [listRes, stats] = await Promise.all([
-      window.omnibox.aiChatMemoryList(),
-      window.omnibox.aiChatMemoryStats(),
-    ]);
+    const tasks = [window.omnibox.aiChatMemoryList(), window.omnibox.aiChatMemoryStats()];
+    if (aiMemoryQuery) tasks.push(window.omnibox.aiChatMemoryRecall(aiMemoryQuery, undefined, 8));
+    const [listRes, stats, recallRes] = await Promise.all(tasks);
     if (!box || box.hidden) return;
     if (!listRes || listRes.ok === false) {
       box.innerHTML = empty((listRes && listRes.error) || '读取记忆失败');
       return;
     }
     const items = Array.isArray(listRes.items) ? listRes.items : [];
+    aiMemoryItemsById = new Map(items.map((item) => [String(item.id), item]));
     const total = Number(stats?.total) || items.length;
     const max = Number(stats?.max) || 200;
+    const archived = Number(stats?.archived) || 0;
+    const editing = aiMemoryEditId ? aiMemoryItemsById.get(aiMemoryEditId) : null;
+    const ttlValue = editing ? Number(editing.ttlDays) || 0 : 0;
     const rows = items.length
       ? items
-          .map(
-            (m) =>
+          .map((m) => {
+            const hits = Number(m.recallCount) || 0;
+            return (
               '<div class="ai-ext-item ai-memory-item">' +
               '<span class="ai-ext-item__name">' +
               '<em>' + escapeHtml(aiMemoryKindLabel(m.kind)) + '</em> ' +
               escapeHtml(String(m.text || '')) +
               '</span>' +
-              '<span class="ai-ext-item__state">' + escapeHtml(String(m.updatedAt || '')) + '</span>' +
+              '<span class="ai-ext-item__state">' +
+              escapeHtml(String(m.updatedAt || '')) + ' · ' + aiMemoryTtlLabel(m.ttlDays) +
+              (hits ? ' · 引用 ' + hits : '') +
+              '</span>' +
+              '<button class="ai-ext-item__btn" type="button" data-mem="edit" data-id="' +
+              escapeHtml(String(m.id)) + '" title="更正这条记忆">更正</button>' +
               '<button class="ai-ext-item__btn" type="button" data-mem="remove" data-id="' +
               escapeHtml(String(m.id)) + '" title="删除这条记忆">删除</button>' +
-              '</div>',
-          )
+              '</div>'
+            );
+          })
           .join('')
       : empty('还没有记忆。添加一条稳定偏好或项目事实，之后的新对话会自动参考。');
     const opts = AI_MEMORY_KINDS.map(
-      ([k, label]) => '<option value="' + k + '">' + label + '</option>',
+      ([k, label]) => '<option value="' + k + '"' + (editing && editing.kind === k ? ' selected' : '') + '>' + label + '</option>',
     ).join('');
+    const ttlOpts = AI_MEMORY_TTL.map(
+      ([d, label]) => '<option value="' + d + '"' + (d === ttlValue ? ' selected' : '') + '>' + label + '</option>',
+    ).join('');
+    let recallHtml = '';
+    if (aiMemoryQuery) {
+      const rItems = recallRes && recallRes.ok && Array.isArray(recallRes.items) ? recallRes.items : [];
+      recallHtml =
+        '<div class="ai-memory-recall">' +
+        '<div class="ai-ext-head"><b>试召回预览</b><span class="ai-ext-badge">' +
+        Number(recallRes?.tokens?.length || 0) + ' 个词</span></div>' +
+        (rItems.length
+          ? rItems
+              .map(
+                (r) =>
+                  '<div class="ai-ext-item ai-memory-item">' +
+                  '<span class="ai-ext-item__name">' + escapeHtml(String(r.text || '')) + '</span>' +
+                  '<span class="ai-ext-item__state">' + Number(r.score || 0) + ' 分</span>' +
+                  '</div>',
+              )
+              .join('')
+          : empty('没有可召回的记忆')) +
+        '</div>';
+    }
     box.innerHTML =
       '<div class="ai-ext-head"><b>长期记忆</b>' +
-      '<span class="ai-ext-badge">' + total + ' / ' + max + '</span>' +
+      '<span class="ai-ext-badge">' + total + ' / ' + max + (archived ? ' · 归档 ' + archived : '') + '</span>' +
       '<button class="ai-ext-close" type="button" data-mem="close" title="关闭" aria-label="关闭">×</button>' +
       '</div>' +
       '<div class="ai-ext-body">' +
       '<div class="ai-ext-form">' +
       '<select id="aiMemoryKind" class="ai-ext-input" aria-label="记忆类别">' + opts + '</select>' +
-      '<input id="aiMemoryText" class="ai-ext-input" type="text" maxlength="500" placeholder="例如：回答用简体中文；项目走 local-first" aria-label="记忆内容">' +
-      '<button class="ai-ext-item__btn" type="button" data-mem="add" id="aiMemoryAdd">记住这条</button>' +
+      '<input id="aiMemoryText" class="ai-ext-input" type="text" maxlength="500" value="' +
+      (editing ? escapeHtml(String(editing.text || '')) : '') +
+      '" placeholder="例如：回答用简体中文；项目走 local-first" aria-label="记忆内容">' +
+      '<select id="aiMemoryTtl" class="ai-ext-input" aria-label="保存期限">' + ttlOpts + '</select>' +
+      '<button class="ai-ext-item__btn" type="button" data-mem="add" id="aiMemoryAdd">' +
+      (editing ? '保存更正' : '记住这条') + '</button>' +
+      (editing
+        ? '<button class="ai-ext-item__btn" type="button" data-mem="cancel-edit">取消更正</button>'
+        : '') +
       '<div class="ai-ext-empty" id="aiMemoryMsg" hidden></div>' +
       '</div>' +
+      '<div class="ai-ext-form">' +
+      '<input id="aiMemoryQuery" class="ai-ext-input" type="text" maxlength="200" value="' +
+      escapeHtml(aiMemoryQuery) +
+      '" placeholder="试召回：输入问题看会引用哪些记忆" aria-label="试召回查询">' +
+      '<button class="ai-ext-item__btn" type="button" data-mem="recall">试召回</button>' +
+      '</div>' +
+      recallHtml +
       rows +
       (items.length
         ? '<button class="ai-ext-item__btn" type="button" data-mem="clear" id="aiMemoryClear">' +
           (aiMemoryClearArmed ? '确认清空全部？再点一次' : '清空全部记忆') +
           '</button>'
         : '') +
+      (archived
+        ? '<button class="ai-ext-item__btn" type="button" data-mem="purge">' +
+          (aiMemoryPurgeArmed ? '确认清理过期？再点一次' : '清理已过期') +
+          '</button>'
+        : '') +
+      '<div class="ai-ext-form">' +
+      '<button class="ai-ext-item__btn" type="button" data-mem="export">导出 JSON</button>' +
+      '<button class="ai-ext-item__btn" type="button" data-mem="import">导入 JSON</button>' +
+      '<input type="file" id="aiMemoryFile" accept="application/json,.json" hidden>' +
+      '</div>' +
       '<div class="ai-ext-empty">仅保存在本机，不会上传。令牌 / Cookie / 大段正文会被拒绝。</div>' +
       '</div>';
+    if (aiMemoryNotice) aiMemoryMsg(aiMemoryNotice);
   } catch (e) {
     if (box && !box.hidden) box.innerHTML = empty('读取失败：' + String(e?.message || e));
   }
 }
 
 function aiMemoryMsg(text) {
+  aiMemoryNotice = String(text || '');
   const el = $('aiMemoryMsg');
   if (!el) return;
   el.hidden = false;
-  el.textContent = text;
+  el.textContent = aiMemoryNotice;
 }
 
 function bindAiMemoryOutside() {
@@ -15647,7 +15730,7 @@ function bindAiMemoryOutside() {
     const t = $('aiMemoryToggle');
     t?.setAttribute('aria-expanded', 'false');
     t?.classList.remove('on');
-    aiMemoryClearArmed = false;
+    resetAiMemoryTransient();
   };
   document.addEventListener('click', (ev) => {
     const box = $('aiMemoryPanel');
@@ -15674,20 +15757,46 @@ function bindAiMemoryPanel() {
         $('aiMemoryToggle')?.click();
         return;
       }
+      if (act === 'cancel-edit') {
+        aiMemoryEditId = null;
+        aiMemoryNotice = '';
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'edit') {
+        const item = aiMemoryItemsById.get(btn.getAttribute('data-id'));
+        if (!item) return aiMemoryMsg('这条记忆已不在列表中');
+        aiMemoryEditId = String(item.id);
+        aiMemoryNotice = '正在更正：' + String(item.text || '').slice(0, 40);
+        void renderAiMemoryPanel();
+        return;
+      }
       if (act === 'add') {
         const text = ($('aiMemoryText')?.value || '').trim();
         const kind = $('aiMemoryKind')?.value || 'preference';
+        const ttlDays = Number($('aiMemoryTtl')?.value || 0);
         if (!text) return aiMemoryMsg('先写点内容再记住');
-        const r = await window.omnibox.aiChatMemoryAdd(kind, text);
+        const wasEdit = !!aiMemoryEditId;
+        const r = wasEdit
+          ? await window.omnibox.aiChatMemorySupersede(aiMemoryEditId, kind, text, ttlDays)
+          : await window.omnibox.aiChatMemoryAdd(kind, text, ttlDays);
         if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '保存失败');
-        aiMemoryClearArmed = false;
+        aiMemoryEditId = null;
+        aiMemoryNotice = wasEdit ? '已保存更正，旧值保留在归档历史' : '已记住';
         void renderAiMemoryPanel();
         return;
       }
       if (act === 'remove') {
         const r = await window.omnibox.aiChatMemoryRemove(btn.getAttribute('data-id'));
         if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '删除失败');
-        aiMemoryClearArmed = false;
+        aiMemoryNotice = '已删除';
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'recall') {
+        aiMemoryQuery = ($('aiMemoryQuery')?.value || '').trim();
+        if (!aiMemoryQuery) return aiMemoryMsg('先输入一个问题');
+        aiMemoryNotice = '';
         void renderAiMemoryPanel();
         return;
       }
@@ -15699,11 +15808,61 @@ function bindAiMemoryPanel() {
         }
         const r = await window.omnibox.aiChatMemoryClear();
         if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '清空失败');
-        aiMemoryClearArmed = false;
+        aiMemoryNotice = '已清空全部记忆';
+        resetAiMemoryTransient();
         void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'purge') {
+        if (!aiMemoryPurgeArmed) {
+          aiMemoryPurgeArmed = true;
+          void renderAiMemoryPanel();
+          return;
+        }
+        const r = await window.omnibox.aiChatMemoryPurgeExpired();
+        if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '清理失败');
+        aiMemoryPurgeArmed = false;
+        aiMemoryNotice = '已清理 ' + Number(r.removed || 0) + ' 条过期记忆';
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'export') {
+        const r = await window.omnibox.aiChatMemoryExport();
+        if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '导出失败');
+        const blob = new Blob([JSON.stringify(r.payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'omnibox-memories-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        aiMemoryNotice = '已导出 JSON';
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'import') {
+        $('aiMemoryFile')?.click();
       }
     } catch (e) {
       aiMemoryMsg(String(e?.message || e));
+    }
+  });
+  box?.addEventListener('change', async (ev) => {
+    if (ev.target?.id !== 'aiMemoryFile') return;
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    try {
+      const payload = JSON.parse(await file.text());
+      const r = await window.omnibox.aiChatMemoryImport(payload);
+      ev.target.value = '';
+      if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '导入失败');
+      aiMemoryNotice = '已导入 ' + Number(r.added || 0) + ' 条，跳过 ' + Number(r.skipped || 0) + ' 条';
+      void renderAiMemoryPanel();
+    } catch (e) {
+      ev.target.value = '';
+      aiMemoryMsg('导入失败：' + String(e?.message || e));
     }
   });
 }
@@ -15783,7 +15942,7 @@ function closeAiSidePanels(keepId) {
     box.hidden = true;
     $(toggleId)?.setAttribute('aria-expanded', 'false');
     $(toggleId)?.classList.remove('on');
-    if (panelId === 'aiMemoryPanel') aiMemoryClearArmed = false;
+    if (panelId === 'aiMemoryPanel') resetAiMemoryTransient();
     if (panelId === 'aiAutoPanel') {
       aiAutoRemoveArmed = '';
       aiAutoMsgText = '';
@@ -17002,7 +17161,7 @@ function renderAiChatPanel(body) {
     t?.setAttribute('aria-expanded', String(willOpen));
     t?.classList.toggle('on', willOpen);
     if (willOpen) {
-      aiMemoryClearArmed = false;
+      resetAiMemoryTransient();
       void renderAiMemoryPanel();
       bindAiMemoryOutside();
     }

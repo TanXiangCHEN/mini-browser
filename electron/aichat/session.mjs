@@ -498,9 +498,9 @@ export function createAiChatSession(deps = {}) {
    * - 容错：store 抛错时降级为空串，绝不影响本轮对话（与 compact 兜底同纪律）；
    * - 每次请求取一次：跨会话可见，因为 store 是设备级单例（wire 注入）。
    */
-  const memoryBlock = () => {
+  const memoryBlock = (query) => {
     try {
-      const s = typeof deps.memoryContext === "function" ? deps.memoryContext() : "";
+      const s = typeof deps.memoryContext === "function" ? deps.memoryContext({ query }) : "";
       return s ? "\n\n" + String(s) : "";
     } catch {
       return "";
@@ -758,7 +758,7 @@ export function createAiChatSession(deps = {}) {
         let system =
           CHAT_SYSTEM +
           (useTools ? (cliMode ? CLI_WORK_SUFFIX : WORK_SUFFIX) : "") +
-          memoryBlock();
+          memoryBlock(text);
         // P2：把本机探测到的软件命令补进目录（browser 已在 CLI_WORK_SUFFIX 里），按需加载细节
         if (useTools && cliMode && deps.cliRegistry) {
           const sigs = deps.cliRegistry.signatures();
@@ -914,7 +914,7 @@ export function createAiChatSession(deps = {}) {
               model: cfg.model,
               signal,
               messages: [
-                { role: "system", content: CHAT_SYSTEM + memoryBlock() },
+                { role: "system", content: CHAT_SYSTEM + memoryBlock(text) },
                 ...foldOldToolResults(messages),
               ],
               temperature: 0.4,

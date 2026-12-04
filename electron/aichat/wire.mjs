@@ -262,8 +262,8 @@ export function registerAiChat({
           agentEnabled,
           cliGate,
           cliRegistry,
-          // 阶段3：只读注入本机记忆文本块；写入/删除走独立 IPC，会话本身无写入能力
-          memoryContext: memory ? () => memory.contextBlock() : () => "",
+          // 阶段3/5：只读注入本机记忆文本块；本轮查询词只用于本地评分，写入走独立 IPC
+          memoryContext: memory ? ({ query } = {}) => memory.contextBlock({ query }) : () => "",
           // factory 传入的 onEvent 由 ConversationSet 包装（会自动加 convId），
           // 再由 ConversationSet 的 onEvent 统一发回该窗口，事件只发一次
           onEvent,
@@ -401,8 +401,8 @@ export function registerAiChat({
     }),
   );
 
-  // ---- 阶段3：长期记忆审阅 / 写入 / 删除（同域可信来源校验）----
-  // 写入来源恒为 user：渲染层不能伪造 ui / import 等系统来源。
+  // ---- 阶段3/5：长期记忆审阅 / 写入 / 更正 / 召回 / 导入导出（同域可信来源校验）----
+  // 手工写入与更正来源恒为 user，导入恒为 import：渲染层不能伪造其它系统来源。
   // 记忆库不可用时如实返回 UNAVAILABLE，不伪装成功。
   const memoryUnavailable = () => ({
     ok: false,
@@ -421,8 +421,20 @@ export function registerAiChat({
   );
   registerUiHandler(
     "aichat:memory-add",
-    uiHandler(async ({ kind, text } = {}) =>
-      memory ? memory.add({ kind, text, source: "user" }) : memoryUnavailable(),
+    uiHandler(async ({ kind, text, ttlDays } = {}) =>
+      memory ? memory.add({ kind, text, source: "user", ttlDays }) : memoryUnavailable(),
+    ),
+  );
+  registerUiHandler(
+    "aichat:memory-recall",
+    uiHandler(async ({ query, kind, limit } = {}) =>
+      memory ? memory.recall(query, { kind, limit }) : memoryUnavailable(),
+    ),
+  );
+  registerUiHandler(
+    "aichat:memory-supersede",
+    uiHandler(async ({ id, kind, text, ttlDays } = {}) =>
+      memory ? memory.supersede({ id, kind, text, source: "user", ttlDays }) : memoryUnavailable(),
     ),
   );
   registerUiHandler(
@@ -434,6 +446,20 @@ export function registerAiChat({
   registerUiHandler(
     "aichat:memory-clear",
     uiHandler(async () => (memory ? memory.clear() : memoryUnavailable())),
+  );
+  registerUiHandler(
+    "aichat:memory-purge-expired",
+    uiHandler(async () => (memory ? memory.purgeExpired() : memoryUnavailable())),
+  );
+  registerUiHandler(
+    "aichat:memory-export",
+    uiHandler(async () => (memory ? memory.exportData() : memoryUnavailable())),
+  );
+  registerUiHandler(
+    "aichat:memory-import",
+    uiHandler(async ({ payload } = {}) =>
+      memory ? memory.importData(payload, { source: "import" }) : memoryUnavailable(),
+    ),
   );
   registerUiHandler(
     "aichat:memory-stats",

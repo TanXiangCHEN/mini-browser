@@ -232,12 +232,17 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatConvRename: (convId, title) => ipcRenderer.invoke('aichat:conv-rename', { convId, title }),
   aiChatConvRemove: (convId) => ipcRenderer.invoke('aichat:conv-remove', { convId }),
   aiChatCompact: (convId) => ipcRenderer.invoke('aichat:compact', { convId }),
-  // 阶段3 长期记忆：本机审阅 / 写入 / 删除，来源恒为 user
+  // 阶段3/5 长期记忆：本机审阅 / 写入 / 更正 / 召回 / 导入导出，来源由主进程固定
   aiChatMemoryList: (kind) => ipcRenderer.invoke('aichat:memory-list', { kind }),
   aiChatMemorySearch: (query, kind) => ipcRenderer.invoke('aichat:memory-search', { query, kind }),
-  aiChatMemoryAdd: (kind, text) => ipcRenderer.invoke('aichat:memory-add', { kind, text }),
+  aiChatMemoryAdd: (kind, text, ttlDays) => ipcRenderer.invoke('aichat:memory-add', { kind, text, ttlDays }),
+  aiChatMemoryRecall: (query, kind, limit) => ipcRenderer.invoke('aichat:memory-recall', { query, kind, limit }),
+  aiChatMemorySupersede: (id, kind, text, ttlDays) => ipcRenderer.invoke('aichat:memory-supersede', { id, kind, text, ttlDays }),
   aiChatMemoryRemove: (id) => ipcRenderer.invoke('aichat:memory-remove', { id }),
   aiChatMemoryClear: () => ipcRenderer.invoke('aichat:memory-clear'),
+  aiChatMemoryPurgeExpired: () => ipcRenderer.invoke('aichat:memory-purge-expired'),
+  aiChatMemoryExport: () => ipcRenderer.invoke('aichat:memory-export'),
+  aiChatMemoryImport: (payload) => ipcRenderer.invoke('aichat:memory-import', { payload }),
   aiChatMemoryStats: () => ipcRenderer.invoke('aichat:memory-stats'),
   // 阶段4 本地定时自动化：任务只引用已注册技能命令，mutating 仍进确认闸
   automationList: () => ipcRenderer.invoke('automation:list'),
