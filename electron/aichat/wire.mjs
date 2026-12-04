@@ -28,6 +28,7 @@ import { createSources } from "../cli/sources.mjs";
 import { createPlugins } from "../cli/plugins.mjs";
 import { createBundledPlugins } from "../cli/bundled.mjs";
 import { createSkillBindings } from "../cli/skills.mjs";
+import { createSkillPacks } from "../cli/skill-packs.mjs";
 import { createAutomationStore, AUTOMATION_ORIGIN } from "../automation/store.mjs";
 import { createMemoryStore } from "../memory/store.mjs";
 import { createDependencyManager } from "../cli/deps.mjs";
@@ -111,9 +112,32 @@ export function registerAiChat({
     log,
   });
   void cliPlugins.refresh();
-  // 阶段2：受控技能绑定表——target 必须命中 runner 已注册模板，其余命令构造期丢弃。
+  // 阶段2/6：受控技能绑定表——target 必须命中 runner 已注册模板，其余命令构造期丢弃。
   // 绑定表决定「能不能执行」，SKILL.md 只读扫描决定「本机装了什么」，两者不可混同。
-  const cliSkillBindings = createSkillBindings({ allowedTargets: cliRunner.templates });
+  // 阶段6：本地清单只按 id 开关已审核的代码常量模板；文件不能写 target / preset / mutating。
+  const cliSkillPacks = createSkillPacks({
+    file: join(userDataDir(), "skills", "skill-packs.json"),
+    log,
+  });
+  let currentSkillBindings = null;
+  function rebuildSkillBindings() {
+    currentSkillBindings = createSkillBindings({
+      allowedTargets: cliRunner.templates,
+      enabledPackIds: cliSkillPacks.list(),
+    });
+    log("[skill-packs] 已启用：" + (cliSkillPacks.list().join(",") || "无"));
+    return currentSkillBindings;
+  }
+  rebuildSkillBindings();
+  // 门面对象：bundled / automation 持有它；切换清单后原地更新，不重建实例、不放宽闸。
+  const cliSkillBindings = {
+    has: (...args) => currentSkillBindings.has(...args),
+    list: (...args) => currentSkillBindings.list(...args),
+    appById: (...args) => currentSkillBindings.appById(...args),
+    catalog: (...args) => currentSkillBindings.catalog(...args),
+    snapshot: (...args) => currentSkillBindings.snapshot(...args),
+    packs: (...args) => currentSkillBindings.packs(...args),
+  };
   // 内置插件：清单来自代码常量；探测决定依赖是否就绪，未装的命令不暴露。
   // skill 扫描只读本机技能目录；沙箱打包时该目录不存在，如实返回空清单。
   const cliBundled = createBundledPlugins({
@@ -604,6 +628,37 @@ export function registerAiChat({
       // 依赖探测是异步的：清单查询前重探一次，避免构造期竞态导致"已装却显示不可用"。
       await cliBundled.refresh();
       return { plugins: cliBundled.snapshot(), skills: cliBundled.catalog() };
+    }),
+  );
+  // 阶段6：本机技能包审阅 / 开关。写入只改启用 id，随后重建绑定门面；
+  // 渲染层拿不到 target / preset，也无法绕过统一确认闸。
+  registerUiHandler(
+    "cli:skillpacks-list",
+    uiHandler(async () => ({
+      packs: currentSkillBindings.packs(),
+      manifest: cliSkillPacks.snapshot(),
+    })),
+  );
+  registerUiHandler(
+    "cli:skillpacks-set",
+    uiHandler(async ({ id, enabled } = {}) => {
+      const r = cliSkillPacks.setEnabled(id, enabled);
+      if (!r.ok) return r;
+      rebuildSkillBindings();
+      return { ...r, packs: currentSkillBindings.packs() };
+    }),
+  );
+  registerUiHandler(
+    "cli:skillpacks-export",
+    uiHandler(async () => cliSkillPacks.exportData()),
+  );
+  registerUiHandler(
+    "cli:skillpacks-import",
+    uiHandler(async ({ payload } = {}) => {
+      const r = cliSkillPacks.importData(payload);
+      if (!r.ok) return r;
+      rebuildSkillBindings();
+      return { ...r, packs: currentSkillBindings.packs() };
     }),
   );
   // 内置插件依赖：状态只读；安装只认白名单 id，走独立受控安装器，不进模型工具面。

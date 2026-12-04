@@ -263,6 +263,11 @@ contextBridge.exposeInMainWorld('omnibox', {
   cliApps: () => ipcRenderer.invoke('cli:apps'),
   cliToolList: () => ipcRenderer.invoke('cli:tool-list'),
   cliBundledList: () => ipcRenderer.invoke('cli:bundled-list'),
+  // 阶段6 本机技能包：审阅 / 开关 / 导出 / 导入（清单只含启用 id）
+  cliSkillPacksList: () => ipcRenderer.invoke('cli:skillpacks-list'),
+  cliSkillPacksSet: (id, enabled) => ipcRenderer.invoke('cli:skillpacks-set', { id, enabled }),
+  cliSkillPacksExport: () => ipcRenderer.invoke('cli:skillpacks-export'),
+  cliSkillPacksImport: (payload) => ipcRenderer.invoke('cli:skillpacks-import', { payload }),
   cliDepsState: () => ipcRenderer.invoke('cli:deps-state'),
   cliDepsInstall: (id) => ipcRenderer.invoke('cli:deps-install', { id }),
   cliToolCall: (target, args) => ipcRenderer.invoke('cli:tool-call', { target, args }),

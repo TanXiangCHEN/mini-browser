@@ -7809,6 +7809,7 @@ function renderPanel(kind) {
   if (kind === 'settings') {
     renderSettingsPanel(body);
     void renderCliBundledList();
+    void renderCliSkillPacks();
     void renderCliDeps();
     void renderCliPluginList();
     void renderCliMcpList();
@@ -9288,6 +9289,132 @@ async function renderCliBundledList() {
   }
 }
 
+/** 阶段6 本机技能包：审阅 / 开关 / 导入导出，纯 cliSkillPacks* 调用 */
+function cliSkillPackMsg(text) {
+  const el = $('cliSkillPackMsg');
+  if (el) el.textContent = String(text || '');
+}
+
+async function renderCliSkillPacks() {
+  const host = $('cliSkillPackList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliSkillPacksList !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：本机技能包仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliSkillPacksList();
+    const packs = Array.isArray(snap?.packs) ? snap.packs : [];
+    const manifest = snap?.manifest || {};
+    host.innerHTML = packs.length
+      ? packs
+          .map((p) => {
+            const cmds = Array.isArray(p.commands) ? p.commands : [];
+            const confirmCount = cmds.filter((c) => !!c.mutating).length;
+            return (
+              '<div class="cli-plugin-item">' +
+              '<span class="cli-plugin-name">' +
+              escapeHtml(String(p.label || p.id)) +
+              ' <em>' + escapeHtml(String(p.id)) + '</em></span>' +
+              '<span class="cli-bundled-tag">' +
+              cmds.length + ' 条命令' + (confirmCount ? ' · ' + confirmCount + ' 条需确认' : '') +
+              '</span>' +
+              '<span class="cli-plugin-cmds">' +
+              escapeHtml(cmds.map((c) => c.label || c.id).join(' · ')) +
+              '</span>' +
+              '<span class="cli-bundled-state ' + (p.enabled ? 'ok' : 'off') + '">' +
+              (p.enabled ? '已启用' : '未启用') +
+              '</span>' +
+              '<button class="ai-ext-item__btn" type="button" data-skillpack-toggle data-id="' +
+              escapeHtml(String(p.id)) + '" data-on="' + (p.enabled ? '1' : '0') + '">' +
+              (p.enabled ? '停用' : '启用') +
+              '</button></div>'
+            );
+          })
+          .join('')
+      : '<span class="muted">没有可审阅的技能包</span>';
+    if (manifest.error) cliSkillPackMsg('清单读取失败：' + String(manifest.error));
+    bindCliSkillPackEvents();
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">技能包读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+}
+
+function bindCliSkillPackEvents() {
+  const host = $('cliSkillPackList');
+  if (host && host.dataset.s6Bound !== '1') {
+    host.dataset.s6Bound = '1';
+    host.addEventListener('click', async (ev) => {
+      const btn = ev.target?.closest?.('[data-skillpack-toggle]');
+      if (!btn || !window.omnibox) return;
+      btn.disabled = true;
+      try {
+        const next = btn.getAttribute('data-on') !== '1';
+        const r = await window.omnibox.cliSkillPacksSet(btn.getAttribute('data-id'), next);
+        cliSkillPackMsg(
+          r?.ok
+            ? next
+              ? '已启用，命令已加入当前工作模式'
+              : '已停用，命令不再暴露'
+            : String(r?.msg || r?.error || '操作失败'),
+        );
+      } catch (e) {
+        cliSkillPackMsg('操作失败：' + String(e?.message || e));
+      } finally {
+        void renderCliSkillPacks();
+        if (typeof renderAiExtPanel === 'function') void renderAiExtPanel();
+      }
+    });
+  }
+  const exportBtn = $('cliSkillPackExport');
+  if (exportBtn && exportBtn.dataset.s6Bound !== '1') {
+    exportBtn.dataset.s6Bound = '1';
+    exportBtn.addEventListener('click', async () => {
+      try {
+        const r = await window.omnibox.cliSkillPacksExport();
+        if (!r || r.ok === false) return cliSkillPackMsg(String(r?.msg || r?.error || '导出失败'));
+        const blob = new Blob([JSON.stringify(r.payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'omnibox-skill-packs-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        cliSkillPackMsg('清单已导出');
+      } catch (e) {
+        cliSkillPackMsg('导出失败：' + String(e?.message || e));
+      }
+    });
+  }
+  const importBtn = $('cliSkillPackImport');
+  if (importBtn && importBtn.dataset.s6Bound !== '1') {
+    importBtn.dataset.s6Bound = '1';
+    importBtn.addEventListener('click', () => $('cliSkillPackFile')?.click());
+  }
+  const file = $('cliSkillPackFile');
+  if (file && file.dataset.s6Bound !== '1') {
+    file.dataset.s6Bound = '1';
+    file.addEventListener('change', async (ev) => {
+      const picked = ev.target?.files?.[0];
+      if (!picked) return;
+      try {
+        const payload = JSON.parse(await picked.text());
+        const r = await window.omnibox.cliSkillPacksImport(payload);
+        cliSkillPackMsg(r?.ok ? '已导入并生效' : String(r?.msg || r?.error || '导入失败'));
+      } catch (e) {
+        cliSkillPackMsg('导入失败：' + String(e?.message || e));
+      } finally {
+        ev.target.value = '';
+        void renderCliSkillPacks();
+        if (typeof renderAiExtPanel === 'function') void renderAiExtPanel();
+      }
+    });
+  }
+}
+
 /** 内置插件依赖：真实探测 + 受控一键安装；安装后重刷内置插件与扩展面板 */
 async function renderCliDeps() {
   const host = $('cliDepsList');
@@ -9343,6 +9470,7 @@ async function renderCliDeps() {
         } finally {
           void renderCliDeps();
           void renderCliBundledList();
+          void renderCliSkillPacks();
           if (typeof renderAiExtPanel === 'function') void renderAiExtPanel();
         }
       });
@@ -10205,6 +10333,16 @@ function renderSettingsPanel(body) {
       <div class="set-row col">
         <div class="lbl">内置插件<small>随应用发布，不用安装。依赖本机软件的插件在未安装时会明确标注、无法调用；技能扫描只读本机技能清单，不执行技能内容。</small></div>
         <div id="cliBundledList" class="cli-plugin-list"><span class="muted">读取中…</span></div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">本机技能包<small>清单只按 ID 开关代码里已审核的固定命令；导入文件不能写 target、preset 或 mutating。只读命令直跑，写沙箱命令仍要在工作模式面板里手动确认。</small></div>
+        <div id="cliSkillPackList" class="cli-plugin-list"><span class="muted">读取中…</span></div>
+        <div class="cli-skillpack-actions">
+          <button type="button" id="cliSkillPackExport">导出清单</button>
+          <button type="button" id="cliSkillPackImport">导入清单</button>
+          <input type="file" id="cliSkillPackFile" accept="application/json,.json" hidden />
+          <span id="cliSkillPackMsg" class="muted"></span>
+        </div>
       </div>
       <div class="set-row col">
         <div class="lbl">依赖安装<small>办公四件套需要 LibreOffice、本地语音需要隔离环境中的 faster-whisper。点「安装」在本机受控安装并自动重新探测；不上传任何数据，也不会执行模型给出的命令。</small></div>

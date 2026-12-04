@@ -2764,6 +2764,110 @@ await acheck('阶段4 自动化 IPC 端到端：注册齐全 / 非法技能拒�
   return true;
 });
 
+check('阶段6 接线：wire 四个 IPC / 本地清单路径 / 门面热切换 / preload API / UI 纯开关调用', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  const pre = read('electron/preload.cjs');
+  const app = read('app.js');
+  const css = read('app.css');
+  for (const needle of [
+    'createSkillPacks',
+    'skill-packs.json',
+    'rebuildSkillBindings',
+    '"cli:skillpacks-list"',
+    '"cli:skillpacks-set"',
+    '"cli:skillpacks-export"',
+    '"cli:skillpacks-import"',
+    'enabledPackIds: cliSkillPacks.list()',
+    'skillBindings: cliSkillBindings',
+  ]) has(wire, needle);
+  for (const needle of [
+    'cliSkillPacksList:',
+    'cliSkillPacksSet:',
+    'cliSkillPacksExport:',
+    'cliSkillPacksImport:',
+  ]) has(pre, needle);
+  for (const needle of [
+    'id="cliSkillPackList"',
+    'id="cliSkillPackExport"',
+    'id="cliSkillPackImport"',
+    'cliSkillPacksList()',
+    'cliSkillPacksSet(',
+    'cliSkillPacksExport(',
+    'cliSkillPacksImport(',
+  ]) has(app, needle);
+  has(css, '.cli-skillpack-actions');
+  const fn = app.slice(app.indexOf('async function renderCliSkillPacks'), app.indexOf('/** 内置插件依赖'));
+  if (/ipcRenderer|cliToolCall|session\.send|gate\.confirm|target\s*:|preset\s*:/.test(fn))
+    throw new Error('技能包面板不得碰 IPC / 对话 / 闸，也不得下发 target / preset');
+  const mainLines = read('electron/main.mjs').split('\n').length;
+  if (mainLines >= 6157) throw new Error('main.mjs 行数超限：' + mainLines);
+  return true;
+});
+
+await acheck('阶段6 技能包 IPC 端到端：只开关 ID / 启用后命令可见 / 停用即消失 / 导入导出', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-skillpacks-ipc-'));
+  const contexts = new Map([
+    [1, { windowNo: 1, win: { isDestroyed: () => false, webContents: { send: () => {} } } }],
+  ]);
+  const windows = createAiChatWindows({ windowContexts: contexts, activeWindowId: () => 1 });
+  let chat = null;
+  try {
+    const handlers = new Map();
+    chat = registerAiChat({
+      ipcMain: { handle: (n, f) => handlers.set(n, f) },
+      registerUiHandler: (n, f) => handlers.set(n, f),
+      assertTrustedSender: () => ({ ok: true }),
+      windows,
+      userDataDir: () => dir,
+      activeWc: () => null,
+      runAction: null,
+    });
+    const call = (name, arg) => handlers.get(name)({ sender: { id: 101 }, trusted: true }, arg || {});
+    for (const name of [
+      'cli:skillpacks-list', 'cli:skillpacks-set',
+      'cli:skillpacks-export', 'cli:skillpacks-import',
+    ]) if (!handlers.has(name)) throw new Error('缺少 IPC：' + name);
+
+    const s0 = await call('cli:skillpacks-list');
+    if (!Array.isArray(s0.packs) || s0.packs.length !== 4 || s0.packs.some((p) => p.enabled))
+      throw new Error('初始技能包应全部未启用');
+    const toolIds = async () => {
+      const cat = await call('cli:tool-list');
+      return (cat.bundled || []).map((p) => p.id);
+    };
+    if ((await toolIds()).includes('sys-probe')) throw new Error('未启用的包不应出现在工具清单');
+
+    const on = await call('cli:skillpacks-set', { id: 'sys-probe', enabled: true });
+    if (!on.ok || !on.packs.find((p) => p.id === 'sys-probe').enabled)
+      throw new Error('启用技能包失败');
+    const cat = await call('cli:tool-list');
+    const probe = (cat.bundled || []).find((p) => p.id === 'sys-probe');
+    if (!probe || !(probe.commands || []).some((c) => c.id === 'sys-probe.disks'))
+      throw new Error('启用后的命令应在工具清单可见');
+    const off = await call('cli:skillpacks-set', { id: 'sys-probe', enabled: false });
+    if (!off.ok || (await toolIds()).includes('sys-probe')) throw new Error('停用后命令应消失');
+
+    const exp = await call('cli:skillpacks-export');
+    if (!exp.ok || exp.payload.version !== 1 || exp.payload.enabled.length)
+      throw new Error('导出清单应为空启用集');
+    const imp = await call('cli:skillpacks-import', {
+      payload: { version: 1, enabled: ['doc-more'] },
+    });
+    if (!imp.ok || !(await toolIds()).includes('doc-more'))
+      throw new Error('导入应即时生效');
+    const bad = await call('cli:skillpacks-import', {
+      payload: { version: 1, enabled: [], target: 'shell.info' },
+    });
+    if (bad.ok) throw new Error('导入文件不得携带 target 字段');
+    chat.disposeWindow(1);
+  } finally {
+    chat?.automation?.close?.();
+    chat?.memory?.close?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);
 if (failures.length) {
   console.log('失败项：' + failures.join('；'));
