@@ -15,6 +15,7 @@
 import { readFileSync, readdirSync, existsSync } from "node:fs";
 import { join, basename } from "node:path";
 import { toAction } from "./executor.mjs";
+import { validateSkillArgs } from "./skills.mjs";
 
 export const BUNDLED_KIND = "bundled";
 
@@ -158,6 +159,7 @@ function readSkillDir(dir, out, seen) {
  * @param {Function} deps.runRunner   async (task) => {ok,text,...}
  * @param {object}   [deps.deps]      依赖管理器（installed(id)），覆盖默认探测
  * @param {string[]} [deps.skillDirs] 只读扫描的技能目录
+ * @param {object}   [deps.skillBindings] createSkillBindings 实例（阶段2 受控技能执行）
  * @param {Function} [deps.log]
  */
 export function createBundledPlugins({
@@ -166,6 +168,7 @@ export function createBundledPlugins({
   runRunner,
   deps: depManager = null,
   skillDirs = [],
+  skillBindings = null,
   log,
 } = {}) {
   const logger = typeof log === "function" ? log : () => {};
@@ -229,18 +232,24 @@ export function createBundledPlugins({
   function appById(id) {
     const key = String(id || "").toLowerCase();
     const p = BUNDLED.find((x) => x.id === key);
-    if (!p || disabled.has(key)) return null;
-    const missing = missingFor(p);
-    const commands = {};
-    for (const [name, c] of Object.entries(p.commands)) {
-      if (missing.length) continue;
-      commands[name] = {
-        label: c.label,
-        mutating: !!c.mutating,
-        bundled: { plugin: key, cmd: name, exec: c.exec, target: c.target, preset: c.preset || [] },
-      };
+    if (p && !disabled.has(key)) {
+      const missing = missingFor(p);
+      const commands = {};
+      for (const [name, c] of Object.entries(p.commands)) {
+        if (missing.length) continue;
+        commands[name] = {
+          label: c.label,
+          mutating: !!c.mutating,
+          bundled: { plugin: key, cmd: name, exec: c.exec, target: c.target, preset: c.preset || [] },
+        };
+      }
+      return { id: key, label: p.name, version: p.version, bundled: true, commands };
     }
-    return { id: key, label: p.name, version: p.version, bundled: true, commands };
+    // 阶段2：受控技能走同一份 bundled 执行面，命令定义来自代码常量绑定表。
+    // 未注入绑定表 / 未知技能一律返回 null，executor 会按 UNKNOWN_APP 拒绝。
+    if (skillBindings && typeof skillBindings.appById === "function")
+      return skillBindings.appById(key);
+    return null;
   }
 
   function has(id) {
@@ -248,30 +257,32 @@ export function createBundledPlugins({
   }
 
   function list() {
-    return BUNDLED.map((p) => p.id)
+    const out = BUNDLED.map((p) => p.id)
       .filter((id) => !disabled.has(id))
       .map(appById)
       .filter(Boolean);
+    if (skillBindings && typeof skillBindings.list === "function") out.push(...skillBindings.list());
+    return out;
   }
 
   function snapshot() {
-    return {
-      installed: BUNDLED.map((p) => {
-        const missing = missingFor(p);
-        return {
-          id: p.id,
-          name: p.name,
-          version: p.version,
-          description: p.description,
-          bundled: true,
-          enabled: !disabled.has(p.id),
-          available: missing.length === 0,
-          missing: missing.slice(),
-          commands: Object.keys(p.commands),
-        };
-      }),
-      disabled: [...disabled],
-    };
+    const installed = BUNDLED.map((p) => {
+      const missing = missingFor(p);
+      return {
+        id: p.id,
+        name: p.name,
+        version: p.version,
+        description: p.description,
+        bundled: true,
+        enabled: !disabled.has(p.id),
+        available: missing.length === 0,
+        missing: missing.slice(),
+        commands: Object.keys(p.commands),
+      };
+    });
+    if (skillBindings && typeof skillBindings.snapshot === "function")
+      installed.push(...skillBindings.snapshot());
+    return { installed, disabled: [...disabled] };
   }
 
   function setEnabled(id, enabled) {
@@ -294,6 +305,14 @@ export function createBundledPlugins({
         source: "bundled",
         description: p.description,
       });
+    }
+    // 受控技能先入清单：SKILL.md 扫描遇到同名 id 会跳过，保证「可执行声明」只来自绑定表。
+    if (skillBindings && typeof skillBindings.catalog === "function") {
+      for (const s of skillBindings.catalog()) {
+        if (seen.has(s.id.toLowerCase())) continue;
+        seen.add(s.id.toLowerCase());
+        out.push(s);
+      }
     }
     for (const dir of skillDirs) readSkillDir(dir, out, seen);
     return out;
@@ -319,10 +338,19 @@ export function createBundledPlugins({
         if (typeof runRunner !== "function")
           return { ok: false, code: "RUNNER_UNAVAILABLE", msg: "本机执行器不可用" };
         const parts = String(spec.target || "").split(".");
+        let userArgs = args;
+        // 阶段2：技能参数过白名单——只接受 @引用、不接受位置参数/额外 flag/shell 元字符。
+        // preset 始终在前、由代码常量决定，用户参数无法覆盖转换目标与输出目录。
+        if (spec.skill) {
+          const checked = validateSkillArgs(spec, args);
+          if (!checked.ok) return checked;
+          userArgs = checked.args;
+        }
         const task = {
           app: parts[0],
           cmd: parts.slice(1).join("."),
-          argv: [...spec.preset, ...args],
+          argv: [...spec.preset, ...userArgs],
+          source: spec.skill ? "skill:" + spec.skillId : undefined,
         };
         return await runRunner(task);
       }

@@ -27,6 +27,7 @@ import { createRegistry } from "../cli/registry.mjs";
 import { createSources } from "../cli/sources.mjs";
 import { createPlugins } from "../cli/plugins.mjs";
 import { createBundledPlugins } from "../cli/bundled.mjs";
+import { createSkillBindings } from "../cli/skills.mjs";
 import { createDependencyManager } from "../cli/deps.mjs";
 import { createMcpServers } from "../cli/mcp-servers.mjs";
 import { createMcpClient } from "../cli/mcp-client.mjs";
@@ -95,6 +96,9 @@ export function registerAiChat({
     log,
   });
   void cliPlugins.refresh();
+  // 阶段2：受控技能绑定表——target 必须命中 runner 已注册模板，其余命令构造期丢弃。
+  // 绑定表决定「能不能执行」，SKILL.md 只读扫描决定「本机装了什么」，两者不可混同。
+  const cliSkillBindings = createSkillBindings({ allowedTargets: cliRunner.templates });
   // 内置插件：清单来自代码常量；探测决定依赖是否就绪，未装的命令不暴露。
   // skill 扫描只读本机技能目录；沙箱打包时该目录不存在，如实返回空清单。
   const cliBundled = createBundledPlugins({
@@ -112,6 +116,7 @@ export function registerAiChat({
       join(userDataDir(), "skills"),
       join(process.env.USERPROFILE || process.env.HOME || "", ".workbuddy", "skills"),
     ],
+    skillBindings: cliSkillBindings,
     log,
   });
   // P3：MCP 连接只读 userData/mcp-servers.json，不自动连接；外部工具进同一确认闸。
