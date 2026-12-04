@@ -45,6 +45,7 @@ async function main() {
     const info = await runner.run({ app: 'shell', cmd: 'info', argv: [] });
     assert.equal(info.ok, true, 'shell.info 应成功：' + JSON.stringify(info));
     assert.ok(info.text.trim().length > 4, '应回读系统信息');
+    assert.ok(!info.text.includes('\ufffd'), '中文系统标题不应出现替换字符（ANSI→GBK 解码）');
     log('shell.info → ' + info.text.trim().replace(/\n/g, ' | '));
 
     const list = await runner.run({ app: 'shell', cmd: 'list', argv: ['@data'] });

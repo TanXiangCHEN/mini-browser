@@ -21,6 +21,26 @@ import { TRANSCRIBE_CODE } from "./deps.mjs";
 const DEFAULT_TIMEOUT = 20000;
 const MAX_OUTPUT = 4000;
 
+/**
+ * 解码子进程原始输出：UTF-8 严格解码优先，失败（含非法字节序列）时回退 GBK。
+ * 中文 Windows 下系统脚本宿主（PS 5.1）输出系统 ANSI，默认 UTF-8 解码会乱码；
+ * 合法 UTF-8（绝大多数 CLI）走第一分支，行为完全不变。两个解码器都是 Node 内置，
+ * 无新增依赖、无外部模块。
+ */
+export function decodeOutput(buf) {
+  const raw = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf || ""));
+  if (!raw.length) return "";
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(raw);
+  } catch {
+    try {
+      return new TextDecoder("gbk").decode(raw);
+    } catch {
+      return raw.toString("utf8");
+    }
+  }
+}
+
 /** 命令模板：exe + args 都是常量；needRef 的参数必须来自白名单解析 */
 const TEMPLATES = Object.freeze({
   "notepad.version": {
@@ -164,9 +184,13 @@ export function createLocalRunner({
         child = exec(
           exe,
           args,
-          { timeout: ms, maxBuffer: MAX_OUTPUT * 2, windowsHide: true },
+          { timeout: ms, maxBuffer: MAX_OUTPUT * 2, windowsHide: true, encoding: "buffer" },
           (err, stdout, stderr) => {
-            const raw = String(stdout || "") + String(stderr || "");
+            const both = Buffer.concat([
+              Buffer.isBuffer(stdout) ? stdout : Buffer.from(String(stdout || "")),
+              Buffer.isBuffer(stderr) ? stderr : Buffer.from(String(stderr || "")),
+            ]);
+            const raw = decodeOutput(both);
             const text = mask(raw).slice(0, MAX_OUTPUT);
             if (err && !text.trim())
               return finish({

@@ -69,7 +69,7 @@ import {
   extractMcpText,
   sanitizeToolName,
 } from '../electron/cli/mcp-client.mjs';
-import { createLocalRunner } from '../electron/cli/runner.mjs';
+import { createLocalRunner, decodeOutput } from '../electron/cli/runner.mjs';
 import { createProbe } from '../electron/cli/probe.mjs';
 import { installCliHub, getCliHub, resetCliHub, cliCall } from '../electron/cli/hub.mjs';
 import { cliConnectText } from '../electron/cli/connect-text.mjs';
@@ -557,6 +557,16 @@ await acheck('本机执行器：命令模板固定，@ 引用只认白名单，�
   if (noRef.code !== 'MISSING_REF') throw new Error('缺 @ 应拒绝');
   const unknown = await runner.run({ app: 'blender', cmd: 'render', argv: [] });
   if (unknown.code !== 'UNKNOWN_LOCAL_COMMAND') throw new Error('未知本机命令应拒绝');
+  return true;
+});
+
+check('子进程输出解码：合法 UTF-8 不变，非法 UTF-8 回退 GBK（修中文 ANSI 乱码）', () => {
+  const utf8 = Buffer.from('你好 world', 'utf8');
+  if (decodeOutput(utf8) !== '你好 world') throw new Error('UTF-8 输出应原样解码');
+  const ansi = Buffer.from([0xc4, 0xe3, 0xba, 0xc3]); // GBK「你好」，非法 UTF-8
+  if (decodeOutput(ansi) !== '你好') throw new Error('GBK 输出应回退解码');
+  if (decodeOutput(Buffer.alloc(0)) !== '') throw new Error('空输出应为空串');
+  if (decodeOutput('5.1.26100') !== '5.1.26100') throw new Error('字符串入参应兼容');
   return true;
 });
 
