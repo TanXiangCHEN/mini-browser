@@ -56,7 +56,9 @@
 | `electron/aichat/wire.mjs` | import + 设备级单例 + 15s 定时器 + 6 个 `automation:*` IPC + 返回对象暴露 |
 | `electron/preload.cjs` | 暴露 `automationList/Add/Remove/Toggle/Stats/Run` |
 | `scripts/check-cli-anything.mjs` | +5 块阶段4自检（fail-closed / 调度校验 / 到期执行 / mutating 进闸 / 持久化 + 接线） |
-| `scripts/check-aichat.mjs` | +1 块真实 IPC 端到端自检；两处 teardown 补 `automation.close()` |
+| `scripts/check-aichat.mjs` | +1 块真实 IPC 端到端自检；两处 teardown 补 `automation.close()`；后补 1 块定时任务 UI 自检 |
+| `app.js` | 后补：右下角「定时任务」折叠区，审阅 / 添加 / 启停 / 立即执行 / 删除（二次确认） |
+| `app.css` | 后补：`.ai-auto-*` 样式，复用 `.ai-ext-panel` 浮层与互斥规则 |
 
 （另：本次实施说明文档 1 个）
 
@@ -65,7 +67,7 @@
 ## 5. 验收
 
 - `cli:check` **89/89**（阶段4 +5 项）
-- `aichat:check` **86/86**（阶段4 +1 项真实 IPC 端到端）
+- `aichat:check` **87/87**（阶段4 +1 项真实 IPC 端到端，后补 +1 项定时任务 UI 自检）
 - `typecheck` 通过
 - `verify:all:fast` **57/57 ALL_GREEN**，无回归
 - 真实 IPC 探针：`automation:add`（非法技能拒绝 / 合法任务 cmdText 正确）→ `list` → `toggle` → `remove` 闭环；6 个 handler 注册齐全
@@ -77,11 +79,23 @@
 
 ## 6. 已知边界与后续
 
-- **无 UI 管理面**：本阶段只落 IPC + preload API，尚未在 AI 面板接「定时任务」折叠区（审阅 / 添加 / 删除 / 启停）。下一小步可在 composer-foot 加按钮 + 折叠面板，纯调用 `window.omnibox.automation*`，不涉安全边界变化。
+- **UI 管理面已接**：见文末第 7 节。面板纯调用 `window.omnibox.automation*`，不新增 IPC、不碰确认闸，不涉安全边界变化。
 - **未打包 / 未安装**：安装版仍是 0.1.123（不含阶段4）。要进安装版需另行授权走 build + 静默安装 + 真机复验。
 - **未推送**：功能提交留在本地，不推送。
 - **不做 cron 表达式 / webhook / 远程**：维持既定取舍——本地定时触发受控动作是本阶段的边界，放大到任意调度或外部触发需要重做安全设计。
 
 ---
 
-*本阶段只落源码与自检，未接 UI、未打包、未安装、未推送。确认闸、白名单、令牌回环、审计脱敏等既有安全边界均未触碰；新增的定时通道在原有 executor/gate 内运行，不新开执行入口。*
+## 7. 后补：UI 定时任务折叠区
+
+在 AI 输入条右下角新增「◷」按钮，打开 `aiAutoPanel`，与「插件 / MCP」「长期记忆」两个浮层三者互斥（打开一个自动收起其余两个，Esc / 外部点击关闭）。面板全部通过 `window.omnibox.automationList/Add/Toggle/Stats/Run/Remove` 读写，不新增 IPC、不 import 主进程、不碰 `gate.confirm/reject`。
+
+- **审阅**：列出任务名、技能命令、`once` 时间或 `every` 间隔、启用状态、最近状态（未运行 / 已完成 / 待确认 / 失败）与总数上限；Web 演示环境给出降级提示。
+- **添加**：固定命令候选对应当前 `SKILL_BINDINGS`（只读的 `sys-check:*` 与写沙箱的 `doc-tools:*`），只收可选 `@引用`；周期按分钟填写（1 分钟~30 天），一次性要求未来时点。候选只是填写提示，真正的命令/参数/调度校验仍由 `automation:add` 后端的 fail-closed 规则执行。
+- **操作**：启用 / 停用、立即执行一次、删除（按任务 id 的二次确认）。写任务到点或手动执行只进入 `origin=automation` 的 pending，面板明确提示需在确认卡手动批准；`once` 执行后自动停用，`every` 推进 `nextAt`。
+- **安全口径**：面板不拼原始命令串，不传 `origin`，不自行确认；`aria-live` 回显操作结果。渲染文本统一走 `escapeHtml`，消息只显示后端结构化 `error/msg`。
+- **验证**：`node --check app.js` 通过；`aichat:check` 87/87（新增 1 块 UI 静态契约：纯 automation* 调用、不出现 `ipcRenderer/cliToolCall/session.send/gate.confirm`、三浮层互斥、调度填写校验）；`ui:tokens:check` 53/53；`verify:all:fast` 57/57 ALL_GREEN。
+
+---
+
+*本阶段只落源码与自检，未打包、未安装、未推送。UI 折叠区只是既有 automation API 的本机管理面，确认闸、白名单、令牌回环、审计脱敏等既有安全边界均未触碰；新增的定时通道在原有 executor/gate 内运行，不新开执行入口。*

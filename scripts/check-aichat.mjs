@@ -2170,6 +2170,58 @@ check('阶段3 记忆 UI：折叠区按钮 + 审阅/添加/删除/清空 + 纯 a
   return true;
 });
 
+check('阶段4 定时任务 UI：折叠区 + 审阅/添加/启停/立即运行/删除 + 纯 automation* 调用', () => {
+  const app = read('app.js');
+  const css = read('app.css');
+  const pre = read('electron/preload.cjs');
+  has(app, 'id="aiAutoToggle"');
+  has(app, 'id="aiAutoPanel"');
+  has(app, 'function renderAiAutomationPanel');
+  has(app, 'function bindAiAutomationPanel');
+  has(app, 'AI_AUTOMATION_COMMANDS');
+  has(app, 'data-auto="add"');
+  has(app, 'data-auto="toggle" data-id="');
+  has(app, 'data-auto="run" data-id="');
+  has(app, 'data-auto="remove" data-id="');
+  has(app, 'aiAutoRemoveArmed'); // 删除二次确认
+  // UI 只调 automation*；不自己拼 IPC、不碰确认闸/对话发送
+  has(app, 'window.omnibox.automationList()');
+  has(app, 'window.omnibox.automationStats()');
+  has(app, 'window.omnibox.automationAdd({');
+  has(app, 'window.omnibox.automationToggle(id,');
+  has(app, 'window.omnibox.automationRun(id)');
+  has(app, 'window.omnibox.automationRemove(id)');
+  const start = app.indexOf('/* 阶段4 本地定时任务折叠区');
+  const end = app.indexOf('function bindAiExtOutside', start);
+  if (start < 0 || end < 0) throw new Error('找不到定时任务面板代码段');
+  const section = app.slice(start, end);
+  if (/ipcRenderer|cliToolCall|cliRun|session\.send|gate\.confirm/.test(section))
+    throw new Error('定时任务面板不得绕过 automation* API');
+  // 客户端只做填写校验：once 必须未来、every 1 分钟~30 天，最终仍由 store fail-closed
+  has(section, "kind: 'once'");
+  has(section, "kind: 'every'");
+  has(section, 'at <= Date.now()');
+  has(section, 'min < 1 || min > 43200');
+  has(section, 'everyMs: min * 60000');
+  // 三个浮层互斥：任一新面板打开时收起其余两个
+  for (const name of ['aiExtPanel', 'aiMemoryPanel', 'aiAutoPanel'])
+    has(app, "closeAiSidePanels('" + name + "')");
+  has(css, '.ai-auto-panel');
+  has(css, '.ai-auto-btn');
+  has(css, '.ai-auto-item');
+  has(css, '.ai-auto-actions');
+  for (const name of [
+    'automationList:',
+    'automationAdd:',
+    'automationRemove:',
+    'automationToggle:',
+    'automationStats:',
+    'automationRun:',
+  ])
+    has(pre, name);
+  return true;
+});
+
 check('内置插件 UI：设置分区 + 右下角内置工具 + 依赖状态 + 接线', () => {
   const app = read('app.js');
   const css = read('app.css');

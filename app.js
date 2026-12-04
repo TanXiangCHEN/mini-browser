@@ -15708,6 +15708,297 @@ function bindAiMemoryPanel() {
   });
 }
 
+/* 阶段4 本地定时任务折叠区：纯调用 window.omnibox.automation* 的本地审阅 / 添加 / 启停 / 立即运行 / 删除。
+   命令候选只作填写提示，最终一律由主进程技能绑定表校验；面板不拼原始命令、不碰确认闸。 */
+const AI_AUTOMATION_COMMANDS = [
+  ['sys-check:system', '系统信息（只读）', false, false],
+  ['sys-check:version', 'PowerShell 版本（只读）', false, false],
+  ['sys-check:files', '目录文件名（只读）', true, false],
+  ['doc-tools:pdf', '转 PDF（写，需确认）', true, true],
+  ['doc-tools:docx', '转 Word（写，需确认）', true, true],
+];
+const AI_AUTOMATION_STATUS = {
+  never: '未运行',
+  done: '已完成',
+  pending: '待确认',
+  failed: '失败',
+};
+let aiAutoDocBound = false;
+let aiAutoRemoveArmed = '';
+let aiAutoMsgText = '';
+let aiAutoScheduleKind = 'every';
+let aiAutoDraft = { name: '', command: 'sys-check:system', ref: '', everyMin: '60', at: '' };
+
+function aiAutoCommandInfo(id) {
+  const hit = AI_AUTOMATION_COMMANDS.find(([value]) => value === id);
+  if (!hit) return { label: String(id || ''), ref: false, mutating: false };
+  return { label: hit[1], ref: hit[2], mutating: hit[3] };
+}
+
+function aiAutoScheduleLabel(job) {
+  const s = job?.schedule || {};
+  if (s.kind === 'once') {
+    const t = Number(s.at);
+    return Number.isFinite(t) ? '一次性 · ' + new Date(t).toLocaleString('zh-CN', { hour12: false }) : '一次性';
+  }
+  const min = Math.round(Number(s.everyMs || 0) / 60000);
+  return min > 0 ? '每 ' + min + ' 分钟' : '周期任务';
+}
+
+function aiAutoErr(r, fallback) {
+  return String(r?.error || r?.msg || fallback);
+}
+
+function readAiAutoDraft() {
+  const name = $('aiAutoName'),
+    command = $('aiAutoCommand'),
+    ref = $('aiAutoRef'),
+    every = $('aiAutoEvery'),
+    at = $('aiAutoAt'),
+    kind = $('aiAutoKind');
+  if (name) aiAutoDraft.name = name.value;
+  if (command) aiAutoDraft.command = command.value;
+  if (ref) aiAutoDraft.ref = ref.value;
+  if (every) aiAutoDraft.everyMin = every.value;
+  if (at) aiAutoDraft.at = at.value;
+  if (kind) aiAutoScheduleKind = kind.value || 'every';
+}
+
+function aiAutoMsg(text) {
+  aiAutoMsgText = text;
+  void renderAiAutomationPanel();
+}
+
+/** 三个浮层互斥：打开一个新面板时收起其余两个，并清掉未完成的二次确认状态。 */
+function closeAiSidePanels(keepId) {
+  const panels = [
+    ['aiExtPanel', 'aiExtToggle'],
+    ['aiMemoryPanel', 'aiMemoryToggle'],
+    ['aiAutoPanel', 'aiAutoToggle'],
+  ];
+  for (const [panelId, toggleId] of panels) {
+    if (panelId === keepId) continue;
+    const box = $(panelId);
+    if (!box || box.hidden) continue;
+    box.hidden = true;
+    $(toggleId)?.setAttribute('aria-expanded', 'false');
+    $(toggleId)?.classList.remove('on');
+    if (panelId === 'aiMemoryPanel') aiMemoryClearArmed = false;
+    if (panelId === 'aiAutoPanel') {
+      aiAutoRemoveArmed = '';
+      aiAutoMsgText = '';
+    }
+  }
+}
+
+async function renderAiAutomationPanel() {
+  const box = $('aiAutoPanel');
+  if (!box || box.hidden) return;
+  const empty = (msg) => '<div class="ai-ext-empty">' + escapeHtml(msg) + '</div>';
+  if (!window.omnibox || typeof window.omnibox.automationList !== 'function') {
+    box.innerHTML = empty('Web 演示：定时任务仅在桌面端可用');
+    return;
+  }
+  box.innerHTML = empty('正在读取本机定时任务…');
+  try {
+    const [listRes, stats] = await Promise.all([
+      window.omnibox.automationList(),
+      window.omnibox.automationStats(),
+    ]);
+    if (!box || box.hidden) return;
+    if (!listRes || listRes.ok === false) {
+      box.innerHTML = empty(aiAutoErr(listRes, '读取定时任务失败'));
+      return;
+    }
+    const items = Array.isArray(listRes) ? listRes : [];
+    const total = Number(stats?.total) || items.length;
+    const max = Number(stats?.max) || 50;
+    const rows = items.length
+      ? items
+          .map((job) => {
+            const info = aiAutoCommandInfo(job.plugin + ':' + job.cmd);
+            const status = AI_AUTOMATION_STATUS[job.lastStatus] || String(job.lastStatus || '未运行');
+            const badgeClass = job.lastStatus === 'failed' ? ' danger' : job.lastStatus === 'done' ? ' ok' : '';
+            const id = escapeHtml(String(job.id));
+            return (
+              '<div class="ai-ext-item ai-auto-item">' +
+              '<span class="ai-ext-item__name">' +
+              '<em>' + escapeHtml(info.label) + (info.mutating ? ' · 到点进确认闸' : '') + '</em>' +
+              escapeHtml(String(job.name || [job.plugin, job.cmd].join(':'))) +
+              '<small>' + escapeHtml(aiAutoScheduleLabel(job)) + '</small>' +
+              '</span>' +
+              '<span class="ai-ext-item__state' + (job.enabled ? ' on' : '') + '">' +
+              (job.enabled ? '运行中' : '已停用') + '</span>' +
+              '<span class="ai-ext-badge' + badgeClass + '">' + escapeHtml(status) + '</span>' +
+              '<span class="ai-auto-actions">' +
+              '<button class="ai-ext-item__btn" type="button" data-auto="toggle" data-id="' + id +
+              '" data-on="' + (job.enabled ? '1' : '0') + '">' + (job.enabled ? '停用' : '启用') + '</button>' +
+              '<button class="ai-ext-item__btn" type="button" data-auto="run" data-id="' + id + '">立即执行</button>' +
+              '<button class="ai-ext-item__btn" type="button" data-auto="remove" data-id="' + id + '">' +
+              (aiAutoRemoveArmed === job.id ? '确认删除？再点一次' : '删除') + '</button>' +
+              '</span>' +
+              '</div>'
+            );
+          })
+          .join('')
+      : empty('还没有定时任务。可添加一条只读检查，或需要人工确认的写任务。');
+    const opts = AI_AUTOMATION_COMMANDS.map(
+      ([value, label, ref]) =>
+        '<option value="' + value + '"' + (aiAutoDraft.command === value ? ' selected' : '') + '>' +
+        escapeHtml(label + (ref ? ' · 可带 @引用' : '')) + '</option>',
+    ).join('');
+    const kindOpts =
+      '<option value="every"' + (aiAutoScheduleKind === 'every' ? ' selected' : '') + '>周期</option>' +
+      '<option value="once"' + (aiAutoScheduleKind === 'once' ? ' selected' : '') + '>一次性</option>';
+    const scheduleInput =
+      aiAutoScheduleKind === 'once'
+        ? '<input id="aiAutoAt" class="ai-ext-input" type="datetime-local" aria-label="执行时间" value="' +
+          escapeHtml(aiAutoDraft.at) + '">'
+        : '<input id="aiAutoEvery" class="ai-ext-input" type="number" min="1" max="43200" step="1" aria-label="间隔分钟" value="' +
+          escapeHtml(aiAutoDraft.everyMin) + '">';
+    box.innerHTML =
+      '<div class="ai-ext-head"><b>定时任务</b>' +
+      '<span class="ai-ext-badge">' + total + ' / ' + max + '</span>' +
+      '<button class="ai-ext-close" type="button" data-auto="close" title="关闭" aria-label="关闭">×</button>' +
+      '</div>' +
+      '<div class="ai-ext-body">' +
+      '<div class="ai-ext-form">' +
+      '<input id="aiAutoName" class="ai-ext-input" type="text" maxlength="80" placeholder="任务名（可选）" aria-label="任务名" value="' +
+      escapeHtml(aiAutoDraft.name) + '">' +
+      '<select id="aiAutoCommand" class="ai-ext-input" aria-label="定时执行的技能命令">' + opts + '</select>' +
+      '<input id="aiAutoRef" class="ai-ext-input" type="text" maxlength="80" placeholder="可选 @引用（仅支持的命令接受）" aria-label="引用参数" value="' +
+      escapeHtml(aiAutoDraft.ref) + '">' +
+      '<div class="ai-ext-input-row"><select id="aiAutoKind" class="ai-ext-input" aria-label="调度类型">' +
+      kindOpts + '</select>' + scheduleInput + '</div>' +
+      '<button class="ai-ext-item__btn" type="button" data-auto="add" id="aiAutoAdd">添加定时任务</button>' +
+      '</div>' +
+      (aiAutoMsgText
+        ? '<div class="ai-ext-empty" id="aiAutoMsg" aria-live="polite">' + escapeHtml(aiAutoMsgText) + '</div>'
+        : '') +
+      rows +
+      '<div class="ai-ext-empty">任务只引用已注册技能命令，存于本机。周期最短 1 分钟；写任务到点进入确认闸，仍需你手动批准。</div>' +
+      '</div>';
+  } catch (e) {
+    if (box && !box.hidden) box.innerHTML = empty('读取失败：' + String(e?.message || e));
+  }
+}
+
+function bindAiAutomationOutside() {
+  if (aiAutoDocBound) return;
+  aiAutoDocBound = true;
+  const close = () => {
+    const box = $('aiAutoPanel');
+    if (!box || box.hidden) return;
+    box.hidden = true;
+    const t = $('aiAutoToggle');
+    t?.setAttribute('aria-expanded', 'false');
+    t?.classList.remove('on');
+    aiAutoRemoveArmed = '';
+    aiAutoMsgText = '';
+  };
+  document.addEventListener('click', (ev) => {
+    const box = $('aiAutoPanel');
+    if (!box || box.hidden) return;
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+    const toggle = $('aiAutoToggle');
+    if (path.includes(box) || (toggle && path.includes(toggle))) return;
+    if (box.contains(ev.target) || toggle?.contains(ev.target)) return;
+    close();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') close();
+  });
+}
+
+function bindAiAutomationPanel() {
+  const box = $('aiAutoPanel');
+  box?.addEventListener('click', async (ev) => {
+    const btn = ev.target?.closest?.('[data-auto]');
+    if (!btn || !window.omnibox) return;
+    readAiAutoDraft();
+    const act = btn.getAttribute('data-auto');
+    const id = btn.getAttribute('data-id');
+    try {
+      if (act === 'close') {
+        $('aiAutoToggle')?.click();
+        return;
+      }
+      if (act === 'add') {
+        const hit = AI_AUTOMATION_COMMANDS.find(([value]) => value === aiAutoDraft.command);
+        if (!hit) return aiAutoMsg('请选择可定时的技能命令');
+        const [plugin, cmd] = hit[0].split(':');
+        const argv = String(aiAutoDraft.ref || '').trim().split(/\s+/).filter(Boolean);
+        let schedule;
+        if (aiAutoScheduleKind === 'once') {
+          const at = new Date(aiAutoDraft.at).getTime();
+          if (!Number.isFinite(at) || at <= Date.now()) return aiAutoMsg('请选一个未来的时间点');
+          schedule = { kind: 'once', at };
+        } else {
+          const min = Number(aiAutoDraft.everyMin);
+          if (!Number.isInteger(min) || min < 1 || min > 43200)
+            return aiAutoMsg('周期需在 1 分钟 ~ 30 天之间');
+          schedule = { kind: 'every', everyMs: min * 60000 };
+        }
+        const r = await window.omnibox.automationAdd({
+          name: aiAutoDraft.name,
+          plugin,
+          cmd,
+          argv,
+          schedule,
+        });
+        if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '添加失败'));
+        aiAutoDraft.name = '';
+        aiAutoDraft.ref = '';
+        aiAutoRemoveArmed = '';
+        aiAutoMsgText =
+          '已添加：' + (r.cmdText || [plugin, cmd, ...argv].join(' ')) +
+          (hit[3] ? '（写任务到点进确认闸，需手动批准）' : '');
+        void renderAiAutomationPanel();
+        return;
+      }
+      if (act === 'toggle') {
+        const r = await window.omnibox.automationToggle(id, btn.getAttribute('data-on') !== '1');
+        if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '启停失败'));
+        aiAutoRemoveArmed = '';
+        aiAutoMsgText = r.job?.enabled ? '任务已启用' : '任务已停用';
+        void renderAiAutomationPanel();
+        return;
+      }
+      if (act === 'run') {
+        const r = await window.omnibox.automationRun(id);
+        if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '执行失败'));
+        aiAutoRemoveArmed = '';
+        aiAutoMsgText =
+          r.status === 'pending'
+            ? '已触发：写操作进入 automation 确认闸，请在确认卡手动批准'
+            : '已执行一次（' + String(r.status || 'done') + '）';
+        void renderAiAutomationPanel();
+        return;
+      }
+      if (act === 'remove') {
+        if (aiAutoRemoveArmed !== id) {
+          aiAutoRemoveArmed = id;
+          void renderAiAutomationPanel();
+          return;
+        }
+        const r = await window.omnibox.automationRemove(id);
+        if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '删除失败'));
+        aiAutoRemoveArmed = '';
+        aiAutoMsgText = '任务已删除';
+        void renderAiAutomationPanel();
+      }
+    } catch (e) {
+      aiAutoMsg(String(e?.message || e));
+    }
+  });
+  box?.addEventListener('change', (ev) => {
+    if (ev.target?.id === 'aiAutoKind') {
+      readAiAutoDraft();
+      void renderAiAutomationPanel();
+    }
+  });
+}
+
 function bindAiExtOutside() {
   if (aiExtDocBound) return;
   aiExtDocBound = true;
@@ -16607,10 +16898,12 @@ function renderAiChatPanel(body) {
     '<button class="ai-foot-btn ai-plug" id="aiChatPlug" type="button" title="模型配置">⌘</button>' +
     '<button class="ai-foot-btn ai-ext-btn" id="aiExtToggle" type="button" title="插件 / MCP：手动连接、调用与配置" aria-label="插件与 MCP 扩展" aria-expanded="false">⊞</button>' +
     '<button class="ai-foot-btn ai-memory-btn" id="aiMemoryToggle" type="button" title="长期记忆：本机审阅、添加与删除" aria-label="长期记忆" aria-expanded="false">◈</button>' +
+    '<button class="ai-foot-btn ai-auto-btn" id="aiAutoToggle" type="button" title="定时任务：本机添加、启停与立即执行" aria-label="定时任务" aria-expanded="false">◷</button>' +
     '<button class="ai-send" id="aiChatSend" type="button" title="发送" aria-label="发送">↑</button>' +
     '</div>' +
     '<div class="ai-ext-panel" id="aiExtPanel" hidden></div>' +
     '<div class="ai-ext-panel ai-memory-panel" id="aiMemoryPanel" hidden></div>' +
+    '<div class="ai-ext-panel ai-auto-panel" id="aiAutoPanel" hidden></div>' +
     '<div class="ai-mention" id="aiMention" hidden>' +
     '<input id="aiMentionSearch" type="search" placeholder="搜索本机文件…" aria-label="搜索本机文件">' +
     '<div class="ai-mention__list" id="aiMentionList"></div>' +
@@ -16689,15 +16982,8 @@ function renderAiChatPanel(body) {
     const box = $('aiExtPanel');
     if (!box) return;
     const willOpen = box.hidden;
-    // 打开一个时关掉另一个，避免两个浮层叠在一起
-    if (willOpen) {
-      const mem = $('aiMemoryPanel');
-      if (mem && !mem.hidden) {
-        mem.hidden = true;
-        $('aiMemoryToggle')?.setAttribute('aria-expanded', 'false');
-        $('aiMemoryToggle')?.classList.remove('on');
-      }
-    }
+    // 打开一个时关掉其余浮层，避免面板叠在一起
+    if (willOpen) closeAiSidePanels('aiExtPanel');
     box.hidden = !willOpen;
     const t = $('aiExtToggle');
     t?.setAttribute('aria-expanded', String(willOpen));
@@ -16709,15 +16995,8 @@ function renderAiChatPanel(body) {
     const box = $('aiMemoryPanel');
     if (!box) return;
     const willOpen = box.hidden;
-    // 打开一个时关掉另一个，避免两个浮层叠在一起
-    if (willOpen) {
-      const ext = $('aiExtPanel');
-      if (ext && !ext.hidden) {
-        ext.hidden = true;
-        $('aiExtToggle')?.setAttribute('aria-expanded', 'false');
-        $('aiExtToggle')?.classList.remove('on');
-      }
-    }
+    // 打开一个时关掉其余浮层，避免面板叠在一起
+    if (willOpen) closeAiSidePanels('aiMemoryPanel');
     box.hidden = !willOpen;
     const t = $('aiMemoryToggle');
     t?.setAttribute('aria-expanded', String(willOpen));
@@ -16729,6 +17008,24 @@ function renderAiChatPanel(body) {
     }
   });
   bindAiMemoryPanel();
+  $('aiAutoToggle')?.addEventListener('click', () => {
+    const box = $('aiAutoPanel');
+    if (!box) return;
+    const willOpen = box.hidden;
+    // 打开一个时关掉其余浮层，避免面板叠在一起
+    if (willOpen) closeAiSidePanels('aiAutoPanel');
+    box.hidden = !willOpen;
+    const t = $('aiAutoToggle');
+    t?.setAttribute('aria-expanded', String(willOpen));
+    t?.classList.toggle('on', willOpen);
+    if (willOpen) {
+      aiAutoRemoveArmed = '';
+      aiAutoMsgText = '';
+      void renderAiAutomationPanel();
+      bindAiAutomationOutside();
+    }
+  });
+  bindAiAutomationPanel();
   $('aiExtPanel')?.addEventListener('click', async (ev) => {
     const btn = ev.target?.closest?.('[data-ext]');
     const box = $('aiExtPanel');

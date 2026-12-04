@@ -8863,6 +8863,45 @@ body.ai-chat-fullscreen .ai-history {
 .ai-memory-panel .ai-ext-form .ai-ext-item__btn {
   align-self: flex-start;
 }
+.ai-auto-btn {
+  color: var(--warm);
+  font-size: var(--fs-base);
+}
+.ai-auto-btn:hover,
+.ai-auto-btn.on {
+  background: var(--warm-soft);
+  color: var(--warm);
+}
+.ai-auto-panel .ai-auto-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: var(--sp-1) var(--sp-2);
+}
+.ai-auto-panel .ai-auto-item .ai-ext-item__name {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ai-auto-panel .ai-auto-item .ai-ext-item__name em {
+  font-size: var(--fs-xs);
+}
+.ai-auto-panel .ai-auto-item small {
+  color: var(--ai-muted);
+}
+.ai-auto-panel .ai-auto-item .ai-ext-item__state {
+  text-align: right;
+}
+.ai-auto-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+  justify-content: flex-end;
+}
 .ai-ext-tools {
   display: flex;
   flex-wrap: wrap;
