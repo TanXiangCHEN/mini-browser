@@ -67,6 +67,141 @@ export const SKILL_BINDINGS = Object.freeze({
   },
 });
 
+/**
+ * 阶段6 可选技能包。与 SKILL_BINDINGS 同为代码常量：
+ * 本地清单只能按 id 选择这里已审核的条目，不能新增 target / preset / mutating。
+ * target 仍必须是 runner TEMPLATES 的 key，由 createSkillBindings 统一 fail-closed 校验。
+ */
+export const SKILL_PACKS = Object.freeze({
+  "sys-probe": {
+    label: "系统状态探查",
+    description: "只读查看磁盘用量、占用最高进程、运行中服务与已装补丁，不接收参数。",
+    commands: {
+      disks: {
+        label: "磁盘用量（只读）",
+        target: "shell.disks",
+        preset: [],
+        mutating: false,
+        allowRef: false,
+      },
+      processes: {
+        label: "占用最高进程（只读）",
+        target: "shell.processes",
+        preset: [],
+        mutating: false,
+        allowRef: false,
+      },
+      services: {
+        label: "运行中服务（只读）",
+        target: "shell.services",
+        preset: [],
+        mutating: false,
+        allowRef: false,
+      },
+      hotfix: {
+        label: "已装补丁（只读）",
+        target: "shell.hotfix",
+        preset: [],
+        mutating: false,
+        allowRef: false,
+      },
+    },
+  },
+  "env-probe": {
+    label: "软件版本探查",
+    description: "只读查看本机 LibreOffice / Blender / GIMP 版本；依赖未安装时如实回显失败。",
+    commands: {
+      libreoffice: {
+        label: "LibreOffice 版本（只读）",
+        target: "libreoffice.version",
+        preset: [],
+        mutating: false,
+        allowRef: false,
+      },
+      blender: {
+        label: "Blender 版本（只读）",
+        target: "blender.version",
+        preset: [],
+        mutating: false,
+        allowRef: false,
+      },
+      gimp: {
+        label: "GIMP 版本（只读）",
+        target: "gimp.version",
+        preset: [],
+        mutating: false,
+        allowRef: false,
+      },
+    },
+  },
+  "doc-more": {
+    label: "文档格式扩展",
+    description: "把本机文档转成 TXT / HTML，结果写入隔离沙箱，需人工确认。",
+    commands: {
+      txt: {
+        label: "转 TXT（写沙箱，需确认）",
+        target: "libreoffice.convert",
+        // 用 --to=txt 而非 --to txt：runner 的 parseFlags 只认等号形式取值，
+        // 分开写会把值当位置参数、to 退化为 true，最终错误地回落到 pdf。
+        preset: ["--to=txt"],
+        mutating: true,
+        allowRef: true,
+      },
+      html: {
+        label: "转 HTML（写沙箱，需确认）",
+        target: "libreoffice.convert",
+        preset: ["--to=html"],
+        mutating: true,
+        allowRef: true,
+      },
+    },
+  },
+  "media-transcribe": {
+    label: "本机语音转写",
+    description: "用本机 Whisper 转写音频，结果写入隔离沙箱，需人工确认。",
+    commands: {
+      transcribe: {
+        label: "转写音频（写沙箱，需确认）",
+        target: "whisper.transcribe",
+        preset: [],
+        mutating: true,
+        allowRef: true,
+      },
+    },
+  },
+});
+
+export const SKILL_MANIFEST_VERSION = 1;
+
+export function emptySkillManifest() {
+  return { version: SKILL_MANIFEST_VERSION, enabled: [] };
+}
+
+/** 本地技能包清单校验：只允许版本 + 启用 ID，且 ID 必须命中代码常量。 */
+export function validateSkillManifest(raw) {
+  const bad = (code, msg) => ({ ok: false, code, msg });
+  if (!raw || typeof raw !== "object" || Array.isArray(raw))
+    return bad("BAD_MANIFEST", "技能包清单根节点必须是对象");
+  const fields = Object.keys(raw);
+  const extra = fields.filter((k) => k !== "version" && k !== "enabled");
+  if (extra.length) return bad("BAD_MANIFEST_FIELD", "技能包清单含非法字段：" + extra.join(","));
+  if (raw.version !== SKILL_MANIFEST_VERSION)
+    return bad("BAD_MANIFEST_VERSION", "技能包清单版本不支持");
+  if (!Array.isArray(raw.enabled)) return bad("BAD_ENABLED", "enabled 必须是数组");
+  const known = new Set(Object.keys(SKILL_PACKS));
+  if (raw.enabled.length > known.size) return bad("BAD_ENABLED", "技能包数量超过上限");
+  const seen = new Set();
+  const enabled = [];
+  for (const item of raw.enabled) {
+    const id = String(item || "").toLowerCase();
+    if (!known.has(id)) return bad("UNKNOWN_SKILL_PACK", "未知技能包：" + id);
+    if (seen.has(id)) return bad("DUPLICATE_SKILL_PACK", "技能包重复：" + id);
+    seen.add(id);
+    enabled.push(id);
+  }
+  return { ok: true, manifest: { version: SKILL_MANIFEST_VERSION, enabled } };
+}
+
 const REF_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const SHELL_RE = /[;`|<>$\r\n]/;
 
@@ -115,7 +250,14 @@ export function validateSkillArgs(spec, argv) {
  * @param {object} deps
  * @param {object} deps.allowedTargets runner 的 TEMPLATES（key -> 模板），必填
  */
-export function createSkillBindings({ allowedTargets = null } = {}) {
+export function createSkillBindings({ allowedTargets = null, enabledPackIds = [] } = {}) {
+  // 清单里的 id 先过代码常量白名单：未知 id 直接忽略，不进入任何执行面。
+  const enabled = new Set(
+    (Array.isArray(enabledPackIds) ? enabledPackIds : [])
+      .map((x) => String(x || "").toLowerCase())
+      .filter((x) => Object.prototype.hasOwnProperty.call(SKILL_PACKS, x)),
+  );
+
   /** 只保留 target 已注册、绑定合法的技能命令 */
   function build(skillId, skill) {
     const commands = {};
@@ -143,19 +285,22 @@ export function createSkillBindings({ allowedTargets = null } = {}) {
   }
 
   const apps = new Map();
-  for (const [id, skill] of Object.entries(SKILL_BINDINGS)) {
+  function install(id, skill, pack) {
     const key = String(id).toLowerCase();
     const commands = build(key, skill);
-    if (!Object.keys(commands).length) continue; // 无合法命令的技能不暴露
+    if (!Object.keys(commands).length) return; // 无合法命令的技能不暴露
     apps.set(key, {
       id: key,
       label: skill.label,
       version: "1.0.0",
       description: skill.description,
       skill: true,
+      pack: !!pack,
       commands,
     });
   }
+  for (const [id, skill] of Object.entries(SKILL_BINDINGS)) install(id, skill, false);
+  for (const id of enabled) install(id, SKILL_PACKS[id], true);
 
   function appById(id) {
     return apps.get(String(id || "").toLowerCase()) || null;
@@ -170,7 +315,7 @@ export function createSkillBindings({ allowedTargets = null } = {}) {
     return [...apps.values()].map((a) => ({
       id: a.id,
       name: a.label,
-      source: "skill-binding",
+      source: a.pack ? "skill-pack" : "skill-binding",
       description: a.description,
       executable: true,
     }));
@@ -179,9 +324,25 @@ export function createSkillBindings({ allowedTargets = null } = {}) {
     return [...apps.values()].map((a) => ({
       id: a.id,
       name: a.label,
+      pack: !!a.pack,
       commands: Object.keys(a.commands),
     }));
   }
+  /** UI 审阅用：只给标签与性质，不给 target / preset，渲染层无法定义命令 */
+  function packs() {
+    return Object.entries(SKILL_PACKS).map(([id, p]) => ({
+      id,
+      label: p.label,
+      description: p.description,
+      enabled: enabled.has(id),
+      commands: Object.entries(p.commands).map(([name, c]) => ({
+        id: id + "." + name,
+        label: c.label,
+        mutating: !!c.mutating,
+        refArg: !!c.allowRef,
+      })),
+    }));
+  }
 
-  return { has, list, appById, catalog, snapshot, bindings: SKILL_BINDINGS };
+  return { has, list, appById, catalog, snapshot, packs, bindings: SKILL_BINDINGS };
 }

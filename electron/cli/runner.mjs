@@ -109,6 +109,56 @@ const TEMPLATES = Object.freeze({
     capability: "read",
     timeoutMs: 8000,
   },
+  // 阶段6 受控技能包：只读系统探查。脚本全文固定，模型只能选「哪一条」，
+  // 无 @引用、无参数拼接；每行输出限量，错误由统一捕获回显，不暴露环境变量或凭据。
+  "shell.disks": {
+    exe: "powershell.exe",
+    args: [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& { Get-PSDrive -PSProvider FileSystem | Select-Object -First 12 Name,Used,Free | Format-Table -AutoSize | Out-String -Width 120 }",
+    ],
+    capture: true,
+    capability: "read",
+    timeoutMs: 8000,
+  },
+  "shell.processes": {
+    exe: "powershell.exe",
+    args: [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& { Get-Process | Sort-Object WS -Descending | Select-Object -First 10 Name,Id,@{n='MB';e={[math]::Round($_.WS/1MB)}} | Format-Table -AutoSize | Out-String -Width 120 }",
+    ],
+    capture: true,
+    capability: "read",
+    timeoutMs: 8000,
+  },
+  "shell.services": {
+    exe: "powershell.exe",
+    args: [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& { Get-Service | Where-Object { $_.Status -eq 'Running' } | Select-Object -First 20 Name,DisplayName | Format-Table -AutoSize | Out-String -Width 120 }",
+    ],
+    capture: true,
+    capability: "read",
+    timeoutMs: 8000,
+  },
+  "shell.hotfix": {
+    exe: "powershell.exe",
+    args: [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& { Get-HotFix | Sort-Object InstalledOn -Descending | Select-Object -First 10 HotFixID,InstalledOn | Format-Table -AutoSize | Out-String -Width 120 }",
+    ],
+    capture: true,
+    capability: "read",
+    timeoutMs: 8000,
+  },
   // 内置插件 Local Whisper：固定转写代码 + 隔离 venv 解释器（由 resolveExe 注入），
   // 不接受页面/模型传 exe 或任意代码；依赖未探测到时命令不暴露给模型。
   "whisper.transcribe": {

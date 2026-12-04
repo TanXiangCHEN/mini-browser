@@ -46,10 +46,14 @@ import { createPlugins, validateManifest } from '../electron/cli/plugins.mjs';
 import { createBundledPlugins, BUNDLED } from '../electron/cli/bundled.mjs';
 import {
   SKILL_BINDINGS,
+  SKILL_PACKS,
+  SKILL_MANIFEST_VERSION,
   createSkillBindings,
   validateSkillArgs,
+  validateSkillManifest,
   invalidBindingReason,
 } from '../electron/cli/skills.mjs';
+import { createSkillPacks } from '../electron/cli/skill-packs.mjs';
 import {
   createAutomationStore,
   validateJobCommand,
@@ -1853,6 +1857,165 @@ check('阶段2 接线：wire 注入绑定表 / bundled 转接 / executor 复用 
   has(exec, 'resolved.kind === "bundled"');
   has(skills, 'SKILL_BINDINGS');
   has(skills, 'TARGET_NOT_REGISTERED');
+  return true;
+});
+
+// ---- 阶段6：受控技能包（本地清单只做开关，执行声明仍来自代码常量）----
+check('阶段6 清单与模板 fail-closed：未知 ID / 多余字段 / 版本 / 重复 / 未注册 target 全拒', () => {
+  const realTargets = createLocalRunner({ resolveRef: () => null }).templates;
+  const packIds = Object.keys(SKILL_PACKS);
+  if (packIds.length !== 4) throw new Error('技能包数量应为 4');
+  let total = 0;
+  for (const p of Object.values(SKILL_PACKS)) {
+    for (const def of Object.values(p.commands)) {
+      total += 1;
+      if (!Object.prototype.hasOwnProperty.call(realTargets, def.target))
+        throw new Error('技能包 target 未注册：' + def.target);
+      if (invalidBindingReason(def, realTargets)) throw new Error('技能包绑定非法：' + def.target);
+    }
+  }
+  if (total !== 10) throw new Error('技能包命令应为 10 条');
+
+  const good = validateSkillManifest({ version: SKILL_MANIFEST_VERSION, enabled: ['sys-probe', 'doc-more'] });
+  if (!good.ok || good.manifest.enabled.join(',') !== 'sys-probe,doc-more')
+    throw new Error('合法清单应通过并按序保留');
+
+  const badCases = [
+    ['多余字段', { version: 1, enabled: [], target: 'shell.info' }, 'BAD_MANIFEST_FIELD'],
+    ['坏版本', { version: 9, enabled: [] }, 'BAD_MANIFEST_VERSION'],
+    ['非数组', { version: 1, enabled: 'sys-probe' }, 'BAD_ENABLED'],
+    ['未知包', { version: 1, enabled: ['no-such'] }, 'UNKNOWN_SKILL_PACK'],
+    ['重复包', { version: 1, enabled: ['sys-probe', 'sys-probe'] }, 'DUPLICATE_SKILL_PACK'],
+  ];
+  for (const [label, payload, code] of badCases) {
+    const v = validateSkillManifest(payload);
+    if (v.ok || v.code !== code) throw new Error(label + ' 应被拒绝：' + code);
+  }
+
+  const sb = createSkillBindings({ allowedTargets: realTargets, enabledPackIds: ['sys-probe', 'no-such'] });
+  const ids = sb.list().map((a) => a.id);
+  if (!ids.includes('sys-probe') || ids.includes('no-such'))
+    throw new Error('未知技能包不得进入执行面');
+  const off = createSkillBindings({ allowedTargets: realTargets });
+  if (off.list().some((a) => a.pack)) throw new Error('未启用的技能包不应暴露');
+  const ui = JSON.stringify(sb.packs());
+  if (ui.includes('"target"') || ui.includes('"preset"'))
+    throw new Error('UI 审阅清单不得下发 target / preset');
+  return true;
+});
+
+acheck('阶段6 本地清单：坏文件 fail-closed / 启停持久化 / 导入导出往返 / 写失败回滚', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-skillpacks-'));
+  try {
+    const file = join(dir, 'skill-packs.json');
+    writeFileSync(
+      file,
+      JSON.stringify({ version: 1, enabled: ['sys-probe'], target: 'shell.info' }),
+      'utf8',
+    );
+    const broken = createSkillPacks({ file });
+    if (!broken.snapshot().error || broken.list().length) throw new Error('坏清单应 fail-closed');
+    const r1 = broken.setEnabled('sys-probe', true);
+    if (!r1.ok) throw new Error('启用技能包失败');
+    const stored = JSON.parse(readFileSync(file, 'utf8'));
+    if (Object.keys(stored).some((k) => k !== 'version' && k !== 'enabled'))
+      throw new Error('落盘文件不得出现 target / preset 字段');
+    const reopened = createSkillPacks({ file });
+    if (!reopened.list().includes('sys-probe')) throw new Error('重启后启用态应回读');
+
+    if (!reopened.setEnabled('doc-more', true).ok) throw new Error('启用写沙箱包失败');
+    if (!reopened.setEnabled('sys-probe', false).ok) throw new Error('停用技能包失败');
+    const finalStore = createSkillPacks({ file });
+    if (finalStore.list().join(',') !== 'doc-more') throw new Error('启停结果应持久化');
+
+    const exported = finalStore.exportData();
+    if (!exported.ok || exported.payload.version !== 1 || !exported.payload.exportedAt)
+      throw new Error('导出应带版本与时间');
+    if (!finalStore.importData(exported.payload).ok) throw new Error('导入导出应往返一致');
+    if (finalStore.importData({ version: 1, enabled: [], target: 'x' }).ok)
+      throw new Error('导入含非法字段应拒绝');
+    if (finalStore.setEnabled('no-such', true).ok) throw new Error('未知技能包不得启用');
+
+    const writeFailed = createSkillPacks({
+      file: join(dir, 'never.json'),
+      fs: {
+        readFileSync,
+        existsSync: () => true,
+        mkdirSync: () => {},
+        writeFileSync: () => {
+          throw new Error('disk full');
+        },
+      },
+    });
+    const wf = writeFailed.setEnabled('sys-probe', true);
+    if (wf.ok !== false || wf.code !== 'WRITE_FAILED') throw new Error('写盘失败应如实返回');
+    if (writeFailed.list().length) throw new Error('写盘失败不得留下已启用状态');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+acheck('阶段6 技能包执行面：启用可调用 / 未启用不暴露 / 只读直跑 / 写操作进闸', async () => {
+  const templates = createLocalRunner({ resolveRef: () => null }).templates;
+  const executed = [];
+  const runner = createLocalRunner({
+    resolveRef: (t) => (t === 'doc' ? 'C:\\whitelist\\doc.docx' : null),
+    execFile: (exe, args, options, cb) => {
+      executed.push({ exe, args });
+      cb(null, Buffer.from('done'), Buffer.from(''));
+      return { on() {} };
+    },
+  });
+  const sb = createSkillBindings({
+    allowedTargets: templates,
+    enabledPackIds: ['sys-probe', 'doc-more'],
+  });
+  const bundled = createBundledPlugins({
+    probe: async () => true,
+    runBrowser: async () => ({ ok: false }),
+    runRunner: (task) => runner.run(task),
+    skillBindings: sb,
+    skillDirs: [],
+  });
+  const sources = createSources({ bundled });
+  const gate = createCliGate({
+    run: (task) => (task.bundled ? bundled.run(task.bundled) : runner.run(task)),
+  });
+  const exec = createCliExecutor({
+    runAction: async () => ({ ok: true, text: '' }),
+    gate,
+    sources,
+    targetCapabilities: templates,
+  });
+
+  const ro = await exec.call('cli_run', { cmd: 'sys-probe disks' });
+  if (!ro.ok || ro.pending) throw new Error('只读技能包应直跑、不进 pending');
+  await new Promise((r) => setImmediate(r));
+  if (
+    executed.length !== 1 ||
+    executed[0].exe !== 'powershell.exe' ||
+    !String(executed[0].args.join(' ')).includes('Get-PSDrive')
+  )
+    throw new Error('只读技能包应落到固定 PowerShell 模板');
+
+  const before = executed.length;
+  const w = await exec.call('cli_run', { cmd: 'doc-more txt @doc' });
+  if (!w.ok || !w.pending) throw new Error('写沙箱技能包应进 pending');
+  if (executed.length !== before) throw new Error('未确认前不得执行写技能包');
+  const g = gate.state();
+  const approved = await gate.confirm({ id: g.pending.id, approve: true });
+  if (!approved.ok || executed.length <= before) throw new Error('人工确认后应执行写技能包');
+  if (!executed.at(-1).args.includes('txt')) throw new Error('preset 应固定为 txt');
+
+  if ((await exec.call('cli_run', { cmd: 'env-probe blender' })).ok !== false)
+    throw new Error('未启用的技能包不得调用');
+  // 只读命令在闸内直跑、executor 不等待终态：判据是参数白名单拒绝后不得落到 runner。
+  const beforeExtra = executed.length;
+  await exec.call('cli_run', { cmd: 'sys-probe disks @doc' });
+  await new Promise((r) => setImmediate(r));
+  if (executed.length !== beforeExtra)
+    throw new Error('只读技能包不接受 @引用或额外参数，不得触发进程');
   return true;
 });
 
