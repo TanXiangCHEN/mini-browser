@@ -235,9 +235,12 @@ contextBridge.exposeInMainWorld('omnibox', {
   // 阶段3/5 长期记忆：本机审阅 / 写入 / 更正 / 召回 / 导入导出，来源由主进程固定
   aiChatMemoryList: (kind) => ipcRenderer.invoke('aichat:memory-list', { kind }),
   aiChatMemorySearch: (query, kind) => ipcRenderer.invoke('aichat:memory-search', { query, kind }),
-  aiChatMemoryAdd: (kind, text, ttlDays) => ipcRenderer.invoke('aichat:memory-add', { kind, text, ttlDays }),
-  aiChatMemoryRecall: (query, kind, limit) => ipcRenderer.invoke('aichat:memory-recall', { query, kind, limit }),
-  aiChatMemorySupersede: (id, kind, text, ttlDays) => ipcRenderer.invoke('aichat:memory-supersede', { id, kind, text, ttlDays }),
+  aiChatMemoryAdd: (kind, text, ttlDays) =>
+    ipcRenderer.invoke('aichat:memory-add', { kind, text, ttlDays }),
+  aiChatMemoryRecall: (query, kind, limit) =>
+    ipcRenderer.invoke('aichat:memory-recall', { query, kind, limit }),
+  aiChatMemorySupersede: (id, kind, text, ttlDays) =>
+    ipcRenderer.invoke('aichat:memory-supersede', { id, kind, text, ttlDays }),
   aiChatMemoryRemove: (id) => ipcRenderer.invoke('aichat:memory-remove', { id }),
   aiChatMemoryClear: () => ipcRenderer.invoke('aichat:memory-clear'),
   aiChatMemoryPurgeExpired: () => ipcRenderer.invoke('aichat:memory-purge-expired'),
@@ -248,7 +251,8 @@ contextBridge.exposeInMainWorld('omnibox', {
   automationList: () => ipcRenderer.invoke('automation:list'),
   automationAdd: (job) => ipcRenderer.invoke('automation:add', job),
   automationRemove: (id) => ipcRenderer.invoke('automation:remove', { id }),
-  automationToggle: (id, enabled) => ipcRenderer.invoke('automation:toggle', { id, enabled: !!enabled }),
+  automationToggle: (id, enabled) =>
+    ipcRenderer.invoke('automation:toggle', { id, enabled: !!enabled }),
   automationStats: () => ipcRenderer.invoke('automation:stats'),
   automationRun: (id) => ipcRenderer.invoke('automation:run', { id }),
   // @ 引用本机文件：只能由用户在本机对话框挑选，渲染层不能凭路径直接读盘

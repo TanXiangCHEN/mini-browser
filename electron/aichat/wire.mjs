@@ -463,9 +463,7 @@ export function registerAiChat({
   );
   registerUiHandler(
     "aichat:memory-remove",
-    uiHandler(async ({ id } = {}) =>
-      memory ? memory.remove(id) : memoryUnavailable(),
-    ),
+    uiHandler(async ({ id } = {}) => (memory ? memory.remove(id) : memoryUnavailable())),
   );
   registerUiHandler(
     "aichat:memory-clear",
@@ -533,9 +531,7 @@ export function registerAiChat({
   // 手动触发一次（走同一 executor/gate，mutating 仍进 pending）——用于自检与用户即时运行。
   registerUiHandler(
     "automation:run",
-    uiHandler(async ({ id } = {}) =>
-      automation ? automation.fire(id) : automationUnavailable(),
-    ),
+    uiHandler(async ({ id } = {}) => (automation ? automation.fire(id) : automationUnavailable())),
   );
   ipcMain.handle("aichat:state", (e) =>
     assertTrustedSender(e).ok ? convSetFor(windows.idForSender(e.sender))?.state() || null : null,

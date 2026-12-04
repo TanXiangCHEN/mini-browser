@@ -101,7 +101,13 @@ function nextId(now) {
  * @param {Function} [opts.now]            时钟，便于自检注入
  * @param {Function} [opts.log]
  */
-export function createAutomationStore({ file, run, skillBindings, now = () => Date.now(), log } = {}) {
+export function createAutomationStore({
+  file,
+  run,
+  skillBindings,
+  now = () => Date.now(),
+  log,
+} = {}) {
   if (!file) throw new Error("automation store 需要 file");
   if (typeof run !== "function") throw new Error("automation store 需要 run 执行器");
   const emit = typeof log === "function" ? log : () => {};
@@ -174,10 +180,7 @@ export function createAutomationStore({ file, run, skillBindings, now = () => Da
   }
 
   function list() {
-    return db
-      .prepare("SELECT * FROM jobs ORDER BY createdAt DESC")
-      .all()
-      .map(rowToJob);
+    return db.prepare("SELECT * FROM jobs ORDER BY createdAt DESC").all().map(rowToJob);
   }
 
   function remove(id) {
@@ -190,7 +193,9 @@ export function createAutomationStore({ file, run, skillBindings, now = () => Da
     const job = get(id);
     if (!job) return { ok: false, code: "UNKNOWN_JOB", error: "没有这条定时任务" };
     const on = !!enabled;
-    const nextAt = on ? now() + (job.schedule.kind === "every" ? job.schedule.everyMs : 0) : job.nextAt;
+    const nextAt = on
+      ? now() + (job.schedule.kind === "every" ? job.schedule.everyMs : 0)
+      : job.nextAt;
     db.prepare("UPDATE jobs SET enabled=?, nextAt=? WHERE id=?").run(on ? 1 : 0, nextAt, job.id);
     return { ok: true, job: get(job.id) };
   }
@@ -219,8 +224,7 @@ export function createAutomationStore({ file, run, skillBindings, now = () => Da
     const status = result?.pending ? "pending" : result?.ok === false ? "failed" : "done";
     // once 执行后停用；every 推进到下一个周期（从本次实际时刻起算，避免积压连跑）。
     const enabled = job.schedule.kind === "once" ? 0 : 1;
-    const nextAt =
-      job.schedule.kind === "every" ? t + job.schedule.everyMs : job.nextAt;
+    const nextAt = job.schedule.kind === "every" ? t + job.schedule.everyMs : job.nextAt;
     db.prepare(
       "UPDATE jobs SET enabled=?, nextAt=?, lastRunAt=?, lastStatus=?, runCount=runCount+1 WHERE id=?",
     ).run(enabled, nextAt, t, status, job.id);

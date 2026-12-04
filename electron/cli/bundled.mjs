@@ -240,7 +240,13 @@ export function createBundledPlugins({
         commands[name] = {
           label: c.label,
           mutating: !!c.mutating,
-          bundled: { plugin: key, cmd: name, exec: c.exec, target: c.target, preset: c.preset || [] },
+          bundled: {
+            plugin: key,
+            cmd: name,
+            exec: c.exec,
+            target: c.target,
+            preset: c.preset || [],
+          },
         };
       }
       return { id: key, label: p.name, version: p.version, bundled: true, commands };
@@ -261,7 +267,8 @@ export function createBundledPlugins({
       .filter((id) => !disabled.has(id))
       .map(appById)
       .filter(Boolean);
-    if (skillBindings && typeof skillBindings.list === "function") out.push(...skillBindings.list());
+    if (skillBindings && typeof skillBindings.list === "function")
+      out.push(...skillBindings.list());
     return out;
   }
 

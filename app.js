@@ -9315,18 +9315,27 @@ async function renderCliSkillPacks() {
               '<div class="cli-plugin-item">' +
               '<span class="cli-plugin-name">' +
               escapeHtml(String(p.label || p.id)) +
-              ' <em>' + escapeHtml(String(p.id)) + '</em></span>' +
+              ' <em>' +
+              escapeHtml(String(p.id)) +
+              '</em></span>' +
               '<span class="cli-bundled-tag">' +
-              cmds.length + ' 条命令' + (confirmCount ? ' · ' + confirmCount + ' 条需确认' : '') +
+              cmds.length +
+              ' 条命令' +
+              (confirmCount ? ' · ' + confirmCount + ' 条需确认' : '') +
               '</span>' +
               '<span class="cli-plugin-cmds">' +
               escapeHtml(cmds.map((c) => c.label || c.id).join(' · ')) +
               '</span>' +
-              '<span class="cli-bundled-state ' + (p.enabled ? 'ok' : 'off') + '">' +
+              '<span class="cli-bundled-state ' +
+              (p.enabled ? 'ok' : 'off') +
+              '">' +
               (p.enabled ? '已启用' : '未启用') +
               '</span>' +
               '<button class="ai-ext-item__btn" type="button" data-skillpack-toggle data-id="' +
-              escapeHtml(String(p.id)) + '" data-on="' + (p.enabled ? '1' : '0') + '">' +
+              escapeHtml(String(p.id)) +
+              '" data-on="' +
+              (p.enabled ? '1' : '0') +
+              '">' +
               (p.enabled ? '停用' : '启用') +
               '</button></div>'
             );
@@ -15758,42 +15767,68 @@ async function renderAiMemoryPanel() {
             return (
               '<div class="ai-ext-item ai-memory-item">' +
               '<span class="ai-ext-item__name">' +
-              '<em>' + escapeHtml(aiMemoryKindLabel(m.kind)) + '</em> ' +
+              '<em>' +
+              escapeHtml(aiMemoryKindLabel(m.kind)) +
+              '</em> ' +
               escapeHtml(String(m.text || '')) +
               '</span>' +
               '<span class="ai-ext-item__state">' +
-              escapeHtml(String(m.updatedAt || '')) + ' · ' + aiMemoryTtlLabel(m.ttlDays) +
+              escapeHtml(String(m.updatedAt || '')) +
+              ' · ' +
+              aiMemoryTtlLabel(m.ttlDays) +
               (hits ? ' · 引用 ' + hits : '') +
               '</span>' +
               '<button class="ai-ext-item__btn" type="button" data-mem="edit" data-id="' +
-              escapeHtml(String(m.id)) + '" title="更正这条记忆">更正</button>' +
+              escapeHtml(String(m.id)) +
+              '" title="更正这条记忆">更正</button>' +
               '<button class="ai-ext-item__btn" type="button" data-mem="remove" data-id="' +
-              escapeHtml(String(m.id)) + '" title="删除这条记忆">删除</button>' +
+              escapeHtml(String(m.id)) +
+              '" title="删除这条记忆">删除</button>' +
               '</div>'
             );
           })
           .join('')
       : empty('还没有记忆。添加一条稳定偏好或项目事实，之后的新对话会自动参考。');
     const opts = AI_MEMORY_KINDS.map(
-      ([k, label]) => '<option value="' + k + '"' + (editing && editing.kind === k ? ' selected' : '') + '>' + label + '</option>',
+      ([k, label]) =>
+        '<option value="' +
+        k +
+        '"' +
+        (editing && editing.kind === k ? ' selected' : '') +
+        '>' +
+        label +
+        '</option>',
     ).join('');
     const ttlOpts = AI_MEMORY_TTL.map(
-      ([d, label]) => '<option value="' + d + '"' + (d === ttlValue ? ' selected' : '') + '>' + label + '</option>',
+      ([d, label]) =>
+        '<option value="' +
+        d +
+        '"' +
+        (d === ttlValue ? ' selected' : '') +
+        '>' +
+        label +
+        '</option>',
     ).join('');
     let recallHtml = '';
     if (aiMemoryQuery) {
-      const rItems = recallRes && recallRes.ok && Array.isArray(recallRes.items) ? recallRes.items : [];
+      const rItems =
+        recallRes && recallRes.ok && Array.isArray(recallRes.items) ? recallRes.items : [];
       recallHtml =
         '<div class="ai-memory-recall">' +
         '<div class="ai-ext-head"><b>试召回预览</b><span class="ai-ext-badge">' +
-        Number(recallRes?.tokens?.length || 0) + ' 个词</span></div>' +
+        Number(recallRes?.tokens?.length || 0) +
+        ' 个词</span></div>' +
         (rItems.length
           ? rItems
               .map(
                 (r) =>
                   '<div class="ai-ext-item ai-memory-item">' +
-                  '<span class="ai-ext-item__name">' + escapeHtml(String(r.text || '')) + '</span>' +
-                  '<span class="ai-ext-item__state">' + Number(r.score || 0) + ' 分</span>' +
+                  '<span class="ai-ext-item__name">' +
+                  escapeHtml(String(r.text || '')) +
+                  '</span>' +
+                  '<span class="ai-ext-item__state">' +
+                  Number(r.score || 0) +
+                  ' 分</span>' +
                   '</div>',
               )
               .join('')
@@ -15802,18 +15837,28 @@ async function renderAiMemoryPanel() {
     }
     box.innerHTML =
       '<div class="ai-ext-head"><b>长期记忆</b>' +
-      '<span class="ai-ext-badge">' + total + ' / ' + max + (archived ? ' · 归档 ' + archived : '') + '</span>' +
+      '<span class="ai-ext-badge">' +
+      total +
+      ' / ' +
+      max +
+      (archived ? ' · 归档 ' + archived : '') +
+      '</span>' +
       '<button class="ai-ext-close" type="button" data-mem="close" title="关闭" aria-label="关闭">×</button>' +
       '</div>' +
       '<div class="ai-ext-body">' +
       '<div class="ai-ext-form">' +
-      '<select id="aiMemoryKind" class="ai-ext-input" aria-label="记忆类别">' + opts + '</select>' +
+      '<select id="aiMemoryKind" class="ai-ext-input" aria-label="记忆类别">' +
+      opts +
+      '</select>' +
       '<input id="aiMemoryText" class="ai-ext-input" type="text" maxlength="500" value="' +
       (editing ? escapeHtml(String(editing.text || '')) : '') +
       '" placeholder="例如：回答用简体中文；项目走 local-first" aria-label="记忆内容">' +
-      '<select id="aiMemoryTtl" class="ai-ext-input" aria-label="保存期限">' + ttlOpts + '</select>' +
+      '<select id="aiMemoryTtl" class="ai-ext-input" aria-label="保存期限">' +
+      ttlOpts +
+      '</select>' +
       '<button class="ai-ext-item__btn" type="button" data-mem="add" id="aiMemoryAdd">' +
-      (editing ? '保存更正' : '记住这条') + '</button>' +
+      (editing ? '保存更正' : '记住这条') +
+      '</button>' +
       (editing
         ? '<button class="ai-ext-item__btn" type="button" data-mem="cancel-edit">取消更正</button>'
         : '') +
@@ -15996,7 +16041,8 @@ function bindAiMemoryPanel() {
       const r = await window.omnibox.aiChatMemoryImport(payload);
       ev.target.value = '';
       if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '导入失败');
-      aiMemoryNotice = '已导入 ' + Number(r.added || 0) + ' 条，跳过 ' + Number(r.skipped || 0) + ' 条';
+      aiMemoryNotice =
+        '已导入 ' + Number(r.added || 0) + ' 条，跳过 ' + Number(r.skipped || 0) + ' 条';
       void renderAiMemoryPanel();
     } catch (e) {
       ev.target.value = '';
@@ -16036,7 +16082,9 @@ function aiAutoScheduleLabel(job) {
   const s = job?.schedule || {};
   if (s.kind === 'once') {
     const t = Number(s.at);
-    return Number.isFinite(t) ? '一次性 · ' + new Date(t).toLocaleString('zh-CN', { hour12: false }) : '一次性';
+    return Number.isFinite(t)
+      ? '一次性 · ' + new Date(t).toLocaleString('zh-CN', { hour12: false })
+      : '一次性';
   }
   const min = Math.round(Number(s.everyMs || 0) / 60000);
   return min > 0 ? '每 ' + min + ' 分钟' : '周期任务';
@@ -16114,25 +16162,49 @@ async function renderAiAutomationPanel() {
       ? items
           .map((job) => {
             const info = aiAutoCommandInfo(job.plugin + ':' + job.cmd);
-            const status = AI_AUTOMATION_STATUS[job.lastStatus] || String(job.lastStatus || '未运行');
-            const badgeClass = job.lastStatus === 'failed' ? ' danger' : job.lastStatus === 'done' ? ' ok' : '';
+            const status =
+              AI_AUTOMATION_STATUS[job.lastStatus] || String(job.lastStatus || '未运行');
+            const badgeClass =
+              job.lastStatus === 'failed' ? ' danger' : job.lastStatus === 'done' ? ' ok' : '';
             const id = escapeHtml(String(job.id));
             return (
               '<div class="ai-ext-item ai-auto-item">' +
               '<span class="ai-ext-item__name">' +
-              '<em>' + escapeHtml(info.label) + (info.mutating ? ' · 到点进确认闸' : '') + '</em>' +
+              '<em>' +
+              escapeHtml(info.label) +
+              (info.mutating ? ' · 到点进确认闸' : '') +
+              '</em>' +
               escapeHtml(String(job.name || [job.plugin, job.cmd].join(':'))) +
-              '<small>' + escapeHtml(aiAutoScheduleLabel(job)) + '</small>' +
+              '<small>' +
+              escapeHtml(aiAutoScheduleLabel(job)) +
+              '</small>' +
               '</span>' +
-              '<span class="ai-ext-item__state' + (job.enabled ? ' on' : '') + '">' +
-              (job.enabled ? '运行中' : '已停用') + '</span>' +
-              '<span class="ai-ext-badge' + badgeClass + '">' + escapeHtml(status) + '</span>' +
+              '<span class="ai-ext-item__state' +
+              (job.enabled ? ' on' : '') +
+              '">' +
+              (job.enabled ? '运行中' : '已停用') +
+              '</span>' +
+              '<span class="ai-ext-badge' +
+              badgeClass +
+              '">' +
+              escapeHtml(status) +
+              '</span>' +
               '<span class="ai-auto-actions">' +
-              '<button class="ai-ext-item__btn" type="button" data-auto="toggle" data-id="' + id +
-              '" data-on="' + (job.enabled ? '1' : '0') + '">' + (job.enabled ? '停用' : '启用') + '</button>' +
-              '<button class="ai-ext-item__btn" type="button" data-auto="run" data-id="' + id + '">立即执行</button>' +
-              '<button class="ai-ext-item__btn" type="button" data-auto="remove" data-id="' + id + '">' +
-              (aiAutoRemoveArmed === job.id ? '确认删除？再点一次' : '删除') + '</button>' +
+              '<button class="ai-ext-item__btn" type="button" data-auto="toggle" data-id="' +
+              id +
+              '" data-on="' +
+              (job.enabled ? '1' : '0') +
+              '">' +
+              (job.enabled ? '停用' : '启用') +
+              '</button>' +
+              '<button class="ai-ext-item__btn" type="button" data-auto="run" data-id="' +
+              id +
+              '">立即执行</button>' +
+              '<button class="ai-ext-item__btn" type="button" data-auto="remove" data-id="' +
+              id +
+              '">' +
+              (aiAutoRemoveArmed === job.id ? '确认删除？再点一次' : '删除') +
+              '</button>' +
               '</span>' +
               '</div>'
             );
@@ -16141,36 +16213,60 @@ async function renderAiAutomationPanel() {
       : empty('还没有定时任务。可添加一条只读检查，或需要人工确认的写任务。');
     const opts = AI_AUTOMATION_COMMANDS.map(
       ([value, label, ref]) =>
-        '<option value="' + value + '"' + (aiAutoDraft.command === value ? ' selected' : '') + '>' +
-        escapeHtml(label + (ref ? ' · 可带 @引用' : '')) + '</option>',
+        '<option value="' +
+        value +
+        '"' +
+        (aiAutoDraft.command === value ? ' selected' : '') +
+        '>' +
+        escapeHtml(label + (ref ? ' · 可带 @引用' : '')) +
+        '</option>',
     ).join('');
     const kindOpts =
-      '<option value="every"' + (aiAutoScheduleKind === 'every' ? ' selected' : '') + '>周期</option>' +
-      '<option value="once"' + (aiAutoScheduleKind === 'once' ? ' selected' : '') + '>一次性</option>';
+      '<option value="every"' +
+      (aiAutoScheduleKind === 'every' ? ' selected' : '') +
+      '>周期</option>' +
+      '<option value="once"' +
+      (aiAutoScheduleKind === 'once' ? ' selected' : '') +
+      '>一次性</option>';
     const scheduleInput =
       aiAutoScheduleKind === 'once'
         ? '<input id="aiAutoAt" class="ai-ext-input" type="datetime-local" aria-label="执行时间" value="' +
-          escapeHtml(aiAutoDraft.at) + '">'
+          escapeHtml(aiAutoDraft.at) +
+          '">'
         : '<input id="aiAutoEvery" class="ai-ext-input" type="number" min="1" max="43200" step="1" aria-label="间隔分钟" value="' +
-          escapeHtml(aiAutoDraft.everyMin) + '">';
+          escapeHtml(aiAutoDraft.everyMin) +
+          '">';
     box.innerHTML =
       '<div class="ai-ext-head"><b>定时任务</b>' +
-      '<span class="ai-ext-badge">' + total + ' / ' + max + '</span>' +
+      '<span class="ai-ext-badge">' +
+      total +
+      ' / ' +
+      max +
+      '</span>' +
       '<button class="ai-ext-close" type="button" data-auto="close" title="关闭" aria-label="关闭">×</button>' +
       '</div>' +
       '<div class="ai-ext-body">' +
       '<div class="ai-ext-form">' +
       '<input id="aiAutoName" class="ai-ext-input" type="text" maxlength="80" placeholder="任务名（可选）" aria-label="任务名" value="' +
-      escapeHtml(aiAutoDraft.name) + '">' +
-      '<select id="aiAutoCommand" class="ai-ext-input" aria-label="定时执行的技能命令">' + opts + '</select>' +
+      escapeHtml(aiAutoDraft.name) +
+      '">' +
+      '<select id="aiAutoCommand" class="ai-ext-input" aria-label="定时执行的技能命令">' +
+      opts +
+      '</select>' +
       '<input id="aiAutoRef" class="ai-ext-input" type="text" maxlength="80" placeholder="可选 @引用（仅支持的命令接受）" aria-label="引用参数" value="' +
-      escapeHtml(aiAutoDraft.ref) + '">' +
+      escapeHtml(aiAutoDraft.ref) +
+      '">' +
       '<div class="ai-ext-input-row"><select id="aiAutoKind" class="ai-ext-input" aria-label="调度类型">' +
-      kindOpts + '</select>' + scheduleInput + '</div>' +
+      kindOpts +
+      '</select>' +
+      scheduleInput +
+      '</div>' +
       '<button class="ai-ext-item__btn" type="button" data-auto="add" id="aiAutoAdd">添加定时任务</button>' +
       '</div>' +
       (aiAutoMsgText
-        ? '<div class="ai-ext-empty" id="aiAutoMsg" aria-live="polite">' + escapeHtml(aiAutoMsgText) + '</div>'
+        ? '<div class="ai-ext-empty" id="aiAutoMsg" aria-live="polite">' +
+          escapeHtml(aiAutoMsgText) +
+          '</div>'
         : '') +
       rows +
       '<div class="ai-ext-empty">任务只引用已注册技能命令，存于本机。周期最短 1 分钟；写任务到点进入确认闸，仍需你手动批准。</div>' +
@@ -16224,7 +16320,10 @@ function bindAiAutomationPanel() {
         const hit = AI_AUTOMATION_COMMANDS.find(([value]) => value === aiAutoDraft.command);
         if (!hit) return aiAutoMsg('请选择可定时的技能命令');
         const [plugin, cmd] = hit[0].split(':');
-        const argv = String(aiAutoDraft.ref || '').trim().split(/\s+/).filter(Boolean);
+        const argv = String(aiAutoDraft.ref || '')
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
         let schedule;
         if (aiAutoScheduleKind === 'once') {
           const at = new Date(aiAutoDraft.at).getTime();
@@ -16248,7 +16347,8 @@ function bindAiAutomationPanel() {
         aiAutoDraft.ref = '';
         aiAutoRemoveArmed = '';
         aiAutoMsgText =
-          '已添加：' + (r.cmdText || [plugin, cmd, ...argv].join(' ')) +
+          '已添加：' +
+          (r.cmdText || [plugin, cmd, ...argv].join(' ')) +
           (hit[3] ? '（写任务到点进确认闸，需手动批准）' : '');
         void renderAiAutomationPanel();
         return;

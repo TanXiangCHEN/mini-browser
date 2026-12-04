@@ -1664,7 +1664,12 @@ check('内置插件接线：sources/executor/gate/wire/preload 全链一致', ()
 
 // ---- 阶段2：技能受控执行（固定模板 + 参数白名单，复用 gate）----
 check('阶段2 绑定表 fail-closed：未注册 target 丢弃 / 无模板不暴露 / 非法绑定拒绝', () => {
-  const templates = { 'shell.info': {}, 'shell.version': {}, 'shell.list': {}, 'libreoffice.convert': {} };
+  const templates = {
+    'shell.info': {},
+    'shell.version': {},
+    'shell.list': {},
+    'libreoffice.convert': {},
+  };
   // 没有 allowedTargets 时一条命令都不能暴露
   const none = createSkillBindings({ allowedTargets: null });
   if (none.list().length) throw new Error('未注入 runner 模板时不应暴露任何技能');
@@ -1682,11 +1687,26 @@ check('阶段2 绑定表 fail-closed：未注册 target 丢弃 / 无模板不暴
     }
   }
   // 绑定表被篡改：target 不在模板 / preset 含 shell 元字符 / mutating 非布尔 → 拒绝
-  if (!invalidBindingReason({ target: 'shell.run', preset: [], mutating: false, label: 'x' }, templates))
+  if (
+    !invalidBindingReason(
+      { target: 'shell.run', preset: [], mutating: false, label: 'x' },
+      templates,
+    )
+  )
     throw new Error('未注册模板 target 应判非法');
-  if (!invalidBindingReason({ target: 'shell.info', preset: ['; calc'], mutating: false, label: 'x' }, templates))
+  if (
+    !invalidBindingReason(
+      { target: 'shell.info', preset: ['; calc'], mutating: false, label: 'x' },
+      templates,
+    )
+  )
     throw new Error('preset 含 shell 元字符应判非法');
-  if (!invalidBindingReason({ target: 'shell.info', preset: [], mutating: 'no', label: 'x' }, templates))
+  if (
+    !invalidBindingReason(
+      { target: 'shell.info', preset: [], mutating: 'no', label: 'x' },
+      templates,
+    )
+  )
     throw new Error('mutating 非布尔应判非法');
   if (invalidBindingReason(SKILL_BINDINGS['sys-check'].commands.system, templates))
     throw new Error('合法绑定不应被拒绝');
@@ -1700,7 +1720,10 @@ check('阶段2 参数白名单：只收 @引用，拒位置参数 / 额外 flag 
   for (const bad of [['C:\\secret'], ['--to=exe'], ['@ok;calc'], ['@a', '@b|c'], ['$(whoami)']]) {
     if (validateSkillArgs(spec, bad).ok) throw new Error('应拒绝参数：' + bad.join(' '));
   }
-  const capped = validateSkillArgs(spec, Array.from({ length: 20 }, () => '@x'));
+  const capped = validateSkillArgs(
+    spec,
+    Array.from({ length: 20 }, () => '@x'),
+  );
   if (!capped.ok || capped.args.length !== 12) throw new Error('参数必须封顶 12 个');
   return true;
 });
@@ -1751,7 +1774,12 @@ acheck('阶段2 SKILL.md 只做只读发现：脚本正文/allowed-tools 不解�
 });
 
 acheck('阶段2 技能可调用已注册模板：转接到 runner 固定模板，preset 不被覆盖', async () => {
-  const templates = { 'shell.info': {}, 'shell.version': {}, 'shell.list': {}, 'libreoffice.convert': {} };
+  const templates = {
+    'shell.info': {},
+    'shell.version': {},
+    'shell.list': {},
+    'libreoffice.convert': {},
+  };
   const sb = createSkillBindings({ allowedTargets: templates });
   const seen = [];
   const b = createBundledPlugins({
@@ -1806,7 +1834,9 @@ acheck('阶段2 技能不得绕过 gate：只读直跑 / 写操作进 pending / 
     skillDirs: [],
   });
   const sources = createSources({ bundled: b });
-  const gate = createCliGate({ run: (task) => (task.bundled ? b.run(task.bundled) : runner.run(task)) });
+  const gate = createCliGate({
+    run: (task) => (task.bundled ? b.run(task.bundled) : runner.run(task)),
+  });
   const exec = createCliExecutor({
     runAction: async () => ({ ok: true, text: '' }),
     gate,
@@ -1876,7 +1906,10 @@ check('阶段6 清单与模板 fail-closed：未知 ID / 多余字段 / 版本 /
   }
   if (total !== 10) throw new Error('技能包命令应为 10 条');
 
-  const good = validateSkillManifest({ version: SKILL_MANIFEST_VERSION, enabled: ['sys-probe', 'doc-more'] });
+  const good = validateSkillManifest({
+    version: SKILL_MANIFEST_VERSION,
+    enabled: ['sys-probe', 'doc-more'],
+  });
   if (!good.ok || good.manifest.enabled.join(',') !== 'sys-probe,doc-more')
     throw new Error('合法清单应通过并按序保留');
 
@@ -1892,7 +1925,10 @@ check('阶段6 清单与模板 fail-closed：未知 ID / 多余字段 / 版本 /
     if (v.ok || v.code !== code) throw new Error(label + ' 应被拒绝：' + code);
   }
 
-  const sb = createSkillBindings({ allowedTargets: realTargets, enabledPackIds: ['sys-probe', 'no-such'] });
+  const sb = createSkillBindings({
+    allowedTargets: realTargets,
+    enabledPackIds: ['sys-probe', 'no-such'],
+  });
   const ids = sb.list().map((a) => a.id);
   if (!ids.includes('sys-probe') || ids.includes('no-such'))
     throw new Error('未知技能包不得进入执行面');
@@ -2075,9 +2111,17 @@ acheck('阶段4 到期执行：once 执行一次后停用 / every 推进周期 /
       file: join(dir, 'jobs.db'),
       skillBindings: automationBindings(),
       now: () => clock,
-      run: async (job) => { fired.push(job); return { ok: true, text: 'ok' }; },
+      run: async (job) => {
+        fired.push(job);
+        return { ok: true, text: 'ok' };
+      },
     });
-    const one = store.add({ name: 'o', plugin: 'sys-check', cmd: 'system', schedule: { kind: 'once', at: clock + 1000 } });
+    const one = store.add({
+      name: 'o',
+      plugin: 'sys-check',
+      cmd: 'system',
+      schedule: { kind: 'once', at: clock + 1000 },
+    });
     if (!one.ok) throw new Error('一次性任务应添加成功');
     clock += 2000;
     const r1 = await store.tick();
@@ -2086,13 +2130,19 @@ acheck('阶段4 到期执行：once 执行一次后停用 / every 推进周期 /
     const r2 = await store.tick();
     if (r2.length !== 0) throw new Error('一次性任务不得重复执行');
     if (store.get(one.job.id).enabled !== false) throw new Error('一次性任务执行后应停用');
-    const every = store.add({ name: 'e', plugin: 'sys-check', cmd: 'version', schedule: { kind: 'every', everyMs: MIN_EVERY_MS } });
+    const every = store.add({
+      name: 'e',
+      plugin: 'sys-check',
+      cmd: 'version',
+      schedule: { kind: 'every', everyMs: MIN_EVERY_MS },
+    });
     clock += MIN_EVERY_MS + 1000;
     const r3 = await store.tick();
     if (r3.length !== 1 || r3[0].id !== every.job.id) throw new Error('周期任务应到期执行');
     if (store.get(every.job.id).lastStatus !== 'done') throw new Error('周期任务状态应更新');
     if (store.get(every.job.id).nextAt <= clock) throw new Error('周期任务 nextAt 应推进到未来');
-    if (fired.some((j) => j.origin !== AUTOMATION_ORIGIN)) throw new Error('执行回调须带 automation origin');
+    if (fired.some((j) => j.origin !== AUTOMATION_ORIGIN))
+      throw new Error('执行回调须带 automation origin');
     store.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -2106,7 +2156,11 @@ acheck('阶段4 mutating 进 pending 且模型/任务无法自确认：走真实
   const executed = [];
   const runner = createLocalRunner({
     resolveRef: (t) => (t === 'doc' ? 'C:\\whitelist\\doc.docx' : null),
-    execFile: (exe, args, opts, cb) => { executed.push({ exe, args }); cb(null, Buffer.from('done'), Buffer.from('')); return { on() {} }; },
+    execFile: (exe, args, opts, cb) => {
+      executed.push({ exe, args });
+      cb(null, Buffer.from('done'), Buffer.from(''));
+      return { on() {} };
+    },
   });
   const b = createBundledPlugins({
     probe: async () => true,
@@ -2116,7 +2170,9 @@ acheck('阶段4 mutating 进 pending 且模型/任务无法自确认：走真实
     skillDirs: [],
   });
   const sources = createSources({ bundled: b });
-  const gate = createCliGate({ run: (task) => (task.bundled ? b.run(task.bundled) : runner.run(task)) });
+  const gate = createCliGate({
+    run: (task) => (task.bundled ? b.run(task.bundled) : runner.run(task)),
+  });
   const exec = createCliExecutor({
     runAction: async () => ({ ok: true, text: '' }),
     gate,
@@ -2130,8 +2186,15 @@ acheck('阶段4 mutating 进 pending 且模型/任务无法自确认：走真实
       now: () => clock,
       run: async (job) => exec.call('cli_run', { cmd: job.cmdText }, { origin: AUTOMATION_ORIGIN }),
     });
-    if ('confirm' in store || 'reject' in store) throw new Error('自动化模块不得暴露 confirm/reject');
-    const job = store.add({ name: 'w', plugin: 'doc-tools', cmd: 'pdf', argv: ['@doc'], schedule: { kind: 'once', at: clock + 1000 } });
+    if ('confirm' in store || 'reject' in store)
+      throw new Error('自动化模块不得暴露 confirm/reject');
+    const job = store.add({
+      name: 'w',
+      plugin: 'doc-tools',
+      cmd: 'pdf',
+      argv: ['@doc'],
+      schedule: { kind: 'once', at: clock + 1000 },
+    });
     clock += 2000;
     const before = executed.length;
     const r = await store.fire(job.job.id);
@@ -2140,7 +2203,12 @@ acheck('阶段4 mutating 进 pending 且模型/任务无法自确认：走真实
     const pendingIds = gate.state().pendings.map((p) => p.id);
     if (!pendingIds.length) throw new Error('gate 应有待确认项');
     // 只读任务仍直跑
-    const ro = store.add({ name: 'r', plugin: 'sys-check', cmd: 'system', schedule: { kind: 'once', at: clock + 1000 } });
+    const ro = store.add({
+      name: 'r',
+      plugin: 'sys-check',
+      cmd: 'system',
+      schedule: { kind: 'once', at: clock + 1000 },
+    });
     clock += 2000;
     await new Promise((res) => setImmediate(res));
     const rr = await store.fire(ro.job.id);
@@ -2158,14 +2226,23 @@ acheck('阶段4 持久化与 CRUD：关闭重开读回 / 删除 / 启停 / 总�
   const clock = 1_700_000_000_000;
   try {
     let store = createAutomationStore({
-      file, skillBindings: automationBindings(), now: () => clock,
+      file,
+      skillBindings: automationBindings(),
+      now: () => clock,
       run: async () => ({ ok: true }),
     });
-    const a = store.add({ name: '持久化', plugin: 'sys-check', cmd: 'system', schedule: { kind: 'every', everyMs: MIN_EVERY_MS } });
+    const a = store.add({
+      name: '持久化',
+      plugin: 'sys-check',
+      cmd: 'system',
+      schedule: { kind: 'every', everyMs: MIN_EVERY_MS },
+    });
     const id = a.job.id;
     store.close();
     store = createAutomationStore({
-      file, skillBindings: automationBindings(), now: () => clock,
+      file,
+      skillBindings: automationBindings(),
+      now: () => clock,
       run: async () => ({ ok: true }),
     });
     if (!store.get(id) || store.get(id).name !== '持久化') throw new Error('重启后应读回任务');
@@ -2176,7 +2253,8 @@ acheck('阶段4 持久化与 CRUD：关闭重开读回 / 删除 / 启停 / 总�
     if (!on.job.enabled) throw new Error('重新启用应生效');
     const rm = store.remove(id);
     if (!rm.removed || store.get(id)) throw new Error('删除应生效');
-    if (!store.stats().ok || store.stats().origin !== AUTOMATION_ORIGIN) throw new Error('stats 应带 origin');
+    if (!store.stats().ok || store.stats().origin !== AUTOMATION_ORIGIN)
+      throw new Error('stats 应带 origin');
     store.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -2193,7 +2271,14 @@ check('阶段4 接线：wire 创建单例+定时器+IPC / preload 暴露 / 不�
   has(wire, 'AUTOMATION_ORIGIN');
   has(wire, 'setInterval');
   has(wire, '.unref?.()');
-  for (const name of ['automation:list', 'automation:add', 'automation:remove', 'automation:toggle', 'automation:stats', 'automation:run'])
+  for (const name of [
+    'automation:list',
+    'automation:add',
+    'automation:remove',
+    'automation:toggle',
+    'automation:stats',
+    'automation:run',
+  ])
     has(wire, name);
   has(wire, 'automation,');
   has(pre, 'automationList:');

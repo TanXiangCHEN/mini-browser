@@ -83,7 +83,11 @@ export function screenMemoryText(text, { maxChars = MAX_TEXT_CHARS } = {}) {
     return { ok: false, code: "TOO_MANY_LINES", error: "大段正文不适合作为长期记忆" };
   for (const re of SENSITIVE_PATTERNS) {
     if (re.test(s))
-      return { ok: false, code: "SENSITIVE_REJECTED", error: "内容含令牌 / Cookie / 密钥样式串，拒绝记录" };
+      return {
+        ok: false,
+        code: "SENSITIVE_REJECTED",
+        error: "内容含令牌 / Cookie / 密钥样式串，拒绝记录",
+      };
   }
   return { ok: true };
 }
@@ -98,8 +102,28 @@ export function screenImportedMemoryText(text) {
 }
 
 const STOPWORDS = new Set([
-  "的", "了", "和", "在", "是", "我", "你", "他", "她", "它", "们", "这", "那", "等",
-  "请", "帮我", "一下", "关于", "the", "and", "for", "with",
+  "的",
+  "了",
+  "和",
+  "在",
+  "是",
+  "我",
+  "你",
+  "他",
+  "她",
+  "它",
+  "们",
+  "这",
+  "那",
+  "等",
+  "请",
+  "帮我",
+  "一下",
+  "关于",
+  "the",
+  "and",
+  "for",
+  "with",
 ]);
 
 /**
@@ -146,14 +170,17 @@ function normalizeSource(source) {
 
 /** 返回 0 表示永久；仅接受 UI 白名单期限，非法值返回 null 让调用方拒绝 */
 function normalizeTtlDays(ttlDays) {
-  if (ttlDays === undefined || ttlDays === null || ttlDays === "" || Number(ttlDays) === 0) return 0;
+  if (ttlDays === undefined || ttlDays === null || ttlDays === "" || Number(ttlDays) === 0)
+    return 0;
   const n = Number(ttlDays);
   if (!Number.isInteger(n) || !TTL_DAYS.includes(n)) return null;
   return n;
 }
 
 function normalizeText(text) {
-  return String(text ?? "").trim().replace(/\s+/g, " ");
+  return String(text ?? "")
+    .trim()
+    .replace(/\s+/g, " ");
 }
 
 function isoDay(ts) {
@@ -184,7 +211,12 @@ function nextId() {
 
 /** 幂等升级旧库（阶段3 创建的表）：只加列，不改已有数据 */
 function ensureColumns(db) {
-  const existing = new Set(db.prepare("PRAGMA table_info(memories)").all().map((r) => r.name));
+  const existing = new Set(
+    db
+      .prepare("PRAGMA table_info(memories)")
+      .all()
+      .map((r) => r.name),
+  );
   const additions = [
     ["supersedes_id", "TEXT"],
     ["expires_at", "INTEGER"],
@@ -230,7 +262,9 @@ export function createMemoryStore({ file, log } = {}) {
   /** 过期记忆归档（不删除），返回本次归档条数 */
   function archiveExpired() {
     const r = db
-      .prepare("UPDATE memories SET archived = 1 WHERE archived = 0 AND expires_at IS NOT NULL AND expires_at <= ?")
+      .prepare(
+        "UPDATE memories SET archived = 1 WHERE archived = 0 AND expires_at IS NOT NULL AND expires_at <= ?",
+      )
       .run(Date.now());
     const n = Number(r?.changes) || 0;
     if (n) logLine(`[memory] archive expired=${n}（不记正文）`);
@@ -243,19 +277,33 @@ export function createMemoryStore({ file, log } = {}) {
    */
   function add({ kind, text, source, ttlDays } = {}) {
     const k = normalizeKind(kind);
-    if (!k) return { ok: false, code: "BAD_KIND", error: "记忆类别必须是 preference / project / task" };
+    if (!k)
+      return { ok: false, code: "BAD_KIND", error: "记忆类别必须是 preference / project / task" };
     const src = normalizeSource(source);
     if (!src) return { ok: false, code: "BAD_SOURCE", error: "写入必须标记来源" };
     const screened = screenMemoryText(text);
     if (!screened.ok) return screened;
     const ttl = normalizeTtlDays(ttlDays);
-    if (ttl === null) return { ok: false, code: "BAD_TTL", error: "保存期限必须是 0 / 30 / 90 / 365 天" };
+    if (ttl === null)
+      return { ok: false, code: "BAD_TTL", error: "保存期限必须是 0 / 30 / 90 / 365 天" };
     if (Number(countStmt.get()?.n) >= MAX_ITEMS)
-      return { ok: false, code: "CAPACITY", error: `记忆已满（上限 ${MAX_ITEMS} 条），请先删除旧记忆` };
+      return {
+        ok: false,
+        code: "CAPACITY",
+        error: `记忆已满（上限 ${MAX_ITEMS} 条），请先删除旧记忆`,
+      };
 
     const clean = normalizeText(text);
-    const dup = db.prepare("SELECT id FROM memories WHERE archived = 0 AND text = ? LIMIT 1").get(clean);
-    if (dup) return { ok: false, code: "DUPLICATE", error: "已有相同记忆，若事实变了请用「更正」", id: dup.id };
+    const dup = db
+      .prepare("SELECT id FROM memories WHERE archived = 0 AND text = ? LIMIT 1")
+      .get(clean);
+    if (dup)
+      return {
+        ok: false,
+        code: "DUPLICATE",
+        error: "已有相同记忆，若事实变了请用「更正」",
+        id: dup.id,
+      };
 
     const now = Date.now();
     const item = {
@@ -273,7 +321,15 @@ export function createMemoryStore({ file, log } = {}) {
     };
     db.prepare(
       "INSERT INTO memories (id, kind, text, source, created_at, updated_at, expires_at, archived, supersedes_id, recall_count) VALUES (?, ?, ?, ?, ?, ?, ?, 0, NULL, 0)",
-    ).run(item.id, item.kind, item.text, item.source, item.createdAt, item.updatedAt, item.expiresAt);
+    ).run(
+      item.id,
+      item.kind,
+      item.text,
+      item.source,
+      item.createdAt,
+      item.updatedAt,
+      item.expiresAt,
+    );
     logLine(`[memory] add ${item.id} kind=${k} source=${src} len=${clean.length}（不记正文）`);
     return { ok: true, id: item.id, item: view(item) };
   }
@@ -287,12 +343,18 @@ export function createMemoryStore({ file, log } = {}) {
       source: String(row.source),
       createdAt: isoDay(row.created_at ?? row.createdAt),
       updatedAt: isoDay(row.updated_at ?? row.updatedAt),
-      expiresAt: row.expires_at ?? row.expiresAt ? isoDay(row.expires_at ?? row.expiresAt) : null,
+      expiresAt: (row.expires_at ?? row.expiresAt) ? isoDay(row.expires_at ?? row.expiresAt) : null,
       ttlDays: ttlDaysOf(row),
       archived: Number(row.archived ?? 0) || 0,
-      supersedesId: row.supersedes_id ?? row.supersedesId ? String(row.supersedes_id ?? row.supersedesId) : null,
+      supersedesId:
+        (row.supersedes_id ?? row.supersedesId)
+          ? String(row.supersedes_id ?? row.supersedesId)
+          : null,
       recallCount: Number(row.recall_count ?? row.recallCount ?? 0) || 0,
-      lastRecalledAt: row.last_recalled_at ?? row.lastRecalledAt ? isoDay(row.last_recalled_at ?? row.lastRecalledAt) : "",
+      lastRecalledAt:
+        (row.last_recalled_at ?? row.lastRecalledAt)
+          ? isoDay(row.last_recalled_at ?? row.lastRecalledAt)
+          : "",
     };
   }
 
@@ -309,7 +371,9 @@ export function createMemoryStore({ file, log } = {}) {
       params.push(k);
     }
     const where = clauses.length ? `WHERE ${clauses.join(" AND ")}` : "";
-    const rows = db.prepare(`SELECT * FROM memories ${where} ORDER BY updated_at DESC`).all(...params);
+    const rows = db
+      .prepare(`SELECT * FROM memories ${where} ORDER BY updated_at DESC`)
+      .all(...params);
     const items = rows.map(view);
     const cap = Number.isFinite(limit) && limit > 0 ? items.slice(0, Math.floor(limit)) : items;
     return { ok: true, items: cap, total: items.length };
@@ -320,7 +384,8 @@ export function createMemoryStore({ file, log } = {}) {
     archiveExpired();
     const q = String(query ?? "").trim();
     if (!q) return { ok: false, code: "EMPTY_QUERY", error: "检索词不能为空" };
-    if (q.length > MAX_TEXT_CHARS) return { ok: false, code: "QUERY_TOO_LONG", error: "检索词过长" };
+    if (q.length > MAX_TEXT_CHARS)
+      return { ok: false, code: "QUERY_TOO_LONG", error: "检索词过长" };
     const k = kind ? normalizeKind(kind) : null;
     if (kind && !k) return { ok: false, code: "BAD_KIND", error: "未知记忆类别" };
     const clauses = ["text LIKE ? ESCAPE '\\'"];
@@ -375,14 +440,16 @@ export function createMemoryStore({ file, log } = {}) {
     const dup = db
       .prepare("SELECT id FROM memories WHERE archived = 0 AND text = ? AND id <> ? LIMIT 1")
       .get(clean, key);
-    if (dup) return { ok: false, code: "DUPLICATE", error: "已有相同记忆，不必重复更正", id: dup.id };
+    if (dup)
+      return { ok: false, code: "DUPLICATE", error: "已有相同记忆，不必重复更正", id: dup.id };
 
     let expiresAt;
     if (ttlDays === undefined) {
       expiresAt = old.expires_at ?? null;
     } else {
       const ttl = normalizeTtlDays(ttlDays);
-      if (ttl === null) return { ok: false, code: "BAD_TTL", error: "保存期限必须是 0 / 30 / 90 / 365 天" };
+      if (ttl === null)
+        return { ok: false, code: "BAD_TTL", error: "保存期限必须是 0 / 30 / 90 / 365 天" };
       expiresAt = expiresAtFromTtl(ttl, Date.now());
     }
 
@@ -402,7 +469,16 @@ export function createMemoryStore({ file, log } = {}) {
     };
     db.prepare(
       "INSERT INTO memories (id, kind, text, source, created_at, updated_at, expires_at, archived, supersedes_id, recall_count) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, 0)",
-    ).run(item.id, item.kind, item.text, item.source, item.createdAt, item.updatedAt, item.expiresAt, item.supersedesId);
+    ).run(
+      item.id,
+      item.kind,
+      item.text,
+      item.source,
+      item.createdAt,
+      item.updatedAt,
+      item.expiresAt,
+      item.supersedesId,
+    );
     db.prepare("UPDATE memories SET archived = 1 WHERE id = ?").run(key);
     logLine(`[memory] supersede ${key} -> ${item.id}（不记正文）`);
     return { ok: true, id: item.id, item: view(item) };
@@ -427,7 +503,9 @@ export function createMemoryStore({ file, log } = {}) {
   /** 清理已过期且已归档的行，不碰未过期或被更正的历史 */
   function purgeExpired() {
     const r = db
-      .prepare("DELETE FROM memories WHERE archived = 1 AND expires_at IS NOT NULL AND expires_at <= ?")
+      .prepare(
+        "DELETE FROM memories WHERE archived = 1 AND expires_at IS NOT NULL AND expires_at <= ?",
+      )
       .run(Date.now());
     const removed = Number(r?.changes) || 0;
     logLine(`[memory] purge expired=${removed}`);
@@ -483,7 +561,9 @@ export function createMemoryStore({ file, log } = {}) {
         continue;
       }
       const clean = normalizeText(entry.text);
-      const existing = db.prepare("SELECT id FROM memories WHERE archived = 0 AND text = ? LIMIT 1").get(clean);
+      const existing = db
+        .prepare("SELECT id FROM memories WHERE archived = 0 AND text = ? LIMIT 1")
+        .get(clean);
       if (seen.has(clean) || existing) {
         skipped += 1;
         errors.push("DUPLICATE");
@@ -563,10 +643,13 @@ export function createMemoryStore({ file, log } = {}) {
     archiveExpired();
     const counts = {};
     for (const k of MEMORY_KINDS)
-      counts[k] = Number(
-        db.prepare("SELECT COUNT(*) AS n FROM memories WHERE archived = 0 AND kind = ?").get(k)?.n,
-      ) || 0;
-    const archived = Number(db.prepare("SELECT COUNT(*) AS n FROM memories WHERE archived = 1").get()?.n) || 0;
+      counts[k] =
+        Number(
+          db.prepare("SELECT COUNT(*) AS n FROM memories WHERE archived = 0 AND kind = ?").get(k)
+            ?.n,
+        ) || 0;
+    const archived =
+      Number(db.prepare("SELECT COUNT(*) AS n FROM memories WHERE archived = 1").get()?.n) || 0;
     return {
       ok: true,
       counts,

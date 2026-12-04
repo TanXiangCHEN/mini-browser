@@ -43,7 +43,10 @@ describe('failover 错误分类：只切故障，不切额度', () => {
 });
 
 describe('failover 候选链：配置层只给主进程', () => {
-  it('active 优先、只收就绪档、去重、公共视图不含 key', () => {
+  // Windows CI 上新建连接会触发 DPAPI（每次 seal 冷启动 powershell.exe），
+  // 本机 5 秒够，CI runner 上两次冷启动会超过 vitest 默认超时。
+  // 这里不是放宽门禁：只给这一个涉及密钥密封的用例更长时限，断言一条不改。
+  it('active 优先、只收就绪档、去重、公共视图不含 key', { timeout: 30000 }, () => {
     const dir = mkdtempSync(join(tmpdir(), 'mb-fo-test-'));
     try {
       const cfg = config.createAiChatConfig({ dir });

@@ -120,7 +120,11 @@ export function createSkillPacks({
       (k) => k !== "version" && k !== "enabled" && k !== "exportedAt",
     );
     if (fields.length)
-      return { ok: false, code: "BAD_MANIFEST_FIELD", msg: "技能包清单含非法字段：" + fields.join(",") };
+      return {
+        ok: false,
+        code: "BAD_MANIFEST_FIELD",
+        msg: "技能包清单含非法字段：" + fields.join(","),
+      };
     return replace({ version: payload.version, enabled: payload.enabled });
   }
 
