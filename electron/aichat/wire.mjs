@@ -28,6 +28,7 @@ import { createSources } from "../cli/sources.mjs";
 import { createPlugins } from "../cli/plugins.mjs";
 import { createBundledPlugins } from "../cli/bundled.mjs";
 import { createSkillBindings } from "../cli/skills.mjs";
+import { createMemoryStore } from "../memory/store.mjs";
 import { createDependencyManager } from "../cli/deps.mjs";
 import { createMcpServers } from "../cli/mcp-servers.mjs";
 import { createMcpClient } from "../cli/mcp-client.mjs";
@@ -60,6 +61,19 @@ export function registerAiChat({
 
   const config = createAiChatConfig({ dir: join(userDataDir(), "aichat"), onLog: log });
   const convSets = new Map(); // windowNo -> ConversationSet
+
+  // ---- 阶段3：轻量长期记忆（local-first，设备级单例）----
+  // 所有窗口共用一份记忆库，才谈得上「跨会话」；创建失败（无 SQLite 后端）时降级为空，
+  // 不抛错、不阻塞对话启动，与压缩失败的兜底纪律一致。
+  let memory = null;
+  try {
+    memory = createMemoryStore({
+      file: join(userDataDir(), "memory", "memories.db"),
+      log,
+    });
+  } catch (e) {
+    log("长期记忆不可用，已降级为不注入：" + (e?.message || e));
+  }
 
   // @ 引用本机文件：与对话同域的 IPC，统一走 uiHandler（可信来源校验）
   let localFiles = null;
@@ -216,6 +230,8 @@ export function registerAiChat({
           agentEnabled,
           cliGate,
           cliRegistry,
+          // 阶段3：只读注入本机记忆文本块；写入/删除走独立 IPC，会话本身无写入能力
+          memoryContext: memory ? () => memory.contextBlock() : () => "",
           // factory 传入的 onEvent 由 ConversationSet 包装（会自动加 convId），
           // 再由 ConversationSet 的 onEvent 统一发回该窗口，事件只发一次
           onEvent,
@@ -351,6 +367,45 @@ export function registerAiChat({
       if (!s) return { ok: false, error: "找不到当前窗口的对话会话" };
       return s.compact();
     }),
+  );
+
+  // ---- 阶段3：长期记忆审阅 / 写入 / 删除（同域可信来源校验）----
+  // 写入来源恒为 user：渲染层不能伪造 ui / import 等系统来源。
+  // 记忆库不可用时如实返回 UNAVAILABLE，不伪装成功。
+  const memoryUnavailable = () => ({
+    ok: false,
+    code: "UNAVAILABLE",
+    error: "本机长期记忆不可用（缺少 SQLite 后端）",
+  });
+  registerUiHandler(
+    "aichat:memory-list",
+    uiHandler(async ({ kind } = {}) => (memory ? memory.list({ kind }) : memoryUnavailable())),
+  );
+  registerUiHandler(
+    "aichat:memory-search",
+    uiHandler(async ({ query, kind } = {}) =>
+      memory ? memory.search(query, { kind }) : memoryUnavailable(),
+    ),
+  );
+  registerUiHandler(
+    "aichat:memory-add",
+    uiHandler(async ({ kind, text } = {}) =>
+      memory ? memory.add({ kind, text, source: "user" }) : memoryUnavailable(),
+    ),
+  );
+  registerUiHandler(
+    "aichat:memory-remove",
+    uiHandler(async ({ id } = {}) =>
+      memory ? memory.remove(id) : memoryUnavailable(),
+    ),
+  );
+  registerUiHandler(
+    "aichat:memory-clear",
+    uiHandler(async () => (memory ? memory.clear() : memoryUnavailable())),
+  );
+  registerUiHandler(
+    "aichat:memory-stats",
+    uiHandler(async () => (memory ? memory.stats() : memoryUnavailable())),
   );
   ipcMain.handle("aichat:state", (e) =>
     assertTrustedSender(e).ok ? convSetFor(windows.idForSender(e.sender))?.state() || null : null,
@@ -628,6 +683,7 @@ export function registerAiChat({
     cliSources,
     cliExecutor,
     cliHub: hub,
+    memory,
     sessionCount: () => convSets.size,
     disposeWindow: (windowId) => {
       const set = convSets.get(Number(windowId));

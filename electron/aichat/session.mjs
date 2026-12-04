@@ -492,6 +492,21 @@ export function createAiChatSession(deps = {}) {
   const emit = typeof deps.onEvent === "function" ? deps.onEvent : () => {};
   const log = typeof deps.onLog === "function" ? deps.onLog : () => {};
 
+  /**
+   * 阶段3 长期记忆：注入文本块由外部 store 提供（本模块不碰 SQLite / 文件系统）。
+   * - 只读：会话只调 contextBlock() 取文本，写入/删除走独立 IPC；
+   * - 容错：store 抛错时降级为空串，绝不影响本轮对话（与 compact 兜底同纪律）；
+   * - 每次请求取一次：跨会话可见，因为 store 是设备级单例（wire 注入）。
+   */
+  const memoryBlock = () => {
+    try {
+      const s = typeof deps.memoryContext === "function" ? deps.memoryContext() : "";
+      return s ? "\n\n" + String(s) : "";
+    } catch {
+      return "";
+    }
+  };
+
   let messages = []; // OpenAI 消息数组（不含 system）
   let running = false;
   let workEnabled = false; // 工作模式：默认关，只能 UI 开启
@@ -740,7 +755,10 @@ export function createAiChatSession(deps = {}) {
         const useTools = workEnabled && typeof deps.runAction === "function";
         // cliAnything=false 是显式回滚开关；默认走按需命令，旧 11 工具表仍保留给回归与兼容
         const cliMode = cfg.cliAnything !== false;
-        let system = CHAT_SYSTEM + (useTools ? (cliMode ? CLI_WORK_SUFFIX : WORK_SUFFIX) : "");
+        let system =
+          CHAT_SYSTEM +
+          (useTools ? (cliMode ? CLI_WORK_SUFFIX : WORK_SUFFIX) : "") +
+          memoryBlock();
         // P2：把本机探测到的软件命令补进目录（browser 已在 CLI_WORK_SUFFIX 里），按需加载细节
         if (useTools && cliMode && deps.cliRegistry) {
           const sigs = deps.cliRegistry.signatures();
@@ -895,7 +913,10 @@ export function createAiChatSession(deps = {}) {
               apiKey: cfg.apiKey || "",
               model: cfg.model,
               signal,
-              messages: [{ role: "system", content: CHAT_SYSTEM }, ...foldOldToolResults(messages)],
+              messages: [
+                { role: "system", content: CHAT_SYSTEM + memoryBlock() },
+                ...foldOldToolResults(messages),
+              ],
               temperature: 0.4,
             },
             {

@@ -232,6 +232,13 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatConvRename: (convId, title) => ipcRenderer.invoke('aichat:conv-rename', { convId, title }),
   aiChatConvRemove: (convId) => ipcRenderer.invoke('aichat:conv-remove', { convId }),
   aiChatCompact: (convId) => ipcRenderer.invoke('aichat:compact', { convId }),
+  // 阶段3 长期记忆：本机审阅 / 写入 / 删除，来源恒为 user
+  aiChatMemoryList: (kind) => ipcRenderer.invoke('aichat:memory-list', { kind }),
+  aiChatMemorySearch: (query, kind) => ipcRenderer.invoke('aichat:memory-search', { query, kind }),
+  aiChatMemoryAdd: (kind, text) => ipcRenderer.invoke('aichat:memory-add', { kind, text }),
+  aiChatMemoryRemove: (id) => ipcRenderer.invoke('aichat:memory-remove', { id }),
+  aiChatMemoryClear: () => ipcRenderer.invoke('aichat:memory-clear'),
+  aiChatMemoryStats: () => ipcRenderer.invoke('aichat:memory-stats'),
   // @ 引用本机文件：只能由用户在本机对话框挑选，渲染层不能凭路径直接读盘
   aiChatLocalList: () => ipcRenderer.invoke('aichat:local-list'),
   aiChatLocalPick: (kind) => ipcRenderer.invoke('aichat:local-pick', { kind }),

@@ -47,6 +47,13 @@ import { createAiChatWindows } from '../electron/aichat/windows.mjs';
 import { createConversationSet, clampTitle } from '../electron/aichat/conversations.mjs';
 import { registerAiChat } from '../electron/aichat/wire.mjs';
 import { registerLocalFiles, MAX_TEXT_BYTES } from '../electron/aichat/local-files.mjs';
+import {
+  createMemoryStore,
+  screenMemoryText,
+  MEMORY_KINDS,
+  MAX_CONTEXT_CHARS,
+  MAX_TEXT_CHARS,
+} from '../electron/memory/store.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1121,9 +1128,10 @@ await acheck('多窗口：会话按窗口隔离、事件只回发起窗口、关
   if (windows.idForSender({ id: 101 }) !== 1 || windows.idForSender({ id: 102 }) !== 2)
     throw new Error('IPC 发送方未映射到窗口序号');
   const dir = mkdtempSync(join(tmpdir(), 'aichat-win-'));
+  let chat = null; // 提到外层：finally 里要先关记忆库（SQLite 句柄）再删目录，否则 Windows EBUSY
   try {
     const handlers = new Map();
-    const chat = registerAiChat({
+    chat = registerAiChat({
       ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
       registerUiHandler: (name, fn) => handlers.set(name, fn),
       assertTrustedSender: () => ({ ok: true }),
@@ -1168,6 +1176,7 @@ await acheck('多窗口：会话按窗口隔离、事件只回发起窗口、关
     chat.disposeWindow(1);
     if (chat.sessionCount() !== 1) throw new Error('关窗后会话未清理');
   } finally {
+    chat?.memory?.close?.();
     rmSync(dir, { recursive: true, force: true });
   }
   return true;
@@ -2199,6 +2208,189 @@ check('P3 确认卡：通道归因 / 限时文案 / 过期状态', () => {
   has(css, '.ai-confirm.expired');
   has(pre, 'cliConfirm: (id, approve, scope, token)');
   has(probe, 'p3-gate-exp');
+  return true;
+});
+
+/* ==================== 阶段3：轻量长期记忆 ==================== */
+
+check('阶段3 记忆：三类白名单 + 敏感串 fail-closed + 长度/来源校验', () => {
+  if (MEMORY_KINDS.join(',') !== 'preference,project,task') throw new Error('记忆类别 contract 变了');
+  // 正常内容放行
+  if (!screenMemoryText('回答用简体中文').ok) throw new Error('正常偏好应放行');
+  if (!screenMemoryText('主进程行数上限 6157').ok) throw new Error('项目事实应放行');
+  // 敏感串一律拒（令牌 / Cookie / 密钥赋值 / 长 hex / 大段正文）
+  for (const bad of [
+    'key 是 sk-abcdefgh12345678',
+    'Bearer eyJhbGciOiJIUzI1NiJ9xxxx',
+    'api_key=abcd1234efgh5678',
+    'document.cookie 里取 session',
+    'Set-Cookie: sid=abcdef123456',
+    'a'.repeat(120),
+    Array.from({ length: 12 }, (_, i) => '第' + i + '行正文').join('\n'),
+  ]) {
+    if (screenMemoryText(bad).ok) throw new Error('敏感/超长内容应拒：' + bad.slice(0, 30));
+  }
+  if (screenMemoryText('   ').ok) throw new Error('空内容应拒');
+  return true;
+});
+
+await acheck('阶段3 记忆：写入带来源与时间戳，三类可按 kind 列出 / 检索 / 删除', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-memory-'));
+  try {
+    const store = createMemoryStore({ file: join(dir, 'memories.db') });
+    const a = store.add({ kind: 'preference', text: '回答用简体中文', source: 'user' });
+    const b = store.add({ kind: 'project', text: '主进程上限 6157', source: 'user' });
+    const c = store.add({ kind: 'task', text: '做完阶段3 记忆模块', source: 'user' });
+    if (!a.ok || !b.ok || !c.ok) throw new Error('三类写入应成功');
+    if (a.item.source !== 'user' || !/^\d{4}-\d{2}-\d{2}$/.test(a.item.createdAt))
+      throw new Error('写入应带来源与时间戳（日期）');
+    // 非法类别 / 无来源 / 敏感串都拒
+    if (store.add({ kind: 'evil', text: 'x', source: 'user' }).ok) throw new Error('非法类别应拒');
+    if (store.add({ kind: 'preference', text: 'x' }).ok) throw new Error('无来源应拒');
+    if (store.add({ kind: 'preference', text: 'sk-abcdefgh12345678', source: 'user' }).ok)
+      throw new Error('敏感串应拒');
+    // 分类列出
+    const prefs = store.list({ kind: 'preference' });
+    if (!prefs.ok || prefs.items.length !== 1 || prefs.items[0].text !== '回答用简体中文')
+      throw new Error('按类别列出失败');
+    // 本地关键词检索
+    const hits = store.search('6157');
+    if (!hits.ok || hits.items.length !== 1 || !/6157/.test(hits.items[0].text))
+      throw new Error('本地检索失败');
+    if (store.search('').ok) throw new Error('空检索词应拒');
+    // 注入文本块包含三类、且封顶
+    const block = store.contextBlock();
+    if (!/偏好/.test(block) || !/项目/.test(block) || !/任务/.test(block))
+      throw new Error('注入块应覆盖三类');
+    if (block.length > MAX_CONTEXT_CHARS) throw new Error('注入块超过字符上限');
+    // 删除：幂等
+    if (!store.remove(a.id).ok) throw new Error('删除应成功');
+    if (!store.remove(a.id).ok) throw new Error('重复删除也应幂等成功');
+    if (store.list().items.length !== 2) throw new Error('删除后应剩 2 条');
+    store.clear();
+    if (store.list().items.length !== 0) throw new Error('清空后应为 0 条');
+    if (store.contextBlock() !== '') throw new Error('空库注入块应为空串');
+    store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+await acheck('阶段3 记忆：跨会话注入——新会话可见旧记忆，注入失败降级不影响对话', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-memory-xsession-'));
+  try {
+    const store = createMemoryStore({ file: join(dir, 'memories.db') });
+    store.add({ kind: 'preference', text: '记住我叫阿晨', source: 'user' });
+    let seenSystem = '';
+    await withMockServer(
+      (req, res) => {
+        readJson(req, res, (parsed) => {
+          seenSystem = String(parsed.messages?.find((m) => m.role === 'system')?.content || '');
+          sseReply(res, [{ choices: [{ delta: { content: '好的' } }] }]);
+        });
+      },
+      async (base) => {
+        // 用两个独立 session 模拟跨会话：注入的是同一份 store
+        for (let i = 0; i < 2; i++) {
+          const session = createAiChatSession({
+            config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+            memoryContext: () => store.contextBlock(),
+            activeWc: null,
+            runAction: null,
+            onEvent: () => {},
+          });
+          const r = await session.send({ text: '我是谁', withPage: false });
+          if (!r.ok) throw new Error('send 失败：' + r.error);
+          if (!/记住我叫阿晨/.test(seenSystem)) throw new Error('system 未注入跨会话记忆');
+        }
+        // store 抛错时降级为空串，对话仍成功
+        const degraded = createAiChatSession({
+          config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+          memoryContext: () => {
+            throw new Error('store down');
+          },
+          activeWc: null,
+          runAction: null,
+          onEvent: () => {},
+        });
+        const d = await degraded.send({ text: '你好', withPage: false });
+        if (!d.ok) throw new Error('记忆注入失败不应影响对话');
+      },
+    );
+    store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+await acheck('阶段3 记忆：IPC 端到端 list→add→remove→clear，来源恒为 user 不可伪造', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-memory-ipc-'));
+  const events = [];
+  const contexts = new Map([
+    [
+      1,
+      {
+        windowNo: 1,
+        win: { isDestroyed: () => false, webContents: { send: (c, p) => events.push([c, p]) } },
+      },
+    ],
+  ]);
+  const windows = createAiChatWindows({ windowContexts: contexts, activeWindowId: () => 1 });
+  let chat = null;
+  try {
+    const handlers = new Map();
+    chat = registerAiChat({
+      ipcMain: { handle: (name, fn) => handlers.set(name, fn) },
+      registerUiHandler: (name, fn) => handlers.set(name, fn),
+      assertTrustedSender: () => ({ ok: true }),
+      windows,
+      userDataDir: () => dir,
+      activeWc: () => null,
+      runAction: null,
+    });
+    const call = (name, arg) => handlers.get(name)({ sender: { id: 101 }, trusted: true }, arg || {});
+    const st0 = await call('aichat:memory-stats');
+    if (!st0.ok || st0.total !== 0) throw new Error('初始记忆应为空');
+    const added = await call('aichat:memory-add', { kind: 'preference', text: '偏好辣', source: 'import' });
+    if (!added.ok || added.item.source !== 'user')
+      throw new Error('IPC 写入来源应恒为 user，不得采信渲染层传入的 source');
+    const listed = await call('aichat:memory-list', { kind: 'preference' });
+    if (!listed.ok || listed.items.length !== 1) throw new Error('IPC 列出失败');
+    const searched = await call('aichat:memory-search', { query: '辣' });
+    if (!searched.ok || searched.items.length !== 1) throw new Error('IPC 检索失败');
+    if (!(await call('aichat:memory-remove', { id: added.id })).ok) throw new Error('IPC 删除失败');
+    if (!(await call('aichat:memory-clear')).ok) throw new Error('IPC 清空失败');
+    const st1 = await call('aichat:memory-stats');
+    if (st1.total !== 0) throw new Error('清空后总数应为 0');
+    chat.disposeWindow(1);
+  } finally {
+    chat?.memory?.close?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+check('阶段3 接线：session 注入点 / wire IPC / preload API / main.mjs 行数未增长', () => {
+  const session = read('electron/aichat/session.mjs');
+  const wire = read('electron/aichat/wire.mjs');
+  const pre = read('electron/preload.cjs');
+  const store = read('electron/memory/store.mjs');
+  has(session, 'memoryBlock()');
+  has(session, 'deps.memoryContext');
+  has(wire, 'createMemoryStore');
+  has(wire, 'memoryContext: memory');
+  has(wire, '"aichat:memory-list"');
+  has(wire, '"aichat:memory-add"');
+  has(wire, '"aichat:memory-remove"');
+  has(pre, 'aiChatMemoryAdd:');
+  has(pre, 'aiChatMemoryRemove:');
+  has(store, 'openDatabase'); // 复用 roundtable/sqlite.mjs 适配层
+  has(store, '零外发'); // 设计纪律落在注释里
+  // 行数棘轮：记忆模块独立成文件，main.mjs 不因阶段3 增行
+  const mainLines = read('electron/main.mjs').split('\n').length;
+  if (mainLines >= 6157) throw new Error('main.mjs 行数超限：' + mainLines);
   return true;
 });
 
