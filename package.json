@@ -87,6 +87,7 @@
     "agent:ctl": "node electron/agent/cli.mjs",
     "agent:check": "node scripts/check-agent.mjs",
     "aichat:check": "node scripts/check-aichat.mjs",
+    "failover:ui": "node scripts/check-failover-ui.mjs",
     "cli:check": "node scripts/check-cli-anything.mjs",
     "cli:shell:e2e": "node scripts/check-cli-shell-e2e.mjs",
     "scholar:check": "node scripts/check-scholar.mjs",

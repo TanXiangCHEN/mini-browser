@@ -41,6 +41,19 @@
 - 主档 429+1302 → 直接抛额度错误，备用命中 **0** 次。
 - 停止后立即 abort → 备用命中 **0** 次；单连接链走原路径、零事件。
 
+## 4b. 真机 UI 闭环（2026-12-04 追加，用户指定口径）
+
+上面的 mock 证据是脚本级；按用户「先把阶段1跑通」的要求，补了一次**真实 UI + 真实主进程链路**的闭环验证，不动打包：
+
+- 脚本：`npm run failover:ui`（`scripts/check-failover-ui.mjs` 驱动 + `scripts/failover-ui-child.mjs` Electron 子进程）
+- 真实 `index.html/app.js/preload` + 真实 `registerAiChat`（wire → session → client），隔离 userData；两个 mock SSE 端点在 Electron 进程内起（本会话沙箱对 spawned 子进程网络隔离，跨进程 server 连不上）
+- 经真实 IPC 配双连接 → UI 点发送 → 主档 503 → 切备用 → UI 显示切换提示 +「来自备用」
+- **11/11 判据 true**：notice 含 `SERVER_ERROR`、主备各命中 1 次且各用自身 key、publicState/事件流不泄 key、截图可见切换提示与回复
+- 产物：`release/failover-ui-evidence/`（截图 + 证据 JSON）
+- 详细见 `MiniBrowser-阶段1-failover真机UI闭环验证报告-20261204.md`
+
+沙箱排障记录：宿主 `ELECTRON_RUN_AS_NODE=1` 会让 electron.exe 退化成纯 Node（spawn 时删除）；Chromium 不读 `NO_PROXY`（加 `--no-proxy-server`）；spawn 子进程网络隔离（mock 移入同进程）。
+
 ## 5. 边界与未收口
 
 - 未打包、未安装：本阶段只做源码 + 门禁验证。当前安装版仍是 0.1.122（不含本阶段改动）。
