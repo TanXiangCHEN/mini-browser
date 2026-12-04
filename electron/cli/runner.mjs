@@ -46,6 +46,49 @@ const TEMPLATES = Object.freeze({
   },
   "blender.version": { exe: "blender", args: ["--version"], capture: true, capability: "read" },
   "gimp.version": { exe: "gimp", args: ["--version"], capture: true, capability: "read" },
+  // P3 受控只读命令：PowerShell 只作固定脚本的承载，模型只能选「哪条命令」，
+  // 不能拼脚本、不能给 exe、不能给路径字面量。脚本零引号（execFile argv 直传，
+  // 不经 shell），& { } 块保证第 2 个参数绑定为 $args[0]；needFile 的路径仍走白名单。
+  // 只读语义：PowerShell 版本 / 系统信息 / 白名单目录下的文件名（最多 20 项）。
+  "shell.version": {
+    exe: "powershell.exe",
+    args: [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& { $PSVersionTable.PSVersion.ToString() }",
+    ],
+    capture: true,
+    capability: "read",
+    timeoutMs: 8000,
+  },
+  "shell.info": {
+    exe: "powershell.exe",
+    args: [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& { (Get-CimInstance Win32_OperatingSystem).Caption; $PSVersionTable.PSVersion.ToString() }",
+    ],
+    capture: true,
+    capability: "read",
+    timeoutMs: 8000,
+  },
+  "shell.list": {
+    exe: "powershell.exe",
+    args: (t) => [
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& { Get-ChildItem -LiteralPath $args[0] -File | Select-Object -First 20 -ExpandProperty Name }",
+      t.file,
+    ],
+    needFile: true,
+    readOnly: true, // 只读：@ 仅作入参，不建沙箱目录也不报输出目录
+    capture: true,
+    capability: "read",
+    timeoutMs: 8000,
+  },
   // 内置插件 Local Whisper：固定转写代码 + 隔离 venv 解释器（由 resolveExe 注入），
   // 不接受页面/模型传 exe 或任意代码；依赖未探测到时命令不暴露给模型。
   "whisper.transcribe": {
@@ -180,7 +223,8 @@ export function createLocalRunner({
           msg: "该 @ 引用不在本机白名单内，请重新选择文件",
         };
     }
-    const outDir = tpl.needFile ? temp(task?.source, task?.id) : null;
+    // 只读模板（如 shell.list）虽带 @ 引用，但不产出沙箱文件，不建/不报输出目录。
+    const outDir = tpl.needFile && !tpl.readOnly ? temp(task?.source, task?.id) : null;
     let args;
     try {
       args =

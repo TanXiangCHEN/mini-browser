@@ -560,6 +560,99 @@ await acheck('本机执行器：命令模板固定，@ 引用只认白名单，�
   return true;
 });
 
+check('P3 受控只读：shell 三条命令全只读、路径只认白名单、无任意脚本入口', async () => {
+  const app = appById('shell');
+  if (!app || app.probe?.target !== 'powershell.exe')
+    throw new Error('shell app 未注册或探测目标错');
+  const cmds = Object.keys(app.commands || {})
+    .sort()
+    .join(',');
+  if (cmds !== 'info,list,version') throw new Error('shell 命令集不符：' + cmds);
+  for (const [name, def] of Object.entries(app.commands)) {
+    if (def.mutating !== false) throw new Error(name + ' 应为只读');
+  }
+  if (!app.commands.list.refArg) throw new Error('shell list 应要求 @ 引用');
+  const shellDef = SOFTWARE.find((s) => s.id === 'shell');
+  if (!shellDef) throw new Error('SOFTWARE 缺 shell');
+  return true;
+});
+
+await acheck('P3 受控只读执行：固定脚本 + @ 白名单路径，任意命令/越权引用拒绝', async () => {
+  const seen = [];
+  const allow = new Map([['data', 'C:/users/me/data']]);
+  const runner = createLocalRunner({
+    resolveRef: (t) => allow.get(String(t)) || null,
+    execFile: (cmd, args, opts, cb) => {
+      seen.push({ cmd, args });
+      cb(null, '5.1.26100 | Windows 11', '');
+    },
+    spawn: () => ({ unref() {} }),
+  });
+  const ver = await runner.run({ app: 'shell', cmd: 'version', argv: [] });
+  if (!ver.ok || !String(ver.text).includes('5.1')) throw new Error('shell version 失败');
+  if (seen[0].cmd !== 'powershell.exe') throw new Error('exe 必须来自模板常量');
+  if (!String(seen[0].args.join(' ')).includes('-Command'))
+    throw new Error('脚本必须走 -Command 常量');
+  const info = await runner.run({ app: 'shell', cmd: 'info', argv: [] });
+  if (!info.ok) throw new Error('shell info 失败');
+  const list = await runner.run({ app: 'shell', cmd: 'list', argv: ['@data'] });
+  if (!list.ok || !seen.at(-1).args.includes('C:/users/me/data'))
+    throw new Error('白名单路径未绑定');
+  if (!seen.at(-1).args.some((a) => String(a).startsWith('& { '))) throw new Error('脚本块未包装');
+  if (String(list.text).includes('输出目录')) throw new Error('只读命令不应报沙箱输出目录');
+  const bad = await runner.run({ app: 'shell', cmd: 'list', argv: ['@evil'] });
+  if (bad.code !== 'REF_NOT_ALLOWED') throw new Error('越权 @ 应拒绝');
+  // 能力矩阵：三条都必须判为 read → 不进确认闸
+  const caps = { 'shell.version': 'read', 'shell.info': 'read', 'shell.list': 'read' };
+  for (const target of Object.keys(caps)) {
+    const c = capabilityFor({
+      kind: 'local',
+      target,
+      declaredMutating: false,
+      targetCapabilities: runner.templates,
+    });
+    if (c !== 'read') throw new Error(target + ' 能力应为 read，实际 ' + c);
+  }
+  const gate = createCliGate({ run: (t) => runner.run(t) });
+  const direct = await gate.submit({
+    app: 'shell',
+    cmd: 'info',
+    source: 'local',
+    capability: 'read',
+    task: { app: 'shell', cmd: 'info' },
+  });
+  if (direct.pending || direct.ok !== true) throw new Error('只读命令应直跑不进闸');
+  return true;
+});
+
+check('P3 收口：无 shell:run / 任意命令写入模板，tokenize 仍拒 shell 元字符', () => {
+  const src = read('electron/cli/runner.mjs');
+  const reg = read('electron/cli/registry.mjs');
+  if (/shell:\s*run|shell_run/.test(src + reg)) throw new Error('不得出现任意 shell:run 命令');
+  if (/command\s*[:=]\s*(argv|input|p\.command)/.test(src)) throw new Error('不得把输入拼进命令');
+  for (const s of ['dir | sort', 'type x > y', 'echo $(whoami)']) {
+    let rejected = false;
+    try {
+      parseCommand(s);
+    } catch (e) {
+      rejected = e.code === 'SHELL_REJECTED';
+    }
+    if (!rejected) throw new Error('shell 元字符未拒绝：' + s);
+  }
+  // 没有元字符也要拒绝：未知 app / 未知命令一律不执行（cmd /c calc 之流）。
+  // 注意 & 单字符是 URL 查询串的有意例外，a && b 走「未知 app」拒绝而非 SHELL_REJECTED。
+  for (const s of ['cmd /c calc', 'powershell -Command whoami', 'a && b']) {
+    let rejected = false;
+    try {
+      parseCommand(s, createRegistry({ probe: async () => true }));
+    } catch (e) {
+      rejected = !!e.code;
+    }
+    if (!rejected) throw new Error('未知外部命令未拒绝：' + s);
+  }
+  return true;
+});
+
 await acheck('执行器路由：本机 app 命令进闸、cli_result 读终态、cli_help 列安装项', async () => {
   const reg = createRegistry({ probe: async () => true });
   await reg.refresh();

@@ -53,6 +53,18 @@ export const SOFTWARE = Object.freeze([
       version: { mutating: false, label: "查看 GIMP 版本" },
     },
   },
+  {
+    // P3 受控只读命令：PowerShell 只承载固定只读脚本，不开放任意命令。
+    // 三条全部 mutating:false（只读直跑，不进确认闸）；无写/安装/系统级命令。
+    id: "shell",
+    label: "本机只读信息",
+    probe: { kind: "where", target: "powershell.exe" },
+    commands: {
+      version: { mutating: false, label: "查看 PowerShell 版本（只读）" },
+      info: { mutating: false, label: "查看系统信息（只读）" },
+      list: { mutating: false, label: "列出所选目录下的文件名（只读）", refArg: true },
+    },
+  },
 ]);
 
 const BY_ID = new Map(SOFTWARE.map((s) => [s.id, s]));
