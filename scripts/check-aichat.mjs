@@ -28,6 +28,8 @@ import {
   toolCallsFromMessage,
   chatCompletionsUrl,
   chatCompletion,
+  chatCompletionWithFailover,
+  failoverErrorOf,
   rateLimitKind,
   errorCodeOf,
   retryDelayMs,
@@ -363,6 +365,204 @@ await acheck('额度类错误不重试：1302 余额不足立即失败', async (
   );
   return true;
 });
+
+/* ==================== 2b. failover（只切故障，不切额度） ==================== */
+
+await acheck('failover：首个端点 5xx → 自动切备用并拿到回复，事件不泄 key', async () => {
+  let backupHits = 0;
+  let primaryHits = 0;
+  let seenAuth = '';
+  await withMockServer(
+    (req, res) => {
+      backupHits++;
+      seenAuth = String(req.headers.authorization || '');
+      readJson(req, res, (parsed) => {
+        sseReply(res, [
+          { choices: [{ delta: { content: '来自备用' } }] },
+          { choices: [{ delta: {}, finish_reason: 'stop' }] },
+        ]);
+      });
+    },
+    async (backup) => {
+      await withMockServer(
+        (_req, res) => {
+          primaryHits++;
+          res.writeHead(503).end('{"message":"service unavailable"}');
+        },
+        async (primary) => {
+          const events = [];
+          const r = await chatCompletionWithFailover(
+            {
+              chain: [
+                { endpoint: primary, apiKey: 'sk-primary-secret', model: 'm1', label: '主档' },
+                { endpoint: backup, apiKey: 'sk-backup-secret', model: 'm2', label: '备用档' },
+              ],
+              messages: [{ role: 'user', content: 'hi' }],
+              retry: { max: 0, baseMs: 0 },
+              signal: undefined,
+            },
+            { onFailover: (i) => events.push(i) },
+          );
+          if (r.text !== '来自备用') throw new Error('备用档回复未取到：' + r.text);
+          if (primaryHits !== 1 || backupHits !== 1) throw new Error('端点命中数不对');
+          if (seenAuth !== 'Bearer sk-backup-secret') throw new Error('备用档未用自身 key');
+          const switched = events.find((e) => e.type === 'switched');
+          if (!switched || switched.reason !== 'SERVER_ERROR') throw new Error('切换事件缺失');
+          if (JSON.stringify(events).includes('sk-')) throw new Error('切换事件泄露 key');
+        },
+      );
+    },
+  );
+  return true;
+});
+
+await acheck('failover：额度用尽不切备用，直接抛原有额度错误（费用边界）', async () => {
+  let backupHits = 0;
+  await withMockServer(
+    (_req, res) => {
+      backupHits++;
+      sseReply(res, [{ choices: [{ delta: { content: '不该切到这里' } }] }]);
+    },
+    async (backup) => {
+      await withMockServer(
+        (_req, res) => {
+          res.writeHead(429).end('{"code":1302,"message":"余额不足"}');
+        },
+        async (primary) => {
+          let msg = '';
+          try {
+            await chatCompletionWithFailover(
+              {
+                chain: [
+                  { endpoint: primary, apiKey: '', model: 'm1' },
+                  { endpoint: backup, apiKey: '', model: 'm2' },
+                ],
+                messages: [],
+                retry: { max: 0, baseMs: 0 },
+              },
+              {},
+            );
+          } catch (e) {
+            msg = String(e?.message || e);
+          }
+          if (!msg.includes('额度')) throw new Error('应保留额度错误：' + msg);
+          if (backupHits !== 0) throw new Error('额度类不得切备用，实际切了 ' + backupHits + ' 次');
+        },
+      );
+    },
+  );
+  return true;
+});
+
+await acheck('failover：用户主动停止不切、单连接退化为原行为、锁定档位复用', async () => {
+  // 停止：首个端点挂起后立即 abort，不切备用
+  let backupHits = 0;
+  await withMockServer(
+    (_req, res) => {
+      backupHits++;
+      sseReply(res, [{ choices: [{ delta: { content: '不该出现' } }] }]);
+    },
+    async (backup) => {
+      const controller = new AbortController();
+      await withMockServer(
+        (_req, res) => {
+          setTimeout(() => {
+            res.writeHead(500).end('boom');
+          }, 400);
+        },
+        async (primary) => {
+          const p = { promise: null };
+          const run = chatCompletionWithFailover(
+            {
+              chain: [
+                { endpoint: primary, apiKey: '', model: 'm1' },
+                { endpoint: backup, apiKey: '', model: 'm2' },
+              ],
+              messages: [],
+              retry: { max: 0, baseMs: 0 },
+              signal: controller.signal,
+            },
+            {},
+          );
+          controller.abort();
+          try {
+            await run;
+          } catch {}
+          if (backupHits !== 0) throw new Error('停止后不得切备用');
+        },
+      );
+    },
+  );
+  // 单连接：完全等价于 chatCompletion，不发 failover 事件
+  const events = [];
+  let single = null;
+  await withMockServer(
+    (_req, res) => sseReply(res, [{ choices: [{ delta: { content: '单档' } }] }]),
+    async (base) => {
+      single = await chatCompletionWithFailover(
+        { chain: [{ endpoint: base, apiKey: '', model: 'm' }], messages: [] },
+        { onFailover: (i) => events.push(i) },
+      );
+    },
+  );
+  if (single.text !== '单档' || events.length !== 0) throw new Error('单连接行为改变');
+  // 纯函数：故障可切、额度/停止/400 不可切
+  if (!failoverErrorOf({ code: 'SERVER_ERROR' }).switchable) throw new Error('5xx 应可切');
+  if (!failoverErrorOf({ message: '连不上模型服务：x' }).switchable)
+    throw new Error('网络错应可切');
+  if (failoverErrorOf({ code: 'QUOTA_EXHAUSTED' }).switchable) throw new Error('额度不可切');
+  if (failoverErrorOf({ code: 'ABORTED' }).switchable) throw new Error('停止不可切');
+  if (failoverErrorOf({ code: 'BAD_REQUEST' }).switchable) throw new Error('400 不可切');
+  return true;
+});
+
+await acheck(
+  'failover 配置：候选链 active 优先、去重、不含不可用档、key 仅主进程可见',
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'mb-failover-'));
+    try {
+      const cfg = createAiChatConfig({ dir });
+      cfg.update({
+        connection: {
+          id: 'a',
+          label: 'A',
+          endpoint: 'https://a.example/v1',
+          models: [{ id: 'm-a' }],
+          apiKey: 'sk-a-secret',
+        },
+      });
+      cfg.update({
+        connection: {
+          id: 'b',
+          label: 'B',
+          endpoint: 'https://b.example/v1',
+          models: [{ id: 'm-b' }],
+          apiKey: 'sk-b-secret',
+        },
+      });
+      cfg.update({ connection: { id: 'bad', label: 'Bad', endpoint: 'https://bad.example/v1' } });
+      const chain = cfg.failoverChain();
+      if (chain.length !== 2) throw new Error('候选链应只含两条可用档，实际 ' + chain.length);
+      if (!chain[0].isActive || chain[0].label !== 'A') throw new Error('active 应排第一');
+      if (chain[1].label !== 'B') throw new Error('其余按配置顺序');
+      if (chain[0].apiKey !== 'sk-a-secret') throw new Error('主进程链应含明文 key');
+      const publicState = cfg.publicState();
+      if (JSON.stringify(publicState).includes('sk-a-secret')) throw new Error('公共视图泄露 key');
+      // 单连接配置：链长为 1
+      const dir2 = mkdtempSync(join(tmpdir(), 'mb-failover-one-'));
+      try {
+        const cfg2 = createAiChatConfig({ dir: dir2 });
+        cfg2.update({ endpoint: 'http://127.0.0.1:11434/v1', model: 'qwen' });
+        if (cfg2.failoverChain().length !== 1) throw new Error('单连接链长应为 1');
+      } finally {
+        rmSync(dir2, { recursive: true, force: true });
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    return true;
+  },
+);
 
 await acheck('会话：引用当前页把正文带进用户消息', async () => {
   let seenUser = '';
@@ -819,7 +1019,7 @@ check('上下文压缩：阈值与保留条数为单一常量，自动/手动共
   has(s, 'export const COMPACT_THRESHOLD = 16');
   hasRe(s, /messages\.length >= COMPACT_THRESHOLD/); // 自动触发
   hasRe(s, /async function compact\(\)/); // 手动触发
-  has(s, 'compactMessages(messages, chatCompletion, cfg, signal)'); // 共用同一实现，且可被停止中断
+  has(s, 'compactMessages(messages, callModel, cfg, signal)'); // 共用同一实现，且可被停止中断（callModel 是无 failover 链时的 chatCompletion 包装）
   return true;
 });
 
@@ -1046,7 +1246,7 @@ check('aichat/wire.mjs：IPC 注册齐全且过可信来源校验', () => {
   // secrets（含明文 key）只能出现在一处：喂给会话的 config 回调；不得出现在 sendToUI 参数里
   const secretUses = s.match(/config\.secrets\(\)/g) || [];
   if (secretUses.length !== 1) throw new Error('secrets 应只被会话 config 回调使用一次');
-  has(s, 'config: () => config.secrets()');
+  has(s, 'config: () => ({ ...config.secrets(), chain: config.failoverChain() })');
   has(s, 'agentEnabled,'); // 注入驾驶模式查询，用于工作模式互斥
   if (!/if \(on\)[\s\S]{0,500}agentEnabled/.test(read('electron/aichat/session.mjs')))
     throw new Error('工作模式开启前必须检查驾驶模式');

@@ -16,7 +16,7 @@
  *
  * 本模块不碰 Electron（activeWc / runAction 都是注入的依赖），便于纯 Node 自检。
  */
-import { chatCompletion } from "./client.mjs";
+import { chatCompletion, chatCompletionWithFailover } from "./client.mjs";
 import { readPageContext } from "../agent/context.mjs";
 import { CLI_TOOL_DEFS, CLI_TOOL_NAMES, compactCatalog } from "../cli/catalog.mjs";
 import { createCliExecutor } from "../cli/executor.mjs";
@@ -355,6 +355,7 @@ export async function compactMessages(messages, chatFn, cfg, signal) {
     endpoint: cfg.endpoint,
     apiKey: cfg.apiKey || "",
     model: cfg.model,
+    chain: cfg.chain,
     signal,
     messages: [
       { role: "system", content: COMPACT_SYSTEM },
@@ -498,6 +499,7 @@ export function createAiChatSession(deps = {}) {
   const linkedTabs = new Map(); // tabId -> { title, url }：本轮对话读过/操作过的网页
   const failures = new Map(); // 失败动作签名 -> 次数：防止模型对同一个错误反复重试烧 token
   let usage = emptyUsage(); // 本会话累计 token（端点支持 usage 时才有数据）
+  let modelIndex = 0; // failover：本会话当前锁定档位（config 候选链下标，不持久化）
   const cli =
     typeof deps.runAction === "function"
       ? createCliExecutor({
@@ -507,6 +509,36 @@ export function createAiChatSession(deps = {}) {
           timeoutMs: TOOL_TIMEOUT_MS,
         })
       : null;
+
+  /**
+   * 统一模型调用入口：注入了候选链就走 failover，否则完全走原来的单 endpoint 路径。
+   * - 成功时记录锁定档位（会话内有效，不改持久化配置），下一轮优先从该档开始；
+   * - 切换事件只带 label 与原因，不含 endpoint / key，UI 用 notice 显示一句人话。
+   */
+  function callModel(p, opts = {}) {
+    const chain = Array.isArray(p.chain) ? p.chain : null;
+    if (!chain || chain.length <= 1) return chatCompletion({ ...p, chain: undefined }, opts);
+    return chatCompletionWithFailover(
+      { ...p, chain, startIndex: modelIndex },
+      {
+        ...opts,
+        onFailover: (info) => {
+          if (info.type === "used") {
+            modelIndex = Number(info.index) || 0;
+            return;
+          }
+          if (info.type === "switched") {
+            emit({
+              type: "notice",
+              text: `模型连接已切换：${info.from} → ${info.to}（${info.reason}）`,
+            });
+            log(`模型 failover：${info.from} → ${info.to}，原因 ${info.reason}`);
+          }
+          if (typeof opts.onFailover === "function") opts.onFailover(info);
+        },
+      },
+    );
+  }
 
   /** 把当前活动标签登记为「参与本对话」，推给 UI 画特效。tabId 由注入的 deps.tabId 提供 */
   function linkCurrentTab(reason) {
@@ -639,7 +671,7 @@ export function createAiChatSession(deps = {}) {
       // 0) 自动上下文压缩：历史过长时先压成摘要；失败/被中断则回退到裁剪，绝不影响本轮对话
       if (messages.length >= COMPACT_THRESHOLD) {
         try {
-          const r = await compactMessages(messages, chatCompletion, cfg, signal);
+          const r = await compactMessages(messages, callModel, cfg, signal);
           if (r.ok && !signal.aborted) {
             messages = r.messages;
             log(`上下文已自动压缩：${r.before} → ${r.after} 条`);
@@ -722,8 +754,9 @@ export function createAiChatSession(deps = {}) {
         messages = foldOldToolResults(messages);
         let r;
         try {
-          r = await chatCompletion(
+          r = await callModel(
             {
+              chain: cfg.chain,
               endpoint: cfg.endpoint,
               apiKey: cfg.apiKey || "",
               model: cfg.model,
@@ -855,8 +888,9 @@ export function createAiChatSession(deps = {}) {
           "不要再调用工具。如果信息不足，直说还缺什么。";
         messages.push({ role: "user", content: summaryPrompt });
         try {
-          const r = await chatCompletion(
+          const r = await callModel(
             {
+              chain: cfg.chain,
               endpoint: cfg.endpoint,
               apiKey: cfg.apiKey || "",
               model: cfg.model,
@@ -933,7 +967,7 @@ export function createAiChatSession(deps = {}) {
     if (messages.length <= COMPACT_KEEP)
       return { ok: false, error: `对话才 ${messages.length} 条，无需压缩` };
     try {
-      const r = await compactMessages(messages, chatCompletion, cfg);
+      const r = await compactMessages(messages, callModel, cfg);
       if (!r.ok) return { ok: false, error: "对话太短，无需压缩" };
       messages = r.messages;
       emit({ type: "compact", before: r.before, after: r.after, auto: false });

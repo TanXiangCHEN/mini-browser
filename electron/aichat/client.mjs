@@ -63,6 +63,46 @@ export function retryDelayMs(attempt, seed = 0.5) {
   return Math.round(capped * jitter);
 }
 
+/**
+ * 给错误打上结构化 code（消息文案保持原样，不影响既有 UI 与测试）。
+ * failover 包装层只读这个 code 决定是否切换，不靠匹配中文文案猜测。
+ */
+function taggedError(code, message) {
+  const e = new Error(message);
+  e.code = code;
+  return e;
+}
+
+/** HTTP 失败对应的 failover code：只有 401/403/5xx 可切，额度/限流/400 不可切 */
+function failoverCodeFor(status, kind) {
+  if (status === 401 || status === 403) return "AUTH_FAILED";
+  if (status === 404) return "ENDPOINT_NOT_FOUND";
+  if (status === 400) return "BAD_REQUEST";
+  if (kind?.kind === "quota") return "QUOTA_EXHAUSTED";
+  if (status === 429 || kind?.kind === "retry") return "RATE_LIMITED";
+  if (status >= 500) return "SERVER_ERROR";
+  return "HTTP_ERROR";
+}
+
+/**
+ * 判断一个失败是否值得切到下一条连接。
+ * 只切「故障」：网络错/超时/5xx/认证失效/端点路径不存在（404，换 provider 可能就好了）。
+ * 不切：额度用尽、限流已重试耗尽、400 参数不支持、用户主动停止——这些换一条也不会更好，
+ * 且额度类切换可能带来未预期的费用。
+ */
+export function failoverErrorOf(err) {
+  const code = String(err?.code || "");
+  const msg = String(err?.message || "");
+  if (code === "ABORTED" || /已停止/.test(msg)) return { switchable: false, code: "ABORTED" };
+  if (code === "TIMEOUT" || /请求超时/.test(msg)) return { switchable: true, code: "TIMEOUT" };
+  if (code === "NETWORK" || /连不上模型服务/.test(msg))
+    return { switchable: true, code: "NETWORK" };
+  if (code === "AUTH_FAILED") return { switchable: true, code };
+  if (code === "ENDPOINT_NOT_FOUND") return { switchable: true, code };
+  if (code === "SERVER_ERROR") return { switchable: true, code };
+  return { switchable: false, code: code || "NON_SWITCHABLE" };
+}
+
 /** 可中断的等待：用户点「停止」时立即返回，不干等到退避结束 */
 function abortableSleep(ms, signal) {
   return new Promise((resolve) => {
@@ -202,9 +242,9 @@ export async function chatCompletion(p, { onDelta, onRetry, onUsage } = {}) {
       try {
         res = await requestOnce();
       } catch (e) {
-        if (ctrl.signal.aborted && outer?.aborted) throw new Error("已停止");
-        if (ctrl.signal.aborted) throw new Error("请求超时（120 秒无响应）");
-        throw new Error("连不上模型服务：" + (e?.message || e));
+        if (ctrl.signal.aborted && outer?.aborted) throw taggedError("ABORTED", "已停止");
+        if (ctrl.signal.aborted) throw taggedError("TIMEOUT", "请求超时（120 秒无响应）");
+        throw taggedError("NETWORK", "连不上模型服务：" + (e?.message || e));
       }
       if (res.ok) break;
 
@@ -221,10 +261,13 @@ export async function chatCompletion(p, { onDelta, onRetry, onUsage } = {}) {
           } catch {}
         }
         await sleep(waitMs, ctrl.signal);
-        if (outer?.aborted) throw new Error("已停止");
+        if (outer?.aborted) throw taggedError("ABORTED", "已停止");
         continue;
       }
-      throw new Error(classifyHttpError(res.status, detail, kind));
+      throw taggedError(
+        failoverCodeFor(res.status, kind),
+        classifyHttpError(res.status, detail, kind),
+      );
     }
 
     const contentType = String(res.headers.get("content-type") || "");
@@ -257,7 +300,14 @@ export async function chatCompletion(p, { onDelta, onRetry, onUsage } = {}) {
       const decoder = new TextDecoder();
       let buffer = "";
       for (;;) {
-        const { done, value } = await reader.read();
+        let chunk;
+        try {
+          chunk = await reader.read();
+        } catch (e) {
+          if (ctrl.signal.aborted && outer?.aborted) throw taggedError("ABORTED", "已停止");
+          throw taggedError("NETWORK", "读取模型回复中断：" + (e?.message || e));
+        }
+        const { done, value } = chunk;
         if (done) break;
         buffer += decoder.decode(value, { stream: true });
         if (buffer.length > MAX_SSE_LINE * 4) throw new Error("端点返回异常（超长数据）");
@@ -302,6 +352,85 @@ export async function chatCompletion(p, { onDelta, onRetry, onUsage } = {}) {
     clearTimeout(timer);
     if (outer) outer.removeEventListener("abort", onAbort);
   }
+}
+
+/**
+ * 多连接 failover：按有序候选链依次尝试，遇到「故障类」错误切下一条。
+ *
+ * 三条不可越过的边界：
+ *   1. 只在【请求阶段、尚未发出任何正文】失败时切换——流中途断开若切换会让
+ *      用户看到两段拼接的正文，这种失败按原样抛出；
+ *   2. 额度用尽 / 限流耗尽 / 400 / 用户主动停止一律不切（见 failoverErrorOf）；
+ *   3. 候选链长度 ≤1 时退化为单次 chatCompletion，单连接行为完全不变。
+ *
+ * @param {object} p 同 chatCompletion，另加：
+ *   chain: [{ endpoint, apiKey, model, id?, label? }] 有序候选（active 优先）；
+ *   startIndex: 上次成功的档位下标，本轮从它开始（会话内锁定，不改持久化配置）。
+ * @param {object} opts 同 chatCompletion，另加 onFailover(info) 切换事件。
+ */
+export async function chatCompletionWithFailover(p, opts = {}) {
+  const chain = Array.isArray(p?.chain) ? p.chain.filter((c) => c && c.endpoint && c.model) : [];
+  if (chain.length <= 1) {
+    const only = chain[0] || p;
+    return chatCompletion(
+      { ...p, endpoint: only.endpoint, apiKey: only.apiKey, model: only.model },
+      opts,
+    );
+  }
+
+  const { onDelta, onFailover, ...restOpts } = opts;
+  const n = chain.length;
+  const start = Math.max(0, Math.min(n - 1, Number(p.startIndex) || 0));
+  // 旋转：上次成功档排第一，其余按原顺序兜底，保证每档一轮且只一轮
+  const order = [...chain.slice(start), ...chain.slice(0, start)];
+
+  let lastErr = null;
+  for (let i = 0; i < order.length; i++) {
+    const cand = order[i];
+    const realIndex = (start + i) % n;
+    let emitted = false;
+    try {
+      const r = await chatCompletion(
+        {
+          ...p,
+          endpoint: cand.endpoint,
+          apiKey: cand.apiKey || "",
+          model: cand.model,
+          chain: undefined,
+          startIndex: undefined,
+        },
+        {
+          ...restOpts,
+          onDelta: (d) => {
+            if (d) emitted = true;
+            if (typeof onDelta === "function") onDelta(d);
+          },
+        },
+      );
+      if (typeof onFailover === "function") {
+        try {
+          onFailover({ type: "used", index: realIndex, label: cand.label || cand.id || "" });
+        } catch {}
+      }
+      return r;
+    } catch (e) {
+      lastErr = e;
+      const verdict = failoverErrorOf(e);
+      const next = order[i + 1];
+      if (!next || !verdict.switchable || emitted || p?.signal?.aborted) throw e;
+      if (typeof onFailover === "function") {
+        try {
+          onFailover({
+            type: "switched",
+            from: cand.label || cand.id || "#" + i,
+            to: next.label || next.id || "#" + (i + 1),
+            reason: verdict.code,
+          });
+        } catch {}
+      }
+    }
+  }
+  throw lastErr || new Error("所有模型连接均不可用");
 }
 
 function classifyHttpError(status, detail, kind) {

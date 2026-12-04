@@ -474,6 +474,42 @@ export function createAiChatConfig({ dir, onLog } = {}) {
       : { endpoint: "", model: "", apiKey: "" };
   }
 
+  /**
+   * 给主进程内部用：failover 有序候选链（含明文 key，绝不交给渲染层）。
+   * active 排第一，其余连接按配置顺序；只收「就绪」的连接（有地址、有模型、
+   * 且公网有 key / 回环可无 key），避免把不可用档位放进链里白白浪费一次超时。
+   * 去重按 endpoint+model+keyRef，防止误加重复连接导致同一档重试多次。
+   * 单连接时返回长度 1 的链——调用方行为与旧的 secrets() 完全一致。
+   */
+  function failoverChain() {
+    const order = [...cache.connections].sort((a, b) => {
+      if (a.id === cache.activeId) return -1;
+      if (b.id === cache.activeId) return 1;
+      return 0;
+    });
+    const out = [];
+    const seen = new Set();
+    for (const c of order) {
+      const model = effectiveModel(c);
+      if (!c.endpoint || !model) continue;
+      const key = vault.open(c.keyRef);
+      if (!key && !isLoopback(c.endpoint)) continue;
+      const dedup = c.endpoint + "\u0000" + model + "\u0000" + (key || "");
+      if (seen.has(dedup)) continue;
+      seen.add(dedup);
+      out.push({
+        id: c.id,
+        provider: c.id, // 事件只暴露 id/label，不暴露 endpoint 与 key
+        label: c.label,
+        endpoint: c.endpoint,
+        model,
+        apiKey: key,
+        isActive: c.id === cache.activeId,
+      });
+    }
+    return out;
+  }
+
   load();
-  return { publicState, update, secrets, file };
+  return { publicState, update, secrets, failoverChain, file };
 }

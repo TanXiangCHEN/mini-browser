@@ -200,7 +200,9 @@ export function registerAiChat({
     const set = createConversationSet({
       factory: ({ onEvent }) =>
         createAiChatSession({
-          config: () => config.secrets(),
+          // failover：会话拿有序候选链（主进程专用，含明文 key；绝不进 publicState）。
+          // 单连接时链长为 1，callModel 自动退化为原单 endpoint 行为。
+          config: () => ({ ...config.secrets(), chain: config.failoverChain() }),
           activeWc: () =>
             (typeof windows.activeWcFor === "function" && windows.activeWcFor(id)) || activeWc?.(),
           tabId: () =>
