@@ -15549,6 +15549,165 @@ let aiExtMcpDraft = {
 };
 let aiExtDocBound = false;
 
+/* 阶段3 长期记忆面板：纯调用 window.omnibox.aiChatMemory* 的本地审阅 / 写入 / 删除。
+   不碰对话正文，不发网络；写入来源恒为 user（主进程强制）。 */
+const AI_MEMORY_KINDS = [
+  ['preference', '偏好'],
+  ['project', '项目'],
+  ['task', '任务'],
+];
+let aiMemoryDocBound = false;
+let aiMemoryClearArmed = false;
+
+function aiMemoryKindLabel(kind) {
+  const hit = AI_MEMORY_KINDS.find(([k]) => k === kind);
+  return hit ? hit[1] : String(kind || '');
+}
+
+async function renderAiMemoryPanel() {
+  const box = $('aiMemoryPanel');
+  if (!box || box.hidden) return;
+  const empty = (msg) => '<div class="ai-ext-empty">' + escapeHtml(msg) + '</div>';
+  if (!window.omnibox || typeof window.omnibox.aiChatMemoryList !== 'function') {
+    box.innerHTML = empty('Web 演示：长期记忆仅在桌面端可用');
+    return;
+  }
+  box.innerHTML = empty('正在读取本机记忆…');
+  try {
+    const [listRes, stats] = await Promise.all([
+      window.omnibox.aiChatMemoryList(),
+      window.omnibox.aiChatMemoryStats(),
+    ]);
+    if (!box || box.hidden) return;
+    if (!listRes || listRes.ok === false) {
+      box.innerHTML = empty((listRes && listRes.error) || '读取记忆失败');
+      return;
+    }
+    const items = Array.isArray(listRes.items) ? listRes.items : [];
+    const total = Number(stats?.total) || items.length;
+    const max = Number(stats?.max) || 200;
+    const rows = items.length
+      ? items
+          .map(
+            (m) =>
+              '<div class="ai-ext-item ai-memory-item">' +
+              '<span class="ai-ext-item__name">' +
+              '<em>' + escapeHtml(aiMemoryKindLabel(m.kind)) + '</em> ' +
+              escapeHtml(String(m.text || '')) +
+              '</span>' +
+              '<span class="ai-ext-item__state">' + escapeHtml(String(m.updatedAt || '')) + '</span>' +
+              '<button class="ai-ext-item__btn" type="button" data-mem="remove" data-id="' +
+              escapeHtml(String(m.id)) + '" title="删除这条记忆">删除</button>' +
+              '</div>',
+          )
+          .join('')
+      : empty('还没有记忆。添加一条稳定偏好或项目事实，之后的新对话会自动参考。');
+    const opts = AI_MEMORY_KINDS.map(
+      ([k, label]) => '<option value="' + k + '">' + label + '</option>',
+    ).join('');
+    box.innerHTML =
+      '<div class="ai-ext-head"><b>长期记忆</b>' +
+      '<span class="ai-ext-badge">' + total + ' / ' + max + '</span>' +
+      '<button class="ai-ext-close" type="button" data-mem="close" title="关闭" aria-label="关闭">×</button>' +
+      '</div>' +
+      '<div class="ai-ext-body">' +
+      '<div class="ai-ext-form">' +
+      '<select id="aiMemoryKind" class="ai-ext-input" aria-label="记忆类别">' + opts + '</select>' +
+      '<input id="aiMemoryText" class="ai-ext-input" type="text" maxlength="500" placeholder="例如：回答用简体中文；项目走 local-first" aria-label="记忆内容">' +
+      '<button class="ai-ext-item__btn" type="button" data-mem="add" id="aiMemoryAdd">记住这条</button>' +
+      '<div class="ai-ext-empty" id="aiMemoryMsg" hidden></div>' +
+      '</div>' +
+      rows +
+      (items.length
+        ? '<button class="ai-ext-item__btn" type="button" data-mem="clear" id="aiMemoryClear">' +
+          (aiMemoryClearArmed ? '确认清空全部？再点一次' : '清空全部记忆') +
+          '</button>'
+        : '') +
+      '<div class="ai-ext-empty">仅保存在本机，不会上传。令牌 / Cookie / 大段正文会被拒绝。</div>' +
+      '</div>';
+  } catch (e) {
+    if (box && !box.hidden) box.innerHTML = empty('读取失败：' + String(e?.message || e));
+  }
+}
+
+function aiMemoryMsg(text) {
+  const el = $('aiMemoryMsg');
+  if (!el) return;
+  el.hidden = false;
+  el.textContent = text;
+}
+
+function bindAiMemoryOutside() {
+  if (aiMemoryDocBound) return;
+  aiMemoryDocBound = true;
+  const close = () => {
+    const box = $('aiMemoryPanel');
+    if (!box || box.hidden) return;
+    box.hidden = true;
+    const t = $('aiMemoryToggle');
+    t?.setAttribute('aria-expanded', 'false');
+    t?.classList.remove('on');
+    aiMemoryClearArmed = false;
+  };
+  document.addEventListener('click', (ev) => {
+    const box = $('aiMemoryPanel');
+    if (!box || box.hidden) return;
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+    const toggle = $('aiMemoryToggle');
+    if (path.includes(box) || (toggle && path.includes(toggle))) return;
+    if (box.contains(ev.target) || toggle?.contains(ev.target)) return;
+    close();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') close();
+  });
+}
+
+function bindAiMemoryPanel() {
+  const box = $('aiMemoryPanel');
+  box?.addEventListener('click', async (ev) => {
+    const btn = ev.target?.closest?.('[data-mem]');
+    if (!btn || !window.omnibox) return;
+    const act = btn.getAttribute('data-mem');
+    try {
+      if (act === 'close') {
+        $('aiMemoryToggle')?.click();
+        return;
+      }
+      if (act === 'add') {
+        const text = ($('aiMemoryText')?.value || '').trim();
+        const kind = $('aiMemoryKind')?.value || 'preference';
+        if (!text) return aiMemoryMsg('先写点内容再记住');
+        const r = await window.omnibox.aiChatMemoryAdd(kind, text);
+        if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '保存失败');
+        aiMemoryClearArmed = false;
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'remove') {
+        const r = await window.omnibox.aiChatMemoryRemove(btn.getAttribute('data-id'));
+        if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '删除失败');
+        aiMemoryClearArmed = false;
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'clear') {
+        if (!aiMemoryClearArmed) {
+          aiMemoryClearArmed = true;
+          void renderAiMemoryPanel();
+          return;
+        }
+        const r = await window.omnibox.aiChatMemoryClear();
+        if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '清空失败');
+        aiMemoryClearArmed = false;
+        void renderAiMemoryPanel();
+      }
+    } catch (e) {
+      aiMemoryMsg(String(e?.message || e));
+    }
+  });
+}
+
 function bindAiExtOutside() {
   if (aiExtDocBound) return;
   aiExtDocBound = true;
@@ -16447,9 +16606,11 @@ function renderAiChatPanel(body) {
     '<button class="ai-model-pill" id="aiChatModelPill" type="button" title="模型配置（本机保存）">未配置模型 · 点击接入</button>' +
     '<button class="ai-foot-btn ai-plug" id="aiChatPlug" type="button" title="模型配置">⌘</button>' +
     '<button class="ai-foot-btn ai-ext-btn" id="aiExtToggle" type="button" title="插件 / MCP：手动连接、调用与配置" aria-label="插件与 MCP 扩展" aria-expanded="false">⊞</button>' +
+    '<button class="ai-foot-btn ai-memory-btn" id="aiMemoryToggle" type="button" title="长期记忆：本机审阅、添加与删除" aria-label="长期记忆" aria-expanded="false">◈</button>' +
     '<button class="ai-send" id="aiChatSend" type="button" title="发送" aria-label="发送">↑</button>' +
     '</div>' +
     '<div class="ai-ext-panel" id="aiExtPanel" hidden></div>' +
+    '<div class="ai-ext-panel ai-memory-panel" id="aiMemoryPanel" hidden></div>' +
     '<div class="ai-mention" id="aiMention" hidden>' +
     '<input id="aiMentionSearch" type="search" placeholder="搜索本机文件…" aria-label="搜索本机文件">' +
     '<div class="ai-mention__list" id="aiMentionList"></div>' +
@@ -16528,6 +16689,15 @@ function renderAiChatPanel(body) {
     const box = $('aiExtPanel');
     if (!box) return;
     const willOpen = box.hidden;
+    // 打开一个时关掉另一个，避免两个浮层叠在一起
+    if (willOpen) {
+      const mem = $('aiMemoryPanel');
+      if (mem && !mem.hidden) {
+        mem.hidden = true;
+        $('aiMemoryToggle')?.setAttribute('aria-expanded', 'false');
+        $('aiMemoryToggle')?.classList.remove('on');
+      }
+    }
     box.hidden = !willOpen;
     const t = $('aiExtToggle');
     t?.setAttribute('aria-expanded', String(willOpen));
@@ -16535,6 +16705,30 @@ function renderAiChatPanel(body) {
     if (willOpen) void renderAiExtPanel();
     bindAiExtOutside();
   });
+  $('aiMemoryToggle')?.addEventListener('click', () => {
+    const box = $('aiMemoryPanel');
+    if (!box) return;
+    const willOpen = box.hidden;
+    // 打开一个时关掉另一个，避免两个浮层叠在一起
+    if (willOpen) {
+      const ext = $('aiExtPanel');
+      if (ext && !ext.hidden) {
+        ext.hidden = true;
+        $('aiExtToggle')?.setAttribute('aria-expanded', 'false');
+        $('aiExtToggle')?.classList.remove('on');
+      }
+    }
+    box.hidden = !willOpen;
+    const t = $('aiMemoryToggle');
+    t?.setAttribute('aria-expanded', String(willOpen));
+    t?.classList.toggle('on', willOpen);
+    if (willOpen) {
+      aiMemoryClearArmed = false;
+      void renderAiMemoryPanel();
+      bindAiMemoryOutside();
+    }
+  });
+  bindAiMemoryPanel();
   $('aiExtPanel')?.addEventListener('click', async (ev) => {
     const btn = ev.target?.closest?.('[data-ext]');
     const box = $('aiExtPanel');

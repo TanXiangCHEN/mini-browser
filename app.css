@@ -8845,6 +8845,24 @@ body.ai-chat-fullscreen .ai-history {
   padding: var(--sp-1) var(--sp-2);
   color: var(--ai-muted);
 }
+.ai-memory-panel .ai-memory-item {
+  align-items: flex-start;
+  gap: var(--sp-2);
+}
+.ai-memory-panel .ai-memory-item .ai-ext-item__name {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.ai-memory-panel .ai-memory-item .ai-ext-item__name em {
+  flex: 0 0 auto;
+}
+.ai-memory-panel .ai-memory-item .ai-ext-item__state {
+  flex: 0 0 auto;
+}
+.ai-memory-panel .ai-ext-form .ai-ext-item__btn {
+  align-self: flex-start;
+}
 .ai-ext-tools {
   display: flex;
   flex-wrap: wrap;

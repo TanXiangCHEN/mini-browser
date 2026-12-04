@@ -2140,6 +2140,35 @@ check('右下角扩展中心：标志按钮 + 连接/调用/配置面板 + 工�
   return true;
 });
 
+check('阶段3 记忆 UI：折叠区按钮 + 审阅/添加/删除/清空 + 纯 aiChatMemory* 调用', () => {
+  const app = read('app.js');
+  const css = read('app.css');
+  const pre = read('electron/preload.cjs');
+  has(app, 'id="aiMemoryToggle"');
+  has(app, 'id="aiMemoryPanel"');
+  has(app, 'function renderAiMemoryPanel');
+  has(app, 'function bindAiMemoryPanel');
+  has(app, 'data-mem="remove"');
+  has(app, 'data-mem="add"');
+  has(app, 'data-mem="clear"');
+  has(app, 'aiMemoryClearArmed'); // 清空二次确认
+  // UI 只调 aiChatMemory*，不碰对话正文 / 不自己拼 IPC
+  has(app, 'window.omnibox.aiChatMemoryList()');
+  has(app, 'window.omnibox.aiChatMemoryStats()');
+  has(app, 'window.omnibox.aiChatMemoryAdd(kind, text)');
+  has(app, 'window.omnibox.aiChatMemoryRemove(');
+  has(app, 'window.omnibox.aiChatMemoryClear()');
+  // 面板渲染函数体内不得调用发送动作（纯审阅）
+  const fn = app.slice(app.indexOf('async function renderAiMemoryPanel'), app.indexOf('function aiMemoryMsg'));
+  if (/aiChatSend|session\.send/.test(fn)) throw new Error('记忆面板不得触发对话发送');
+  has(css, '.ai-memory-panel');
+  has(css, '.ai-memory-item');
+  has(pre, 'aiChatMemoryList:');
+  has(pre, 'aiChatMemoryAdd:');
+  has(pre, 'aiChatMemoryClear:');
+  return true;
+});
+
 check('内置插件 UI：设置分区 + 右下角内置工具 + 依赖状态 + 接线', () => {
   const app = read('app.js');
   const css = read('app.css');
