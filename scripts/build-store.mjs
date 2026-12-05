@@ -40,7 +40,22 @@ const RUNTIME_CONFIG = join(ROOT, '.store-build.config.yml');
 const STORE_OUT = join(RELEASE, 'store');
 const STORE_META = join(RELEASE, 'store-build.json');
 
-const nextSeq = readBuildSeq() + 1;
+/**
+ * 商店轨版本号独立递增：只读 NSIS 的 buildSeq.json 作为下界，不写它。
+ * 否则连续两次 build:store 都会算出同一个版本，覆盖已有目录并被 appxSnapshot 判为「未产出新包」。
+ */
+function readStoreSeq() {
+  const path = join(RELEASE, 'store-build.json');
+  if (!existsSync(path)) return 0;
+  try {
+    const v = JSON.parse(readFileSync(path, 'utf8'));
+    return Number.isInteger(v?.buildSeq) ? v.buildSeq : 0;
+  } catch {
+    return 0;
+  }
+}
+
+const nextSeq = Math.max(readBuildSeq(), readStoreSeq()) + 1;
 const version = `0.1.${nextSeq}`;
 
 function builderCli() {
