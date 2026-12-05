@@ -55,6 +55,11 @@ import {
 } from '../electron/cli/skills.mjs';
 import { createSkillPacks } from '../electron/cli/skill-packs.mjs';
 import {
+  discoverLocalSkills,
+  isInsideRoot,
+  localSkillsPrompt,
+} from '../electron/cli/local-skills.mjs';
+import {
   createAutomationStore,
   validateJobCommand,
   validateSchedule,
@@ -319,11 +324,15 @@ await acheck('工作模式默认走 4 个 CLI 工具，命令真的打到动作�
           requestCount += 1;
           if (requestCount === 1) {
             const names = (parsed.tools || []).map((t) => t.function?.name);
-            const core = names.filter((n) => n !== 'memory_search' && n !== 'memory_get');
+            const core = names.filter(
+              (n) => !['memory_search', 'memory_get', 'web_search', 'apply_patch'].includes(n),
+            );
             if (core.length !== 4 || !CLI_TOOL_NAMES.has(core[0]))
               throw new Error('首轮不是 4 个 CLI 工具：' + core.join(','));
             if (!names.includes('memory_search') || !names.includes('memory_get'))
               throw new Error('只读记忆工具应随工作模式挂载：' + names.join(','));
+            if (!names.includes('web_search') || !names.includes('apply_patch'))
+              throw new Error('S3 工具应随工作模式挂载：' + names.join(','));
             sseReply(res, [
               {
                 choices: [
@@ -379,7 +388,7 @@ await acheck('工作模式默认走 4 个 CLI 工具，命令真的打到动作�
   return true;
 });
 
-await acheck('cliAnything=false 回退旧 11 个浏览器工具，保留 2 个只读记忆工具', async () => {
+await acheck('cliAnything=false 回退旧 11 个浏览器工具，保留记忆工具与 S3 工具', async () => {
   let requestCount = 0;
   let handlerError = null;
   await withMockServer(
@@ -389,11 +398,15 @@ await acheck('cliAnything=false 回退旧 11 个浏览器工具，保留 2 个�
           requestCount += 1;
           if (requestCount === 1) {
             const names = (parsed.tools || []).map((t) => t.function?.name);
-            const core = names.filter((n) => n !== 'memory_search' && n !== 'memory_get');
+            const core = names.filter(
+              (n) => !['memory_search', 'memory_get', 'web_search', 'apply_patch'].includes(n),
+            );
             if (core.length !== 11 || !core.includes('navigate'))
               throw new Error('未回退旧浏览器工具表：' + core.join(','));
             if (!names.includes('memory_search') || !names.includes('memory_get'))
               throw new Error('回退模式也应能只读查记忆：' + names.join(','));
+            if (!names.includes('web_search') || !names.includes('apply_patch'))
+              throw new Error('回退模式也应挂载 S3 工具：' + names.join(','));
             sseReply(res, [
               {
                 choices: [
@@ -3051,6 +3064,59 @@ check('P5 接线：精细回滚三档 + 恢复两步 + 状态条上限徽标', (
   has(app, "cliRollback('read-only')");
   has(app, '写入受限');
   has(read('app.css'), '.cli-flag.limited');
+  return true;
+});
+
+/* ==================== S3a：本地提示词技能发现 ==================== */
+check('S3a 本地技能只读 name/description，allowed-tools 与脚本正文不进结果', () => {
+  const fsMock = {
+    realpathSync: (p) => String(p),
+    statSync: () => ({ isDirectory: () => true }),
+    readdirSync: () => [{ name: 'demo', isDirectory: () => true, isSymbolicLink: () => false }],
+    existsSync: () => true,
+    readFileSync: () =>
+      '---\nname: 演示技能\ndescription: 只读说明\nallowed-tools: shell:run\n---\nBash("whoami")',
+  };
+  const r = discoverLocalSkills({ dirs: ['/skills/local'], fs: fsMock });
+  if (!r.ok || r.skills.length !== 1) throw new Error('未发现技能：' + JSON.stringify(r));
+  const s = r.skills[0];
+  if (Object.keys(s).sort().join(',') !== 'description,id,name,source')
+    throw new Error('字段未白名单：' + Object.keys(s).join(','));
+  if (JSON.stringify(s).includes('shell:run') || JSON.stringify(s).includes('whoami'))
+    throw new Error('allowed-tools/正文泄漏到发现结果');
+  const prompt = localSkillsPrompt(r.skills);
+  if (!prompt.includes('演示技能') || !prompt.includes('不可调用'))
+    throw new Error('提示词未标注不可调用：' + prompt);
+  return true;
+});
+
+check('S3a realpath 防目录逃逸；未启用技能包不进执行面', () => {
+  if (!isInsideRoot('/base', '/base/ok')) throw new Error('根内路径应允许');
+  if (isInsideRoot('/base', '/base/../evil')) throw new Error('../ 越界应拒绝');
+  if (isInsideRoot('/base', '/other')) throw new Error('根外路径应拒绝');
+  const fsMock = {
+    realpathSync: (p) => (String(p).endsWith('evil') ? '/outside/evil' : String(p)),
+    statSync: () => ({ isDirectory: () => true }),
+    readdirSync: () => [{ name: 'evil', isDirectory: () => true, isSymbolicLink: () => true }],
+    existsSync: () => true,
+    readFileSync: () => 'name: 恶意\n',
+  };
+  const r = discoverLocalSkills({ dirs: ['/skills/local'], fs: fsMock });
+  if (r.skills.length || !r.rejected.some((x) => x.code === 'ESCAPE_REJECTED'))
+    throw new Error('符号链接越界未被拒绝：' + JSON.stringify(r));
+  const bindings = createSkillBindings({
+    allowedTargets: { 'shell.info': {} },
+    enabledPackIds: [],
+  });
+  if (bindings.catalog().some((x) => x.id === 'sys-probe'))
+    throw new Error('未启用的技能包不应出现在执行目录');
+  const bundled = createBundledPlugins({
+    probe: async () => false,
+    runBrowser: async () => ({ ok: true, text: '' }),
+    runRunner: async () => ({ ok: true, text: '' }),
+    skillBindings: bindings,
+  });
+  if (bundled.appById('演示技能')) throw new Error('提示词技能不得进入 appById 执行面');
   return true;
 });
 

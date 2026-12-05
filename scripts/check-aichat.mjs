@@ -8,7 +8,14 @@
  *   3) 接线：main.mjs / preload.cjs / index.html / app.js 真的连起来了，
  *      且 CSP 没有为模型端点开口（connect-src 不收外部主机——LLM 流量只走主进程）。
  */
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import {
+  readFileSync,
+  writeFileSync,
+  mkdtempSync,
+  rmSync,
+  mkdirSync,
+  existsSync,
+} from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +50,20 @@ import {
   compactToolResult,
   foldOldToolResults,
   MEMORY_TOOL_DEFS,
+  S3_TOOL_DEFS,
+  S3_TOOL_NAMES,
 } from '../electron/aichat/session.mjs';
+import {
+  assertOutbound,
+  assertSafeResultUrl,
+  screenSearchQuery,
+  webSearch,
+} from '../electron/aichat/web-search.mjs';
+import {
+  safePatchPath,
+  parsePatch,
+  createApplyPatchStore,
+} from '../electron/aichat/apply-patch.mjs';
 import { createAiChatWindows } from '../electron/aichat/windows.mjs';
 import { createConversationSet, clampTitle } from '../electron/aichat/conversations.mjs';
 import { registerAiChat } from '../electron/aichat/wire.mjs';
@@ -64,6 +84,7 @@ import {
   MAX_TEXT_CHARS,
 } from '../electron/memory/store.mjs';
 import { openDatabase } from '../electron/roundtable/sqlite.mjs';
+import { createCliGate } from '../electron/cli/gate.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -2952,7 +2973,9 @@ check('S1 接线：两种工作模式都挂载记忆工具 + wire/preload IPC + 
   if (names.join(',') !== 'memory_search,memory_get')
     throw new Error('记忆工具名变了：' + names.join(','));
   const session = read('electron/aichat/session.mjs');
-  has(session, '...(cliMode ? CLI_TOOL_DEFS : TOOL_DEFS), ...MEMORY_TOOL_DEFS');
+  has(session, '...(cliMode ? CLI_TOOL_DEFS : TOOL_DEFS),');
+  has(session, '...MEMORY_TOOL_DEFS,');
+  has(session, '...S3_TOOL_DEFS,');
   has(session, 'await flushBeforeCompact(text)');
   has(session, 'userTexts.push(text)');
   has(session, '压缩前静默沉淀失败'); // 失败只记日志，不阻塞
@@ -3159,6 +3182,215 @@ await acheck('S1 会话端到端：达到压缩阈值时先沉淀用户原话再
   if (!flushCalls) throw new Error('压缩阈值到达时应调用静默沉淀');
   if (!Array.isArray(seenTexts) || !seenTexts.some((t) => t.includes('请记住回答用简体中文')))
     throw new Error('沉淀队列应含用户原话：' + JSON.stringify(seenTexts));
+  return true;
+});
+
+/* ==================== S3b：白名单联网检索 + 受控补丁 ==================== */
+check('S3b web_search 出站白名单与隐私三负例', () => {
+  if (!assertOutbound('https://www.bing.com/search?q=x').ok)
+    throw new Error('白名单引擎应允许');
+  if (assertOutbound('http://www.bing.com/search?q=x').code !== 'INSECURE_SCHEME')
+    throw new Error('http 应拒绝');
+  if (assertOutbound('https://evil.example/search?q=x').code !== 'HOST_NOT_ALLOWED')
+    throw new Error('非白名单 host 应拒绝');
+  if (assertOutbound('https://user:pass@www.bing.com/?q=x').code !== 'CREDENTIALS_IN_URL')
+    throw new Error('URL 内凭据应拒绝');
+  if (assertOutbound('https://www.bing.com:8443/?q=x').code !== 'NONSTANDARD_PORT')
+    throw new Error('非标端口应拒绝');
+  if (assertSafeResultUrl('http://127.0.0.1/steal').code !== 'PRIVATE_TARGET')
+    throw new Error('结果链接的私网地址应拒绝');
+  if (screenSearchQuery('').code !== 'EMPTY_QUERY') throw new Error('空检索词应拒绝');
+  if (screenSearchQuery('token=abcdefghijklmnopqrstuvwxyz').code !== 'PRIVACY_REJECTED')
+    throw new Error('令牌样式应拒绝外发');
+  if (screenSearchQuery('身份证 110101199001011234').code !== 'PRIVACY_REJECTED')
+    throw new Error('长证件号样式应拒绝外发');
+  return true;
+});
+
+await acheck('S3b web_search 隐私命中零出站，结果只回白名单字段', async () => {
+  let calls = 0;
+  const forbidden = await webSearch({
+    query: 'token=abcdefghijklmnopqrstuvwxyz',
+    fetchText: async () => {
+      calls += 1;
+      return '';
+    },
+  });
+  if (calls !== 0 || forbidden.code !== 'PRIVACY_REJECTED')
+    throw new Error('隐私命中不得发出任何请求');
+  const html =
+    '<li class="b_algo"><h2><a href="https://example.com/a">标题A</a></h2><p>摘要A</p></li>' +
+    '<li class="b_algo"><h2><a href="http://192.168.1.1/x">内网</a></h2><p>私网</p></li>' +
+    '<li class="b_algo"><h2><a href="https://user:pass@example.com/x">凭据</a></h2><p>带凭据</p></li>';
+  calls = 0;
+  const r = await webSearch({ query: '测试', engine: 'bing', fetchText: async () => { calls += 1; return html; } });
+  if (calls !== 1 || !r.ok || r.items.length !== 1)
+    throw new Error('只应保留 1 条公网结果：' + JSON.stringify(r));
+  if (Object.keys(r.items[0]).sort().join(',') !== 'snippet,title,url')
+    throw new Error('结果字段未白名单：' + Object.keys(r.items[0]).join(','));
+  const compacted = compactToolResult({ ...r, extra: 'SECRET_SHOULD_NOT_LEAK' }, 'web_search');
+  if (compacted.extra !== undefined || JSON.stringify(compacted).includes('SECRET_SHOULD_NOT_LEAK'))
+    throw new Error('回灌字段白名单失效');
+  return true;
+});
+
+await acheck('S3b 补丁：逃逸路径拒绝、prepare 不落盘、commit 一次性且留备份', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-s3b-patch-'));
+  try {
+    const workspace = join(dir, 'workspace');
+    const file = join(workspace, 'note.txt');
+    mkdirSync(workspace, { recursive: true });
+    writeFileSync(file, 'alpha\nbeta\ngamma\n', 'utf8');
+    if (safePatchPath('../../etc/passwd') !== null) throw new Error('../ 路径应拒绝');
+    if (safePatchPath('C:\\Windows\\x') !== null) throw new Error('盘符/反斜杠应拒绝');
+    const bad = parsePatch('--- a/../../x\n+++ b/../../x\n@@ -1 +1 @@\n-a\n+b');
+    if (bad.code !== 'UNSAFE_PATH') throw new Error('逃逸补丁应拒绝：' + JSON.stringify(bad));
+    const store = createApplyPatchStore({
+      baseDir: workspace,
+      backupDir: join(dir, 'backup'),
+    });
+    const patch = '--- a/note.txt\n+++ b/note.txt\n@@ -2,1 +2,1 @@\n-beta\n+贝塔\n';
+    const p = store.prepare(patch);
+    if (!p.ok) throw new Error('预览失败：' + JSON.stringify(p));
+    if (readFileSync(file, 'utf8') !== 'alpha\nbeta\ngamma\n')
+      throw new Error('prepare 不应写盘');
+    if (store.commit('bogus').code !== 'UNKNOWN_PREVIEW')
+      throw new Error('未知预览 id 应拒绝');
+    const c = store.commit(p.id);
+    if (!c.ok || !readFileSync(file, 'utf8').includes('贝塔'))
+      throw new Error('确认后写入失败：' + JSON.stringify(c));
+    if (!existsSync(join(dir, 'backup', p.id + '.bak')))
+      throw new Error('缺少原文件备份');
+    if (store.commit(p.id).code !== 'UNKNOWN_PREVIEW')
+      throw new Error('预览 id 必须一次性');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+await acheck('S3b 端到端：模型提交补丁只进 pending，用户批准后才写盘', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-s3b-gate-'));
+  const patchText = '--- a/note.txt\n+++ b/note.txt\n@@ -1,1 +1,1 @@\n-old\n+new\n';
+  let handlerError = null;
+  let round = 0;
+  let pendingView = null;
+  let seenToolResult = null;
+  try {
+    const workspace = join(dir, 'workspace');
+    mkdirSync(workspace, { recursive: true });
+    const file = join(workspace, 'note.txt');
+    writeFileSync(file, 'old\n', 'utf8');
+    const store = createApplyPatchStore({ baseDir: workspace, backupDir: join(dir, 'backup') });
+    const gate = createCliGate({
+      run: async (task) => store.commit(task.applyPatch.id),
+      onEvent: (ev) => {
+        if (ev.type === 'cli-confirm' && ev.phase === 'pending') pendingView = ev;
+      },
+      log: () => {},
+      requireToken: false,
+    });
+    await withMockServer(
+      (req, res) => {
+        readJson(req, res, (parsed) => {
+          try {
+            round += 1;
+            if (round === 1) {
+              sseReply(res, [
+                {
+                  choices: [
+                    {
+                      delta: {
+                        tool_calls: [
+                          {
+                            index: 0,
+                            id: 's3b1',
+                            function: {
+                              name: 'apply_patch',
+                              arguments: JSON.stringify({ patch: patchText }),
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+                { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+              ]);
+              return;
+            }
+            const toolMsg = (parsed.messages || []).find((m) => m.role === 'tool');
+            seenToolResult = String(toolMsg?.content || '');
+            sseReply(res, [{ choices: [{ delta: { content: '补丁已提交，等你确认' } }] }]);
+          } catch (e) {
+            handlerError = e;
+            res.writeHead(500).end(String(e?.message || e));
+          }
+        });
+      },
+      async (base) => {
+        const session = createAiChatSession({
+          config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+          activeWc: () => null,
+          runAction: async () => ({ ok: true }),
+          applyPatchPrepare: ({ patch } = {}) => {
+            const p = store.prepare(patch);
+            if (!p.ok) return p;
+            const submitted = gate.submit({
+              applyPatch: { id: p.id },
+              mutating: true,
+              app: 'apply-patch',
+              cmd: 'write',
+              cmdText: 'apply-patch write ' + p.file,
+              label: '写入补丁：' + p.file,
+              source: 'local',
+              capability: 'write-user',
+              level: 'write-user',
+              origin: 'aichat:1',
+              argv: [p.id, p.file],
+            });
+            return submitted.ok
+              ? { ok: true, pending: true, id: submitted.id, preview: p.preview, note: submitted.note }
+              : submitted;
+          },
+          onEvent: () => {},
+        });
+        session.setWorkEnabled(true);
+        const r = await session.send({ text: '改一下', withPage: false });
+        if (!r.ok) throw new Error('会话失败：' + JSON.stringify(r));
+      },
+    );
+    if (handlerError) throw handlerError;
+    if (!pendingView) throw new Error('补丁未进入确认闸');
+    if (!String(seenToolResult).includes('pending'))
+      throw new Error('模型未收到待确认状态：' + seenToolResult);
+    if (readFileSync(file, 'utf8') !== 'old\n') throw new Error('模型提交后不应立即写盘');
+    const done = await gate.confirm({ id: pendingView.id, approve: true });
+    if (!done.ok || !readFileSync(file, 'utf8').includes('new'))
+      throw new Error('用户批准后仍写入失败：' + JSON.stringify(done));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+check('S3 接线：两种工作模式挂载 S3 工具，补丁写入只由确认闸触发', () => {
+  const names = S3_TOOL_DEFS.map((d) => d.function.name);
+  if (names.join(',') !== 'web_search,apply_patch') throw new Error('S3 工具名变了：' + names);
+  if (S3_TOOL_NAMES.size !== 2) throw new Error('S3 工具集合异常');
+  const schema = S3_TOOL_DEFS.find((d) => d.function.name === 'apply_patch').function.parameters;
+  if (JSON.stringify(schema).includes('approve'))
+    throw new Error('模型不能拿到自确认参数');
+  const wire = read('electron/aichat/wire.mjs');
+  has(wire, 'applyPatchStore.commit(task.applyPatch.id)');
+  has(wire, 'cliGate.submit(');
+  has(wire, '"cli:local-skills-list"');
+  has(wire, 'webSearch: ({ query, engine, limit } = {})');
+  const pre = read('electron/preload.cjs');
+  has(pre, 'cliLocalSkillsList:');
+  const app = read('app.js');
+  has(app, 'id="cliLocalSkillList"');
+  has(app, 'renderCliLocalSkills');
   return true;
 });
 
