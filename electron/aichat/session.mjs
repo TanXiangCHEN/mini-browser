@@ -913,8 +913,18 @@ export function createAiChatSession(deps = {}) {
         const lines = refs.map((r) => {
           const head =
             "【本地" + (r.kind === "folder" ? "文件夹" : "文件") + "：" + r.name + "】" + r.path;
-          if (r.kind === "folder" && Array.isArray(r.entries))
-            return head + "\n一层内容：" + r.entries.join("、");
+          if (r.kind === "folder") {
+            const chunk = [head];
+            if (Array.isArray(r.entries) && r.entries.length)
+              chunk.push("一层内容：" + r.entries.join("、"));
+            if (Array.isArray(r.files) && r.files.length) {
+              chunk.push("夹内文本文件（用户明确选择，共 " + r.files.length + " 个）：");
+              for (const f of r.files)
+                chunk.push("--- " + f.name + " ---\n" + String(f.text ?? ""));
+            }
+            if (r.truncated) chunk.push("（部分内容因体积 / 数量上限未引用）");
+            return chunk.join("\n");
+          }
           if (typeof r.text === "string")
             return head + "\n内容：\n" + r.text + (r.truncated ? "\n（内容已截断）" : "");
           if (r.error) return head + "\n读取失败：" + r.error;

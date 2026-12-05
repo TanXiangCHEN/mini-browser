@@ -9354,6 +9354,35 @@ body.ai-chat-fullscreen .ai-history {
   outline: none;
   border-color: var(--brand-ring);
 }
+.ai-mention__path {
+  display: flex;
+  gap: var(--sp-1);
+  margin-top: var(--sp-1);
+}
+.ai-mention__path[hidden] {
+  display: none;
+}
+.ai-mention__path input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 34px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--input);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+.ai-mention__path-btn {
+  flex: 0 0 auto;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--brand-ring);
+  border-radius: var(--r-md);
+  background: var(--brand-soft);
+  color: var(--brand);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
 .ai-mention__list {
   display: flex;
   flex-direction: column;

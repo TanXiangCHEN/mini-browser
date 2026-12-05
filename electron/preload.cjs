@@ -262,6 +262,7 @@ contextBridge.exposeInMainWorld('omnibox', {
   // @ 引用本机文件：只能由用户在本机对话框挑选，渲染层不能凭路径直接读盘
   aiChatLocalList: () => ipcRenderer.invoke('aichat:local-list'),
   aiChatLocalPick: (kind) => ipcRenderer.invoke('aichat:local-pick', { kind }),
+  aiChatLocalAdd: (path) => ipcRenderer.invoke('aichat:local-add', { path }),
   aiChatLocalRead: (path) => ipcRenderer.invoke('aichat:local-read', { path }),
   aiChatLocalRemove: (path) => ipcRenderer.invoke('aichat:local-remove', { path }),
   onAiChatEvent: (h) => on('omnibox:aichat-event', h),

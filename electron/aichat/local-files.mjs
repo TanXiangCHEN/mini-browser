@@ -4,17 +4,66 @@
  * 安全边界：
  *   - 只有用户在本机对话框里明确选中的路径才会被读取，渲染层不能凭空给路径；
  *   - 每个被选中的路径都进入本模块的内存白名单（commit 时登记），读取时再校验一次；
- *   - 文本按字节上限截断、二进制（含 NUL）直接拒绝，文件夹只列一层目录项；
+ *   - 文本按字节上限截断、二进制（含 NUL）直接拒绝；文件夹既列一层目录项，
+ *     也在用户明确选中后递归读取夹内小型文本文件（有总量 / 数量 / 深度上限）；
  *   - 所有 handler 走 uiHandler（assertTrustedSender），Web 演示页无桥接即可自然降级。
  *
  * 设计成独立模块：main.mjs 只剩一行注入 dialog，行数契约不受影响。
  */
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, mkdirSync } from "node:fs";
-import { basename, join, resolve, sep } from "node:path";
+import {
+  existsSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+  mkdirSync,
+} from "node:fs";
+import { basename, join, relative, resolve, sep } from "node:path";
 
 export const MAX_TEXT_BYTES = 96 * 1024;
 export const MAX_DIR_ENTRIES = 120;
 export const MAX_REFS = 8;
+/** 文件夹批量引用的硬上限：防止一次把整个磁盘塞进 prompt */
+export const MAX_FOLDER_FILES = 40;
+export const MAX_FOLDER_BYTES = 192 * 1024;
+export const MAX_FOLDER_DEPTH = 4;
+
+/** 明显含密钥 / Cookie 的正文不进对话：与长期记忆的敏感筛查同口径 */
+const SENSITIVE_PATTERNS = [
+  /\bsk-[A-Za-z0-9_-]{8,}/i,
+  /\bBearer\s+[A-Za-z0-9._-]{12,}/i,
+  /\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|secret|passwd|password)\s*[:=]\s*\S{4,}/i,
+  /\b(?:token|key|sig|signature)\s*=\s*[A-Za-z0-9%_-]{12,}/i,
+  /\bdocument\.cookie\b/i,
+  /\bSet-Cookie\s*:/i,
+  /\bcookie\s*[:=]\s*\S{6,}/i,
+  /(?:^|[\s"'=])[A-Fa-f0-9]{40,}(?:$|[\s"',])/,
+  /(?:^|[\s"'=])[A-Za-z0-9+/]{48,}={0,2}(?:$|[\s"',])/,
+];
+
+function hasSensitiveText(text) {
+  return SENSITIVE_PATTERNS.some((re) => re.test(text));
+}
+
+/** 跳过 VCS / 依赖 / IDE 缓存；隐藏文件（.env / .git 等）一律不读 */
+const SKIP_DIR_NAMES = new Set([
+  "node_modules",
+  "__pycache__",
+  ".git",
+  ".svn",
+  ".hg",
+  ".idea",
+  ".vscode",
+  ".workbuddy",
+]);
+
+function isInside(root, candidate) {
+  return (
+    candidate.toLowerCase() === root.toLowerCase() ||
+    candidate.toLowerCase().startsWith(root.toLowerCase() + sep.toLowerCase())
+  );
+}
 
 /** 最近使用的文件夹（只存 metadata，不存内容），落盘便于重启后可继续引用 */
 function createRecents({ userDataDir, log }) {
@@ -54,6 +103,80 @@ function createRecents({ userDataDir, log }) {
     add,
     remove,
   };
+}
+
+/**
+ * 递归读取用户选中的文件夹：只收小型纯文本，按数量 / 总量 / 深度三重封顶。
+ * 符号链接全部跳过（哪怕指向夹内，也不制造路径歧义）；敏感串整文件跳过，不截断后拼残文。
+ */
+export function readFolderText(abs) {
+  let root;
+  try {
+    root = realpathSync(abs);
+  } catch {
+    return { files: [], bytes: 0, truncated: true, error: "文件夹无法解析" };
+  }
+  const files = [];
+  let bytes = 0;
+  let truncated = false;
+
+  function walk(dir, depth) {
+    let entries;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch {
+      truncated = true;
+      return;
+    }
+    for (const ent of entries) {
+      if (files.length >= MAX_FOLDER_FILES || bytes >= MAX_FOLDER_BYTES) {
+        truncated = true;
+        return;
+      }
+      if (ent.name.startsWith(".") || ent.isSymbolicLink()) continue;
+      const full = join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (SKIP_DIR_NAMES.has(ent.name.toLowerCase()) || depth >= MAX_FOLDER_DEPTH) continue;
+        let real;
+        try {
+          real = realpathSync(full);
+        } catch {
+          continue;
+        }
+        if (!isInside(root, real)) continue;
+        walk(real, depth + 1);
+        continue;
+      }
+      if (!ent.isFile()) continue;
+      let st;
+      try {
+        st = statSync(full);
+      } catch {
+        continue;
+      }
+      if (!st.size || st.size > MAX_TEXT_BYTES || bytes + st.size > MAX_FOLDER_BYTES) {
+        truncated = true;
+        continue;
+      }
+      let buf;
+      try {
+        buf = readFileSync(full);
+      } catch {
+        continue;
+      }
+      if (buf.includes(0)) continue;
+      const text = buf.toString("utf8");
+      if (hasSensitiveText(text)) continue;
+      bytes += buf.length;
+      files.push({
+        name: relative(root, full).split(sep).join("/"),
+        text,
+      });
+    }
+  }
+
+  walk(root, 0);
+  return { files, bytes, truncated };
 }
 
 /**
@@ -105,13 +228,28 @@ export function registerLocalFiles({
     const isFolder = kind === "folder";
     const res = await dialog.showOpenDialog(getWin() || undefined, {
       title: isFolder ? "选择要引用的本地文件夹" : "选择要引用的本地文件",
-      properties: isFolder ? ["openDirectory"] : ["openFile", "multiSelections"],
+      properties: isFolder
+        ? ["openDirectory", "multiSelections"]
+        : ["openFile", "multiSelections"],
     });
     if (res.canceled || !Array.isArray(res.filePaths))
       return { ok: true, canceled: true, items: [] };
     const entries = res.filePaths.map(describe).filter(Boolean).slice(0, MAX_REFS);
     remember(entries);
     return { ok: true, canceled: false, items: entries };
+  });
+
+  /**
+   * 系统文件夹选择框在某些环境里只能「进入」而不能直接确认当前目录。
+   * 这里给一个显式兜底：用户手填绝对路径，同样经过 exists / 类型校验后才进白名单。
+   */
+  registerUiHandler("aichat:local-add", async ({ path } = {}) => {
+    const abs = typeof path === "string" ? resolve(path.trim()) : "";
+    if (!abs || abs === resolve("/")) return { ok: false, error: "请输入有效的本机路径" };
+    const info = describe(abs);
+    if (!info) return { ok: false, error: "路径不存在或无法读取" };
+    remember([info]);
+    return { ok: true, item: info };
   });
 
   registerUiHandler("aichat:local-remove", async ({ path } = {}) => {
@@ -137,7 +275,16 @@ export function registerLocalFiles({
       } catch (e) {
         return { ok: false, error: "读取目录失败：" + (e?.message || e) };
       }
-      return { ok: true, ...info, entries, truncated: entries.length >= MAX_DIR_ENTRIES };
+      // 文件夹不只是「一层目录名」：用户明确选中后，递归读取夹内文本文件正文。
+      const tree = readFolderText(abs);
+      return {
+        ok: true,
+        ...info,
+        entries,
+        files: tree.files,
+        bytes: tree.bytes,
+        truncated: entries.length >= MAX_DIR_ENTRIES || tree.truncated,
+      };
     }
     try {
       const st = statSync(abs);

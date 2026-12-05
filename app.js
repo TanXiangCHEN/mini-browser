@@ -17210,7 +17210,12 @@ function renderAiChatConfig(cfg) {
 /* ---- @ 引用本机文件 / 文件夹 ---- */
 
 function aiRefLabel(ref) {
-  return (ref && (ref.name || ref.path)) || '';
+  if (!ref) return '';
+  if (ref.kind === 'folder' && Array.isArray(ref.files)) {
+    const kb = Math.round((ref.bytes || 0) / 1024);
+    return (ref.name || ref.path) + ' · ' + ref.files.length + ' 个文本 · ' + kb + ' KB';
+  }
+  return ref.name || ref.path || '';
 }
 
 /** 把已引用的资料渲染成可单独移除的胶囊（与截图里的文件路径 chip 同款） */
@@ -17288,6 +17293,8 @@ async function openAiMention() {
   if (!box) return;
   aiMentionOpen = true;
   box.hidden = false;
+  const pathRow = $('aiMentionPathRow');
+  if (pathRow) pathRow.hidden = true;
   renderAiMentionList();
   const search = $('aiMentionSearch');
   if (search) {
@@ -17319,7 +17326,8 @@ function renderAiMentionList() {
   const actions = [
     { key: 'fav', icon: '☆', text: '收藏', note: '本机收藏夹为空', disabled: true },
     { key: 'file', icon: '▤', text: '上传本地文件', note: '读取文本内容，最多 96 KB' },
-    { key: 'folder', icon: '▣', text: '选择本地文件夹', note: '列出一层目录项' },
+    { key: 'folder', icon: '▣', text: '选择本地文件夹', note: '读取夹内文本，累计 192 KB 内' },
+    { key: 'path', icon: '⌁', text: '按路径引用…', note: '对话框选不了时，粘贴完整路径' },
   ];
   for (const a of actions) {
     const btn = document.createElement('button');
@@ -17452,6 +17460,10 @@ function renderAiChatPanel(body) {
     '<div class="ai-ext-panel ai-auto-panel" id="aiAutoPanel" hidden></div>' +
     '<div class="ai-mention" id="aiMention" hidden>' +
     '<input id="aiMentionSearch" type="search" placeholder="搜索本机文件…" aria-label="搜索本机文件">' +
+    '<div class="ai-mention__path" id="aiMentionPathRow" hidden>' +
+    '<input id="aiMentionPath" type="text" placeholder="粘贴文件或文件夹完整路径，回车引用" aria-label="本地路径">' +
+    '<button class="ai-mention__path-btn" id="aiMentionPathAdd" type="button">引用</button>' +
+    '</div>' +
     '<div class="ai-mention__list" id="aiMentionList"></div>' +
     '<div class="ai-mention__foot">只读取你亲手选择的内容 · 不上传</div>' +
     '</div>' +
@@ -17814,6 +17826,35 @@ function renderAiChatPanel(body) {
     else void openAiMention();
   });
   $('aiMentionSearch')?.addEventListener('input', renderAiMentionList);
+  const addByTypedPath = async () => {
+    const input = $('aiMentionPath');
+    const path = (input?.value || '').trim();
+    if (!path) return;
+    if (!window.omnibox || typeof window.omnibox.aiChatLocalAdd !== 'function') {
+      toast('Web 演示：按路径引用仅在桌面端可用');
+      return;
+    }
+    try {
+      const r = await window.omnibox.aiChatLocalAdd(path);
+      if (!r || r.ok === false) {
+        toast('引用失败：' + String(r?.error || '路径不可用'));
+        return;
+      }
+      await addAiChatRef(r.item);
+      if (input) input.value = '';
+      const row = $('aiMentionPathRow');
+      if (row) row.hidden = true;
+    } catch (err) {
+      toast('引用失败：' + String(err?.message || err));
+    }
+  };
+  $('aiMentionPathAdd')?.addEventListener('click', () => void addByTypedPath());
+  $('aiMentionPath')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void addByTypedPath();
+    }
+  });
   $('aiMentionList')?.addEventListener('click', async (e) => {
     const item = e.target.closest('.ai-mention__item');
     if (!item || item.disabled) return;
@@ -17837,6 +17878,12 @@ function renderAiChatPanel(body) {
       } catch (err) {
         toast('选择失败：' + String(err?.message || err));
       }
+      return;
+    }
+    if (action === 'path') {
+      const row = $('aiMentionPathRow');
+      if (row) row.hidden = !row.hidden;
+      if (row && !row.hidden) $('aiMentionPath')?.focus({ preventScroll: true });
       return;
     }
     if (item.dataset.path) {
@@ -17955,7 +18002,9 @@ async function aiChatSendCurrent() {
       kind: x.kind,
       name: x.name,
       path: x.path,
-      ...(x.kind === 'folder' ? { entries: x.entries } : { text: x.text }),
+      ...(x.kind === 'folder'
+        ? { entries: x.entries, files: x.files, bytes: x.bytes }
+        : { text: x.text }),
       ...(x.error ? { error: x.error } : {}),
       ...(x.truncated ? { truncated: x.truncated } : {}),
     }));
