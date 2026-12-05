@@ -41,6 +41,8 @@ _fmtprobe.js
 probe-*.mjs
 probe-*.cjs
 android-dist/
+# S4：只读快照是本机 userData 的导出物，不入库；构建时由 integrate 生成空镜像兜底
+android-stage0/MiniBrowser-Android/www/readonly-snapshot.json
 
 # D-08 显示环境探针采用 display-probe-* 前缀，天然不被上面的 probe-*.mjs 规则命中，
 # 因此无需写 ! 例外；早期草稿的 probe-* 命名不再放行，避免仓库里出现两份同名不同版。

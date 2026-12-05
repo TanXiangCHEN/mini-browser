@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "vitest run && node --test android-bridge/android-crashfix-regression.test.mjs android-bridge/android-layout.test.mjs android-bridge/android-mainthread-regression.test.mjs android-bridge/android-performance.test.mjs android-bridge/android-plugin-registration.test.mjs android-bridge/diagnostics.test.mjs android-bridge/media-copy.test.mjs android-bridge/native-bridge-regression.test.mjs android-bridge/nav-param-alignment.test.mjs android-bridge/omnibox-shim.test.mjs android-stage0/MiniBrowser-Android/tests/fixture.test.mjs",
+    "test": "vitest run && node --test android-bridge/android-crashfix-regression.test.mjs android-bridge/android-layout.test.mjs android-bridge/android-mainthread-regression.test.mjs android-bridge/android-performance.test.mjs android-bridge/android-plugin-registration.test.mjs android-bridge/diagnostics.test.mjs android-bridge/media-copy.test.mjs android-bridge/native-bridge-regression.test.mjs android-bridge/nav-param-alignment.test.mjs android-bridge/omnibox-shim.test.mjs android-stage0/MiniBrowser-Android/tests/fixture.test.mjs android-bridge/readonly-snapshot.test.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -160,8 +160,11 @@
     "rollback:config": "node scripts/rollback-config.mjs",
     "clienthints:check": "node scripts/check-client-hints.mjs",
     "bridge:check": "node scripts/check-android-bridge.mjs",
-    "android:shim:test": "node --test android-bridge/android-crashfix-regression.test.mjs android-bridge/android-layout.test.mjs android-bridge/android-mainthread-regression.test.mjs android-bridge/android-performance.test.mjs android-bridge/android-plugin-registration.test.mjs android-bridge/diagnostics.test.mjs android-bridge/media-copy.test.mjs android-bridge/native-bridge-regression.test.mjs android-bridge/nav-param-alignment.test.mjs android-bridge/omnibox-shim.test.mjs android-stage0/MiniBrowser-Android/tests/fixture.test.mjs",
+    "android:shim:test": "node --test android-bridge/android-crashfix-regression.test.mjs android-bridge/android-layout.test.mjs android-bridge/android-mainthread-regression.test.mjs android-bridge/android-performance.test.mjs android-bridge/android-plugin-registration.test.mjs android-bridge/diagnostics.test.mjs android-bridge/media-copy.test.mjs android-bridge/native-bridge-regression.test.mjs android-bridge/nav-param-alignment.test.mjs android-bridge/omnibox-shim.test.mjs android-stage0/MiniBrowser-Android/tests/fixture.test.mjs android-bridge/readonly-snapshot.test.mjs",
     "android:shim:build": "node android-bridge/build-shim.mjs",
+    "android:readonly:build": "node android-bridge/build-readonly.mjs && node android-bridge/build-shim.mjs",
+    "android:snapshot:export": "node scripts/export-android-snapshot.mjs",
+    "android:integrate": "node android-bridge/integrate-frontend.mjs",
     "android:params:check": "node --test android-bridge/nav-param-alignment.test.mjs",
     "android:perf:test": "node --test android-bridge/android-performance.test.mjs",
     "roundtable:long": "node scripts/check-roundtable-long.mjs",

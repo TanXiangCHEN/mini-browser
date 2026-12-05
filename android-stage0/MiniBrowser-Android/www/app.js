@@ -1,5 +1,12 @@
 'use strict';
 
+/**
+ * 渲染层纯函数（转义 / 域名 / 高亮 / 体积 / 下载筛选）已抽到 app/ui-pure.cjs。
+ * 这里只保留同名包装：调用点、门禁断言、调试时的函数名都不变。
+ */
+const MB_PURE = window.MB_PURE;
+const MB_ACCOUNTS = window.MB_ACCOUNTS;
+
 /* ==================== 1. 常量与配置 ==================== */
 /**
  * 本地存储键：标签页、书签、历史、设置与快捷入口全部保存在这里。
@@ -21,7 +28,43 @@ const MB_WINDOW_ID = (() => {
     return 0;
   }
 })();
-const STORAGE_KEY = MB_WINDOW_ID > 0 ? 'mini-browser.v1#w' + MB_WINDOW_ID : 'mini-browser.v1';
+/**
+ * 档案注册表：默认档案沿用 'mini-browser.v1' 原键，老用户数据原地可读。
+ * 新档案用 'mini-browser.v1#p-<id>'，再叠加窗口后缀。
+ * 注册表本身存放在独立键里，与业务数据完全分离。
+ */
+const acc = MB_ACCOUNTS;
+let profileRegistry = null;
+function loadProfileRegistry() {
+  if (!acc) return null;
+  let raw = null;
+  try {
+    raw = JSON.parse(localStorage.getItem(acc.REGISTRY_KEY) || 'null');
+  } catch (_) {
+    raw = null;
+  }
+  profileRegistry = acc.normalizeRegistry(raw, new Date().toISOString());
+  // 首次启动把归一化结果写回，后续切换都改这里
+  try {
+    localStorage.setItem(acc.REGISTRY_KEY, JSON.stringify(profileRegistry));
+  } catch (_) {}
+  return profileRegistry;
+}
+function saveProfileRegistry(reg) {
+  profileRegistry = reg;
+  try {
+    localStorage.setItem(acc.REGISTRY_KEY, JSON.stringify(reg));
+  } catch (_) {}
+}
+function activeProfileId() {
+  return profileRegistry ? profileRegistry.activeId : acc.DEFAULT_ID;
+}
+function currentStorageKey() {
+  if (!acc) return MB_WINDOW_ID > 0 ? 'mini-browser.v1#w' + MB_WINDOW_ID : 'mini-browser.v1';
+  return acc.withWindowSuffix(acc.currentKey(profileRegistry), MB_WINDOW_ID);
+}
+loadProfileRegistry();
+const STORAGE_KEY = currentStorageKey();
 
 // 默认搜索引擎（设置面板中可切换，也支持自定义引擎）
 // alias：地址栏前缀快捷切换，如「g 猫咪」「bd 天气」「ddg news」
@@ -121,15 +164,21 @@ const state = {
     engine: 'bing', // 默认搜索引擎
     openInNew: false, // 是否在新标签页打开链接（影响起始页/书签）
     theme: 'dark', // 主题：dark / light
+    tabLayout: 'horizontal', // 标签栏布局：horizontal（顶部）/ vertical（左侧）
     customEngines: [], // 自定义搜索引擎：[{key,name,query,alias,icon}]
     grabberEnabled: false, // 资源拷贝开关（UI 缓存；真实值以主进程 userData/grabber.json 为准）
   },
+  // 标签组：[{id,name,color,collapsed}]；成员关系存在 tab.groupId，删除组时自动解绑
+  groups: [],
   bookmarks: [], // 书签：[{url,title,time}]
   history: [], // 浏览历史：[{url,title,time}]，最新的在前
   shortcuts: DEFAULT_SHORTCUTS.map((s) => ({ ...s })), // 起始页快捷入口
   downloads: [], // 下载历史（已完成/失败）：[{id,filename,path,url,total,state,time}]
   grabberItems: [], // 资源拷贝记录：[{id,filename,url,kind,host,state,path,size,downloadId,time}]
 };
+
+/** 标签组调色板：固定值，避免从存档里读任意 CSS 字符串 */
+const GROUP_COLORS = ['#7c9cff', '#57c7a3', '#f2b366', '#e879a8', '#a98bff'];
 
 const GRABBER_LIMIT = 60;
 const GRABBER_STATE_LABEL = {
@@ -143,6 +192,9 @@ const GRABBER_STATE_LABEL = {
 };
 /** 主进程配置缓存（保存目录等）；面板打开时会再拉一次最新值 */
 let grabberConfigCache = { enabled: false, picker: true, dir: '' };
+
+/** P3 运行时状态：不进 localStorage，避免把上报配置与分桶结果混进用户档案快照 */
+let p3State = { crash: null, flags: [], installHash: '' };
 
 // 下载实时状态（内存，不持久化）：id -> {id,filename,path,url,received,total,speed,state,startTime}
 const liveDownloads = new Map();
@@ -283,7 +335,56 @@ function contentLayoutNow() {
   const drawerOpen = !!(el('drawer') && !el('drawer').hidden);
   const modalOpen = !!(el('modalRoot') && !el('modalRoot').hidden);
   const fallbackOpen = !!(el('fallback') && !el('fallback').hidden);
-  if (drawerOpen || modalOpen || fallbackOpen) return { bounds: base, hidden: true };
+  // 账号栏 / 缩放菜单 / 更多工具面板悬浮在内容区之上，需隐藏原生 BrowserView 才能盖住网页
+  const accountOpen = !!(el('accountPopover') && !el('accountPopover').hidden);
+  const zoomOpen = !!(el('zoomMenu') && !el('zoomMenu').hidden);
+  const toolMoreOpen = !!(el('toolMoreMenu') && !el('toolMoreMenu').hidden);
+  // AI 对话全屏：侧栏铺满内容区，原生视图必须整块隐藏（CSS opacity 对原生层无效）。
+  // 必须与 ai-chat-fullscreen class 同步，否则侧栏可见但网页仍盖在上面。
+  const aiFullscreen =
+    document.body.classList.contains('ai-chat-fullscreen') &&
+    !!(el('chatSide') && !el('chatSide').hidden);
+  // 学术工作台全屏主页：整块铺满内容区，原生视图同样必须隐藏。
+  // 用 DOM 实测而非闭包状态，避免初始化早期读取未提升的 let 变量。
+  const wbHome = !!(el('wbHome') && !el('wbHome').hidden);
+  if (
+    drawerOpen ||
+    modalOpen ||
+    fallbackOpen ||
+    accountOpen ||
+    zoomOpen ||
+    toolMoreOpen ||
+    aiFullscreen ||
+    wbHome
+  )
+    return { bounds: base, hidden: true };
+
+  // AI 侧栏只占内容区右侧一条：原生视图缩掉这条宽度，页面在剩余区域重排，
+  // 而不是整块隐藏——这样「边看页面边看 AI 上下文」才成立。
+  const side = el('agentSide');
+  let sideW = 0;
+  if (side && !side.hidden) {
+    const w = Math.round(side.getBoundingClientRect().width);
+    if (w > 0 && w < base.width) sideW += w;
+  }
+  // 内置 AI 对话侧栏同款让位：网页在左、对话在右（Tabbit Chat 布局）
+  const chatSide = el('chatSide');
+  if (chatSide && !chatSide.hidden) {
+    const w = Math.round(chatSide.getBoundingClientRect().width);
+    if (w > 0 && sideW + w < base.width) sideW += w;
+  }
+  // 知网伴随侧栏：与 AI 两侧栏同款让位（开启时已互斥关闭 AI 侧栏，见 openWorkbenchCompanion）
+  const wbCompanion = el('wbCompanion');
+  if (wbCompanion && !wbCompanion.hidden) {
+    const w = Math.round(wbCompanion.getBoundingClientRect().width);
+    if (w > 0 && sideW + w < base.width) sideW += w;
+  }
+  if (sideW > 0) {
+    return {
+      bounds: { x: base.x, y: base.y, width: base.width - sideW, height: base.height },
+      hidden: false,
+    };
+  }
 
   const findBar = el('findBar');
   const stage = el('stage');
@@ -328,7 +429,11 @@ function applyContentViewLayout() {
     height: bounds.height,
     hidden,
   };
-  window.omnibox.setLayout(bounds, hidden);
+  // 布局同步是"尽力而为"：IPC/桥接异常不能中断调用方后续的状态保存
+  // （典型场景：切换标签栏布局时抛错 → saveState 没跑 → 重启又回旧布局）。
+  try {
+    window.omnibox.setLayout(bounds, hidden);
+  } catch (_) {}
 }
 
 /** 合并高频布局变化（窗口缩放 / 退出全屏 / 地址栏高度变化）后再上报。
@@ -340,6 +445,471 @@ function syncStageBounds() {
   _layoutRaf = requestAnimationFrame(() => {
     _layoutRaf = 0;
     applyContentViewLayout();
+  });
+}
+
+/* ===== 知网伴随（P1）：本地 hostname 命中 → 浮层提示 → 用户点一下才开侧栏 =====
+ * 只读用户已打开的那一页，不抓站、不外发；数据链路见 window.omnibox.scholarPageMeta。 */
+const SCHOLAR_PAGE_HOSTS = [
+  'cnki.net',
+  'wanfangdata.com.cn',
+  'cqvip.com',
+  'arxiv.org',
+  'pubmed.ncbi.nlm.nih.gov',
+  'sciencedirect.com',
+  'springer.com',
+  'doi.org',
+];
+function isAcademicPageUrl(url) {
+  let host;
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch (_) {
+    return false;
+  }
+  return SCHOLAR_PAGE_HOSTS.some((h) => host === h || host.endsWith('.' + h));
+}
+let wbCompanionOpen = false;
+let wbCompanionCtx = null;
+let wbCompanionTabId = null; // 异步回写竞态校验：只接受发起时的那次读取
+
+/** 学术页浮层唯一同步点：导航 / 切标签 / 恢复 / 关伴随都重算，避免只在 onUrl 更新导致隐藏。 */
+function syncCompanionHint() {
+  const hint = document.getElementById('wbCompanionHint');
+  if (!hint) return;
+  const tab = state.tabs.find((t) => t.id === state.activeId);
+  const academic = !!tab && isAcademicPageUrl(tab.url || '');
+  hint.hidden = !academic || wbCompanionOpen;
+  if (!academic && wbCompanionOpen) closeWorkbenchCompanion();
+}
+
+function closeWorkbenchCompanion() {
+  if (!wbCompanionOpen) return;
+  wbCompanionOpen = false;
+  wbCompanionTabId = null;
+  const el = document.getElementById('wbCompanion');
+  if (el) el.hidden = true;
+  syncStageBounds();
+  syncCompanionHint();
+}
+
+async function openWorkbenchCompanion(tabId) {
+  const el = document.getElementById('wbCompanion');
+  const body = document.getElementById('wbCompanionBody');
+  const foot = document.getElementById('wbCompanionFoot');
+  const hint = document.getElementById('wbCompanionHint');
+  if (!el || !body) return;
+  if (hint) hint.hidden = true;
+  // 互斥：伴随栏与两个 AI 侧栏不同屏叠加，否则页面被挤没
+  const agentSide = document.getElementById('agentSide');
+  const chatSide = document.getElementById('chatSide');
+  if (agentSide) agentSide.hidden = true;
+  if (chatSide) chatSide.hidden = true;
+  wbCompanionOpen = true;
+  wbCompanionTabId = tabId ?? state.activeId;
+  el.hidden = false;
+  syncStageBounds();
+  renderWorkbenchCompanionLoading(body, foot);
+  if (!window.omnibox?.scholarPageMeta) {
+    renderWorkbenchCompanionError(body, foot, '当前环境不支持页面元数据读取');
+    return;
+  }
+  try {
+    const ctx = await window.omnibox.scholarPageMeta();
+    // 竞态：用户已关闭或切到别的标签，丢弃这次回写
+    if (!wbCompanionOpen || wbCompanionTabId !== tabId) return;
+    wbCompanionCtx = ctx || {};
+    renderWorkbenchCompanion(body, foot, wbCompanionCtx);
+  } catch (e) {
+    if (!wbCompanionOpen || wbCompanionTabId !== tabId) return;
+    renderWorkbenchCompanionError(body, foot, String(e?.message || e));
+  }
+}
+
+let workbenchHomeOpen = false;
+
+// P3 三态互通：研究问题/筛选词原本只存在 DOM 里，切容器就丢。
+// 提到模块级草稿后，抽屉 / 伴随带入 / 全屏共用同一份输入状态。
+const workbenchDraft = { question: '', include: '', exclude: '' };
+const WB_MODE_KEY = 'mini-browser.workbench-mode.v1';
+
+/** 工作台落地形态（二元）：上次用的是抽屉还是全屏主页；伴随是临时态，不改它 */
+function getWorkbenchMode() {
+  try {
+    return localStorage.getItem(WB_MODE_KEY) === 'home' ? 'home' : 'drawer';
+  } catch (_) {
+    return 'drawer';
+  }
+}
+function setWorkbenchMode(mode) {
+  try {
+    localStorage.setItem(WB_MODE_KEY, mode === 'home' ? 'home' : 'drawer');
+  } catch (_) {}
+}
+
+/** 全屏主页 rail 的四步高亮跟随 workbenchWizard（面板内部点步骤由事件委托回写） */
+function syncWorkbenchHomeNav() {
+  document.querySelectorAll('#wbHome [data-wb-home-step]').forEach((btn) => {
+    btn.classList.toggle('is-on', Number(btn.dataset.wbHomeStep) === workbenchWizard);
+  });
+}
+
+/** 全屏主页：工作台铺满内容区。四步面板复用 renderWorkbenchPanel，与抽屉态同一渲染源。 */
+function setWorkbenchHome(on) {
+  const next = !!on;
+  workbenchHomeOpen = next;
+  if (next) setWorkbenchMode('home');
+  document.body.classList.toggle('workbench-home', next);
+  const home = document.getElementById('wbHome');
+  if (home) home.hidden = !next;
+  if (!next) return syncStageBounds();
+
+  // 与另两种形态互斥：抽屉 / AI 全屏 / 两个 AI 侧栏 / 伴随栏都不叠在全屏主页上
+  if (aiChatFullscreen) exitAiChatFullscreen();
+  const drawer = document.getElementById('drawer');
+  const backdrop = document.getElementById('backdrop');
+  if (drawer) drawer.hidden = true;
+  if (backdrop) backdrop.hidden = true;
+  panelKind = null;
+  closeWorkbenchCompanion();
+  const agentSide = document.getElementById('agentSide');
+  const chatSide = document.getElementById('chatSide');
+  if (agentSide) agentSide.hidden = true;
+  if (chatSide) chatSide.hidden = true;
+
+  const main = document.getElementById('wbHomeMain');
+  if (main) void renderWorkbenchPanel(main);
+  syncWorkbenchHomeNav();
+  syncStageBounds();
+}
+
+function toggleWorkbenchHome() {
+  setWorkbenchHome(!workbenchHomeOpen);
+}
+
+function renderWorkbenchCompanionLoading(body, foot) {
+  if (!body) return;
+  body.innerHTML = '<div class="wbc-card"><span class="wbc-meta">正在读取本页元数据…</span></div>';
+  if (foot) foot.innerHTML = '';
+}
+
+function renderWorkbenchCompanionError(body, foot, message) {
+  if (!body) return;
+  body.innerHTML =
+    '<div class="wbc-card"><span class="wbc-badge miss">读取失败</span>' +
+    '<div class="wbc-value">' +
+    escapeHtml(message || '未知错误') +
+    '</div></div>';
+  if (foot) foot.innerHTML = '';
+}
+
+/**
+ * 主动选择导入：列出「用户已经打开的」学术页标签供勾选，逐条只读元数据 → 入库。
+ * 只读本机的标签 URL，不导航、不抓站、不外发；不在这里写库，入库仍走 libraryAdd。
+ */
+async function openCompanionBatchImport() {
+  if (!window.omnibox?.scholarPageMetaBatch) return toast('当前环境不支持批量导入');
+  const pages = (state.tabs || [])
+    .filter((t) => t && t.kind === 'page' && isAcademicPageUrl(t.url || ''))
+    .map((t) => ({ id: t.id, title: t.title || hostOf(t.url), url: t.url }));
+  if (!pages.length) return toast('没有已打开的学术页可选（需先打开知网等论文页）');
+
+  const rows = pages
+    .map(
+      (p, i) =>
+        '<label class="wbc-pick">' +
+        '<input type="checkbox" name="wbcPick" value="' +
+        escapeHtml(String(p.id)) +
+        '" checked>' +
+        '<span class="wbc-pick-title">' +
+        escapeHtml(String(p.title)).slice(0, 100) +
+        '</span>' +
+        '<span class="wbc-pick-url">' +
+        escapeHtml(String(p.url)).slice(0, 120) +
+        '</span></label>',
+    )
+    .join('');
+  openModal({
+    title: '选择论文导入文献库',
+    okText: '导入选中',
+    bodyHTML:
+      '<p class="muted">只读取你已打开的这些学术页的公开元数据，逐条写入本地库；不联网、不抓站、不下 PDF。</p>' +
+      '<div class="wbc-pick-list">' +
+      rows +
+      '</div>',
+    // openModal 的 submit 只收 name→value、不看 checked，故在 onSubmit 直接读 DOM 勾选态
+    onSubmit: () => {
+      const checked = Array.from(
+        document.querySelectorAll('.wbc-pick input[name="wbcPick"]:checked'),
+      ).map((el) => el.value);
+      const picked = pages.filter((p) => checked.includes(String(p.id)));
+      if (!picked.length) {
+        toast('请至少勾选一篇论文');
+        return false;
+      }
+      void importPickedAcademicPages(picked);
+    },
+  });
+}
+
+/** Alt+I：把当前标签的论文一键入库；非学术页明确提示，不静默失败。 */
+async function quickImportActivePage() {
+  const tab = activeTab();
+  if (!tab || tab.kind !== 'page' || !isAcademicPageUrl(tab.url || '')) {
+    toast('当前页不是学术论文页，无法一键入库（需在知网等白名单学术页使用）');
+    return;
+  }
+  await importPickedAcademicPages([
+    { id: tab.id, title: tab.title || hostOf(tab.url), url: tab.url },
+  ]);
+}
+
+/** 逐条读已打开页元数据 → 组成本地 card → libraryAdd；全程 enrich=false 零外发。 */
+async function importPickedAcademicPages(pages) {
+  const ids = pages.map((p) => p.id);
+  try {
+    const res = await window.omnibox.scholarPageMetaBatch(ids);
+    const items = Array.isArray(res?.items) ? res.items : [];
+    const byId = new Map(items.map((it) => [String(it.tabId), it]));
+    let added = 0;
+    let duplicate = 0;
+    let failed = 0;
+    for (const page of pages) {
+      const it = byId.get(String(page.id));
+      if (!it?.ok) {
+        failed += 1;
+        continue;
+      }
+      const fields = it.fields || {};
+      const base = {
+        identifier: fields.doi
+          ? { kind: 'doi', value: fields.doi }
+          : { kind: 'url', value: it.url || page.url },
+        title: fields.title || it.title || page.title,
+        authors: Array.isArray(fields.authors) ? fields.authors : [],
+        year: fields.date || '',
+        venue: fields.venue || hostOf(it.url || page.url),
+      };
+      let card = base;
+      try {
+        if (window.omnibox?.scholarCardFromText) {
+          const text = [base.title, fields.doi, base.authors.join(' '), fields.description]
+            .filter(Boolean)
+            .join(' ');
+          const enriched = await window.omnibox.scholarCardFromText(text, false);
+          if (enriched?.ok) card = enriched;
+        }
+      } catch (_) {}
+      try {
+        const r = await window.omnibox.libraryAdd(card, ['已打开页导入']);
+        if (r?.ok) {
+          if (r.duplicate) duplicate += 1;
+          else added += 1;
+        } else {
+          failed += 1;
+        }
+      } catch (_) {
+        failed += 1;
+      }
+    }
+    void refreshLibrary();
+    toast('导入完成：新增 ' + added + ' · 重复 ' + duplicate + ' · 失败 ' + failed);
+  } catch (e) {
+    toast('批量导入失败：' + String(e?.message || e));
+  }
+}
+
+/** 轻量渲染：页面线索卡 + 标识符卡 + 隐私说明 + 三行动。不复用四步流水线渲染器。 */
+async function renderWorkbenchCompanion(body, foot, ctx) {
+  if (!body) return;
+  const esc = (v) => escapeHtml(String(v ?? ''));
+  const fields = ctx?.fields || {};
+  const title = fields.title || ctx?.title || '（页面无标题）';
+  const url = String(ctx?.url || '');
+  let host = '';
+  try {
+    host = new URL(url).hostname;
+  } catch (_) {
+    host = url;
+  }
+  const authors = Array.isArray(fields.authors) ? fields.authors.join('、') : '';
+  const card =
+    '<div class="wbc-card">' +
+    '<span class="wbc-badge">学术页伴随</span>' +
+    '<div class="wbc-title">' +
+    esc(title) +
+    '</div>' +
+    '<div class="wbc-meta">' +
+    esc(host) +
+    (fields.venue ? ' · ' + esc(fields.venue) : '') +
+    '</div>' +
+    (fields.doi
+      ? '<span class="wbc-label">DOI</span><div class="wbc-value">' + esc(fields.doi) + '</div>'
+      : '') +
+    (authors
+      ? '<span class="wbc-label">作者</span><div class="wbc-value">' + esc(authors) + '</div>'
+      : '') +
+    (fields.date
+      ? '<span class="wbc-label">年份</span><div class="wbc-value">' + esc(fields.date) + '</div>'
+      : '') +
+    '</div>' +
+    '<div class="wbc-privacy">只读你已打开的这一页 · 不联网、不抓站 · 自动补全元数据需另行开启学术增强</div>';
+  body.innerHTML = card;
+
+  // 三行动：存库 / 带入综述 / 阅读问答（问答需本地 PDF 锚点，无则置灰）
+  if (!foot) return;
+  foot.innerHTML =
+    '<button class="btn" type="button" id="wbcSave">存入文献库</button>' +
+    '<button class="btn ghost" type="button" id="wbcEditSave" title="先校对元数据再入库">校对入库</button>' +
+    '<button class="btn ghost" type="button" id="wbcPickImport" title="勾选多个已打开的学术页批量入库">选择论文导入</button>' +
+    '<button class="btn ghost" type="button" id="wbcReview">带入综述</button>' +
+    '<button class="btn ghost" type="button" id="wbcAsk" disabled title="需先归档本地 PDF 才能逐句问答">阅读问答</button>';
+
+  // 构造本地卡片：优先页面标识符，enrich=false 保证零外发
+  let paperCard = null;
+  try {
+    if (window.omnibox?.scholarCardFromText) {
+      const text = [title, fields.doi, authors, fields.description].filter(Boolean).join(' ');
+      paperCard = await window.omnibox.scholarCardFromText(text, false);
+    }
+  } catch (_) {
+    paperCard = null;
+  }
+
+  foot.querySelector('#wbcSave')?.addEventListener('click', async () => {
+    if (!window.omnibox?.libraryAdd) return toast('当前环境不支持文献库');
+    const fallback = {
+      identifier: fields.doi ? { kind: 'doi', value: fields.doi } : { kind: 'url', value: url },
+      title: title,
+      authors: Array.isArray(fields.authors) ? fields.authors : [],
+      year: fields.date || '',
+      venue: fields.venue || host,
+    };
+    const card = paperCard?.ok ? paperCard : fallback;
+    try {
+      const r = await window.omnibox.libraryAdd(card, ['知网伴随']);
+      if (r?.ok) toast('已存入文献库');
+      else toast('入库失败：' + String(r?.error || '未知错误'));
+    } catch (e) {
+      toast('入库失败：' + String(e?.message || e));
+    }
+  });
+
+  foot.querySelector('#wbcEditSave')?.addEventListener('click', () => {
+    if (!window.omnibox?.libraryAdd) return toast('当前环境不支持文献库');
+    const base = paperCard?.ok
+      ? paperCard
+      : {
+          identifier: fields.doi ? { kind: 'doi', value: fields.doi } : { kind: 'url', value: url },
+          title: title,
+          authors: Array.isArray(fields.authors) ? fields.authors : [],
+          year: fields.date || '',
+          venue: fields.venue || host,
+        };
+    openModal({
+      title: '校对元数据后入库',
+      okText: '存入文献库',
+      bodyHTML:
+        '<p class="muted">页面元数据可能不准，改完再存。全程只写本地库，不联网补全。</p>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">标题<input name="title" maxlength="200" value="' +
+        escapeHtml(base.title || '') +
+        '" style="' +
+        p1InputStyle +
+        '"></label>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">作者（逗号分隔）<input name="authors" value="' +
+        escapeHtml((base.authors || []).join('、')) +
+        '" style="' +
+        p1InputStyle +
+        '"></label>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">年份<input name="year" value="' +
+        escapeHtml(String(base.year || '')) +
+        '" style="' +
+        p1InputStyle +
+        '"></label>' +
+        '<label style="display:block;font-size:12px">期刊 / 来源<input name="venue" value="' +
+        escapeHtml(base.venue || '') +
+        '" style="' +
+        p1InputStyle +
+        '"></label>',
+      onSubmit: (v) => {
+        const card = {
+          ...base,
+          title: String(v.title || '').trim() || base.title,
+          authors: String(v.authors || '')
+            .split(/[、,，]/)
+            .map((s) => s.trim())
+            .filter(Boolean),
+          year: String(v.year || '').trim(),
+          venue: String(v.venue || '').trim(),
+        };
+        if (!card.title) {
+          toast('标题不能为空');
+          return false;
+        }
+        void (async () => {
+          try {
+            const r = await window.omnibox.libraryAdd(card, ['知网伴随', '已校对']);
+            toast(r?.ok ? '已存入文献库（已校对）' : '入库失败：' + String(r?.error || '未知'));
+            if (r?.ok) closeWorkbenchCompanion();
+          } catch (e) {
+            toast('入库失败：' + String(e?.message || e));
+          }
+        })();
+      },
+    });
+  });
+
+  foot
+    .querySelector('#wbcPickImport')
+    ?.addEventListener('click', () => void openCompanionBatchImport());
+
+  foot.querySelector('#wbcReview')?.addEventListener('click', () => {
+    // P3 互通：写进模块草稿（不再轮询 DOM），按上次形态落到全屏主页或工作台抽屉
+    workbenchDraft.question = [title, host].filter(Boolean).join(' · ');
+    const mode = getWorkbenchMode();
+    closeWorkbenchCompanion();
+    if (mode === 'home' && typeof setWorkbenchHome === 'function') setWorkbenchHome(true);
+    else if (typeof openDrawer === 'function') openDrawer('workbench');
+  });
+
+  // 阅读问答：本轮不提供无锚点问答，按钮保持禁用并给出明确提示
+  foot.querySelector('#wbcAsk')?.addEventListener('click', () => {
+    toast('需先归档本地 PDF 才能逐句问答');
+  });
+}
+
+function initWorkbenchCompanionUI() {
+  const hint = document.getElementById('wbCompanionHint');
+  const close = document.getElementById('wbCompanionClose');
+  hint?.addEventListener('click', () => {
+    void openWorkbenchCompanion(state.activeId);
+  });
+  close?.addEventListener('click', () => closeWorkbenchCompanion());
+}
+
+function initWorkbenchHomeUI() {
+  const main = document.getElementById('wbHomeMain');
+  document.getElementById('wbHomeExit')?.addEventListener('click', () => setWorkbenchHome(false));
+  document.getElementById('wbHomeCompanion')?.addEventListener('click', () => {
+    setWorkbenchHome(false);
+    // 记住 P1 伴随态最后一次读到的页面上下文；没有则只退出，不做假伴随
+    if (wbCompanionCtx) void openWorkbenchCompanion(state.activeId);
+    else toast('当前没有伴随页，已退出全屏工作台');
+  });
+  // rail 步骤 → 点击面板内真实步骤按钮，复用 renderWorkbenchPanel 的事件绑定
+  document.querySelectorAll('#wbHome [data-wb-home-step]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const n = Number(btn.dataset.wbHomeStep);
+      const target = main?.querySelector('[data-wb-step="' + n + '"]');
+      if (target) {
+        target.click();
+        syncWorkbenchHomeNav();
+      }
+    }),
+  );
+  // 面板内部切步骤时同步 rail 高亮：委托挂在容器上，面板重渲染不失效
+  main?.addEventListener('click', (e) => {
+    if (e.target.closest('[data-wb-step]')) queueMicrotask(syncWorkbenchHomeNav);
   });
 }
 
@@ -381,7 +951,14 @@ if (IS_ELECTRON) {
       tab.hist.push(url);
       tab.histIdx = tab.hist.length - 1;
     }
-    if (tabId === state.activeId) syncChrome();
+    if (tabId === state.activeId) {
+      syncChrome();
+      // AI 侧栏跟随当前页导航刷新（只展示，不影响导航本身）
+      const side = $('agentSide');
+      if (side && !side.hidden) void refreshAgentSide();
+      // 知网伴随：统一由 syncCompanionHint 按当前激活标签重算浮层与伴随态
+      syncCompanionHint();
+    }
     saveState();
   });
   // 音频状态：哪个标签在出声 / 是否静音
@@ -693,11 +1270,19 @@ if (IS_ELECTRON) {
   if (window.omnibox.onPermissionCancel) {
     window.omnibox.onPermissionCancel((msg) => cancelPermissionPrompt(msg && msg.id));
   }
+  // 上次异常退出：标签已由 localStorage 恢复，这里只告知用户，避免误以为会话丢了
+  if (window.omnibox.onSessionRestored) {
+    window.omnibox.onSessionRestored((h) => {
+      const n = Number(h && h.count) || 0;
+      if (n > 0) toast('上次有 ' + n + ' 个页面异常退出，标签已从上次会话恢复');
+    });
+  }
   // 页面内检测到密码框 → 地址栏钥匙角标（只提示，不读取任何输入）
   if (window.omnibox.onVaultHint) {
     window.omnibox.onVaultHint((h) => {
       const b = $('vaultHintBadge');
       if (b) b.hidden = !(h && h.present);
+      if (b && h && h.present) b.title = '密码保险库 · Alt+V 填充';
     });
   }
   // 启动即以主进程配置为准（配置在 userData，重装 / 回滚都不丢）
@@ -763,6 +1348,19 @@ if (IS_ELECTRON) {
       openDrawer('downloads');
       return;
     }
+    if (action === 'vault-quick-fill') {
+      quickFillVault();
+      return;
+    }
+    // Alt+I：网页视图有焦点时由主进程转发的「当前论文一键入库」
+    if (action === 'scholar-quick-import') {
+      void quickImportActivePage();
+      return;
+    }
+    if (action === 'home') {
+      goHome();
+      return;
+    }
     if (action === 'clear-data') {
       openDrawer('privacy');
       return;
@@ -809,9 +1407,14 @@ function persistNow() {
       title: t.title,
       hist: t.hist,
       histIdx: t.histIdx,
+      // 固定状态必须持久化：否则重开浏览器后固定效果消失，用户会认为「固定没用」
+      pinned: !!t.pinned,
+      // 标签组归属；组本身单独存，避免每个标签都复制一份组元数据
+      groupId: typeof t.groupId === 'string' ? t.groupId : '',
     })),
     activeId: state.activeId,
     settings: state.settings,
+    groups: state.groups,
     bookmarks: state.bookmarks,
     history: state.history,
     shortcuts: state.shortcuts,
@@ -840,7 +1443,21 @@ function loadState() {
   if (SEARCH_ENGINES[s.engine]) state.settings.engine = s.engine;
   if (typeof s.openInNew === 'boolean') state.settings.openInNew = s.openInNew;
   if (s.theme === 'light' || s.theme === 'dark') state.settings.theme = s.theme;
+  if (s.tabLayout === 'vertical' || s.tabLayout === 'horizontal')
+    state.settings.tabLayout = s.tabLayout;
   if (typeof s.grabberEnabled === 'boolean') state.settings.grabberEnabled = s.grabberEnabled;
+  // 标签组：只接受形状合法的条目；颜色是固定调色板里的值，不读取任意 CSS
+  if (Array.isArray(data.groups)) {
+    state.groups = data.groups
+      .filter((g) => g && typeof g.id === 'string' && typeof g.name === 'string')
+      .slice(0, 32)
+      .map((g) => ({
+        id: g.id,
+        name: g.name.slice(0, 24),
+        color: GROUP_COLORS.includes(g.color) ? g.color : GROUP_COLORS[0],
+        collapsed: g.collapsed === true,
+      }));
+  }
   if (Array.isArray(s.customEngines)) {
     state.settings.customEngines = s.customEngines.filter(
       (e) => e && typeof e.key === 'string' && typeof e.query === 'string',
@@ -858,6 +1475,9 @@ function loadState() {
         url,
         kind,
         title: typeof t.title === 'string' && t.title ? t.title : url ? hostOf(url) : '新标签页',
+        // 旧存档没有这个字段：布尔化即可，不能因为缺字段就把已有标签当成"已固定"
+        pinned: t.pinned === true,
+        groupId: typeof t.groupId === 'string' && t.groupId ? t.groupId : '',
         hist: Array.isArray(t.hist)
           ? t.hist.filter((x) => typeof x === 'string')
           : url
@@ -968,13 +1588,7 @@ const AVATAR_HUES = [
 
 /** 取域名（去掉 www.），用于标题占位与头像颜色 */
 function hostOf(url) {
-  try {
-    const u = new URL(url);
-    if (u.protocol === 'file:') return '本地文件';
-    return u.hostname.replace(/^www\./, '') || url;
-  } catch (e) {
-    return String(url || '');
-  }
+  return MB_PURE.hostOf(url);
 }
 
 /** 站点根地址，用于尝试加载 favicon */
@@ -1008,13 +1622,23 @@ function letterFor(text) {
   return '·';
 }
 
-/** 生成标签/列表用的图标：先尝试站点 favicon，失败则显示首字母色块 */
+/** 生成标签/列表用的图标：先尝试站点 favicon，失败则显示首字母色块。
+ *  起始页标签（无站点 url）用品牌水晶图标，让主页在产品各处形象一致。 */
 function buildFavicon(title, url, cls) {
   const node = document.createElement('span');
   node.className = cls;
   node.style.background = colorFor(hostOf(url) || title || '');
   node.textContent = letterFor(title || hostOf(url));
   const src = faviconUrl(url);
+  if (!src && cls === 'tab-fav') {
+    node.style.background = 'transparent';
+    node.textContent = '';
+    const mark = new Image();
+    mark.alt = '';
+    mark.src = 'app/brand.png';
+    node.appendChild(mark);
+    return node;
+  }
   if (src) {
     const img = new Image();
     img.alt = '';
@@ -1033,17 +1657,7 @@ function buildFavicon(title, url, cls) {
 }
 
 function escapeHtml(str) {
-  return String(str).replace(
-    /[&<>"']/g,
-    (c) =>
-      ({
-        '&': '&amp;',
-        '<': '&lt;',
-        '>': '&gt;',
-        '"': '&quot;',
-        "'": '&#39;',
-      })[c],
-  );
+  return MB_PURE.escapeHtml(str);
 }
 
 /** 格式化历史时间 */
@@ -1111,6 +1725,11 @@ function createTab(opts = {}) {
     id: opts.id || newTabId(),
     // 无痕标签：主进程用纯内存分区，UI 侧据此显示标记且不写入历史
     incognito: !!opts.incognito,
+    // 固定标签：压成图标宽、不参与 Ctrl+Tab 循环、不被「关闭其他」波及。
+    // 无痕标签也允许固定（与 Chrome 一致），否则用户找不到它。
+    pinned: !!opts.pinned,
+    // 标签组：新建标签默认不进组，复制标签时沿用源标签的组
+    groupId: typeof opts.groupId === 'string' ? opts.groupId : '',
     url,
     kind,
     title: opts.title || (kind === 'page' && url ? hostOf(url) : '新标签页'),
@@ -1130,7 +1749,9 @@ function createTab(opts = {}) {
   if (tab.id === state.activeId) {
     syncStage();
     syncChrome();
+    syncCompanionHint();
   }
+  noteTabCount();
   saveState();
   return tab;
 }
@@ -1159,6 +1780,12 @@ function activateTab(id) {
   renderTabs();
   syncStage();
   syncChrome();
+  // 阅读模式是每标签独立状态：切过去要把按钮同步成该标签的真实状态
+  syncReaderButton();
+  // 知网伴随：切标签必须重算浮层，否则后台打开的学术页切回来仍然不显示
+  syncCompanionHint();
+  // 缩放按站点记忆：切标签后把新页面的档位同步到百分比按钮
+  refreshZoom();
   saveState();
 }
 
@@ -1168,8 +1795,9 @@ function closeTab(id) {
   const tab = state.tabs[idx];
   if (tab.timer) clearTimeout(tab.timer);
   if (tab.kernelTargetId) claimedKernelTargets.delete(tab.kernelTargetId);
-  // 记入「最近关闭」栈：Ctrl+Shift+T 按后进先出顺序恢复（与 Chrome 一致）
-  pushClosedTab(tab);
+  if (typeof aiLinkedTabs !== 'undefined') aiLinkedTabs.delete(String(tab.id));
+  // 关闭即彻底销毁：不进「最近关闭」栈，Ctrl+Shift+T 不可恢复，也不写入持久化快照。
+  // 站点 Cookie / 登录态保留（由 Chromium session 管理），下一次打开仍登录。
   // 由内核 tabClosed 触发的关闭：真实 target 已被内核销毁，不要再发 close，避免回环
   if (!tab.__kernelClosing) {
     if (IS_ELECTRON) window.omnibox.close(id);
@@ -1194,6 +1822,7 @@ function closeTab(id) {
   if (state.activeId) {
     syncStage();
     syncChrome();
+    syncCompanionHint();
   }
   saveState();
 }
@@ -1201,23 +1830,258 @@ function closeTab(id) {
 /** 标签节点缓存：tabId -> { root, fav, title, close, url, kind, text, active, loading }
  *  用于增量更新，避免每次 title/loading 事件都全量重建标签栏导致反复 reflow。 */
 const tabEls = new Map();
+/** 组头节点缓存：groupId -> {root,dot,name,count}；组头不是 tab，不参与 roving tabindex */
+const groupEls = new Map();
+
+function groupById(id) {
+  return state.groups.find((g) => g.id === id) || null;
+}
+
+function createTabGroup(name, color) {
+  if (state.groups.length >= 32) {
+    toast('最多创建 32 个标签组');
+    return null;
+  }
+  const g = {
+    id: 'grp-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+    name:
+      String(name || '')
+        .trim()
+        .slice(0, 24) || '新标签组',
+    color: GROUP_COLORS.includes(color)
+      ? color
+      : GROUP_COLORS[state.groups.length % GROUP_COLORS.length],
+    collapsed: false,
+  };
+  state.groups.push(g);
+  saveState();
+  return g;
+}
+
+function renameTabGroup(id, name) {
+  const g = groupById(id);
+  if (!g) return;
+  const next = String(name || '')
+    .trim()
+    .slice(0, 24);
+  if (!next) return;
+  g.name = next;
+  renderTabs();
+  saveState();
+}
+
+/** 解散组只解绑成员，不关闭任何标签——组是组织方式，不是容器 */
+function removeTabGroup(id) {
+  state.groups = state.groups.filter((g) => g.id !== id);
+  state.tabs.forEach((t) => {
+    if (t.groupId === id) t.groupId = '';
+  });
+  renderTabs();
+  saveState();
+  toast('已解散标签组，标签仍保留');
+}
+
+function toggleGroupCollapse(id) {
+  const g = groupById(id);
+  if (!g) return;
+  g.collapsed = !g.collapsed;
+  renderTabs();
+  applyContentViewLayout();
+  saveState();
+}
+
+/** 设置标签归属；加入组时自动展开，避免用户以为标签消失了 */
+function setTabGroup(tabId, groupId) {
+  const tab = getTab(tabId);
+  if (!tab) return;
+  const next = typeof groupId === 'string' && groupById(groupId) ? groupId : '';
+  tab.groupId = next;
+  const g = groupById(next);
+  if (g) g.collapsed = false;
+  renderTabs();
+  syncChrome();
+  saveState();
+}
+
+function createGroupEl(g) {
+  const root = document.createElement('div');
+  root.className = 'tab-group';
+  root.dataset.groupId = g.id;
+  const dot = document.createElement('i');
+  dot.className = 'tab-group-dot';
+  const name = document.createElement('button');
+  name.type = 'button';
+  name.className = 'tab-group-name';
+  name.addEventListener('click', () => toggleGroupCollapse(g.id));
+  name.addEventListener('dblclick', (e) => {
+    e.stopPropagation();
+    openRenameGroupModal(g.id);
+  });
+  const count = document.createElement('span');
+  count.className = 'tab-group-count';
+  root.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+    openGroupMenu(g.id, e.clientX, e.clientY);
+  });
+  root.append(dot, name, count);
+  const entry = { root, dot, name, count };
+  updateGroupEl(entry, g, 0);
+  return entry;
+}
+
+function updateGroupEl(entry, g, count) {
+  entry.root.style.setProperty('--group-color', g.color);
+  entry.root.classList.toggle('collapsed', !!g.collapsed);
+  entry.name.textContent = g.name;
+  entry.name.title = g.collapsed ? '展开「' + g.name + '」' : '折叠「' + g.name + '」· 双击重命名';
+  entry.name.setAttribute('aria-expanded', g.collapsed ? 'false' : 'true');
+  entry.count.textContent = String(count);
+}
+
+function openRenameGroupModal(id) {
+  const g = groupById(id);
+  if (!g) return;
+  openModal({
+    title: '重命名标签组',
+    okText: '保存',
+    bodyHTML:
+      '<label style="display:block;font-size:12px">组名<input name="groupName" maxlength="24" value="' +
+      g.name.replace(/[&<>"]/g, '') +
+      '" style="' +
+      p1InputStyle +
+      '"></label>',
+    onSubmit: (v) => {
+      renameTabGroup(id, v.groupName);
+    },
+  });
+}
+
+/** 标签右键菜单入口：加入已有组，或直接建一个新组并把当前标签放进去 */
+function openGroupAssignModal(tabId) {
+  const tab = getTab(tabId);
+  if (!tab) return;
+  const esc = (s) => String(s).replace(/[&<>"]/g, '');
+  const options = state.groups
+    .map(
+      (g) =>
+        '<option value="' +
+        g.id +
+        '"' +
+        (tab.groupId === g.id ? ' selected' : '') +
+        '>' +
+        esc(g.name) +
+        '</option>',
+    )
+    .join('');
+  openModal({
+    title: '标签组',
+    okText: '加入',
+    bodyHTML:
+      '<label style="display:block;margin-bottom:10px;font-size:12px">已有分组<select name="groupId" style="' +
+      p1InputStyle +
+      '"><option value="">（不分组）</option>' +
+      options +
+      '</select></label>' +
+      '<label style="display:block;font-size:12px">或新建分组<input name="newGroup" maxlength="24" placeholder="输入组名后优先新建" style="' +
+      p1InputStyle +
+      '"></label>',
+    onSubmit: (v) => {
+      const name = String(v.newGroup || '').trim();
+      if (name) {
+        const g = createTabGroup(name);
+        if (g) setTabGroup(tabId, g.id);
+      } else {
+        setTabGroup(tabId, v.groupId);
+      }
+    },
+  });
+}
+
+/** 组头右键菜单：重命名 / 折叠 / 解散；复用标签菜单的视觉与贴边逻辑 */
+function openGroupMenu(id, x, y) {
+  const g = groupById(id);
+  if (!g) return;
+  document.querySelector('.tab-menu')?.remove();
+  const menu = document.createElement('div');
+  menu.className = 'tab-menu';
+  const items = [
+    { label: '重命名标签组', run: () => openRenameGroupModal(id) },
+    { label: g.collapsed ? '展开标签组' : '折叠标签组', run: () => toggleGroupCollapse(id) },
+    { sep: true },
+    { label: '解散标签组（保留标签）', run: () => removeTabGroup(id) },
+  ];
+  items.forEach((it) => {
+    if (it.sep) {
+      const s = document.createElement('div');
+      s.className = 'tab-menu-sep';
+      menu.appendChild(s);
+      return;
+    }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tab-menu-item';
+    b.textContent = it.label;
+    b.addEventListener('click', () => {
+      menu.remove();
+      it.run();
+    });
+    menu.appendChild(b);
+  });
+  document.body.appendChild(menu);
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
+  menu.style.top = Math.max(4, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
+}
 
 /** 增量重建标签栏 DOM：复用已有节点，只更新变化的属性，并按 state.tabs 顺序重排 */
 function renderTabs() {
   const strip = $('tabStrip');
   const ids = new Set(state.tabs.map((t) => t.id));
 
-  // 1) 移除已不存在的标签节点
+  // 1) 移除已不存在的标签节点与组头
   for (const [id, el] of tabEls) {
     if (!ids.has(id)) {
       el.root.remove();
       tabEls.delete(id);
     }
   }
+  const liveGroups = new Set(state.groups.map((g) => g.id));
+  for (const [gid, el] of groupEls) {
+    if (!liveGroups.has(gid)) {
+      el.root.remove();
+      groupEls.delete(gid);
+    }
+  }
 
-  // 2) 按 state.tabs 顺序创建/更新/重排（增量，复用已有节点）
+  // 2) 按 state.tabs 顺序创建/更新/重排；组头插在该组第一个标签之前
+  const counts = {};
+  state.tabs.forEach((t) => {
+    if (t.groupId) counts[t.groupId] = (counts[t.groupId] || 0) + 1;
+  });
   let prev = null;
+  let lastGroupId = '';
   for (const tab of state.tabs) {
+    const gid = tab.groupId || '';
+    const g = gid ? groupById(gid) : null;
+    if (g && gid !== lastGroupId) {
+      let ge = groupEls.get(gid);
+      if (!ge) {
+        ge = createGroupEl(g);
+        groupEls.set(gid, ge);
+      }
+      updateGroupEl(ge, g, counts[gid] || 0);
+      const target = prev ? prev.root.nextElementSibling : strip.firstChild;
+      if (ge.root !== target) strip.insertBefore(ge.root, target);
+      prev = ge;
+    }
+    lastGroupId = gid;
+
+    // 折叠组的成员保留状态与节点缓存，但不占 DOM；展开时由本函数重新插入
+    if (g && g.collapsed) {
+      tabEls.get(tab.id)?.root.remove();
+      continue;
+    }
+
     let entry = tabEls.get(tab.id);
     if (!entry) {
       entry = createTabEl(tab);
@@ -1236,6 +2100,8 @@ function renderTabs() {
     activeEl.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   updateNavButtons();
+  // 起始页若正显示着，状态条上的标签数要跟着变（整页不重建，只改读数）
+  syncStartHud();
 }
 
 /** 创建单个标签节点（事件只绑定一次） */
@@ -1250,6 +2116,10 @@ function createTabEl(tab) {
   // 不加的话，用户要按 N 次 Tab 才能越过 N 个标签，键盘体验会非常差。
   item.tabIndex = -1;
   item.dataset.id = tab.id;
+  // AI 对话操作过的网页标签：重绘后补回特效标记（映射在侧栏模块初始化）
+  if (typeof aiLinkedTabs !== 'undefined' && aiLinkedTabs.has(String(tab.id))) {
+    item.dataset.aiLinked = '1';
+  }
 
   const fav = buildFavicon(tab.title, tab.kind === 'page' ? tab.url : '', 'tab-fav');
   item.appendChild(fav);
@@ -1312,34 +2182,142 @@ function createTabEl(tab) {
     audible: false,
     muted: false,
     incognito: null,
+    pinned: null,
+    ariaLabel: '',
   };
   updateTabEl(entry, tab);
   return entry;
 }
 
 /* ==================== 标签页治理（音频 / 重开 / 右键菜单） ==================== */
-/** 最近关闭的栈（后进先出），最多 20 条；只存恢复所需的最小信息 */
-const closedTabs = [];
-const CLOSED_TABS_LIMIT = 20;
-
-function pushClosedTab(tab) {
-  if (!tab) return;
-  // 起始页没有恢复价值，不占栈位
-  if (tab.kind !== 'page' || !tab.url) return;
-  closedTabs.push({ url: tab.url, title: tab.title || '', time: Date.now() });
-  if (closedTabs.length > CLOSED_TABS_LIMIT) closedTabs.shift();
+/** 标签关闭即彻底销毁：不保留「最近关闭」栈，Ctrl+Shift+T 不再复活标签。
+ *  站点 Cookie / 登录态由 Chromium session 管理，不受此策略影响。
+ *  保留此函数是为了让快捷键 / 右键菜单有明确反馈，而不是静默无响应。 */
+function reopenClosedTab() {
+  toast('标签关闭即彻底销毁，不支持恢复');
+  return null;
 }
 
-/** Ctrl+Shift+T：恢复最近关闭的标签（可连续按） */
-function reopenClosedTab() {
-  const last = closedTabs.pop();
-  if (!last) {
-    toast('没有可恢复的标签了');
-    return null;
+/**
+ * 固定标签：压成图标宽、固定在最左侧、不参与 Ctrl+Tab、不被「关闭其他」波及。
+ *
+ * 为什么要有：开十几个标签时，最常用的那几个总被滚动挤到看不见；
+ * 「关闭其他」还会把常驻站点一起关掉。固定同时解决这两个痛点，也是
+ * Chrome/Edge 用户最依赖的标签治理动作之一。
+ *
+ * 排序放在最左侧：固定标签的价值一半在「永远在同一位置」，
+ * 如果允许它们散落在中间，肌肉记忆就建立不起来。
+ */
+const MAX_PINNED = 12; // Chrome 也是约 12 个，再压缩会导致图标小到看不清
+const TAB_SOFT_LIMIT = 20; // 超过这个数量给一次轻提示，引导用户休眠或关闭
+
+/** 把固定标签整体移到最前，返回是否发生移动（未移动就不必重渲染） */
+function reorderPinnedFirst() {
+  const pinned = state.tabs.filter((t) => t.pinned);
+  if (!pinned.length) return false;
+  const rest = state.tabs.filter((t) => !t.pinned);
+  const next = [...pinned, ...rest];
+  // 逐个比对，避免"所有标签都固定"时白白触发一次重渲染
+  const changed = next.some((t, i) => t !== state.tabs[i]);
+  if (changed) state.tabs = next;
+  return changed;
+}
+
+function toggleTabPin(id) {
+  const tab = getTab(id);
+  if (!tab) return;
+  if (!tab.pinned) {
+    const pinnedCount = state.tabs.filter((t) => t.pinned).length;
+    if (pinnedCount >= MAX_PINNED) {
+      toast(`最多固定 ${MAX_PINNED} 个标签，请先取消一些`);
+      return;
+    }
   }
-  const tab = createTab({ url: last.url, kind: 'page', activate: true });
-  toast('已恢复：' + (last.title || hostOf(last.url)));
-  return tab;
+  tab.pinned = !tab.pinned;
+  reorderPinnedFirst();
+  renderTabs();
+  // 固定改变宽度与位置，需要让内容区重新对齐（否则视图会用旧边界）
+  syncStageBounds();
+  saveState();
+  toast(tab.pinned ? '已固定：' + (tab.title || hostOf(tab.url || '')) : '已取消固定');
+}
+
+/**
+ * 标签数量提示：只在「刚刚越线」时提示一次，避免每次新建都跳。
+ * 用 tabLimitHinted 记忆，降到阈值以下再复位，这样用户关掉一些标签后
+ * 下次超限仍能被提醒，而不是永久静音。
+ */
+let tabLimitHinted = false;
+function noteTabCount() {
+  const n = state.tabs.length;
+  if (n <= TAB_SOFT_LIMIT) {
+    tabLimitHinted = false;
+    return;
+  }
+  if (tabLimitHinted) return;
+  tabLimitHinted = true;
+  const alive = state.tabs.filter((t) => !t.hibernated).length;
+  toast(
+    `已开 ${n} 个标签（其中 ${alive} 个活跃），可用右键「固定」留住常用页，或让后台标签自动休眠`,
+    6000,
+  );
+}
+
+/**
+ * 阅读模式：按当前标签开关。
+ *
+ * 为什么要把「页面不支持」讲清楚：正文提取是启发式的，
+ * 列表页 / 表单页 / 纯图页本来就没有可识别正文。
+ * 如果只说"失败"，用户会反复点同一个页面，以为坏了。
+ */
+async function toggleReaderMode(tabId = state.activeId) {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.readerToggle) {
+    toast('阅读模式仅在桌面版可用');
+    return;
+  }
+  const tab = getTab(tabId);
+  if (!tab || tab.kind !== 'page') {
+    toast('阅读模式需要在网页标签上使用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.readerToggle(tabId);
+    if (!r || !r.ok) {
+      // 已是阅读模式时"退出"不会走这里；其余情况给出可执行的说明
+      toast(r && r.message ? r.message : '这个页面暂时无法进入阅读模式');
+      syncReaderButton();
+      return;
+    }
+    if (r.title) {
+      toast(`已进入阅读模式：${r.title}（约 ${r.readMinutes || 1} 分钟）`);
+    } else {
+      toast('已退出阅读模式');
+    }
+    syncReaderButton();
+  } catch (_) {
+    toast('阅读模式切换失败（页面可能正在加载）');
+  }
+}
+
+/** 让工具栏按钮反映当前标签是否在阅读模式（切标签/刷新后都要同步） */
+async function syncReaderButton() {
+  const btn = $('btnReader');
+  if (!btn) return;
+  btn.classList.remove('accent');
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.readerState) return;
+  const tab = activeTab();
+  if (!tab || tab.kind !== 'page') return;
+  try {
+    const st = await window.omnibox.readerState(tab.id);
+    if (st && st.on) {
+      btn.classList.add('accent');
+      btn.title = '退出阅读模式';
+    } else {
+      btn.title = '阅读模式（剥离正文，纯本地排版）';
+    }
+  } catch (_) {
+    /* 状态探测失败不应打扰用户 */
+  }
 }
 
 /** 静音切换：Electron 走主进程，Web 模式不支持（iframe 无法控制音频） */
@@ -1389,12 +2367,30 @@ function openTabMenu(id, x, y) {
       run: () => toggleTabMute(id),
       hidden: !IS_ELECTRON || tab.kind !== 'page',
     },
+    {
+      // 固定放在「关闭」之前：这是治理动作，不该和破坏性操作混在一起
+      label: tab.pinned ? '取消固定' : '固定标签页',
+      run: () => toggleTabPin(id),
+    },
+    {
+      label: tab.groupId ? '更换标签组…' : '新建标签组…',
+      run: () => openGroupAssignModal(id),
+    },
+    ...(tab.groupId ? [{ label: '从标签组移出', run: () => setTabGroup(id, '') }] : []),
     { sep: true },
-    { label: '关闭其他标签页', run: () => closeOtherTabs(id), disabled: state.tabs.length < 2 },
+    {
+      label: '关闭其他标签页',
+      // 固定标签受保护：这是固定最核心的承诺，否则用户固定了也会被一并关掉
+      run: () => closeOtherTabs(id),
+      disabled: state.tabs.filter((t) => t.id !== id && !t.pinned).length === 0,
+    },
     {
       label: '关闭右侧标签页',
       run: () => closeTabsToRight(id),
-      disabled: state.tabs.findIndex((t) => t.id === id) >= state.tabs.length - 1,
+      // 右侧若只剩固定标签，关闭操作同样无意义
+      disabled: state.tabs
+        .slice(state.tabs.findIndex((t) => t.id === id) + 1)
+        .every((t) => t.pinned),
     },
     { label: '关闭标签页', run: () => closeTab(id) },
   ];
@@ -1427,8 +2423,14 @@ function openTabMenu(id, x, y) {
   tabMenuEl = menu;
 }
 
+/**
+ * 关闭其他标签：**保留固定标签**。
+ *
+ * 这是「固定」最核心的承诺。若这里不跳过固定标签，
+ * 用户固定了常驻站点后点一次「关闭其他」就全没了，固定等于白设。
+ */
 function closeOtherTabs(keepId) {
-  state.tabs.filter((t) => t.id !== keepId).forEach((t) => closeTab(t.id));
+  state.tabs.filter((t) => t.id !== keepId && !t.pinned).forEach((t) => closeTab(t.id));
   activateTab(keepId);
 }
 /**
@@ -1511,12 +2513,25 @@ function importBookmarksFromFile(kind) {
 }
 
 /** Ctrl+Tab 相邻切换，首尾循环 */
+/**
+ * Ctrl+Tab 相邻切换，首尾循环；**跳过固定标签**。
+ *
+ * 为什么跳过：固定标签是常驻的"工具箱"，用户按 Ctrl+Tab 想看的是
+ * 正在浏览的那组页面。若把固定页也纳入循环，每轮都要多按几次才能越过它们
+ * ——Chrome 也是这个行为，别自作聪明改动。
+ *
+ * 边界：若所有标签都被固定，则退回为「全部参与循环」，否则 Ctrl+Tab 会彻底失效。
+ */
 function switchTabBy(delta) {
   if (state.tabs.length < 2) return;
-  const idx = state.tabs.findIndex((t) => t.id === state.activeId);
-  if (idx < 0) return;
-  const next = (idx + delta + state.tabs.length) % state.tabs.length;
-  activateTab(state.tabs[next].id);
+  const movable = state.tabs.filter((t) => !t.pinned);
+  const pool = movable.length >= 2 ? movable : state.tabs;
+  let start = pool.findIndex((t) => t.id === state.activeId);
+  // 当前激活的是固定标签（不在 pool 里）：从第一个可切换项进入循环，而不是原地不动
+  if (start < 0) start = pool.findIndex((t) => !t.pinned);
+  if (start < 0) start = 0;
+  const next = (start + delta + pool.length) % pool.length;
+  activateTab(pool[next].id);
 }
 
 /** F11 全屏：桌面版走窗口 API（隐藏窗口边框），Web 模式请求浏览器全屏 */
@@ -1543,6 +2558,7 @@ function closeTabsToRight(id) {
   if (idx < 0) return;
   state.tabs
     .slice(idx + 1)
+    .filter((t) => !t.pinned) // 同「关闭其他」：固定标签受保护
     .map((t) => t.id)
     .forEach((tid) => closeTab(tid));
   activateTab(id);
@@ -1561,6 +2577,19 @@ function updateTabEl(entry, tab) {
   if (entry.incognito !== isIncog) {
     entry.root.classList.toggle('incognito', isIncog);
     entry.incognito = isIncog;
+  }
+  // 固定标记：CSS 负责压成图标宽、隐藏标题与关闭按钮。
+  // 同时更新 aria-label —— 固定后标题不可见，读屏必须另有一份可读名称，
+  // 否则无障碍用户面对一排无字图标无从判断。
+  const isPinned = !!tab.pinned;
+  if (entry.pinned !== isPinned) {
+    entry.root.classList.toggle('pinned', isPinned);
+    entry.pinned = isPinned;
+  }
+  const label = (isPinned ? '已固定：' : '') + (isPage ? tab.title || tab.url : '新标签页');
+  if (entry.ariaLabel !== label) {
+    entry.root.setAttribute('aria-label', label);
+    entry.ariaLabel = label;
   }
   if (entry.active !== isActive) {
     entry.root.classList.toggle('active', isActive);
@@ -1642,7 +2671,7 @@ function syncStage() {
     if (isStart) {
       window.omnibox.activate(null, layout.bounds);
       if (tab) renderStartPage();
-      if (window.resumeLiquid) window.resumeLiquid();
+      if ($('startPage').dataset.view === 'browse' && window.resumeLiquid) window.resumeLiquid();
       return;
     }
     if (tab.needsLoad && tab.url) {
@@ -1662,7 +2691,7 @@ function syncStage() {
   if (isStart) {
     hideFallback();
     if (tab) renderStartPage();
-    if (window.resumeLiquid) window.resumeLiquid();
+    if ($('startPage').dataset.view === 'browse' && window.resumeLiquid) window.resumeLiquid();
     return;
   }
 
@@ -1676,6 +2705,14 @@ function syncStage() {
   else hideFallback();
 }
 
+/** 地址栏前置图标：锁 / 地球 / 主页。统一 24×24、1.6px 线性描边，随 currentColor 变色 */
+const ADDR_SCHEME_ICONS = {
+  lock: '<span class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5.6" y="10.6" width="12.8" height="8.4" rx="2"/><path d="M8.8 10.6V8.2a3.2 3.2 0 0 1 6.4 0v2.4"/></svg></span>',
+  globe:
+    '<span class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16"/><path d="M12 4c2.4 2.4 2.4 13.6 0 16"/><path d="M12 4c-2.4 2.4-2.4 13.6 0 16"/></svg></span>',
+  home: '<span class="glyph"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11.2 12 4.6l8 6.6"/><path d="M6.6 10.2V19.2h10.8v-9"/></svg></span>',
+};
+
 /** 同步地址栏、按钮可用状态、收藏星标 */
 function syncChrome() {
   // 无痕状态透到 body，供地址栏描边等全局样式使用
@@ -1687,13 +2724,13 @@ function syncChrome() {
     addr.value = tab && tab.kind === 'page' ? tab.url : '';
   }
   const isPage = !!(tab && tab.kind === 'page');
-  $('addrScheme').textContent = isPage ? (tab.url.startsWith('https') ? '🔒' : '🌐') : '🏠';
+  $('addrScheme').innerHTML =
+    ADDR_SCHEME_ICONS[isPage ? (tab.url.startsWith('https') ? 'lock' : 'globe') : 'home'];
 
   const marked = isPage && isBookmarked(tab.url);
   const star = $('btnStar');
   star.disabled = !isPage;
   star.classList.toggle('on', marked);
-  star.textContent = marked ? '★' : '☆';
   star.title = marked ? '取消收藏' : '收藏当前页面';
 
   $('btnReload').disabled = !isPage;
@@ -2125,9 +3162,11 @@ function navigateActiveUrl(url, title) {
   $('addrInput').blur();
 }
 
-/** 处理地址栏输入：完整网址直接访问，关键词走默认搜索引擎 */
+/** 处理地址栏输入：学术指令优先；完整网址直接访问，关键词走默认搜索引擎 */
 function submitAddress() {
-  const url = normalizeInput($('addrInput').value);
+  const raw = $('addrInput').value;
+  if (handleScholarCommand(raw)) return;
+  const url = normalizeInput(raw);
   if (url) navigateActiveUrl(url);
 }
 
@@ -2282,12 +3321,46 @@ const OMNI_SYNC_KEY = 'mini-browser.omniSynced.v1';
 const OMNI_DEBOUNCE_MS = 100;
 const OMNI_TIMEOUT_MS = 1500;
 const OMNI_SOURCE_LABEL = { hot: '热门', trie: '直达', fts: '全文', vec: '语义' };
+
+// 隐私防护：引擎服务要求本机 UI 带 token 才查真实库；外部访问者拿到的 token 只能查诱饵库。
+// token 通过 /api/session 握手获得（回环请求自动拿真 token），进程内缓存，失败时退化为不带 token
+// ——服务端会把无 token 请求同样导向诱饵库，因此这里失败不会造成"绕过鉴权"。
+let omniToken = '';
+let omniTokenPending = null;
+function omniEnsureToken() {
+  if (omniToken) return Promise.resolve(omniToken);
+  if (omniTokenPending) return omniTokenPending;
+  omniTokenPending = fetch(OMNI_BASE + '/api/session', { cache: 'no-store' })
+    .then((r) => (r.ok ? r.json() : null))
+    .then((d) => {
+      omniToken = d && typeof d.token === 'string' ? d.token : '';
+      omniTokenPending = null;
+      return omniToken;
+    })
+    .catch(() => {
+      omniTokenPending = null;
+      return '';
+    });
+  return omniTokenPending;
+}
+/** 统一的引擎请求头：带 token 时用 header，否则保持原样（服务端静默降级） */
+function omniHeaders() {
+  const h = { 'content-type': 'application/json' };
+  if (omniToken) h['x-omni-token'] = omniToken;
+  return h;
+}
+
 let omniSeq = 0; // 请求序号：只认最后一笔，防止慢的旧响应覆盖新响应
 let omniTimer = null;
 let omniAbort = null;
 let omniOnline = null; // null=未知；true/false 为引擎可达性（驱动降级）
 let omniRows = []; // 当前下拉的扁平行：{url, title, kind}
 let omniSelected = 0;
+// 联网建议：默认关闭（local-first 零请求承诺）。状态与主进程 suggest.json 对齐，
+// 只有 status.enabled===true 且用户正在输入时才会经 IPC 走主进程受控代理。
+let suggestOnlineEnabled = false;
+let suggestSeq = 0;
+let suggestCache = new Map(); // 查询词 → 建议文本数组，避免逐键请求
 
 /** 引擎的 engineHint（!g / !bd 等）映射到本浏览器的搜索引擎表 */
 function omniEngineFor(parse) {
@@ -2399,12 +3472,337 @@ function handleAddrInput(raw) {
     hideOmni();
     return;
   }
+  if (scholarDirective(q)) {
+    // 学术指令：清掉在线联想行，回车直接走前缀检索，不被在线候选覆盖
+    hideOmni();
+    showSuggestFor(q);
+    return;
+  }
   showSuggestFor(q); // 即时本地命中（也是引擎不可达时的最终形态）
+  if (suggestOnlineEnabled) pullRemoteSuggest(q); // 可选联网建议：默认关，主进程受控代理
   if (omniOnline === false) return;
   clearTimeout(omniTimer);
   omniTimer = setTimeout(() => {
     omniQuery(q);
   }, OMNI_DEBOUNCE_MS);
+}
+
+/** 联网建议词 → 外跳搜索 URL：用当前输入前缀引擎，否则用默认引擎 */
+function remoteSuggestUrl(text, input) {
+  const engine =
+    engineForInput(input) || allEngines()[state.settings.engine] || SEARCH_ENGINES.bing;
+  return engineUrl(engine, text);
+}
+
+/**
+ * 拉取并合并联网建议。仅在开关开启时发请求（走主进程 suggest:query，UI 不放宽 CSP）。
+ * 三层防护：查询词缓存、序号防抖、响应回来时输入框仍匹配——任一不满足就丢弃。
+ */
+async function pullRemoteSuggest(q) {
+  if (!suggestOnlineEnabled || !window.omnibox || !window.omnibox.suggestQuery) return;
+  const query = String(q || '').trim();
+  if (query.length < 2) return;
+  const seq = ++suggestSeq;
+  let texts = suggestCache.get(query);
+  if (!texts) {
+    try {
+      const r = await window.omnibox.suggestQuery(query);
+      if (seq !== suggestSeq || !r || !r.ok || !Array.isArray(r.items)) return;
+      texts = r.items.map((it) => it.text).filter(Boolean);
+      suggestCache.set(query, texts);
+      if (suggestCache.size > 100) suggestCache.delete(suggestCache.keys().next().value);
+    } catch {
+      return; // 联网建议失败是增强项失效，绝不影响本地建议与回车导航
+    }
+  }
+  if (seq !== suggestSeq) return;
+  appendRemoteSuggestRows(query, texts || []);
+}
+
+/** 把联网建议追加到当前下拉（不重建、不覆盖本地/引擎行），保留键盘选中态 */
+function appendRemoteSuggestRows(input, texts) {
+  const box = $('suggest');
+  if (box.hidden || document.activeElement !== $('addrInput')) return;
+  if ($('addrInput').value.trim() !== input) return;
+  const existing = new Set(omniRows.map((r) => r.url));
+  let added = 0;
+  for (const text of texts) {
+    const url = remoteSuggestUrl(text, input);
+    if (existing.has(url)) continue;
+    existing.add(url);
+    const idx = omniRows.length;
+    omniRows.push({ url, title: text, kind: '联网' });
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'sg-item';
+    btn.setAttribute('data-omni', String(idx));
+    const fav = document.createElement('span');
+    fav.className = 'sg-fav';
+    fav.style.background = 'var(--accent)';
+    fav.textContent = '↗';
+    const main = document.createElement('span');
+    main.className = 'sg-main';
+    const t = document.createElement('span');
+    t.className = 'sg-t';
+    t.textContent = text;
+    const u = document.createElement('span');
+    u.className = 'sg-u';
+    u.textContent = input;
+    main.append(t, u);
+    const k = document.createElement('span');
+    k.className = 'sg-kind';
+    k.textContent = '联网';
+    btn.append(fav, main, k);
+    btn.addEventListener('mousedown', (e) => e.preventDefault());
+    btn.addEventListener('click', () => omniExecute(idx));
+    box.insertBefore(btn, box.querySelector('.sg-filters') || null);
+    added += 1;
+    if (added >= 6) break;
+  }
+  if (added) omniMarkSelected();
+}
+
+/** 启动时同步联网建议开关状态（默认关闭，用户不配置就零请求） */
+async function initSuggestStatus() {
+  if (!window.omnibox || !window.omnibox.suggestStatus) return;
+  try {
+    const s = await window.omnibox.suggestStatus();
+    suggestOnlineEnabled = !!(s && s.ok && s.enabled && s.hasEndpoint);
+    reflectSuggestStatus(s);
+  } catch {
+    suggestOnlineEnabled = false;
+  }
+}
+
+/** 把主进程状态回填到设置面板控件 */
+function reflectSuggestStatus(s) {
+  const toggle = $('suggestToggle');
+  const endpoint = $('suggestEndpoint');
+  const status = $('suggestStatus');
+  if (!toggle || !endpoint || !status) return;
+  const enabled = !!(s && s.ok && s.enabled);
+  toggle.checked = enabled;
+  endpoint.value = s && typeof s.endpoint === 'string' ? s.endpoint : '';
+  const usable = enabled && !!(s && s.hasEndpoint);
+  suggestOnlineEnabled = usable;
+  status.textContent = !enabled
+    ? '未启用 · 完全离线（零请求）'
+    : usable
+      ? '已启用 · 输入词经主进程代理查询'
+      : '已开启但未填服务地址 · 仍为零请求';
+}
+
+/** 设置面板接线：Web 模式禁用；改动写入主进程 suggest.json（永不存明文凭据） */
+function wireSuggestSettings() {
+  const toggle = $('suggestToggle');
+  const endpoint = $('suggestEndpoint');
+  const status = $('suggestStatus');
+  if (!toggle || !endpoint || !status) return;
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.suggestConfigure) {
+    toggle.disabled = true;
+    endpoint.disabled = true;
+    status.textContent = '仅桌面版可用';
+    return;
+  }
+  initSuggestStatus();
+  const apply = async () => {
+    try {
+      const s = await window.omnibox.suggestConfigure({
+        enabled: toggle.checked,
+        endpoint: endpoint.value.trim(),
+      });
+      reflectSuggestStatus(s);
+      toast(s && s.ok ? '联网建议设置已保存' : '保存失败：' + (s?.error || '未知错误'));
+    } catch (e) {
+      toast('保存失败：' + (e?.message || e));
+    }
+  };
+  toggle.addEventListener('change', apply);
+  endpoint.addEventListener('change', apply);
+}
+
+/** P3：启动时拉一次状态，不写 localStorage，避免把上报同意状态混进档案快照。 */
+async function initP3Status() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.flagsStatus) return;
+  try {
+    const [crash, flags] = await Promise.all([
+      typeof window.omnibox.crashStatus === 'function' ? window.omnibox.crashStatus() : null,
+      window.omnibox.flagsStatus(),
+    ]);
+    p3State = {
+      crash: crash && crash.ok ? crash : null,
+      flags: flags && Array.isArray(flags.flags) ? flags.flags : [],
+      installHash: String((flags && flags.installHash) || ''),
+    };
+    reflectP3Status();
+  } catch {
+    /* 状态读取失败不该影响浏览器主流程；面板会显示「读取失败」 */
+  }
+}
+
+function reflectP3Status() {
+  const toggle = $('crashEnabled');
+  const endpoint = $('crashEndpoint');
+  const statusEl = $('crashStatus');
+  if (!toggle || !endpoint || !statusEl) return;
+  const s = p3State.crash;
+  toggle.checked = !!(s && s.enabled);
+  endpoint.value = s && typeof s.endpoint === 'string' ? s.endpoint : '';
+  if (!s) {
+    statusEl.textContent = '状态读取失败（仅桌面版可用）';
+  } else if (!s.enabled) {
+    statusEl.textContent = `已关闭 · 本地 ${s.total || 0} 条 / 待发 ${s.pending || 0} 条 · 零外发`;
+  } else if (!s.hasEndpoint) {
+    statusEl.textContent = `已同意但未配置端点 · 本地 ${s.total || 0} 条 / 待发 ${s.pending || 0} 条 · 仍为零外发`;
+  } else {
+    statusEl.textContent = `已授权 · 累计上报 ${s.sentCount || 0} 条 / 待发 ${s.pending || 0} 条`;
+  }
+  const details = p3State.flags.find((f) => f.key === 'p3.crashDetails');
+  const detailsBtn = $('crashDetailsBtn');
+  if (detailsBtn) detailsBtn.hidden = !details || details.enabled !== true;
+  renderFlagList();
+}
+
+function renderFlagList() {
+  const host = $('flagList');
+  const hint = $('flagStatusHint');
+  if (!host) return;
+  if (hint) {
+    hint.textContent = p3State.installHash
+      ? `安装桶 ${p3State.installHash} · 按该标识稳定分桶；「自动」跟随灰度比例，用户选择优先。`
+      : '按安装 ID 稳定分桶；「自动」跟随灰度比例，用户选择优先。';
+  }
+  if (!p3State.flags.length) {
+    host.innerHTML = '<div class="flag-row">仅桌面版可用</div>';
+    return;
+  }
+  host.innerHTML = p3State.flags
+    .map((f) => {
+      const active = f.source === 'user' ? String(f.enabled) : 'auto';
+      const btn = (value, label) =>
+        `<button type="button" data-flag-value="${value}" class="${active === value ? 'on' : ''}">${label}</button>`;
+      const stage =
+        { stable: '稳定', rollout: '放量', canary: '灰度', off: '关闭' }[f.stage] || f.stage;
+      return `<div class="flag-row" data-flag-key="${escapeHtml(f.key)}">
+        <div><b>${escapeHtml(f.description || f.key)}</b><small>${stage} · 灰度 ${f.rollout}% · 桶 ${f.bucket} · 当前${f.enabled ? '开' : '关'}</small></div>
+        <div class="seg" role="group" aria-label="${escapeHtml(f.key)} 覆盖">
+          ${btn('true', '开')}${btn('auto', '自动')}${btn('false', '关')}
+        </div>
+      </div>`;
+    })
+    .join('');
+}
+
+/** 设置面板每次重渲染都会重新绑控件；只作用于当前 body 中的节点。 */
+function wireP3Settings() {
+  const toggle = $('crashEnabled');
+  const endpoint = $('crashEndpoint');
+  const statusEl = $('crashStatus');
+  if (!toggle || !endpoint || !statusEl) return;
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.crashConfigure) {
+    toggle.disabled = true;
+    endpoint.disabled = true;
+    statusEl.textContent = '仅桌面版可用';
+    renderFlagList();
+    return;
+  }
+  void initP3Status();
+
+  const save = async () => {
+    try {
+      const s = await window.omnibox.crashConfigure({
+        enabled: toggle.checked,
+        endpoint: endpoint.value.trim(),
+      });
+      p3State.crash = s && s.ok ? s : null;
+      reflectP3Status();
+      toast(s && s.ok ? '崩溃上报设置已保存' : '保存失败：' + (s?.error || '未知错误'));
+    } catch (e) {
+      toast('保存失败：' + (e?.message || e));
+    }
+  };
+  toggle.addEventListener('change', save);
+  const saveBtn = $('crashSave');
+  if (saveBtn) saveBtn.addEventListener('click', save);
+
+  const flushBtn = $('crashFlush');
+  if (flushBtn)
+    flushBtn.addEventListener('click', async () => {
+      flushBtn.disabled = true;
+      try {
+        const r = await window.omnibox.crashFlush();
+        p3State.crash = await window.omnibox.crashStatus();
+        reflectP3Status();
+        toast(
+          r?.ok
+            ? r.sent
+              ? `已上报 ${r.sent} 条`
+              : '没有需要上报的记录'
+            : '上报失败：' + (r?.error || '未知错误'),
+        );
+      } finally {
+        flushBtn.disabled = false;
+      }
+    });
+
+  const clearBtn = $('crashClearBtn');
+  if (clearBtn)
+    clearBtn.addEventListener('click', async () => {
+      if (!confirm('清空本机全部崩溃记录？此操作不可恢复。')) return;
+      p3State.crash = await window.omnibox.crashClear();
+      const list = $('crashDetailList');
+      if (list) {
+        list.hidden = true;
+        list.textContent = '';
+      }
+      reflectP3Status();
+      toast('本地崩溃记录已清空');
+    });
+
+  const detailsBtn = $('crashDetailsBtn');
+  if (detailsBtn)
+    detailsBtn.addEventListener('click', async () => {
+      const r = await window.omnibox.crashList(50);
+      const list = $('crashDetailList');
+      if (!list) return;
+      list.textContent =
+        (r?.events || [])
+          .map((e) =>
+            JSON.stringify({
+              at: new Date(e.at).toLocaleString('zh-CN'),
+              version: e.version,
+              process: e.process,
+              reason: e.reason,
+              errorClass: e.errorClass,
+              exitCode: e.exitCode,
+              cohorts: e.cohorts,
+              sent: e.sent,
+            }),
+          )
+          .join('\n') || '暂无本地记录';
+      list.hidden = false;
+    });
+
+  const flagList = $('flagList');
+  if (flagList)
+    flagList.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-flag-value]');
+      const row = btn && btn.closest('[data-flag-key]');
+      if (!btn || !row) return;
+      const value = btn.dataset.flagValue;
+      await window.omnibox.flagsSetOverride(
+        row.dataset.flagKey,
+        value === 'auto' ? null : value === 'true',
+      );
+      void initP3Status();
+    });
+  const resetBtn = $('flagResetBtn');
+  if (resetBtn)
+    resetBtn.addEventListener('click', async () => {
+      await window.omnibox.flagsResetOverrides();
+      void initP3Status();
+      toast('灰度开关已恢复默认分桶');
+    });
 }
 
 async function omniQuery(q) {
@@ -2422,9 +3820,11 @@ async function omniQuery(q) {
     } catch (_) {}
   }, OMNI_TIMEOUT_MS);
   try {
+    await omniEnsureToken();
+    if (seq !== omniSeq) return;
     const res = await fetch(OMNI_BASE + '/api/query', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: omniHeaders(),
       body: JSON.stringify({ input: q, filters: omniFiltersBody() }),
       signal: ctrl.signal,
     });
@@ -2563,17 +3963,19 @@ function omniReportVisit(url, title) {
   const u = String(url || '');
   if (!/^https?:\/\//i.test(u)) return;
   try {
-    fetch(OMNI_BASE + '/api/visit', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url: u, title: String(title || '') }),
-    })
-      .then((r) => {
-        if (r.ok) omniOnline = true;
+    omniEnsureToken().then(() =>
+      fetch(OMNI_BASE + '/api/visit', {
+        method: 'POST',
+        headers: omniHeaders(),
+        body: JSON.stringify({ url: u, title: String(title || '') }),
       })
-      .catch(() => {
-        omniOnline = false;
-      });
+        .then((r) => {
+          if (r.ok) omniOnline = true;
+        })
+        .catch(() => {
+          omniOnline = false;
+        }),
+    );
   } catch (_) {}
 }
 
@@ -2588,11 +3990,13 @@ function omniSyncOnce() {
     if (s && s.url && !map.has(s.url)) map.set(s.url, s.title || '');
   });
   const post = ([url, title]) =>
-    fetch(OMNI_BASE + '/api/visit', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url, title }),
-    });
+    omniEnsureToken().then(() =>
+      fetch(OMNI_BASE + '/api/visit', {
+        method: 'POST',
+        headers: omniHeaders(),
+        body: JSON.stringify({ url, title }),
+      }),
+    );
   const done = () => {
     try {
       localStorage.setItem(OMNI_SYNC_KEY, '1');
@@ -2634,17 +4038,7 @@ function omniItemPinyin(it) {
 }
 /** 转义后高亮命中的子串（地址栏下拉的安全渲染，避免 XSS） */
 function omniMark(text, q) {
-  const s = String(text == null ? '' : text);
-  if (!q) return escapeHtml(s);
-  const idx = s.toLowerCase().indexOf(q);
-  if (idx < 0) return escapeHtml(s);
-  return (
-    escapeHtml(s.slice(0, idx)) +
-    '<mark>' +
-    escapeHtml(s.slice(idx, idx + q.length)) +
-    '</mark>' +
-    escapeHtml(s.slice(idx + q.length))
-  );
+  return MB_PURE.omniMark(text, q);
 }
 /** 评分：子串命中 +3；拼音全拼命中 +2；拼音首字母命中 +1。返回 0 表示无关 */
 function omniScoreItem(it, q, qf, qinit) {
@@ -2665,6 +4059,374 @@ function omniScoreItem(it, q, qf, qinit) {
   return score;
 }
 
+/** 地址栏里的学术标识符（DOI / arXiv / PMID:）；仅识别，不外发。 */
+function scholarQuery(text) {
+  const raw = String(text || '').trim();
+  if (/^10\.\d{4,9}\/[^\s]+$/i.test(raw)) return raw;
+  if (/^(?:arxiv:)?\d{4}\.\d{4,5}(?:v\d+)?$/i.test(raw)) return raw.replace(/^arxiv:/i, '');
+  if (/^pmid:\d{1,9}$/i.test(raw)) return raw;
+  return '';
+}
+
+/** S2-1 学术指令前缀识别：与 MiniQuery directives 同源，Web 演示用正则兜底。 */
+function scholarDirective(raw) {
+  const s = String(raw || '');
+  try {
+    if (window.MiniQuery && typeof window.MiniQuery.extractDirectives === 'function') {
+      const dirs = window.MiniQuery.extractDirectives(s).directives || [];
+      const hit = dirs.find((d) => d.type === 'scholar');
+      if (hit) return hit.value;
+      if (dirs.length) return null; // >/@/! 是既有指令，不抢占
+    }
+  } catch (_) {}
+  const m = /^\s*(?:论文[:：]|scholar[:：])\s*([\s\S]+)$/.exec(s);
+  return m && m[1].trim() ? m[1].trim() : null;
+}
+
+/**
+ * 学术增强闸门引导：关闭时给可一键开启的确认卡，而不是让用户自己翻设置。
+ * 确认后开启并回调原操作；取消则维持零外发。开关始终默认关，绝不自动打开。
+ */
+function ensureScholarEnabled(continueAction) {
+  openModal({
+    title: '学术增强当前关闭（零外发）',
+    okText: '开启并继续',
+    bodyHTML:
+      '<p style="margin:0 0 10px;font-size:13px;line-height:1.7">联网检索会向 Crossref / OpenAlex / arXiv / PubMed / Unpaywall 白名单域名发送<b>查询词或 DOI</b>，绝不含页面正文、Cookie 与令牌；走独立会话，不复用网页登录态。</p>' +
+      '<p style="margin:0;font-size:12.5px;line-height:1.7;opacity:.8">只要本机文献库与论文阅读，无需开启——顶栏「更多工具 → 学术工作台」可直接零外发打开。</p>',
+    onSubmit: () => {
+      void (async () => {
+        const r = await window.omnibox.scholarEnable(true);
+        if (!r?.ok) {
+          toast('开启失败，未发出任何请求');
+          return;
+        }
+        toast('学术增强已开启（仅白名单域名）');
+        void renderScholarSetting();
+        if (typeof continueAction === 'function') await continueAction();
+      })();
+    },
+  });
+}
+
+/** S2-2 学术检索结果（内存态，不落盘；侧栏重开时从此处读）。 */
+let scholarResults = null;
+/** C1 检索视图状态：排序/筛选/勾选只作用于已取回的结果，不发新请求。 */
+const scholarView = { sort: 'relevance', source: '', yearFrom: '', selected: new Set() };
+/** S4 论文阅读视图：{ id, paper?, data?, answers: [], error? } */
+let paperView = null;
+
+/** S3 本地文献库（只存筛选条件，数据每次从主进程 SQLite 读）。 */
+let libraryItems = [];
+let libraryStats = null;
+let libraryTotal = 0;
+let librarySelected = new Set();
+const libraryFilter = { query: '', tag: '', sort: 'added', offset: 0, limit: 20 };
+
+async function refreshLibrary() {
+  if (!window.omnibox || typeof window.omnibox.libraryList !== 'function') return;
+  try {
+    const r = await window.omnibox.libraryList(libraryFilter);
+    libraryItems = Array.isArray(r?.items) ? r.items : [];
+    libraryStats = r?.stats || null;
+    libraryTotal = Number(r?.total) || libraryItems.length;
+    if (isDrawerOpen() && panelKind === 'library') renderPanel('library');
+  } catch (e) {
+    toast('文献库读取失败：' + String(e?.message || e));
+  }
+}
+
+/** C1：检索条目 → 本地库卡片；标识符优先 DOI，其次 arXiv/PubMed 形态。 */
+function scholarCardId(it) {
+  return (
+    it?.doi ||
+    (it?.source === 'arXiv'
+      ? String(it.url || '')
+          .split('/abs/')
+          .pop()
+      : '') ||
+    (it?.source === 'PubMed' ? String(it.url || '').match(/\d+/)?.[0] : '') ||
+    ''
+  );
+}
+
+function scholarItemToCard(it, id) {
+  return {
+    identifier: {
+      kind: it?.doi ? 'doi' : it?.source === 'arXiv' ? 'arxiv' : 'pmid',
+      value: String(id || ''),
+    },
+    title: it?.title || '',
+    authors: Array.isArray(it?.authors) ? it.authors : [],
+    year: it?.year || null,
+    venue: it?.venue || '',
+    citations: it?.citations ?? null,
+    oaUrl: it?.oaUrl || '',
+    source: it?.source || '',
+    url: it?.url || '',
+  };
+}
+
+/** C1：前端排序/筛选，组合结果稳定且不改变原始结果集。 */
+function scholarVisibleItems() {
+  let list = (scholarResults?.items || []).slice();
+  if (scholarView.source) list = list.filter((it) => it.source === scholarView.source);
+  if (scholarView.yearFrom)
+    list = list.filter((it) => Number(it.year || 0) >= Number(scholarView.yearFrom));
+  if (scholarView.sort === 'year')
+    list.sort((a, b) => (Number(b.year) || 0) - (Number(a.year) || 0));
+  else if (scholarView.sort === 'citations')
+    list.sort((a, b) => (Number(b.citations) || 0) - (Number(a.citations) || 0));
+  else if (scholarView.sort === 'title')
+    list.sort((a, b) => String(a.title || '').localeCompare(String(b.title || '')));
+  return list;
+}
+
+/** C1：把勾选结果批量写入本地库；重复标识符幂等，逐类计数如实回报。 */
+async function storeSelectedScholar() {
+  const ids = Array.from(scholarView.selected);
+  if (!ids.length) return toast('先勾选要入库的条目');
+  const items = scholarResults?.items || [];
+  let added = 0;
+  let duplicated = 0;
+  let failed = 0;
+  for (const id of ids) {
+    const found = items.find((it) => scholarCardId(it) === id);
+    if (!found) {
+      failed += 1;
+      continue;
+    }
+    try {
+      const r = await window.omnibox.libraryAdd(scholarItemToCard(found, id));
+      if (!r?.ok) failed += 1;
+      else if (r.duplicate) duplicated += 1;
+      else added += 1;
+    } catch (_) {
+      failed += 1;
+    }
+  }
+  scholarView.selected.clear();
+  toast('入库完成：新增 ' + added + ' · 重复 ' + duplicated + (failed ? ' · 失败 ' + failed : ''));
+  void refreshLibrary();
+  if (isDrawerOpen() && panelKind === 'scholar') renderPanel('scholar');
+}
+
+/** C1：加载下一页并合并；跨页重复按标识符跳过，不重复渲染同一条。 */
+async function loadMoreScholar() {
+  const r = scholarResults;
+  if (!r || !window.omnibox?.scholarSearch) return;
+  try {
+    const next = await window.omnibox.scholarSearch(r.query, {
+      limit: 15,
+      offset: (r.items || []).length,
+    });
+    if (!next) return toast('加载更多失败');
+    const seen = new Set((r.items || []).map(scholarCardId).filter(Boolean));
+    const appended = (next.items || []).filter((it) => {
+      const id = scholarCardId(it);
+      return !id || !seen.has(id);
+    });
+    r.items = (r.items || []).concat(appended);
+    r.page = next.page || { hasMore: false };
+    if (!appended.length && !next.page?.hasMore) toast('没有更多结果');
+    if (isDrawerOpen() && panelKind === 'scholar') renderPanel('scholar');
+  } catch (e) {
+    toast('加载更多失败：' + String(e?.message || e));
+  }
+}
+
+/** 论文卡片一键入库：不额外外发，直接复用已取到的卡片字段。 */
+async function addCardToLibrary(card) {
+  if (!window.omnibox || typeof window.omnibox.libraryAdd !== 'function') {
+    toast('Web 演示：文献库仅在桌面端可用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.libraryAdd(card);
+    toast(r?.duplicate ? '该文献已在库中' : '已存入本地文献库');
+    void refreshLibrary();
+  } catch (e) {
+    toast('入库失败：' + String(e?.message || e));
+  }
+}
+
+async function runScholarSearch(query) {
+  if (!window.omnibox || typeof window.omnibox.scholarSearch !== 'function') {
+    toast('Web 演示：学术检索仅在桌面端可用');
+    return;
+  }
+  try {
+    const status = await window.omnibox.scholarStatus();
+    if (!status?.enabled) {
+      ensureScholarEnabled(() => runScholarSearch(query));
+      return;
+    }
+    toast('学术检索中：' + query);
+    scholarView.selected.clear();
+    const r = await window.omnibox.scholarSearch(query, { limit: 15, offset: 0 });
+    scholarResults = r;
+    hideSuggest();
+    openDrawer('scholar');
+    if (!r?.items?.length) {
+      const denied = (r?.sources || []).some((s) => /disabled/.test(s.error || ''));
+      toast(denied ? '学术增强已关闭，零外发' : '学术检索无结果（来源状态见侧栏）');
+    }
+  } catch (e) {
+    toast('学术检索失败：' + String(e?.message || e));
+  }
+}
+
+/** 提交前拦截学术指令；命中返回 true，调用方不再走直达/搜索判定。 */
+function handleScholarCommand(raw) {
+  const query = scholarDirective(raw);
+  if (!query) return false;
+  void runScholarSearch(query);
+  return true;
+}
+
+/** S1-4 页面内卡片：正文与模态兜底同源，贴在 #stage 右上角，不打断阅读流。 */
+function showScholarCardFloat(card, bodyHTML) {
+  const stage = $('stage');
+  if (!stage) return false;
+  document.querySelectorAll('[data-scholar-inline-card]').forEach((node) => node.remove());
+  const el = document.createElement('div');
+  el.setAttribute('data-scholar-inline-card', '');
+  el.className = 'scholar-inline-card';
+  el.innerHTML =
+    '<div class="float-head"><strong>论文卡片</strong>' +
+    '<button type="button" class="float-close" aria-label="关闭论文卡片">×</button></div>' +
+    bodyHTML;
+  stage.appendChild(el);
+  el.querySelector('.float-close')?.addEventListener('click', () => el.remove());
+  el.querySelector('#scholarSaveToLibrary')?.addEventListener(
+    'click',
+    () => void addCardToLibrary(card),
+  );
+  const citeBtn = document.createElement('button');
+  citeBtn.type = 'button';
+  citeBtn.className = 'btn ghost scholar-copy-cite';
+  citeBtn.textContent = '复制引文';
+  el.querySelector('.scholar-card')?.appendChild(citeBtn);
+  citeBtn.addEventListener('click', () => void copyScholarCitation(card, el));
+  return true;
+}
+
+/** 引文复制：浮层与模态共用，避免两条路径行为漂移。 */
+async function copyScholarCitation(card, root) {
+  try {
+    const style = root.querySelector('#scholarCiteStyle')?.value || 'gbt7714';
+    const r = await (window.omnibox.scholarFormatCitation
+      ? window.omnibox.scholarFormatCitation(card, style)
+      : Promise.resolve(null));
+    if (!r?.ok) {
+      toast('引文格式化失败：' + String(r?.code || r?.error || '不可用'));
+      return;
+    }
+    await navigator.clipboard.writeText(r.text);
+    toast('已复制 ' + style + ' 引文');
+  } catch (e) {
+    toast('复制失败：' + String(e?.message || e));
+  }
+}
+
+/** 论文卡片浮层：先确认开关（默认关），再由主进程过隐私门取数。 */
+async function openScholarCard(identifier, opts = {}) {
+  if (!window.omnibox || typeof window.omnibox.scholarCard !== 'function') {
+    toast('Web 演示：论文卡片仅在桌面端可用');
+    return;
+  }
+  try {
+    const status = await window.omnibox.scholarStatus();
+    if (!status?.enabled) {
+      ensureScholarEnabled(() => openScholarCard(identifier));
+      return;
+    }
+    const card = await window.omnibox.scholarCard(identifier, true);
+    if (!card?.ok) {
+      toast('卡片获取失败：' + String(card?.error || '未知错误'));
+      return;
+    }
+    const esc = (v) => escapeHtml(String(v ?? ''));
+    const authors = (card.authors || []).join('、');
+    const body =
+      '<div class="scholar-card">' +
+      '<h3>' +
+      esc(card.title || '（无标题）') +
+      '</h3>' +
+      '<p class="muted">' +
+      esc(authors) +
+      (card.year ? ' · ' + esc(card.year) : '') +
+      (card.venue ? ' · ' + esc(card.venue) : '') +
+      '</p>' +
+      '<p>引用数：' +
+      esc(card.citations ?? '未知') +
+      (card.cached ? ' · 来自本机缓存' : '') +
+      '</p>' +
+      (card.oaUrl
+        ? '<p><a href="' + esc(card.oaUrl) + '" target="_blank" rel="noopener">打开 OA 全文</a></p>'
+        : '') +
+      '<p class="muted">来源：' +
+      esc(card.source || '本机') +
+      ' · 外发仅查询词/DOI，独立会话</p>' +
+      '<p class="scholar-cite-row"><label for="scholarCiteStyle">引文格式</label>' +
+      '<select id="scholarCiteStyle">' +
+      [
+        ['apa', 'APA 7'],
+        ['gbt7714', 'GB/T 7714'],
+        ['bibtex', 'BibTeX'],
+        ['csl-json', 'CSL-JSON'],
+      ]
+        .map(
+          ([v, l]) =>
+            '<option value="' +
+            v +
+            '"' +
+            (v === 'gbt7714' ? ' selected' : '') +
+            '>' +
+            l +
+            '</option>',
+        )
+        .join('') +
+      '</select></p>' +
+      '<p><button type="button" class="btn ghost" id="scholarSaveToLibrary">存入本地文献库</button></p>' +
+      '</div>';
+    if (!opts.forceModal && showScholarCardFloat(card, body)) return;
+    openModal({
+      title: '论文卡片',
+      bodyHTML: body,
+      okText: '复制引文',
+      onOpen: () => {
+        const saveBtn = $('scholarSaveToLibrary');
+        if (saveBtn)
+          saveBtn.addEventListener('click', () => {
+            void addCardToLibrary(card);
+          });
+      },
+      onSubmit: () => {
+        void (async () => {
+          try {
+            const style = $('scholarCiteStyle')?.value || 'gbt7714';
+            const r = await (window.omnibox.scholarFormatCitation
+              ? window.omnibox.scholarFormatCitation(card, style)
+              : Promise.resolve(null));
+            if (!r?.ok) {
+              toast('引文格式化失败：' + String(r?.code || r?.error || '不可用'));
+              return;
+            }
+            await navigator.clipboard.writeText(r.text);
+            toast('已复制 ' + style + ' 引文');
+          } catch (e) {
+            toast('复制失败：' + String(e?.message || e));
+          }
+        })();
+        return false;
+      },
+    });
+  } catch (e) {
+    toast('论文卡片失败：' + String(e?.message || e));
+  }
+}
+
 function showSuggestFor(query) {
   const q = String(query || '')
     .trim()
@@ -2676,6 +4438,11 @@ function showSuggestFor(query) {
   }
 
   const pool = [];
+  // 当前打开的标签优先：Chrome 式「输入即匹配已开页面」，纯本地、零请求。
+  state.tabs.forEach((t) => {
+    if (t.url && t.url !== 'about:blank')
+      pool.push({ kind: '标签页', url: t.url, title: t.title || '' });
+  });
   state.history.forEach((h) => pool.push({ kind: '历史', url: h.url, title: h.title }));
   state.bookmarks.forEach((b) => pool.push({ kind: '书签', url: b.url, title: b.title }));
   state.shortcuts.forEach((s) => pool.push({ kind: '快捷', url: s.url, title: s.title }));
@@ -2694,7 +4461,11 @@ function showSuggestFor(query) {
     seen.add(it.url);
     items.push({ it, score });
   }
-  if (!items.length) {
+  const scholarId = scholarQuery(String(query || '').trim());
+  const scholarQueryText = scholarDirective(String(query || '').trim());
+  // 前缀半成品（论文 / scholar 未带冒号）：给可点的引导，别让用户猜语法
+  const scholarHint = /^(?:论文|scholar)\s*$/i.test(String(query || '').trim());
+  if (!items.length && !scholarId && !scholarQueryText && !scholarHint) {
     hideSuggest();
     return;
   }
@@ -2702,6 +4473,53 @@ function showSuggestFor(query) {
   const top = items.slice(0, 8).map((x) => x.it);
 
   box.innerHTML = '';
+  if (scholarHint) {
+    const hintBtn = document.createElement('button');
+    hintBtn.type = 'button';
+    hintBtn.className = 'sg-item';
+    hintBtn.innerHTML =
+      '<span class="sg-fav">研</span><span class="sg-main"><span class="sg-t">学术检索 · 输入查询词后回车</span>' +
+      '<span class="sg-u">例：论文: 大语言模型检索增强　·　scholar: attention is all you need</span></span>' +
+      '<span class="sg-kind">提示</span>';
+    hintBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    hintBtn.addEventListener('click', () => {
+      const addr = $('addrInput');
+      addr.value = '论文: ';
+      addr.focus();
+      handleAddrInput(addr.value);
+    });
+    box.appendChild(hintBtn);
+  }
+  if (scholarQueryText) {
+    const searchBtn = document.createElement('button');
+    searchBtn.type = 'button';
+    searchBtn.className = 'sg-item';
+    searchBtn.innerHTML =
+      '<span class="sg-fav">研</span><span class="sg-main"><span class="sg-t">学术检索 · ' +
+      escapeHtml(scholarQueryText) +
+      '</span><span class="sg-u">OpenAlex / arXiv / PubMed 三源聚合；仅查询词外发</span></span><span class="sg-kind">学术</span>';
+    searchBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    searchBtn.addEventListener('click', () => {
+      hideSuggest();
+      void runScholarSearch(scholarQueryText);
+    });
+    box.appendChild(searchBtn);
+  }
+  if (scholarId) {
+    const cardBtn = document.createElement('button');
+    cardBtn.type = 'button';
+    cardBtn.className = 'sg-item';
+    cardBtn.innerHTML =
+      '<span class="sg-fav">论</span><span class="sg-main"><span class="sg-t">论文卡片 · ' +
+      escapeHtml(scholarId) +
+      '</span><span class="sg-u">需先开启学术增强；仅查询词/DOI 外发</span></span><span class="sg-kind">学术</span>';
+    cardBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    cardBtn.addEventListener('click', () => {
+      hideSuggest();
+      void openScholarCard(scholarId);
+    });
+    box.appendChild(cardBtn);
+  }
   top.forEach((it) => {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -2748,21 +4566,162 @@ function favChipHtml(title, url, cls) {
 
 /** 渲染新标签页：搜索框 + 快捷入口 + 最近访问 */
 /** 渲染新标签页：液态雕塑首屏 + 搜索 / 快捷入口 / 最近访问 */
+/** 首屏粒子场的延迟初始化句柄（见 renderStartPage 里的说明） */
+let liquidInitHandle = 0;
+/**
+ * 把粒子场初始化挪到首帧之后。
+ *
+ * 粒子场是纯装饰：先让搜索框/快捷入口画出来，比让 canvas 早 70ms 出图更重要。
+ * setTimeout(0) 与 requestIdleCallback 在本机实测仍会抢在首帧前执行（首帧只等两个
+ * rAF，≈32ms），所以按时间推迟：160ms ≈ 首帧稳定后的 4–5 帧，实测能把这段成本移出首屏。
+ */
+function scheduleLiquidInit() {
+  const run = () => {
+    liquidInitHandle = 0;
+    // 视图切换的 commit 走 200ms 淡出定时器，而本初始化只有 160ms：
+    // 从 AI 态点浏览按钮时，160ms 处 view 仍是 ai，init() 会被 AI 守卫挡掉，
+    // 之后的 resume() 又因 S.ctx 为空而 no-op，粒子场永久缺失（首屏只剩文字）。
+    // 这里复查 view 已落地再初始化，未落地则重新排期。
+    const p = $('startPage');
+    if (p && p.dataset.view !== 'browse') {
+      liquidInitHandle = setTimeout(run, 80);
+      return;
+    }
+    if (typeof window.initLiquid === 'function') window.initLiquid();
+  };
+  // 连续重渲染时取消上一次，避免同一个粒子场初始化两遍
+  if (liquidInitHandle) {
+    clearTimeout(liquidInitHandle);
+    liquidInitHandle = 0;
+  }
+  // 160ms ≈ 首帧稳定后的 4–5 帧；rIC 在本机会抢在首帧前执行，实测仍会拖慢 ~40ms
+  liquidInitHandle = setTimeout(run, 160);
+}
+
+/**
+ * 状态条的标签数就地更新。
+ *
+ * 标签数不进起始页的骨架签名：一进签名，开/关一个标签就要整页 innerHTML + 重跑粒子场
+ * （实测重建 ≈70ms，粒子再延后 160ms）。读数只需要改一个 <b>，没必要重画整页。
+ */
+function syncStartHud() {
+  const page = $('startPage');
+  if (!page) return;
+  // 不看 page.hidden：隐藏时改一个数字同样廉价，而「关闭标签 → 回到起始页」的
+  // 调用顺序是先 renderTabs 再切换可见性，加了判断反而会漏掉最后一次更新。
+  const el = page.querySelector('[data-hud="tabs"]');
+  const next = String(state.tabs.length);
+  if (el && el.textContent !== next) el.textContent = next;
+}
+
+/** 起始页视图模式：ai（默认，一屏）/ browse（液态首屏 + 功能区）/ workbench（工作台）。
+ *  与档案快照无关，属于设备级 UI 偏好；不进 startPageSig，切换时不重建 DOM。
+ *  旧值只有 ai/browse，读时归一；workbench 是第三态，旧档案零迁移。 */
+const START_VIEW_KEY = 'mini-browser.start-view.v1';
+const START_VIEWS = Object.freeze(['ai', 'browse', 'workbench']);
+const START_PANE_SELECTORS = Object.freeze({
+  ai: '.ai-hero[data-view-pane]',
+  browse: '.lb[data-view-pane], .lb__panel[data-view-pane]',
+  workbench: '.wb-start[data-view-pane]',
+});
+function readStartView() {
+  try {
+    const saved = localStorage.getItem(START_VIEW_KEY);
+    return START_VIEWS.includes(saved) ? saved : 'ai';
+  } catch (_) {
+    return 'ai';
+  }
+}
+let viewSwitchTimer = 0;
+function applyStartView(view, animate) {
+  const next = START_VIEWS.includes(view) ? view : 'ai';
+  const page = $('startPage');
+  if (!page) return;
+  const prev = page.dataset.view;
+  // 清理淡出时写入的内联样式：必须让 CSS 重新接管 pane 的可见性。
+  // .lb__panel 没有 xfade 动画兜底，残留的 opacity:0 会让功能区
+  // （搜索/常用/历史）在切回浏览模式后整块透明消失；reduced-motion 下动画被禁，
+  // 更是只能靠这里清掉内联值才能恢复。
+  const clearPaneInline = () => {
+    page.querySelectorAll('[data-view-pane]').forEach((el) => {
+      el.style.opacity = '';
+      el.style.transition = '';
+    });
+  };
+  const commit = () => {
+    viewSwitchTimer = 0;
+    page.dataset.view = next;
+    clearPaneInline();
+    try {
+      localStorage.setItem(START_VIEW_KEY, next);
+    } catch (_) {}
+    page.querySelectorAll('[data-start-view]').forEach((btn) => {
+      const on = btn.dataset.startView === next;
+      btn.classList.toggle('on', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    // 粒子场只在浏览模式跑：AI 与工作台模式都立即停帧，省电且不抢主线程
+    if (next === 'browse') {
+      // dataset.view 此时已落地为 browse。若 160ms 的抢跑被 AI 守卫挡掉，
+      // 这里补一次真初始化；已初始化则只恢复循环，不重建（避免闪一下）。
+      const liquid = window.__liquid;
+      if (liquid && typeof liquid.initialized === 'function' && !liquid.initialized()) {
+        if (typeof window.initLiquid === 'function') window.initLiquid();
+      } else if (window.resumeLiquid) {
+        window.resumeLiquid();
+      }
+    } else if (window.__liquid && typeof window.__liquid.stop === 'function') {
+      window.__liquid.stop();
+    }
+    // 工作台第三态复用四步面板唯一渲染源；DOM 重建后只渲染一次，切走切回内容保留
+    if (next === 'workbench') {
+      const main = page.querySelector('#wbStartMain');
+      if (main && !main.dataset.wbRendered) {
+        main.dataset.wbRendered = '1';
+        void renderWorkbenchPanel(main);
+      }
+    }
+    if (typeof syncStartHud === 'function') syncStartHud();
+  };
+  // 连点时先撤销上一次未提交的淡出，避免旧定时器在切换后覆盖新状态
+  if (viewSwitchTimer) {
+    clearTimeout(viewSwitchTimer);
+    viewSwitchTimer = 0;
+    clearPaneInline();
+  }
+  if (animate && prev && prev !== next) {
+    const leaving = page.querySelectorAll(START_PANE_SELECTORS[prev] || START_PANE_SELECTORS.ai);
+    leaving.forEach((el) => {
+      el.style.transition = 'opacity 200ms var(--ease-out)';
+      el.style.opacity = '0';
+    });
+    viewSwitchTimer = setTimeout(commit, 200);
+  } else {
+    commit();
+  }
+}
+
 function renderStartPage() {
   const page = $('startPage');
+  // 首次构建时把持久化的视图模式落到 DOM 上，供模板生成初始选中态
+  if (!page.dataset.view) page.dataset.view = readStartView();
   const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
   const isDark = document.documentElement.dataset.theme !== 'light';
+  // 多窗口各有一份 UI；窗口号由 preload 注入，Web 模式下恒为 1
+  const winNo = String((window.omnibox && window.omnibox.windowId) || 1).padStart(2, '0');
 
   // 骨架缓存：切回起始页时若内容没变，就不整页重建 DOM、也不重跑粒子场。
   // 之前每次 syncStage 都 innerHTML + initLiquid()，是前台掉帧的主要来源之一。
   const startPageSig = JSON.stringify([
     state.settings.engine,
     isDark,
+    // 底部状态条的标签数不进签名：它一变就整页重建 + 重跑粒子场太贵。
+    // 标签数改由 syncStartHud() 就地改文字（见 renderTabs 末尾）。
     state.shortcuts.map((s) => s.url + '|' + s.title),
     state.history.slice(0, 6).map((h) => h.url + '|' + h.title),
   ]);
   if (page.dataset.built === '1' && page.dataset.sig === startPageSig) {
-    if (window.resumeLiquid) window.resumeLiquid();
+    if (page.dataset.view === 'browse' && window.resumeLiquid) window.resumeLiquid();
     return;
   }
   page.dataset.built = '1';
@@ -2772,11 +4731,13 @@ function renderStartPage() {
     state.shortcuts
       .map(
         (s) => `
-    <button class="lb__site" type="button" data-url="${escapeHtml(s.url)}" title="${escapeHtml(s.url)}">
-      ${favChipHtml(s.title, s.url, 'sc-icon')}
-      <span class="sc-name">${escapeHtml(s.title)}</span>
-      <span class="sc-del" role="button" data-del="${escapeHtml(s.url)}" title="删除快捷方式">×</span>
-    </button>`,
+    <div class="lb__site-wrap">
+      <button class="lb__site" type="button" data-url="${escapeHtml(s.url)}" title="${escapeHtml(s.url)}">
+        ${favChipHtml(s.title, s.url, 'sc-icon')}
+        <span class="sc-name">${escapeHtml(s.title)}</span>
+      </button>
+      <button class="lb__site-del" type="button" data-del="${escapeHtml(s.url)}" title="删除快捷方式" aria-label="删除快捷方式：${escapeHtml(s.title)}">×</button>
+    </div>`,
       )
       .join('') +
     `
@@ -2797,17 +4758,91 @@ function renderStartPage() {
         </button>`,
         )
         .join('')}</div>`
-    : `<p class="lb__empty">还没有浏览记录。在上方输入网址或搜索关键词，访问过的页面会出现在这里。</p>`;
+    : `<div class="lb__empty">
+        <span class="lb__empty-mark" aria-hidden="true"></span>
+        <span class="lb__empty-copy">还没有浏览记录
+          <span class="lb__empty-hint">在上方输入网址或搜索关键词，访问过的页面会出现在这里</span>
+        </span>
+      </div>`;
 
   page.innerHTML = `
+    <!-- 模式切换条：滚动层之外的兄弟节点，固定在顶部，不随内容滚动 -->
+    <div class="start__modeswitch" role="tablist" aria-label="起始页模式">
+      <span class="start__modeswitch-track">
+        <button class="start__mode${page.dataset.view === 'ai' ? ' on' : ''}" type="button" role="tab" data-start-view="ai" aria-selected="${page.dataset.view === 'ai' ? 'true' : 'false'}"><i aria-hidden="true"></i>AI 模式</button>
+        <button class="start__mode${page.dataset.view === 'browse' ? ' on' : ''}" type="button" role="tab" data-start-view="browse" aria-selected="${page.dataset.view === 'browse' ? 'true' : 'false'}"><i aria-hidden="true"></i>浏览模式</button>
+        <button class="start__mode${page.dataset.view === 'workbench' ? ' on' : ''}" type="button" role="tab" data-start-view="workbench" aria-selected="${page.dataset.view === 'workbench' ? 'true' : 'false'}"><i aria-hidden="true"></i>工作台</button>
+      </span>
+    </div>
+    <!-- 滚动层：状态条是它的兄弟节点，不参与滚动，也就遮不住任何内容 -->
+    <div class="start__scroll">
+    <!-- ==================== AI 首屏：参考 Tabbit 新标签页，数据仍全在本机 ==================== -->
+    <section class="ai-hero" id="aiHero" data-view-pane="ai" aria-label="AI 起始页">
+      <div class="ai-hero__paper" aria-hidden="true"></div>
+      <div class="ai-hero__ghost" aria-hidden="true">MINI</div>
+      <svg class="ai-hero__ink" viewBox="0 0 1000 420" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><defs>
+        <linearGradient id="aiInkStroke" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="var(--warm)" stop-opacity="0" />
+          <stop offset="0.35" stop-color="var(--warm)" stop-opacity="0.9" />
+          <stop offset="0.7" stop-color="var(--warm-strong)" stop-opacity="0.8" />
+          <stop offset="1" stop-color="var(--warm)" stop-opacity="0" />
+        </linearGradient>
+        <linearGradient id="aiInkCore" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="var(--warm)" stop-opacity="0" />
+          <stop offset="0.28" stop-color="var(--warm)" stop-opacity="0.6" />
+          <stop offset="0.5" stop-color="#fff4e6" stop-opacity="1" />
+          <stop offset="0.72" stop-color="var(--warm-strong)" stop-opacity="0.7" />
+          <stop offset="1" stop-color="var(--warm)" stop-opacity="0" />
+        </linearGradient>
+        <filter id="aiInkGlow" x="-20%" y="-40%" width="140%" height="180%">
+          <feGaussianBlur stdDeviation="6" result="b" />
+          <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+        </filter>
+        <filter id="aiInkBloom" x="-40%" y="-80%" width="180%" height="260%">
+          <feGaussianBlur stdDeviation="18" />
+        </filter>
+      </defs><g class="ai-hero__ink-halo"></g><g class="ai-hero__ink-group"></g><g class="ai-hero__ink-core"></g><g class="ai-hero__ink-flow"></g><g class="ai-hero__motes" aria-hidden="true"></g></svg>
+      <div class="ai-hero__glow" aria-hidden="true"></div>
+      <div class="ai-hero__mark" aria-hidden="true"><img src="app/brand.png" alt="" /></div>
+      <div class="ai-hero__eyebrow">本地优先 · 零上传</div>
+      <h1 class="ai-hero__title">问网页，也问本机</h1>
+      <p class="ai-hero__sub">一个问题，两种答案。</p>
+      <form class="ai-hero__composer" id="aiHeroForm" autocomplete="off">
+        <input class="ai-hero__input" id="aiHeroInput" type="text" placeholder="就当前网页提问，或输入网址 / 关键词搜索" aria-label="AI 搜索或提问" spellcheck="false" />
+        <div class="ai-hero__row">
+          <div class="ai-hero__modes" role="group" aria-label="提问方式">
+            <button class="ai-hero__mode on" type="button" data-hero-mode="page" id="aiHeroPage" title="把当前网页作为上下文" aria-pressed="true">@</button>
+            <button class="ai-hero__mode" type="button" data-hero-mode="chat" id="aiHeroChat" title="直接提问，不引用网页" aria-pressed="false">对话</button>
+            <button class="ai-hero__mode" type="button" data-hero-mode="prompt" id="aiHeroPrompt" title="从本机妙招模板里选一条" aria-pressed="false">妙招</button>
+          </div>
+          <span class="ai-hero__context" id="aiHeroContext" hidden title="点击切换到普通对话"></span>
+          <span class="ai-hero__grow"></span>
+          <button class="ai-hero__model" id="aiHeroModel" type="button">未配置模型 · 点击设置</button>
+          <button class="ai-hero__send" id="aiHeroSend" type="submit" aria-label="发送">↑</button>
+        </div>
+      </form>
+      <div class="ai-hero__promos" role="group" aria-label="试试这样问">
+        <span class="ai-hero__promos-hint" aria-hidden="true">试试这样问</span>
+        <button type="button" data-ai-prompt="体验本地任务：用一句话描述你想让 AI 在本机上完成的事。">本地任务</button>
+        <button type="button" data-ai-prompt="网页问答 Skill：总结当前页并给出可验证的出处。">网页问答</button>
+        <button type="button" data-ai-prompt="为什么选择本地优先：说明数据留在本机的好处。">本地优先</button>
+      </div>
+      <div class="ai-hero__quick">
+        <button type="button" data-hero-action="chats" title="全部对话">对话</button>
+        <button type="button" data-hero-action="prompts" title="妙招广场">妙招</button>
+        <button type="button" data-hero-action="work" title="工作模式">工作</button>
+        <button type="button" data-hero-action="scholar" title="学术工作台（本地文献库）">学术</button>
+        <button type="button" data-hero-action="new" title="新增对话">新对话</button>
+      </div>
+    </section>
     <!-- ==================== 液态雕塑首屏 ==================== -->
-    <section class="lb">
+    <section class="lb" data-view-pane="browse">
       <div class="lb__paper" aria-hidden="true"></div>
           <div class="lb__ghost" aria-hidden="true">MINI</div>
       <div class="lb__stage" aria-hidden="true"><canvas id="lbCanvas"></canvas></div>
 
       <header class="lb__top">
-        <button class="lb__logo" type="button" id="lbLogo" title="回到顶部">Mini<sup>®</sup></button>
+        <button class="lb__logo" type="button" id="lbLogo" title="回到顶部"><img class="lb__logo-mark" src="app/brand.png" alt="" aria-hidden="true" /><span>Mini<sup>®</sup></span></button>
         <nav class="lb__nav" aria-label="起始页导航">
           <button type="button" data-lb="search">搜索</button>
           <button type="button" data-lb="sites">常用</button>
@@ -2840,11 +4875,18 @@ function renderStartPage() {
         </div>
       </div>
 
-      <div class="lb__hint" id="lbHint">移动指针 · 拨动墨迹</div>
+      <aside class="lb__rail" aria-label="观测参数">
+        <div class="rp"><span class="rp__k">搜索源</span><span class="rp__v">${escapeHtml(engine.name)}</span></div>
+        <div class="rp"><span class="rp__k">主题</span><span class="rp__v">${isDark ? '暗' : '亮'}</span></div>
+        <div class="rp"><span class="rp__k">载体</span><span class="rp__v">${IS_ELECTRON ? '桌面' : 'Web'}</span></div>
+        <div class="rp"><span class="rp__k">窗口</span><span class="rp__v">${winNo}</span></div>
+      </aside>
+
+      <div class="lb__hint" id="lbHint">移动指针拨动墨迹 · 按住中心拖拽，松手迸发暖点 / 冷点</div>
     </section>
 
     <!-- ==================== 功能区 ==================== -->
-    <section class="lb__panel">
+    <section class="lb__panel" data-view-pane="browse">
       <div class="lb__panel-in">
         <div class="lb__sec">
           <div class="lb__sec-head">
@@ -2858,6 +4900,7 @@ function renderStartPage() {
               </svg>
             </span>
             <input id="startInput" type="text" placeholder="搜索，或输入网址" spellcheck="false" aria-label="搜索或输入网址">
+            <span class="lb__kind" id="startKind" data-kind="idle">等待输入</span>
             <button type="submit">搜索</button>
           </form>
         </div>
@@ -2880,19 +4923,341 @@ function renderStartPage() {
           </div>
           ${recentHtml}
         </div>
-      </div>
-    </section>`;
 
-  // 初始化粒子雕塑（每次重渲染都要重新绑定）
-  if (window.initLiquid) window.initLiquid();
+        <div class="lb__sec" id="lbScholar">
+          <div class="lb__sec-head">
+            <h2>学术研究</h2>
+            <span class="cnt">本机优先</span>
+          </div>
+          <div class="lb__scholar-entry">
+            <div class="lse__copy">
+              <b>文献库 · 论文阅读 · 问答</b>
+              <span>零外发，全部留在本机。联网检索需在设置里单独开启，只发查询词。</span>
+            </div>
+            <div class="lse__acts">
+              <button class="lb__pill" type="button" id="lbScholarLib" title="打开本地文献库（零外发）">打开文献库</button>
+              <button class="lb__pill" type="button" id="lbScholarWB" title="四步完成一次文献综述：选模板、写问题、看草稿、验收导出">学生工作台 · 四步综述</button>
+              <button class="lb__pill" type="button" id="wbHomeOpen" title="全屏铺开工作台，铺满内容区（零外发）">全屏工作台</button>
+              <button class="lb__link" type="button" id="lbScholarSearch" title="地址栏输入 论文: 查询词 即可检索">怎么用 <span class="arw">→</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <!-- ==================== 工作台起始页：与全屏 overlay 共用四步面板渲染源 ==================== -->
+    <section class="wb-start" id="wbStartPane" data-view-pane="workbench" aria-label="工作台起始页">
+      <main class="wb-start__main" id="wbStartMain"></main>
+    </section>
+    </div>
+
+    <!-- ==================== 底部状态条（只显示本机真实读数） ==================== -->
+    <footer class="lb__hud" aria-label="运行状态">
+      <span class="hd"><i>标签</i><b data-hud="tabs">${state.tabs.length}</b></span>
+      <span class="hd"><i>快捷</i><b>${state.shortcuts.length}</b></span>
+      <span class="hd"><i>历史</i><b>${state.history.length}</b></span>
+      <span class="hd"><i>模式</i><b>${IS_ELECTRON ? '桌面 · 本地' : 'Web · 本地'}</b></span>
+      <span class="hd hd--right"><i>WINDOW</i><b>${winNo}</b></span>
+    </footer>`;
+
+  // 粒子雕塑只在浏览模式排期初始化：AI 模式是一屏表单，粒子场既看不到也会空转。
+  // 切到浏览模式时再调 scheduleLiquidInit()；停帧在同函数里的 applyStartView('ai') 完成。
+  if (page.dataset.view === 'browse') scheduleLiquidInit();
+
+  /* ---------- 模式切换 ---------- */
+  const modeButtons = page.querySelectorAll('[data-start-view]');
+  modeButtons.forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const view = btn.dataset.startView;
+      if (view === page.dataset.view) return;
+      applyStartView(view, true);
+      if (view === 'browse') scheduleLiquidInit();
+      const scroller = page.querySelector('.start__scroll');
+      if (scroller) scroller.scrollTop = 0;
+    });
+  });
+  // DOM 重建后若停在第三态，复用 commit 路径补渲染（未重建则不重复渲染）
+  if (page.dataset.view === 'workbench') applyStartView(page.dataset.view, false);
+
+  // 左右方向键在三态 tablist 内循环切换，符合 role=tablist 键盘约定
+  const switcher = page.querySelector('.start__modeswitch');
+  if (switcher) {
+    switcher.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+      e.preventDefault();
+      const idx = START_VIEWS.indexOf(page.dataset.view);
+      const base = idx < 0 ? 0 : idx;
+      const step = e.key === 'ArrowRight' ? 1 : START_VIEWS.length - 1;
+      const next = START_VIEWS[(base + step) % START_VIEWS.length];
+      applyStartView(next, true);
+      if (next === 'browse') scheduleLiquidInit();
+      const target = page.querySelector(`[data-start-view="${next}"]`);
+      if (target) target.focus({ preventScroll: true });
+    });
+  }
 
   /* ---------- 搜索 ---------- */
   const input = page.querySelector('#startInput');
+  // 类型角标：直接比对 normalizeInput 的结果，保证角标承诺的跳转方式与实际一致
+  const kindEl = page.querySelector('#startKind');
+  const syncKind = () => {
+    const raw = input.value.trim();
+    let kind = 'idle';
+    let label = '等待输入';
+    if (raw) {
+      const pref = parseEnginePrefix(raw);
+      if (pref) {
+        const eng = allEngines()[pref.key];
+        kind = 'engine';
+        label = '引擎 · ' + (eng ? eng.name : pref.key);
+      } else if (normalizeInput(raw) === searchUrl(raw)) {
+        kind = 'search';
+        label = '关键词搜索';
+      } else {
+        kind = 'url';
+        label = '直达地址';
+      }
+    }
+    kindEl.dataset.kind = kind;
+    kindEl.textContent = label;
+  };
+  input.addEventListener('input', syncKind);
+  syncKind();
   page.querySelector('#startForm').addEventListener('submit', (e) => {
     e.preventDefault();
+    if (handleScholarCommand(input.value)) return;
     const url = normalizeInput(input.value);
     if (url) navigateActiveUrl(url);
   });
+
+  /* ---------- AI 首屏 ---------- */
+  syncAiHeroModel();
+  const hero = page.querySelector('#aiHero');
+  if (hero) {
+    let heroMode = 'page';
+    let heroWithPage = true;
+    const heroInput = page.querySelector('#aiHeroInput');
+    const heroModes = Array.from(hero.querySelectorAll('[data-hero-mode]'));
+    const contextChip = page.querySelector('#aiHeroContext');
+    const applyHeroMode = (mode) => {
+      heroMode = mode;
+      heroWithPage = mode === 'page';
+      hero.dataset.mode = mode;
+      for (const m of heroModes) {
+        const on = m.dataset.heroMode === mode;
+        m.classList.toggle('on', on);
+        m.setAttribute('aria-pressed', on ? 'true' : 'false');
+      }
+      if (heroInput) {
+        heroInput.placeholder =
+          mode === 'chat'
+            ? '直接向 AI 提问（不引用网页）'
+            : mode === 'prompt'
+              ? '输入关键词，或从妙招广场选一条'
+              : '就当前网页提问，或输入网址 / 关键词搜索';
+      }
+      syncAiHeroContext();
+    };
+    applyHeroMode('page');
+    for (const btn of heroModes) {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.heroMode;
+        applyHeroMode(mode);
+        if (mode === 'prompt') {
+          openAiChat();
+          toggleAiPalette(true);
+          return;
+        }
+        heroInput?.focus({ preventScroll: true });
+      });
+    }
+    // 上下文胶囊只在真的拿到活动标签时出现；点它等于关掉“引用当前页”
+    contextChip?.addEventListener('click', () => {
+      applyHeroMode('chat');
+      heroInput?.focus({ preventScroll: true });
+    });
+    page.querySelector('#aiHeroForm').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = (heroInput?.value || '').trim();
+      if (!raw) {
+        if (heroMode === 'prompt') {
+          openAiChat();
+          toggleAiPalette(true);
+        }
+        return;
+      }
+      const url = normalizeInput(raw);
+      if (url && url !== searchUrl(raw)) {
+        navigateActiveUrl(url);
+        return;
+      }
+      void submitAiHero(raw, heroWithPage);
+    });
+    page.querySelector('#aiHeroModel').addEventListener('click', () => {
+      openAiChat();
+      const cfg = $('aiChatCfg');
+      if (cfg) {
+        cfg.dataset.collapsed = '0';
+        renderAiChatConfig(aiChatCfgCache);
+      }
+    });
+    for (const btn of hero.querySelectorAll('[data-ai-prompt]')) {
+      btn.addEventListener('click', () => void submitAiHero(btn.dataset.aiPrompt, heroWithPage));
+    }
+    for (const btn of hero.querySelectorAll('[data-hero-action]')) {
+      btn.addEventListener('click', () => {
+        const action = btn.dataset.heroAction;
+        if (action === 'chats') {
+          openAiChat();
+          if (!aiChatFullscreen) toggleAiChatFullscreen();
+        } else if (action === 'prompts') {
+          openAiChat();
+          toggleAiPalette(true);
+        } else if (action === 'work') {
+          openAiChat();
+          const toggle = $('aiChatWorkToggle');
+          if (toggle && !toggle.disabled && !aiChatWork) toggle.click();
+          else toast(aiChatWork ? '工作模式已开启' : '请先关闭 AI 驾驶模式');
+        } else if (action === 'scholar') {
+          void refreshLibrary();
+          openDrawer('library');
+        } else if (action === 'new') {
+          void createAiConversation();
+        }
+      });
+    }
+    // 暖色丝带：复用浏览模式骨架（纯函数、零 rAF），一次注入四层——
+    // 光雾底 / 11 股纤维 / 高光芯线 / 沿路径奔跑的光点。动效全交给 CSS。
+    const inkGroup = hero.querySelector('.ai-hero__ink-group');
+    if (inkGroup && typeof window.__liquid?.aiSpinePaths === 'function') {
+      const ns = 'http://www.w3.org/2000/svg';
+      const paths = window.__liquid.aiSpinePaths(1000, 420, 11);
+      const mkPath = (d, cls, width, stroke) => {
+        const p = document.createElementNS(ns, 'path');
+        p.setAttribute('d', d);
+        p.setAttribute('class', cls);
+        p.setAttribute('fill', 'none');
+        p.setAttribute('stroke', stroke);
+        p.setAttribute('stroke-width', String(width));
+        p.setAttribute('stroke-linecap', 'round');
+        return p;
+      };
+      const halo = hero.querySelector('.ai-hero__ink-halo');
+      const haloFrag = document.createDocumentFragment();
+      for (const d of window.__liquid.aiSpinePaths(1000, 420, 3)) {
+        haloFrag.appendChild(mkPath(d, 'ai-ink-halo__path', 16, 'url(#aiInkStroke)'));
+      }
+      halo?.appendChild(haloFrag);
+      const frag = document.createDocumentFragment();
+      paths.forEach((d, i) => {
+        const p = mkPath(d, 'ai-ink-fiber', i === 5 ? 2.2 : 1.45, 'url(#aiInkStroke)');
+        p.style.setProperty('--fiber', String(i));
+        frag.appendChild(p);
+      });
+      inkGroup.appendChild(frag);
+      const core = hero.querySelector('.ai-hero__ink-core');
+      if (core) {
+        const coreFrag = document.createDocumentFragment();
+        [4, 5, 6].forEach((i) => {
+          const p = mkPath(paths[i], 'ai-ink-core__path', 1.15, 'url(#aiInkCore)');
+          p.style.setProperty('--fiber', String(i));
+          coreFrag.appendChild(p);
+        });
+        core.appendChild(coreFrag);
+      }
+      const flow = hero.querySelector('.ai-hero__ink-flow');
+      if (flow) {
+        const flowFrag = document.createDocumentFragment();
+        [1, 5, 9].forEach((i, k) => {
+          const dot = document.createElementNS(ns, 'circle');
+          dot.setAttribute('class', 'ai-ink-flow__dot');
+          dot.setAttribute('r', k === 1 ? '3.2' : '2.2');
+          dot.style.setProperty('--fiber', String(k));
+          dot.style.offsetPath = `path('${paths[i]}')`;
+          flowFrag.appendChild(dot);
+        });
+        flow.appendChild(flowFrag);
+      }
+      hero.dataset.inkReady = '1';
+    }
+
+    // Q1 输入反馈：字数越多丝带越收（--ink-tight 0→1），清空回位。
+    // Q3 微尘：仅在墨迹就绪时生成少量装饰点；指针跟随走 CSS 变量 + transition，无 rAF。
+    const ink = hero.querySelector('.ai-hero__ink');
+    const moteGroup = hero.querySelector('.ai-hero__motes');
+    if (ink && heroInput) {
+      const syncTyping = () => {
+        const len = (heroInput.value || '').trim().length;
+        if (len > 0) {
+          ink.dataset.typing = '';
+          ink.style.setProperty('--ink-tight', String(Math.min(1, len / 24)));
+        } else {
+          delete ink.dataset.typing;
+          ink.style.removeProperty('--ink-tight');
+        }
+      };
+      heroInput.addEventListener('input', syncTyping);
+      syncTyping();
+      // 提交瞬间收束：由表单 submit 触发，动画结束清标记以便下次提问复位
+      page.querySelector('#aiHeroForm')?.addEventListener('submit', () => {
+        if (!ink) return;
+        ink.dataset.launch = '';
+        const clear = () => {
+          delete ink.dataset.launch;
+          ink.removeEventListener('transitionend', clear);
+        };
+        ink.addEventListener('transitionend', clear);
+        setTimeout(clear, 600);
+      });
+    }
+
+    if (ink && moteGroup && typeof window.__liquid?.aiSpinePaths === 'function') {
+      const ns = 'http://www.w3.org/2000/svg';
+      const base = window.__liquid.aiSpinePaths(1000, 420, 1)[0] || '';
+      const anchors = [0.18, 0.34, 0.52, 0.68, 0.82];
+      // 从骨架 path 上取锚点作为微尘初始位置（path 形如 Mx yLx y…）
+      const coords = base.match(/-?\d+(?:\.\d+)?/g) || [];
+      const pts = [];
+      for (const frac of anchors) {
+        const idx = Math.min(
+          coords.length - 2,
+          Math.max(0, Math.floor(frac * (coords.length / 2)) * 2),
+        );
+        pts.push([parseFloat(coords[idx]) || 500, parseFloat(coords[idx + 1]) || 210]);
+      }
+      for (const [x, y] of pts) {
+        const c = document.createElementNS(ns, 'circle');
+        c.setAttribute('cx', String(x));
+        c.setAttribute('cy', String(y));
+        c.setAttribute('r', '2.1');
+        moteGroup.appendChild(c);
+      }
+      // 指针进入首屏：微尘朝指针缓动聚拢；离开：回骨架锚位。
+      // 只写 transform 变量，transition 承担动画，无逐帧循环。
+      hero.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch') return;
+        const rect = hero.getBoundingClientRect();
+        const px = ((e.clientX - rect.left) / rect.width) * 1000;
+        const py = ((e.clientY - rect.top) / rect.height) * 420;
+        // O2 视差纵深：同一份指针坐标写归一化偏移，四层按 CSS 里的不同幅度位移（零 rAF）
+        hero.style.setProperty('--px', (((e.clientX - rect.left) / rect.width) * 2 - 1).toFixed(3));
+        hero.style.setProperty('--py', (((e.clientY - rect.top) / rect.height) * 2 - 1).toFixed(3));
+        hero.dataset.motes = 'near';
+        moteGroup.querySelectorAll('circle').forEach((c) => {
+          const bx = parseFloat(c.getAttribute('cx'));
+          const by = parseFloat(c.getAttribute('cy'));
+          c.style.transform = `translate(${((px - bx) * 0.18).toFixed(1)}px, ${((py - by) * 0.18).toFixed(1)}px)`;
+        });
+      });
+      hero.addEventListener('pointerleave', () => {
+        delete hero.dataset.motes;
+        hero.style.removeProperty('--px');
+        hero.style.removeProperty('--py');
+        moteGroup.querySelectorAll('circle').forEach((c) => {
+          c.style.transform = '';
+        });
+      });
+    }
+  }
 
   /* ---------- 顶栏动作 ---------- */
   const scrollTo = (sel) => {
@@ -2904,15 +5269,30 @@ function renderStartPage() {
     if (input) input.focus({ preventScroll: true });
   };
 
+  // 滚动发生在新加的滚动层上，不是 #startPage 本身
+  const scroller = page.querySelector('.start__scroll');
   page
     .querySelector('#lbLogo')
-    .addEventListener('click', () => page.scrollTo({ top: 0, behavior: 'smooth' }));
+    .addEventListener('click', () => scroller.scrollTo({ top: 0, behavior: 'smooth' }));
   page.querySelector('#lbStart').addEventListener('click', focusSearch);
   page.querySelector('#lbJumpSites').addEventListener('click', () => scrollTo('#lbSites'));
   page.querySelector('#lbTheme').addEventListener('click', () => {
     setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
   });
   page.querySelector('#lbDownloads').addEventListener('click', () => openDrawer('downloads'));
+  page.querySelector('#lbScholarLib').addEventListener('click', () => {
+    void refreshLibrary();
+    openDrawer('library');
+  });
+  page.querySelector('#lbScholarWB').addEventListener('click', () => openDrawer('workbench'));
+  page.querySelector('#wbHomeOpen')?.addEventListener('click', () => setWorkbenchHome(true));
+  page.querySelector('#lbScholarSearch').addEventListener('click', () => {
+    const input = $('addrInput');
+    input.value = '论文: ';
+    input.focus();
+    handleAddrInput(input.value);
+    toast('输入查询词后回车即可检索；联网检索需先在设置里开启学术增强');
+  });
 
   page.querySelectorAll('.lb__nav button[data-lb]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -2930,17 +5310,13 @@ function renderStartPage() {
   if (addBtn) addBtn.addEventListener('click', openShortcutModal);
 
   /* ---------- 快捷入口点击 / 删除 ---------- */
+  // 删除按钮是站点按钮的兄弟节点（不能再嵌在里面：<button> 内放交互元素是非法结构，
+  // 键盘也聚焦不到）。所以站点按钮只用处理自己，不需要再判断点没点到 × 上。
   page.querySelectorAll('.lb__site[data-url]').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      if (e.target.closest('.sc-del')) return;
-      openUrl(btn.dataset.url);
-    });
+    btn.addEventListener('click', () => openUrl(btn.dataset.url));
   });
-  page.querySelectorAll('.sc-del').forEach((btn) => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      removeShortcut(btn.dataset.del);
-    });
+  page.querySelectorAll('.lb__site-del').forEach((btn) => {
+    btn.addEventListener('click', () => removeShortcut(btn.dataset.del));
   });
 
   /* ---------- 最近访问 ---------- */
@@ -3067,7 +5443,1432 @@ async function runFind(text, forward = true, findNext = false) {
   }
 }
 
+/**
+ * S4-1 论文阅读视图：从本地文献库拿锚点化正文，衬线限宽排版（沿用 reader 先例）。
+ * PDF 解析全在主进程，渲染层只拿到句子锚点与文本；关掉侧栏不丢状态，切回即重绘。
+ */
+async function openPaperView(id) {
+  if (!window.omnibox || typeof window.omnibox.scholarPaperOpen !== 'function') {
+    toast('当前环境不支持论文阅读');
+    return;
+  }
+  const key = String(id || '');
+  paperView = { id: key, data: null, answers: [], loading: true, error: '' };
+  openDrawer('paper');
+  try {
+    const r = await window.omnibox.scholarPaperOpen(key);
+    if (!paperView || paperView.id !== key) return;
+    if (!r?.ok) {
+      paperView.error = r?.message || r?.error || '论文读取失败';
+    } else {
+      paperView.data = r;
+      // C4：问答已持久化在本地库，重开阅读视图直接回填历史
+      paperView.answers = (r.qa || []).map((x) => ({
+        question: x.question,
+        answer: x.answer,
+        citations: x.citations,
+      }));
+    }
+    paperView.loading = false;
+    renderPanel('paper');
+  } catch (e) {
+    if (!paperView || paperView.id !== key) return;
+    paperView.loading = false;
+    paperView.error = '读取失败：' + String(e?.message || e);
+    renderPanel('paper');
+  }
+}
+
+/** S4-2 回答渲染：每个锚点做成可点按钮，核验失败显式提醒，不把伪引用伪装成有据。 */
+function renderPaperAnswer(item, answerIndex) {
+  const v = item.citations || {};
+  const cls = v.ok ? ' ok' : v.unanchored ? ' none' : ' bad';
+  const label = v.ok
+    ? '引用已核验 ' + v.valid + '/' + v.total
+    : v.unanchored
+      ? '未标注原文锚点'
+      : '无法核验 ' + v.invalid.length + ' 处';
+  const body = escapeHtml(item.answer || '').replace(
+    /\[(p\d+-b\d+-s\d+)\]/g,
+    (_, id) =>
+      '<button type="button" class="paper-cite" data-cite="' +
+      escapeHtml(id) +
+      '" title="定位到原文">[' +
+      escapeHtml(id) +
+      ']</button>',
+  );
+  return (
+    '<div class="paper-qa">' +
+    '<div class="paper-q">问：' +
+    escapeHtml(item.question || '') +
+    '</div>' +
+    '<div class="paper-a">' +
+    body +
+    '</div>' +
+    '<div class="paper-verify' +
+    cls +
+    '">' +
+    escapeHtml(label) +
+    '<button type="button" class="paper-recheck" data-paper-recheck="' +
+    escapeHtml(String(answerIndex ?? 0)) +
+    '" title="用当前本地锚点重新核验">复核</button>' +
+    '</div>' +
+    '</div>'
+  );
+}
+
+/** 工作台交付物缓存：抬头导航状态点也读它，故在共用抬头前声明。 */
+let workbenchArtifacts = [];
+
+/** S4 UI 共用抬头：编号刻度 + 超大轻衬线标题 + 胶囊分段导航（检索/馆藏/问答/工作台）。 */
+function workbenchHead(index, title, meta, active) {
+  const pending = workbenchArtifacts.some((a) => a.status === 'pending');
+  const seg = (key, label) =>
+    '<button type="button" class="sw-seg' +
+    (key === 'workbench' && pending ? ' has-pending' : '') +
+    '" data-sw="' +
+    key +
+    '" aria-pressed="' +
+    (key === active ? 'true' : 'false') +
+    '">' +
+    label +
+    '</button>';
+  return (
+    '<div class="sw-hero">' +
+    '<div class="sw-index float-head">' +
+    '<button type="button" class="sw-close float-close" data-sw-close title="关闭面板（Esc）" aria-label="关闭面板">×</button>' +
+    '<span>' +
+    index +
+    ' / 04</span><i></i><em>LOCAL-FIRST SCHOLAR</em>' +
+    '</div>' +
+    '<h3>' +
+    escapeHtml(title) +
+    '</h3>' +
+    '<p>' +
+    meta +
+    '</p>' +
+    '<div class="sw-scale" aria-hidden="true"><span>01</span><span>02</span><span>03</span><span>04</span></div>' +
+    '</div>' +
+    '<nav class="sw-segments" aria-label="学术面板切换">' +
+    seg('scholar', '检索') +
+    seg('library', '馆藏') +
+    seg('paper', '问答') +
+    seg('workbench', '工作台') +
+    '</nav>'
+  );
+}
+
+/** 分段导航接线：三个面板统一切 drawer，问答未打开论文时给明确提示。 */
+function bindWorkbenchNav(body) {
+  body.querySelectorAll('[data-sw]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const kind = btn.dataset.sw;
+      if (kind === 'paper' && !paperView?.data) return toast('先从馆藏打开一篇论文');
+      openDrawer(kind);
+    }),
+  );
+  // 关闭按钮随抬头每次重渲染重建，这里统一接线：全屏主页关主页，抽屉关抽屉
+  body.querySelectorAll('[data-sw-close]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      if (workbenchHomeOpen && $('wbHome')?.contains(btn)) setWorkbenchHome(false);
+      else closeDrawer();
+    }),
+  );
+}
+
+/** S5-1/3/4 学生工作台：模板化角色协作 + 综述流水线 + 交付物区 + 轨迹回查。
+ *  S7 完善：操作入口补全（验收/导出/删除/核验/修正）、模板×综述联动、
+ *  草稿可编辑导出入库、一页式向导与空态示例。 */
+let workbenchTemplates = null;
+let workbenchTrace = null;
+let workbenchTemplateId = 'paper';
+let workbenchReview = null; // 最近一次综述结果（草稿/CSV/结构化行，供编辑导出入库）
+let workbenchReviewArtifact = ''; // 最近一次综述的 artifactId（编辑后追加版本）
+let workbenchWizard = 1; // 一页式向导当前步骤 1-4
+
+/** 工作台轻量引导条：可关闭、设备级记忆；不阻断操作，不做模态蒙层。 */
+const WB_GUIDE_KEY = 'mini-browser.workbench-guide.v1';
+const WB_STEP_HELP = {
+  1: '选一个工作方式。论文模板会按检索/筛选/质疑/验收四步展开；其余模板用于评审、调研与对比。',
+  2: '写一句研究问题就能生成；纳入词与排除词可留空，展开「精细筛选」再填。',
+  3: '草稿可直接改。保存会追加新版本，原版本保留；每条结论都可点「依据」回查来源。',
+  4: '通过或驳回交付物后导出 Markdown/CSV，或勾选条目存入本地文献库。删除需手输完整 ID。',
+};
+function wbGuideDismissed() {
+  try {
+    return localStorage.getItem(WB_GUIDE_KEY) === 'off';
+  } catch (_) {
+    return false;
+  }
+}
+function wbDismissGuide() {
+  try {
+    localStorage.setItem(WB_GUIDE_KEY, 'off');
+  } catch (_) {}
+}
+
+/** 工作台本地文件下载：仅用已生成的文本载荷，不读任何本地路径。 */
+function wbDownloadText(text, filename, mime) {
+  try {
+    const url = URL.createObjectURL(new Blob([text], { type: mime || 'text/plain' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function renderWorkbenchPanel(body, opts = {}) {
+  const esc = (v) => escapeHtml(String(v ?? ''));
+  if (!window.omnibox?.wbTemplates) {
+    body.innerHTML = '<div class="panel-empty">学生工作台需要桌面端内核支持。</div>';
+    return;
+  }
+  if (!workbenchTemplates) {
+    try {
+      const r = await window.omnibox.wbTemplates();
+      workbenchTemplates = r?.templates || [];
+    } catch (e) {
+      workbenchTemplates = [];
+      toast('模板读取失败：' + String(e?.message || e));
+    }
+  }
+  try {
+    const r = await window.omnibox.wbArtifactList({});
+    workbenchArtifacts = r?.items || [];
+  } catch (e) {
+    workbenchArtifacts = [];
+  }
+  // 隐私状态贴在首屏，不让用户到设置页才知道「零外发」是什么意思
+  let scholarOn = false;
+  try {
+    if (window.omnibox?.scholarStatus) {
+      const s = await window.omnibox.scholarStatus();
+      scholarOn = !!s?.enabled;
+    }
+  } catch (_) {
+    scholarOn = false;
+  }
+  const activeTpl = opts.templateId || workbenchTemplateId;
+  workbenchTemplateId = activeTpl;
+  const tplCards = workbenchTemplates
+    .map(
+      (t) =>
+        '<div class="sw-card wb-tpl" data-wb-tpl="' +
+        esc(t.id) +
+        '" role="button" tabindex="0" aria-pressed="' +
+        (activeTpl === t.id ? 'true' : 'false') +
+        '"><span class="sw-card-no">' +
+        esc(String(t.roleCount).padStart(2, '0')) +
+        '</span><span class="sw-card-main"><span class="sw-title">' +
+        esc(t.name) +
+        '</span><span class="sw-meta">' +
+        esc(t.description) +
+        '</span></span><span class="sw-tools"><button type="button" data-wb-tpl-detail="' +
+        esc(t.id) +
+        '" title="展开角色草稿">角色</button></span></div>',
+    )
+    .join('');
+  const statusLabel = (s) => (s === 'accepted' ? '已通过' : s === 'rejected' ? '已驳回' : '待验收');
+  const artifactRows = workbenchArtifacts
+    .map(
+      (a) =>
+        '<article class="sw-card wb-artifact"><span class="sw-card-no">' +
+        esc(a.kind) +
+        '</span><span class="sw-card-main"><span class="sw-title">' +
+        esc(a.title) +
+        '</span><span class="sw-meta">' +
+        '<span class="wb-badge wb-badge-' +
+        esc(a.status || 'pending') +
+        '">' +
+        statusLabel(a.status) +
+        '</span> · ' +
+        esc(String(a.version)) +
+        ' 版 · ' +
+        esc(a.id) +
+        '</span></span><span class="sw-tools"><button type="button" data-wb-artifact="' +
+        esc(a.id) +
+        '" title="预览内容">预览</button><button type="button" data-wb-export="' +
+        esc(a.id) +
+        '" title="导出到本地文件">导出</button><details class="wb-more"><summary title="更多操作">更多</summary><span class="wb-more-menu">' +
+        '<button type="button" data-wb-trace="' +
+        esc(a.id) +
+        '" title="查看每条结论的依据">依据</button><button type="button" data-wb-versions="' +
+        esc(a.id) +
+        '" title="查看历史版本、对比与回滚">版本</button><button type="button" data-wb-meta="' +
+        esc(a.id) +
+        '" title="查看交付物元信息">元信息</button><button type="button" data-wb-accept="' +
+        esc(a.id) +
+        '" title="验收通过">通过</button><button type="button" data-wb-reject="' +
+        esc(a.id) +
+        '" title="驳回">驳回</button><button type="button" data-wb-remove="' +
+        esc(a.id) +
+        '" title="删除（需确认 ID）">删除</button></span></details></span></article>',
+    )
+    .join('');
+  const step = (n, label) =>
+    '<button type="button" class="wb-step' +
+    (workbenchWizard === n ? ' is-on' : '') +
+    (workbenchWizard > n ? ' is-done' : '') +
+    '" data-wb-step="' +
+    n +
+    '" title="跳到第 ' +
+    n +
+    ' 步"><b>' +
+    (workbenchWizard > n ? '✓' : n) +
+    '</b>' +
+    label +
+    '</button>';
+  const firstTime = !workbenchReview && workbenchArtifacts.length === 0;
+  const structuredRows = workbenchReview?.structured?.rows || [];
+  const excludedList = workbenchReview?.collected?.excludedList || [];
+  const criteria = workbenchReview?.collected?.criteria || { include: [], exclude: [] };
+  const criteriaText = (list) => (Array.isArray(list) && list.length ? list.join('、') : '未设置');
+  // C2：提取表逐行可编辑；保存时由主进程同一 toCsv 生成 CSV，避免两套转义规则
+  const extractHtml = structuredRows.length
+    ? '<div class="wb-extract"><table><thead><tr><th>#</th><th>标题</th><th>样本量</th><th>方法</th><th>数据集</th><th>结论</th></tr></thead><tbody>' +
+      structuredRows
+        .map(
+          (row, i) =>
+            '<tr><td>' +
+            (i + 1) +
+            '</td><td class="wb-extract-title" title="' +
+            esc(row.title) +
+            '">' +
+            esc(row.title || '未命名') +
+            '</td>' +
+            ['sample', 'method', 'dataset', 'conclusion']
+              .map(
+                (field) =>
+                  '<td><input data-wb-row="' +
+                  i +
+                  '" data-wb-field="' +
+                  field +
+                  '" value="' +
+                  esc(row[field] || '') +
+                  '" maxlength="' +
+                  (field === 'conclusion' ? 400 : 200) +
+                  '" /></td>',
+              )
+              .join('') +
+            '</tr>',
+        )
+        .join('') +
+      '</tbody></table></div>' +
+      '<div class="wb-actions"><button type="button" class="ag-btn" id="wbExtractSave">保存提取表为新版本</button></div>'
+    : '';
+  const excludedHtml = workbenchReview
+    ? '<div class="sw-section"><details class="wb-excluded"><summary>排除清单（' +
+      excludedList.length +
+      ' 篇，含原因）</summary>' +
+      '<p class="muted">纳入标准：' +
+      esc(criteriaText(criteria.include)) +
+      ' · 排除标准：' +
+      esc(criteriaText(criteria.exclude)) +
+      '</p>' +
+      (excludedList.length
+        ? '<ul>' +
+          excludedList
+            .map(
+              (x) =>
+                '<li><b>' +
+                esc(x.title || x.identifier || '未命名') +
+                '</b><span>' +
+                esc(x.source || '') +
+                (x.year ? ' · ' + x.year : '') +
+                ' · ' +
+                esc(x.reason) +
+                '</span></li>',
+            )
+            .join('') +
+          '</ul>'
+        : '<p class="muted">本次没有条目被排除。</p>') +
+      '</details></div>'
+    : '';
+  const draftHtml = workbenchReview
+    ? '<div class="sw-section"><span class="sw-label">第 3 步 · 检查并修改草稿</span>' +
+      '<textarea id="wbDraft" class="sw-command wb-draft" rows="12" spellcheck="false">' +
+      esc(workbenchReview.review?.text || '') +
+      '</textarea>' +
+      extractHtml +
+      '<div class="wb-actions">' +
+      '<button type="button" class="ag-btn" id="wbDraftSave">保存新版本</button>' +
+      '<button type="button" class="ag-btn" id="wbDraftExport">导出 Markdown</button>' +
+      '<button type="button" class="ag-btn" id="wbCsvExport">导出 CSV</button>' +
+      '<button type="button" class="ag-btn" id="wbBatchImport">批量入库</button>' +
+      '</div><p class="muted">入库只写本地文献库；重复标识符自动去重，逐条可核。</p></div>' +
+      excludedHtml
+    : '';
+  body.innerHTML =
+    '<div data-workbench>' +
+    workbenchHead('04', '学生工作台', '四步完成一次文献综述，结果只留本机', 'workbench') +
+    '<div class="wb-privacy' +
+    (scholarOn ? ' is-on' : '') +
+    '" id="wbPrivacy">' +
+    '<span class="wb-privacy-dot"></span><span class="wb-privacy-text">' +
+    (scholarOn ? '联网检索已开启 · 仅白名单域名' : '本地模式 · 零外发') +
+    '</span>' +
+    '<button type="button" id="wbPrivacyToggle">' +
+    (scholarOn ? '查看范围' : '一键开启') +
+    '</button></div>' +
+    '<div class="wb-steps" aria-label="工作台流程">' +
+    step(1, '选模板') +
+    step(2, '填问题') +
+    step(3, '生成编辑') +
+    step(4, '验收入库') +
+    '</div>' +
+    '<details class="wb-help"><summary>每一步做什么？</summary>' +
+    Object.entries(WB_STEP_HELP)
+      .map(([n, text]) => '<div><b>' + n + '</b><span>' + esc(text) + '</span></div>')
+      .join('') +
+    '</details>' +
+    /* P1 骨架去重：guide 与 hint 语义重复，合并为互斥的一条——
+       guide 未关闭时把「填入示例」收进 guide，不再渲染第二条 hint；
+       guide 关闭后仍首次使用时才退回 hint，保证示例入口不丢。 */
+    (!wbGuideDismissed()
+      ? '<div class="sw-note wb-guide" id="wbGuide">' +
+        '<b>30 秒上手</b><span>选模板 → 写问题 → 生成综述 → 验收导出。全程只在本机处理。</span>' +
+        (firstTime ? '<button type="button" class="ag-btn" id="wbExample">填入示例</button>' : '') +
+        '<button type="button" id="wbGuideClose" title="不再显示">知道了</button></div>'
+      : firstTime
+        ? '<div class="sw-note wb-hint">第一次用？先选模板、填研究问题，再生成综述；所有结果都留在本地。' +
+          '<button type="button" class="ag-btn" id="wbExample">填入示例</button></div>'
+        : '') +
+    '<div class="sw-section"><span class="sw-label">第 1 步 · 选一个工作方式</span>' +
+    '<div class="sw-stack">' +
+    (tplCards || '<div class="muted">暂无模板</div>') +
+    '</div></div>' +
+    '<div class="sw-section wb-two-col"><div class="wb-col-main"><span class="sw-label">第 2 步 · 写下研究问题</span>' +
+    '<div class="wb-review-form">' +
+    '<input id="wbQuestion" class="sw-command" type="text" placeholder="一句话即可，例如：大模型的检索增强生成有哪些评测方法？" maxlength="500" value="' +
+    esc(workbenchDraft.question) +
+    '" />' +
+    '<details class="wb-filters"><summary>精细筛选（可选，可留空）</summary>' +
+    '<input id="wbInclude" class="sw-command" type="text" placeholder="纳入词，逗号分隔" maxlength="200" value="' +
+    esc(workbenchDraft.include) +
+    '" />' +
+    '<input id="wbExclude" class="sw-command" type="text" placeholder="排除词，逗号分隔" maxlength="200" value="' +
+    esc(workbenchDraft.exclude) +
+    '" />' +
+    '</details>' +
+    '<button type="button" class="ag-btn primary" id="wbRunReview">生成综述</button>' +
+    '</div></div>' +
+    '<details class="wb-explain"><summary>点下去会发生什么</summary>' +
+    '<span>1 · 按所选模板分工检索与筛选</span>' +
+    '<span>2 · 生成可编辑草稿与逐条引用</span>' +
+    '<span>3 · 验收后导出或存入本地文献库</span></details></div>' +
+    draftHtml +
+    '<div class="sw-section"><span class="sw-label">第 4 步 · 验收与导出</span>' +
+    '<div class="wb-actions"><button type="button" class="ag-btn" id="wbArtifactNew">新建交付物</button></div>' +
+    '<div class="sw-stack">' +
+    (artifactRows ||
+      '<div class="muted wb-empty"><span>尚无交付物，先运行一次综述或手动新建。</span></div>') +
+    '</div></div>' +
+    '<div class="sw-section"><span class="sw-label">全局轨迹 · 跨全部交付物</span>' +
+    '<div class="wb-actions"><button type="button" class="ag-btn" id="wbTraceAll">查看全部轨迹</button></div>' +
+    '<div id="wbTraceAllBody"></div></div>' +
+    '<div class="sw-section" id="wbTraceHost" hidden><span class="sw-label">每条结论的依据（可展开）</span>' +
+    '<div class="wb-actions"><button type="button" class="ag-btn" id="wbTraceVerify">核验轨迹</button></div>' +
+    '<div id="wbTraceBody"></div></div>' +
+    '</div>';
+  bindWorkbenchNav(body);
+  body.querySelector('#wbGuideClose')?.addEventListener('click', () => {
+    wbDismissGuide();
+    body.querySelector('#wbGuide')?.remove();
+  });
+  body.querySelectorAll('[data-wb-step]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const n = Number(btn.dataset.wbStep);
+      if (!Number.isFinite(n) || n === workbenchWizard) return;
+      workbenchWizard = n;
+      void renderWorkbenchPanel(body);
+    }),
+  );
+  body.querySelector('#wbPrivacyToggle')?.addEventListener('click', () => {
+    if (scholarOn) {
+      toast('联网检索仅向白名单域名发送查询词或 DOI；正文、Cookie、令牌一律不外发。');
+      return;
+    }
+    void (async () => {
+      try {
+        const r = await window.omnibox.scholarEnable(true);
+        if (!r?.ok) return toast('开启失败：' + String(r?.error || '请到设置页查看'));
+        toast('已开启联网检索（仅白名单域名）；随时可在设置页关回零外发。');
+        await renderWorkbenchPanel(body);
+      } catch (e) {
+        toast('开启失败：' + String(e?.message || e));
+      }
+    })();
+  });
+  body.querySelectorAll('[data-wb-tpl]').forEach((card) => {
+    const choose = () => {
+      workbenchTemplateId = card.dataset.wbTpl;
+      workbenchWizard = 2;
+      void renderWorkbenchPanel(body);
+    };
+    card.addEventListener('click', (e) => {
+      if (e.target.closest('[data-wb-tpl-detail]')) return;
+      choose();
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        choose();
+      }
+    });
+  });
+  body.querySelectorAll('[data-wb-tpl-detail]').forEach((btn) =>
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      void applyWorkbenchTemplate(btn.dataset.wbTplDetail, body);
+    }),
+  );
+  body.querySelector('#wbExample')?.addEventListener('click', () => {
+    const q = body.querySelector('#wbQuestion');
+    const inc = body.querySelector('#wbInclude');
+    if (q) q.value = '大语言模型检索增强生成的最新进展';
+    if (inc) inc.value = 'RAG,检索增强';
+    workbenchWizard = 2;
+    toast('已填入示例，点「生成综述」即可运行（学术增强关闭时不会外发）');
+  });
+  const run = body.querySelector('#wbRunReview');
+  if (run)
+    run.addEventListener('click', async () => {
+      const q = body.querySelector('#wbQuestion')?.value?.trim();
+      if (!q) return toast('请先填写研究问题');
+      const split = (id) =>
+        String(body.querySelector(id)?.value || '')
+          .split(/[,，]/)
+          .map((x) => x.trim())
+          .filter(Boolean);
+      run.disabled = true;
+      run.textContent = '生成中…';
+      try {
+        const r = await window.omnibox.wbReviewRun({
+          question: q,
+          include: split('#wbInclude'),
+          exclude: split('#wbExclude'),
+          limit: 30,
+          by: '用户',
+          templateId: workbenchTemplateId,
+        });
+        if (!r?.ok) {
+          toast('综述生成失败：' + String(r?.error || '未知原因'));
+          return;
+        }
+        workbenchReview = r;
+        workbenchReviewArtifact = r.artifactId || '';
+        workbenchWizard = 3;
+        const gaps = (r.structured?.rows || []).filter(
+          (row) => !row.sample || !row.method || !row.anchor,
+        ).length;
+        toast(
+          '综述已生成：' +
+            (r.collected?.items || 0) +
+            ' 篇纳入 · ' +
+            (r.review?.citations?.length || 0) +
+            ' 处引用 · ' +
+            gaps +
+            ' 项缺口待核。已跳到草稿，可直接修改或导出。',
+        );
+        await renderWorkbenchPanel(body);
+        body.querySelector('#wbDraft')?.scrollIntoView({ block: 'nearest' });
+      } catch (e) {
+        toast('综述生成失败：' + String(e?.message || e));
+      } finally {
+        run.disabled = false;
+        run.textContent = '生成综述';
+      }
+    });
+  body.querySelectorAll('[data-wb-artifact]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      try {
+        const r = await window.omnibox.wbArtifactPreview(btn.dataset.wbArtifact, 4000);
+        if (!r?.ok) return toast('预览失败：' + String(r?.error || ''));
+        openModal({
+          title: r.title || '交付物预览',
+          content: '<pre class="wb-preview">' + escapeHtml(r.content || '') + '</pre>',
+          width: '720px',
+        });
+      } catch (e) {
+        toast('预览失败：' + String(e?.message || e));
+      }
+    }),
+  );
+  body.querySelectorAll('[data-wb-meta]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      try {
+        const m = await window.omnibox.wbArtifactGet(btn.dataset.wbMeta);
+        if (!m) return toast('读不到交付物元信息');
+        const lines = [
+          '标题：' + m.title,
+          '类型：' + m.kind,
+          '状态：' + statusLabel(m.status),
+          '版本数：' + (m.versionCount || 0),
+          '来源：' + (m.sourceLabel || '未署名'),
+          '创建：' + (m.createdAt || ''),
+          '更新：' + (m.updatedAt || ''),
+          'ID：' + m.id,
+        ];
+        openModal({
+          title: '交付物元信息',
+          okText: '关闭',
+          content: '<pre class="wb-preview">' + escapeHtml(lines.join('\n')) + '</pre>',
+        });
+      } catch (e) {
+        toast('读取失败：' + String(e?.message || e));
+      }
+    }),
+  );
+  body.querySelector('#wbArtifactNew')?.addEventListener('click', () => {
+    openModal({
+      title: '新建交付物',
+      okText: '创建',
+      bodyHTML:
+        '<label style="display:block;margin-bottom:8px;font-size:12px">标题<input name="title" maxlength="120" style="' +
+        p1InputStyle +
+        '"></label>' +
+        '<label style="display:block;margin-bottom:8px;font-size:12px">类型<select name="kind" style="' +
+        p1InputStyle +
+        '">' +
+        ['report', 'note', 'text', 'csv', 'json']
+          .map((k) => '<option value="' + k + '">' + k + '</option>')
+          .join('') +
+        '</select></label>' +
+        '<label style="display:block;font-size:12px">内容（可选，稍后可在版本里补）<textarea name="content" rows="5" style="' +
+        p1InputStyle +
+        ';resize:vertical"></textarea></label>',
+      onSubmit: (v) => {
+        if (!v.title || !v.title.trim()) {
+          toast('请填写标题');
+          return false;
+        }
+        window.omnibox
+          .wbArtifactAdd({
+            title: v.title.trim(),
+            kind: v.kind,
+            content: v.content || '（手动创建的空白交付物）',
+            by: '手动新建',
+            source: '工作台第 4 步',
+          })
+          .then((r) => {
+            toast(r && r.ok ? '已创建交付物' : '创建失败：' + ((r && r.error) || '未知'));
+            if (r && r.ok) void renderWorkbenchPanel(body);
+          })
+          .catch(() => toast('创建失败'));
+      },
+    });
+  });
+  body.querySelectorAll('[data-wb-trace]').forEach((btn) =>
+    btn.addEventListener('click', async () => {
+      try {
+        const r = await window.omnibox.wbTraceQuery(btn.dataset.wbTrace, 30);
+        workbenchTrace = r;
+        const host = body.querySelector('#wbTraceHost');
+        const target = body.querySelector('#wbTraceBody');
+        if (!host || !target) return;
+        host.hidden = false;
+        const rows = (arr, label) =>
+          (arr || [])
+            .map(
+              (e) =>
+                '<div class="sw-note"><b>' +
+                esc(label) +
+                '</b> · ' +
+                esc(e.actor) +
+                ' · 依据：' +
+                esc(e.basis || '无') +
+                '<button type="button" class="row-x" data-wb-fix="' +
+                esc(e.edgeId) +
+                '" title="人工修正关联">修正</button></div>',
+            )
+            .join('');
+        target.innerHTML =
+          rows(r?.claims, '结论') +
+          rows(r?.evidence, '依据') +
+          rows(r?.challenges, '质疑') +
+          rows(r?.acceptances, '验收') +
+          (r?.total ? '' : '<div class="muted">尚无轨迹记录</div>');
+      } catch (e) {
+        toast('轨迹回查失败：' + String(e?.message || e));
+      }
+    }),
+  );
+
+  // C6：版本历史——列表只取元信息，查看/对比时按需取某一版全文
+  const showVersionDiff = async (id, version, preview) => {
+    const [cur, prev] = await Promise.all([
+      window.omnibox.wbArtifactVersion(id, version),
+      window.omnibox.wbArtifactVersion(id, version - 1),
+    ]);
+    if (!cur?.ok || !prev?.ok) return toast('对比读取失败');
+    const prevLines = String(prev.content || '').split('\n');
+    const curLines = String(cur.content || '').split('\n');
+    const prevSet = new Set(prevLines);
+    const curSet = new Set(curLines);
+    const added = curLines.filter((line) => !prevSet.has(line));
+    const removed = prevLines.filter((line) => !curSet.has(line));
+    if (preview)
+      preview.textContent =
+        'v' +
+        (version - 1) +
+        ' → v' +
+        version +
+        '（按行集合比较，非逐行 diff）\n\n新增 ' +
+        added.length +
+        ' 行：\n' +
+        added.slice(0, 100).join('\n') +
+        '\n\n删除 ' +
+        removed.length +
+        ' 行：\n' +
+        removed.slice(0, 100).join('\n');
+  };
+  const showArtifactVersions = async (id) => {
+    try {
+      const r = await window.omnibox.wbArtifactVersions(id);
+      if (!r?.ok) return toast('版本读取失败：' + String(r?.error || ''));
+      const list = r.versions || [];
+      openModal({
+        title: '版本历史 · ' + (r.title || id),
+        bodyHTML:
+          '<p class="muted">共 ' +
+          list.length +
+          ' 个版本。回滚会追加新版本，不删除历史；验收后的交付物不可再改。</p>' +
+          '<div class="wb-ver-list">' +
+          list
+            .map(
+              (v) =>
+                '<div class="wb-ver-row"><b>v' +
+                v.version +
+                '</b><span>' +
+                new Date(v.at).toLocaleString() +
+                ' · ' +
+                esc(v.by) +
+                ' · ' +
+                esc(v.source || '') +
+                ' · ' +
+                v.length +
+                ' 字</span><span class="wb-ver-acts">' +
+                '<button type="button" data-ver-view="' +
+                v.version +
+                '">查看</button>' +
+                (v.version > 1
+                  ? '<button type="button" data-ver-diff="' + v.version + '">对比上一版</button>'
+                  : '') +
+                '<button type="button" data-ver-rollback="' +
+                v.version +
+                '">回滚到此版</button></span></div>',
+            )
+            .join('') +
+          '</div><pre class="wb-preview" id="wbVerPreview"></pre>',
+        okText: '关闭',
+        onOpen: (card) => {
+          const preview = card.querySelector('#wbVerPreview');
+          const load = async (version) => {
+            const res = await window.omnibox.wbArtifactVersion(id, version);
+            if (!res?.ok) return toast('读取失败：' + String(res?.error || ''));
+            if (preview) preview.textContent = res.content || '';
+          };
+          card
+            .querySelectorAll('[data-ver-view]')
+            .forEach((btn) =>
+              btn.addEventListener('click', () => void load(Number(btn.dataset.verView))),
+            );
+          card
+            .querySelectorAll('[data-ver-diff]')
+            .forEach((btn) =>
+              btn.addEventListener(
+                'click',
+                () => void showVersionDiff(id, Number(btn.dataset.verDiff), preview),
+              ),
+            );
+          card.querySelectorAll('[data-ver-rollback]').forEach((btn) =>
+            btn.addEventListener('click', () => {
+              const version = Number(btn.dataset.verRollback);
+              void (async () => {
+                try {
+                  const res = await window.omnibox.wbArtifactVersion(id, version);
+                  if (!res?.ok) return toast('读取失败：' + String(res?.error || ''));
+                  const attach = await window.omnibox.wbArtifactAttach(id, {
+                    content: res.content,
+                    by: '用户',
+                    source: '回滚到 v' + version,
+                  });
+                  if (!attach?.ok) return toast('回滚失败：' + String(attach?.error || ''));
+                  toast('已回滚为 v' + version + '（作为新版本 v' + attach.version + ' 保存）');
+                  closeModal();
+                  await renderWorkbenchPanel(body);
+                } catch (e) {
+                  toast('回滚失败：' + String(e?.message || e));
+                }
+              })();
+            }),
+          );
+        },
+      });
+    } catch (e) {
+      toast('版本读取失败：' + String(e?.message || e));
+    }
+  };
+  body
+    .querySelectorAll('[data-wb-versions]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => void showArtifactVersions(btn.dataset.wbVersions)),
+    );
+
+  // 草稿编辑：保存即追加新版本（原版本保留，验收后不可再改）
+  body.querySelector('#wbDraftSave')?.addEventListener('click', () => {
+    const id = workbenchReviewArtifact;
+    if (!id) return toast('没有可保存的综述交付物');
+    const content = String(body.querySelector('#wbDraft')?.value || '');
+    void (async () => {
+      try {
+        const r = await window.omnibox.wbArtifactAttach(id, {
+          content,
+          by: '用户',
+          source: '工作台草稿编辑',
+        });
+        if (!r?.ok) return toast('保存失败：' + String(r?.error || ''));
+        toast('已保存为新版本 v' + r.version);
+        await renderWorkbenchPanel(body);
+      } catch (e) {
+        toast('保存失败：' + String(e?.message || e));
+      }
+    })();
+  });
+  // C2：提取表逐行编辑 → 生成 CSV 新版本；已验收交付物由后端拒绝追加
+  body.querySelector('#wbExtractSave')?.addEventListener('click', () => {
+    const rows = (workbenchReview?.structured?.rows || []).map((r) => ({ ...r }));
+    body.querySelectorAll('[data-wb-row]').forEach((input) => {
+      const i = Number(input.dataset.wbRow);
+      if (!rows[i]) return;
+      rows[i][input.dataset.wbField] = String(input.value || '').slice(0, 400);
+    });
+    const csvId = workbenchReview?.csvArtifactId;
+    if (!csvId) return toast('本次综述没有 CSV 交付物，无法保存');
+    void (async () => {
+      try {
+        const csvRes = await window.omnibox.wbReviewCsv(rows);
+        if (!csvRes?.ok) return toast('生成 CSV 失败');
+        const r = await window.omnibox.wbArtifactAttach(csvId, {
+          content: csvRes.csv,
+          by: '用户',
+          source: '工作台提取表编辑',
+        });
+        if (!r?.ok) return toast('保存失败：' + String(r?.error || ''));
+        workbenchReview.structured.rows = rows;
+        workbenchReview.csv = csvRes.csv;
+        toast('提取表已保存为新版本 v' + r.version);
+        await renderWorkbenchPanel(body);
+      } catch (e) {
+        toast('保存失败：' + String(e?.message || e));
+      }
+    })();
+  });
+  // 导出：从交付区读回最新内容，浏览器内下载，不经过文件系统写权限
+  const exportArtifact = async (id) => {
+    if (!id) return toast('没有可导出的交付物');
+    try {
+      const r = await window.omnibox.wbArtifactExport(id);
+      if (!r?.ok) return toast('导出失败：' + String(r?.error || ''));
+      if (!wbDownloadText(r.content || '', r.fileName || 'artifact.md', r.mime)) {
+        toast('导出失败：浏览器不支持文件下载');
+        return;
+      }
+      workbenchWizard = 4;
+      toast('已导出 ' + r.fileName);
+    } catch (e) {
+      toast('导出失败：' + String(e?.message || e));
+    }
+  };
+  body.querySelector('#wbDraftExport')?.addEventListener('click', () => {
+    void exportArtifact(workbenchReviewArtifact);
+  });
+  body.querySelector('#wbCsvExport')?.addEventListener('click', () => {
+    void exportArtifact(workbenchReview?.csvArtifactId || '');
+  });
+  body
+    .querySelectorAll('[data-wb-export]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => void exportArtifact(btn.dataset.wbExport)),
+    );
+
+  // 批量入库：结构化行 → 本地 libraryAdd；先展示清单让用户显式确认，逐条可核
+  body.querySelector('#wbBatchImport')?.addEventListener('click', () => {
+    const rows = workbenchReview?.structured?.rows || [];
+    if (!rows.length) return toast('没有可入库的条目');
+    const list = rows
+      .map(
+        (r, i) =>
+          '<label><input type="checkbox" name="row' +
+          i +
+          '" checked /> ' +
+          esc('[' + (i + 1) + '] ' + (r.title || '未命名') + ' · ' + (r.identifier || '无标识符')) +
+          '</label>',
+      )
+      .join('');
+    openModal({
+      title: '批量入库（仅写本地文献库）',
+      bodyHTML:
+        '<p class="muted">勾选要入库的条目。重复标识符会自动去重，不覆盖已有笔记与标签。</p>' +
+        '<div class="wb-import-list">' +
+        list +
+        '</div>',
+      okText: '确认入库',
+      onSubmit: (values) => {
+        const picked = rows.filter((_, i) => values['row' + i] === 'on');
+        if (!picked.length) {
+          toast('未勾选任何条目');
+          return false;
+        }
+        void (async () => {
+          let added = 0;
+          let duplicated = 0;
+          let failed = 0;
+          for (const r of picked) {
+            try {
+              const kind = /^(doi|arxiv|pmid|pmcid)$/i.test(r.identifierKind || '')
+                ? r.identifierKind.toLowerCase()
+                : 'doi';
+              const card = {
+                identifier: { kind, value: String(r.identifier || '') },
+                title: String(r.title || ''),
+                authors: String(r.authors || '')
+                  .split(/;\s*/)
+                  .map((x) => x.trim())
+                  .filter(Boolean),
+                year: r.year || null,
+                venue: String(r.venue || ''),
+                source: String(r.source || '综述流水线'),
+              };
+              const res = await window.omnibox.libraryAdd(card, ['综述入库']);
+              if (!res?.ok) failed += 1;
+              else if (res.duplicate) duplicated += 1;
+              else added += 1;
+            } catch (_) {
+              failed += 1;
+            }
+          }
+          workbenchWizard = 4;
+          toast(
+            '入库完成：新增 ' +
+              added +
+              ' · 重复 ' +
+              duplicated +
+              (failed ? ' · 失败 ' + failed : ''),
+          );
+        })();
+      },
+    });
+  });
+
+  // 验收 / 驳回：验收员动作，仅改状态；已验收的交付物由后端拒绝再追加版本
+  const reviewAction = (id, action) => {
+    openModal({
+      title: action === 'accept' ? '验收交付物' : '驳回交付物',
+      bodyHTML:
+        '<label>验收人<input name="by" maxlength="40" value="用户" /></label>' +
+        '<label>说明<textarea name="note" maxlength="500" rows="3" placeholder="验收依据或驳回原因"></textarea></label>',
+      okText: action === 'accept' ? '确认通过' : '确认驳回',
+      onSubmit: (values) => {
+        void (async () => {
+          try {
+            const r = await window.omnibox.wbArtifactReview(id, action, {
+              by: String(values.by || '用户').trim() || '用户',
+              note: String(values.note || ''),
+            });
+            if (!r?.ok) return toast('验收失败：' + String(r?.error || ''));
+            workbenchWizard = 4;
+            toast(action === 'accept' ? '已验收通过' : '已驳回');
+            await renderWorkbenchPanel(body);
+          } catch (e) {
+            toast('验收失败：' + String(e?.message || e));
+          }
+        })();
+      },
+    });
+  };
+  body
+    .querySelectorAll('[data-wb-accept]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => reviewAction(btn.dataset.wbAccept, 'accept')),
+    );
+  body
+    .querySelectorAll('[data-wb-reject]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => reviewAction(btn.dataset.wbReject, 'reject')),
+    );
+
+  // 删除：严格确认闸——必须手动输入完整 artifactId，错一个字符都不删
+  body.querySelectorAll('[data-wb-remove]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.wbRemove;
+      openModal({
+        title: '删除交付物（不可撤销）',
+        bodyHTML:
+          '<p class="muted">请输入完整交付物 ID 确认删除：<code>' +
+          esc(id) +
+          '</code></p><label>确认 ID<input name="confirmId" maxlength="80" autocomplete="off" /></label>',
+        okText: '确认删除',
+        onSubmit: (values) => {
+          if (String(values.confirmId || '') !== id) {
+            toast('确认 ID 不一致，已取消删除');
+            return false;
+          }
+          void (async () => {
+            try {
+              const r = await window.omnibox.wbArtifactRemove(id, id);
+              if (!r?.ok) return toast('删除失败：' + String(r?.error || ''));
+              if (workbenchReviewArtifact === id) {
+                workbenchReviewArtifact = '';
+                workbenchReview = null;
+              }
+              toast('已删除交付物');
+              await renderWorkbenchPanel(body);
+            } catch (e) {
+              toast('删除失败：' + String(e?.message || e));
+            }
+          })();
+        },
+      });
+    }),
+  );
+
+  body.querySelector('#wbTraceVerify')?.addEventListener('click', () => {
+    void (async () => {
+      try {
+        const r = await window.omnibox.wbTraceVerify();
+        if (!r) return toast('轨迹核验失败');
+        toast(
+          r.ok
+            ? '轨迹核验通过：' + r.edgeCount + ' 条边均有归因与依据'
+            : '轨迹核验发现 ' + r.dirty.length + ' 条脏边',
+        );
+      } catch (e) {
+        toast('轨迹核验失败：' + String(e?.message || e));
+      }
+    })();
+  });
+  body.querySelector('#wbTraceAll')?.addEventListener('click', () => {
+    void (async () => {
+      try {
+        const r = await window.omnibox.wbTraceList();
+        const host = body.querySelector('#wbTraceAllBody');
+        if (!r?.ok || !host) return toast('全部轨迹读取失败');
+        const edges = Array.isArray(r.edges) ? r.edges : [];
+        const corrections = Array.isArray(r.corrections) ? r.corrections : [];
+        if (!edges.length && !corrections.length) {
+          host.innerHTML = '<div class="muted">尚无轨迹记录</div>';
+          return;
+        }
+        host.innerHTML =
+          '<div class="muted">共 ' +
+          edges.length +
+          ' 条边 · ' +
+          corrections.length +
+          ' 条修正</div>' +
+          '<div class="sw-stack">' +
+          edges
+            .slice(0, 30)
+            .map(
+              (e) =>
+                '<div class="sw-note">' +
+                escapeHtml(String(e.from || e.source || '')) +
+                ' → ' +
+                escapeHtml(String(e.to || e.target || '')) +
+                (e.basis ? ' · 依据 ' + escapeHtml(String(e.basis)) : '') +
+                '</div>',
+            )
+            .join('') +
+          corrections
+            .slice(0, 10)
+            .map(
+              (c) =>
+                '<div class="sw-note">修正 ' +
+                escapeHtml(String(c.edgeId || '')) +
+                ' · ' +
+                escapeHtml(String(c.actor || '用户')) +
+                '</div>',
+            )
+            .join('') +
+          '</div>';
+      } catch (e) {
+        toast('全部轨迹读取失败：' + String(e?.message || e));
+      }
+    })();
+  });
+  // P3 三态互通：输入即写回模块草稿，切到抽屉/全屏后重渲染能原样回填
+  [
+    ['#wbQuestion', 'question'],
+    ['#wbInclude', 'include'],
+    ['#wbExclude', 'exclude'],
+  ].forEach(([sel, key]) => {
+    body.querySelector(sel)?.addEventListener('input', (e) => {
+      workbenchDraft[key] = String(e.target.value || '');
+    });
+  });
+
+  body.querySelectorAll('[data-wb-fix]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const edgeId = btn.dataset.wbFix;
+      openModal({
+        title: '人工修正轨迹关联',
+        bodyHTML:
+          '<p class="muted">只修正关系指向与依据归因，不改写原文；修正前后都会留痕。</p>' +
+          '<label>依据锚点<input name="basis" maxlength="200" placeholder="如 p1-b2-s3" /></label>' +
+          '<label>修正人<input name="actor" maxlength="40" value="用户" /></label>' +
+          '<label>修正理由<input name="reason" maxlength="300" /></label>',
+        okText: '确认修正',
+        onSubmit: (values) => {
+          void (async () => {
+            try {
+              const r = await window.omnibox.wbTraceCorrect(edgeId, {
+                basis: String(values.basis || '').trim(),
+                actor: String(values.actor || '用户').trim() || '用户',
+                reason: String(values.reason || ''),
+              });
+              if (!r?.ok) return toast('修正失败：' + String(r?.error || ''));
+              toast('已修正并留痕');
+            } catch (e) {
+              toast('修正失败：' + String(e?.message || e));
+            }
+          })();
+        },
+      });
+    }),
+  );
+}
+
+async function applyWorkbenchTemplate(id, body) {
+  const api = window.omnibox;
+  try {
+    const detail = await api.wbTemplate(id);
+    if (!detail?.ok) return toast('模板读取失败：' + String(detail?.error || ''));
+    const r = await api.wbTemplateApply({ id });
+    if (!r?.ok) return toast('模板应用失败：' + String(r?.error || ''));
+    openModal({
+      title: '已展开「' + (detail.template?.name || id) + '」',
+      content:
+        '<p class="muted">已生成 ' +
+        r.participants.length +
+        ' 个角色与 ' +
+        r.tasks.length +
+        ' 项任务草稿。可到「工作项目群」添加成员并派活。</p>' +
+        '<pre class="wb-preview">' +
+        escapeHtml(r.participants.map((p) => p.role + '：' + p.hint).join('\n')) +
+        '</pre>',
+      width: '680px',
+    });
+  } catch (e) {
+    toast('模板应用失败：' + String(e?.message || e));
+  }
+}
+
+function renderPaperPanel(body) {
+  const view = paperView;
+  if (!view) {
+    body.innerHTML =
+      '<div data-workbench>' +
+      workbenchHead('03', '论文阅读', '本地抽取 · 不联网', 'paper') +
+      '<div class="panel-empty">还没有打开论文。</div>' +
+      '</div>';
+    bindWorkbenchNav(body);
+    return;
+  }
+  if (view.loading) {
+    body.innerHTML =
+      '<div data-workbench>' +
+      workbenchHead('03', '论文阅读', '本地抽取 · 不联网', 'paper') +
+      '<div class="panel-empty">正在解析本地 PDF…</div>' +
+      '</div>';
+    bindWorkbenchNav(body);
+    return;
+  }
+  if (view.error || !view.data) {
+    body.innerHTML =
+      '<div data-workbench>' +
+      workbenchHead('03', '论文阅读', '本地抽取 · 不联网', 'paper') +
+      '<div class="panel-empty">' +
+      escapeHtml(view.error || '读取失败') +
+      '</div>' +
+      '<p><button class="btn ghost" type="button" id="paperBack">返回文献库</button></p>' +
+      '</div>';
+    bindWorkbenchNav(body);
+    $('paperBack')?.addEventListener('click', () => openDrawer('library'));
+    return;
+  }
+  const d = view.data;
+  const stats = d.stats || {};
+  const prose = (d.pages || [])
+    .map(
+      (p) =>
+        '<section class="paper-page" data-page="' +
+        Number(p.page) +
+        '"><h4>第 ' +
+        Number(p.page) +
+        ' 页</h4>' +
+        (p.blocks || [])
+          .map(
+            (b) =>
+              '<p class="paper-para" data-block="' +
+              escapeHtml(b.id) +
+              '">' +
+              escapeHtml(b.text) +
+              '<span class="paper-anchor">[' +
+              escapeHtml(b.id) +
+              ']</span><button type="button" class="paper-note" data-paper-note="' +
+              escapeHtml(b.id) +
+              '" title="记一条锚点笔记">记</button></p>',
+          )
+          .join('') +
+        '</section>',
+    )
+    .join('');
+  body.innerHTML =
+    '<div data-workbench>' +
+    workbenchHead(
+      '03',
+      d.title || '论文阅读',
+      '本地抽取 · ' +
+        Number(stats.pages || 0) +
+        ' 页 · ' +
+        Number(stats.anchors || 0) +
+        ' 个句级锚点' +
+        (stats.truncated ? ' · 已截断' : '') +
+        ' · 不联网',
+      'paper',
+    ) +
+    '<div class="sw-actions">' +
+    '<button class="btn ghost" type="button" id="paperBack">返回文献库</button>' +
+    '<button class="btn ghost" type="button" id="paperCopy">复制引用</button>' +
+    '<button class="btn ghost" type="button" id="paperReindex" title="PDF 已替换时重抽文本与锚点">重抽正文</button>' +
+    '</div>' +
+    '<div class="paper-find-row">' +
+    '<input id="paperFind" type="search" placeholder="页内搜索正文…" aria-label="页内搜索" />' +
+    '<span id="paperFindCount" class="muted">0</span>' +
+    '<button class="btn ghost" type="button" id="paperFindPrev" title="上一个命中">↑</button>' +
+    '<button class="btn ghost" type="button" id="paperFindNext" title="下一个命中">↓</button>' +
+    '</div>' +
+    '<section class="sw-section">' +
+    '<span class="sw-label">页边批注 · 答案须带原文锚点</span>' +
+    '<div class="wb-actions"><button type="button" class="ag-btn" id="paperExportQA">导出问答与笔记</button></div>' +
+    '<div class="sw-command">' +
+    '<form id="paperAskForm" class="scholar-filter">' +
+    '<input name="q" placeholder="就这篇论文提问…" maxlength="500">' +
+    '<button class="btn ghost" type="submit">问</button>' +
+    '</form>' +
+    '</div>' +
+    '<div id="paperAnswers">' +
+    (view.answers || []).map(renderPaperAnswer).join('') +
+    '</div>' +
+    '</section>' +
+    ((view.data?.notes || []).length
+      ? '<section class="sw-section"><span class="sw-label">我的锚点笔记</span><div class="sw-stack">' +
+        (view.data.notes || [])
+          .map(
+            (n) =>
+              '<div class="sw-note">' +
+              (n.anchor
+                ? '<button type="button" class="sw-anchor" data-paper-jump="' +
+                  escapeHtml(n.anchor) +
+                  '" title="跳到原文">' +
+                  escapeHtml(n.anchor) +
+                  '</button>'
+                : '') +
+              escapeHtml(n.text) +
+              '</div>',
+          )
+          .join('') +
+        '</div></section>'
+      : '') +
+    '<section class="sw-section">' +
+    '<span class="sw-label">正文 · 锚点可点定位</span>' +
+    '<article class="paper-prose">' +
+    prose +
+    '</article>' +
+    '</section>' +
+    '</div>';
+
+  bindWorkbenchNav(body);
+  $('paperBack')?.addEventListener('click', () => openDrawer('library'));
+  $('paperExportQA')?.addEventListener('click', () => {
+    const answers = view.answers || [];
+    const notes = view.data?.notes || [] || [];
+    if (!answers.length && !notes.length) return toast('还没有问答或笔记可导出');
+    const lines = [
+      '# ' + (view.data?.title || '论文阅读') + ' · 问答与笔记',
+      '',
+      '> 本机生成 · 答案锚点均指向本地 PDF 抽取文本，未外发。',
+      '',
+    ];
+    answers.forEach((a, i) => {
+      lines.push('## 问 ' + (i + 1) + '：' + (a.question || ''));
+      lines.push('');
+      lines.push(a.answer || '');
+      const v = a.citations || {};
+      if (v.ok) lines.push('', '（引用已核验 ' + v.valid + '/' + v.total + '）');
+      lines.push('');
+    });
+    if (notes.length) {
+      lines.push('## 我的锚点笔记', '');
+      notes.forEach((n) => {
+        lines.push('- ' + (n.anchor ? '[' + n.anchor + '] ' : '') + (n.text || ''));
+      });
+    }
+    const safe = String(view.data?.title || '论文')
+      .replace(/[\\/:*?"<>|]/g, '_')
+      .slice(0, 60);
+    wbDownloadText(lines.join('\n'), safe + '-问答笔记.md', 'text/markdown');
+    toast('已导出问答与笔记');
+  });
+  $('paperCopy')?.addEventListener('click', () => {
+    const text = (view.answers || []).map((a) => a.answer || '').join('\n\n');
+    if (!text) return toast('还没有可复制的回答');
+    const task = navigator.clipboard?.writeText?.(text);
+    if (task && typeof task.then === 'function')
+      void task.then(
+        () => toast('已复制回答'),
+        () => toast('复制失败'),
+      );
+    else toast('当前环境不支持剪贴板');
+  });
+  $('paperReindex')?.addEventListener('click', () => {
+    void (async () => {
+      try {
+        const r = await window.omnibox.scholarPaperInvalidate(view.id);
+        if (!r?.ok) return toast('重抽失败：' + String(r?.error || '未知'));
+        await openPaperView(view.id);
+        toast('正文与锚点已重抽');
+      } catch (e) {
+        toast('重抽失败：' + String(e?.message || e));
+      }
+    })();
+  });
+  const jumpToAnchor = (anchor) => {
+    const el = body.querySelector('[data-block="' + String(anchor).split('-s')[0] + '"]');
+    if (!el) return toast('锚点不在当前视图');
+    body.querySelectorAll('.sw-cited').forEach((n) => n.classList.remove('sw-cited'));
+    el.classList.add('sw-cited');
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  };
+  body
+    .querySelectorAll('[data-cite]')
+    .forEach((btn) => btn.addEventListener('click', () => jumpToAnchor(btn.dataset.cite)));
+  body
+    .querySelectorAll('[data-paper-jump]')
+    .forEach((btn) => btn.addEventListener('click', () => jumpToAnchor(btn.dataset.paperJump)));
+  // C4：页内搜索纯前端匹配 data-block，命中高亮并可上下跳
+  const findBox = $('paperFind');
+  let findHits = [];
+  let findIndex = 0;
+  const runFind = (delta) => {
+    const needle = String(findBox?.value || '')
+      .trim()
+      .toLowerCase();
+    const blocks = Array.from(body.querySelectorAll('.paper-para'));
+    if (!needle) {
+      findHits = [];
+      blocks.forEach((el) => el.classList.remove('paper-hit', 'paper-hit-current'));
+      if ($('paperFindCount')) $('paperFindCount').textContent = '0';
+      return;
+    }
+    const before = findHits.length;
+    findHits = blocks.filter((el) => el.textContent.toLowerCase().includes(needle));
+    blocks.forEach((el) => el.classList.remove('paper-hit', 'paper-hit-current'));
+    findHits.forEach((el) => el.classList.add('paper-hit'));
+    if (before !== findHits.length) findIndex = 0;
+    else if (findHits.length) findIndex = (findIndex + delta + findHits.length) % findHits.length;
+    if (findHits.length) {
+      findIndex = Math.max(0, Math.min(findIndex, findHits.length - 1));
+      findHits[findIndex].classList.add('paper-hit-current');
+      findHits[findIndex].scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+    if ($('paperFindCount'))
+      $('paperFindCount').textContent = findHits.length
+        ? String(findIndex + 1) + '/' + findHits.length
+        : '0';
+  };
+  findBox?.addEventListener('input', () => {
+    findIndex = 0;
+    runFind(0);
+  });
+  $('paperFindPrev')?.addEventListener('click', () => runFind(-1));
+  $('paperFindNext')?.addEventListener('click', () => runFind(1));
+  body.querySelectorAll('[data-paper-recheck]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const answer = view.answers?.[Number(btn.dataset.paperRecheck)]?.answer;
+      if (!answer) return;
+      void (async () => {
+        try {
+          const r = await window.omnibox.scholarPaperCiteCheck(view.id, answer);
+          if (!r?.ok) return toast('复核失败：' + String(r?.error || '未知'));
+          const verdict = r.verdict || {};
+          toast(
+            verdict.ok
+              ? '复核通过：' + verdict.valid + '/' + verdict.total + ' 处锚点有效'
+              : verdict.unanchored
+                ? '复核：回答未标注原文锚点'
+                : '复核发现 ' + (verdict.invalid?.length || 0) + ' 处问题',
+          );
+        } catch (e) {
+          toast('复核失败：' + String(e?.message || e));
+        }
+      })();
+    }),
+  );
+  body
+    .querySelectorAll('[data-paper-note]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => promptPaperNote(view.id, btn.dataset.paperNote)),
+    );
+  $('paperAskForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const q = String(form.querySelector('[name=q]')?.value || '').trim();
+    if (!q) return;
+    form.querySelector('[name=q]').value = '';
+    void (async () => {
+      const host = $('paperAnswers');
+      if (host)
+        host.insertAdjacentHTML(
+          'beforeend',
+          '<div class="paper-q muted">问：' + escapeHtml(q) + ' …</div>',
+        );
+      try {
+        const r = await window.omnibox.scholarPaperAsk(
+          view.id,
+          q,
+          (view.answers || []).slice(-3).flatMap((a) => [
+            { role: 'user', content: a.question },
+            { role: 'assistant', content: a.answer },
+          ]),
+        );
+        if (!r?.ok) {
+          toast('问答失败：' + String(r?.error || '未知错误'));
+          renderPanel('paper');
+          return;
+        }
+        view.answers.push({ question: q, answer: r.answer, citations: r.citations });
+        renderPanel('paper');
+      } catch (err) {
+        toast('问答失败：' + String(err?.message || err));
+        renderPanel('paper');
+      }
+    })();
+  });
+}
+
 function openDrawer(kind) {
+  // 互斥：抽屉要盖在内容区之上，先退出全屏主页避免两种全屏叠层
+  if (workbenchHomeOpen) setWorkbenchHome(false);
+  // P3：记住落地形态，伴随「带入综述」据此决定回抽屉还是全屏主页
+  if (kind === 'workbench') setWorkbenchMode('drawer');
   panelKind = kind;
   $('drawer').hidden = false;
   $('backdrop').hidden = false;
@@ -3099,6 +6900,892 @@ function setTheme(theme) {
   saveState();
 }
 
+/** 垂直标签只切 UI class；原生视图按 #stage 实测矩形定位，会自动让出左侧栏 */
+function applyTabLayout() {
+  const vertical = state.settings.tabLayout === 'vertical';
+  document.querySelector('.app')?.classList.toggle('vertical-tabs', vertical);
+  if (IS_ELECTRON) applyContentViewLayout();
+}
+
+/** S2-2 学术检索侧栏：三源状态 + 去重结果；C1 增摘要、排序筛选、勾选批量入库与分页。 */
+function renderScholarPanel(body) {
+  const r = scholarResults;
+  if (!r) {
+    // 空态也必须有抬头与关闭按钮：窄窗口下抽屉铺满，backdrop 点不到，否则只能靠 Esc
+    body.innerHTML =
+      '<div data-workbench>' +
+      workbenchHead('01', '学术检索', '三源聚合 · 本机优先', 'scholar') +
+      '<div class="panel-empty">尚无学术检索结果。在地址栏输入「论文: 查询词」或「scholar: 查询词」。</div>' +
+      '</div>';
+    bindWorkbenchNav(body);
+    return;
+  }
+  const esc = (v) => escapeHtml(String(v ?? ''));
+  const sourcesHtml = (r.sources || [])
+    .map(
+      (s) =>
+        '<span class="chip' +
+        (s.ok ? '' : ' off') +
+        '">' +
+        esc(s.name) +
+        ' · ' +
+        (s.ok ? esc(s.count ?? 0) : '失败') +
+        '</span>',
+    )
+    .join('');
+  const visible = scholarVisibleItems();
+  const rowsHtml = visible
+    .map((it, index) => {
+      const cardId = scholarCardId(it);
+      const meta = [...(it.authors || [])].slice(0, 3).join('、');
+      const abstract = String(it.abstract || '').trim();
+      return (
+        '<article class="sw-card">' +
+        '<label class="sw-pick"' +
+        (cardId ? '' : ' hidden') +
+        '><input type="checkbox" data-scholar-pick="' +
+        esc(cardId) +
+        '"' +
+        (scholarView.selected.has(cardId) ? ' checked' : '') +
+        ' aria-label="选择第 ' +
+        (index + 1) +
+        ' 条" /></label>' +
+        '<span class="sw-card-no">' +
+        String(index + 1).padStart(2, '0') +
+        '</span>' +
+        '<div class="sw-card-main">' +
+        '<span class="sw-kicker">' +
+        esc(String(it.source || 'SOURCE') + (it.year ? ' · ' + it.year : '')) +
+        (it.doi ? ' · ' + esc(it.doi) : '') +
+        '</span>' +
+        '<span class="sw-title">' +
+        esc(it.title || '（无标题）') +
+        '</span>' +
+        '<span class="sw-meta">' +
+        esc(meta + (it.venue ? ' · ' + it.venue : '') + (it.doi ? '' : ' · ' + (it.url || ''))) +
+        '</span>' +
+        (abstract
+          ? '<span class="sw-abstract" title="' +
+            esc(abstract) +
+            '">' +
+            esc(abstract.slice(0, 260)) +
+            (abstract.length > 260 ? '…' : '') +
+            '</span>'
+          : '') +
+        '</div>' +
+        (cardId
+          ? '<div class="sw-tools">' +
+            '<button type="button" data-scholar-card="' +
+            esc(cardId) +
+            '" title="论文卡片">卡</button>' +
+            '<button type="button" data-scholar-store="' +
+            esc(cardId) +
+            '" title="存入本地文献库">存</button>' +
+            '</div>'
+          : '') +
+        '</article>'
+      );
+    })
+    .join('');
+  const pickedCount = scholarView.selected.size;
+  const opt = (value, label) =>
+    '<option value="' +
+    esc(value) +
+    '"' +
+    (scholarView.source === value ? ' selected' : '') +
+    '>' +
+    esc(label) +
+    '</option>';
+  const sortOpt = (value, label) =>
+    '<option value="' +
+    value +
+    '"' +
+    (scholarView.sort === value ? ' selected' : '') +
+    '>' +
+    label +
+    '</option>';
+  body.innerHTML =
+    '<div data-workbench>' +
+    workbenchHead(
+      '01',
+      String(r.query || '学术检索'),
+      '三源聚合 · 去重 ' +
+        esc(r.dedup?.before ?? 0) +
+        ' → ' +
+        esc(r.dedup?.after ?? 0) +
+        ' · 外发仅查询词，独立会话',
+      'scholar',
+    ) +
+    '<div class="scholar-sources">' +
+    sourcesHtml +
+    '</div>' +
+    '<section class="sw-section">' +
+    '<span class="sw-label">检索结果 · 摘要 / 排序 / 批量入库</span>' +
+    '<div class="scholar-filters">' +
+    '<select id="scholarSource" aria-label="按来源筛选">' +
+    '<option value="">全部来源</option>' +
+    opt('OpenAlex', 'OpenAlex') +
+    opt('arXiv', 'arXiv') +
+    opt('PubMed', 'PubMed') +
+    '</select>' +
+    '<input id="scholarYear" type="number" min="1900" max="2100" placeholder="年份 ≥" value="' +
+    esc(scholarView.yearFrom) +
+    '" aria-label="起始年份" />' +
+    '<select id="scholarSort" aria-label="排序方式">' +
+    sortOpt('relevance', '相关度') +
+    sortOpt('year', '年份新→旧') +
+    sortOpt('citations', '引用数高→低') +
+    sortOpt('title', '标题 A→Z') +
+    '</select>' +
+    '<span class="muted">当前 <b id="scholarCount">' +
+    visible.length +
+    '</b> / ' +
+    (r.items || []).length +
+    ' 条</span>' +
+    '</div>' +
+    '<div class="sw-actions">' +
+    '<button class="btn ghost" type="button" id="scholarPickAll">全选当前</button>' +
+    '<button class="btn ghost" type="button" id="scholarStoreSelected">存入选中（<span id="scholarPickCount">' +
+    pickedCount +
+    '</span>）</button>' +
+    (r.page?.hasMore
+      ? '<button class="btn ghost" type="button" id="scholarMore">加载更多</button>'
+      : '') +
+    '</div>' +
+    '<div class="sw-stack">' +
+    (rowsHtml ||
+      '<div class="muted">' +
+        ((r.items || []).length ? '当前筛选没有匹配条目' : '无结果（各来源状态见上）') +
+        '</div>') +
+    '</div></section></div>';
+  bindWorkbenchNav(body);
+  const rerender = () => renderPanel('scholar');
+  const sourceSel = $('scholarSource');
+  if (sourceSel)
+    sourceSel.addEventListener('change', () => {
+      scholarView.source = sourceSel.value;
+      rerender();
+    });
+  const yearInput = $('scholarYear');
+  if (yearInput)
+    yearInput.addEventListener('change', () => {
+      const n = Number(yearInput.value);
+      scholarView.yearFrom = Number.isFinite(n) && n > 0 ? String(Math.floor(n)) : '';
+      rerender();
+    });
+  const sortSel = $('scholarSort');
+  if (sortSel)
+    sortSel.addEventListener('change', () => {
+      scholarView.sort = sortSel.value;
+      rerender();
+    });
+  const visibleIds = visible.map(scholarCardId).filter(Boolean);
+  $('scholarPickAll')?.addEventListener('click', () => {
+    const allPicked = visibleIds.length && visibleIds.every((id) => scholarView.selected.has(id));
+    for (const id of visibleIds) {
+      if (allPicked) scholarView.selected.delete(id);
+      else scholarView.selected.add(id);
+    }
+    rerender();
+  });
+  $('scholarStoreSelected')?.addEventListener('click', () => void storeSelectedScholar());
+  $('scholarMore')?.addEventListener('click', () => void loadMoreScholar());
+  body.querySelectorAll('[data-scholar-pick]').forEach((box) =>
+    box.addEventListener('change', () => {
+      const id = box.dataset.scholarPick;
+      if (box.checked) scholarView.selected.add(id);
+      else scholarView.selected.delete(id);
+      const counter = $('scholarPickCount');
+      if (counter) counter.textContent = String(scholarView.selected.size);
+    }),
+  );
+  body.querySelectorAll('[data-scholar-card]').forEach((btn) => {
+    btn.addEventListener('click', () => void openScholarCard(btn.dataset.scholarCard));
+  });
+  body.querySelectorAll('[data-scholar-store]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.scholarStore;
+      const found = (r?.items || []).find((it) => scholarCardId(it) === id);
+      if (found) void addCardToLibrary(scholarItemToCard(found, id));
+      else void openScholarCard(id);
+    });
+  });
+}
+
+/** S3 本地文献库侧栏：筛选 / 标签 / 笔记 / PDF 归档 / 导出互操作。 */
+/** S4-3 个人术语表：纯本地读写，删除走确认卡（对齐写操作确认闸纪律） */
+async function refreshGlossary() {
+  const host = $('glossaryList');
+  if (!host || !window.omnibox?.scholarGlossaryList) return;
+  try {
+    const r = await window.omnibox.scholarGlossaryList();
+    const items = r?.items || [];
+    host.innerHTML = items.length
+      ? items
+          .map(
+            (x) =>
+              '<div class="sw-glossary-row"><b>' +
+              escapeHtml(x.term) +
+              '</b><span>' +
+              escapeHtml(x.translation) +
+              '</span><button class="row-x" type="button" data-glossary-remove="' +
+              escapeHtml(x.term) +
+              '" title="删除术语">×</button></div>',
+          )
+          .join('')
+      : '<span>暂无自定义术语</span>';
+    host.querySelectorAll('[data-glossary-remove]').forEach((btn) =>
+      btn.addEventListener('click', () => {
+        const term = btn.dataset.glossaryRemove;
+        openModal({
+          title: '删除术语',
+          bodyHTML: '<p>确定删除「' + escapeHtml(term) + '」？翻译时将不再优先套用它。</p>',
+          okText: '确认删除',
+          onSubmit: () => {
+            void (async () => {
+              const res = await window.omnibox.scholarGlossaryRemove(term);
+              toast(res?.ok ? '已删除' : '删除失败');
+              void refreshGlossary();
+            })();
+          },
+        });
+      }),
+    );
+  } catch (e) {
+    host.textContent = '读取失败：' + String(e?.message || e);
+  }
+}
+
+function renderLibraryPanel(body) {
+  const esc = (v) => escapeHtml(String(v ?? ''));
+  const s = libraryStats || {};
+  const rows = libraryItems
+    .map((p, index) => {
+      const tags = (p.tags || [])
+        .map(
+          (t) =>
+            '<span class="chip">' +
+            esc(t) +
+            '<button type="button" class="row-x" data-lib-untag="' +
+            esc(p.id) +
+            '|' +
+            esc(t) +
+            '" title="移除标签">×</button></span>',
+        )
+        .join('');
+      const notes = (p.notes || [])
+        .map(
+          (n) =>
+            '<div class="sw-note">' +
+            (n.anchor
+              ? '<span class="sw-anchor" title="原文锚点">' + esc(n.anchor) + '</span>'
+              : '') +
+            esc(n.text) +
+            '<button type="button" class="row-x" data-lib-unote="' +
+            esc(p.id) +
+            '|' +
+            esc(n.id) +
+            '" title="移除笔记">×</button></div>',
+        )
+        .join('');
+      return (
+        '<article class="sw-card">' +
+        '<label class="sw-pick"><input type="checkbox" data-lib-pick="' +
+        esc(p.id) +
+        '"' +
+        (librarySelected.has(p.id) ? ' checked' : '') +
+        ' aria-label="选择该文献" /></label>' +
+        '<span class="sw-card-no">' +
+        String(libraryFilter.offset + index + 1).padStart(2, '0') +
+        '</span>' +
+        '<div class="sw-card-main">' +
+        '<span class="sw-kicker">' +
+        esc(p.year ? String(p.year) : 'NO YEAR') +
+        (p.venue ? ' · ' + esc(p.venue) : '') +
+        (p.doi ? ' · ' + esc(p.doi) : '') +
+        '</span>' +
+        '<span class="sw-title">' +
+        esc(p.title || '（无标题）') +
+        '</span>' +
+        '<span class="sw-meta">' +
+        esc((p.authors || []).slice(0, 3).join('、') || '作者未记录') +
+        '</span>' +
+        (tags ? '<div class="sw-tagrow">' + tags + '</div>' : '') +
+        notes +
+        '</div>' +
+        '<div class="sw-tools">' +
+        '<button type="button" data-lib-edit="' +
+        esc(p.id) +
+        '" title="编辑元数据">编</button>' +
+        '<button type="button" data-lib-tag="' +
+        esc(p.id) +
+        '" title="添加标签">签</button>' +
+        '<button type="button" data-lib-note="' +
+        esc(p.id) +
+        '" title="添加笔记">笔</button>' +
+        (p.files && p.files.length
+          ? '<button type="button" data-lib-read="' + esc(p.id) + '" title="阅读并提问">读</button>'
+          : '') +
+        '<button type="button" data-lib-pdf="' +
+        esc(p.id) +
+        '" title="归档本地 PDF">档</button>' +
+        '<button type="button" data-lib-remove="' +
+        esc(p.id) +
+        '" title="移除文献">删</button>' +
+        '</div>' +
+        '</article>'
+      );
+    })
+    .join('');
+  body.innerHTML =
+    '<div data-workbench>' +
+    workbenchHead(
+      '02',
+      '本地文献库',
+      '共 ' +
+        esc(s.papers ?? 0) +
+        ' 篇 · 标签 ' +
+        esc(s.tags ?? 0) +
+        ' · 笔记 ' +
+        esc(s.notes ?? 0) +
+        ' · PDF ' +
+        esc(s.files ?? 0) +
+        ' · 全部留在本机',
+      'library',
+    ) +
+    '<section class="sw-section">' +
+    '<span class="sw-label">筛选 · 标题 / DOI / 标签 / 排序</span>' +
+    '<div class="sw-command">' +
+    '<form id="libFilterForm" class="scholar-filter">' +
+    '<input name="query" placeholder="筛选标题 / DOI" value="' +
+    esc(libraryFilter.query) +
+    '">' +
+    '<input name="tag" placeholder="按标签筛选" value="' +
+    esc(libraryFilter.tag) +
+    '">' +
+    '<select name="sort" aria-label="排序方式">' +
+    [
+      ['added', '最近添加'],
+      ['year_desc', '年份新→旧'],
+      ['year_asc', '年份旧→新'],
+      ['title', '标题 A→Z'],
+      ['citations', '引用数高→低'],
+    ]
+      .map(
+        ([v, l]) =>
+          '<option value="' +
+          v +
+          '"' +
+          (libraryFilter.sort === v ? ' selected' : '') +
+          '>' +
+          l +
+          '</option>',
+      )
+      .join('') +
+    '</select>' +
+    '<button class="btn ghost" type="submit">筛选</button>' +
+    '</form>' +
+    '</div>' +
+    '<div class="sw-actions">' +
+    '<button class="btn ghost" type="button" id="libExportBib">导出 BibTeX</button>' +
+    '<button class="btn ghost" type="button" id="libExportCsl">导出 CSL-JSON</button>' +
+    '<button class="btn ghost" type="button" id="libExportApa">导出 APA</button>' +
+    '<button class="btn ghost" type="button" id="libExportGbt">导出 GB/T 7714</button>' +
+    '<button class="btn ghost" type="button" id="libExportSelected">导出选中（<span id="libPickCount">' +
+    librarySelected.size +
+    '</span>）</button>' +
+    '<button class="btn ghost" type="button" id="libCopyCite">复制选中引文</button>' +
+    '<button class="btn ghost" type="button" id="libBatchTag">批量标签</button>' +
+    '<button class="btn ghost" type="button" id="libBatchRemove">批量删除</button>' +
+    '<button class="btn ghost" type="button" id="libImportBib">导入 BibTeX</button>' +
+    '<button class="btn ghost" type="button" id="libImportOpen" title="勾选已打开的学术页批量导入">导入已打开论文</button>' +
+    '<button class="btn ghost" type="button" id="libDuplicates">查重合并</button>' +
+    '<button class="btn ghost" type="button" id="libVerify">核验 PDF</button>' +
+    '</div>' +
+    '<div class="sw-actions lib-pager">' +
+    '<button class="btn ghost" type="button" id="libPrev"' +
+    (libraryFilter.offset <= 0 ? ' disabled' : '') +
+    '>上一页</button>' +
+    '<span class="muted">第 ' +
+    (libraryItems.length ? libraryFilter.offset + 1 : 0) +
+    '–' +
+    (libraryFilter.offset + libraryItems.length) +
+    ' 条 / 共 ' +
+    libraryTotal +
+    ' 条</span>' +
+    '<button class="btn ghost" type="button" id="libNext"' +
+    (libraryFilter.offset + libraryItems.length >= libraryTotal ? ' disabled' : '') +
+    '>下一页</button>' +
+    '</div>' +
+    '</section>' +
+    '<section class="sw-section">' +
+    '<span class="sw-label">馆藏 · 逐篇卡片</span>' +
+    '<div class="sw-stack">' +
+    (rows ||
+      '<div class="panel-empty">库为空。在地址栏输入标识符出卡片，点「存入本地文献库」。</div>') +
+    '</div>' +
+    '</section>' +
+    '<section class="paper-glossary sw-glossary">' +
+    '<h4>个人术语表 <small>翻译时优先套用 · 仅存本机</small></h4>' +
+    '<div class="sw-command">' +
+    '<form id="glossaryForm" class="scholar-filter">' +
+    '<input name="term" placeholder="原文术语" maxlength="80">' +
+    '<input name="translation" placeholder="我的译法" maxlength="200">' +
+    '<button class="btn ghost" type="submit">添加</button>' +
+    '</form>' +
+    '</div>' +
+    '<div id="glossaryList" class="sw-glossary-list muted">读取中…</div>' +
+    '</section>' +
+    '</div>';
+
+  bindWorkbenchNav(body);
+  void refreshGlossary();
+  $('glossaryForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const f = e.currentTarget;
+    const term = String(f.querySelector('[name=term]')?.value || '').trim();
+    const translation = String(f.querySelector('[name=translation]')?.value || '').trim();
+    if (!term || !translation) return;
+    void (async () => {
+      const r = await window.omnibox.scholarGlossaryAdd(term, translation);
+      toast(r?.ok ? '术语已保存' : '保存失败：' + String(r?.error || '未知错误'));
+      if (r?.ok) {
+        f.querySelector('[name=term]').value = '';
+        f.querySelector('[name=translation]').value = '';
+      }
+      void refreshGlossary();
+    })();
+  });
+
+  const form = $('libFilterForm');
+  if (form)
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      libraryFilter.query = String(form.querySelector('[name=query]')?.value || '').slice(0, 200);
+      libraryFilter.tag = String(form.querySelector('[name=tag]')?.value || '').slice(0, 48);
+      libraryFilter.sort = String(form.querySelector('[name=sort]')?.value || 'added');
+      libraryFilter.offset = 0;
+      void refreshLibrary();
+    });
+  const bind = (sel, fn) => {
+    const el = $(sel);
+    if (el) el.addEventListener('click', fn);
+  };
+  bind('libExportBib', () => void exportLibrary('bibtex'));
+  bind('libExportCsl', () => void exportLibrary('csl-json'));
+  bind('libExportApa', () => void exportLibrary('apa'));
+  bind('libExportGbt', () => void exportLibrary('gbt7714'));
+  bind('libExportSelected', () => {
+    const ids = Array.from(librarySelected);
+    if (!ids.length) return toast('先勾选要导出的文献');
+    void exportLibrary('bibtex', ids);
+  });
+  bind('libCopyCite', () => {
+    const ids = Array.from(librarySelected);
+    if (!ids.length) return toast('先勾选要复制引文的文献');
+    const picked = libraryItems.filter((p) => ids.includes(p.id));
+    if (!window.omnibox?.scholarFormatCitation) return toast('引文格式化不可用');
+    void (async () => {
+      try {
+        const parts = [];
+        for (const p of picked) {
+          const r = await window.omnibox.scholarFormatCitation(p, 'gbt7714');
+          if (r?.ok && r.text) parts.push(r.text);
+        }
+        if (!parts.length) return toast('没有可复制的引文');
+        await navigator.clipboard.writeText(parts.join('\n\n'));
+        toast('已复制 ' + parts.length + ' 条 GB/T 7714 引文到剪贴板');
+      } catch (e) {
+        toast('复制失败：' + String(e?.message || e));
+      }
+    })();
+  });
+  bind('libBatchRemove', () => {
+    const ids = Array.from(librarySelected);
+    if (!ids.length) return toast('先勾选要删除的文献');
+    openModal({
+      title: '批量删除文献（' + ids.length + ' 篇）',
+      bodyHTML:
+        '<p class="muted">将逐条从本地文献库移除，仅删库内记录，不删除已归档的 PDF 文件。</p>' +
+        '<ul style="max-height:200px;overflow:auto;font-size:12.5px">' +
+        libraryItems
+          .filter((p) => ids.includes(p.id))
+          .map((p) => '<li>' + escapeHtml(p.title || '（无标题）') + '</li>')
+          .join('') +
+        '</ul>',
+      okText: '确认删除',
+      onSubmit: () => {
+        void (async () => {
+          let ok = 0;
+          for (const id of ids) {
+            // preload 的 libraryRemove(id) 内部已按 confirmId=id 走严格确认闸
+            try {
+              const r = await window.omnibox.libraryRemove(id);
+              if (r?.ok !== false) ok += 1;
+            } catch (_) {
+              /* 单条失败不影响其余 */
+            }
+          }
+          librarySelected.clear();
+          toast('已删除 ' + ok + ' 篇');
+          void refreshLibrary();
+        })();
+      },
+    });
+  });
+  bind('libBatchTag', () => void batchTagLibrary());
+  bind('libImportBib', () => void importLibraryBib());
+  bind('libImportOpen', () => void openCompanionBatchImport());
+  bind('libDuplicates', () => void showLibraryDuplicates());
+  bind('libVerify', () => void verifyLibraryFiles());
+  bind('libPrev', () => {
+    libraryFilter.offset = Math.max(0, libraryFilter.offset - libraryFilter.limit);
+    void refreshLibrary();
+  });
+  bind('libNext', () => {
+    libraryFilter.offset += libraryFilter.limit;
+    void refreshLibrary();
+  });
+  body.querySelectorAll('[data-lib-pick]').forEach((box) =>
+    box.addEventListener('change', () => {
+      const id = box.dataset.libPick;
+      if (box.checked) librarySelected.add(id);
+      else librarySelected.delete(id);
+      const counter = $('libPickCount');
+      if (counter) counter.textContent = String(librarySelected.size);
+    }),
+  );
+  body
+    .querySelectorAll('[data-lib-tag]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => void promptLibraryTag(btn.dataset.libTag)),
+    );
+  body
+    .querySelectorAll('[data-lib-note]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => void promptLibraryNote(btn.dataset.libNote)),
+    );
+  body.querySelectorAll('[data-lib-remove]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.libRemove;
+      openModal({
+        title: '确认移除文献',
+        bodyHTML: '<p>将删除这条文献及其标签、笔记与 PDF 记录。此操作不可撤销。</p>',
+        okText: '确认移除',
+        onSubmit: () => {
+          void (async () => {
+            try {
+              const r = await window.omnibox.libraryRemove(id);
+              toast(r?.ok ? '已移除' : '移除失败：' + String(r?.error || r?.code || '未知'));
+              void refreshLibrary();
+            } catch (e) {
+              toast('移除失败：' + String(e?.message || e));
+            }
+          })();
+        },
+      });
+    }),
+  );
+  body.querySelectorAll('[data-lib-edit]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const paper = libraryItems.find((p) => p.id === btn.dataset.libEdit);
+      if (paper) openLibraryEdit(paper);
+    }),
+  );
+  body
+    .querySelectorAll('[data-lib-read]')
+    .forEach((btn) => btn.addEventListener('click', () => void openPaperView(btn.dataset.libRead)));
+  body
+    .querySelectorAll('[data-lib-pdf]')
+    .forEach((btn) =>
+      btn.addEventListener('click', () => void attachLibraryPdf(btn.dataset.libPdf)),
+    );
+  body.querySelectorAll('[data-lib-untag]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const [id, tag] = btn.dataset.libUntag.split('|');
+      void (async () => {
+        await window.omnibox.libraryTagRemove(id, tag);
+        void refreshLibrary();
+      })();
+    }),
+  );
+  body.querySelectorAll('[data-lib-unote]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      const [id, noteId] = btn.dataset.libUnote.split('|');
+      void (async () => {
+        await window.omnibox.libraryNoteRemove(id, noteId);
+        void refreshLibrary();
+      })();
+    }),
+  );
+}
+
+/** 馆藏元数据编辑：libraryUpdate 复用既有 IPC，只提交 store.update 支持的四个字段。 */
+function openLibraryEdit(paper) {
+  const esc = (v) => escapeHtml(String(v ?? ''));
+  const body =
+    '<div class="sw-command" data-workbench>' +
+    '<form id="libEditForm" class="scholar-filter">' +
+    '<label>标题<input name="title" maxlength="200" value="' +
+    esc(paper.title) +
+    '"></label>' +
+    '<label>刊名/来源<input name="venue" maxlength="300" value="' +
+    esc(paper.venue) +
+    '"></label>' +
+    '<label>年份<input name="year" type="number" value="' +
+    esc(paper.year) +
+    '"></label>' +
+    '<label>备注<textarea name="note" maxlength="1000">' +
+    esc(paper.note) +
+    '</textarea></label>' +
+    '<p class="muted">只改本地元数据，不发任何网络请求。</p>' +
+    '</form></div>';
+  openModal({
+    title: '编辑文献元数据',
+    bodyHTML: body,
+    okText: '保存',
+    onSubmit: () => {
+      void (async () => {
+        try {
+          const form = $('libEditForm');
+          if (!form) return;
+          const yearRaw = String(form.querySelector('[name=year]')?.value || '').trim();
+          const patch = {
+            title: String(form.querySelector('[name=title]')?.value || '').trim(),
+            venue: String(form.querySelector('[name=venue]')?.value || '').trim(),
+            year: yearRaw ? Number(yearRaw) : null,
+            note: String(form.querySelector('[name=note]')?.value || '').trim(),
+          };
+          if (!patch.title) return toast('标题不能为空');
+          const r = await window.omnibox.libraryUpdate(paper.id, patch);
+          if (!r?.ok) return toast('保存失败：' + String(r?.code || r?.error || '未知'));
+          toast('元数据已保存到本机');
+          void refreshLibrary();
+        } catch (e) {
+          toast('保存失败：' + String(e?.message || e));
+        }
+      })();
+      return false;
+    },
+  });
+}
+
+async function exportLibrary(format, ids) {
+  try {
+    const r = await window.omnibox.libraryExport(format, ids);
+    if (r?.ok) toast('已导出 ' + String(r.count ?? 0) + ' 条：' + r.path);
+    else if (!r?.canceled) toast('导出失败：' + String(r?.error || r?.code || '未知'));
+  } catch (e) {
+    toast('导出失败：' + String(e?.message || e));
+  }
+}
+
+/** C3：批量标签；逐条调用既有幂等接口，不新开写旁路。 */
+function batchTagLibrary() {
+  const ids = Array.from(librarySelected);
+  if (!ids.length) return toast('先勾选要打标签的文献');
+  openModal({
+    title: '批量添加标签（' + ids.length + ' 篇）',
+    bodyHTML: '<input name="tag" maxlength="48" placeholder="例如：待读" />',
+    okText: '添加',
+    onSubmit: (values) => {
+      const tag = String(values.tag || '').trim();
+      if (!tag) return false;
+      void (async () => {
+        let ok = 0;
+        for (const id of ids) {
+          try {
+            await window.omnibox.libraryTagAdd(id, tag);
+            ok += 1;
+          } catch (_) {
+            /* 单条失败不影响其余 */
+          }
+        }
+        toast('已为 ' + ok + ' 篇添加标签：' + tag);
+        void refreshLibrary();
+      })();
+    },
+  });
+}
+
+/** C3：.bib 导入（系统对话框选文件，解析与入库全在主进程）。 */
+async function importLibraryBib() {
+  try {
+    const r = await window.omnibox.libraryImportBib();
+    if (r?.canceled) return;
+    if (!r?.ok) return toast('导入失败：' + String(r?.error || '未知错误'));
+    toast(
+      '导入完成：新增 ' +
+        (r.added || 0) +
+        ' · 重复 ' +
+        (r.duplicate || 0) +
+        (r.failed ? ' · 失败 ' + r.failed : ''),
+    );
+    libraryFilter.offset = 0;
+    void refreshLibrary();
+  } catch (e) {
+    toast('导入失败：' + String(e?.message || e));
+  }
+}
+
+/** C3：查重只读展示 + 显式确认后合并；不自动删任何条目。 */
+async function showLibraryDuplicates() {
+  try {
+    const r = await window.omnibox.libraryDuplicates();
+    if (!r?.ok) return toast('查重失败：' + String(r?.error || ''));
+    const groups = r.groups || [];
+    if (!groups.length) return toast('没有发现重复条目');
+    const rows = groups
+      .map((g, gi) => {
+        const items = g.items || [];
+        const primary = items[0] || {};
+        return (
+          '<label class="lib-dup"><input type="checkbox" data-dup-group="' +
+          gi +
+          '" checked /> <b>' +
+          escapeHtml(primary.title || '未命名') +
+          '</b><span class="muted"> 保留第 1 篇，合并其余 ' +
+          Math.max(0, items.length - 1) +
+          ' 篇</span></label>'
+        );
+      })
+      .join('');
+    const pickedGroups = new Set(groups.map((_, gi) => gi));
+    openModal({
+      title: '查重合并（' + groups.length + ' 组）',
+      bodyHTML:
+        '<p class="muted">勾选要合并的组。标签取并集，笔记/PDF/问答记录迁到每组第一篇；合并后其余条目删除。</p><div class="lib-dup-list">' +
+        rows +
+        '</div>',
+      okText: '确认合并',
+      onOpen: (card) => {
+        card.querySelectorAll('[data-dup-group]').forEach((box) =>
+          box.addEventListener('change', () => {
+            const gi = Number(box.dataset.dupGroup);
+            if (box.checked) pickedGroups.add(gi);
+            else pickedGroups.delete(gi);
+          }),
+        );
+      },
+      onSubmit: () => {
+        const picked = groups.filter((_, gi) => pickedGroups.has(gi));
+        if (!picked.length) {
+          toast('未勾选任何组');
+          return false;
+        }
+        void (async () => {
+          let merged = 0;
+          let failed = 0;
+          for (const g of picked) {
+            const items = g.items || [];
+            const primary = items[0];
+            if (!primary || items.length < 2) continue;
+            try {
+              const res = await window.omnibox.libraryMerge(
+                primary.id,
+                items.slice(1).map((x) => x.id),
+              );
+              if (res?.ok) merged += res.merged || 0;
+              else failed += 1;
+            } catch (_) {
+              failed += 1;
+            }
+          }
+          toast('合并完成：并入 ' + merged + ' 条' + (failed ? ' · 失败 ' + failed + ' 组' : ''));
+          librarySelected.clear();
+          void refreshLibrary();
+        })();
+      },
+    });
+  } catch (e) {
+    toast('查重失败：' + String(e?.message || e));
+  }
+}
+
+async function verifyLibraryFiles() {
+  try {
+    const r = await window.omnibox.libraryVerifyFiles();
+    const bad = (r?.files || []).filter((f) => !f.ok).length;
+    toast(bad ? '核验完成：' + bad + ' 个文件哈希不匹配' : '核验完成：全部一致');
+  } catch (e) {
+    toast('核验失败：' + String(e?.message || e));
+  }
+}
+
+function promptLibraryTag(id) {
+  openModal({
+    title: '添加标签',
+    bodyHTML: '<input name="tag" maxlength="48" placeholder="例如：机器学习">',
+    okText: '添加',
+    onSubmit: (values) => {
+      const tag = String(values.tag || '').trim();
+      if (!tag) return false;
+      void (async () => {
+        await window.omnibox.libraryTagAdd(id, tag);
+        void refreshLibrary();
+      })();
+    },
+  });
+}
+
+function promptLibraryNote(id) {
+  openModal({
+    title: '添加笔记',
+    bodyHTML: '<textarea name="text" maxlength="2000" rows="5" placeholder="只存本机"></textarea>',
+    okText: '保存',
+    onSubmit: (values) => {
+      const text = String(values.text || '').trim();
+      if (!text) return false;
+      void (async () => {
+        await window.omnibox.libraryNoteAdd(id, text);
+        void refreshLibrary();
+      })();
+    },
+  });
+}
+
+/** C4：锚点笔记——只把锚点与文字存本地库，不读正文、不联网。 */
+function promptPaperNote(id, anchor) {
+  openModal({
+    title: '锚点笔记',
+    bodyHTML:
+      '<p class="muted">锚点：' +
+      escapeHtml(anchor) +
+      '</p><textarea name="text" maxlength="2000" rows="5" placeholder="只存本机"></textarea>',
+    okText: '保存',
+    onSubmit: (values) => {
+      const text = String(values.text || '').trim();
+      if (!text) return false;
+      void (async () => {
+        try {
+          const r = await window.omnibox.libraryNoteAdd(id, text, anchor);
+          if (!r?.ok) return toast('保存失败：' + String(r?.error || '未知错误'));
+          toast('笔记已保存');
+          if (paperView && paperView.id === id && paperView.data) {
+            paperView.data.notes = [
+              { id: r.note?.id || '', text, anchor, at: r.note?.at || Date.now() },
+              ...(paperView.data.notes || []),
+            ];
+            renderPanel('paper');
+          }
+        } catch (e) {
+          toast('保存失败：' + String(e?.message || e));
+        }
+      })();
+    },
+  });
+}
+
+async function attachLibraryPdf(id) {
+  try {
+    const r = await window.omnibox.libraryAttachPdf(id);
+    if (r?.ok) toast('已归档 PDF（sha256 记账）');
+    else if (!r?.canceled) toast('归档失败：' + String(r?.error || r?.code || '未知'));
+  } catch (e) {
+    toast('归档失败：' + String(e?.message || e));
+  }
+}
+
 /** 渲染抽屉：历史 / 书签 / 设置 */
 function renderPanel(kind) {
   panelKind = kind;
@@ -3114,8 +7801,19 @@ function renderPanel(kind) {
     return;
   }
 
+  if (kind === 'desktop') {
+    renderDesktopPanel(body);
+    return;
+  }
+
   if (kind === 'settings') {
     renderSettingsPanel(body);
+    void renderCliBundledList();
+    void renderCliSkillPacks();
+    void renderCliDeps();
+    void renderCliPluginList();
+    void renderCliMcpList();
+    void renderCliSecurity();
     return;
   }
 
@@ -3131,6 +7829,26 @@ function renderPanel(kind) {
 
   if (kind === 'privacy') {
     renderPrivacyPanel(body);
+    return;
+  }
+
+  if (kind === 'scholar') {
+    renderScholarPanel(body);
+    return;
+  }
+
+  if (kind === 'paper') {
+    renderPaperPanel(body);
+    return;
+  }
+
+  if (kind === 'library') {
+    renderLibraryPanel(body);
+    return;
+  }
+
+  if (kind === 'workbench') {
+    renderWorkbenchPanel(body);
     return;
   }
 
@@ -3308,11 +8026,7 @@ function updateDownloadBadge() {
 }
 
 function fmtBytes(n) {
-  n = Number(n) || 0;
-  if (n < 1024) return n + ' B';
-  if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB';
-  if (n < 1024 * 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
-  return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+  return MB_PURE.fmtBytes(n);
 }
 
 const DL_STATE_LABEL = {
@@ -3368,23 +8082,7 @@ const DL_FILTER_STATES = [
 
 /** 按关键字 + 状态过滤一条下载记录 */
 function matchDlFilter(d, isLive) {
-  const st = d.state || '';
-  if (dlFilter.state === 'completed' && st !== 'completed') return false;
-  if (dlFilter.state === 'failed' && st !== 'failed') return false;
-  if (dlFilter.state === 'active') {
-    const activeish =
-      isLive ||
-      st === 'progressing' ||
-      st === 'paused' ||
-      st === 'interrupted' ||
-      st === 'cancelled';
-    if (!activeish) return false;
-  }
-  const q = dlFilter.q.trim().toLowerCase();
-  if (!q) return true;
-  // 文件名为主，附带给 URL 与备注里的原因，方便用「403」「bilibili」这类词捞
-  const hay = `${d.filename || ''} ${d.url || ''} ${d.note || ''}`.toLowerCase();
-  return hay.includes(q);
+  return MB_PURE.matchDlFilter(d, isLive, dlFilter);
 }
 
 /** 渲染下载管理器面板（进行中 + 历史） */
@@ -3645,8 +8343,28 @@ function renderGrabberPanel(body) {
     })
     .join('');
 
+  const activeUrl = IS_ELECTRON && activeTab() ? activeTab().url || '' : '';
+  const savedMedia = state.settings.grabberLastMedia || '';
+  const savedPage = state.settings.grabberLastPage || '';
+
   body.innerHTML = `
     <div class="panel-head"><h2>资源拷贝</h2><button class="icon-btn" id="panelClose" type="button" title="关闭">×</button></div>
+    <div class="set-group gb-paste-group">
+      <h3>粘贴地址，整片拷贝</h3>
+      <div class="gb-paste-row">
+        <label for="gbMediaUrl">视频地址 <small>m3u8 / mpd 清单地址，或视频直链</small></label>
+        <input type="text" id="gbMediaUrl" class="gb-input" placeholder="https://…/pl.m3u8" value="${escapeHtml(savedMedia)}" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="gb-paste-row">
+        <label for="gbPageUrl">来源页地址 <small>防盗链 Referer；留空则用当前标签页地址</small></label>
+        <input type="text" id="gbPageUrl" class="gb-input" placeholder="${escapeHtml(activeUrl || 'https://…/video/123')}" value="${escapeHtml(savedPage)}" spellcheck="false" autocomplete="off">
+      </div>
+      <div class="gb-paste-actions">
+        <button class="btn primary" id="gbPasteCopy" type="button">开始整片拷贝</button>
+        <button class="btn ghost" id="gbPasteFill" type="button">用当前标签页地址</button>
+      </div>
+      <div class="gb-paste-hint">按清单下载全部分片；播放时已缓冲的分片自动复用、不会丢，中途失败只补下缺失片。进度在下方「拷贝记录」显示。</div>
+    </div>
     <div class="set-group">
       <h3>拷贝模式</h3>
       <div class="set-row">
@@ -3685,6 +8403,74 @@ function renderGrabberPanel(body) {
   `;
 
   $('panelClose').addEventListener('click', closeDrawer);
+
+  // 粘贴地址一键整片拷贝：把 m3u8/mpd/直链交给主进程的流媒体拷贝链路。
+  // 来源页地址用于 Referer（防盗链），留空时回退到当前标签页地址。
+  const pasteCopy = async () => {
+    const mediaRaw = ($('gbMediaUrl').value || '').trim();
+    const pageRaw = ($('gbPageUrl').value || '').trim();
+    if (!mediaRaw) {
+      toast('请先粘贴视频地址（m3u8 / mpd 清单，或视频直链）');
+      return;
+    }
+    if (!/^https?:\/\//i.test(mediaRaw)) {
+      toast('视频地址需以 http:// 或 https:// 开头');
+      return;
+    }
+    const pageUrl = pageRaw || activeUrl;
+    if (pageUrl && !/^https?:\/\//i.test(pageUrl)) {
+      toast('来源页地址需以 http:// 或 https:// 开头');
+      return;
+    }
+    // 记住这次输入，下次打开面板不用重打
+    state.settings.grabberLastMedia = mediaRaw;
+    state.settings.grabberLastPage = pageRaw;
+    saveState();
+
+    const btn = $('gbPasteCopy');
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = '正在提交…';
+    }
+    try {
+      const r = await window.omnibox.grabberSaveUrl({
+        url: mediaRaw,
+        pageUrl,
+        pageTitle: hostOf(mediaRaw) || 'video',
+        fromPaste: true,
+      });
+      if (!r || !r.ok) {
+        toast('提交失败：' + ((r && r.error) || '未知错误'));
+        return;
+      }
+      toast('已开始整片拷贝：' + (r.filename || 'video'));
+    } catch (e) {
+      toast('提交失败：' + (e && e.message ? e.message : String(e)));
+    } finally {
+      if (btn && btn.isConnected) {
+        btn.disabled = false;
+        btn.textContent = '开始整片拷贝';
+      }
+    }
+  };
+  const pasteBtn = $('gbPasteCopy');
+  if (pasteBtn) pasteBtn.addEventListener('click', pasteCopy);
+  const fillBtn = $('gbPasteFill');
+  if (fillBtn) {
+    fillBtn.addEventListener('click', () => {
+      if (!activeUrl) {
+        toast('当前标签页不是网页地址');
+        return;
+      }
+      const mediaInput = $('gbPageUrl');
+      if (mediaInput) {
+        mediaInput.value = activeUrl;
+        mediaInput.focus();
+      }
+      toast('已填入当前标签页地址');
+    });
+  }
+
   $('grabberToggle').addEventListener('change', async (e) => {
     const enabled = !!e.target.checked;
     state.settings.grabberEnabled = enabled;
@@ -4080,20 +8866,33 @@ const SETTINGS_CATS = [
   {
     key: 'security',
     label: '隐私安全',
-    desc: '广告过滤、本地信誉判定与加密保险库。判定与凭据都只留在本机，不上传。',
-    groups: ['去广告', '安全', '站点权限', '密码保险库'],
+    desc: '广告过滤、本地信誉判定、加密保险库与崩溃上报。默认只在本机判定与留痕。',
+    groups: ['去广告', '安全', '站点权限', '密码保险库', '稳定性与灰度'],
   },
   {
     key: 'tools',
     label: '效率工具',
-    desc: '网络诊断、截图、打印 PDF 与翻译。整页翻译默认完全离线。',
-    groups: ['工具', '打印 / PDF', '翻译'],
+    desc: '网络诊断、截图、打印 PDF、插件、外部 MCP 工具、安全总闸与翻译。整页翻译默认完全离线。',
+    groups: [
+      '工具',
+      '打印 / PDF',
+      '翻译',
+      'AI 工作模式 · 插件',
+      'AI 工作模式 · MCP',
+      'AI 工作模式 · 安全',
+    ],
   },
   {
     key: 'network',
     label: '网络与更新',
     desc: '代理分流配置与自动更新通道。',
     groups: ['网络', '更新'],
+  },
+  {
+    key: 'account',
+    label: '账号与档案',
+    desc: '本地多档案隔离与可选云同步。默认完全离线，数据只在本机。',
+    groups: ['账号与档案'],
   },
 ];
 const SETTINGS_ALL = {
@@ -4110,6 +8909,25 @@ function settingsGroupTitle(group) {
   if (!h3) return '';
   const first = h3.childNodes[0];
   return String((first && first.textContent) || h3.textContent || '').trim();
+}
+
+/** 把选中的分类胶囊滚进胶囊行的可视区（只横向、只动这一行）。
+ *  几何一律用视口矩形相减推导，不用 offsetLeft：胶囊的 offsetParent 是 sticky 的
+ *  .set-toolbar，不是滚动容器，拿它算会在容器已经滚过之后再次偏移。 */
+function revealCatButton(scroller, btn) {
+  if (!scroller || !btn) return;
+  const box = scroller.getBoundingClientRect();
+  const item = btn.getBoundingClientRect();
+  if (!box.width || !item.width) return;
+  // 换算成「相对滚动容器内容原点」的坐标，再加上容器当前已滚过的距离
+  const left = item.left - box.left + scroller.scrollLeft;
+  const right = item.right - box.left + scroller.scrollLeft;
+  const viewLeft = scroller.scrollLeft;
+  const viewRight = viewLeft + scroller.clientWidth;
+  // 留一点内边距，避免胶囊紧贴裁切边缘
+  const pad = 8;
+  if (left - pad < viewLeft) scroller.scrollLeft = Math.max(0, left - pad);
+  else if (right + pad > viewRight) scroller.scrollLeft = right + pad - scroller.clientWidth;
 }
 
 /** 把面板里平铺的分组移入分类容器；必须在绑定控件事件之前调用。 */
@@ -4165,12 +8983,92 @@ function setupSettingsNav(body) {
   ).join('');
   catsEl.querySelectorAll('[data-cat]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      settingsUi.cat = btn.dataset.cat;
-      settingsUi.query = '';
-      searchEl.value = '';
-      applySettingsNav();
+      selectSettingsCat(btn.dataset.cat);
     });
   });
+
+  setupSettingsCatMenu();
+
+  /* ---- 左右滑动（保留并加强） ------------------------------------------
+     滑动本身有三种入口：触控板/触屏的原生横滑、滚轮、以及下面这套"按住整行拖"。
+     6px 滑轨只是可见性提示，不该是唯一能够滑的手段——鼠标用户抓不住那么细的条，
+     所以整行都可按住拖动；拖到位后松手不触发误点分类。 */
+  let dragFrom = null;
+  let dragMoved = false;
+  const canSlide = () => catsEl.scrollWidth - catsEl.clientWidth > 1;
+
+  catsEl.addEventListener('pointerdown', (e) => {
+    dragMoved = false;
+    // 触屏交给原生横滑，避免两套手势互相抢
+    if (e.pointerType === 'touch') return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (!canSlide()) return;
+    dragFrom = { x: e.clientX, left: catsEl.scrollLeft };
+  });
+
+  catsEl.addEventListener('pointermove', (e) => {
+    if (!dragFrom) return;
+    const dx = e.clientX - dragFrom.x;
+    // 先过一个小阈值再进入拖动，轻微手抖不该把点击吃掉
+    if (!dragMoved && Math.abs(dx) < 5) return;
+    if (!dragMoved) {
+      dragMoved = true;
+      catsEl.classList.add('dragging');
+      if (catsEl.setPointerCapture) {
+        try {
+          catsEl.setPointerCapture(e.pointerId);
+        } catch (_) {
+          /* 指针已释放时忽略 */
+        }
+      }
+    }
+    catsEl.scrollLeft = dragFrom.left - dx;
+    e.preventDefault();
+  });
+
+  const endDrag = () => {
+    dragFrom = null;
+    catsEl.classList.remove('dragging');
+  };
+  catsEl.addEventListener('pointerup', endDrag);
+  catsEl.addEventListener('pointercancel', endDrag);
+  catsEl.addEventListener('pointerleave', endDrag);
+
+  // 拖动结束后的那次 click 是"松手"的副产品，不是选择分类的意图；
+  // 用捕获阶段拦一次，然后复位标记让下一次正常点击生效。
+  catsEl.addEventListener(
+    'click',
+    (e) => {
+      if (!dragMoved) return;
+      e.stopPropagation();
+      e.preventDefault();
+      dragMoved = false;
+    },
+    true,
+  );
+
+  // 鼠标滚轮直接横滑胶囊行：横条很矮，用户多半不会去精准抓那 6px 滑轨；
+  // 只吃纵向滚轮且横向确有溢出时才接管，不拦截面板自身的纵向滚动。
+  catsEl.addEventListener(
+    'wheel',
+    (e) => {
+      if (Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+      if (!canSlide()) return;
+      catsEl.scrollLeft += e.deltaY;
+      e.preventDefault();
+    },
+    { passive: false },
+  );
+
+  // 窗口变窄会让可滑宽度变大，选中那颗可能又被挤出视野；尺寸变化后重新定位一次。
+  // ResizeObserver 只在面板活着时存在，面板整体重建时随节点一起被丢弃。
+  if (typeof ResizeObserver === 'function') {
+    const ro = new ResizeObserver(() => {
+      const on = catsEl.querySelector('.set-cat-btn.on');
+      if (on) revealCatButton(catsEl, on);
+    });
+    ro.observe(catsEl);
+  }
 
   searchEl.value = settingsUi.query;
   searchEl.addEventListener('input', () => {
@@ -4188,6 +9086,80 @@ function setupSettingsNav(body) {
   applySettingsNav();
 }
 
+/** 切到某个分类：清空搜索词，避免搜索态把新的分类页挡住。 */
+function selectSettingsCat(key) {
+  const searchEl = $('settingsSearch');
+  settingsUi.cat = key;
+  settingsUi.query = '';
+  if (searchEl) searchEl.value = '';
+  applySettingsNav();
+}
+
+/** 分类下拉的开关；与工具栏其它浮层一致：点外部 / Esc 收起。 */
+function toggleSettingsCatMenu(force) {
+  const menu = $('settingsCatMenu');
+  const btn = $('settingsCatMenuBtn');
+  if (!menu || !btn) return;
+  const willOpen = typeof force === 'boolean' ? force : menu.hidden;
+  menu.hidden = !willOpen;
+  btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (willOpen) syncSettingsCatMenu();
+}
+
+/** 下拉里复选态与胶囊行同源：选中项打勾并写 aria-checked。 */
+function syncSettingsCatMenu() {
+  const menu = $('settingsCatMenu');
+  if (!menu) return;
+  const cur = settingsUi.cat;
+  menu.querySelectorAll('[data-cat]').forEach((item) => {
+    const on = item.dataset.cat === cur;
+    item.classList.toggle('on', on);
+    item.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+}
+
+/** 构建分类下拉：分类多到一屏放不下时，下拉是比横滑更直接的入口。 */
+function setupSettingsCatMenu() {
+  const menu = $('settingsCatMenu');
+  const btn = $('settingsCatMenuBtn');
+  if (!menu || !btn) return;
+
+  menu.innerHTML = SETTINGS_TABS.map(
+    (c) =>
+      `<button type="button" class="set-cat-item" role="menuitemradio" data-cat="${c.key}" aria-checked="false">` +
+      `<span class="set-cat-name">${escapeHtml(c.label)}</span>` +
+      '<span class="set-cat-tick" aria-hidden="true">✓</span>' +
+      '</button>',
+  ).join('');
+
+  menu.querySelectorAll('[data-cat]').forEach((item) => {
+    item.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectSettingsCat(item.dataset.cat);
+      toggleSettingsCatMenu(false);
+    });
+  });
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleSettingsCatMenu();
+  });
+
+  // 点面板别处或按 Esc 收起；监听挂在 document 上，卸载时随面板重建一并丢弃旧节点监听。
+  document.addEventListener('click', (e) => {
+    if (menu.hidden) return;
+    if (e.target.closest('#settingsCatMenu, #settingsCatMenuBtn')) return;
+    toggleSettingsCatMenu(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || menu.hidden) return;
+    toggleSettingsCatMenu(false);
+    btn.focus();
+  });
+
+  syncSettingsCatMenu();
+}
+
 /** 统一应用「当前分类 + 搜索词 + 折叠状态」，是唯一的视图刷新入口。 */
 function applySettingsNav() {
   const host = $('settingsGroups');
@@ -4199,8 +9171,19 @@ function applySettingsNav() {
   const catsEl = $('settingsCats');
   if (catsEl)
     catsEl.querySelectorAll('[data-cat]').forEach((b) => {
-      b.classList.toggle('on', b.dataset.cat === cur.key);
+      const on = b.dataset.cat === cur.key;
+      b.classList.toggle('on', on);
+      // 选中态同时写入 aria-selected：视觉状态与无障碍语义同源，
+      // 读屏器才能知道当前在哪个分类（role=tab 的标准做法）。
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+      // 窄窗口里选中的分类可能整颗滑到可视区外（比如从「账号与档案」切回「常规」），
+      // 这里把它滚回视野，滚动只发生在胶囊行内部，不动整个面板。
+      if (on) revealCatButton(catsEl, b);
     });
+  // 下拉按钮的文字与菜单勾选也跟随同一状态，两处入口不会各说一套。
+  const catLabel = $('settingsCatBtnLabel');
+  if (catLabel) catLabel.textContent = searching ? '搜索结果' : cur.label;
+  syncSettingsCatMenu();
   const descEl = $('settingsDesc');
   if (descEl)
     descEl.textContent = searching
@@ -4260,6 +9243,821 @@ function syncUpdateDot(show) {
   if (dot) dot.hidden = !show;
 }
 
+/** 内置插件：清单来自代码常量，依赖状态来自主进程真实探测；未装依赖如实标注 */
+async function renderCliBundledList() {
+  const host = $('cliBundledList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliBundledList !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：内置插件仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliBundledList();
+    const installed = Array.isArray(snap?.plugins?.installed) ? snap.plugins.installed : [];
+    const skills = Array.isArray(snap?.skills) ? snap.skills.length : 0;
+    if (!installed.length) {
+      host.innerHTML = '<span class="muted">内置插件清单读取失败</span>';
+      return;
+    }
+    host.innerHTML =
+      installed
+        .map(
+          (p) =>
+            '<div class="cli-plugin-item" data-bundled="' +
+            escapeHtml(String(p.id)) +
+            '"><span class="cli-plugin-name">' +
+            escapeHtml(String(p.name)) +
+            ' · v' +
+            escapeHtml(String(p.version)) +
+            '<span class="cli-bundled-tag">内置</span></span><span class="cli-plugin-cmds">' +
+            (p.available
+              ? escapeHtml((p.commands || []).join(' · '))
+              : '依赖未安装：' + escapeHtml((p.missing || []).join('、')) + ' · 不可调用') +
+            '</span><span class="cli-bundled-state ' +
+            (p.available ? 'ok' : 'off') +
+            '">' +
+            (p.available ? '可用' : '不可用') +
+            '</span></div>',
+        )
+        .join('') +
+      '<div class="cli-bundled-summary">本机可扫描到 ' +
+      skills +
+      ' 个技能（含内置插件），Skill scanner / Find skills 只读清单、不执行内容。</div>';
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">内置插件读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+}
+
+/** 阶段6 本机技能包：审阅 / 开关 / 导入导出，纯 cliSkillPacks* 调用 */
+function cliSkillPackMsg(text) {
+  const el = $('cliSkillPackMsg');
+  if (el) el.textContent = String(text || '');
+}
+
+/** S3a 本地提示词技能：只读列表，不提供启用/调用按钮 */
+async function renderCliLocalSkills() {
+  const host = $('cliLocalSkillList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliLocalSkillsList !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：本地技能发现仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliLocalSkillsList();
+    const skills = Array.isArray(snap?.skills) ? snap.skills : [];
+    const rejected = Array.isArray(snap?.rejected) ? snap.rejected : [];
+    host.innerHTML =
+      (skills.length
+        ? skills
+            .map(
+              (s) =>
+                '<div class="cli-plugin-item">' +
+                '<span class="cli-plugin-name">' +
+                escapeHtml(String(s.name || s.id)) +
+                ' <em>' +
+                escapeHtml(String(s.id)) +
+                '</em></span>' +
+                '<span class="cli-bundled-tag">提示词 · 不可调用</span>' +
+                '<span class="cli-plugin-cmds">' +
+                escapeHtml(String(s.description || '无描述')) +
+                '</span></div>',
+            )
+            .join('')
+        : '<span class="muted">没有发现本地提示词技能</span>') +
+      (rejected.length
+        ? '<div class="muted">已跳过 ' +
+          rejected.length +
+          ' 项（越界或读取失败）：' +
+          escapeHtml(rejected.map((r) => r.code).join('、')) +
+          '</div>'
+        : '');
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">本地技能读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+}
+
+async function renderCliSkillPacks() {
+  void renderCliLocalSkills();
+  const host = $('cliSkillPackList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliSkillPacksList !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：本机技能包仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliSkillPacksList();
+    const packs = Array.isArray(snap?.packs) ? snap.packs : [];
+    const manifest = snap?.manifest || {};
+    host.innerHTML = packs.length
+      ? packs
+          .map((p) => {
+            const cmds = Array.isArray(p.commands) ? p.commands : [];
+            const confirmCount = cmds.filter((c) => !!c.mutating).length;
+            return (
+              '<div class="cli-plugin-item">' +
+              '<span class="cli-plugin-name">' +
+              escapeHtml(String(p.label || p.id)) +
+              ' <em>' +
+              escapeHtml(String(p.id)) +
+              '</em></span>' +
+              '<span class="cli-bundled-tag">' +
+              cmds.length +
+              ' 条命令' +
+              (confirmCount ? ' · ' + confirmCount + ' 条需确认' : '') +
+              '</span>' +
+              '<span class="cli-plugin-cmds">' +
+              escapeHtml(cmds.map((c) => c.label || c.id).join(' · ')) +
+              '</span>' +
+              '<span class="cli-bundled-state ' +
+              (p.enabled ? 'ok' : 'off') +
+              '">' +
+              (p.enabled ? '已启用' : '未启用') +
+              '</span>' +
+              '<button class="ai-ext-item__btn" type="button" data-skillpack-toggle data-id="' +
+              escapeHtml(String(p.id)) +
+              '" data-on="' +
+              (p.enabled ? '1' : '0') +
+              '">' +
+              (p.enabled ? '停用' : '启用') +
+              '</button></div>'
+            );
+          })
+          .join('')
+      : '<span class="muted">没有可审阅的技能包</span>';
+    if (manifest.error) cliSkillPackMsg('清单读取失败：' + String(manifest.error));
+    bindCliSkillPackEvents();
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">技能包读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+}
+
+function bindCliSkillPackEvents() {
+  const host = $('cliSkillPackList');
+  if (host && host.dataset.s6Bound !== '1') {
+    host.dataset.s6Bound = '1';
+    host.addEventListener('click', async (ev) => {
+      const btn = ev.target?.closest?.('[data-skillpack-toggle]');
+      if (!btn || !window.omnibox) return;
+      btn.disabled = true;
+      try {
+        const next = btn.getAttribute('data-on') !== '1';
+        const r = await window.omnibox.cliSkillPacksSet(btn.getAttribute('data-id'), next);
+        cliSkillPackMsg(
+          r?.ok
+            ? next
+              ? '已启用，命令已加入当前工作模式'
+              : '已停用，命令不再暴露'
+            : String(r?.msg || r?.error || '操作失败'),
+        );
+      } catch (e) {
+        cliSkillPackMsg('操作失败：' + String(e?.message || e));
+      } finally {
+        void renderCliSkillPacks();
+        if (typeof renderAiExtPanel === 'function') void renderAiExtPanel();
+      }
+    });
+  }
+  const exportBtn = $('cliSkillPackExport');
+  if (exportBtn && exportBtn.dataset.s6Bound !== '1') {
+    exportBtn.dataset.s6Bound = '1';
+    exportBtn.addEventListener('click', async () => {
+      try {
+        const r = await window.omnibox.cliSkillPacksExport();
+        if (!r || r.ok === false) return cliSkillPackMsg(String(r?.msg || r?.error || '导出失败'));
+        const blob = new Blob([JSON.stringify(r.payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'omnibox-skill-packs-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        cliSkillPackMsg('清单已导出');
+      } catch (e) {
+        cliSkillPackMsg('导出失败：' + String(e?.message || e));
+      }
+    });
+  }
+  const importBtn = $('cliSkillPackImport');
+  if (importBtn && importBtn.dataset.s6Bound !== '1') {
+    importBtn.dataset.s6Bound = '1';
+    importBtn.addEventListener('click', () => $('cliSkillPackFile')?.click());
+  }
+  const file = $('cliSkillPackFile');
+  if (file && file.dataset.s6Bound !== '1') {
+    file.dataset.s6Bound = '1';
+    file.addEventListener('change', async (ev) => {
+      const picked = ev.target?.files?.[0];
+      if (!picked) return;
+      try {
+        const payload = JSON.parse(await picked.text());
+        const r = await window.omnibox.cliSkillPacksImport(payload);
+        cliSkillPackMsg(r?.ok ? '已导入并生效' : String(r?.msg || r?.error || '导入失败'));
+      } catch (e) {
+        cliSkillPackMsg('导入失败：' + String(e?.message || e));
+      } finally {
+        ev.target.value = '';
+        void renderCliSkillPacks();
+        if (typeof renderAiExtPanel === 'function') void renderAiExtPanel();
+      }
+    });
+  }
+}
+
+/** 内置插件依赖：真实探测 + 受控一键安装；安装后重刷内置插件与扩展面板 */
+async function renderCliDeps() {
+  const host = $('cliDepsList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliDepsState !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：依赖安装仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliDepsState();
+    const entries = Array.isArray(snap?.entries) ? snap.entries : [];
+    if (!entries.length) {
+      host.innerHTML = '<span class="muted">依赖状态读取失败</span>';
+      return;
+    }
+    host.innerHTML = entries
+      .map((d) => {
+        const on = !!d.installed;
+        const busy = !!d.inProgress;
+        return (
+          '<div class="cli-deps-item" data-dep="' +
+          escapeHtml(String(d.id)) +
+          '"><span class="cli-deps-name">' +
+          escapeHtml(String(d.label)) +
+          '<small>' +
+          escapeHtml(String((d.plugins || []).join('、'))) +
+          '</small></span><span class="cli-deps-state ' +
+          (on ? 'ok' : 'off') +
+          '">' +
+          (on ? '已就绪' : busy ? '安装中…' : '未安装') +
+          '</span><button type="button" class="btn ghost cli-deps-install" data-install="' +
+          escapeHtml(String(d.id)) +
+          '"' +
+          (on || busy ? ' disabled' : '') +
+          '>' +
+          (on ? '已安装' : busy ? '安装中…' : '安装') +
+          '</button></div>' +
+          (on ? '' : '<div class="cli-deps-hint">' + escapeHtml(String(d.hint || '')) + '</div>')
+        );
+      })
+      .join('');
+    host.querySelectorAll('.cli-deps-install').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const id = btn.getAttribute('data-install');
+        if (!id) return;
+        btn.disabled = true;
+        btn.textContent = '安装中…';
+        try {
+          const r = await window.omnibox.cliDepsInstall(id);
+          toast(r?.ok ? '依赖安装完成，已重新探测' : '安装失败：' + String(r?.msg || '未知错误'));
+        } catch (e) {
+          toast('安装失败：' + String(e?.message || e));
+        } finally {
+          void renderCliDeps();
+          void renderCliBundledList();
+          void renderCliSkillPacks();
+          if (typeof renderAiExtPanel === 'function') void renderAiExtPanel();
+        }
+      });
+    });
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">依赖状态读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+}
+
+/** P2 插件管理：列表来自主进程真实扫描，不伪造插件；开关走 cli:plugin-toggle */
+async function renderCliPluginList() {
+  const host = $('cliPluginList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliPlugins !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：插件仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliPlugins();
+    const installed = Array.isArray(snap?.installed) ? snap.installed : [];
+    if (!installed.length) {
+      host.innerHTML =
+        '<span class="muted">未安装插件。把命令预设包放到用户数据 plugins/目录后，重新打开设置即可看到。</span>';
+      return;
+    }
+    host.innerHTML = installed
+      .map(
+        (p) =>
+          '<div class="cli-plugin-item" data-plugin="' +
+          escapeHtml(String(p.id)) +
+          '"><span class="cli-plugin-name">' +
+          escapeHtml(String(p.name)) +
+          ' · v' +
+          escapeHtml(String(p.version)) +
+          '</span><span class="cli-plugin-cmds">' +
+          escapeHtml((p.commands || []).join(' · ')) +
+          '</span><button type="button" class="btn ghost" data-plugin-toggle="' +
+          escapeHtml(String(p.id)) +
+          '" data-on="' +
+          (p.enabled !== false ? '1' : '0') +
+          '">' +
+          (p.enabled !== false ? '停用' : '启用') +
+          '</button></div>',
+      )
+      .join('');
+    host.querySelectorAll('[data-plugin-toggle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const r = await window.omnibox.cliPluginToggle(
+          btn.dataset.pluginToggle,
+          btn.dataset.on !== '1',
+        );
+        toast(r?.ok ? (btn.dataset.on !== '1' ? '插件已启用' : '插件已停用') : '插件开关失败');
+        void renderCliPluginList();
+      });
+    });
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">插件列表读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+}
+
+/** P3：按传输类型显示对应输入项；只影响表单，不发起任何连接。 */
+function syncMcpFormFields() {
+  const http = $('mcpNewTransport')?.value === 'http';
+  const cmd = $('mcpNewCommand');
+  const args = $('mcpNewArgs');
+  const url = $('mcpNewUrl');
+  if (cmd) cmd.hidden = http;
+  if (args) args.hidden = http;
+  if (url) url.hidden = !http;
+  const trust = $('mcpNewTrustWrap');
+  if (trust) trust.hidden = http;
+}
+
+/** P3 MCP 连接管理：显式添加/连接/断开，全部走真实 IPC，绝不自动连接。 */
+async function renderCliMcpList() {
+  const host = $('cliMcpList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliMcpList !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：MCP 连接仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliMcpList();
+    const configured = Array.isArray(snap?.configured) ? snap.configured : [];
+    host.innerHTML = configured.length
+      ? configured
+          .map((s) => {
+            const id = escapeHtml(String(s.id));
+            const connected = !!s.connected;
+            return (
+              '<div class="cli-mcp-item" data-mcp="' +
+              id +
+              '"><span class="cli-mcp-name">' +
+              escapeHtml(String(s.name)) +
+              ' <em>' +
+              id +
+              '</em></span><span class="cli-mcp-state' +
+              (connected ? ' on' : '') +
+              '">' +
+              (connected ? '已连接 · ' + Number(s.tools || 0) + ' 工具' : '未连接') +
+              '</span><span class="cli-mcp-transport">' +
+              escapeHtml(String(s.transport)) +
+              '</span><button type="button" class="btn ghost" data-mcp-connect="' +
+              id +
+              '" data-on="' +
+              (connected ? '1' : '0') +
+              '">' +
+              (connected ? '断开' : '连接') +
+              '</button><button type="button" class="btn ghost" data-mcp-toggle="' +
+              id +
+              '" data-on="' +
+              (s.enabled !== false ? '1' : '0') +
+              '">' +
+              (s.enabled !== false ? '停用' : '启用') +
+              '</button><button type="button" class="btn ghost" data-mcp-remove="' +
+              id +
+              '">删除</button></div>'
+            );
+          })
+          .join('')
+      : '<span class="muted">未添加外部 MCP 连接。填写下方表单添加后，再点「连接」才会建立会话。</span>';
+
+    host.querySelectorAll('[data-mcp-connect]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const r =
+          btn.dataset.on === '1'
+            ? await window.omnibox.cliMcpDisconnect(btn.dataset.mcpConnect)
+            : await window.omnibox.cliMcpConnect(btn.dataset.mcpConnect);
+        toast(
+          r?.ok
+            ? btn.dataset.on === '1'
+              ? '连接已断开'
+              : '已连接，工具已加入命令目录'
+            : '操作失败：' + String(r?.msg || '请检查服务器'),
+        );
+        void renderCliMcpList();
+      });
+    });
+    host.querySelectorAll('[data-mcp-toggle]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const enabled = btn.dataset.on !== '1';
+        const r = await window.omnibox.cliMcpToggle(btn.dataset.mcpToggle, enabled);
+        toast(r?.ok ? (enabled ? '连接已启用' : '连接已停用') : '开关失败');
+        void renderCliMcpList();
+      });
+    });
+    host.querySelectorAll('[data-mcp-remove]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const r = await window.omnibox.cliMcpRemove(btn.dataset.mcpRemove);
+        toast(r?.ok ? '连接已删除' : '删除失败');
+        void renderCliMcpList();
+      });
+    });
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">MCP 列表读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+
+  const transportSel = $('mcpNewTransport');
+  if (transportSel && !transportSel.dataset.bound) {
+    transportSel.dataset.bound = '1';
+    transportSel.addEventListener('change', syncMcpFormFields);
+    syncMcpFormFields();
+  }
+  const addBtn = $('mcpAddBtn');
+  if (addBtn && !addBtn.dataset.bound) {
+    addBtn.dataset.bound = '1';
+    addBtn.addEventListener('click', async () => {
+      const raw = {
+        id: ($('mcpNewId')?.value || '').trim(),
+        name: ($('mcpNewName')?.value || '').trim(),
+        transport: transportSel?.value || 'stdio',
+      };
+      if (raw.transport === 'stdio') {
+        raw.command = ($('mcpNewCommand')?.value || '').trim();
+        raw.args = ($('mcpNewArgs')?.value || '').trim().split(/\s+/).filter(Boolean);
+        raw.trusted = !!$('mcpNewTrusted')?.checked;
+      } else {
+        raw.url = ($('mcpNewUrl')?.value || '').trim();
+      }
+      const r = await window.omnibox.cliMcpAdd(raw);
+      toast(
+        r?.ok ? '连接已添加，请点「连接」建立会话' : '添加失败：' + String(r?.msg || '请检查配置'),
+      );
+      if (r?.ok) {
+        for (const key of ['mcpNewId', 'mcpNewName', 'mcpNewCommand', 'mcpNewArgs', 'mcpNewUrl']) {
+          const input = $(key);
+          if (input) input.value = '';
+        }
+        const trustBox = $('mcpNewTrusted');
+        if (trustBox) trustBox.checked = false;
+      }
+      void renderCliMcpList();
+    });
+  }
+}
+
+/** P5 安全总闸 + 本机审计复核：全部走真实 IPC，不伪造状态。 */
+/** 学术增强开关：默认关，展示外发域名清单，写操作经主进程守卫。 */
+async function renderScholarSetting() {
+  const stateEl = $('scholarState');
+  if (!stateEl) return;
+  if (!window.omnibox || typeof window.omnibox.scholarStatus !== 'function') {
+    stateEl.textContent = 'Web 演示：学术增强仅在桌面端可用';
+    return;
+  }
+  try {
+    const s = await window.omnibox.scholarStatus();
+    stateEl.textContent = s?.enabled
+      ? '已开启 · 仅查询词/DOI 外发，独立会话，审计只记归因'
+      : '关闭（零外发）· 仅本机识别与缓存可用';
+    const liveBadge = $('scholarBadge');
+    if (liveBadge) liveBadge.hidden = !s?.enabled;
+    const on = $('scholarOn');
+    const off = $('scholarOff');
+    if (on && !on.dataset.bound) {
+      on.dataset.bound = '1';
+      on.addEventListener('click', async () => {
+        const r = await window.omnibox.scholarEnable(true);
+        toast(r?.ok ? '学术增强已开启（仅白名单域名）' : '开启失败');
+        void renderScholarSetting();
+      });
+    }
+    if (off && !off.dataset.bound) {
+      off.dataset.bound = '1';
+      off.addEventListener('click', async () => {
+        const r = await window.omnibox.scholarEnable(false);
+        toast(r?.ok ? '学术增强已关闭：零外发' : '关闭失败');
+        void renderScholarSetting();
+      });
+    }
+    const openLib = $('openLibraryBtn');
+    if (openLib && !openLib.dataset.bound) {
+      openLib.dataset.bound = '1';
+      openLib.addEventListener('click', () => {
+        void refreshLibrary();
+        openDrawer('library');
+      });
+    }
+    const openWb = $('openWorkbenchBtn');
+    if (openWb && !openWb.dataset.bound) {
+      openWb.dataset.bound = '1';
+      openWb.addEventListener('click', () => openDrawer('workbench'));
+    }
+    // C8：审计列表只展示归因字段，不展示查询词/DOI 原文
+    const auditBox = $('scholarAuditList');
+    if (auditBox && typeof window.omnibox.scholarAudit === 'function') {
+      try {
+        const a = await window.omnibox.scholarAudit(20);
+        const events = (a?.events || []).slice().reverse();
+        auditBox.innerHTML = events.length
+          ? events
+              .map(
+                (e) =>
+                  '<div class="cli-audit-item"><span class="cli-audit-time">' +
+                  escapeHtml(
+                    String(e.at || '')
+                      .replace('T', ' ')
+                      .slice(0, 19),
+                  ) +
+                  '</span><span class="cli-audit-event">' +
+                  escapeHtml(e.event || '') +
+                  '</span><span class="cli-audit-detail">' +
+                  escapeHtml(e.host || '') +
+                  (e.reason ? ' · ' + escapeHtml(e.reason) : '') +
+                  '</span></div>',
+              )
+              .join('')
+          : '<span class="muted">' +
+            (s?.enabled ? '尚无外发记录' : '当前零外发，无审计记录') +
+            '</span>';
+      } catch (e) {
+        auditBox.innerHTML =
+          '<span class="muted">审计读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+      }
+    }
+    const rollbackBtn = $('scholarRollbackBtn');
+    if (rollbackBtn && !rollbackBtn.dataset.bound) {
+      rollbackBtn.dataset.bound = '1';
+      rollbackBtn.addEventListener('click', () => {
+        openModal({
+          title: '一键回滚到零外发',
+          bodyHTML: '<p>将立即关闭学术增强并停止一切外发。本地文献库、笔记与问答不受影响。</p>',
+          okText: '确认回滚',
+          onSubmit: () => {
+            void (async () => {
+              try {
+                const r = await window.omnibox.scholarRollback();
+                toast(r?.ok ? '已回滚到纯本地态（零外发）' : '回滚失败');
+                void renderScholarSetting();
+              } catch (e) {
+                toast('回滚失败：' + String(e?.message || e));
+              }
+            })();
+          },
+        });
+      });
+    }
+  } catch (e) {
+    stateEl.textContent = '学术状态读取失败：' + String(e?.message || e);
+  }
+}
+
+async function renderCliSecurity() {
+  const stateBox = $('cliSecurityState');
+  const auditBox = $('cliAuditList');
+  void renderScholarSetting();
+  if (!stateBox && !auditBox) return;
+  if (!window.omnibox || typeof window.omnibox.cliSecurityState !== 'function') {
+    if (stateBox)
+      stateBox.innerHTML = '<span class="muted">Web 演示：安全总闸仅在桌面端可用</span>';
+    if (auditBox)
+      auditBox.innerHTML = '<span class="muted">Web 演示：本机审计仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const [sec, audit, verify, stats] = await Promise.all([
+      window.omnibox.cliSecurityState(),
+      typeof window.omnibox.cliAudit === 'function'
+        ? window.omnibox.cliAudit(30)
+        : Promise.resolve({ entries: [] }),
+      typeof window.omnibox.cliAuditVerify === 'function'
+        ? window.omnibox.cliAuditVerify()
+        : Promise.resolve(null),
+      typeof window.omnibox.cliAuditStats === 'function'
+        ? window.omnibox.cliAuditStats()
+        : Promise.resolve(null),
+    ]);
+    if (stateBox) {
+      const rolled = !!(sec && sec.rolledBack);
+      const restricted = !!(sec && sec.restricted);
+      const pluginsOn = !!(sec && sec.plugins);
+      const mcpOn = !!(sec && sec.mcpClient);
+      stateBox.innerHTML =
+        '<div class="cli-security-flags' +
+        (rolled ? ' rolled' : '') +
+        '">' +
+        '<span class="cli-flag' +
+        (pluginsOn ? ' on' : '') +
+        '">插件 ' +
+        (pluginsOn ? '开' : '关') +
+        '</span>' +
+        '<span class="cli-flag' +
+        (mcpOn ? ' on' : '') +
+        '">外部 MCP ' +
+        (mcpOn ? '开' : '关') +
+        '</span>' +
+        (rolled
+          ? '<span class="cli-flag rolled">已回滚到纯本地态</span>'
+          : restricted
+            ? '<span class="cli-flag limited">上限 · ' +
+              escapeHtml(String(sec?.capabilityLabel || '')) +
+              '</span>'
+            : '<span class="cli-flag">正常</span>') +
+        '<span class="cli-audit-count">' +
+        Number(sec?.auditCount || 0) +
+        ' 条审计</span>' +
+        '</div>';
+    }
+    if (auditBox) {
+      const entries = Array.isArray(audit?.entries) ? audit.entries : [];
+      auditBox.innerHTML = entries.length
+        ? entries
+            .map((e) => {
+              const t = e.at ? new Date(Number(e.at)).toLocaleString() : '—';
+              const src = e.source ? ' · ' + escapeHtml(String(e.source)) : '';
+              const app = e.app ? ' · ' + escapeHtml(String(e.app)) : '';
+              const ok = e.ok === false ? '失败' : e.ok === true ? '成功' : '';
+              return (
+                '<div class="cli-audit-item">' +
+                '<span class="cli-audit-time">' +
+                escapeHtml(t) +
+                '</span><span class="cli-audit-event">' +
+                escapeHtml(String(e.event || '')) +
+                '</span><span class="cli-audit-detail">' +
+                escapeHtml(String(e.cmd || '')) +
+                app +
+                src +
+                (ok ? ' · ' + ok : '') +
+                '</span></div>'
+              );
+            })
+            .join('')
+        : '<span class="muted">暂无审计记录。执行命令后，归因会留在本机。</span>';
+    }
+    const healthBox = $('cliAuditHealth');
+    if (healthBox) {
+      if (!verify) {
+        healthBox.innerHTML = '<span class="muted">Web 演示：完整性校验仅在桌面端可用</span>';
+      } else {
+        const healthy = verify.ok === true;
+        const checked = Number(verify.checked || 0);
+        const legacy = Number(verify.legacy || 0);
+        const issues = Number(verify.issueCount || 0);
+        const label = healthy
+          ? legacy > 0
+            ? '链完整 · 含 ' + legacy + ' 条旧版记录'
+            : '链完整 · ' + checked + ' 条已校验'
+          : '发现 ' + issues + ' 处异常';
+        const first =
+          Array.isArray(verify.issues) && verify.issues.length ? verify.issues[0] : null;
+        healthBox.innerHTML =
+          '<span class="cli-audit-health ' +
+          (healthy ? 'ok' : 'bad') +
+          '">' +
+          escapeHtml(label) +
+          '</span>' +
+          (first
+            ? '<span class="cli-audit-issue">首个异常：第 ' +
+              escapeHtml(String(first.line || 0)) +
+              ' 行 · ' +
+              escapeHtml(String(first.code || '')) +
+              '</span>'
+            : '') +
+          (stats
+            ? '<span class="cli-audit-stats">事件 ' +
+              Number(stats.total || 0) +
+              ' · 失败 ' +
+              Number(stats.failures || 0) +
+              '</span>'
+            : '');
+      }
+    }
+  } catch (e) {
+    if (stateBox)
+      stateBox.innerHTML =
+        '<span class="muted">安全状态读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+
+  // 按钮接线按 dataset 守卫，避免每次重渲染重复绑定。
+  const bind = (id, handler) => {
+    const btn = $(id);
+    if (btn && !btn.dataset.bound) {
+      btn.dataset.bound = '1';
+      btn.addEventListener('click', handler);
+    }
+  };
+  const afterSecurityChange = () => {
+    void renderCliSecurity();
+    void renderCliPluginList();
+    void renderCliMcpList();
+    void refreshAiCliPanel();
+  };
+  bind('cliRollbackBtn', async () => {
+    const r = await window.omnibox.cliRollback();
+    toast(r?.ok ? '已回滚到纯本地态：插件与外部 MCP 全部停用' : '回滚失败');
+    afterSecurityChange();
+  });
+  bind('cliRollbackWriteBtn', async () => {
+    const r = await window.omnibox.cliRollback('no-user-write');
+    toast(r?.ok ? '已限制到沙箱写入及以下' : '回滚失败');
+    afterSecurityChange();
+  });
+  bind('cliRollbackReadBtn', async () => {
+    const r = await window.omnibox.cliRollback('read-only');
+    toast(r?.ok ? '已仅保留只读命令' : '回滚失败');
+    afterSecurityChange();
+  });
+  bind('cliRestoreBtn', async () => {
+    const req = await window.omnibox.cliRestoreRequest();
+    if (!req?.ok) {
+      toast('获取恢复凭据失败');
+      return;
+    }
+    openModal({
+      title: req.label || '确认恢复',
+      bodyHTML:
+        '<p>' +
+        escapeHtml(String(req.note || '')) +
+        '</p><p class="muted">此确认一次性有效，5 分钟内未确认自动作废；取消或关闭弹窗不会改变当前设置。</p>',
+      okText: '确认恢复',
+      onSubmit: () => {
+        // 异步 RPC 期间阻止弹窗自动关闭，成功后由这里统一收尾。
+        void (async () => {
+          const r = await window.omnibox.cliRestore({
+            token: req.token,
+            confirm: true,
+            scope: req.scope,
+          });
+          if (r?.ok) {
+            closeModal();
+            toast(r.note || '已恢复');
+            afterSecurityChange();
+          } else {
+            toast('恢复失败：' + String(r?.msg || r?.code || '未知错误'));
+          }
+        })();
+        return false;
+      },
+    });
+  });
+  bind('cliAuditClearBtn', async () => {
+    const r = await window.omnibox.cliAuditClear();
+    toast(r?.ok ? '本机审计已清空' : '清空失败');
+    void renderCliSecurity();
+  });
+  bind('cliAuditVerifyBtn', () => {
+    void renderCliSecurity();
+  });
+  bind('cliAuditExportBtn', async () => {
+    if (typeof window.omnibox.cliAuditExport !== 'function') {
+      toast('Web 演示：导出仅在桌面端可用');
+      return;
+    }
+    const r = await window.omnibox.cliAuditExport();
+    if (!r?.ok || !r.text) {
+      toast(r?.ok ? '暂无可导出的审计记录' : '导出失败');
+      return;
+    }
+    // 用户显式点击才生成文件；内容只含本机归因字段，不上传、不联网。
+    const url = URL.createObjectURL(new Blob([r.text], { type: 'application/x-ndjson' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = String(r.filename || 'minibrowser-cli-audit.jsonl');
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(
+      '已导出 ' +
+        Number(r.count || 0) +
+        ' 条本机审计 · sha256 ' +
+        String(r.sha256 || '').slice(0, 12),
+    );
+  });
+}
+
+/** 工作模式面板开着时刷新命令状态条，用于回滚/恢复后同步徽标。 */
+function refreshAiCliPanel() {
+  if (aiCliPanelShown) void renderAiCliPanel();
+}
+
 function renderSettingsPanel(body) {
   const engineOptions = Object.keys(allEngines())
     .map((key) => {
@@ -4279,6 +10077,12 @@ function renderSettingsPanel(body) {
       <div class="set-search">
         <input id="settingsSearch" type="search" placeholder="搜索设置项，如 代理 / 密码 / PDF" autocomplete="off" spellcheck="false" aria-label="搜索设置项">
         <span class="set-count" id="settingsCount"></span>
+        <div class="set-cat-pick">
+          <button type="button" class="set-cat-menu-btn" id="settingsCatMenuBtn" title="选择设置分类" aria-haspopup="menu" aria-expanded="false" aria-controls="settingsCatMenu">
+            <span id="settingsCatBtnLabel">分类</span><span class="set-cat-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="set-cat-menu" id="settingsCatMenu" role="menu" aria-label="设置分类" hidden></div>
+        </div>
       </div>
       <div class="set-cats" id="settingsCats"></div>
     </div>
@@ -4295,6 +10099,13 @@ function renderSettingsPanel(body) {
           <button type="button" data-theme-set="dark" class="${state.settings.theme === 'dark' ? 'on' : ''}">深色</button>
         </div>
       </div>
+      <div class="set-row">
+        <div class="lbl">标签栏布局<small>左侧布局适合宽屏和大量标签；组头与拖拽在两种布局下都可用</small></div>
+        <div class="seg">
+          <button type="button" data-tab-layout="horizontal" class="${state.settings.tabLayout === 'horizontal' ? 'on' : ''}">顶部</button>
+          <button type="button" data-tab-layout="vertical" class="${state.settings.tabLayout === 'vertical' ? 'on' : ''}">左侧</button>
+        </div>
+      </div>
     </div>
 
     <div class="set-group">
@@ -4309,6 +10120,15 @@ function renderSettingsPanel(body) {
           <input type="checkbox" id="openNewToggle" ${state.settings.openInNew ? 'checked' : ''}>
           <span></span>
         </label>
+      </div>
+      <div class="set-row col" id="suggestRow">
+        <div class="lbl">联网搜索建议<small>默认关闭：地址栏只从本机历史 / 书签 / 已开标签联想，不发任何网络请求。开启后需填写自建建议服务地址（https 或本机），输入词经主进程代理查询，点选仍走你选的搜索引擎。</small></div>
+        <label class="switch">
+          <input type="checkbox" id="suggestToggle">
+          <span></span>
+        </label>
+        <input id="suggestEndpoint" type="text" placeholder="建议服务地址，如 https://api.example.com/suggest?q=%s" spellcheck="false" aria-label="建议服务地址">
+        <div class="set-hint" id="suggestStatus">未启用 · 完全离线</div>
       </div>
       <div class="set-row col">
         <div class="lbl">自定义搜索引擎<small>搜索地址用 %s 表示关键词（如 https://zh.wikipedia.org/wiki/%s）；前缀别名用于地址栏快捷切换（如 wk 维基）。</small></div>
@@ -4441,13 +10261,18 @@ function renderSettingsPanel(body) {
       </div>
       <div class="set-row col">
         <div class="lbl">误报放行<small>确认安全的域名加入后永久放行（含其子域）。</small></div>
-        <div id="reputationAllowList" class="ce-list"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <input id="reputationAllowInput" type="text" placeholder="example.com" aria-label="要放行的域名" style="flex:1;min-width:160px;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px;box-sizing:border-box" />
+          <button class="btn" id="reputationAllowBtn" type="button">加入放行</button>
+        </div>
+        <div id="reputationAllowList" class="ce-list" style="margin-top:8px"></div>
       </div>
       <div class="set-row col">
         <div class="lbl">自维护信誉名单<small>每行一个域名，可附类别（phishing / malware / scam / suspicious）。导入后立即生效，名单只存在本机。</small></div>
         <textarea id="reputationCustom" rows="3" placeholder="bad-site.example phishing" style="width:100%;padding:6px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px;font-family:monospace;resize:vertical;box-sizing:border-box"></textarea>
         <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap">
           <button class="btn" id="reputationImportBtn" type="button">导入名单</button>
+          <button class="btn" id="reputationAddCustomBtn" type="button">添加单条</button>
           <button class="btn ghost" id="reputationResetBtn" type="button">恢复默认</button>
         </div>
         <div id="reputationCustomList" class="ce-list" style="margin-top:8px"></div>
@@ -4458,28 +10283,38 @@ function renderSettingsPanel(body) {
     </div>
 
     <div class="set-group">
-      <h3>更新 <span id="updateBadge" hidden style="margin-left:8px;padding:1px 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;vertical-align:middle">有更新</span></h3>
+      <h3>更新 <span id="updateBadge" class="store-managed-hide" hidden style="margin-left:8px;padding:1px 9px;border-radius:999px;background:var(--accent);color:#fff;font-size:11px;font-weight:700;vertical-align:middle">有更新</span></h3>
       <div class="set-row">
         <div class="lbl">当前版本<small id="updateCurrent">读取中…</small></div>
       </div>
-      <div class="set-row">
+      <div class="set-row" id="storeUpdateNote" hidden>
+        <div class="lbl">更新方式<small>应用更新由 Microsoft Store 管理；请在商店的「库」页面检查更新。此处不读取更新源、不下载安装包。</small></div>
+      </div>
+      <div class="set-row store-managed-hide">
         <div class="lbl">更新源<small>latest.json 地址。默认本机通道（同机构建自动可见）；可改为 http(s) 静态托管地址实现远程更新。</small></div>
         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
           <input id="updateSource" type="text" placeholder="file://…/latest.json 或 https://…/latest.json" style="width:230px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
           <button class="btn" id="updateSourceSave" type="button">保存</button>
         </div>
       </div>
-      <div class="set-row">
+      <div class="set-row store-managed-hide">
         <div class="lbl">状态<small id="updateStatus">未检查</small></div>
         <div style="display:flex;gap:6px;flex-wrap:wrap">
-          <button class="btn" id="updateCheck" type="button">检查更新</button>
+          <button class="btn" id="updateCheck" type="button">自检更新</button>
           <button class="btn primary" id="updateApply" type="button" hidden>立即更新</button>
         </div>
+      </div>
+      <div class="set-row store-managed-hide">
+        <div class="lbl">启动自检<small>每次启动约 3 秒后自动检查一次；只有发现新构建才弹窗，检查失败静默不打扰。</small></div>
+      </div>
+      <div class="set-row store-managed-hide" id="updateSkipRow" hidden>
+        <div class="lbl">提醒设置<small id="updateSkipHint"></small></div>
+        <button class="btn ghost" id="updateResumeBtn" type="button">恢复提醒</button>
       </div>
     </div>
 
     <div class="set-group">
-      <h3>密码保险库</h3>
+      <h3>密码保险库<span id="vaultSection" aria-hidden="true"></span></h3>
       <div class="set-row">
         <div class="lbl">状态<small id="vaultState">读取中…</small></div>
         <button class="btn" id="vaultToggle" type="button">解锁</button>
@@ -4542,6 +10377,93 @@ function renderSettingsPanel(body) {
         <div class="seg">
           <button type="button" data-print-bg="on" id="printBgOn">打印</button>
           <button type="button" data-print-bg="off" id="printBgOff">不打印</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>AI 工作模式 · 插件</h3>
+      <div class="set-row col">
+        <div class="lbl">内置插件<small>随应用发布，不用安装。依赖本机软件的插件在未安装时会明确标注、无法调用；技能扫描只读本机技能清单，不执行技能内容。</small></div>
+        <div id="cliBundledList" class="cli-plugin-list"><span class="muted">读取中…</span></div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">本地提示词技能<small>只读扫描本机 SKILL.md 的名称与描述，只作为提示词上下文；不含执行权限，不能通过命令面板调用。越界路径会被跳过。</small></div>
+        <div id="cliLocalSkillList" class="cli-plugin-list"><span class="muted">读取中…</span></div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">本机技能包<small>清单只按 ID 开关代码里已审核的固定命令；导入文件不能写 target、preset 或 mutating。只读命令直跑，写沙箱命令仍要在工作模式面板里手动确认。</small></div>
+        <div id="cliSkillPackList" class="cli-plugin-list"><span class="muted">读取中…</span></div>
+        <div class="cli-skillpack-actions">
+          <button type="button" id="cliSkillPackExport">导出清单</button>
+          <button type="button" id="cliSkillPackImport">导入清单</button>
+          <input type="file" id="cliSkillPackFile" accept="application/json,.json" hidden />
+          <span id="cliSkillPackMsg" class="muted"></span>
+        </div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">依赖安装<small>办公四件套需要 LibreOffice、本地语音需要隔离环境中的 faster-whisper。点「安装」在本机受控安装并自动重新探测；不上传任何数据，也不会执行模型给出的命令。</small></div>
+        <div id="cliDepsList" class="cli-deps-list"><span class="muted">读取中…</span></div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">本机插件<small>插件是放在用户数据 plugins 目录的命令预设包；只映射已白名单的本机命令，不执行脚本、不联网。写操作仍需在工作模式面板里手动确认。</small></div>
+        <div id="cliPluginList" class="cli-plugin-list"><span class="muted">读取中…</span></div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>AI 工作模式 · MCP</h3>
+      <div class="set-row col">
+        <div class="lbl">外部 MCP 工具<small>只连接你在这里显式添加并点「连接」的服务器，不自动发现、不自动连接。外部工具一律视为写操作进确认闸，返回内容只当数据、不当指令；stdio 进程拿不到桥令牌与 API Key。</small></div>
+        <div id="cliMcpList" class="cli-mcp-list"><span class="muted">读取中…</span></div>
+        <div class="cli-mcp-add">
+          <input id="mcpNewId" type="text" maxlength="32" placeholder="id，如 notes" />
+          <input id="mcpNewName" type="text" maxlength="60" placeholder="名称" />
+          <select id="mcpNewTransport">
+            <option value="stdio">stdio 进程</option>
+            <option value="http">HTTP 服务</option>
+          </select>
+          <input id="mcpNewCommand" type="text" placeholder="命令（stdio），如 node" />
+          <input id="mcpNewArgs" type="text" placeholder="参数，空格分隔（stdio）" />
+          <input id="mcpNewUrl" type="text" placeholder="http(s) 地址（HTTP）" />
+          <label id="mcpNewTrustWrap" class="set-inline"><input id="mcpNewTrusted" type="checkbox" />我信任此命令（stdio 自定义路径需勾选）</label>
+          <button type="button" id="mcpAddBtn" class="btn ghost">添加连接</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>AI 工作模式 · 安全</h3>
+      <div class="set-row col">
+        <div class="lbl">外部来源总闸<small>回滚开关优先于单个插件/连接的启用状态：关掉后该来源立即不可见、不可执行；回滚到纯本地态时浏览器命令不受影响。也可只按能力收窄——保留只读或沙箱写入，拒绝更高等级命令。恢复必须二次确认，只有你能在这里操作，模型与外部工具都无法自行打开。</small></div>
+        <div id="cliSecurityState" class="cli-security-state"><span class="muted">读取中…</span></div>
+        <div class="cli-security-actions">
+          <button type="button" id="cliRollbackBtn" class="btn ghost">一键回滚到纯本地</button>
+          <button type="button" id="cliRollbackWriteBtn" class="btn ghost">限制到沙箱写入</button>
+          <button type="button" id="cliRollbackReadBtn" class="btn ghost">仅保留只读命令</button>
+          <button type="button" id="cliRestoreBtn" class="btn ghost">恢复（需二次确认）</button>
+        </div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">学术增强<small id="scholarState">读取中…</small></div>
+        <div class="seg">
+          <button type="button" data-scholar="on" id="scholarOn">开</button>
+          <button type="button" data-scholar="off" id="scholarOff">关（默认）</button>
+        </div>
+        <div class="muted">开启后仅向 api.crossref.org / api.openalex.org / export.arxiv.org / api.unpaywall.org / eutils.ncbi.nlm.nih.gov 发送查询词或 DOI，绝不含页面正文、Cookie 与令牌；学术请求走独立会话，不复用网页登录态。审计只记归因，可一键回滚到零外发。</div>
+        <div class="cli-security-actions"><button type="button" id="openLibraryBtn" class="btn ghost">打开本地文献库（零外发）</button><button type="button" id="openWorkbenchBtn" class="btn ghost">打开学生工作台（四步综述）</button></div>
+        <div class="lbl">学术外发审计<small>只记时间/事件/域名/结果，不记查询词、DOI 原文、正文与 Cookie；只存在本机、绝不外发。</small></div>
+        <div id="scholarAuditList" class="cli-audit-list"><span class="muted">打开设置时读取…</span></div>
+        <div class="cli-security-actions"><button type="button" id="scholarRollbackBtn" class="btn ghost">一键回滚到零外发</button></div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">本机审计<small>只记录本机命令的归因（时间/事件/来源/应用/结果），不记命令正文与返回值，只存在这台设备上、绝不外发。链式摘要可检出篡改与截断；可显式导出 JSONL 供评审核对，也可随时清空。</small></div>
+        <div id="cliAuditHealth" class="cli-audit-health-box"><span class="muted">完整性校验中…</span></div>
+        <div id="cliAuditList" class="cli-audit-list"><span class="muted">读取中…</span></div>
+        <div class="cli-security-actions">
+          <button type="button" id="cliAuditVerifyBtn" class="btn ghost">重新校验完整性</button>
+          <button type="button" id="cliAuditExportBtn" class="btn ghost">导出 JSONL</button>
+          <button type="button" id="cliAuditClearBtn" class="btn ghost">清空本机审计</button>
         </div>
       </div>
     </div>
@@ -4615,10 +10537,59 @@ function renderSettingsPanel(body) {
           <button class="btn ghost" id="translateRestoreBtn" type="button">还原原文</button>
         </div>
       </div>
+    </div>
+
+    <div class="set-group">
+      <h3>账号与档案</h3>
+      <div class="set-row col">
+        <div class="lbl">本地档案<small id="accountProfileHint">每个档案的书签、历史、设置互相隔离；默认档案沿用原有数据，不上传任何内容。</small></div>
+        <div id="profileList" class="profile-list"></div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <input id="profileNewName" type="text" placeholder="新档案名称（最多 20 字）" maxlength="20">
+          <button class="btn" id="profileAddBtn" type="button">新建档案</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">云同步<small id="accountSyncHint">默认关闭。所有数据只在本机；未配置自建服务前不会发起任何网络请求。</small></div>
+        <button class="btn ghost" id="accountSyncBtn" type="button">立即同步</button>
+      </div>
+    </div>
+
+    <div class="set-group">
+      <h3>稳定性与灰度</h3>
+      <div class="set-row">
+        <div class="lbl">匿名崩溃上报<small id="crashPolicyHint">本地留痕始终开启；外发默认关闭，只有勾选并配置端点后才会发送脱敏事件。</small></div>
+        <label class="switch"><input type="checkbox" id="crashEnabled" aria-label="允许匿名崩溃上报"><span></span></label>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">上报端点<small>仅 https 或本机回路有效。留空 = 只在本机留痕，一个字节都不外发。</small></div>
+        <div class="set-actions">
+          <input id="crashEndpoint" type="url" placeholder="https://your-domain.example/api/crash" spellcheck="false" aria-label="崩溃上报端点">
+          <button class="btn" id="crashSave" type="button">保存</button>
+          <button class="btn ghost" id="crashFlush" type="button">立即上报</button>
+        </div>
+        <div class="sub" id="crashStatus">正在读取状态…</div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">本地崩溃记录<small id="crashRecordHint">明细只含版本、平台、原因、错误类名与灰度桶，不含网址或页面内容。</small></div>
+        <div class="set-actions">
+          <button class="btn ghost" id="crashDetailsBtn" type="button" hidden>查看记录</button>
+          <button class="btn ghost" id="crashClearBtn" type="button">清空记录</button>
+        </div>
+      </div>
+      <pre class="crash-detail" id="crashDetailList" hidden></pre>
+      <div class="set-row col">
+        <div class="lbl">灰度开关<small id="flagStatusHint">按安装 ID 稳定分桶；「自动」跟随灰度比例，用户选择优先。</small></div>
+        <div class="flag-list" id="flagList"></div>
+        <div class="set-actions">
+          <button class="btn ghost" id="flagResetBtn" type="button">恢复默认分桶</button>
+        </div>
+      </div>
     </div>`;
 
   // 先重组分组（只移动 DOM，不删除任何控件），再绑定下方所有控件事件
   setupSettingsNav(body);
+  wireP3Settings();
 
   $('panelClose').addEventListener('click', closeDrawer);
 
@@ -4628,6 +10599,18 @@ function renderSettingsPanel(body) {
       body.querySelectorAll('[data-theme-set]').forEach((b) => {
         b.classList.toggle('on', b.dataset.themeSet === state.settings.theme);
       });
+    });
+  });
+
+  body.querySelectorAll('[data-tab-layout]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.settings.tabLayout = btn.dataset.tabLayout === 'vertical' ? 'vertical' : 'horizontal';
+      applyTabLayout();
+      body.querySelectorAll('[data-tab-layout]').forEach((b) => {
+        b.classList.toggle('on', b.dataset.tabLayout === state.settings.tabLayout);
+      });
+      // 布局是"切了就该记住"的偏好：立即落盘，避免防抖窗口内退出导致回退
+      persistNow();
     });
   });
 
@@ -4914,6 +10897,8 @@ function renderSettingsPanel(body) {
     toast(e.target.checked ? '链接将在新标签页打开' : '链接将在当前标签页打开');
   });
 
+  wireSuggestSettings();
+
   $('resetShortcuts').addEventListener('click', () => {
     if (!confirm('恢复为默认快捷入口？当前自定义的快捷方式会被覆盖。')) return;
     state.shortcuts = DEFAULT_SHORTCUTS.map((s) => ({ ...s }));
@@ -4995,9 +10980,12 @@ function renderSettingsPanel(body) {
   const repAllowList = $('reputationAllowList');
   const repCustomList = $('reputationCustomList');
   const repCustomInput = $('reputationCustom');
+  const repAllowInput = $('reputationAllowInput');
   const repLevelBtns = Array.prototype.slice.call(body.querySelectorAll('[data-rep-level]'));
   const repCheckBtn = $('reputationCheckBtn');
+  const repAllowBtn = $('reputationAllowBtn');
   const repImportBtn = $('reputationImportBtn');
+  const repAddCustomBtn = $('reputationAddCustomBtn');
   const repResetBtn = $('reputationResetBtn');
 
   if (!IS_ELECTRON || !window.omnibox.reputationGet) {
@@ -5006,7 +10994,7 @@ function renderSettingsPanel(body) {
     repLevelBtns.forEach((b) => {
       b.disabled = true;
     });
-    [repCheckBtn, repImportBtn, repResetBtn].forEach((b) => {
+    [repCheckBtn, repAllowBtn, repImportBtn, repAddCustomBtn, repResetBtn].forEach((b) => {
       if (b) b.disabled = true;
     });
   } else {
@@ -5143,6 +11131,51 @@ function renderSettingsPanel(body) {
         });
       });
 
+    if (repAllowBtn)
+      repAllowBtn.addEventListener('click', async () => {
+        const host = (repAllowInput ? repAllowInput.value : '').trim();
+        if (!host) {
+          toast('请先填写要放行的域名');
+          return;
+        }
+        const r = await window.omnibox.reputationAllow(host).catch(() => null);
+        if (!r) {
+          toast('加入放行失败');
+          return;
+        }
+        if (repAllowInput) repAllowInput.value = '';
+        toast('已放行：' + host);
+        repRefresh();
+      });
+
+    if (repAddCustomBtn)
+      repAddCustomBtn.addEventListener('click', async () => {
+        // 首行格式：域名 [类别]，类别省略时按 phishing 处理（与批量导入一致）
+        const line = (repCustomInput ? repCustomInput.value : '').split('\n')[0].trim();
+        const parts = line.split(/\s+/);
+        const host = parts[0] || '';
+        const cat = parts[1] || 'phishing';
+        if (!host) {
+          toast('请先在文本框首行填写「域名 类别」');
+          return;
+        }
+        // 与引擎同口径：域名须含点，类别白名单，非法类别降级为 suspicious
+        const validCats = ['phishing', 'malware', 'scam', 'suspicious'];
+        const finalCat = validCats.includes(cat) ? cat : 'suspicious';
+        if (!host.includes('.')) {
+          toast('域名无效：请填写完整域名（含点）');
+          return;
+        }
+        const r = await window.omnibox.reputationAddCustom(host, finalCat).catch(() => null);
+        if (!r) {
+          toast('添加失败');
+          return;
+        }
+        toast('已加入自维护名单：' + host + '（' + finalCat + '）');
+        if (repCustomInput) repCustomInput.value = '';
+        repRefresh();
+      });
+
     if (repImportBtn)
       repImportBtn.addEventListener('click', async () => {
         const text = repCustomInput ? repCustomInput.value : '';
@@ -5203,6 +11236,20 @@ function renderSettingsPanel(body) {
       updateStatus.textContent =
         '有更新：build #' + info.latest.buildSeq + ' · v' + info.latest.version + sizeMB;
       updateApplyBtn.hidden = false;
+    } else if (info.sourceDrift) {
+      // 源码 / 商店构建已迭代，但本通道没有可安装的 NSIS 包：如实提示，不给无效升级按钮
+      updateBadge.hidden = true;
+      syncUpdateDot(false);
+      const d = info.sourceDrift;
+      updateStatus.textContent =
+        '已装 ' +
+        fmtBuild(info.current) +
+        '；源码/商店已到 ' +
+        buildLabel(d) +
+        '（' +
+        (d.installable ? '可安装但未发布到本通道' : '不走自更新通道') +
+        '）';
+      updateApplyBtn.hidden = true;
     } else {
       updateBadge.hidden = true;
       syncUpdateDot(false);
@@ -5219,67 +11266,96 @@ function renderSettingsPanel(body) {
     if (ss) ss.disabled = true;
     updateStatus.textContent = '仅 Electron 模式可用';
   } else {
-    // 打开面板即填充当前 build + 更新源，并自动检查一次（闭环：打开设置就能看到角标）
-    window.omnibox
-      .appMeta()
-      .then((m) => {
-        if (!m) return;
+    // 商店版（MSIX）：更新由 Microsoft Store 管理，隐藏本地更新链路的一切控件，
+    // 不读更新源、不检查、不显示角标——主进程侧也会拒绝这些 IPC。
+    const applyStoreManagedUI = (m) => {
+      updateCurrent.textContent = fmtBuild(m);
+      const b = $('settingsBuild');
+      if (b) b.textContent = 'build #' + (m.buildSeq || 0);
+      const note = $('storeUpdateNote');
+      if (note) note.hidden = false;
+      for (const el of document.querySelectorAll('.store-managed-hide')) el.hidden = true;
+      syncUpdateDot(false);
+    };
+
+    const initUpdater = (m) => {
+      if (m && m.storeBuild) {
+        applyStoreManagedUI(m);
+        return;
+      }
+      if (m) {
         updateCurrent.textContent = fmtBuild(m);
         const b = $('settingsBuild');
         if (b) b.textContent = 'build #' + (m.buildSeq || 0);
-      })
-      .catch(() => {});
-    window.omnibox
-      .getUpdateSource()
-      .then((u) => {
-        if (updateSource) updateSource.value = u;
-      })
-      .catch(() => {});
-    window.omnibox
-      .checkUpdate()
-      .then(refreshUpdateUI)
-      .catch(() => {});
+      }
+      window.omnibox
+        .getUpdateSource()
+        .then((u) => {
+          if (updateSource) updateSource.value = u;
+        })
+        .catch(() => {});
+      window.omnibox
+        .checkUpdate()
+        .then(refreshUpdateUI)
+        .catch(() => {});
 
-    if (updateCheckBtn)
-      updateCheckBtn.addEventListener('click', async () => {
-        updateStatus.textContent = '检查中…';
-        const info = await window.omnibox
-          .checkUpdate()
-          .catch((e) => ({ error: (e && e.message) || '检查失败' }));
-        refreshUpdateUI(info);
-      });
-    if (updateApplyBtn)
-      updateApplyBtn.addEventListener('click', async () => {
-        if (!confirm('立即升级到最新构建？应用将关闭并静默重装，规则与设置会保留。')) return;
-        updateStatus.textContent = '正在后台升级，应用即将重启…';
-        const r = await window.omnibox
-          .applyUpdate()
-          .catch((e) => ({ error: (e && e.message) || '升级失败' }));
-        if (r && r.error) {
-          updateStatus.textContent = '升级失败：' + r.error;
-          updateApplyBtn.hidden = false;
-        }
-      });
-    const updateSourceSave = $('updateSourceSave');
-    if (updateSourceSave)
-      updateSourceSave.addEventListener('click', async () => {
-        const u = ((updateSource && updateSource.value) || '').trim();
-        const saved = await window.omnibox.setUpdateSource(u).catch(() => null);
-        toast(saved ? '更新源已保存' : '更新源保存失败');
-        if (saved) {
-          updateSource.value = saved;
-          window.omnibox
-            .checkUpdate()
-            .then(refreshUpdateUI)
-            .catch(() => {});
-        }
-      });
+      if (updateCheckBtn)
+        updateCheckBtn.addEventListener('click', async () => {
+          updateStatus.textContent = '自检中…';
+          // 手动自检一律弹窗回执（已是最新 / 失败也有明确结果），同时刷新面板状态
+          const info = await runManualUpdateSelfCheck();
+          if (info) refreshUpdateUI(info);
+        });
+      if (updateApplyBtn)
+        updateApplyBtn.addEventListener('click', async () => {
+          if (!confirm('立即升级到最新构建？应用将关闭并静默重装，规则与设置会保留。')) return;
+          updateStatus.textContent = '正在后台升级，应用即将重启…';
+          const r = await window.omnibox
+            .applyUpdate()
+            .catch((e) => ({ error: (e && e.message) || '升级失败' }));
+          if (r && r.error) {
+            updateStatus.textContent = '升级失败：' + r.error;
+            updateApplyBtn.hidden = false;
+          }
+        });
+      const updateSourceSave = $('updateSourceSave');
+      if (updateSourceSave)
+        updateSourceSave.addEventListener('click', async () => {
+          const u = ((updateSource && updateSource.value) || '').trim();
+          const saved = await window.omnibox.setUpdateSource(u).catch(() => null);
+          toast(saved ? '更新源已保存' : '更新源保存失败');
+          if (saved) {
+            updateSource.value = saved;
+            window.omnibox
+              .checkUpdate()
+              .then(refreshUpdateUI)
+              .catch(() => {});
+          }
+        });
+
+      // 跳过提醒的恢复入口：随本地标记变化实时显隐（弹窗里点「跳过此版本」也会同步）
+      bindUpdateSkipListener();
+      refreshUpdateSkipRow();
+      const resumeUpdate = $('updateResumeBtn');
+      if (resumeUpdate)
+        resumeUpdate.addEventListener('click', () => {
+          clearSkippedUpdate();
+          toast('已恢复更新提醒');
+        });
+    };
+    window.omnibox
+      .appMeta()
+      .then(initUpdater)
+      .catch(() => initUpdater(null));
   }
 
   // ---- P1 日常可用项：密码保险库 / 打印 PDF / 页面翻译 ----
   wireP1Settings(body);
   // ---- 站点权限：查看 / 撤销已记住的站点选择 ----
   wireSitePermissions(body);
+  // 本地档案只依赖 localStorage，网页模式同样要绑定（此前挂在 wireP1Settings 末尾，
+  // 而那里在非桌面版会提前 return，导致网页版设置里的档案列表恒为空）
+  bindAccountSettings();
 }
 
 /* ==================== 6.4 站点权限提示 ==================== */
@@ -5291,6 +11367,9 @@ function renderSettingsPanel(body) {
  */
 const permissionQueue = [];
 let permissionPromptActive = null;
+
+/** 自定义弹窗的收尾钩子：Esc / 点遮罩等走 closeModal 时也统一触发一次 */
+let modalCloseHook = null;
 
 function enqueuePermissionPrompt(req) {
   if (!req || req.id == null) return;
@@ -5403,6 +11482,7 @@ function openModal(opts) {
   form.innerHTML = opts.bodyHTML || '';
   card.querySelector('[data-ok]').textContent = opts.okText || '确定';
   root.appendChild(card);
+  if (typeof opts.onOpen === 'function') opts.onOpen(card);
 
   const close = () => {
     root.hidden = true;
@@ -5441,10 +11521,310 @@ function closeModal() {
     respondPermissionPrompt('deny');
     return;
   }
+  const hook = modalCloseHook;
+  modalCloseHook = null;
+  if (hook) {
+    try {
+      hook();
+    } catch (_) {
+      /* 收尾失败不影响关闭 */
+    }
+  }
   const root = $('modalRoot');
   root.hidden = true;
   root.innerHTML = '';
+  // 自检弹窗给遮罩挂过 onclick；这里统一清掉，避免下次通用弹窗被旧处理器误关
+  root.onclick = null;
   applyContentViewLayout();
+}
+
+/* ==================== 6.5 自检更新弹窗 ====================
+ * 启动约 3.5s 后静默自检一次更新；只在「有新构建」时弹窗，检查失败不打扰。
+ * 弹窗内可「稍后提醒 / 跳过此版本 / 立即更新」，跳过只记住该 buildSeq，
+ * 出现更新的构建时仍会再次提醒。设置面板里的「自检更新」按钮复用同一弹窗。
+ */
+const UPDATE_SKIP_KEY = 'mini-browser.update.skip.v1';
+const UPDATE_SKIP_EVENT = 'mb:update-skip-changed';
+let updateDialogOpen = false;
+let startupUpdateTries = 0;
+
+/** 已跳过的构建号（0 表示未跳过） */
+function skippedUpdateBuild() {
+  try {
+    return Number(localStorage.getItem(UPDATE_SKIP_KEY)) || 0;
+  } catch (_) {
+    return 0;
+  }
+}
+
+function notifyUpdateSkipChanged() {
+  try {
+    window.dispatchEvent(new CustomEvent(UPDATE_SKIP_EVENT));
+  } catch (_) {
+    /* 旧内核不支持 CustomEvent 时静默 */
+  }
+}
+
+function setSkippedUpdateBuild(buildSeq) {
+  try {
+    localStorage.setItem(UPDATE_SKIP_KEY, String(Number(buildSeq) || 0));
+  } catch (_) {}
+  notifyUpdateSkipChanged();
+}
+
+function clearSkippedUpdate() {
+  try {
+    localStorage.removeItem(UPDATE_SKIP_KEY);
+  } catch (_) {}
+  notifyUpdateSkipChanged();
+}
+
+/** 设置面板里的「已跳过某版本」行（面板未渲染时静默返回） */
+function refreshUpdateSkipRow() {
+  const row = $('updateSkipRow');
+  if (!row) return;
+  const seq = skippedUpdateBuild();
+  row.hidden = !seq;
+  const hint = $('updateSkipHint');
+  if (hint && seq) {
+    hint.textContent =
+      '已跳过 build #' + seq + ' 的启动提醒；出现更新的构建时仍会提示，可随时恢复。';
+  }
+}
+
+let updateSkipListenerBound = false;
+function bindUpdateSkipListener() {
+  if (updateSkipListenerBound) return;
+  updateSkipListenerBound = true;
+  window.addEventListener(UPDATE_SKIP_EVENT, refreshUpdateSkipRow);
+}
+
+/** 构建号 + 版本的可读写法（弹窗与设置共用口径） */
+function buildLabel(meta) {
+  const m = meta || {};
+  const seq = Number(m.buildSeq) || 0;
+  return 'build #' + seq + (m.version ? ' · v' + m.version : '');
+}
+
+function updateSizeLabel(bytes) {
+  const n = Number(bytes) || 0;
+  return n > 0 ? (n / 1048576).toFixed(1) + ' MB' : '';
+}
+
+/** 统一的安全检查包装：任何异常都收敛成 { error }，调用方只处理一种形状 */
+async function checkUpdateSafely() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.checkUpdate) {
+    return { error: '仅桌面版可用' };
+  }
+  try {
+    const info = await window.omnibox.checkUpdate();
+    return info || { error: '检查失败' };
+  } catch (e) {
+    return { error: (e && e.message) || '检查失败' };
+  }
+}
+
+/**
+ * 渲染自检更新弹窗。
+ * opts.manual=true 时即使已是最新 / 检查失败也弹窗（手动自检要有回执）；
+ * 启动自检只在 updateAvailable 时调用。
+ */
+function showUpdateDialog(info, opts = {}) {
+  // 权限询问有自己的队列与回传，优先级更高，避免互相覆盖
+  if (permissionPromptActive) return;
+  const root = $('modalRoot');
+  if (!root) return;
+
+  const current = (info && info.current) || {};
+  const latest = (info && info.latest) || null;
+  const error = info && info.error ? String(info.error) : '';
+  const available = !!(info && info.updateAvailable && latest);
+  const fmtDate = (s) => String(s || '').slice(0, 10);
+
+  let seal = '✓';
+  let sealClass = 'is-ok';
+  let kicker = '自检更新 · 检查完成';
+  let title = '已是最新';
+  let sub = '当前 ' + buildLabel(current);
+  let note = '';
+  let chips = [];
+  let stateText = '';
+
+  if (error) {
+    seal = '!';
+    sealClass = 'is-error';
+    kicker = '自检更新 · 检查失败';
+    title = '暂时无法完成自检';
+    sub = error;
+    note = '没有发起任何升级，数据未受影响。可稍后重试，或到「设置 → 网络与更新」更换更新源。';
+  } else if (available) {
+    seal = '新';
+    sealClass = '';
+    kicker = '自检更新 · 发现新构建';
+    title = latest.version ? 'v' + latest.version : 'build #' + (Number(latest.buildSeq) || 0);
+    sub = '当前 ' + buildLabel(current) + ' → 最新 ' + buildLabel(latest);
+    note =
+      '升级会关闭应用并静默重装，书签、历史、设置与本地档案都会保留；安装包会先做 sha256 校验，校验不过直接拒绝。';
+    // 构建号与版本已在副行里成对出现，chips 只留可核对的事实，避免重复占行
+    if (fmtDate(latest.builtAt)) chips.push('发布于 ' + fmtDate(latest.builtAt));
+    const size = updateSizeLabel(latest.size);
+    if (size) chips.push('安装包 ' + size);
+    chips.push(latest.channel === 'beta' ? '测试通道' : '稳定通道');
+  } else if (info && info.sourceDrift) {
+    // 源码 / 商店版本已迭代，但当前通道没有可安装的 NSIS 包：提示事实，不提供无效升级
+    const d = info.sourceDrift;
+    seal = '↑';
+    sealClass = '';
+    kicker = '自检更新 · 发现未安装的构建';
+    title = d.version ? 'v' + d.version : 'build #' + (Number(d.buildSeq) || 0);
+    sub = '当前 ' + buildLabel(current) + ' → 源码/商店 ' + buildLabel(d);
+    note =
+      (d.note || '版本已经迭代。') +
+      ' 当前通道没有对应的可安装 NSIS 包，因此不会自动升级；' +
+      (d.kind === 'store-sample'
+        ? '请到 Microsoft Store 获取，或让开发机重新打包 NSIS 后自检。'
+        : '请让开发机重新打包 NSIS 后自检。');
+    if (fmtDate(d.builtAt)) chips.push('发布于 ' + fmtDate(d.builtAt));
+    chips.push(d.installable ? '可安装' : '不走自更新通道');
+    if (d.kind === 'store-sample') chips.push('商店打样');
+  } else if (opts.manual) {
+    note = '启动时会自动再检查一次，无需手动操作。';
+  }
+
+  const chipsHTML = chips.length
+    ? `<div class="update-chips" aria-hidden="true">${chips
+        .map((c) => `<span class="update-chip">${MB_PURE.escapeHtml(c)}</span>`)
+        .join('')}</div>`
+    : '';
+
+  const foot = available
+    ? `<button class="btn ghost" id="updateLater" type="button">稍后提醒</button>
+       <button class="btn ghost" id="updateSkip" type="button">跳过此版本</button>
+       <button class="btn primary" id="updateNow" type="button">立即更新</button>`
+    : `<button class="btn ghost" id="updateLater" type="button">关闭</button>
+       <button class="btn" id="updateRetry" type="button">再检查一次</button>`;
+
+  root.hidden = false;
+  root.innerHTML = '';
+  updateDialogOpen = true;
+  modalCloseHook = () => {
+    updateDialogOpen = false;
+  };
+  const card = document.createElement('div');
+  card.className = 'modal update-modal' + (available ? ' is-available' : '');
+  card.setAttribute('role', 'dialog');
+  card.setAttribute('aria-modal', 'true');
+  card.setAttribute('aria-label', '自检更新');
+  card.innerHTML = `
+    <div class="update-hero">
+      <span class="update-seal ${sealClass}" aria-hidden="true">${seal}</span>
+      <span class="update-ident">
+        <span class="update-kicker">${MB_PURE.escapeHtml(kicker)}</span>
+        <strong class="update-title">${MB_PURE.escapeHtml(title)}</strong>
+        <span class="update-sub">${MB_PURE.escapeHtml(sub)}</span>
+      </span>
+    </div>
+    ${chipsHTML}
+    ${note ? `<p class="update-note">${MB_PURE.escapeHtml(note)}</p>` : ''}
+    <p class="update-state" id="updateDialogState" ${stateText ? '' : 'hidden'}></p>
+    <div class="modal-foot">${foot}</div>`;
+  root.appendChild(card);
+  applyContentViewLayout();
+
+  const close = () => {
+    if (updateDialogOpen) closeModal();
+  };
+  root.onclick = (e) => {
+    if (e.target === root) close();
+  };
+
+  const laterBtn = $('updateLater');
+  if (laterBtn) laterBtn.addEventListener('click', close);
+
+  const retryBtn = $('updateRetry');
+  if (retryBtn)
+    retryBtn.addEventListener('click', () => {
+      close();
+      runManualUpdateSelfCheck();
+    });
+
+  const skipBtn = $('updateSkip');
+  if (skipBtn)
+    skipBtn.addEventListener('click', () => {
+      const seq = Number(latest && latest.buildSeq) || 0;
+      setSkippedUpdateBuild(seq);
+      toast('已跳过 build #' + seq + '，下一个构建仍会提醒');
+      close();
+    });
+
+  const nowBtn = $('updateNow');
+  if (nowBtn)
+    nowBtn.addEventListener('click', async () => {
+      const stateEl = $('updateDialogState');
+      nowBtn.disabled = true;
+      if (skipBtn) skipBtn.disabled = true;
+      if (laterBtn) laterBtn.disabled = true;
+      if (stateEl) {
+        stateEl.hidden = false;
+        stateEl.classList.remove('is-error');
+        stateEl.textContent = '正在校验安装包并准备静默升级…';
+      }
+      try {
+        const r = await window.omnibox.applyUpdate();
+        if (r && r.error) throw new Error(r.error);
+        if (stateEl) stateEl.textContent = '校验通过，应用即将关闭并完成安装…';
+      } catch (e) {
+        if (stateEl) {
+          stateEl.classList.add('is-error');
+          stateEl.textContent =
+            '升级失败：' +
+            ((e && e.message) || '未知错误') +
+            '。可稍后重试，或到「设置 → 网络与更新」检查更新源与安装包。';
+        }
+        nowBtn.disabled = false;
+        if (skipBtn) skipBtn.disabled = false;
+        if (laterBtn) laterBtn.disabled = false;
+      }
+    });
+
+  setTimeout(() => {
+    const first = available ? $('updateNow') : $('updateLater');
+    if (first) first.focus();
+  }, 30);
+}
+
+/** 手动自检：检查 + 无论结果如何都弹窗回执（设置面板按钮用） */
+async function runManualUpdateSelfCheck() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.checkUpdate) {
+    toast('当前为网页模式，更新自检不可用');
+    return null;
+  }
+  const info = await checkUpdateSafely();
+  showUpdateDialog(info, { manual: true });
+  return info;
+}
+
+/**
+ * 启动自检：延迟 3.5s 后静默检查一次。
+ * 正在输入 / 有抽屉或弹窗时让位重试，最多 4 次；只有发现新构建且未跳过才弹窗。
+ */
+function scheduleStartupUpdateCheck(delay = 3500) {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.checkUpdate) return;
+  if (window.omnibox.selftest) return; // 自检 / E2E 环境不打扰自动化流程
+  setTimeout(async () => {
+    startupUpdateTries += 1;
+    const active = document.activeElement;
+    const typing = !!(active && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName));
+    if (!$('modalRoot').hidden || typing || isDrawerOpen()) {
+      if (startupUpdateTries < 4) scheduleStartupUpdateCheck(6000);
+      return;
+    }
+    const info = await checkUpdateSafely();
+    if (!info || info.error || !info.updateAvailable || !info.latest) return;
+    if (Number(info.latest.buildSeq) === skippedUpdateBuild()) return;
+    if (permissionPromptActive) return;
+    showUpdateDialog(info, { manual: false });
+  }, delay);
 }
 
 /* ==================== 7·P1 日常可用项：保险库 / 打印 / 翻译 ==================== */
@@ -5472,6 +11852,24 @@ function p1Toast(r, okText) {
 }
 const p1InputStyle =
   'width:100%;padding:7px 9px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:13px;box-sizing:border-box';
+
+/** Alt+V：站点匹配与注入都在主进程完成，UI 只拿到结果文案，不接触任何凭据。 */
+async function quickFillVault() {
+  if (!IS_ELECTRON || !window.omnibox.vaultQuickFill) {
+    toast('密码保险库仅桌面版可用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.vaultQuickFill();
+    if (!r) {
+      toast('填充失败');
+      return;
+    }
+    toast(r.ok ? '已填充当前站点凭据' : r.error || '当前页面没有可填充的凭据');
+  } catch {
+    toast('填充失败');
+  }
+}
 
 /** 工具栏 🔑：建立 / 解锁 / 列出当前站点可填充的账号。 */
 async function openVaultModal() {
@@ -5674,6 +12072,19 @@ async function openPrintModal() {
   });
   const foot = document.querySelector('#modalRoot .modal-foot');
   if (foot) {
+    const readOpts = () => {
+      const body = document.querySelector('#modalRoot .modal-body');
+      const val = (name) => {
+        const el = body && body.querySelector('[name="' + name + '"]');
+        return el ? el.value : '';
+      };
+      return {
+        pageSize: val('pageSize') || 'A4',
+        landscape: val('orientation') === 'landscape',
+        background: val('background') !== 'off',
+        margin: 0.4,
+      };
+    };
     const sys = document.createElement('button');
     sys.type = 'button';
     sys.className = 'btn';
@@ -5684,6 +12095,30 @@ async function openPrintModal() {
       closeModal();
     });
     foot.insertBefore(sys, foot.firstChild);
+    // 预览走独立窗口 + Chromium 内置 PDF 查看器；UI 的 CSP 禁止 frame-src，不能内嵌
+    const preview = document.createElement('button');
+    preview.type = 'button';
+    preview.className = 'btn';
+    preview.textContent = '预览';
+    preview.addEventListener('click', () => {
+      if (!window.omnibox.printPreview) {
+        toast('当前版本不支持预览');
+        return;
+      }
+      const opts = readOpts();
+      setPrintPrefs(opts);
+      window.omnibox
+        .printPreview(opts)
+        .then((r) => {
+          if (!r || !r.ok) {
+            toast(r && r.error ? r.error : '预览失败');
+            return;
+          }
+          closeModal();
+        })
+        .catch(() => toast('预览失败'));
+    });
+    foot.insertBefore(preview, sys);
   }
 }
 
@@ -5848,7 +12283,9 @@ function wireP1Settings(body) {
               escapeHtml(e.username || '(无用户名)') +
               ' · ' +
               escapeHtml(e.site) +
-              '</span><button class="ce-del" type="button" data-del="' +
+              '</span><button class="ce-edit" type="button" data-edit="' +
+              escapeHtml(e.id) +
+              '" title="编辑">编</button><button class="ce-del" type="button" data-del="' +
               escapeHtml(e.id) +
               '" title="删除">×</button></div>',
           )
@@ -5859,6 +12296,50 @@ function wireP1Settings(body) {
         if (!confirm('删除这条登录凭据？')) return;
         await window.omnibox.vaultRemove(btn.dataset.del);
         refreshVault();
+      });
+    });
+    listEl.querySelectorAll('[data-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const entry = (list || []).find((e) => e.id === btn.dataset.edit);
+        if (!entry) return;
+        openModal({
+          title: '编辑登录',
+          okText: '保存',
+          bodyHTML:
+            '<label style="display:block;margin-bottom:8px;font-size:12px">网址（决定填充到哪个站点）<input name="url" type="url" value="' +
+            escapeHtml(entry.url || '') +
+            '" style="' +
+            p1InputStyle +
+            '"></label>' +
+            '<label style="display:block;margin-bottom:8px;font-size:12px">用户名 / 邮箱<input name="username" value="' +
+            escapeHtml(entry.username || '') +
+            '" style="' +
+            p1InputStyle +
+            '"></label>' +
+            '<label style="display:block;margin-bottom:8px;font-size:12px">新密码<small>（留空表示不修改；出于安全不回显原密码）</small><input name="password" type="text" placeholder="留空不修改" style="' +
+            p1InputStyle +
+            '"></label>' +
+            '<label style="display:block;font-size:12px">备注（可选）<input name="note" value="' +
+            escapeHtml(entry.note || '') +
+            '" style="' +
+            p1InputStyle +
+            '"></label>',
+          onSubmit: (v) => {
+            if (!v.url) {
+              toast('网址不能为空');
+              return false;
+            }
+            // 空密码/备注不写入，沿用 update() 的「!== '' 才改」白名单语义
+            const patch = { url: v.url, username: v.username, note: v.note, password: v.password };
+            window.omnibox
+              .vaultUpdate(entry.id, patch)
+              .then((r) => {
+                toast(r && r.ok ? '已更新' : '更新失败：' + ((r && r.error) || '未知'));
+                if (r && r.ok) refreshVault();
+              })
+              .catch(() => toast('更新失败'));
+          },
+        });
       });
     });
   };
@@ -6207,6 +12688,1021 @@ function wireP1Settings(body) {
     });
 }
 
+/** 档案行的行内编辑 / 删除确认状态：同一时刻只允许一行处于该状态 */
+let profileEditingId = null;
+let profileConfirmId = null;
+
+/** 档案操作图标：与工具栏同源（24 视图、1.6 描边、currentColor） */
+const PROFILE_ICONS = {
+  rename:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.8 19.2h3.4L19 8.4l-3.4-3.4L4.8 15.8z" /><path d="M14.6 6l3.4 3.4" /></svg>',
+  remove:
+    '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.4 7.4h13.2" /><path d="M9.6 7.4V5.3h4.8v2.1" /><path d="M7.3 7.4l.9 11.3h7.6l.9-11.3" /></svg>',
+};
+
+/** 渲染档案列表到指定容器（设置面板与账号栏共用） */
+function renderProfileItems(host) {
+  if (!host || !acc || !profileRegistry) return;
+  const esc = (s) => MB_PURE.escapeHtml(s);
+  host.innerHTML = profileRegistry.profiles
+    .map((p) => {
+      const active = p.id === profileRegistry.activeId;
+      const isDef = acc.isDefault(p.id);
+      const name = esc(p.name);
+      const pid = esc(p.id);
+
+      // 行内改名：输入框直接替换名称区，Enter 保存 / Esc 取消，不弹原生 prompt
+      if (profileEditingId === p.id) {
+        return `<div class="profile-item editing" data-profile="${pid}">
+          <input class="profile-edit" type="text" maxlength="${acc.NAME_MAX}" value="${name}" aria-label="档案新名称">
+          <span class="profile-ops">
+            <button class="profile-textbtn" type="button" data-profile-rename-save="${pid}">保存</button>
+            <button class="profile-textbtn" type="button" data-profile-rename-cancel="${pid}">取消</button>
+          </span>
+        </div>`;
+      }
+
+      // 行内删除确认：危险动作就地二次确认，并写明后果，不弹原生 confirm
+      if (profileConfirmId === p.id) {
+        return `<div class="profile-item confirming" data-profile="${pid}">
+          <span class="profile-main">
+            <span class="profile-name">${name}</span>
+            <span class="profile-meta danger">书签与历史一并删除</span>
+          </span>
+          <span class="profile-ops">
+            <button class="profile-textbtn danger" type="button" data-profile-remove-confirm="${pid}">删除</button>
+            <button class="profile-textbtn" type="button" data-profile-remove-cancel="${pid}">取消</button>
+          </span>
+        </div>`;
+      }
+
+      // 常态行：左半区整块即「切换」，右侧只留图标操作（安静态半透明，悬停加深）
+      // 只有「当前使用 / 主档案」带副行说明，其余档案不重复「独立档案」这类同义噪音
+      const meta = active ? '当前使用' : isDef ? '主档案' : '';
+      return `<div class="profile-item${active ? ' active' : ''}" data-profile="${pid}">
+        <button class="profile-main" type="button" data-profile-switch="${pid}"${active ? ' aria-current="true"' : ` title="切换到「${name}」"`}>
+          <span class="profile-name">${name}</span>
+          ${meta ? `<span class="profile-meta">${meta}</span>` : ''}
+        </button>
+        <span class="profile-ops">
+          <button class="profile-op" type="button" data-profile-rename="${pid}" title="重命名" aria-label="重命名 ${name}">${PROFILE_ICONS.rename}</button>
+          ${
+            isDef || active
+              ? ''
+              : `<button class="profile-op danger" type="button" data-profile-remove="${pid}" title="删除档案" aria-label="删除 ${name}">${PROFILE_ICONS.remove}</button>`
+          }
+        </span>
+      </div>`;
+    })
+    .join('');
+}
+
+/** 刷新全部档案视图（设置面板 + 账号栏），保证两处行为一致 */
+function renderProfileList() {
+  renderProfileItems($('profileList'));
+  renderProfileItems($('acctProfileList'));
+  updateProfileAddState();
+  // 进入行内改名后，把焦点放到当前可见的那个输入框（两处视图共用一份状态）
+  if (profileEditingId) requestAnimationFrame(focusProfileEditor);
+}
+
+/** 聚焦当前可见的档案改名输入框 */
+function focusProfileEditor() {
+  const pop = $('accountPopover');
+  const host = pop && !pop.hidden ? $('acctProfileList') : $('profileList');
+  const input =
+    (host && host.querySelector('.profile-edit')) || document.querySelector('.profile-edit');
+  if (!input) return;
+  input.focus();
+  input.select();
+}
+
+/** 档案达到上限时禁用新建入口并说明原因（设置面板与账号栏同步） */
+function updateProfileAddState() {
+  if (!acc || !profileRegistry) return;
+  const full = profileRegistry.profiles.length >= acc.MAX_PROFILES;
+  const hint = full ? '已达 ' + acc.MAX_PROFILES + ' 个档案上限' : '新档案名称（最多 20 字）';
+  [
+    [$('acctNewName'), $('acctAddBtn')],
+    [$('profileNewName'), $('profileAddBtn')],
+  ].forEach(([input, btn]) => {
+    if (input) {
+      input.disabled = full;
+      input.placeholder = hint;
+      input.title = full ? hint : '';
+    }
+    if (btn) btn.disabled = full;
+  });
+  const count = $('acctCount');
+  if (count) count.textContent = profileRegistry.profiles.length + ' / ' + acc.MAX_PROFILES;
+}
+
+/** 档案列表键盘：改名输入框 Enter 保存、Esc 只退出改名（不连带收起面板） */
+function bindProfileListKeys(list) {
+  if (!list) return;
+  list.addEventListener('keydown', (ev) => {
+    const input = ev.target.closest && ev.target.closest('.profile-edit');
+    if (!input) return;
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      const item = input.closest('.profile-item');
+      const save = item && item.querySelector('[data-profile-rename-save]');
+      if (save && handleProfileAction(save)) renderProfileList();
+    } else if (ev.key === 'Escape') {
+      ev.preventDefault();
+      ev.stopPropagation();
+      profileEditingId = null;
+      renderProfileList();
+    }
+  });
+}
+
+/**
+ * 档案动作分发（设置面板与账号栏共用）：从按钮 dataset 读取动作与目标。
+ * 返回 true 表示调用方应刷新视图；切换档案会重载页面，返回 false。
+ */
+function handleProfileAction(btn) {
+  if (!btn || !acc) return false;
+  const ds = btn.dataset;
+
+  if (ds.profileSwitch) {
+    if (ds.profileSwitch === profileRegistry.activeId) return false;
+    const next = acc.switchProfile(profileRegistry, ds.profileSwitch);
+    if (!next) return false;
+    // 先存旧档案（含 250ms 防抖未落盘部分），再切注册表，然后整页重载：
+    // init() 会重新 loadState() 读新键，所有标签视图/主题/角标天然重建，零状态残留。
+    persistNow();
+    saveProfileRegistry(next);
+    location.reload();
+    return false;
+  }
+
+  if (ds.profileRename) {
+    profileEditingId = ds.profileRename;
+    profileConfirmId = null;
+    return true;
+  }
+
+  if (ds.profileRenameSave) {
+    const item = btn.closest('.profile-item');
+    const input = item && item.querySelector('.profile-edit');
+    const next = input
+      ? acc.renameProfile(profileRegistry, ds.profileRenameSave, input.value)
+      : null;
+    profileEditingId = null;
+    if (!next) {
+      toast('改名失败：名称为空或重复');
+      return true;
+    }
+    saveProfileRegistry(next);
+    return true;
+  }
+
+  if (ds.profileRenameCancel) {
+    profileEditingId = null;
+    return true;
+  }
+
+  if (ds.profileRemove) {
+    profileConfirmId = ds.profileRemove;
+    profileEditingId = null;
+    return true;
+  }
+
+  if (ds.profileRemoveCancel) {
+    profileConfirmId = null;
+    return true;
+  }
+
+  if (ds.profileRemoveConfirm) {
+    const next = acc.removeProfile(profileRegistry, ds.profileRemoveConfirm);
+    profileConfirmId = null;
+    if (!next) return true;
+    try {
+      localStorage.removeItem(acc.storageKeyFor(ds.profileRemoveConfirm));
+    } catch (_) {}
+    persistNow();
+    saveProfileRegistry(next);
+    toast('已删除档案');
+    return true;
+  }
+  return false;
+}
+
+/** 新建档案（设置面板与账号栏共用） */
+function addProfileFromInput(inputEl) {
+  if (!acc || !inputEl) return;
+  const res = acc.addProfile(
+    profileRegistry,
+    inputEl.value || '',
+    new Date().toISOString(),
+    Math.random(),
+  );
+  if (!res) {
+    toast('新建失败：名称为空/重复，或已达档案上限');
+    return;
+  }
+  // 先保存当前档案，避免 250ms 防抖丢数据
+  persistNow();
+  saveProfileRegistry(res.reg);
+  profileEditingId = null;
+  profileConfirmId = null;
+  inputEl.value = '';
+  renderProfileList();
+  toast('已新建档案，切换到该档案即可进入');
+}
+
+/** 导出当前档案的可同步快照（历史刻意排除：隐私敏感且量大） */
+function exportSyncSnapshot() {
+  return {
+    profileId: activeProfileId(),
+    rev: 0,
+    deviceId: 'renderer-' + MB_WINDOW_ID,
+    updatedAt: Date.now(),
+    data: {
+      bookmarks: state.bookmarks,
+      settings: { ...state.settings },
+      shortcuts: state.shortcuts,
+    },
+    tombstones: { bookmarks: [], shortcuts: [] },
+  };
+}
+
+/** 绑定档案管理器与云同步事件 */
+async function bindAccountSettings() {
+  if (!acc) return;
+  renderProfileList();
+
+  const addBtn = $('profileAddBtn');
+  const addInput = $('profileNewName');
+  if (addBtn) addBtn.addEventListener('click', () => addProfileFromInput(addInput));
+  if (addInput)
+    addInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && addBtn && !addBtn.disabled) {
+        ev.preventDefault();
+        addBtn.click();
+      }
+    });
+
+  const list = $('profileList');
+  if (list) {
+    list.addEventListener('click', (ev) => {
+      if (handleProfileAction(ev.target.closest('button'))) renderProfileList();
+    });
+    bindProfileListKeys(list);
+  }
+
+  // 云同步状态由主进程驱动；未配置时明确显示离线，不做任何请求
+  const hint = $('accountSyncHint');
+  const syncBtn = $('accountSyncBtn');
+  if (window.omnibox && window.omnibox.accountStatus) {
+    try {
+      const st = await window.omnibox.accountStatus();
+      if (st && st.ok && hint && st.endpointConfigured) {
+        hint.textContent = st.signedIn
+          ? '已连接自建服务。同步只上传书签/设置/快捷入口，历史不同步。'
+          : '已配置服务但尚未登录。可在连接后同步。';
+      }
+    } catch (_) {}
+  }
+  if (syncBtn) syncBtn.addEventListener('click', () => runAccountSync(syncBtn));
+}
+
+/** 执行云同步（设置面板与账号栏共用）；未配置服务时明确提示"只在本机"，不发请求 */
+async function runAccountSync(btn) {
+  if (!window.omnibox || !window.omnibox.accountSync) {
+    toast('当前为网页模式，云同步不可用');
+    return;
+  }
+  // 双保险：按钮状态由 applyAccountSyncState 驱动，这里再查一次事实，避免旧缓存误发请求
+  let st = accountStatusCache;
+  if (!st) {
+    try {
+      st = await window.omnibox.accountStatus();
+    } catch (_) {}
+  }
+  if (!(st && st.ok && st.endpointConfigured && st.signedIn)) {
+    toast('云同步未启用（数据只在本机）');
+    return;
+  }
+  btn.disabled = true;
+  try {
+    const r = await window.omnibox.accountSync(exportSyncSnapshot());
+    if (r && r.skipped) toast('云同步未启用（数据只在本机）');
+    else if (r && r.ok) toast('同步完成');
+    else toast('同步失败：' + ((r && r.error) || '未知错误'));
+  } catch (e) {
+    toast('同步失败：' + (e && e.message ? e.message : '未知错误'));
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ==================== 账号栏（工具栏头像下拉面板） ==================== */
+
+/** 最近一次主进程账号状态：同步按钮、说明文案与同步动作共用同一份事实 */
+let accountStatusCache = null;
+
+/** 档案创建时间格式化：坏数据回落「创建于本机」，不显示 Invalid Date */
+function formatProfileCreated(ts) {
+  const n = Number(ts);
+  if (!Number.isFinite(n) || n <= 0) return '创建于本机';
+  try {
+    const d = new Date(n);
+    if (Number.isNaN(d.getTime())) return '创建于本机';
+    return (
+      '创建于 ' +
+      d.getFullYear() +
+      '-' +
+      String(d.getMonth() + 1).padStart(2, '0') +
+      '-' +
+      String(d.getDate()).padStart(2, '0')
+    );
+  } catch (_) {
+    return '创建于本机';
+  }
+}
+
+/** 用户中心四项统计与宫格角标：全部读当前档案的真实数据，不写死 */
+function updateAccountStats() {
+  const convCount =
+    aiChatConvs && Array.isArray(aiChatConvs.conversations) ? aiChatConvs.conversations.length : 0;
+  const values = {
+    Bookmarks: state.bookmarks.length,
+    History: state.history.length,
+    Chat: convCount,
+    Shortcuts: state.shortcuts.length,
+  };
+  for (const [key, value] of Object.entries(values)) {
+    const el = $('acctStat' + key);
+    if (el) el.textContent = String(value);
+  }
+  const projectCount =
+    typeof rtGroups === 'function' ? rtGroups().length : roundtableStateCache ? 1 : 0;
+  const badges = {
+    acctTileBookmarks: values.Bookmarks,
+    acctTileHistory: values.History,
+    acctTileChat: values.Chat,
+    acctTilePrompts: Array.isArray(AI_PROMPT_PRESETS) ? AI_PROMPT_PRESETS.length : 0,
+    acctTileGroups: state.groups.length,
+    acctTileDownloads: state.downloads.length,
+    acctTileProjects: projectCount,
+  };
+  for (const [id, value] of Object.entries(badges)) {
+    const el = $(id);
+    if (!el) continue;
+    el.hidden = !value;
+    el.textContent = value > 99 ? '99+' : String(value);
+  }
+  const subs = {
+    acctSubChat: values.Chat + ' 个本地会话',
+    acctSubPrompts:
+      (Array.isArray(AI_PROMPT_PRESETS) ? AI_PROMPT_PRESETS.length : 0) + ' 条本机模板',
+    acctSubBookmarks: values.Bookmarks + ' 条收藏',
+    acctSubGroups: state.groups.length + ' 个分组',
+    acctSubHistory: values.History + ' 条记录',
+    acctSubDownloads: state.downloads.length + ' 个文件',
+    acctSubProjects: projectCount + ' 个项目群',
+  };
+  for (const [id, text] of Object.entries(subs)) {
+    const el = $(id);
+    if (el) el.textContent = text;
+  }
+  const hint = $('acctOverviewHint');
+  if (hint) hint.textContent = window.omnibox ? '只统计这台设备' : '网页演示 · 只读统计';
+  void refreshVaultBadge();
+}
+
+/** 密码入口角标：真实读取保险库状态，只写状态文字，不暴露任何条目或密码 */
+async function refreshVaultBadge() {
+  const badge = $('acctTileVault');
+  const tile = badge && badge.closest('.acct-tile');
+  if (!badge || !tile) return;
+  const sub = $('acctSubVault');
+  const fallback = () => {
+    badge.hidden = true;
+    tile.title = window.omnibox ? '密码保险库 · 尚未建立' : '密码保险库 · 桌面端可用';
+    if (sub) sub.textContent = window.omnibox ? '尚未建立保险库' : '桌面端可用';
+  };
+  if (!window.omnibox || !window.omnibox.vaultGet) {
+    fallback();
+    return;
+  }
+  try {
+    const st = await window.omnibox.vaultGet();
+    if (!st || !st.exists) {
+      fallback();
+    } else if (st.locked) {
+      badge.hidden = false;
+      badge.textContent = '锁';
+      tile.title = '密码保险库已锁定 · ' + (st.count || 0) + ' 条登录';
+      if (sub) sub.textContent = '已锁定 · ' + (st.count || 0) + ' 条登录';
+    } else {
+      badge.hidden = false;
+      badge.textContent = st.count > 99 ? '99+' : String(st.count || 0);
+      tile.title = '密码保险库已解锁 · ' + (st.count || 0) + ' 条登录';
+      if (sub) sub.textContent = '已解锁 · ' + (st.count || 0) + ' 条登录';
+    }
+  } catch (_) {
+    fallback();
+  }
+}
+
+/** 同步区完全由主进程状态驱动：未配置时按钮禁用且写明原因，不发任何请求 */
+function applyAccountSyncState(st) {
+  accountStatusCache = st;
+  const configured = !!(st && st.ok && st.endpointConfigured);
+  const connected = configured && !!st.signedIn;
+  const btn = $('acctSyncBtn');
+  if (btn) {
+    btn.disabled = !connected;
+    btn.textContent = connected ? '立即同步' : configured ? '等待登录' : '同步未启用';
+    btn.title = connected
+      ? '同步书签 / 设置 / 快捷入口，历史不同步'
+      : configured
+        ? '已配置服务，请先登录'
+        : '未配置同步服务，数据只在本机';
+  }
+  const hint = $('acctSyncHint');
+  if (hint) {
+    hint.dataset.state = connected ? 'connected' : configured ? 'configured' : 'local';
+    hint.textContent = connected
+      ? '已连接 · 只同步书签/设置/快捷入口，历史不同步'
+      : configured
+        ? '已配置服务但未登录 · 数据仍只在本机'
+        : '未配置同步服务 · 数据只在本机';
+  }
+}
+
+/** 刷新账号栏头部：当前档案名、创建时间、徽标、统计、同步状态、档案列表 */
+async function refreshAccountBar() {
+  const nameEl = $('acctActiveName');
+  const statusEl = $('acctStatus');
+  const badge = $('accountBadge');
+  const avatar = $('acctAvatar');
+  if (!acc || !profileRegistry) return;
+
+  const cur = acc.findProfile(profileRegistry, activeProfileId());
+  const name = cur ? cur.name : '默认档案';
+  // 正在就地改名时不要覆盖输入框
+  if (nameEl && !nameEl.parentElement?.querySelector('.acct-name-input')) nameEl.textContent = name;
+  if (avatar) avatar.textContent = Array.from(name)[0] || '默';
+  const created = $('acctCreated');
+  if (created) created.textContent = formatProfileCreated(cur && cur.createdAt);
+  renderProfileList();
+  updateAccountStats();
+
+  // 同步状态完全由主进程驱动；未配置时明确显示离线，不做任何请求
+  let st = null;
+  if (window.omnibox && window.omnibox.accountStatus) {
+    try {
+      st = await window.omnibox.accountStatus();
+    } catch (_) {}
+  }
+  applyAccountSyncState(st);
+  const connected = !!(st && st.ok && st.endpointConfigured && st.signedIn);
+  const configured = !!(st && st.ok && st.endpointConfigured);
+  if (statusEl) {
+    statusEl.textContent = connected
+      ? '已连接云同步 · 历史不同步'
+      : configured
+        ? '已配置服务 · 未登录'
+        : '本地 · 数据只在本机';
+    statusEl.dataset.state = connected ? 'connected' : configured ? 'configured' : 'local';
+  }
+  if (badge) {
+    badge.hidden = !connected;
+    badge.classList.toggle('on', connected);
+  }
+  const localStat = $('acctLocalStat');
+  if (localStat)
+    localStat.textContent = `历史 ${state.history.length} 条 · 快捷 ${state.shortcuts.length} 个`;
+  syncAiHeroModel();
+}
+
+/** 点头像旁的名字就地改名：Enter 保存 / Esc 取消 / 失焦保存，复用档案注册表校验 */
+function startHeaderRename() {
+  const btn = $('acctActiveName');
+  const ident = btn && btn.parentElement;
+  if (!btn || !ident || !acc || !profileRegistry || ident.querySelector('.acct-name-input')) return;
+  const cur = acc.findProfile(profileRegistry, activeProfileId());
+  const input = document.createElement('input');
+  input.className = 'acct-name-input';
+  input.type = 'text';
+  input.maxLength = acc.NAME_MAX;
+  input.value = cur ? cur.name : '默认档案';
+  input.setAttribute('aria-label', '档案名称');
+  btn.hidden = true;
+  ident.insertBefore(input, btn.nextSibling);
+  input.focus();
+  input.select();
+  const finish = (save) => {
+    if (!input.isConnected) return;
+    if (save) {
+      const next = acc.renameProfile(profileRegistry, activeProfileId(), input.value);
+      if (next) {
+        saveProfileRegistry(next);
+        toast('档案已重命名');
+      } else toast('名称不能为空，也不能与已有档案重名');
+    }
+    input.remove();
+    btn.hidden = false;
+    void refreshAccountBar();
+  };
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      e.stopPropagation();
+      finish(true);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      finish(false);
+    }
+  });
+  input.addEventListener('blur', () => finish(true), { once: true });
+}
+
+/** 导出当前档案的本地数据快照（JSON）；不含历史，与云同步范围一致 */
+function exportCurrentProfile() {
+  if (!acc || !profileRegistry) return;
+  const cur = acc.findProfile(profileRegistry, activeProfileId());
+  if (!cur) return;
+  let data = {};
+  try {
+    data = JSON.parse(localStorage.getItem(currentStorageKey()) || '{}') || {};
+  } catch (_) {}
+  const payload = {
+    format: 'mini-browser-profile',
+    version: 1,
+    profile: { name: cur.name },
+    exportedAt: new Date().toISOString(),
+    data,
+  };
+  try {
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }),
+    );
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'minibrowser-' + String(cur.name).replace(/[\\/:*?"<>|]/g, '_') + '.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+    toast('已导出「' + cur.name + '」的本地数据');
+  } catch (_) {
+    toast('导出失败，当前环境不支持文件下载');
+  }
+}
+
+/** 导入档案 JSON：校验格式与大小，生成为新档案（不覆盖任何现有档案） */
+async function importProfileFile(file) {
+  if (!file || !acc || !profileRegistry) return;
+  if (file.size > 5 * 1024 * 1024) {
+    toast('文件过大，档案快照最多 5 MB');
+    return;
+  }
+  let parsed = null;
+  try {
+    parsed = JSON.parse(await file.text());
+  } catch (_) {
+    toast('文件不是有效的 JSON');
+    return;
+  }
+  if (
+    !parsed ||
+    parsed.format !== 'mini-browser-profile' ||
+    !parsed.data ||
+    typeof parsed.data !== 'object' ||
+    Array.isArray(parsed.data)
+  ) {
+    toast('不是迷你浏览器档案快照');
+    return;
+  }
+  const baseName = acc.sanitizeName(parsed.profile && parsed.profile.name) || '导入的档案';
+  let name = baseName;
+  let n = 2;
+  while (profileRegistry.profiles.some((p) => p && p.name === name))
+    name = (baseName + ' ' + n++).slice(0, acc.NAME_MAX);
+  const added = acc.addProfile(profileRegistry, name, new Date().toISOString(), Math.random());
+  if (!added) {
+    toast('档案已达上限，请先删除一个再导入');
+    return;
+  }
+  const key = acc.withWindowSuffix(acc.storageKeyFor(added.id), MB_WINDOW_ID);
+  try {
+    localStorage.setItem(key, JSON.stringify(parsed.data));
+  } catch (_) {
+    toast('导入失败，本地存储空间不足');
+    return;
+  }
+  saveProfileRegistry(added.reg);
+  renderProfileList();
+  toast('已导入为「' + name + '」，可在列表中切换');
+}
+
+/** 用户中心磁贴：只连到已有能力，未做的绝不伪装成已开通 */
+function handleAccountAction(action) {
+  if (action === 'chat') {
+    openAiChat();
+    if (!aiChatFullscreen) toggleAiChatFullscreen();
+  } else if (action === 'prompts') {
+    openAiChat();
+    toggleAiPalette(true);
+  } else if (action === 'bookmarks') {
+    openDrawer('bookmarks');
+  } else if (action === 'shortcuts') {
+    const tab = typeof activeTab === 'function' ? activeTab() : null;
+    if (tab && tab.kind === 'start') {
+      const box = document.querySelector('.lb__sites');
+      if (box && typeof box.scrollIntoView === 'function')
+        box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      else toast('常用站点已在起始页');
+    } else {
+      createTab({});
+      toast('已打开新标签页，可查看常用站点');
+    }
+  } else if (action === 'groups') {
+    if (state.activeId) openGroupAssignModal(state.activeId);
+    else toast('先打开一个标签页，再把它加入分组');
+  } else if (action === 'history') {
+    openDrawer('history');
+  } else if (action === 'downloads') {
+    openDrawer('downloads');
+  } else if (action === 'vault') {
+    openDrawer('settings');
+    requestAnimationFrame(() => {
+      const section = $('vaultSection');
+      if (section && typeof section.scrollIntoView === 'function')
+        section.scrollIntoView({ block: 'start' });
+    });
+  } else if (action === 'projects') {
+    openDrawer('roundtable');
+  } else if (action === 'privacy') {
+    openDrawer('privacy');
+  } else if (action === 'settings') {
+    openDrawer('settings');
+  }
+}
+
+/** 打开/关闭账号栏下拉面板 */
+function toggleAccountPopover(force) {
+  const pop = $('accountPopover');
+  const btn = $('btnAccount');
+  if (!pop || !btn) return;
+  const willOpen = typeof force === 'boolean' ? force : pop.hidden;
+  pop.hidden = !willOpen;
+  btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  // 与「更多工具」「缩放」菜单互斥：打开账号栏时先收起另外两个，避免面板叠层
+  if (willOpen) {
+    toggleToolMoreMenu(false);
+    toggleZoomMenu(false);
+    // 面板右缘对齐头像按钮，而不是贴窗口右边（面板在窗口缩放后仍「长在」按钮上）
+    const rect = btn.getBoundingClientRect();
+    pop.style.right = Math.max(10, window.innerWidth - rect.right) + 'px';
+  }
+  // 面板覆盖内容区：同步隐藏原生 BrowserView，关闭后恢复（与 drawer 同一机制）
+  applyContentViewLayout();
+  if (willOpen) {
+    refreshAccountBar();
+    // 打开后把焦点移入面板，键盘用户不必先 Tab 过整条工具栏
+    requestAnimationFrame(() => pop.focus({ preventScroll: true }));
+  }
+}
+
+/** 绑定账号栏事件（工具栏头像按钮 + 下拉面板） */
+function bindAccountBar() {
+  const btn = $('btnAccount');
+  const pop = $('accountPopover');
+  if (!btn || !pop) return;
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleAccountPopover();
+  });
+  const close = $('acctClose');
+  if (close) close.addEventListener('click', () => toggleAccountPopover(false));
+
+  // 头像旁的名字可就地改名，复用档案注册表的重名校验
+  const nameBtn = $('acctActiveName');
+  if (nameBtn) nameBtn.addEventListener('click', () => startHeaderRename());
+
+  // 数据概览、宫格、信息卡共用一套入口分发，避免同一动作被绑定两次
+  const handleEntryClick = (e) => {
+    const tile = e.target.closest('[data-acct-action]');
+    if (!tile) return;
+    toggleAccountPopover(false);
+    handleAccountAction(tile.dataset.acctAction);
+  };
+  for (const selector of ['.acct-stats', '#acctGrid', '.acct-cards']) {
+    const host = pop.querySelector(selector);
+    if (host) host.addEventListener('click', handleEntryClick);
+  }
+
+  // 档案快照导出 / 导入：导入只生成新档案，绝不覆盖已有数据
+  const exportBtn = $('acctExportBtn');
+  if (exportBtn) exportBtn.addEventListener('click', exportCurrentProfile);
+  const importBtn = $('acctImportBtn');
+  const importFile = $('acctImportFile');
+  if (importBtn && importFile) importBtn.addEventListener('click', () => importFile.click());
+  if (importFile)
+    importFile.addEventListener('change', async () => {
+      const file = importFile.files && importFile.files[0];
+      importFile.value = '';
+      if (file) await importProfileFile(file);
+    });
+
+  // 面板内点击不冒泡到 document 的"点外部关闭"
+  pop.addEventListener('click', (e) => e.stopPropagation());
+
+  // Tab 在面板内循环，不让焦点跑到被面板遮住的工具栏/地址栏
+  pop.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const items = Array.from(
+      pop.querySelectorAll('button:not([disabled]), input:not([disabled]), [tabindex="0"]'),
+    ).filter((el) => !el.hidden && !el.closest('[hidden]'));
+    if (!items.length) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first.focus();
+    }
+  });
+
+  const addBtn = $('acctAddBtn');
+  const addInput = $('acctNewName');
+  if (addBtn) addBtn.addEventListener('click', () => addProfileFromInput(addInput));
+  if (addInput)
+    addInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' && addBtn && !addBtn.disabled) {
+        ev.preventDefault();
+        addBtn.click();
+      }
+    });
+
+  const list = $('acctProfileList');
+  if (list) {
+    list.addEventListener('click', (ev) => {
+      if (handleProfileAction(ev.target.closest('button'))) renderProfileList();
+    });
+    bindProfileListKeys(list);
+  }
+
+  const syncBtn = $('acctSyncBtn');
+  if (syncBtn) syncBtn.addEventListener('click', () => runAccountSync(syncBtn));
+
+  const more = $('acctMoreBtn');
+  if (more)
+    more.addEventListener('click', () => {
+      toggleAccountPopover(false);
+      openDrawer('settings');
+    });
+
+  // 点空白处关闭
+  document.addEventListener('click', () => {
+    if (!pop.hidden) toggleAccountPopover(false);
+  });
+  // 窗口尺寸变化时重新贴合头像按钮（面板是绝对定位，不跟随工具栏自动收缩）
+  window.addEventListener('resize', () => {
+    if (pop.hidden) return;
+    const rect = btn.getBoundingClientRect();
+    pop.style.right = Math.max(10, window.innerWidth - rect.right) + 'px';
+  });
+  // Esc 关闭
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !pop.hidden) {
+      toggleAccountPopover(false);
+      btn.focus();
+    }
+  });
+}
+
+/* ==================== 更多工具（工具栏 ⋯ 下拉菜单） ==================== */
+
+/** 打开/关闭「更多工具」菜单；与账号栏互斥，避免两个面板叠层 */
+function toggleToolMoreMenu(force) {
+  const menu = $('toolMoreMenu');
+  const btn = $('btnMore');
+  if (!menu || !btn) return;
+  const willOpen = typeof force === 'boolean' ? force : menu.hidden;
+  menu.hidden = !willOpen;
+  btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (willOpen) {
+    // 直接收起账号面板与缩放菜单（不反向调用，避免互相递归）
+    const pop = $('accountPopover');
+    if (pop && !pop.hidden) {
+      pop.hidden = true;
+      const ab = $('btnAccount');
+      if (ab) ab.setAttribute('aria-expanded', 'false');
+    }
+    const zm = $('zoomMenu');
+    if (zm && !zm.hidden) {
+      zm.hidden = true;
+      const zb = $('btnZoom');
+      if (zb) zb.setAttribute('aria-expanded', 'false');
+    }
+  }
+  // 面板覆盖内容区：同步隐藏原生 BrowserView（与账号栏同一机制）
+  applyContentViewLayout();
+}
+
+/** 绑定「更多工具」菜单事件 */
+function bindToolMoreMenu() {
+  const btn = $('btnMore');
+  const menu = $('toolMoreMenu');
+  if (!btn || !menu) return;
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleToolMoreMenu();
+  });
+  // 菜单内点击不冒泡到 document 的「点外部关闭」；
+  // 点中任一工具后自动收起（按钮自身 handler 在 target 阶段已先执行）
+  menu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (e.target.closest('button')) toggleToolMoreMenu(false);
+  });
+  document.addEventListener('click', () => {
+    if (!menu.hidden) toggleToolMoreMenu(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.hidden) {
+      toggleToolMoreMenu(false);
+      btn.focus();
+    }
+  });
+}
+
+/* ==================== 页面缩放（百分比按钮 + 档位菜单） ==================== */
+
+/** 缩放档位百分比：覆盖 50% ~ 250%，与主进程 [min,max] 对齐 */
+const ZOOM_STEPS = [50, 67, 75, 80, 90, 100, 110, 125, 150, 200, 250];
+
+/** 当前档位百分比（UI 侧只存显示值，真正的 level 在主进程 WebContents 上） */
+let zoomPercentValue = 100;
+
+/** 把百分比回显到按钮与菜单标题，并高亮命中的档位 */
+function renderZoom(pct) {
+  const n = Math.max(1, Math.round(Number(pct) || 100));
+  zoomPercentValue = n;
+  const label = $('zoomLabel');
+  if (label) label.textContent = n + '%';
+  const head = $('zoomHeadPct');
+  if (head) head.textContent = n + '%';
+  const steps = $('zoomSteps');
+  if (steps) {
+    steps.querySelectorAll('.zoom-step').forEach((b) => {
+      const on = Number(b.dataset.pct) === n;
+      b.classList.toggle('active', on);
+      // 命中档位写入 aria-selected：读屏器可播报「当前 110%」，
+      // 不必依赖视觉高亮（高亮在暗色主题下对比度有限）。
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+}
+
+/** 从主进程拉取当前页档位（切标签 / 打开菜单时调用，Web 模式降级为本地值） */
+function refreshZoom() {
+  if (!IS_ELECTRON || typeof window.omnibox.zoomGet !== 'function') return;
+  Promise.resolve(window.omnibox.zoomGet())
+    .then((s) => {
+      if (s && s.ok) renderZoom(s.percent);
+    })
+    .catch(() => {});
+}
+
+/** 执行缩放动作并立即回显返回值，避免等事件往返造成按钮跳变 */
+async function applyZoom(action) {
+  const api = window.omnibox;
+  if (!IS_ELECTRON || !api || typeof api.zoomGet !== 'function') {
+    // Web 模式：iframe 用 CSS zoom 降级，保证功能不空白
+    if (action.type === 'reset') zoomPercentValue = 100;
+    else if (action.type === 'by')
+      zoomPercentValue = Math.min(
+        250,
+        Math.max(50, zoomPercentValue + (action.delta > 0 ? 10 : -10)),
+      );
+    else zoomPercentValue = Math.min(250, Math.max(50, Number(action.percent) || 100));
+    renderZoom(zoomPercentValue);
+    // Web 模式：只对当前标签的 iframe 生效，避免影响其它标签
+    const frame = frames.get(state.activeId);
+    if (frame) frame.style.zoom = String(zoomPercentValue / 100);
+    return;
+  }
+  try {
+    let s;
+    if (action.type === 'reset') s = await api.zoomReset();
+    else if (action.type === 'by') s = await api.zoomBy(action.delta);
+    else s = await api.zoomSet({ percent: action.percent });
+    if (s && s.ok) renderZoom(s.percent);
+  } catch (_) {
+    // 页面正好在关闭 / 导航：下一次 zoom-changed 或 refreshZoom 会纠正
+  }
+}
+
+/** 打开/关闭当前标签的开发者工具。Web 模式没有原生视图，明确降级而不假装成功。 */
+async function toggleDevTools() {
+  const api = window.omnibox;
+  if (!IS_ELECTRON || !api || typeof api.toggleDevTools !== 'function') {
+    toast('开发者工具仅桌面版可用');
+    return;
+  }
+  try {
+    await api.toggleDevTools();
+  } catch (_) {
+    toast('开发者工具打开失败，请重试');
+  }
+}
+
+/** 展开/收起缩放菜单；与账号栏、更多菜单互斥，避免浮层叠在一起 */
+function toggleZoomMenu(force) {
+  const menu = $('zoomMenu');
+  const btn = $('btnZoom');
+  if (!menu || !btn) return;
+  const willOpen = typeof force === 'boolean' ? force : menu.hidden;
+  menu.hidden = !willOpen;
+  btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (willOpen) {
+    // 直接改 DOM 收起另外两个面板（不反向调用，避免互相递归）
+    const acct = $('accountPopover');
+    if (acct && !acct.hidden) {
+      acct.hidden = true;
+      const ab = $('btnAccount');
+      if (ab) ab.setAttribute('aria-expanded', 'false');
+    }
+    const more = $('toolMoreMenu');
+    if (more && !more.hidden) {
+      more.hidden = true;
+      const mb = $('btnMore');
+      if (mb) mb.setAttribute('aria-expanded', 'false');
+    }
+    refreshZoom();
+  }
+  applyContentViewLayout();
+}
+
+/** 绑定缩放按钮、档位、加减与全局关闭事件 */
+function bindZoomMenu() {
+  const btn = $('btnZoom');
+  const menu = $('zoomMenu');
+  if (!btn || !menu) return;
+
+  // 档位按钮：一次性建好，避免每次展开重排 DOM
+  const steps = $('zoomSteps');
+  if (steps) {
+    steps.innerHTML = '';
+    ZOOM_STEPS.forEach((pct) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'zoom-step';
+      b.dataset.pct = String(pct);
+      b.textContent = pct + '%';
+      b.setAttribute('role', 'menuitem');
+      b.addEventListener('click', () => {
+        applyZoom({ type: 'set', percent: pct });
+        toggleZoomMenu(false);
+      });
+      steps.appendChild(b);
+    });
+  }
+  renderZoom(zoomPercentValue);
+
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleZoomMenu();
+  });
+  menu.addEventListener('click', (e) => e.stopPropagation());
+  const inBtn = $('zoomIn');
+  if (inBtn) inBtn.addEventListener('click', () => applyZoom({ type: 'by', delta: 0.5 }));
+  const outBtn = $('zoomOut');
+  if (outBtn) outBtn.addEventListener('click', () => applyZoom({ type: 'by', delta: -0.5 }));
+  const resetBtn = $('zoomReset');
+  if (resetBtn) resetBtn.addEventListener('click', () => applyZoom({ type: 'reset' }));
+
+  document.addEventListener('click', () => {
+    if (!menu.hidden) toggleZoomMenu(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && !menu.hidden) {
+      toggleZoomMenu(false);
+      btn.focus();
+    }
+  });
+
+  // 主进程回推：网页视图有焦点时的 Ctrl+±/0、滚轮、切标签、导航都会走这里
+  if (IS_ELECTRON && typeof window.omnibox.onZoomChanged === 'function') {
+    window.omnibox.onZoomChanged((s) => {
+      if (s && s.ok) renderZoom(s.percent);
+    });
+  }
+  refreshZoom();
+}
+
 /* ==================== 8. 事件绑定 ==================== */
 function clearDropMarks() {
   $('tabStrip')
@@ -6290,8 +13786,11 @@ function bindTabDrag() {
     const idx = ids.indexOf(item.dataset.id);
     if (idx < 0) return;
     let next = -1;
-    if (e.key === 'ArrowLeft') next = (idx - 1 + ids.length) % ids.length;
-    else if (e.key === 'ArrowRight') next = (idx + 1) % ids.length;
+    const vertical = !!document.querySelector('.app.vertical-tabs');
+    if (e.key === 'ArrowLeft' || (vertical && e.key === 'ArrowUp'))
+      next = (idx - 1 + ids.length) % ids.length;
+    else if (e.key === 'ArrowRight' || (vertical && e.key === 'ArrowDown'))
+      next = (idx + 1) % ids.length;
     else if (e.key === 'Home') next = 0;
     else if (e.key === 'End') next = ids.length - 1;
     else return;
@@ -6338,7 +13837,11 @@ function bindTabDrag() {
     const item = e.target.closest('.tab');
     if (!item || item.dataset.id === dragTabId) return;
     const rect = item.getBoundingClientRect();
-    item.classList.add(e.clientX < rect.left + rect.width / 2 ? 'drop-left' : 'drop-right');
+    const vertical = !!document.querySelector('.app.vertical-tabs');
+    const before = vertical
+      ? e.clientY < rect.top + rect.height / 2
+      : e.clientX < rect.left + rect.width / 2;
+    item.classList.add(before ? 'drop-left' : 'drop-right');
   });
 
   strip.addEventListener('drop', (e) => {
@@ -6358,7 +13861,10 @@ function bindTabDrag() {
     }
 
     const rect = target.getBoundingClientRect();
-    const before = e.clientX < rect.left + rect.width / 2;
+    const vertical = !!document.querySelector('.app.vertical-tabs');
+    const before = vertical
+      ? e.clientY < rect.top + rect.height / 2
+      : e.clientX < rect.left + rect.width / 2;
     const moved = state.tabs.splice(from, 1)[0];
     if (from < to) to -= 1;
     if (!before) to += 1;
@@ -6443,6 +13949,28 @@ function bindEvents() {
   $('btnVault').addEventListener('click', openVaultModal);
   $('btnPrint').addEventListener('click', openPrintModal);
   $('btnTranslate').addEventListener('click', openTranslateModal);
+  $('btnReader').addEventListener('click', () => toggleReaderMode());
+  // 学术入口智能路由：有交付物 → 工作台（用户上次的任务在那），否则 → 检索；馆藏仍在分段导航可达。
+  $('btnScholar').addEventListener('click', () => {
+    void (async () => {
+      try {
+        if (window.omnibox?.wbArtifactList) {
+          const r = await window.omnibox.wbArtifactList({});
+          if ((r?.items || []).length > 0) {
+            openDrawer('workbench');
+            return;
+          }
+        }
+      } catch (_) {
+        // 读不到交付物时退回检索，不阻断入口
+      }
+      void refreshLibrary();
+      openDrawer('scholar');
+    })();
+  });
+  // 顶栏「更多工具」二级入口：开关全屏工作台，不动 btnScholar 的智能路由
+  $('btnWorkbenchHome')?.addEventListener('click', toggleWorkbenchHome);
+  $('btnDevTools').addEventListener('click', toggleDevTools);
   $('backdrop').addEventListener('click', closeDrawer);
 
   // 地址栏
@@ -6541,6 +14069,13 @@ function bindEvents() {
     }
 
     if (mod && !e.altKey && !e.shiftKey) {
+      // Ctrl+1..9：跳到第 N 个标签（Chrome 标准，固定标签已排在前面）
+      if (/^[1-9]$/.test(key)) {
+        e.preventDefault();
+        const target = state.tabs[Number(key) - 1];
+        if (target) activateTab(target.id);
+        return;
+      }
       if (key === 't') {
         e.preventDefault();
         createTab({ activate: true });
@@ -6569,6 +14104,13 @@ function bindEvents() {
       if (key === 'p') {
         e.preventDefault();
         openPrintModal();
+        return;
+      }
+      // 页面缩放：UI 有焦点时在这里处理；网页视图有焦点时由主进程同一套语义处理
+      if (key === '=' || key === '+' || key === '-' || key === '0') {
+        e.preventDefault();
+        if (key === '0') applyZoom({ type: 'reset' });
+        else applyZoom({ type: 'by', delta: key === '-' ? -0.5 : 0.5 });
         return;
       }
       // --- 阶段 1 补全：日常最高频的几个 ---
@@ -6606,6 +14148,12 @@ function bindEvents() {
       createIncognitoTab();
       return;
     }
+    // F12 / Ctrl+Shift+I：开发者工具（网页有焦点时由主进程同一语义处理）
+    if (e.key === 'F12' || (mod && e.shiftKey && !e.altKey && key === 'i')) {
+      e.preventDefault();
+      toggleDevTools();
+      return;
+    }
     // Ctrl+N：新建窗口（独立标签表与独立的逐窗口存储键）
     if (mod && !e.shiftKey && !e.altKey && key === 'n') {
       e.preventDefault();
@@ -6625,6 +14173,36 @@ function bindEvents() {
       return;
     }
 
+    if (e.key === 'F5') {
+      e.preventDefault();
+      reloadTab();
+      return;
+    }
+    if (e.altKey && !mod && !e.shiftKey && e.key === 'Home') {
+      e.preventDefault();
+      goHome();
+      return;
+    }
+    // Alt+V：当前站点一键填充（网页视图有焦点时由主进程同一语义转发）
+    if (e.altKey && !mod && !e.shiftKey && key === 'v') {
+      const tag = ((e.target && e.target.tagName) || '').toLowerCase();
+      // 输入框里不抢键：用户可能正在输入，填充目标应是网页表单而不是 UI 输入框
+      if (tag !== 'input' && tag !== 'textarea') {
+        e.preventDefault();
+        quickFillVault();
+      }
+      return;
+    }
+    // Alt+I：当前论文一键入库（网页视图有焦点时由主进程同一语义转发）
+    if (e.altKey && !mod && !e.shiftKey && key === 'i') {
+      const tag = ((e.target && e.target.tagName) || '').toLowerCase();
+      // 输入框里不抢键：用户可能正在打字
+      if (tag !== 'input' && tag !== 'textarea') {
+        e.preventDefault();
+        void quickImportActivePage();
+      }
+      return;
+    }
     if (e.altKey && e.key === 'ArrowLeft') {
       e.preventDefault();
       goBack();
@@ -6668,6 +14246,8 @@ function bindEvents() {
  * agentCloseTab，让导航继续走 UI 自己的历史、地址栏与持久化逻辑。
  */
 let agentStateCache = { enabled: false, paused: false, steps: [], plan: [], stats: {} };
+/** 外部驾驶的动作镜像到当前 AI 对话；seq -> aiChatLog 里的同一条 action，避免重复刷屏 */
+const agentStepEntries = new Map();
 
 /** 供主进程调用：在当前标签或新标签打开地址，返回标签 id */
 function agentOpenUrl(url, newTab) {
@@ -6693,20 +14273,111 @@ function agentCloseTab(id) {
 }
 
 /** 把主进程推来的状态画到顶栏（也可能来自面板里的按钮操作） */
+/** 当前页上下文渲染到常驻侧栏（纯文本，escapeHtml 防注入） */
+function renderAgentSide(ctx) {
+  const body = $('agentSideBody');
+  if (!body) return;
+  if (!ctx || !ctx.ok) {
+    body.innerHTML =
+      '<div class="as-empty">' +
+      (ctx && ctx.reason === 'blank'
+        ? '当前是起始页，打开任意网页后即可读取上下文。'
+        : '暂时读不到当前页上下文。') +
+      '</div>';
+    return;
+  }
+  body.innerHTML =
+    '<span class="as-label">标题</span><span class="as-text">' +
+    escapeHtml(ctx.title || '（无标题）') +
+    '</span>' +
+    '<span class="as-label">网址</span><span class="as-url">' +
+    escapeHtml(ctx.url) +
+    '</span>' +
+    '<span class="as-label">正文摘要</span><span class="as-text">' +
+    escapeHtml(ctx.text ? ctx.text.slice(0, 600) : '（页面无可读正文）') +
+    '</span>';
+}
+
+/** 拉取一次当前页上下文并渲染；AI 模式关闭或主进程不可用时静默跳过 */
+async function refreshAgentSide() {
+  const side = $('agentSide');
+  if (!side || side.hidden) return;
+  if (!window.omnibox || !window.omnibox.agentContext) return;
+  try {
+    const ctx = await window.omnibox.agentContext();
+    renderAgentSide(ctx);
+  } catch {
+    renderAgentSide(null);
+  }
+}
+
+/**
+ * 驾驶侧栏已并入 AI 对话：这里保留函数与 DOM 只为兼容旧契约，不再单独展开面板。
+ * 当前页上下文由对话的「引用当前页」承担，外部驾驶的每一步写进同一条对话。
+ */
+function showAgentSide() {
+  hideAgentSide();
+}
+
+function hideAgentSide() {
+  const side = $('agentSide');
+  if (side) side.hidden = true;
+  syncChatSideOffset();
+  syncStageBounds();
+}
+
+/** 驾驶侧栏不再与对话栏并排占位，对话栏直接吸附 stage 右缘 */
+function syncChatSideOffset() {
+  const chat = $('chatSide');
+  if (!chat) return;
+  chat.style.right = '';
+}
+
+/** 外部驾驶的每一步写进当前 AI 对话；同一 seq 只更新原条目，不重复刷屏 */
+function mirrorAgentIntoChat(s) {
+  if (!s || !s.enabled) return;
+  const steps = Array.isArray(s.steps) ? s.steps : [];
+  for (const st of steps.slice().sort((a, b) => (Number(a.seq) || 0) - (Number(b.seq) || 0))) {
+    const seq = Number(st.seq) || 0;
+    if (!seq) continue;
+    const failed = st.status === 'error' || st.ok === false;
+    const phase = failed ? 'fail' : st.status === 'done' ? 'ok' : 'run';
+    const text = String(st.title || st.summary || '外部 AI 操作');
+    const detail = String(st.detail || '');
+    const prev = agentStepEntries.get(seq);
+    if (!prev) {
+      const entry = { kind: 'action', phase, text, detail, source: 'external' };
+      pushAiChatEntry(entry);
+      agentStepEntries.set(seq, entry);
+    } else if (prev.phase !== phase || prev.text !== text || prev.detail !== detail) {
+      prev.phase = phase;
+      prev.text = text;
+      prev.detail = detail;
+      if (isAiChatOpen() && typeof renderAiChatLog === 'function') renderAiChatLog();
+    }
+  }
+}
+
 function renderAgentBar(s) {
+  // 第二个参数是「是否把状态镜像进对话」；保留单参数签名以兼容既有静态契约
+  const mirror = arguments[1];
   const bar = $('agentBar');
   if (!bar) return;
   const on = !!(s && s.enabled);
   agentStateCache = s || agentStateCache;
+  // 外部驾驶一开，聊天侧的工作模式立刻禁用，避免两个控制层同时驱动页面
+  if (typeof syncAiChatComposer === 'function') syncAiChatComposer();
   bar.hidden = !on;
   const btn = $('btnAgent'),
     badge = $('agentBadge');
   if (btn) btn.classList.toggle('ag-on', on);
   if (badge) badge.hidden = !on;
   if (!on) {
+    hideAgentSide();
     syncStageBounds();
     return;
   }
+  showAgentSide();
 
   const cur = s.current;
   const running = !!(cur && cur.status === 'running');
@@ -6721,9 +14392,37 @@ function renderAgentBar(s) {
       ? 'AI 已暂停，现在由你操作浏览器'
       : cur
         ? running
-          ? '第 ' + cur.seq + ' 步 · ' + cur.title
+          ? cur.title
           : '✓ ' + cur.title
         : '等待外部 AI 的指令…';
+  }
+
+  /* 任务进度：有清单时显示「第 N/M 步」与进度条，没有清单就退回「第 N 步」。
+     这一步是「旁观者在第几屏之外也知道还剩多少」的关键，比单纯报当前动作有用。 */
+  const plan = Array.isArray(s.plan) ? s.plan : [];
+  const done = plan.filter((p) => p.done).length;
+  const stepNo = $('agentStepNo');
+  if (stepNo) {
+    if (cur) {
+      stepNo.hidden = false;
+      stepNo.textContent = plan.length
+        ? '第 ' + Math.min(done + 1, plan.length) + '/' + plan.length + ' 步'
+        : '第 ' + cur.seq + ' 步';
+    } else {
+      stepNo.hidden = true;
+      stepNo.textContent = '';
+    }
+  }
+  const progress = $('agentProgress');
+  const fill = $('agentProgressFill');
+  if (progress && fill) {
+    const total = plan.length;
+    progress.hidden = !(total > 0 && !s.paused);
+    if (total > 0) {
+      const pct = Math.round((done / total) * 100);
+      fill.style.width = pct + '%';
+      progress.title = '已完成 ' + done + ' / ' + total + ' 步';
+    }
   }
   const sub = $('agentSub');
   if (sub) {
@@ -6746,6 +14445,7 @@ function renderAgentBar(s) {
     pause.textContent = s.paused ? '交还 AI' : '我来接管';
     pause.classList.toggle('primary', !s.paused);
   }
+  if (mirror) mirrorAgentIntoChat(s);
   syncStageBounds();
   if (isDrawerOpen() && panelKind === 'agent') renderAgentPanel($('panelBody'));
 }
@@ -6756,6 +14456,27 @@ function agentTime(ts) {
   } catch (e) {
     return '';
   }
+}
+
+/**
+ * 把 AI 的恢复建议（hint，一个可直接提交的 action）翻成人话。
+ * 面板里不能直接显示 {"action":"observe"}，旁观者看不懂；
+ * 但也不能丢信息——它是 AI 下一步真正会做的事，人有权知道。
+ */
+function describeHint(hint) {
+  const a = String((hint && hint.action) || '');
+  const map = {
+    observe: '先重新看一眼页面有哪些可点项',
+    snapshot: '先重新看一眼页面有哪些可点项',
+    wait: '等页面加载完再试',
+    scroll: '把页面往下滚一点再找',
+    goto: '先打开一个网页',
+    say: '向人说明情况并停下',
+    read: '改为读取页面文字',
+  };
+  const text = map[a] || (a ? '换一种方式试：' + a : '换一种方式试');
+  const extra = hint && hint.ms ? '（约 ' + hint.ms + ' 毫秒）' : '';
+  return text + extra;
 }
 
 /** 抽屉：连接信息 + 任务清单 + 完整时间线 */
@@ -6810,6 +14531,38 @@ function renderAgentPanel(body) {
             '</div>' +
             (st.detail || st.summary || st.error
               ? '<div class="ag-step-detail">' + esc(st.error || st.summary || st.detail) + '</div>'
+              : '') +
+            // 目标位置示意：40px 小方块，标出 AI 点的是页面哪个位置
+            (st.target
+              ? '<div class="ag-target"><span class="ag-target-box">' +
+                '<i style="left:' +
+                Number(st.target.x || 0) +
+                '%;top:' +
+                Number(st.target.y || 0) +
+                '%;width:' +
+                Math.max(6, Number(st.target.w || 0)) +
+                '%;height:' +
+                Math.max(5, Number(st.target.h || 0)) +
+                '%"></i></span>' +
+                '<span class="ag-target-name" title="' +
+                esc(st.target.name) +
+                '">' +
+                esc(st.target.tag) +
+                ' · ' +
+                esc(st.target.name) +
+                '</span></div>'
+              : '') +
+            // 页面变化：AI 点完之后到底发生了什么（人最想知道的「然后呢」）
+            (st.delta
+              ? '<div class="ag-step-delta"><span class="ag-delta-k">变化</span>' +
+                esc(st.delta) +
+                '</div>'
+              : '') +
+            // 失败时给一条能走的下一步，而不是只甩一句错误
+            (st.status === 'error' && st.hint
+              ? '<div class="ag-step-hint"><span class="ag-hint-k">建议</span>' +
+                esc(describeHint(st.hint)) +
+                '</div>'
               : '') +
             '<div class="ag-step-meta"><span>' +
             esc(agentTime(st.at)) +
@@ -6924,8 +14677,10 @@ function renderAgentPanel(body) {
     clearLog.addEventListener('click', async () => {
       try {
         agentStateCache = await window.omnibox.agentClear();
+        agentStepEntries.clear();
         renderAgentBar(agentStateCache);
         renderAgentPanel(body);
+        pushAiChatEntry({ kind: 'notice', text: '外部驾驶时间线已清空（对话里的记录保留）' });
         toast('时间线已清空');
       } catch (e) {
         toast('清空失败');
@@ -6970,9 +14725,20 @@ async function toggleAgentMode() {
     agentStateCache = s;
     renderAgentBar(s);
     if (!on) {
-      toast('AI 驾驶模式已开启 · 本机控制服务已启动');
-      openDrawer('agent');
-    } else toast('AI 驾驶模式已关闭 · 服务已停止');
+      // 外部驾驶与内置工作模式共用同一对话：打开对话而不是另起一个驾驶面板
+      agentStepEntries.clear();
+      openAiChat();
+      if (!aiChatFullscreen) toggleAiChatFullscreen();
+      pushAiChatEntry({
+        kind: 'notice',
+        text: '外部 AI 驾驶已接入：每一步都会记在当前对话；内置工作模式暂时让位。',
+      });
+      toast('AI 驾驶已开启 · 操作记录写入当前对话');
+    } else {
+      agentStepEntries.clear();
+      pushAiChatEntry({ kind: 'notice', text: '外部 AI 驾驶已关闭：内置工作模式恢复可用。' });
+      toast('AI 驾驶已关闭 · 服务已停止');
+    }
   } catch (e) {
     toast('切换失败：' + (e?.message || e));
   }
@@ -6985,7 +14751,16 @@ function initAgentUI() {
     return;
   }
   btn.addEventListener('click', toggleAgentMode);
-  $('agentTimeline').addEventListener('click', () => openDrawer('agent'));
+  // 时间线与上下文都收进 AI 对话：驾驶记录写进当前会话，左侧可切到全部对话
+  const openDrivingChat = () => {
+    openAiChat();
+    if (!aiChatFullscreen) toggleAiChatFullscreen();
+  };
+  $('agentTimeline').addEventListener('click', openDrivingChat);
+  // 旧侧栏入口保留兼容，但不再单独展开一个面板
+  $('agentSideRefresh')?.addEventListener('click', () => void refreshAgentSide());
+  $('agentSideClose')?.addEventListener('click', () => hideAgentSide());
+  $('agentSideExpand')?.addEventListener('click', openDrivingChat);
   $('agentPause').addEventListener('click', async () => {
     const paused = !(agentStateCache && agentStateCache.paused);
     try {
@@ -6998,11 +14773,3495 @@ function initAgentUI() {
     }
   });
   $('agentOff').addEventListener('click', toggleAgentMode);
-  window.omnibox.onAgentState((s) => renderAgentBar(s));
+  // 只有实时状态事件才镜像进对话；初始化回放不写历史，避免重启后凭空多出旧动作
+  window.omnibox.onAgentState((s) => renderAgentBar(s, true));
   window.omnibox
     .agentState()
     .then((s) => renderAgentBar(s))
     .catch(() => {});
+}
+
+/* ==================== 8.5.5 内置 AI 对话（就当前网页聊天 / 工作模式代操作） ====================
+ * 参考 Tabbit 右上角 Chat 侧栏：当前页默认即上下文、流式回答、快捷指令，
+ * 工作模式下 AI 的每一步操作都以动作条插进聊天流（复用 AI 驾驶的动作层）。
+ * 与「AI 驾驶模式」的区别：驾驶模式是外部 AI 连进来操控；这里是内置对话，
+ * 模型端点由用户自己配置（API Key 在主进程保险库，渲染层只见脱敏值）。
+ * 聊天内容不落盘——关掉浏览器即清空，避免对话历史变成新的隐私面。
+ */
+const aiChatLog = []; // 当前对话的镜像日志 {kind, text, page?, phase?}
+let aiChatRunning = false;
+let aiChatWithPage = true; // 默认引用当前页（Tabbit 同款：当前页即上下文）
+let aiChatWork = false;
+let aiCliPanelShown = false; // P3：命令面板上次跟随的工作模式状态，避免重复拉取
+let aiChatCfgCache = null;
+let aiChatStreamEntry = null; // 正在流式追加的 ai 条目
+let aiChatConvs = null; // 主进程同步过来的多对话状态 {activeId, conversations, active}
+let aiChatActiveId = null; // 当前查看的对话 id
+let aiChatTurnUsage = null; // 本回合 token 用量（端点支持 usage 时才有）
+let aiChatFullscreen = false; // 全屏对话工作模式
+/** AI 工作区左侧栏视图：chat=会话列表，groups=AI 工作项目群 */
+let aiWorkspaceView = 'chat';
+/** 被 AI 读取/操作过的标签（tabId -> {title,url,reason}），用于标签特效 */
+const aiLinkedTabs = new Map();
+/** 非活动对话的消息计数快照：{convId: count}，用于「有新消息」提示 */
+const aiConvUnread = new Map();
+/** 妙招广场：预置提问模板，全部在本机渲染，不联网取内容 */
+const AI_PROMPT_PRESETS = [
+  { title: '总结本页', text: '请总结当前网页的核心内容，分点列出要点。' },
+  { title: '解释概念', text: '用通俗语言解释当前网页里最难懂的概念，并举例说明。' },
+  { title: '润色文字', text: '把当前网页里的这段话润色得更清楚、更自然。' },
+  { title: '提取要点', text: '提取当前网页的关键信息（数据、结论、行动项），用清单整理。' },
+  { title: '翻译本页', text: '把当前网页的主要内容翻译成中文，保留专有名词原词。' },
+  { title: '帮我看看', text: '帮我检查当前网页上的表单/页面，告诉我下一步该做什么。' },
+];
+/** 对话历史范围：本地是真实会话，云端仅保留占位说明（云同步默认关闭） */
+let aiHistoryScope = 'local';
+/** @ 引用的本机资料：{kind,name,path,text?,entries?,error?}，内容只在用户选择后读取 */
+const aiChatRefs = [];
+let aiMentionOpen = false;
+let aiMentionListCache = null;
+let aiMentionOutsideBound = false;
+
+/* ---- 多对话 ---- */
+
+/** 从主进程拉取多对话状态并刷新对话条；activeId 以主进程为准 */
+async function refreshAiChatConvs() {
+  if (!window.omnibox?.aiChatConvList) return;
+  try {
+    const s = await window.omnibox.aiChatConvList();
+    if (!s || !Array.isArray(s.conversations)) return;
+    aiChatConvs = s;
+    aiChatActiveId = s.activeId;
+    renderAiConvBar();
+  } catch (e) {}
+}
+
+/** 当前模型的一行摘要：起始页与用户中心共用，不暴露密钥 */
+function aiModelLabel() {
+  const c = aiChatCfgCache;
+  if (!c || !c.ready) return '未配置模型 · 点击设置';
+  const active = Array.isArray(c.connections)
+    ? c.connections.find((x) => x.id === c.activeId)
+    : null;
+  return (active ? active.label + ' · ' : '') + (c.model || '本地模型');
+}
+
+/** 首屏 @ 模式的上下文胶囊：仅在真的有活动标签时显示，点它可切回普通对话 */
+function syncAiHeroContext() {
+  const hero = $('aiHero');
+  const chip = $('aiHeroContext');
+  if (!hero || !chip) return;
+  const pageMode = (hero.dataset.mode || 'page') === 'page';
+  const tab = pageMode && typeof activeTab === 'function' ? activeTab() : null;
+  // 起始页标签本身不是“当前网页”，不能拿它当 AI 上下文
+  const usable = tab && tab.kind !== 'start' ? tab : null;
+  const label = usable ? String(usable.title || usable.url || '').trim() : '';
+  chip.hidden = !label;
+  chip.textContent = label ? '@ ' + label : '';
+  chip.title = label || '';
+}
+
+/** 起始页模型胶囊随配置就地更新，不进 startPageSig 以免整页重绘 */
+function syncAiHeroModel() {
+  const el = $('aiHeroModel');
+  if (el) {
+    el.textContent = aiModelLabel();
+    el.title = aiChatCfgCache?.ready ? '点击切换已保存的模型' : '点击配置 AI 模型';
+  }
+  const pill = $('aiChatModelPill');
+  if (pill) {
+    pill.textContent = aiModelLabel();
+    pill.classList.toggle('ready', !!(aiChatCfgCache && aiChatCfgCache.ready));
+  }
+  if (typeof syncAiHeroContext === 'function') syncAiHeroContext();
+  const stat = $('acctAiStat');
+  if (stat)
+    stat.textContent = aiChatCfgCache?.ready
+      ? '已配置模型 · 密钥仅存本机'
+      : '未配置模型 · 密钥仅存本机';
+}
+
+/** 对话历史：本地会话来自主进程；云端只是诚实占位，不假装已同步 */
+function renderAiHistoryList() {
+  const list = $('aiHistoryList');
+  if (!list) return;
+  const cloud = aiHistoryScope === 'cloud';
+  const search = $('aiHistorySearch');
+  if (search) search.disabled = cloud;
+  const scopeLabel = $('aiHistoryScope');
+  if (scopeLabel) scopeLabel.textContent = cloud ? '云端对话' : '本地对话';
+  const foot = document.querySelector('.ai-history__foot');
+  if (foot) foot.textContent = cloud ? '云同步未启用 · 历史只在本机' : '本地会话 · 不上传';
+  list.textContent = '';
+  if (cloud) {
+    const empty = document.createElement('div');
+    empty.className = 'ai-history__empty';
+    empty.innerHTML =
+      '<b>云同步尚未启用</b><span>对话历史只保存在这台设备上，不会在这里出现。</span>';
+    list.appendChild(empty);
+    return;
+  }
+  const q = (search?.value || '').trim().toLowerCase();
+  const all = (aiChatConvs && aiChatConvs.conversations) || [];
+  const count = $('aiHistoryCount');
+  if (count) count.textContent = String(all.length);
+  const items = all.filter(
+    (c) =>
+      !q ||
+      String(c.title || '')
+        .toLowerCase()
+        .includes(q),
+  );
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'ai-history__empty';
+    empty.textContent = q ? '没有匹配的对话' : '还没有对话，点右上角 + 新建。';
+    list.appendChild(empty);
+    return;
+  }
+  for (const c of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ai-history__item' + (c.id === aiChatActiveId ? ' active' : '');
+    btn.dataset.id = c.id;
+    const title = document.createElement('span');
+    title.className = 'ai-history__title';
+    title.textContent = c.title || '新对话';
+    const meta = document.createElement('span');
+    meta.className = 'ai-history__meta';
+    const bits = [];
+    if (c.running) bits.push('正在回复');
+    else bits.push(c.messageCount ? c.messageCount + ' 条消息' : '今天');
+    if (c.workEnabled) bits.push('工作模式');
+    meta.textContent = bits.join(' · ');
+    btn.append(title, meta);
+    const unread = aiConvUnread.get(c.id) || 0;
+    if (unread && c.id !== aiChatActiveId) {
+      const badge = document.createElement('span');
+      badge.className = 'ai-history__badge';
+      badge.textContent = String(unread);
+      badge.title = unread + ' 条新消息';
+      btn.appendChild(badge);
+    }
+    list.appendChild(btn);
+  }
+}
+
+/** 左侧栏项目群列表：复用会话列表视觉，点击切换群，状态来自内核 groups */
+function renderAiGroupList() {
+  const list = $('aiGroupList');
+  if (!list) return;
+  const groups = rtGroups();
+  list.textContent = '';
+  for (const g of groups) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ai-history__item ai-group-item' + (g.active ? ' active' : '');
+    btn.dataset.aiGroup = g.id;
+    const title = document.createElement('span');
+    title.className = 'ai-history__title';
+    title.textContent = g.name || '未命名项目群';
+    const meta = document.createElement('span');
+    meta.className = 'ai-history__meta';
+    const bits = [(g.memberCount || 0) + ' 位成员'];
+    if (g.running) bits.push('协作中');
+    else if (g.lastMessage) bits.push(String(g.lastMessage).slice(0, 24));
+    meta.textContent = bits.join(' · ');
+    btn.append(title, meta);
+    list.appendChild(btn);
+  }
+  const foot = $('aiGroupFoot');
+  if (foot) foot.hidden = false;
+}
+
+/** 妙招广场：在对话面板内展开/收起预置提问 */
+function toggleAiPalette(force) {
+  const box = $('aiPalette');
+  if (!box) return;
+  const willOpen = typeof force === 'boolean' ? force : box.hidden;
+  box.hidden = !willOpen;
+  if (!willOpen) return;
+  if (!box.dataset.built) {
+    box.innerHTML = AI_PROMPT_PRESETS.map(
+      (p, i) =>
+        '<button class="ai-palette__item" type="button" data-prompt-index="' +
+        i +
+        '"><b>' +
+        escapeHtml(p.title) +
+        '</b><span>' +
+        escapeHtml(p.text) +
+        '</span></button>',
+    ).join('');
+    box.dataset.built = '1';
+  }
+  const input = $('aiChatInput');
+  if (input) input.focus({ preventScroll: true });
+}
+
+/** O1 首屏提问的连锁叙事：丝带中心 → 顶栏 AI 图标，发射一枚一次性暖光点。 */
+function launchAiSpark() {
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const from = document.querySelector('.ai-hero__ink') || document.getElementById('aiHeroInput');
+  const to = document.getElementById('btnAiChat');
+  if (!from || !to) return;
+  const a = from.getBoundingClientRect();
+  const b = to.getBoundingClientRect();
+  const sx = a.left + a.width / 2;
+  const sy = a.top + a.height / 2;
+  const dx = b.left + b.width / 2 - sx;
+  const dy = b.top + b.height / 2 - sy;
+  const spark = document.createElement('div');
+  spark.className = 'ai-launch-spark';
+  spark.setAttribute('aria-hidden', 'true');
+  spark.style.left = sx + 'px';
+  spark.style.top = sy + 'px';
+  spark.style.setProperty('--dx', dx.toFixed(1) + 'px');
+  spark.style.setProperty('--dy', dy.toFixed(1) + 'px');
+  document.body.appendChild(spark);
+  // 顶栏图标错峰点亮：光点飞抵时（约 460ms）触发 ping
+  setTimeout(() => {
+    to.dataset.ping = '';
+    setTimeout(() => delete to.dataset.ping, 660);
+  }, 440);
+  const clear = () => spark.remove();
+  spark.addEventListener('animationend', clear);
+  setTimeout(clear, 900);
+}
+
+/** 起始页 AI 输入框：直接把问题送进右侧对话面板 */
+async function submitAiHero(text, withPage) {
+  const q = String(text || '').trim();
+  if (!q) return;
+  // O1 提交连锁叙事：首屏丝带收束成一枚光点飞向顶栏 AI 图标并点亮它。
+  // 纯叠加视觉层——与面板展开并行，不改交互时序；一次性元素，动画结束即移除。
+  launchAiSpark();
+  openAiChat();
+  enterAiChatFullscreen();
+  if (aiChatWithPage !== withPage) {
+    aiChatWithPage = !!withPage;
+    syncAiChatComposer();
+  }
+  const input = $('aiChatInput');
+  if (input) input.value = q;
+  await aiChatSendCurrent();
+}
+
+/** 对话条：可切换 / 新建 / 重命名 / 删除；执行中的对话锁住切换 */
+function renderAiConvBar() {
+  const bar = $('aiConvBar');
+  if (!bar) return;
+  const list = (aiChatConvs && aiChatConvs.conversations) || [];
+  bar.textContent = '';
+  const tabs = document.createElement('div');
+  tabs.className = 'ai-conv-tabs';
+  for (const c of list) {
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'ai-conv-chip' + (c.id === aiChatActiveId ? ' active' : '');
+    chip.dataset.id = c.id;
+    const unread = aiConvUnread.get(c.id) || 0;
+    const used = c.usage ? (Number(c.usage.prompt) || 0) + (Number(c.usage.completion) || 0) : 0;
+    chip.title =
+      c.title +
+      (used ? ` · 已用 ${used >= 1000 ? (used / 1000).toFixed(1) + 'k' : used} tokens` : '') +
+      (unread ? ' · ' + unread + ' 条新消息' : '');
+    const name = document.createElement('span');
+    name.className = 'ai-conv-name';
+    name.textContent = c.title;
+    chip.appendChild(name);
+    if (c.running) {
+      const dot = document.createElement('span');
+      dot.className = 'ai-conv-busy';
+      dot.title = '执行中（不可切换）';
+      chip.appendChild(dot);
+    }
+    if (unread && c.id !== aiChatActiveId) {
+      const badge = document.createElement('span');
+      badge.className = 'ai-conv-unread';
+      badge.textContent = String(unread);
+      chip.appendChild(badge);
+    }
+    tabs.appendChild(chip);
+  }
+  bar.appendChild(tabs);
+  const actions = document.createElement('div');
+  actions.className = 'ai-conv-actions';
+  const add = document.createElement('button');
+  add.className = 'icon-btn';
+  add.type = 'button';
+  add.id = 'aiConvAdd';
+  add.title = '新建对话';
+  add.textContent = '+';
+  actions.appendChild(add);
+  const full = document.createElement('button');
+  full.className = 'icon-btn' + (aiChatFullscreen ? ' on' : '');
+  full.type = 'button';
+  full.id = 'aiConvFull';
+  full.title = aiChatFullscreen ? '退出全屏对话' : '全屏对话工作';
+  full.textContent = aiChatFullscreen ? '⤡' : '⤢';
+  actions.appendChild(full);
+  bar.appendChild(actions);
+
+  tabs.addEventListener('click', (e) => {
+    const chip = e.target.closest('.ai-conv-chip');
+    if (!chip) return;
+    void switchAiConversation(chip.dataset.id);
+  });
+  // 双击重命名
+  tabs.addEventListener('dblclick', (e) => {
+    const chip = e.target.closest('.ai-conv-chip');
+    if (chip) void renameAiConversation(chip.dataset.id);
+  });
+  // 右键删除
+  tabs.addEventListener('contextmenu', (e) => {
+    const chip = e.target.closest('.ai-conv-chip');
+    if (!chip) return;
+    e.preventDefault();
+    void removeAiConversation(chip.dataset.id);
+  });
+  add.addEventListener('click', () => void createAiConversation());
+  full.addEventListener('click', () => toggleAiChatFullscreen());
+  // 单测会把本函数抠到隔离沙箱里跑，缺失的历史栏渲染钩子要可降级
+  if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
+}
+
+async function switchAiConversation(convId) {
+  if (!convId || convId === aiChatActiveId) return;
+  if (!window.omnibox || typeof window.omnibox.aiChatConvSwitch !== 'function') {
+    toast('Web 演示：对话切换仅在桌面端可用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.aiChatConvSwitch(convId);
+    if (r && r.ok === false) {
+      toast(r.error || '无法切换对话');
+      return;
+    }
+    aiConvUnread.delete(convId);
+    await refreshAiChatConvs();
+    await loadActiveConversation();
+  } catch (e) {
+    toast('切换失败：' + (e?.message || e));
+  }
+}
+
+/** 新建对话后回到起始页 AI 画面：不打开只有标题文字的空聊天面板 */
+function showAiHomeForNewConversation() {
+  if (aiChatFullscreen) exitAiChatFullscreen();
+  if (isAiChatOpen()) closeAiChat();
+  const current = typeof activeTab === 'function' ? activeTab() : null;
+  if (!current || current.kind !== 'start') {
+    const start = (state.tabs || []).find((t) => t.kind === 'start');
+    if (start) activateTab(start.id);
+    else createTab({});
+  }
+  applyStartView('ai');
+  const heroInput = $('aiHeroInput');
+  if (heroInput) {
+    heroInput.value = '';
+    heroInput.focus({ preventScroll: true });
+  }
+  const scroller = document.querySelector('#startPage .start__scroll');
+  if (scroller) scroller.scrollTop = 0;
+}
+
+async function createAiConversation(opts = {}) {
+  if (!window.omnibox || typeof window.omnibox.aiChatConvCreate !== 'function') {
+    toast('Web 演示：新建对话仅在桌面端可用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.aiChatConvCreate('新对话');
+    if (r && r.ok === false) {
+      toast(r.error || '无法新建对话');
+      return;
+    }
+    await refreshAiChatConvs();
+    await loadActiveConversation();
+    // 新对话默认展示带美术特效的主页，不再打开只有「新对话」文字的空聊天面板
+    if (opts.showHome !== false) {
+      showAiHomeForNewConversation();
+      return;
+    }
+    const input = $('aiChatInput');
+    if (input) input.focus();
+  } catch (e) {
+    toast('新建失败：' + (e?.message || e));
+  }
+}
+
+async function renameAiConversation(convId) {
+  const c = (aiChatConvs?.conversations || []).find((x) => x.id === convId);
+  const name = window.prompt('重命名对话', c ? c.title : '');
+  if (name == null) return;
+  try {
+    await window.omnibox.aiChatConvRename(convId, name);
+    await refreshAiChatConvs();
+  } catch (e) {}
+}
+
+async function removeAiConversation(convId) {
+  const c = (aiChatConvs?.conversations || []).find((x) => x.id === convId);
+  if (!window.confirm('删除对话「' + (c ? c.title : '') + '」？此操作不可撤销。')) return;
+  try {
+    const r = await window.omnibox.aiChatConvRemove(convId);
+    if (r && r.ok === false) {
+      toast(r.error || '无法删除对话');
+      return;
+    }
+    aiConvUnread.delete(convId);
+    await refreshAiChatConvs();
+    await loadActiveConversation();
+  } catch (e) {
+    toast('删除失败：' + (e?.message || e));
+  }
+}
+
+/** 切换对话后：清空镜像日志（主进程历史不回放，避免重复），重置流式条目 */
+async function loadActiveConversation() {
+  if (typeof agentStepEntries?.clear === 'function') agentStepEntries.clear();
+  aiChatRefs.length = 0;
+  renderAiChatRefs();
+  aiChatLog.length = 0;
+  aiChatStreamEntry = null;
+  aiChatRunning = false;
+  const st = aiChatConvs?.active;
+  aiChatWork = !!(st && st.workEnabled);
+  syncAiChatComposer();
+  syncAiChatButton();
+  const sub = $('aiChatSub');
+  if (sub) sub.textContent = (st?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
+  renderAiChatLog();
+  // 清掉上一个对话遗留的标签特效
+  clearAiLinkedTabs();
+}
+
+/** 全屏对话：给根容器加 class，让原生视图让位；网页特效仍在标签栏可见 */
+function setAiChatFullscreen(on) {
+  // 互斥：进入 AI 全屏先退出工作台全屏（反向退出不回调本函数，不会循环）
+  if (on && workbenchHomeOpen) setWorkbenchHome(false);
+  aiChatFullscreen = !!on;
+  document.body.classList.toggle('ai-chat-fullscreen', aiChatFullscreen);
+  // 全屏工作区固定显示左侧对话列表：之前手动收起后，侧栏上半截看起来像被顶栏截断。
+  if (aiChatFullscreen) {
+    const side = $('aiHistory');
+    if (side) side.classList.remove('collapsed');
+  }
+  const full = $('aiConvFull');
+  if (full) {
+    full.classList.toggle('on', aiChatFullscreen);
+    full.title = aiChatFullscreen ? '退出全屏对话' : '全屏对话工作';
+    full.textContent = aiChatFullscreen ? '⤡' : '⤢';
+  }
+  syncStageBounds();
+}
+
+function toggleAiChatFullscreen() {
+  setAiChatFullscreen(!aiChatFullscreen);
+}
+
+/** 主页 AI 模式发问后直接铺满工作区：进全屏、展开历史栏，输入框保持可用 */
+function enterAiChatFullscreen() {
+  if (!isAiChatOpen()) openAiChat();
+  if (!aiChatFullscreen) setAiChatFullscreen(true);
+  const side = $('aiHistory');
+  if (side) side.classList.remove('collapsed');
+}
+
+/** 退出全屏对话态：关侧栏/切到会整块盖住内容区的浮层前调用，避免状态残留 */
+function exitAiChatFullscreen() {
+  if (!aiChatFullscreen) return;
+  aiChatFullscreen = false;
+  document.body.classList.remove('ai-chat-fullscreen');
+  const full = $('aiConvFull');
+  if (full) {
+    full.classList.remove('on');
+    full.title = '全屏对话工作';
+    full.textContent = '⤢';
+  }
+}
+
+/* ---- 被 AI 操作的网页标签特效 ---- */
+
+/** 给标签栏的对应标签加 data 标记；renderTabs 时会带上这个标记 */
+function applyAiLinkedTab(entry) {
+  if (!entry || !entry.tabId) return;
+  aiLinkedTabs.set(String(entry.tabId), entry);
+  const el = tabEls.get(String(entry.tabId));
+  if (el && el.root) {
+    el.root.dataset.aiLinked = '1';
+    el.root.title = (el.root.title || '') + ' · AI 对话已读取/操作';
+  }
+}
+
+function clearAiLinkedTabs() {
+  aiLinkedTabs.clear();
+  for (const [id, el] of tabEls) {
+    if (el && el.root) delete el.root.dataset.aiLinked;
+  }
+}
+
+/** 侧栏开合：与抽屉不同，网页留在左边继续可见（contentLayoutNow 会让位） */
+function isAiChatOpen() {
+  const side = $('chatSide');
+  return !!(side && !side.hidden);
+}
+
+function openAiChat() {
+  const side = $('chatSide');
+  if (!side) return;
+  side.hidden = false;
+  syncChatSideOffset();
+  renderAiChatPanel($('chatSideBody'));
+  syncStageBounds();
+  const input = $('aiChatInput');
+  if (input) input.focus();
+}
+
+function closeAiChat() {
+  const side = $('chatSide');
+  if (side) side.hidden = true;
+  exitAiChatFullscreen();
+  syncStageBounds();
+  syncAiChatButton();
+}
+
+/** 追加/更新聊天流；面板开着时原位更新 DOM，关着就只记账（按钮上有活动点） */
+function pushAiChatEntry(entry) {
+  aiChatLog.push(entry);
+  if (isAiChatOpen()) {
+    const log = $('aiChatLog');
+    if (log) {
+      const node = aiChatNode(entry);
+      // R2 弹性落位：仅对新追加的消息打标记；renderAiChatLog 全量重建时不带此标记
+      if (node && node.classList.contains('rt-bubble-row')) node.dataset.fresh = '';
+      log.appendChild(node);
+      aiChatScrollToEnd();
+    }
+  }
+  syncAiChatButton();
+}
+
+function aiChatNode(entry) {
+  const row = document.createElement('div');
+  if (entry.kind === 'user') {
+    row.className = 'rt-bubble-row right';
+    const main = document.createElement('div');
+    main.className = 'rt-bubble-main';
+    if (entry.page) {
+      const ref = document.createElement('div');
+      ref.className = 'ai-page-ref';
+      ref.textContent = '📄 ' + entry.page;
+      ref.title = entry.page;
+      main.appendChild(ref);
+    }
+    for (const item of Array.isArray(entry.refs) ? entry.refs : []) {
+      const ref = document.createElement('div');
+      ref.className = 'ai-page-ref ai-page-ref--file' + (item.error ? ' error' : '');
+      ref.textContent = (item.kind === 'folder' ? '▣ ' : '▤ ') + (item.name || item.path);
+      ref.title = item.path + (item.error ? ' · ' + item.error : '');
+      main.appendChild(ref);
+    }
+    const bubble = document.createElement('div');
+    bubble.className = 'rt-bubble';
+    bubble.textContent = entry.text;
+    main.appendChild(bubble);
+    row.appendChild(main);
+    return row;
+  }
+  if (entry.kind === 'action') {
+    row.className = 'ai-action ' + (entry.phase || 'run');
+    const icon = entry.phase === 'ok' ? '✓' : entry.phase === 'fail' ? '✗' : '▶';
+    row.textContent = icon + ' ' + entry.text + (entry.detail ? ' · ' + entry.detail : '');
+    return row;
+  }
+  if (entry.kind === 'confirm') {
+    const phase = entry.phase || 'pending';
+    // P2：等级来自 gate 真实能力判定；只读命令不会进闸，这里仅作防御性展示。
+    const write = entry.mutating !== false;
+    const cap = entry.level || (write ? 'write-user' : 'read');
+    const capText = {
+      read: '只读',
+      'write-sandbox': '沙箱写入',
+      network: '网络访问',
+      'write-user': '用户数据写入',
+      system: '系统级操作',
+    };
+    if (entry.id) row.dataset.cid = String(entry.id);
+    row.className =
+      'ai-confirm ' +
+      phase +
+      (write ? ' lv-write' : ' lv-readonly') +
+      ' cap-' +
+      cap.replace(/[^a-z-]/g, '') +
+      (phase === 'done' && entry.ok === false ? ' fail' : '');
+    const icon =
+      phase === 'done'
+        ? entry.ok === false
+          ? '✗'
+          : '✓'
+        : phase === 'expired'
+          ? '⏱'
+          : phase === 'running'
+            ? '◌'
+            : '⛨';
+    const status =
+      phase === 'pending'
+        ? '等待你确认'
+        : phase === 'expired'
+          ? '已过期，未执行'
+          : phase === 'running'
+            ? '执行中…'
+            : entry.ok === false
+              ? '已拒绝 / 失败'
+              : '已执行';
+    const head = document.createElement('div');
+    head.className = 'ai-confirm__head';
+    head.textContent = icon + ' 本机命令 · ' + status;
+    const level = document.createElement('span');
+    level.className = 'ai-confirm__level';
+    level.textContent =
+      (capText[cap] || (write ? '写入' : '只读')) + (entry.escalated ? ' · 已升级' : '');
+    head.appendChild(level);
+    if ((entry.source && entry.source !== 'local') || (entry.origin && entry.origin !== 'ui')) {
+      const origin = document.createElement('span');
+      origin.className = 'ai-confirm__source';
+      origin.textContent =
+        entry.source && entry.source !== 'local'
+          ? entry.source === 'plugin'
+            ? '插件'
+            : entry.source === 'mcp'
+              ? 'MCP'
+              : entry.source === 'bundled'
+                ? '内置插件'
+                : entry.source
+          : entry.origin === 'http'
+            ? 'HTTP 通道'
+            : entry.origin === 'cli'
+              ? '命令行'
+              : entry.origin === 'mcp'
+                ? 'MCP 通道'
+                : entry.origin;
+      head.appendChild(origin);
+    }
+    row.appendChild(head);
+    const cmd = document.createElement('div');
+    cmd.className = 'ai-confirm__cmd';
+    const cmdText = entry.cmdText || entry.label || entry.cmd || '';
+    cmd.title = cmdText;
+    // 命令高亮：首个 token 是应用名，用品牌色点出；其余保持等宽原文，不改语义。
+    const tokens = String(cmdText).split(/\s+/).filter(Boolean);
+    if (tokens.length > 1) {
+      const appToken = document.createElement('span');
+      appToken.className = 'ai-confirm__cmd-app';
+      appToken.textContent = tokens[0];
+      cmd.appendChild(appToken);
+      cmd.appendChild(document.createTextNode(' ' + tokens.slice(1).join(' ')));
+    } else {
+      cmd.textContent = cmdText;
+    }
+    row.appendChild(cmd);
+    const details = [];
+    if (entry.argvPreview) details.push('参数：' + entry.argvPreview);
+    if (entry.reason) details.push(entry.reason);
+    if (entry.expiresAt && phase === 'pending') details.push('限时确认，过期自动作废');
+    if (details.length) {
+      const detail = document.createElement('div');
+      detail.className = 'ai-confirm__detail';
+      detail.textContent = details.join(' · ');
+      row.appendChild(detail);
+    }
+    if (phase === 'pending') {
+      const actions = document.createElement('div');
+      actions.className = 'ai-confirm__actions';
+      const ok = document.createElement('button');
+      ok.type = 'button';
+      ok.className = 'ai-confirm__ok';
+      ok.textContent = '确认执行';
+      ok.addEventListener('click', async () => {
+        if (!window.omnibox || typeof window.omnibox.cliConfirm !== 'function') return;
+        ok.disabled = true;
+        no.disabled = true;
+        try {
+          await window.omnibox.cliConfirm(entry.id, true, undefined, entry.token);
+        } catch (e) {
+          toast('确认失败：' + (e?.message || e));
+        }
+      });
+      const no = document.createElement('button');
+      no.type = 'button';
+      no.className = 'ai-confirm__no';
+      no.textContent = '拒绝';
+      no.addEventListener('click', async () => {
+        if (!window.omnibox || typeof window.omnibox.cliReject !== 'function') return;
+        ok.disabled = true;
+        no.disabled = true;
+        try {
+          await window.omnibox.cliReject(entry.id, '面板拒绝');
+        } catch (e) {
+          toast('拒绝失败：' + (e?.message || e));
+        }
+      });
+      // P2 分级授权：默认「仅本次」；用户可显式授权同一命令在本次会话内免确认。
+      // 能力被升级过的命令不提供会话授权，避免用一次点击关掉升级保护。
+      if (!entry.escalated) {
+        const session = document.createElement('button');
+        session.type = 'button';
+        session.className = 'ai-confirm__session';
+        session.textContent = '本次会话内不再询问';
+        session.addEventListener('click', async () => {
+          if (!window.omnibox || typeof window.omnibox.cliConfirm !== 'function') return;
+          ok.disabled = true;
+          no.disabled = true;
+          session.disabled = true;
+          try {
+            await window.omnibox.cliConfirm(entry.id, true, 'session', entry.token);
+          } catch (e) {
+            toast('授权失败：' + (e?.message || e));
+          }
+        });
+        actions.appendChild(session);
+      }
+      actions.appendChild(ok);
+      actions.appendChild(no);
+      row.appendChild(actions);
+    }
+    return row;
+  }
+  if (entry.kind === 'notice' || entry.kind === 'error') {
+    row.className = 'rt-bubble-sys' + (entry.kind === 'error' ? ' error' : '');
+    row.textContent = entry.text;
+    return row;
+  }
+  // ai 气泡
+  row.className = 'rt-bubble-row';
+  const main = document.createElement('div');
+  main.className = 'rt-bubble-main';
+  const bubble = document.createElement('div');
+  bubble.className = 'rt-bubble ai-bubble';
+  bubble.textContent = entry.text || '…';
+  main.appendChild(bubble);
+  row.appendChild(main);
+  return row;
+}
+
+function aiChatScrollToEnd() {
+  const log = $('aiChatLog');
+  if (log) log.scrollTop = log.scrollHeight;
+}
+
+function renderAiChatLog() {
+  const log = $('aiChatLog');
+  if (!log) return;
+  log.textContent = '';
+  if (!aiChatLog.length) {
+    const empty = document.createElement('div');
+    empty.className = 'ai-empty';
+    empty.innerHTML =
+      '<div class="ai-empty__ring" aria-hidden="true"><i></i><i></i></div>' +
+      '<h2 class="ai-empty__title">此刻，问我任何事</h2>' +
+      '<button class="ai-empty__hint" id="aiEmptyPageHint" type="button"></button>';
+    log.appendChild(empty);
+    const hint = $('aiEmptyPageHint');
+    if (hint) {
+      hint.textContent = aiChatWithPage ? '已引用当前页 · 点击关闭' : '未引用当前页 · 点击开启';
+      hint.addEventListener('click', () => {
+        aiChatWithPage = !aiChatWithPage;
+        syncAiChatComposer();
+        renderAiChatLog();
+      });
+    }
+    return;
+  }
+  for (const entry of aiChatLog) log.appendChild(aiChatNode(entry));
+  aiChatScrollToEnd();
+}
+
+/** R4 引用溯源：从用户消息的 @当前页芯片到答案气泡画一条一次性暖线（纯装饰 SVG，零 rAF） */
+function drawAiRefWire() {
+  const log = $('aiChatLog');
+  if (!log || !isAiChatOpen()) return;
+  log.querySelector('.ai-ref-wire')?.remove();
+  const rows = log.querySelectorAll('.rt-bubble-row:not(.right)');
+  const bubble = rows.length ? rows[rows.length - 1].querySelector('.ai-bubble') : null;
+  const chips = log.querySelectorAll('.ai-page-ref');
+  const chip = chips.length ? chips[chips.length - 1] : null;
+  if (!bubble || !chip) return;
+  const lr = log.getBoundingClientRect();
+  const cr = chip.getBoundingClientRect();
+  const br = bubble.getBoundingClientRect();
+  const offX = log.scrollLeft - lr.left;
+  const offY = log.scrollTop - lr.top;
+  const toX = br.left + offX + 8;
+  const chipLeft = cr.left + offX;
+  const chipRight = cr.right + offX;
+  const fromX = Math.abs(toX - chipLeft) < Math.abs(toX - chipRight) ? chipLeft : chipRight;
+  const fromY = cr.top + cr.height / 2 + offY;
+  const toY = br.top + 12 + offY;
+  if (![fromX, fromY, toX, toY].every(Number.isFinite)) return;
+  const w = Math.max(log.scrollWidth, toX + 16, fromX + 16);
+  const h = Math.max(log.scrollHeight, fromY + 16, toY + 16);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'ai-ref-wire');
+  svg.setAttribute('width', String(w));
+  svg.setAttribute('height', String(h));
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(ns, 'path');
+  path.setAttribute('class', 'ai-ref-wire__path');
+  path.setAttribute('pathLength', '1');
+  const dir = toX >= fromX ? 1 : -1;
+  const bend = Math.max(24, Math.min(90, Math.abs(toX - fromX) / 2)) * dir;
+  path.setAttribute(
+    'd',
+    `M${fromX.toFixed(1)} ${fromY.toFixed(1)} C${(fromX + bend).toFixed(1)} ${fromY.toFixed(1)} ${(toX - bend).toFixed(1)} ${toY.toFixed(1)} ${toX.toFixed(1)} ${toY.toFixed(1)}`,
+  );
+  svg.appendChild(path);
+  log.appendChild(svg);
+}
+
+function syncAiChatButton() {
+  const btn = $('btnAiChat');
+  if (btn) btn.classList.toggle('ag-on', aiChatRunning || aiChatWork || isAiChatOpen());
+}
+
+/** 把真实运行状态映射到工作区动效：idle / thinking / streaming */
+function syncAiChatMotionState(force) {
+  const main = document.querySelector('.ai-main');
+  if (!main) return;
+  const next = force || (aiChatRunning ? (aiChatStreamEntry ? 'streaming' : 'thinking') : 'idle');
+  const prev = main.dataset.aiState;
+  if (prev !== next) main.dataset.aiState = next;
+  // Q2 完成收束：streaming/talking→idle 时打一次性标记，轨道双环收拢成点 + 暖色余辉淡出。
+  if ((prev === 'streaming' || prev === 'thinking') && next === 'idle') {
+    main.dataset.aiDone = '';
+    const clear = () => {
+      delete main.dataset.aiDone;
+      main.removeEventListener('animationend', clear);
+    };
+    main.addEventListener('animationend', clear);
+    setTimeout(clear, 900);
+  }
+}
+
+/**
+ * P3 命令面板：工作模式下显示本机已启用的命令应用、确认闸状态与急停/恢复。
+ * 数据只来自主进程 cli:apps / cli:state（真实探测结果），不伪造软件、不伪造云端。
+ */
+async function renderAiCliPanel() {
+  const box = $('aiCliPanel');
+  if (!box) return;
+  if (!aiChatWork) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  box.hidden = false;
+  box.innerHTML =
+    '<span class="ai-cli-panel__spin" aria-hidden="true">◌</span>' +
+    '<span class="ai-cli-panel__load">正在读取本机命令清单…</span>';
+  if (!window.omnibox || typeof window.omnibox.cliApps !== 'function') {
+    box.innerHTML = '<span class="ai-cli-panel__muted">Web 演示：命令面板仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const [apps, state, sec] = await Promise.all([
+      window.omnibox.cliApps(),
+      typeof window.omnibox.cliState === 'function'
+        ? window.omnibox.cliState()
+        : Promise.resolve(null),
+      typeof window.omnibox.cliSecurityState === 'function'
+        ? window.omnibox.cliSecurityState()
+        : Promise.resolve(null),
+    ]);
+    if (!aiChatWork || !$('aiCliPanel')) return;
+    const installed = Array.isArray(apps?.installed) ? apps.installed : [];
+    const appCount = installed.length;
+    const pluginList = Array.isArray(apps?.plugins?.installed) ? apps.plugins.installed : [];
+    const pluginCount = pluginList.filter((p) => p?.enabled !== false).length;
+    const mcpConnected = Array.isArray(apps?.mcp?.connected) ? apps.mcp.connected.length : 0;
+    const pending = state?.pending;
+    const halted = !!(state && state.halted);
+    const names = installed
+      .slice(0, 6)
+      .map((id) => escapeHtml(String(id)))
+      .join(' · ');
+    const rolled = !!(sec && sec.rolledBack);
+    const restricted = !!(sec && sec.restricted);
+    const badge = rolled
+      ? '<span class="ai-cli-panel__badge danger">已回滚 · 纯本地</span>'
+      : restricted
+        ? '<span class="ai-cli-panel__badge warn">写入受限 · ' +
+          escapeHtml(String(sec?.capabilityLabel || '')) +
+          '</span>'
+        : halted
+          ? '<span class="ai-cli-panel__badge danger">已急停</span>'
+          : pending
+            ? '<span class="ai-cli-panel__badge warn">待确认 · ' +
+              escapeHtml(String(pending.app || '')) +
+              '</span>'
+            : '<span class="ai-cli-panel__badge ok">就绪</span>';
+    const haltBtn = halted
+      ? '<button class="ai-cli-panel__btn" type="button" data-cli-action="resume">恢复执行</button>'
+      : '<button class="ai-cli-panel__btn danger" type="button" data-cli-action="halt">急停</button>';
+    box.innerHTML =
+      '<span class="ai-cli-panel__mark" aria-hidden="true">⌘</span>' +
+      '<span class="ai-cli-panel__label">本机命令</span>' +
+      badge +
+      '<span class="ai-cli-panel__apps">' +
+      names +
+      '</span>' +
+      '<span class="ai-cli-panel__count">' +
+      appCount +
+      ' 个应用' +
+      (pluginCount ? ' · ' + pluginCount + ' 个插件' : '') +
+      (mcpConnected ? ' · ' + mcpConnected + ' 个 MCP' : '') +
+      '</span>' +
+      haltBtn;
+  } catch (e) {
+    box.innerHTML =
+      '<span class="ai-cli-panel__muted">命令清单读取失败：' +
+      escapeHtml(String(e?.message || e)) +
+      '</span>';
+  }
+}
+
+/* 右下角扩展面板：插件 / MCP 的手动连接、调用与配置入口。
+   清单只来自主进程真实状态；外部工具输出仅作数据展示，不会进入对话上下文。 */
+let aiExtTarget = '';
+let aiExtLastId = '';
+let aiExtResult = '';
+let aiExtTab = 'install';
+let aiExtMcpDraft = {
+  id: '',
+  name: '',
+  transport: 'stdio',
+  command: '',
+  args: '',
+  url: '',
+  trusted: false,
+};
+let aiExtDocBound = false;
+
+/* 阶段3 长期记忆面板：纯调用 window.omnibox.aiChatMemory* 的本地审阅 / 写入 / 删除。
+   不碰对话正文，不发网络；写入来源恒为 user（主进程强制）。 */
+const AI_MEMORY_KINDS = [
+  ['preference', '偏好'],
+  ['project', '项目'],
+  ['task', '任务'],
+];
+const AI_MEMORY_TTL = [
+  [0, '永久'],
+  [30, '30 天'],
+  [90, '90 天'],
+  [365, '365 天'],
+];
+let aiMemoryDocBound = false;
+let aiMemoryClearArmed = false;
+let aiMemoryEditId = null;
+let aiMemoryPurgeArmed = false;
+let aiMemoryQuery = '';
+let aiMemoryNotice = '';
+let aiMemoryItemsById = new Map();
+
+function aiMemoryKindLabel(kind) {
+  const hit = AI_MEMORY_KINDS.find(([k]) => k === kind);
+  return hit ? hit[1] : String(kind || '');
+}
+
+function aiMemoryTtlLabel(days) {
+  const hit = AI_MEMORY_TTL.find(([d]) => d === Number(days));
+  return hit ? hit[1] : '永久';
+}
+
+function resetAiMemoryTransient() {
+  aiMemoryClearArmed = false;
+  aiMemoryEditId = null;
+  aiMemoryPurgeArmed = false;
+  aiMemoryQuery = '';
+  aiMemoryNotice = '';
+}
+
+async function renderAiMemoryPanel() {
+  const box = $('aiMemoryPanel');
+  if (!box || box.hidden) return;
+  const empty = (msg) => '<div class="ai-ext-empty">' + escapeHtml(msg) + '</div>';
+  if (!window.omnibox || typeof window.omnibox.aiChatMemoryList !== 'function') {
+    box.innerHTML = empty('Web 演示：长期记忆仅在桌面端可用');
+    return;
+  }
+  box.innerHTML = empty('正在读取本机记忆…');
+  try {
+    const tasks = [window.omnibox.aiChatMemoryList(), window.omnibox.aiChatMemoryStats()];
+    if (aiMemoryQuery) tasks.push(window.omnibox.aiChatMemoryRecall(aiMemoryQuery, undefined, 8));
+    const [listRes, stats, recallRes] = await Promise.all(tasks);
+    if (!box || box.hidden) return;
+    if (!listRes || listRes.ok === false) {
+      box.innerHTML = empty((listRes && listRes.error) || '读取记忆失败');
+      return;
+    }
+    const items = Array.isArray(listRes.items) ? listRes.items : [];
+    aiMemoryItemsById = new Map(items.map((item) => [String(item.id), item]));
+    const total = Number(stats?.total) || items.length;
+    const max = Number(stats?.max) || 200;
+    const archived = Number(stats?.archived) || 0;
+    const editing = aiMemoryEditId ? aiMemoryItemsById.get(aiMemoryEditId) : null;
+    const ttlValue = editing ? Number(editing.ttlDays) || 0 : 0;
+    const rows = items.length
+      ? items
+          .map((m) => {
+            const hits = Number(m.recallCount) || 0;
+            return (
+              '<div class="ai-ext-item ai-memory-item">' +
+              '<span class="ai-ext-item__name">' +
+              '<em>' +
+              escapeHtml(aiMemoryKindLabel(m.kind)) +
+              '</em> ' +
+              escapeHtml(String(m.text || '')) +
+              '</span>' +
+              '<span class="ai-ext-item__state">' +
+              escapeHtml(String(m.updatedAt || '')) +
+              ' · ' +
+              aiMemoryTtlLabel(m.ttlDays) +
+              (hits ? ' · 引用 ' + hits : '') +
+              (m.source === 'flush' ? ' · 自动沉淀' : '') +
+              '</span>' +
+              '<button class="ai-ext-item__btn" type="button" data-mem="edit" data-id="' +
+              escapeHtml(String(m.id)) +
+              '" title="更正这条记忆">更正</button>' +
+              '<button class="ai-ext-item__btn" type="button" data-mem="remove" data-id="' +
+              escapeHtml(String(m.id)) +
+              '" title="删除这条记忆">删除</button>' +
+              '</div>'
+            );
+          })
+          .join('')
+      : empty('还没有记忆。添加一条稳定偏好或项目事实，之后的新对话会自动参考。');
+    const opts = AI_MEMORY_KINDS.map(
+      ([k, label]) =>
+        '<option value="' +
+        k +
+        '"' +
+        (editing && editing.kind === k ? ' selected' : '') +
+        '>' +
+        label +
+        '</option>',
+    ).join('');
+    const ttlOpts = AI_MEMORY_TTL.map(
+      ([d, label]) =>
+        '<option value="' +
+        d +
+        '"' +
+        (d === ttlValue ? ' selected' : '') +
+        '>' +
+        label +
+        '</option>',
+    ).join('');
+    let recallHtml = '';
+    if (aiMemoryQuery) {
+      const rItems =
+        recallRes && recallRes.ok && Array.isArray(recallRes.items) ? recallRes.items : [];
+      recallHtml =
+        '<div class="ai-memory-recall">' +
+        '<div class="ai-ext-head"><b>试召回预览</b><span class="ai-ext-badge">' +
+        Number(recallRes?.tokens?.length || 0) +
+        ' 个词</span></div>' +
+        (rItems.length
+          ? rItems
+              .map(
+                (r) =>
+                  '<div class="ai-ext-item ai-memory-item">' +
+                  '<span class="ai-ext-item__name">' +
+                  escapeHtml(String(r.text || '')) +
+                  '</span>' +
+                  '<span class="ai-ext-item__state">' +
+                  Number(r.score || 0) +
+                  ' 分</span>' +
+                  '</div>',
+              )
+              .join('')
+          : empty('没有可召回的记忆')) +
+        '</div>';
+    }
+    box.innerHTML =
+      '<div class="ai-ext-head"><b>长期记忆</b>' +
+      '<span class="ai-ext-badge">' +
+      total +
+      ' / ' +
+      max +
+      (archived ? ' · 归档 ' + archived : '') +
+      '</span>' +
+      '<button class="ai-ext-close" type="button" data-mem="close" title="关闭" aria-label="关闭">×</button>' +
+      '</div>' +
+      '<div class="ai-ext-body">' +
+      '<div class="ai-ext-form">' +
+      '<select id="aiMemoryKind" class="ai-ext-input" aria-label="记忆类别">' +
+      opts +
+      '</select>' +
+      '<input id="aiMemoryText" class="ai-ext-input" type="text" maxlength="500" value="' +
+      (editing ? escapeHtml(String(editing.text || '')) : '') +
+      '" placeholder="例如：回答用简体中文；项目走 local-first" aria-label="记忆内容">' +
+      '<select id="aiMemoryTtl" class="ai-ext-input" aria-label="保存期限">' +
+      ttlOpts +
+      '</select>' +
+      '<button class="ai-ext-item__btn" type="button" data-mem="add" id="aiMemoryAdd">' +
+      (editing ? '保存更正' : '记住这条') +
+      '</button>' +
+      (editing
+        ? '<button class="ai-ext-item__btn" type="button" data-mem="cancel-edit">取消更正</button>'
+        : '') +
+      '<div class="ai-ext-empty" id="aiMemoryMsg" hidden></div>' +
+      '</div>' +
+      '<div class="ai-ext-form">' +
+      '<input id="aiMemoryQuery" class="ai-ext-input" type="text" maxlength="200" value="' +
+      escapeHtml(aiMemoryQuery) +
+      '" placeholder="试召回：输入问题看会引用哪些记忆" aria-label="试召回查询">' +
+      '<button class="ai-ext-item__btn" type="button" data-mem="recall">试召回</button>' +
+      '</div>' +
+      recallHtml +
+      rows +
+      (items.length
+        ? '<button class="ai-ext-item__btn" type="button" data-mem="clear" id="aiMemoryClear">' +
+          (aiMemoryClearArmed ? '确认清空全部？再点一次' : '清空全部记忆') +
+          '</button>'
+        : '') +
+      (archived
+        ? '<button class="ai-ext-item__btn" type="button" data-mem="purge">' +
+          (aiMemoryPurgeArmed ? '确认清理过期？再点一次' : '清理已过期') +
+          '</button>'
+        : '') +
+      '<div class="ai-ext-form">' +
+      '<button class="ai-ext-item__btn" type="button" data-mem="export">导出 JSON</button>' +
+      '<button class="ai-ext-item__btn" type="button" data-mem="import">导入 JSON</button>' +
+      '<input type="file" id="aiMemoryFile" accept="application/json,.json" hidden>' +
+      '</div>' +
+      '<div class="ai-ext-empty">仅保存在本机，不会上传。令牌 / Cookie / 大段正文会被拒绝。</div>' +
+      '</div>';
+    if (aiMemoryNotice) aiMemoryMsg(aiMemoryNotice);
+  } catch (e) {
+    if (box && !box.hidden) box.innerHTML = empty('读取失败：' + String(e?.message || e));
+  }
+}
+
+function aiMemoryMsg(text) {
+  aiMemoryNotice = String(text || '');
+  const el = $('aiMemoryMsg');
+  if (!el) return;
+  el.hidden = false;
+  el.textContent = aiMemoryNotice;
+}
+
+function bindAiMemoryOutside() {
+  if (aiMemoryDocBound) return;
+  aiMemoryDocBound = true;
+  const close = () => {
+    const box = $('aiMemoryPanel');
+    if (!box || box.hidden) return;
+    box.hidden = true;
+    const t = $('aiMemoryToggle');
+    t?.setAttribute('aria-expanded', 'false');
+    t?.classList.remove('on');
+    resetAiMemoryTransient();
+  };
+  document.addEventListener('click', (ev) => {
+    const box = $('aiMemoryPanel');
+    if (!box || box.hidden) return;
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+    const toggle = $('aiMemoryToggle');
+    if (path.includes(box) || (toggle && path.includes(toggle))) return;
+    if (box.contains(ev.target) || toggle?.contains(ev.target)) return;
+    close();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') close();
+  });
+}
+
+function bindAiMemoryPanel() {
+  const box = $('aiMemoryPanel');
+  box?.addEventListener('click', async (ev) => {
+    const btn = ev.target?.closest?.('[data-mem]');
+    if (!btn || !window.omnibox) return;
+    const act = btn.getAttribute('data-mem');
+    try {
+      if (act === 'close') {
+        $('aiMemoryToggle')?.click();
+        return;
+      }
+      if (act === 'cancel-edit') {
+        aiMemoryEditId = null;
+        aiMemoryNotice = '';
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'edit') {
+        const item = aiMemoryItemsById.get(btn.getAttribute('data-id'));
+        if (!item) return aiMemoryMsg('这条记忆已不在列表中');
+        aiMemoryEditId = String(item.id);
+        aiMemoryNotice = '正在更正：' + String(item.text || '').slice(0, 40);
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'add') {
+        const text = ($('aiMemoryText')?.value || '').trim();
+        const kind = $('aiMemoryKind')?.value || 'preference';
+        const ttlDays = Number($('aiMemoryTtl')?.value || 0);
+        if (!text) return aiMemoryMsg('先写点内容再记住');
+        const wasEdit = !!aiMemoryEditId;
+        const r = wasEdit
+          ? await window.omnibox.aiChatMemorySupersede(aiMemoryEditId, kind, text, ttlDays)
+          : await window.omnibox.aiChatMemoryAdd(kind, text, ttlDays);
+        if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '保存失败');
+        aiMemoryEditId = null;
+        aiMemoryNotice = wasEdit ? '已保存更正，旧值保留在归档历史' : '已记住';
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'remove') {
+        const r = await window.omnibox.aiChatMemoryRemove(btn.getAttribute('data-id'));
+        if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '删除失败');
+        aiMemoryNotice = '已删除';
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'recall') {
+        aiMemoryQuery = ($('aiMemoryQuery')?.value || '').trim();
+        if (!aiMemoryQuery) return aiMemoryMsg('先输入一个问题');
+        aiMemoryNotice = '';
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'clear') {
+        if (!aiMemoryClearArmed) {
+          aiMemoryClearArmed = true;
+          void renderAiMemoryPanel();
+          return;
+        }
+        const r = await window.omnibox.aiChatMemoryClear();
+        if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '清空失败');
+        aiMemoryNotice = '已清空全部记忆';
+        resetAiMemoryTransient();
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'purge') {
+        if (!aiMemoryPurgeArmed) {
+          aiMemoryPurgeArmed = true;
+          void renderAiMemoryPanel();
+          return;
+        }
+        const r = await window.omnibox.aiChatMemoryPurgeExpired();
+        if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '清理失败');
+        aiMemoryPurgeArmed = false;
+        aiMemoryNotice = '已清理 ' + Number(r.removed || 0) + ' 条过期记忆';
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'export') {
+        const r = await window.omnibox.aiChatMemoryExport();
+        if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '导出失败');
+        const blob = new Blob([JSON.stringify(r.payload, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'omnibox-memories-' + new Date().toISOString().slice(0, 10) + '.json';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        aiMemoryNotice = '已导出 JSON';
+        void renderAiMemoryPanel();
+        return;
+      }
+      if (act === 'import') {
+        $('aiMemoryFile')?.click();
+      }
+    } catch (e) {
+      aiMemoryMsg(String(e?.message || e));
+    }
+  });
+  box?.addEventListener('change', async (ev) => {
+    if (ev.target?.id !== 'aiMemoryFile') return;
+    const file = ev.target.files?.[0];
+    if (!file) return;
+    try {
+      const payload = JSON.parse(await file.text());
+      const r = await window.omnibox.aiChatMemoryImport(payload);
+      ev.target.value = '';
+      if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '导入失败');
+      aiMemoryNotice =
+        '已导入 ' + Number(r.added || 0) + ' 条，跳过 ' + Number(r.skipped || 0) + ' 条';
+      void renderAiMemoryPanel();
+    } catch (e) {
+      ev.target.value = '';
+      aiMemoryMsg('导入失败：' + String(e?.message || e));
+    }
+  });
+}
+
+/* 阶段4 本地定时任务折叠区：纯调用 window.omnibox.automation* 的本地审阅 / 添加 / 启停 / 立即运行 / 删除。
+   命令候选只作填写提示，最终一律由主进程技能绑定表校验；面板不拼原始命令、不碰确认闸。 */
+const AI_AUTOMATION_COMMANDS = [
+  ['sys-check:system', '系统信息（只读）', false, false],
+  ['sys-check:version', 'PowerShell 版本（只读）', false, false],
+  ['sys-check:files', '目录文件名（只读）', true, false],
+  ['doc-tools:pdf', '转 PDF（写，需确认）', true, true],
+  ['doc-tools:docx', '转 Word（写，需确认）', true, true],
+];
+const AI_AUTOMATION_STATUS = {
+  never: '未运行',
+  done: '已完成',
+  pending: '待确认',
+  failed: '失败',
+  missed: '漏跑跳过',
+};
+let aiAutoDocBound = false;
+let aiAutoRemoveArmed = '';
+let aiAutoMsgText = '';
+let aiAutoScheduleKind = 'every';
+let aiAutoDraft = {
+  name: '',
+  command: 'sys-check:system',
+  ref: '',
+  everyMin: '60',
+  at: '',
+  cron: '0 9 * * 1-5',
+  tz: 'Asia/Shanghai',
+  missed: 'skip',
+};
+
+function aiAutoCommandInfo(id) {
+  const hit = AI_AUTOMATION_COMMANDS.find(([value]) => value === id);
+  if (!hit) return { label: String(id || ''), ref: false, mutating: false };
+  return { label: hit[1], ref: hit[2], mutating: hit[3] };
+}
+
+function aiAutoScheduleLabel(job) {
+  const s = job?.schedule || {};
+  if (s.kind === 'once') {
+    const t = Number(s.at);
+    return Number.isFinite(t)
+      ? '一次性 · ' + new Date(t).toLocaleString('zh-CN', { hour12: false })
+      : '一次性';
+  }
+  if (s.kind === 'cron') {
+    return (
+      'Cron · ' +
+      String(s.expr || '') +
+      ' · ' +
+      String(s.tz || 'Asia/Shanghai') +
+      (s.missedPolicy === 'run' ? ' · 漏跑补一次' : '')
+    );
+  }
+  const min = Math.round(Number(s.everyMs || 0) / 60000);
+  return min > 0 ? '每 ' + min + ' 分钟' : '周期任务';
+}
+
+function aiAutoErr(r, fallback) {
+  return String(r?.error || r?.msg || fallback);
+}
+
+function readAiAutoDraft() {
+  const name = $('aiAutoName'),
+    command = $('aiAutoCommand'),
+    ref = $('aiAutoRef'),
+    every = $('aiAutoEvery'),
+    at = $('aiAutoAt'),
+    cron = $('aiAutoCron'),
+    tz = $('aiAutoTz'),
+    missed = $('aiAutoMissed'),
+    kind = $('aiAutoKind');
+  if (name) aiAutoDraft.name = name.value;
+  if (command) aiAutoDraft.command = command.value;
+  if (ref) aiAutoDraft.ref = ref.value;
+  if (every) aiAutoDraft.everyMin = every.value;
+  if (at) aiAutoDraft.at = at.value;
+  if (cron) aiAutoDraft.cron = cron.value;
+  if (tz) aiAutoDraft.tz = tz.value;
+  if (missed) aiAutoDraft.missed = missed.value;
+  if (kind) aiAutoScheduleKind = kind.value || 'every';
+}
+
+function aiAutoMsg(text) {
+  aiAutoMsgText = text;
+  void renderAiAutomationPanel();
+}
+
+/** 三个浮层互斥：打开一个新面板时收起其余两个，并清掉未完成的二次确认状态。 */
+function closeAiSidePanels(keepId) {
+  const panels = [
+    ['aiExtPanel', 'aiExtToggle'],
+    ['aiMemoryPanel', 'aiMemoryToggle'],
+    ['aiAutoPanel', 'aiAutoToggle'],
+  ];
+  for (const [panelId, toggleId] of panels) {
+    if (panelId === keepId) continue;
+    const box = $(panelId);
+    if (!box || box.hidden) continue;
+    box.hidden = true;
+    $(toggleId)?.setAttribute('aria-expanded', 'false');
+    $(toggleId)?.classList.remove('on');
+    if (panelId === 'aiMemoryPanel') resetAiMemoryTransient();
+    if (panelId === 'aiAutoPanel') {
+      aiAutoRemoveArmed = '';
+      aiAutoMsgText = '';
+    }
+  }
+}
+
+async function renderAiAutomationPanel() {
+  const box = $('aiAutoPanel');
+  if (!box || box.hidden) return;
+  const empty = (msg) => '<div class="ai-ext-empty">' + escapeHtml(msg) + '</div>';
+  if (!window.omnibox || typeof window.omnibox.automationList !== 'function') {
+    box.innerHTML = empty('Web 演示：定时任务仅在桌面端可用');
+    return;
+  }
+  box.innerHTML = empty('正在读取本机定时任务…');
+  try {
+    const [listRes, stats] = await Promise.all([
+      window.omnibox.automationList(),
+      window.omnibox.automationStats(),
+    ]);
+    if (!box || box.hidden) return;
+    if (!listRes || listRes.ok === false) {
+      box.innerHTML = empty(aiAutoErr(listRes, '读取定时任务失败'));
+      return;
+    }
+    const items = Array.isArray(listRes) ? listRes : [];
+    const total = Number(stats?.total) || items.length;
+    const max = Number(stats?.max) || 50;
+    const rows = items.length
+      ? items
+          .map((job) => {
+            const info = aiAutoCommandInfo(job.plugin + ':' + job.cmd);
+            const status =
+              AI_AUTOMATION_STATUS[job.lastStatus] || String(job.lastStatus || '未运行');
+            const badgeClass =
+              job.lastStatus === 'failed' ? ' danger' : job.lastStatus === 'done' ? ' ok' : '';
+            const id = escapeHtml(String(job.id));
+            return (
+              '<div class="ai-ext-item ai-auto-item">' +
+              '<span class="ai-ext-item__name">' +
+              '<em>' +
+              escapeHtml(info.label) +
+              (info.mutating ? ' · 到点进确认闸' : '') +
+              '</em>' +
+              escapeHtml(String(job.name || [job.plugin, job.cmd].join(':'))) +
+              '<small>' +
+              escapeHtml(aiAutoScheduleLabel(job)) +
+              (job.nextAt && job.enabled
+                ? ' · 下次 ' +
+                  escapeHtml(
+                    new Date(job.nextAt).toLocaleString('zh-CN', {
+                      timeZone: job.schedule?.tz || undefined,
+                      hour12: false,
+                    }),
+                  )
+                : '') +
+              '</small>' +
+              '</span>' +
+              '<span class="ai-ext-item__state' +
+              (job.enabled ? ' on' : '') +
+              '">' +
+              (job.enabled ? '运行中' : '已停用') +
+              '</span>' +
+              '<span class="ai-ext-badge' +
+              badgeClass +
+              '">' +
+              escapeHtml(status) +
+              '</span>' +
+              '<span class="ai-auto-actions">' +
+              '<button class="ai-ext-item__btn" type="button" data-auto="toggle" data-id="' +
+              id +
+              '" data-on="' +
+              (job.enabled ? '1' : '0') +
+              '">' +
+              (job.enabled ? '停用' : '启用') +
+              '</button>' +
+              (job.lastStatus === 'pending'
+                ? '<button class="ai-ext-item__btn" type="button" data-auto="confirm" data-id="' +
+                  id +
+                  '">去确认</button>'
+                : '') +
+              '<button class="ai-ext-item__btn" type="button" data-auto="run" data-id="' +
+              id +
+              '">立即执行</button>' +
+              '<button class="ai-ext-item__btn" type="button" data-auto="history" data-id="' +
+              id +
+              '">历史</button>' +
+              '<button class="ai-ext-item__btn" type="button" data-auto="remove" data-id="' +
+              id +
+              '">' +
+              (aiAutoRemoveArmed === job.id ? '确认删除？再点一次' : '删除') +
+              '</button>' +
+              '</span>' +
+              '</div>'
+            );
+          })
+          .join('')
+      : empty('还没有定时任务。可添加一条只读检查，或需要人工确认的写任务。');
+    const opts = AI_AUTOMATION_COMMANDS.map(
+      ([value, label, ref]) =>
+        '<option value="' +
+        value +
+        '"' +
+        (aiAutoDraft.command === value ? ' selected' : '') +
+        '>' +
+        escapeHtml(label + (ref ? ' · 可带 @引用' : '')) +
+        '</option>',
+    ).join('');
+    const kindOpts =
+      '<option value="every"' +
+      (aiAutoScheduleKind === 'every' ? ' selected' : '') +
+      '>周期</option>' +
+      '<option value="once"' +
+      (aiAutoScheduleKind === 'once' ? ' selected' : '') +
+      '>一次性</option>' +
+      '<option value="cron"' +
+      (aiAutoScheduleKind === 'cron' ? ' selected' : '') +
+      '>Cron</option>';
+    const scheduleInput =
+      aiAutoScheduleKind === 'once'
+        ? '<input id="aiAutoAt" class="ai-ext-input" type="datetime-local" aria-label="执行时间" value="' +
+          escapeHtml(aiAutoDraft.at) +
+          '">'
+        : aiAutoScheduleKind === 'cron'
+          ? '<div class="ai-ext-input-row">' +
+            '<input id="aiAutoCron" class="ai-ext-input" type="text" maxlength="120" placeholder="0 9 * * 1-5（分 时 日 月 周）" aria-label="cron 表达式" value="' +
+            escapeHtml(aiAutoDraft.cron) +
+            '">' +
+            '<input id="aiAutoTz" class="ai-ext-input" type="text" maxlength="64" placeholder="IANA 时区" aria-label="时区" value="' +
+            escapeHtml(aiAutoDraft.tz) +
+            '">' +
+            '<select id="aiAutoMissed" class="ai-ext-input" aria-label="漏跑策略">' +
+            '<option value="skip"' +
+            (aiAutoDraft.missed === 'skip' ? ' selected' : '') +
+            '>漏跑跳过</option>' +
+            '<option value="run"' +
+            (aiAutoDraft.missed === 'run' ? ' selected' : '') +
+            '>漏跑补一次</option>' +
+            '</select>' +
+            '</div>'
+          : '<input id="aiAutoEvery" class="ai-ext-input" type="number" min="1" max="43200" step="1" aria-label="间隔分钟" value="' +
+            escapeHtml(aiAutoDraft.everyMin) +
+            '">';
+    box.innerHTML =
+      '<div class="ai-ext-head"><b>定时任务</b>' +
+      '<span class="ai-ext-badge">' +
+      total +
+      ' / ' +
+      max +
+      '</span>' +
+      '<button class="ai-ext-close" type="button" data-auto="close" title="关闭" aria-label="关闭">×</button>' +
+      '</div>' +
+      '<div class="ai-ext-body">' +
+      '<div class="ai-ext-form">' +
+      '<input id="aiAutoName" class="ai-ext-input" type="text" maxlength="80" placeholder="任务名（可选）" aria-label="任务名" value="' +
+      escapeHtml(aiAutoDraft.name) +
+      '">' +
+      '<select id="aiAutoCommand" class="ai-ext-input" aria-label="定时执行的技能命令">' +
+      opts +
+      '</select>' +
+      '<input id="aiAutoRef" class="ai-ext-input" type="text" maxlength="80" placeholder="可选 @引用（仅支持的命令接受）" aria-label="引用参数" value="' +
+      escapeHtml(aiAutoDraft.ref) +
+      '">' +
+      '<div class="ai-ext-input-row"><select id="aiAutoKind" class="ai-ext-input" aria-label="调度类型">' +
+      kindOpts +
+      '</select>' +
+      scheduleInput +
+      '</div>' +
+      '<button class="ai-ext-item__btn" type="button" data-auto="add" id="aiAutoAdd">添加定时任务</button>' +
+      '</div>' +
+      (aiAutoMsgText
+        ? '<div class="ai-ext-empty" id="aiAutoMsg" aria-live="polite">' +
+          escapeHtml(aiAutoMsgText) +
+          '</div>'
+        : '') +
+      rows +
+      '<div class="ai-ext-empty">任务只引用已注册技能命令，存于本机。周期最短 1 分钟；cron 用 5 字段 + IANA 时区（默认 Asia/Shanghai），关机期间漏跑默认跳过不补跑。写任务到点进入确认闸，仍需你手动批准。</div>' +
+      '</div>';
+  } catch (e) {
+    if (box && !box.hidden) box.innerHTML = empty('读取失败：' + String(e?.message || e));
+  }
+}
+
+function bindAiAutomationOutside() {
+  if (aiAutoDocBound) return;
+  aiAutoDocBound = true;
+  const close = () => {
+    const box = $('aiAutoPanel');
+    if (!box || box.hidden) return;
+    box.hidden = true;
+    const t = $('aiAutoToggle');
+    t?.setAttribute('aria-expanded', 'false');
+    t?.classList.remove('on');
+    aiAutoRemoveArmed = '';
+    aiAutoMsgText = '';
+  };
+  document.addEventListener('click', (ev) => {
+    const box = $('aiAutoPanel');
+    if (!box || box.hidden) return;
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+    const toggle = $('aiAutoToggle');
+    if (path.includes(box) || (toggle && path.includes(toggle))) return;
+    if (box.contains(ev.target) || toggle?.contains(ev.target)) return;
+    close();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') close();
+  });
+}
+
+function bindAiAutomationPanel() {
+  const box = $('aiAutoPanel');
+  box?.addEventListener('click', async (ev) => {
+    const btn = ev.target?.closest?.('[data-auto]');
+    if (!btn || !window.omnibox) return;
+    readAiAutoDraft();
+    const act = btn.getAttribute('data-auto');
+    const id = btn.getAttribute('data-id');
+    try {
+      if (act === 'close') {
+        $('aiAutoToggle')?.click();
+        return;
+      }
+      if (act === 'add') {
+        const hit = AI_AUTOMATION_COMMANDS.find(([value]) => value === aiAutoDraft.command);
+        if (!hit) return aiAutoMsg('请选择可定时的技能命令');
+        const [plugin, cmd] = hit[0].split(':');
+        const argv = String(aiAutoDraft.ref || '')
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
+        let schedule;
+        if (aiAutoScheduleKind === 'once') {
+          const at = new Date(aiAutoDraft.at).getTime();
+          if (!Number.isFinite(at) || at <= Date.now()) return aiAutoMsg('请选一个未来的时间点');
+          schedule = { kind: 'once', at };
+        } else if (aiAutoScheduleKind === 'cron') {
+          const expr = String(aiAutoDraft.cron || '').trim();
+          if (expr.split(/\s+/).length !== 5)
+            return aiAutoMsg('cron 需要 5 个字段：分 时 日 月 周');
+          schedule = {
+            kind: 'cron',
+            expr,
+            tz: String(aiAutoDraft.tz || 'Asia/Shanghai').trim(),
+            missedPolicy: aiAutoDraft.missed === 'run' ? 'run' : 'skip',
+          };
+        } else {
+          const min = Number(aiAutoDraft.everyMin);
+          if (!Number.isInteger(min) || min < 1 || min > 43200)
+            return aiAutoMsg('周期需在 1 分钟 ~ 30 天之间');
+          schedule = { kind: 'every', everyMs: min * 60000 };
+        }
+        const r = await window.omnibox.automationAdd({
+          name: aiAutoDraft.name,
+          plugin,
+          cmd,
+          argv,
+          schedule,
+        });
+        if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '添加失败'));
+        aiAutoDraft.name = '';
+        aiAutoDraft.ref = '';
+        aiAutoRemoveArmed = '';
+        aiAutoMsgText =
+          '已添加：' +
+          (r.cmdText || [plugin, cmd, ...argv].join(' ')) +
+          (hit[3] ? '（写任务到点进确认闸，需手动批准）' : '');
+        void renderAiAutomationPanel();
+        return;
+      }
+      if (act === 'toggle') {
+        const r = await window.omnibox.automationToggle(id, btn.getAttribute('data-on') !== '1');
+        if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '启停失败'));
+        aiAutoRemoveArmed = '';
+        aiAutoMsgText = r.job?.enabled ? '任务已启用' : '任务已停用';
+        void renderAiAutomationPanel();
+        return;
+      }
+      if (act === 'run') {
+        const r = await window.omnibox.automationRun(id);
+        if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '执行失败'));
+        aiAutoRemoveArmed = '';
+        aiAutoMsgText =
+          r.status === 'pending'
+            ? '已触发：写操作进入 automation 确认闸，请在确认卡手动批准'
+            : '已执行一次（' + String(r.status || 'done') + '）';
+        void renderAiAutomationPanel();
+        return;
+      }
+      if (act === 'confirm') {
+        const card = document.querySelector('.ai-confirm.pending');
+        if (card && typeof card.scrollIntoView === 'function')
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        aiAutoMsgText =
+          '写任务在 automation 确认闸等待批准：请在对话区的确认卡点「允许」，面板不会替你确认。';
+        void renderAiAutomationPanel();
+        return;
+      }
+      if (act === 'history') {
+        const r = await window.omnibox.automationHistory(id, 5);
+        if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '读取历史失败'));
+        const rows = Array.isArray(r.items) ? r.items : [];
+        aiAutoMsgText = rows.length
+          ? '最近运行：' +
+            rows
+              .map(
+                (x) =>
+                  new Date(x.at).toLocaleString('zh-CN', { hour12: false }) +
+                  ' ' +
+                  (AI_AUTOMATION_STATUS[x.status] || String(x.status || '')) +
+                  (x.detail ? '（' + String(x.detail) + '）' : ''),
+              )
+              .join('；')
+          : '这条任务还没有运行记录';
+        void renderAiAutomationPanel();
+        return;
+      }
+      if (act === 'remove') {
+        if (aiAutoRemoveArmed !== id) {
+          aiAutoRemoveArmed = id;
+          void renderAiAutomationPanel();
+          return;
+        }
+        const r = await window.omnibox.automationRemove(id);
+        if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '删除失败'));
+        aiAutoRemoveArmed = '';
+        aiAutoMsgText = '任务已删除';
+        void renderAiAutomationPanel();
+      }
+    } catch (e) {
+      aiAutoMsg(String(e?.message || e));
+    }
+  });
+  box?.addEventListener('change', (ev) => {
+    if (ev.target?.id === 'aiAutoKind') {
+      readAiAutoDraft();
+      void renderAiAutomationPanel();
+    }
+  });
+}
+
+function bindAiExtOutside() {
+  if (aiExtDocBound) return;
+  aiExtDocBound = true;
+  const close = () => {
+    const box = $('aiExtPanel');
+    if (!box || box.hidden) return;
+    box.hidden = true;
+    const t = $('aiExtToggle');
+    t?.setAttribute('aria-expanded', 'false');
+    t?.classList.remove('on');
+  };
+  document.addEventListener('click', (ev) => {
+    const box = $('aiExtPanel');
+    if (!box || box.hidden) return;
+    // 切标签会同步重建面板 DOM，冒泡到这里时原按钮已脱离树；
+    // composedPath 保留派发时的祖先链，避免把面板内点击误判为外部点击。
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+    const toggle = $('aiExtToggle');
+    if (path.includes(box) || (toggle && path.includes(toggle))) return;
+    if (box.contains(ev.target) || toggle?.contains(ev.target)) return;
+    close();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') close();
+  });
+}
+
+async function renderAiExtPanel() {
+  const box = $('aiExtPanel');
+  if (!box || box.hidden) return;
+  const empty = (msg) => '<div class="ai-ext-empty">' + escapeHtml(msg) + '</div>';
+  if (!window.omnibox || typeof window.omnibox.cliToolList !== 'function') {
+    box.innerHTML = empty('Web 演示：扩展面板仅在桌面端可用');
+    return;
+  }
+  box.innerHTML = empty('正在读取本机扩展…');
+  try {
+    const cat = await window.omnibox.cliToolList();
+    if (!box || box.hidden) return;
+    const plugins = Array.isArray(cat?.plugins) ? cat.plugins : [];
+    const mcp = Array.isArray(cat?.mcp) ? cat.mcp : [];
+    const bundled = Array.isArray(cat?.bundled) ? cat.bundled : [];
+    const tools = [];
+    for (const p of bundled)
+      for (const c of p.commands || [])
+        tools.push({ ...c, kind: 'bundled', available: c.available !== false });
+    for (const p of plugins) for (const c of p.commands || []) tools.push({ ...c, kind: 'plugin' });
+    for (const s of mcp) for (const t of s.tools || []) tools.push({ ...t, kind: 'mcp' });
+    if (!aiExtTarget || !tools.some((t) => t.id === aiExtTarget)) aiExtTarget = tools[0]?.id || '';
+
+    const pluginRows = plugins.length
+      ? plugins
+          .map(
+            (p) =>
+              '<div class="ai-ext-item"><span class="ai-ext-item__name">' +
+              escapeHtml(String(p.name || p.id)) +
+              ' <em>' +
+              escapeHtml(String(p.id)) +
+              '</em></span><span class="ai-ext-item__state ' +
+              (p.enabled ? 'on' : '') +
+              '">' +
+              (p.enabled ? '已启用' : '已停用') +
+              '</span><button class="ai-ext-item__btn" type="button" data-ext="plugin-toggle" data-id="' +
+              escapeHtml(String(p.id)) +
+              '" data-on="' +
+              (p.enabled ? '1' : '0') +
+              '">' +
+              (p.enabled ? '停用' : '启用') +
+              '</button></div>',
+          )
+          .join('')
+      : empty('未安装插件 · 放到用户数据 plugins/ 目录后重新打开');
+
+    const mcpRows = mcp.length
+      ? mcp
+          .map(
+            (s) =>
+              '<div class="ai-ext-item"><span class="ai-ext-item__name">' +
+              escapeHtml(String(s.name || s.id)) +
+              ' <em>' +
+              escapeHtml(String(s.id)) +
+              '</em></span><span class="ai-ext-item__state ' +
+              (s.connected ? 'on' : '') +
+              '">' +
+              (s.connected ? '已连接 · ' + (s.tools || []).length + ' 工具' : '未连接') +
+              '</span><button class="ai-ext-item__btn" type="button" data-ext="mcp-connect" data-id="' +
+              escapeHtml(String(s.id)) +
+              '" data-on="' +
+              (s.connected ? '1' : '0') +
+              '">' +
+              (s.connected ? '断开' : '连接') +
+              '</button><button class="ai-ext-item__btn" type="button" data-ext="mcp-toggle" data-id="' +
+              escapeHtml(String(s.id)) +
+              '" data-on="' +
+              (s.enabled ? '1' : '0') +
+              '">' +
+              (s.enabled ? '停用' : '启用') +
+              '</button></div>',
+          )
+          .join('')
+      : empty('未配置 MCP 连接 · 点下方「MCP 配置」添加后再连接');
+
+    const chips = tools.length
+      ? tools
+          .map(
+            (t) =>
+              '<button class="ai-ext-tool' +
+              (t.id === aiExtTarget ? ' on' : '') +
+              '" type="button" data-ext="tool" data-id="' +
+              escapeHtml(String(t.id)) +
+              '" title="' +
+              escapeHtml(String(t.label || t.name)) +
+              '">' +
+              escapeHtml(String(t.label || t.name)) +
+              '<small>' +
+              (t.kind === 'mcp' ? 'MCP' : t.kind === 'bundled' ? '内置' : '插件') +
+              (t.available === false ? ' · 依赖未装' : '') +
+              '</small></button>',
+          )
+          .join('')
+      : empty('连接插件或 MCP 后即可在这里调用');
+
+    const rolled = !!cat?.rolledBack;
+    const badge = rolled
+      ? '<span class="ai-ext-badge danger">已回滚 · 纯本地</span>'
+      : '<span class="ai-ext-badge ok">就绪</span>';
+    const tabs = [
+      ['install', '安装'],
+      ['connect', '连接'],
+      ['call', '调用'],
+    ]
+      .map(
+        ([key, label]) =>
+          '<button class="ai-ext-tab' +
+          (aiExtTab === key ? ' on' : '') +
+          '" type="button" role="tab" aria-selected="' +
+          (aiExtTab === key ? 'true' : 'false') +
+          '" data-ext="tab" data-tab="' +
+          key +
+          '">' +
+          label +
+          '</button>',
+      )
+      .join('');
+
+    const missingDeps = [];
+    const installRows = bundled.length
+      ? bundled
+          .map((p) => {
+            const missing = Array.isArray(p.missing) ? p.missing : [];
+            for (const d of missing) if (!missingDeps.includes(d)) missingDeps.push(d);
+            return (
+              '<div class="ai-ext-item"><span class="ai-ext-item__name">' +
+              escapeHtml(String(p.name)) +
+              '</span><span class="ai-ext-item__state ' +
+              (p.available ? 'on' : '') +
+              '">' +
+              (p.available ? '可用' : '依赖未装') +
+              '</span>' +
+              (p.available
+                ? ''
+                : missing
+                    .map(
+                      (depId) =>
+                        '<button class="ai-ext-item__btn" type="button" data-ext="dep-install" data-id="' +
+                        escapeHtml(String(depId)) +
+                        '">安装依赖</button>',
+                    )
+                    .join('')) +
+              '</div>'
+            );
+          })
+          .join('')
+      : empty('暂无内置插件');
+    const installPane =
+      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">内置插件<span>' +
+      bundled.length +
+      ' 个' +
+      (missingDeps.length ? ' · ' + missingDeps.length + ' 项依赖待装' : '') +
+      '</span></div>' +
+      installRows +
+      '</div>' +
+      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">安装说明<span>本机完成</span></div>' +
+      '<div class="ai-ext-empty">内置插件随应用发布，无需安装。办公四件套与本地语音需要 LibreOffice / faster-whisper，点上方「安装依赖」在本机受控安装；本机插件把 manifest.json 放到用户数据 plugins/ 目录后自动读取。</div>' +
+      '</div>';
+
+    const connectPane =
+      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">本机插件<span>' +
+      plugins.length +
+      ' 个</span></div>' +
+      pluginRows +
+      '</div>' +
+      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">MCP 连接<span>' +
+      mcp.length +
+      ' 个</span></div>' +
+      mcpRows +
+      '</div>' +
+      '<div class="ai-ext-sec"><div class="ai-ext-sec__head">添加 MCP 连接<span>添加后需再点连接</span></div>' +
+      '<div class="ai-ext-form">' +
+      '<input id="extMcpId" type="text" maxlength="32" placeholder="id，如 notes" aria-label="MCP id" value="' +
+      escapeHtml(aiExtMcpDraft.id) +
+      '">' +
+      '<input id="extMcpName" type="text" maxlength="60" placeholder="名称" aria-label="MCP 名称" value="' +
+      escapeHtml(aiExtMcpDraft.name) +
+      '">' +
+      '<select id="extMcpTransport" aria-label="连接方式">' +
+      '<option value="stdio"' +
+      (aiExtMcpDraft.transport === 'stdio' ? ' selected' : '') +
+      '>stdio 进程</option>' +
+      '<option value="http"' +
+      (aiExtMcpDraft.transport === 'http' ? ' selected' : '') +
+      '>HTTP 服务</option></select>' +
+      '<input id="extMcpCommand" type="text" placeholder="命令（stdio），如 node" aria-label="MCP 命令" value="' +
+      escapeHtml(aiExtMcpDraft.command) +
+      '">' +
+      '<input id="extMcpArgs" type="text" placeholder="参数，空格分隔（stdio）" aria-label="MCP 参数" value="' +
+      escapeHtml(aiExtMcpDraft.args) +
+      '">' +
+      '<input id="extMcpUrl" type="text" placeholder="http(s) 地址（HTTP）" aria-label="MCP 地址" value="' +
+      escapeHtml(aiExtMcpDraft.url) +
+      '">' +
+      '<label class="ai-ext-trust"><input id="extMcpTrusted" type="checkbox"' +
+      (aiExtMcpDraft.trusted ? ' checked' : '') +
+      '>我信任此命令（stdio 自定义路径需勾选）</label>' +
+      '<button class="ai-ext-act" type="button" data-ext="mcp-add">添加连接</button>' +
+      '</div></div>';
+
+    const callPane =
+      '<div class="ai-ext-call"><div class="ai-ext-sec__head">调用工具<span>参数 key=value，空格分隔</span></div>' +
+      '<div class="ai-ext-tools">' +
+      chips +
+      '</div><div class="ai-ext-input-row">' +
+      '<input id="aiExtArgs" type="text" placeholder="可留空，例如 url=https://example.com" aria-label="工具参数" maxlength="1000">' +
+      '<button class="ai-ext-act" type="button" data-ext="call">调用</button>' +
+      '<button class="ai-ext-act ghost" type="button" data-ext="result">取结果</button>' +
+      '</div>' +
+      (aiExtResult
+        ? '<div class="ai-ext-result' +
+          (aiExtLastId ? ' pending' : '') +
+          '">' +
+          escapeHtml(aiExtResult) +
+          '</div>'
+        : '') +
+      '</div>';
+
+    box.innerHTML =
+      '<div class="ai-ext-head"><b>扩展中心</b>' +
+      badge +
+      '<button class="ai-ext-close" type="button" data-ext="close" aria-label="关闭扩展面板">×</button></div>' +
+      '<div class="ai-ext-tabs" role="tablist" aria-label="扩展中心栏目">' +
+      tabs +
+      '</div>' +
+      '<div class="ai-ext-body" role="tabpanel">' +
+      (aiExtTab === 'install' ? installPane : aiExtTab === 'connect' ? connectPane : callPane) +
+      '</div>' +
+      '<div class="ai-ext-foot"><span>外部输出只作数据 · 连接只在本机显式操作</span><span>' +
+      '<button type="button" data-ext="config">插件 / MCP 配置</button>' +
+      '<button type="button" data-ext="config" data-cat="security">安全回滚</button>' +
+      '</span></div>';
+  } catch (e) {
+    box.innerHTML = empty('扩展清单读取失败：' + String(e?.message || e));
+  }
+}
+
+/** 切换 AI 工作模式：首页会话与 AI 项目群共用同一个开关，避免两处状态不一致。 */
+async function toggleAiWorkMode() {
+  if (!window.omnibox || typeof window.omnibox.aiChatSetWork !== 'function') {
+    toast('Web 演示：工作模式仅在桌面端可用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.aiChatSetWork(!aiChatWork);
+    if (r && r.ok === false) {
+      toast(r.error || '无法开启工作模式');
+      return;
+    }
+    aiChatWork = !!(r && r.workEnabled);
+    syncAiChatComposer();
+    syncAiChatButton();
+    toast(
+      aiChatWork
+        ? '工作模式已开启：AI 可以操作当前网页，每一步都会显示在这里'
+        : '工作模式已关闭：回到纯对话',
+    );
+  } catch (e) {
+    toast('切换失败：' + (e?.message || e));
+  }
+}
+
+function syncAiChatComposer() {
+  const send = $('aiChatSend');
+  if (send) {
+    send.textContent = aiChatRunning ? '■' : '↑';
+    send.title = aiChatRunning ? '停止生成' : '发送';
+    send.setAttribute('aria-label', send.title);
+    send.classList.toggle('danger', aiChatRunning);
+  }
+  const pageT = $('aiChatPageToggle');
+  if (pageT) pageT.classList.toggle('on', aiChatWithPage);
+  // 与 AI 驾驶模式硬互斥：驾驶模式开启时不能从聊天侧再驱动同一动作层
+  const driving = !!(agentStateCache && agentStateCache.enabled);
+  const workTitle = driving
+    ? '先关闭 AI 驾驶模式，再开启聊天工作模式'
+    : aiChatWork
+      ? '工作模式已开启：AI 可以直接操作当前网页（每一步都会显示在聊天流里）'
+      : '工作模式：开启后 AI 可以帮你操作浏览器（点击/输入/滚动等）';
+  for (const workT of [$('aiChatWorkToggle'), $('rtWorkToggle')]) {
+    if (!workT) continue;
+    workT.disabled = driving;
+    workT.classList.toggle('on', aiChatWork);
+    workT.title = workTitle;
+  }
+  // P3：状态从任何路径变化（会话加载、驾驶模式互斥关闭）时都让命令面板跟随，
+  // 仅在开关状态翻转时拉取，避免每次 composer 同步都打 IPC。
+  if (aiCliPanelShown !== aiChatWork) {
+    aiCliPanelShown = aiChatWork;
+    void renderAiCliPanel();
+  }
+  syncAiChatMotionState();
+}
+
+/** 配置区：一行显示当前模型；展开后可切换已存密钥的连接、自动/手动选模型 */
+function renderAiChatConfig(cfg) {
+  aiChatCfgCache = cfg || aiChatCfgCache;
+  // 单测会把本函数抠到隔离沙箱里跑，缺失的 DOM 同步钩子要可降级
+  if (typeof syncAiHeroModel === 'function') syncAiHeroModel();
+  const c = aiChatCfgCache || {};
+  const box = $('aiChatCfg');
+  if (!box) return;
+  const esc = (v) => escapeHtml(String(v == null ? '' : v));
+  const conns = Array.isArray(c.connections) ? c.connections : [];
+  const providers = Array.isArray(c.providers) ? c.providers : [];
+  const presets = Array.isArray(c.presets) ? c.presets : [];
+  const active = conns.find((x) => x.id === c.activeId) || null;
+  const modeText = (x) => (x && x.modelMode === 'manual' ? '手动' : '自动');
+  const modelNote = (id) => {
+    const m = (active?.models || []).find((x) => x.id === id);
+    if (m?.note) return m.note;
+    const p = presets.find((x) => x.model === id);
+    return p?.note || '自定义模型名：请确认该端点支持此 ID。';
+  };
+  const setErr = (msg) => {
+    const el = $('aiCfgErr');
+    if (el) el.textContent = msg || '';
+  };
+  const apply = async (patch, collapse) => {
+    setErr('');
+    if (!window.omnibox || typeof window.omnibox.aiChatConfigSet !== 'function') {
+      setErr('Web 演示：模型配置仅在桌面端可用');
+      return false;
+    }
+    try {
+      const r = await window.omnibox.aiChatConfigSet(patch);
+      if (!r || r.ok === false) {
+        setErr((r && r.error) || '保存失败');
+        return false;
+      }
+      if (collapse) delete box.dataset.collapsed;
+      else box.dataset.collapsed = '0';
+      renderAiChatConfig(r.state);
+      return true;
+    } catch (e) {
+      setErr(String(e?.message || e));
+      return false;
+    }
+  };
+
+  // 未配置态：先给一行摘要，不把整张配置表糊在对话区上
+  if (!c.ready && !conns.length && box.dataset.collapsed !== '0') {
+    box.innerHTML =
+      '<div class="ai-cfg-line">' +
+      '<span class="ai-cfg-ok">●</span>' +
+      '<button class="ai-cfg-pick" id="aiCfgPick" type="button" title="点击接入自己的模型端点">' +
+      '<span class="ai-cfg-model">未配置模型 · 点击接入</span>' +
+      '<span class="ai-cfg-chev">▾</span>' +
+      '</button>' +
+      '<button class="btn ghost" id="aiChatCfgEdit" type="button">设置</button>' +
+      '</div>';
+    const open = () => {
+      box.dataset.collapsed = '0';
+      renderAiChatConfig(c);
+    };
+    $('aiCfgPick').addEventListener('click', open);
+    $('aiChatCfgEdit').addEventListener('click', open);
+    return;
+  }
+
+  // 收起态：点模型名直接展开列表，切换已存密钥的连接只需一次点击
+  if (c.ready && box.dataset.collapsed !== '0') {
+    box.innerHTML =
+      '<div class="ai-cfg-line">' +
+      '<span class="ai-cfg-ok">●</span>' +
+      '<button class="ai-cfg-pick" id="aiCfgPick" type="button" title="点击切换已保存的模型（无需重填密钥）">' +
+      '<span class="ai-cfg-model">' +
+      esc((active ? active.label + ' · ' : '') + (c.model || '')) +
+      '</span>' +
+      '<span class="ai-cfg-mode-tag">' +
+      modeText(active) +
+      '</span>' +
+      '<span class="ai-cfg-key">' +
+      esc(c.maskedKey || '') +
+      '</span>' +
+      '<span class="ai-cfg-chev">▾</span>' +
+      '</button>' +
+      '<button class="btn ghost" id="aiChatCfgEdit" type="button">设置</button>' +
+      '</div>';
+    const open = () => {
+      box.dataset.collapsed = '0';
+      renderAiChatConfig(c);
+    };
+    $('aiCfgPick').addEventListener('click', open);
+    $('aiChatCfgEdit').addEventListener('click', open);
+    return;
+  }
+
+  const connList = conns.length
+    ? conns
+        .map(
+          (x) =>
+            '<div class="ai-cfg-conn' +
+            (x.id === c.activeId ? ' active' : '') +
+            '" data-id="' +
+            esc(x.id) +
+            '">' +
+            '<button class="ai-cfg-conn-use" data-use="' +
+            esc(x.id) +
+            '" type="button" title="切换到这条连接（密钥已保存）">' +
+            '<span class="ai-cfg-conn-name">' +
+            esc(x.label) +
+            '</span>' +
+            '<span class="ai-cfg-conn-meta">' +
+            esc(x.model) +
+            ' · ' +
+            modeText(x) +
+            ' · ' +
+            esc(x.hasKey ? x.maskedKey || '已保存密钥' : '未填 Key') +
+            (x.keyId ? ' · ID ' + esc(x.keyId.slice(0, 8)) : '') +
+            '</span>' +
+            '</button>' +
+            '<button class="ai-cfg-conn-del" data-del="' +
+            esc(x.id) +
+            '" type="button" title="删除这条连接">×</button>' +
+            '</div>',
+        )
+        .join('')
+    : '<div class="ai-cfg-empty">还没有保存的模型连接，在下方添加。</div>';
+
+  let modelRows = '';
+  if (active) {
+    const models = Array.isArray(active.models) ? active.models : [];
+    const autoMode = active.modelMode !== 'manual';
+    const opts =
+      models
+        .map(
+          (m) =>
+            '<option value="' +
+            esc(m.id) +
+            '"' +
+            (m.id === active.model ? ' selected' : '') +
+            '>' +
+            esc(m.label || m.id) +
+            '</option>',
+        )
+        .join('') + '<option value="__custom__">自定义模型名…</option>';
+    modelRows =
+      '<div class="ai-cfg-models">' +
+      '<div class="ai-cfg-subhead">当前连接 · <b>' +
+      esc(active.label) +
+      '</b></div>' +
+      '<div class="ai-cfg-mode">' +
+      '<button class="ai-cfg-mode-btn' +
+      (autoMode ? ' on' : '') +
+      '" data-mode="auto" type="button">自动选择</button>' +
+      '<button class="ai-cfg-mode-btn' +
+      (autoMode ? '' : ' on') +
+      '" data-mode="manual" type="button">手动选择</button>' +
+      '</div>' +
+      '<div class="ai-cfg-mode-note">自动 = 用该服务推荐档（智谱优先免费、DeepSeek 优先快省）；手动 = 同一 Key 下按任务挑模型，下方附适用场景。切换即时保存。</div>' +
+      '<div class="ai-cfg-auto" style="display:' +
+      (autoMode ? 'flex' : 'none') +
+      '">' +
+      '<label>自动使用的模型<input id="aiCfgAutoModel" type="text" spellcheck="false" value="' +
+      esc(active.autoModel || active.model || '') +
+      '"></label>' +
+      '<button class="btn ghost" id="aiCfgApplyAuto" type="button">应用</button>' +
+      '</div>' +
+      '<div class="ai-cfg-manual" style="display:' +
+      (autoMode ? 'none' : 'flex') +
+      '">' +
+      '<select id="aiCfgModelSelect">' +
+      opts +
+      '</select>' +
+      '<input id="aiCfgModelCustom" type="text" spellcheck="false" placeholder="自定义模型名" style="display:none">' +
+      '<button class="btn ghost" id="aiCfgApplyModel" type="button">应用</button>' +
+      '</div>' +
+      '<div class="ai-cfg-model-note" id="aiCfgModelNote">' +
+      esc(modelNote(active.model)) +
+      '</div>' +
+      '</div>';
+  }
+
+  box.innerHTML =
+    '<div class="ai-cfg-form">' +
+    '<div class="ai-cfg-head"><span>模型与密钥</span><span class="ai-cfg-hint">点连接即可切换</span></div>' +
+    '<div class="ai-cfg-conns">' +
+    connList +
+    '</div>' +
+    modelRows +
+    '<div class="ai-cfg-add">' +
+    '<div class="ai-cfg-subhead">添加模型服务（每个服务单独保存密钥）</div>' +
+    '<div class="ai-cfg-preset-list">' +
+    providers
+      .map(
+        (p) =>
+          '<button class="ai-cfg-preset" type="button" data-provider="' +
+          esc(p.id) +
+          '" data-endpoint="' +
+          esc(p.endpoint) +
+          '" data-model="' +
+          esc(p.autoModel) +
+          '" data-note="' +
+          esc(p.note || '') +
+          '" title="' +
+          esc(p.note || '') +
+          '">' +
+          esc(p.label) +
+          '</button>',
+      )
+      .join('') +
+    '</div>' +
+    '<div class="ai-cfg-preset-note" id="aiCfgPresetNote"></div>' +
+    '<label>API 地址<input id="aiCfgEndpoint" type="text" spellcheck="false" placeholder="https://api.deepseek.com/v1 或 http://127.0.0.1:11434/v1" value=""></label>' +
+    '<label>自动 / 默认模型<input id="aiCfgModel" type="text" spellcheck="false" placeholder="deepseek-chat / qwen2.5:7b …" value=""></label>' +
+    '<label>其他模型（逗号分隔，可选）<input id="aiCfgModelsInput" type="text" spellcheck="false" placeholder="deepseek-reasoner, 其他模型名"></label>' +
+    '<label>API Key<input id="aiCfgKey" type="password" spellcheck="false" placeholder="sk-…（本机回环服务可留空）" value=""></label>' +
+    '<div class="ai-cfg-actions">' +
+    '<button class="btn primary" id="aiCfgAddSave" type="button">添加连接</button>' +
+    '<button class="btn ghost" id="aiCfgDone" type="button">收起</button>' +
+    '<span class="ai-cfg-err" id="aiCfgErr"></span>' +
+    '</div>' +
+    '</div>' +
+    '<div class="ai-cfg-note">同一个 Key 能接多个模型：自动用推荐档，手动由你指定。切换连接或模式都不用重新填 Key；' +
+    'Key 只存本机加密保险库，不会出现在聊天内容里。价格与模型名以各平台官网为准。</div>' +
+    '</div>';
+
+  const done = $('aiCfgDone');
+  if (done)
+    done.addEventListener('click', () => {
+      delete box.dataset.collapsed;
+      renderAiChatConfig(c);
+    });
+  box.querySelectorAll('[data-use]').forEach((btn) => {
+    btn.addEventListener('click', () => void apply({ activeId: btn.dataset.use }));
+  });
+  box.querySelectorAll('[data-del]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const id = btn.dataset.del;
+      const conn = conns.find((x) => x.id === id);
+      if (!window.confirm('删除连接「' + (conn ? conn.label : id) + '」？密钥密文仍会保留在本机。'))
+        return;
+      void apply({ removeConnectionId: id });
+    });
+  });
+  if (active) {
+    box.querySelectorAll('[data-mode]').forEach((btn) => {
+      btn.addEventListener(
+        'click',
+        () => void apply({ connection: { id: active.id, modelMode: btn.dataset.mode } }),
+      );
+    });
+    const applyAuto = $('aiCfgApplyAuto');
+    if (applyAuto)
+      applyAuto.addEventListener('click', () => {
+        const v = $('aiCfgAutoModel').value.trim();
+        if (!v) return setErr('请填写自动使用的模型名');
+        void apply({ connection: { id: active.id, autoModel: v } });
+      });
+    const applyModel = $('aiCfgApplyModel');
+    if (applyModel)
+      applyModel.addEventListener('click', () => {
+        const sel = $('aiCfgModelSelect');
+        const chosen = sel ? sel.value : '';
+        const v = chosen === '__custom__' || !chosen ? $('aiCfgModelCustom').value.trim() : chosen;
+        if (!v) return setErr('请选择或填写模型名');
+        const models = (active.models || []).filter((m) => m.id !== v);
+        models.push({ id: v, label: v, note: '自定义' });
+        void apply({ connection: { id: active.id, modelMode: 'manual', model: v, models } });
+      });
+    const select = $('aiCfgModelSelect');
+    if (select)
+      select.addEventListener('change', () => {
+        const custom = $('aiCfgModelCustom');
+        if (custom) custom.style.display = select.value === '__custom__' ? '' : 'none';
+        const noteEl = $('aiCfgModelNote');
+        if (noteEl)
+          noteEl.textContent =
+            select.value === '__custom__'
+              ? '自定义模型名：请确认该端点支持此 ID。'
+              : modelNote(select.value);
+      });
+  }
+
+  let pickedProvider = null;
+  box.querySelectorAll('.ai-cfg-preset').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const ep = $('aiCfgEndpoint');
+      const model = $('aiCfgModel');
+      const list = $('aiCfgModelsInput');
+      if (ep) ep.value = btn.dataset.endpoint || '';
+      if (model) model.value = btn.dataset.model || '';
+      pickedProvider = providers.find((x) => x.id === btn.dataset.provider) || null;
+      if (list && pickedProvider)
+        list.value = (pickedProvider.models || [])
+          .map((m) => m.id)
+          .filter((id) => id !== pickedProvider.autoModel)
+          .join(', ');
+      const noteEl = $('aiCfgPresetNote');
+      if (noteEl) noteEl.textContent = btn.dataset.note || '';
+      setErr('');
+    });
+  });
+  const addSave = $('aiCfgAddSave');
+  if (addSave)
+    addSave.addEventListener('click', () => {
+      const endpoint = $('aiCfgEndpoint').value.trim();
+      const autoModel = $('aiCfgModel').value.trim();
+      const others = $('aiCfgModelsInput')
+        .value.split(/[,，]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const key = $('aiCfgKey').value;
+      if (!endpoint) return setErr('请填写 API 地址');
+      if (!autoModel) return setErr('请填写自动 / 默认模型名');
+      const loopback = /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\]|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(
+        endpoint,
+      );
+      if (!key && !loopback) return setErr('请填写 API Key（本机回环服务可留空）');
+      const ids = [...new Set([autoModel, ...others])];
+      const models = ids.map((id) => {
+        const pm = presets.find((p) => p.model === id);
+        return { id, label: pm ? pm.short || pm.label : id, note: pm ? pm.note : '' };
+      });
+      const id = 'p-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      void apply(
+        {
+          connection: {
+            id,
+            label: pickedProvider ? pickedProvider.label : autoModel,
+            endpoint,
+            apiKey: key,
+            modelMode: 'auto',
+            autoModel,
+            model: autoModel,
+            models,
+          },
+          activeId: id,
+        },
+        true,
+      );
+    });
+}
+
+/* ---- @ 引用本机文件 / 文件夹 ---- */
+
+function aiRefLabel(ref) {
+  return (ref && (ref.name || ref.path)) || '';
+}
+
+/** 把已引用的资料渲染成可单独移除的胶囊（与截图里的文件路径 chip 同款） */
+function renderAiChatRefs() {
+  const box = $('aiChatRefs');
+  if (!box) return;
+  box.textContent = '';
+  box.hidden = !aiChatRefs.length;
+  for (let i = 0; i < aiChatRefs.length; i++) {
+    const ref = aiChatRefs[i];
+    const chip = document.createElement('span');
+    chip.className = 'ai-ref' + (ref.error ? ' error' : '');
+    chip.title = ref.path + (ref.error ? ' · ' + ref.error : '');
+    const icon = document.createElement('span');
+    icon.className = 'ai-ref__icon';
+    icon.textContent = ref.kind === 'folder' ? '▣' : '▤';
+    const name = document.createElement('span');
+    name.className = 'ai-ref__name';
+    name.textContent = aiRefLabel(ref);
+    const path = document.createElement('small');
+    path.className = 'ai-ref__path';
+    path.textContent = ref.path;
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'ai-ref__del';
+    del.setAttribute('aria-label', '移除引用 ' + aiRefLabel(ref));
+    del.textContent = '×';
+    del.addEventListener('click', async () => {
+      // 同步主进程白名单：否则 @ 提及的「最近使用」仍列出这份已移除的资料。
+      if (window.omnibox && typeof window.omnibox.aiChatLocalRemove === 'function') {
+        try {
+          await window.omnibox.aiChatLocalRemove(ref.path);
+        } catch (_) {
+          // 主进程清理失败也要让渲染层移除，避免这张胶囊卡住删不掉。
+        }
+      }
+      const at = aiChatRefs.findIndex((r) => r.path === ref.path);
+      if (at >= 0) aiChatRefs.splice(at, 1);
+      renderAiChatRefs();
+    });
+    chip.append(icon, name, path, del);
+    box.appendChild(chip);
+  }
+}
+
+/** 读取一条本地引用。路径白名单与字节上限在主进程校验，渲染层只拿结果。 */
+async function addAiChatRef(entry) {
+  if (!entry || !entry.path) return;
+  if (aiChatRefs.length >= 8) {
+    toast('一次最多引用 8 项本地资料');
+    return;
+  }
+  if (aiChatRefs.some((r) => r.path === entry.path)) {
+    toast('这份资料已经在引用里了');
+    return;
+  }
+  const ref = { kind: entry.kind, name: entry.name, path: entry.path };
+  aiChatRefs.push(ref);
+  renderAiChatRefs();
+  closeAiMention();
+  if (!window.omnibox || typeof window.omnibox.aiChatLocalRead !== 'function') return;
+  try {
+    const r = await window.omnibox.aiChatLocalRead(entry.path);
+    if (r && r.ok) Object.assign(ref, r);
+    else ref.error = (r && r.error) || '读取失败';
+  } catch (e) {
+    ref.error = String(e?.message || e);
+  }
+  renderAiChatRefs();
+}
+
+/** @ 弹出层：搜索 + 收藏 + 上传本地文件 + 选择本地文件夹 + 最近使用 */
+async function openAiMention() {
+  const box = $('aiMention');
+  if (!box) return;
+  aiMentionOpen = true;
+  box.hidden = false;
+  renderAiMentionList();
+  const search = $('aiMentionSearch');
+  if (search) {
+    search.value = '';
+    search.focus({ preventScroll: true });
+  }
+  if (window.omnibox && typeof window.omnibox.aiChatLocalList === 'function') {
+    try {
+      const r = await window.omnibox.aiChatLocalList();
+      aiMentionListCache = (r && r.items) || [];
+      renderAiMentionList();
+    } catch (e) {
+      aiMentionListCache = [];
+    }
+  }
+}
+
+function closeAiMention() {
+  aiMentionOpen = false;
+  const box = $('aiMention');
+  if (box) box.hidden = true;
+}
+
+function renderAiMentionList() {
+  const list = $('aiMentionList');
+  if (!list) return;
+  const q = ($('aiMentionSearch')?.value || '').trim().toLowerCase();
+  list.textContent = '';
+  const actions = [
+    { key: 'fav', icon: '☆', text: '收藏', note: '本机收藏夹为空', disabled: true },
+    { key: 'file', icon: '▤', text: '上传本地文件', note: '读取文本内容，最多 96 KB' },
+    { key: 'folder', icon: '▣', text: '选择本地文件夹', note: '列出一层目录项' },
+  ];
+  for (const a of actions) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ai-mention__item' + (a.disabled ? ' disabled' : '');
+    btn.dataset.action = a.key;
+    btn.disabled = !!a.disabled;
+    btn.title = a.note;
+    btn.innerHTML =
+      '<span class="ai-mention__ico">' +
+      a.icon +
+      '</span><span class="ai-mention__text">' +
+      a.text +
+      '</span><small>' +
+      a.note +
+      '</small>';
+    list.appendChild(btn);
+  }
+  const items = (aiMentionListCache || []).filter(
+    (x) =>
+      !q ||
+      String(x.name + ' ' + x.path)
+        .toLowerCase()
+        .includes(q),
+  );
+  if (items.length) {
+    const head = document.createElement('div');
+    head.className = 'ai-mention__group';
+    head.textContent = '最近使用';
+    list.appendChild(head);
+  }
+  for (const item of items) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ai-mention__item';
+    btn.dataset.path = item.path;
+    btn.innerHTML =
+      '<span class="ai-mention__ico">▣</span>' +
+      '<span class="ai-mention__text">' +
+      escapeHtml(item.name) +
+      '</span><small>' +
+      escapeHtml(item.path) +
+      '</small>';
+    list.appendChild(btn);
+  }
+  if (!items.length && q) {
+    const empty = document.createElement('div');
+    empty.className = 'ai-mention__empty';
+    empty.textContent = '没有匹配的本机文件夹';
+    list.appendChild(empty);
+  }
+}
+
+/** 抽屉面板：配置区 + 快捷指令 + 聊天流 + 输入条 */
+function renderAiChatPanel(body) {
+  body.innerHTML =
+    '<div class="ai-shell">' +
+    '<aside class="ai-history" id="aiHistory" aria-label="对话历史">' +
+    '<div class="ai-history__head">' +
+    '<span class="ai-history__mark" aria-hidden="true">◈</span>' +
+    '<b id="aiHistoryHeading">会话</b>' +
+    '<button class="icon-btn ai-history__fold" id="aiSideFold" type="button" title="收起对话列表" aria-label="收起对话列表">‹</button>' +
+    '<button class="icon-btn" id="aiChatClose" type="button" title="关闭" aria-label="关闭">×</button>' +
+    '</div>' +
+    '<div class="ai-workspace-switch" role="tablist" aria-label="AI 工作区视图">' +
+    '<button class="ai-workspace-tab on" type="button" data-ai-workspace="chat" role="tab" aria-selected="true">会话</button>' +
+    '<button class="ai-workspace-tab" type="button" data-ai-workspace="groups" role="tab" aria-selected="false">AI 项目群</button>' +
+    '</div>' +
+    '<div class="ai-history__tabs" id="aiHistoryTabs">' +
+    '<button class="ai-history__tab" type="button" data-ai-scope="cloud"><span aria-hidden="true">☁</span> 云端</button>' +
+    '<button class="ai-history__tab" type="button" data-ai-scope="local"><span aria-hidden="true">▣</span> 本地</button>' +
+    '</div>' +
+    '<div class="ai-history__tools" id="aiHistoryTools">' +
+    '<input id="aiHistorySearch" type="search" placeholder="搜索历史记录…" aria-label="搜索对话历史">' +
+    '<button class="icon-btn ai-history__trash" id="aiHistoryTrash" type="button" title="清空全部本地对话" aria-label="清空全部本地对话">⌫</button>' +
+    '<button class="ai-history__add" id="aiHistoryAdd" type="button" title="新建对话" aria-label="新建对话">+</button>' +
+    '</div>' +
+    '<div class="ai-history__scope" id="aiHistoryScope">本地对话</div>' +
+    '<div class="ai-history__list" id="aiHistoryList"></div>' +
+    '<div class="ai-history__foot" id="aiHistoryFoot">本地会话 · 不上传</div>' +
+    // 项目群视图：复用会话列表的视觉，列出所有已创建的项目群
+    '<div class="ai-history__list ai-group-list" id="aiGroupList" hidden></div>' +
+    '<div class="ai-history__foot ai-group-foot" id="aiGroupFoot" hidden>' +
+    '<button class="ai-group-add" id="aiGroupAdd" type="button">＋ 新建项目群</button>' +
+    '</div>' +
+    '</aside>' +
+    '<div class="ai-main" data-ai-state="idle">' +
+    '<div class="ai-orbit" id="aiOrbit" aria-hidden="true"><i></i><i></i><i></i></div>' +
+    '<div class="panel-head ai-main-head">' +
+    '<button class="icon-btn ai-side-toggle" id="aiSideToggle" type="button" title="展开对话列表" aria-label="展开对话列表">☰</button>' +
+    '<span class="sub" id="aiChatSub"></span>' +
+    '<button class="btn ghost" id="aiChatCompact" type="button" title="把较早的对话压成摘要，释放上下文（自动也会触发）">压缩</button>' +
+    '<button class="btn ghost" id="aiChatClear" type="button" title="清空本次对话（不保存历史）">清空</button>' +
+    '<button class="icon-btn" id="aiHeadFull" type="button" title="全屏对话" aria-label="全屏对话">⤢</button>' +
+    '</div>' +
+    '<div class="ai-conv-bar" id="aiConvBar"></div>' +
+    '<div class="ai-quick">' +
+    '<button class="ai-chip" type="button" data-aiq="总结当前网页的核心内容，分点列出要点。">总结本页</button>' +
+    '<button class="ai-chip" type="button" data-aiq="提取当前网页的关键信息（数据、结论、行动项），用表格或清单整理">提取要点</button>' +
+    '<button class="ai-chip" type="button" data-aiq="把当前网页的主要内容翻译成中文，保留专有名词原词">翻译本页</button>' +
+    '<button class="ai-chip" type="button" data-aiq="用通俗语言解释当前网页里最难懂的概念，并举例说明。">解释概念</button>' +
+    '</div>' +
+    '<div class="ai-palette" id="aiPalette" hidden></div>' +
+    '<div class="ai-cli-panel" id="aiCliPanel" hidden></div>' +
+    '<div class="ai-log" id="aiChatLog"></div>' +
+    '<div class="ai-inputbar">' +
+    '<div class="ai-cfg" id="aiChatCfg"></div>' +
+    '<div class="ai-refs" id="aiChatRefs" hidden></div>' +
+    '<div class="ai-toggles">' +
+    '<button class="ai-chip on" id="aiChatPageToggle" type="button" title="把当前打开的网页内容一起发给 AI（标题/地址/正文节选）">@ 当前页</button>' +
+    '<button class="ai-chip" id="aiChatWorkToggle" type="button">工作模式</button>' +
+    '</div>' +
+    '<div class="ai-composer">' +
+    '<textarea id="aiChatInput" rows="2" placeholder="问我，或交给本机执行…" aria-label="AI 对话输入"></textarea>' +
+    '</div>' +
+    '<div class="ai-composer-foot">' +
+    '<button class="ai-foot-btn" id="aiChatMention" type="button" title="引用本地文件 / 文件夹" aria-label="引用本地文件">@</button>' +
+    '<button class="ai-foot-btn" id="aiChatCloud" type="button" title="任务只在这台设备上执行">本机任务 <span aria-hidden="true">⌄</span></button>' +
+    '<button class="ai-foot-btn" id="aiPaletteToggle" type="button">妙招</button>' +
+    '<span class="ai-foot-grow"></span>' +
+    '<button class="ai-model-pill" id="aiChatModelPill" type="button" title="模型配置（本机保存）">未配置模型 · 点击接入</button>' +
+    '<button class="ai-foot-btn ai-plug" id="aiChatPlug" type="button" title="模型配置">⌘</button>' +
+    '<button class="ai-foot-btn ai-ext-btn" id="aiExtToggle" type="button" title="插件 / MCP：手动连接、调用与配置" aria-label="插件与 MCP 扩展" aria-expanded="false">⊞</button>' +
+    '<button class="ai-foot-btn ai-memory-btn" id="aiMemoryToggle" type="button" title="长期记忆：本机审阅、添加与删除" aria-label="长期记忆" aria-expanded="false">◈</button>' +
+    '<button class="ai-foot-btn ai-auto-btn" id="aiAutoToggle" type="button" title="定时任务：本机添加、启停与立即执行" aria-label="定时任务" aria-expanded="false">◷</button>' +
+    '<button class="ai-send" id="aiChatSend" type="button" title="发送" aria-label="发送">↑</button>' +
+    '</div>' +
+    '<div class="ai-ext-panel" id="aiExtPanel" hidden></div>' +
+    '<div class="ai-ext-panel ai-memory-panel" id="aiMemoryPanel" hidden></div>' +
+    '<div class="ai-ext-panel ai-auto-panel" id="aiAutoPanel" hidden></div>' +
+    '<div class="ai-mention" id="aiMention" hidden>' +
+    '<input id="aiMentionSearch" type="search" placeholder="搜索本机文件…" aria-label="搜索本机文件">' +
+    '<div class="ai-mention__list" id="aiMentionList"></div>' +
+    '<div class="ai-mention__foot">只读取你亲手选择的内容 · 不上传</div>' +
+    '</div>' +
+    '</div>' +
+    '</div>' +
+    '<section class="ai-groups-host" id="aiGroupsHost" hidden aria-label="AI 工作项目群">' +
+    '<div class="ai-groups-host__head">' +
+    '<b>AI 工作项目群</b>' +
+    '<button class="icon-btn" id="aiGroupsBack" type="button" title="返回会话" aria-label="返回会话">↩</button>' +
+    '</div>' +
+    '<div class="ai-groups-host__body" id="aiGroupsBody"></div>' +
+    '</section>' +
+    '</div>';
+  syncAiChatMotionState();
+  // 面板重建后恢复上次视图（默认会话）；项目群视图需要重新渲染挂载内容
+  if (aiWorkspaceView === 'groups') {
+    const chat = $('aiHistoryTabs'),
+      tools = $('aiHistoryTools'),
+      scope = $('aiHistoryScope'),
+      list = $('aiHistoryList'),
+      foot = $('aiHistoryFoot'),
+      groupList = $('aiGroupList'),
+      groupFoot = $('aiGroupFoot'),
+      heading = $('aiHistoryHeading');
+    for (const el of [chat, tools, scope, list, foot]) if (el) el.hidden = true;
+    for (const el of [groupList, groupFoot]) if (el) el.hidden = false;
+    if (heading) heading.textContent = 'AI 项目群';
+    if ($('aiGroupsHost')) $('aiGroupsHost').hidden = false;
+    body.querySelectorAll('.ai-shell').forEach((shell) => {
+      shell.dataset.aiWorkspace = 'groups';
+    });
+    body.querySelectorAll('[data-ai-workspace]').forEach((b) => {
+      const on = b.dataset.aiWorkspace === 'groups';
+      b.classList.toggle('on', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    renderAiGroupList();
+    renderAiGroupsWorkspace();
+  }
+  void renderAiCliPanel();
+  // 独立 id：不能复用抽屉的 panelClose，否则抽屉渲染时会拿到隐藏聊天栏里的按钮
+  $('aiChatClose').addEventListener('click', closeAiChat);
+  body.querySelectorAll('[data-ai-workspace]').forEach((btn) => {
+    btn.addEventListener('click', () => setAiWorkspaceView(btn.dataset.aiWorkspace));
+  });
+  $('aiGroupsBack')?.addEventListener('click', () => setAiWorkspaceView('chat'));
+  $('aiHeadFull')?.addEventListener('click', () => toggleAiChatFullscreen());
+  $('aiSideFold')?.addEventListener('click', () => {
+    // 全屏态不再提供收起：历史栏是工作区的一部分，收起会让上半区看起来被遮挡。
+    if (aiChatFullscreen) {
+      toast('全屏对话保留对话列表，退出全屏后可收起');
+      return;
+    }
+    const side = $('aiHistory');
+    if (side) side.classList.add('collapsed');
+  });
+  $('aiSideToggle')?.addEventListener('click', () => {
+    const side = $('aiHistory');
+    if (side) side.classList.remove('collapsed');
+  });
+  $('aiChatModelPill')?.addEventListener('click', () => {
+    const cfg = $('aiChatCfg');
+    if (!cfg) return;
+    const open = cfg.dataset.collapsed !== '0';
+    cfg.dataset.collapsed = open ? '0' : '1';
+    renderAiChatConfig(aiChatCfgCache);
+    if (open) {
+      const box = cfg.querySelector('.ai-cfg-form');
+      if (box) box.scrollIntoView({ block: 'nearest' });
+    }
+  });
+  $('aiChatPlug')?.addEventListener('click', () => $('aiChatModelPill')?.click());
+  $('aiExtToggle')?.addEventListener('click', () => {
+    const box = $('aiExtPanel');
+    if (!box) return;
+    const willOpen = box.hidden;
+    // 打开一个时关掉其余浮层，避免面板叠在一起
+    if (willOpen) closeAiSidePanels('aiExtPanel');
+    box.hidden = !willOpen;
+    const t = $('aiExtToggle');
+    t?.setAttribute('aria-expanded', String(willOpen));
+    t?.classList.toggle('on', willOpen);
+    if (willOpen) void renderAiExtPanel();
+    bindAiExtOutside();
+  });
+  $('aiMemoryToggle')?.addEventListener('click', () => {
+    const box = $('aiMemoryPanel');
+    if (!box) return;
+    const willOpen = box.hidden;
+    // 打开一个时关掉其余浮层，避免面板叠在一起
+    if (willOpen) closeAiSidePanels('aiMemoryPanel');
+    box.hidden = !willOpen;
+    const t = $('aiMemoryToggle');
+    t?.setAttribute('aria-expanded', String(willOpen));
+    t?.classList.toggle('on', willOpen);
+    if (willOpen) {
+      resetAiMemoryTransient();
+      void renderAiMemoryPanel();
+      bindAiMemoryOutside();
+    }
+  });
+  bindAiMemoryPanel();
+  $('aiAutoToggle')?.addEventListener('click', () => {
+    const box = $('aiAutoPanel');
+    if (!box) return;
+    const willOpen = box.hidden;
+    // 打开一个时关掉其余浮层，避免面板叠在一起
+    if (willOpen) closeAiSidePanels('aiAutoPanel');
+    box.hidden = !willOpen;
+    const t = $('aiAutoToggle');
+    t?.setAttribute('aria-expanded', String(willOpen));
+    t?.classList.toggle('on', willOpen);
+    if (willOpen) {
+      aiAutoRemoveArmed = '';
+      aiAutoMsgText = '';
+      void renderAiAutomationPanel();
+      bindAiAutomationOutside();
+    }
+  });
+  bindAiAutomationPanel();
+  $('aiExtPanel')?.addEventListener('click', async (ev) => {
+    const btn = ev.target?.closest?.('[data-ext]');
+    const box = $('aiExtPanel');
+    if (!btn || !box || !window.omnibox) return;
+    const act = btn.getAttribute('data-ext');
+    const id = btn.getAttribute('data-id');
+    try {
+      if (act === 'tab') {
+        aiExtTab = btn.getAttribute('data-tab') || 'install';
+        // 切标签会重建 DOM：先存下未提交的 MCP 表单内容，避免用户白填
+        aiExtMcpDraft = {
+          id: ($('extMcpId')?.value || '').trim(),
+          name: ($('extMcpName')?.value || '').trim(),
+          transport: $('extMcpTransport')?.value || 'stdio',
+          command: ($('extMcpCommand')?.value || '').trim(),
+          args: ($('extMcpArgs')?.value || '').trim(),
+          url: ($('extMcpUrl')?.value || '').trim(),
+          trusted: !!$('extMcpTrusted')?.checked,
+        };
+        void renderAiExtPanel();
+        return;
+      }
+      if (act === 'close') {
+        box.hidden = true;
+        $('aiExtToggle')?.setAttribute('aria-expanded', 'false');
+        $('aiExtToggle')?.classList.remove('on');
+        return;
+      }
+      if (act === 'tool') {
+        aiExtTarget = id || '';
+        box.querySelectorAll('[data-ext="tool"]').forEach((b) => {
+          b.classList.toggle('on', b === btn);
+        });
+        return;
+      }
+      if (act === 'dep-install') {
+        if (!id) return;
+        btn.disabled = true;
+        btn.textContent = '安装中…';
+        try {
+          const r = await window.omnibox.cliDepsInstall(id);
+          toast(r?.ok ? '依赖安装完成，已重新探测' : '安装失败：' + String(r?.msg || '未知错误'));
+        } catch (e) {
+          toast('安装失败：' + String(e?.message || e));
+        } finally {
+          void renderAiExtPanel();
+          void renderAiCliPanel();
+        }
+        return;
+      }
+      if (act === 'plugin-toggle') {
+        const on = btn.getAttribute('data-on') !== '1';
+        const r = await window.omnibox.cliPluginToggle(id, on);
+        toast(r?.ok ? (on ? '插件已启用' : '插件已停用') : '插件开关失败');
+        void renderAiExtPanel();
+        void renderAiCliPanel();
+        return;
+      }
+      if (act === 'mcp-connect') {
+        const on = btn.getAttribute('data-on') !== '1';
+        const r = on
+          ? await window.omnibox.cliMcpConnect(id)
+          : await window.omnibox.cliMcpDisconnect(id);
+        toast(
+          r?.ok
+            ? on
+              ? 'MCP 已连接，工具已加入调用清单'
+              : 'MCP 已断开'
+            : '操作失败：' + String(r?.msg || '请检查服务器'),
+        );
+        void renderAiExtPanel();
+        void renderAiCliPanel();
+        return;
+      }
+      if (act === 'mcp-toggle') {
+        const on = btn.getAttribute('data-on') !== '1';
+        const r = await window.omnibox.cliMcpToggle(id, on);
+        toast(r?.ok ? (on ? '连接已启用' : '连接已停用') : '开关失败');
+        void renderAiExtPanel();
+        void renderAiCliPanel();
+        return;
+      }
+      if (act === 'mcp-add') {
+        const raw = {
+          id: ($('extMcpId')?.value || '').trim(),
+          name: ($('extMcpName')?.value || '').trim(),
+          transport: $('extMcpTransport')?.value || 'stdio',
+        };
+        if (raw.transport === 'stdio') {
+          raw.command = ($('extMcpCommand')?.value || '').trim();
+          raw.args = ($('extMcpArgs')?.value || '').trim().split(/\s+/).filter(Boolean);
+          raw.trusted = !!$('extMcpTrusted')?.checked;
+        } else {
+          raw.url = ($('extMcpUrl')?.value || '').trim();
+        }
+        const r = await window.omnibox.cliMcpAdd(raw);
+        toast(
+          r?.ok
+            ? '连接已添加，回到「连接」列表点「连接」建立会话'
+            : '添加失败：' + String(r?.msg || '请检查配置'),
+        );
+        if (r?.ok) {
+          aiExtMcpDraft = {
+            id: '',
+            name: '',
+            transport: raw.transport,
+            command: '',
+            args: '',
+            url: '',
+            trusted: false,
+          };
+          void renderAiCliPanel();
+        }
+        void renderAiExtPanel();
+        return;
+      }
+      if (act === 'config') {
+        box.hidden = true;
+        $('aiExtToggle')?.setAttribute('aria-expanded', 'false');
+        $('aiExtToggle')?.classList.remove('on');
+        openDrawer('settings');
+        selectSettingsCat('tools');
+        return;
+      }
+      if (act === 'call') {
+        if (!aiExtTarget) {
+          toast('请先选择一个工具');
+          return;
+        }
+        const r = await window.omnibox.cliToolCall(aiExtTarget, $('aiExtArgs')?.value || '');
+        aiExtLastId = r?.id || '';
+        aiExtResult = r?.pending
+          ? '写操作已进入确认闸（' + r.id + '），请在上方确认卡批准；之后点「取结果」。'
+          : r?.ok
+            ? (r.text || '调用完成') +
+              (r.id ? '\n（结果 id：' + r.id + '，可点「取结果」重读）' : '')
+            : '调用失败：' + String(r?.msg || r?.code || '未知原因');
+        void renderAiExtPanel();
+        void renderAiCliPanel();
+        return;
+      }
+      if (act === 'result') {
+        if (!aiExtLastId) {
+          toast('还没有调用记录');
+          return;
+        }
+        const r = await window.omnibox.cliToolResult(aiExtLastId);
+        aiExtResult =
+          r?.ok === false
+            ? '失败：' + String(r?.msg || r?.code || '未知原因')
+            : r?.text || JSON.stringify(r);
+        void renderAiExtPanel();
+        return;
+      }
+    } catch (e) {
+      toast('操作失败：' + String(e?.message || e));
+    }
+  });
+  $('aiChatCloud')?.addEventListener('click', () => toast('对话与任务只在这台设备上执行'));
+  $('aiHistoryTrash')?.addEventListener('click', async () => {
+    if (aiHistoryScope === 'cloud') {
+      toast('云端对话未启用，没有可清空的记录');
+      return;
+    }
+    const all = (aiChatConvs?.conversations || []).map((c) => c.id);
+    if (!all.length) return;
+    if (!window.confirm('清空全部 ' + all.length + ' 段本地对话？此操作不可撤销。')) return;
+    for (const id of all) {
+      try {
+        await window.omnibox.aiChatConvRemove(id);
+      } catch (e) {}
+    }
+    aiConvUnread.clear();
+    await refreshAiChatConvs();
+    await loadActiveConversation();
+    renderAiChatLog();
+  });
+  $('aiChatCompact').addEventListener('click', async () => {
+    try {
+      const r = await window.omnibox.aiChatCompact(aiChatActiveId);
+      if (r && r.ok === false) {
+        toast(r.error || '无法压缩');
+        return;
+      }
+      toast(`上下文已压缩：${r.before} → ${r.after} 条`);
+    } catch (e) {
+      toast('压缩失败：' + (e?.message || e));
+    }
+  });
+  $('aiChatClear').addEventListener('click', async () => {
+    aiChatLog.length = 0;
+    aiChatStreamEntry = null;
+    clearAiLinkedTabs();
+    try {
+      await window.omnibox.aiChatClear({ convId: aiChatActiveId });
+    } catch (e) {}
+    renderAiChatLog();
+  });
+  $('aiChatPageToggle').addEventListener('click', () => {
+    aiChatWithPage = !aiChatWithPage;
+    syncAiChatComposer();
+  });
+  $('aiCliPanel')?.addEventListener('click', async (ev) => {
+    const btn = ev.target?.closest?.('[data-cli-action]');
+    if (!btn || !window.omnibox) return;
+    const action = btn.getAttribute('data-cli-action');
+    try {
+      if (action === 'halt' && typeof window.omnibox.cliHalt === 'function') {
+        await window.omnibox.cliHalt('用户在命令面板急停');
+        toast('已急停：所有本机命令暂停，点「恢复执行」继续');
+      } else if (action === 'resume' && typeof window.omnibox.cliResume === 'function') {
+        await window.omnibox.cliResume();
+        toast('已恢复执行');
+      }
+      void renderAiCliPanel();
+    } catch (e) {
+      toast('操作失败：' + (e?.message || e));
+    }
+  });
+  $('aiChatWorkToggle').addEventListener('click', () => toggleAiWorkMode());
+  for (const chip of body.querySelectorAll('[data-aiq]')) {
+    chip.addEventListener('click', () => {
+      const input = $('aiChatInput');
+      if (input) {
+        input.value = chip.getAttribute('data-aiq');
+        input.focus();
+      }
+    });
+  }
+  const input = $('aiChatInput');
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      void aiChatSendCurrent();
+    }
+  });
+  $('aiChatSend').addEventListener('click', () => void aiChatSendCurrent());
+  $('aiChatMention')?.addEventListener('click', () => {
+    if (aiMentionOpen) closeAiMention();
+    else void openAiMention();
+  });
+  $('aiMentionSearch')?.addEventListener('input', renderAiMentionList);
+  $('aiMentionList')?.addEventListener('click', async (e) => {
+    const item = e.target.closest('.ai-mention__item');
+    if (!item || item.disabled) return;
+    const action = item.dataset.action;
+    if (action === 'file' || action === 'folder') {
+      closeAiMention();
+      if (!window.omnibox || typeof window.omnibox.aiChatLocalPick !== 'function') {
+        toast('Web 演示：引用本机文件仅在桌面端可用');
+        return;
+      }
+      try {
+        const r = await window.omnibox.aiChatLocalPick(action);
+        if (r && r.canceled) return;
+        const items = (r && r.items) || [];
+        for (const entry of items) await addAiChatRef(entry);
+        if (items.length) {
+          aiMentionListCache = Array.isArray(aiMentionListCache)
+            ? [...items, ...aiMentionListCache.filter((x) => x.path !== items[0].path)].slice(0, 12)
+            : items;
+        }
+      } catch (err) {
+        toast('选择失败：' + String(err?.message || err));
+      }
+      return;
+    }
+    if (item.dataset.path) {
+      await addAiChatRef({
+        path: item.dataset.path,
+        name: item.querySelector('.ai-mention__text')?.textContent || '',
+      });
+    }
+  });
+  if (!aiMentionOutsideBound) {
+    aiMentionOutsideBound = true;
+    document.addEventListener('click', (e) => {
+      if (!aiMentionOpen) return;
+      const box = $('aiMention');
+      const trigger = $('aiChatMention');
+      if (box && !box.contains(e.target) && trigger && !trigger.contains(e.target))
+        closeAiMention();
+    });
+  }
+  renderAiChatRefs();
+
+  // 历史侧栏：本地 / 云端是诚实的两态——云同步未启用时不伪造记录
+  const scopeTabs = body.querySelectorAll('[data-ai-scope]');
+  for (const tab of scopeTabs) {
+    tab.classList.toggle('on', tab.dataset.aiScope === aiHistoryScope);
+    tab.addEventListener('click', () => {
+      aiHistoryScope = tab.dataset.aiScope === 'cloud' ? 'cloud' : 'local';
+      for (const t of scopeTabs) t.classList.toggle('on', t.dataset.aiScope === aiHistoryScope);
+      renderAiHistoryList();
+    });
+  }
+  $('aiHistorySearch')?.addEventListener('input', renderAiHistoryList);
+  $('aiHistoryAdd')?.addEventListener('click', () => void createAiConversation());
+  $('aiHistoryList')?.addEventListener('click', (e) => {
+    const item = e.target.closest('.ai-history__item');
+    if (item) void switchAiConversation(item.dataset.id);
+  });
+  // 左侧栏项目群列表：点击切群（复用主面板同一内核调用）
+  $('aiGroupList')?.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-ai-group]');
+    if (item) void rtSidebarSwitchGroup(item.dataset.aiGroup);
+  });
+  $('aiGroupAdd')?.addEventListener('click', () => {
+    rtCreatingGroup = true;
+    const body = rtActiveBody();
+    if (body && typeof renderGroupRail === 'function') renderGroupRail(body);
+    const input = body && body.querySelector('#rtNewGroupName');
+    if (input) input.focus();
+    else toast('请先切到「群消息」页再新建项目群');
+  });
+  $('aiPaletteToggle')?.addEventListener('click', () => toggleAiPalette());
+  $('aiPalette')?.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-prompt-index]');
+    if (!item) return;
+    const preset = AI_PROMPT_PRESETS[Number(item.dataset.promptIndex)];
+    const box = $('aiChatInput');
+    if (preset && box) {
+      box.value = preset.text;
+      box.focus();
+    }
+    toggleAiPalette(false);
+  });
+
+  const sub = $('aiChatSub');
+  if (sub && !sub.textContent)
+    sub.textContent = (aiChatConvs?.active?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
+  renderAiChatLog();
+  syncAiChatComposer();
+  // 配置与运行态回填（Web 演示没有主进程通道，直接落到未配置文案）
+  if (window.omnibox && typeof window.omnibox.aiChatConfigGet === 'function') {
+    window.omnibox
+      .aiChatConfigGet()
+      .then((cfg) => renderAiChatConfig(cfg))
+      .catch(() => renderAiChatConfig(null));
+  } else {
+    renderAiChatConfig(null);
+  }
+  // 多对话状态回填：activeId / 对话列表 / 工作模式都在 active 里
+  refreshAiChatConvs()
+    .then(() => {
+      const st = aiChatConvs && aiChatConvs.active;
+      aiChatWork = !!(st && st.workEnabled);
+      const sub = $('aiChatSub');
+      if (sub) sub.textContent = (st?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
+      syncAiChatComposer();
+      syncAiChatButton();
+    })
+    .catch(() => {});
+}
+
+async function aiChatSendCurrent() {
+  const input = $('aiChatInput');
+  if (!input) return;
+  if (aiChatRunning) {
+    // 运行中点按钮 = 停止
+    try {
+      await window.omnibox.aiChatStop({ convId: aiChatActiveId });
+    } catch (e) {}
+    return;
+  }
+  const text = (input.value || '').trim();
+  if (!text) return;
+  if (!window.omnibox || typeof window.omnibox.aiChatSend !== 'function') {
+    pushAiChatEntry({
+      kind: 'error',
+      text: '当前是 Web 演示：AI 对话需要桌面端主进程通道，请在应用里使用。',
+    });
+    return;
+  }
+  input.value = '';
+  aiChatRunning = true;
+  syncAiChatComposer();
+  syncAiChatButton();
+  try {
+    const refs = aiChatRefs.map((x) => ({
+      kind: x.kind,
+      name: x.name,
+      path: x.path,
+      ...(x.kind === 'folder' ? { entries: x.entries } : { text: x.text }),
+      ...(x.error ? { error: x.error } : {}),
+      ...(x.truncated ? { truncated: x.truncated } : {}),
+    }));
+    const r = await window.omnibox.aiChatSend({
+      text,
+      withPage: aiChatWithPage,
+      convId: aiChatActiveId,
+      refs,
+    });
+    if (r?.ok !== false && refs.length) {
+      aiChatRefs.length = 0;
+      renderAiChatRefs();
+    }
+    if (!r?.ok && r?.error) {
+      // 校验类失败（未配置 / 消息为空）不会触发 error 事件，这里补一条
+      const last = aiChatLog[aiChatLog.length - 1];
+      if (!(last && last.kind === 'error' && last.text === r.error)) {
+        pushAiChatEntry({ kind: 'error', text: r.error });
+      }
+    }
+  } catch (e) {
+    pushAiChatEntry({ kind: 'error', text: String(e?.message || e) });
+  } finally {
+    aiChatRunning = false;
+    syncAiChatComposer();
+    syncAiChatButton();
+    refreshAiChatConvs(); // 首条消息后标题会变、消息数会变
+  }
+}
+
+/** 主进程事件流 → 聊天流（delta 流式追加 / action 动作条 / done / error） */
+/** 恢复状态行为「对话标题 · 工作模式」；done/error 时覆盖掉限流重试的临时提示 */
+function restoreAiChatSub() {
+  const sub = $('aiChatSub');
+  if (!sub) return;
+  let label = (aiChatConvs?.active?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
+  // 只在模型真的回了 usage 时显示，避免给不支持的端点显示假的「0 tokens」
+  const u = aiChatTurnUsage;
+  if (u && (u.prompt || u.completion)) {
+    const k = (n) => (n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n));
+    label += ` · 本轮 ${k(u.prompt + u.completion)} tokens`;
+  }
+  sub.textContent = label;
+}
+
+function handleAiChatEvent(ev) {
+  if (!ev || typeof ev !== 'object') return;
+  // 事件已按窗口回发，这里再守一道：切窗途中的迟到事件不能串到别的窗口
+  if (
+    ev.windowId != null &&
+    window.omnibox &&
+    window.omnibox.windowId != null &&
+    Number(ev.windowId) !== Number(window.omnibox.windowId)
+  )
+    return;
+  // 多对话事件分流：会话类事件只写活动对话；其它对话的消息只记未读
+  if (ev.convId && ev.convId !== aiChatActiveId) {
+    if (['user', 'delta', 'action', 'done', 'error', 'notice'].includes(ev.type)) {
+      aiConvUnread.set(ev.convId, (aiConvUnread.get(ev.convId) || 0) + 1);
+      renderAiConvBar();
+      if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
+    }
+    if (['work', 'compact', 'retry'].includes(ev.type)) return; // 别把别的对话的工作态盖过来
+    // tab-link 是标签特效，属于该对话的操作痕迹；非活动对话的标签仍标记，便于切换后看到
+  }
+
+  if (ev.type === 'conversations-changed') {
+    aiChatConvs = {
+      activeId: ev.activeId,
+      conversations: ev.conversations,
+      active: aiChatConvs?.active,
+    };
+    aiChatActiveId = ev.activeId;
+    renderAiConvBar();
+    // 会话状态变了，历史栏也要跟着刷新（新建 / 切换 / 标题更新）
+    if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
+    return;
+  }
+  if (ev.type === 'tab-link') {
+    applyAiLinkedTab(ev);
+    return;
+  }
+  if (ev.type === 'tab-unlink-all') {
+    clearAiLinkedTabs();
+    return;
+  }
+  if (ev.type === 'compact') {
+    if (!ev.convId || ev.convId === aiChatActiveId) {
+      pushAiChatEntry({
+        kind: 'notice',
+        text:
+          (ev.auto ? '已自动压缩上下文：' : '已压缩上下文：') +
+          ev.before +
+          ' → ' +
+          ev.after +
+          ' 条',
+      });
+    }
+    refreshAiChatConvs();
+    return;
+  }
+  if (ev.type === 'retry') {
+    // 限流退避提示：只在状态行显示，不堆进日志（一次任务可能重试多次）
+    if (!ev.convId || ev.convId === aiChatActiveId) {
+      const sub = $('aiChatSub');
+      if (sub) {
+        const sec = Math.max(0.1, Math.round((Number(ev.waitMs) || 0) / 100) / 10);
+        sub.textContent = `模型繁忙，${sec}s 后自动重试（${ev.attempt}/${ev.max}）`;
+      }
+    }
+    return;
+  }
+  if (ev.type === 'usage') {
+    // token 统计：记到本对话，done 时写进状态行；端点不回 usage 时全 0，不显示
+    if (ev.convId && ev.convId !== aiChatActiveId) return;
+    const t = ev.turn || {};
+    if ((Number(t.prompt) || 0) + (Number(t.completion) || 0) > 0) {
+      aiChatTurnUsage = { prompt: Number(t.prompt) || 0, completion: Number(t.completion) || 0 };
+    }
+    if (ev.total && aiChatConvs && aiChatConvs.active) {
+      aiChatConvs.active.usage = ev.total;
+    }
+    return;
+  }
+  if (ev.type === 'work') {
+    // 端点不支持工具时主进程自动降级，开关要跟着回到「对话模式」
+    aiChatWork = !!ev.workEnabled;
+    syncAiChatComposer();
+    syncAiChatButton();
+    const sub = $('aiChatSub');
+    if (sub)
+      sub.textContent = (aiChatConvs?.active?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
+    return;
+  }
+  if (ev.type === 'user') {
+    pushAiChatEntry({ kind: 'user', text: ev.text, page: ev.page, refs: ev.refs });
+    aiChatStreamEntry = null;
+    return;
+  }
+  if (ev.type === 'delta') {
+    if (!aiChatStreamEntry) {
+      aiChatStreamEntry = { kind: 'ai', text: '' };
+      pushAiChatEntry(aiChatStreamEntry);
+    }
+    aiChatStreamEntry.text += ev.text || '';
+    syncAiChatMotionState('streaming');
+    const log = $('aiChatLog');
+    const bubble =
+      log && log.lastElementChild ? log.lastElementChild.querySelector('.ai-bubble') : null;
+    if (bubble && isAiChatOpen()) {
+      bubble.textContent = aiChatStreamEntry.text || '…';
+      // R1 逐字流光：每次 delta 重放一次性流光（删除→强制重排→补标记），不改文本结构
+      delete bubble.dataset.flow;
+      void bubble.offsetWidth;
+      bubble.dataset.flow = '';
+      aiChatScrollToEnd();
+    }
+    return;
+  }
+  if (ev.type === 'action') {
+    if (ev.phase === 'run') {
+      pushAiChatEntry({ kind: 'action', text: ev.title, phase: 'run' });
+    } else {
+      // 找到最后一条进行中的动作条更新状态
+      for (let i = aiChatLog.length - 1; i >= 0; i--) {
+        const it = aiChatLog[i];
+        if (it.kind === 'action' && it.phase === 'run') {
+          it.phase = ev.phase;
+          it.detail = ev.detail;
+          break;
+        }
+      }
+      if (isAiChatOpen()) renderAiChatLog();
+    }
+    return;
+  }
+  if (ev.type === 'cli-confirm') {
+    // P3：短时高频错误确认尝试，只提示并记录本机审计，不改动任何待确认项。
+    if (ev.phase === 'suspicious') {
+      toast('检测到多次错误确认尝试，已记录本机审计');
+      return;
+    }
+    // 本机软件写操作确认卡片：pending 时新增可交互卡片，running/done/halt 更新其状态
+    if (ev.convId && ev.convId !== aiChatActiveId) return;
+    if (ev.phase === 'pending') {
+      // P3：同一 id 的 pending 事件可能重放（窗口重连 / 广播重发），只更新不堆叠卡片。
+      const existing = aiChatLog.find(
+        (it) => it.kind === 'confirm' && it.id === ev.id && it.phase === 'pending',
+      );
+      if (existing) {
+        existing.app = ev.app;
+        existing.cmd = ev.cmd;
+        existing.cmdText = ev.cmdText || ev.label || ev.cmd;
+        existing.label = ev.label;
+        existing.mutating = ev.mutating !== false;
+        existing.source = ev.source;
+        existing.capability = ev.capability;
+        existing.level = ev.level;
+        existing.reason = ev.reason;
+        existing.escalated = !!ev.escalated;
+        existing.argvPreview = ev.argvPreview;
+        existing.origin = ev.origin;
+        existing.expiresAt = ev.expiresAt;
+        existing.token = ev.token;
+        if (isAiChatOpen()) renderAiChatLog();
+      } else {
+        pushAiChatEntry({
+          kind: 'confirm',
+          id: ev.id,
+          app: ev.app,
+          cmd: ev.cmd,
+          cmdText: ev.cmdText || ev.label || ev.cmd,
+          label: ev.label,
+          mutating: ev.mutating !== false,
+          source: ev.source,
+          capability: ev.capability,
+          level: ev.level,
+          reason: ev.reason,
+          escalated: !!ev.escalated,
+          argvPreview: ev.argvPreview,
+          origin: ev.origin,
+          expiresAt: ev.expiresAt,
+          token: ev.token,
+          phase: 'pending',
+        });
+      }
+    } else {
+      for (let i = aiChatLog.length - 1; i >= 0; i--) {
+        const it = aiChatLog[i];
+        if (it.kind === 'confirm' && it.id === ev.id) {
+          it.phase = ev.phase;
+          it.ok = ev.ok;
+          break;
+        }
+      }
+      if (isAiChatOpen()) renderAiChatLog();
+    }
+    void renderAiCliPanel();
+    return;
+  }
+  if (ev.type === 'notice') {
+    pushAiChatEntry({ kind: 'notice', text: ev.text });
+    return;
+  }
+  if (ev.type === 'done') {
+    if (ev.text) {
+      if (!aiChatStreamEntry) {
+        pushAiChatEntry({ kind: 'ai', text: ev.text });
+      } else if (!aiChatStreamEntry.text) {
+        aiChatStreamEntry.text = ev.text; // 非流式端点的整块回包兜底
+        if (isAiChatOpen()) renderAiChatLog();
+      } else if (aiChatStreamEntry.text !== ev.text) {
+        // 工作模式：前面是过渡话术，done 带回的是工具执行后的正式结论，必须单独成条。
+        pushAiChatEntry({ kind: 'ai', text: ev.text });
+      }
+    }
+    aiChatStreamEntry = null;
+    aiChatRunning = false;
+    restoreAiChatSub(); // 先把本轮 token 写进状态行
+    aiChatTurnUsage = null; // 下一轮重新计数
+    syncAiChatComposer();
+    syncAiChatButton();
+    // 单测把 handleAiChatEvent 抠进 new Function 沙箱，DOM 钩子不一定注入，需 typeof 守卫
+    if (typeof drawAiRefWire === 'function') drawAiRefWire();
+    return;
+  }
+  if (ev.type === 'error') {
+    pushAiChatEntry({ kind: 'error', text: ev.text || '出了点问题' });
+    aiChatStreamEntry = null;
+    aiChatRunning = false;
+    restoreAiChatSub();
+    syncAiChatComposer();
+    syncAiChatButton();
+  }
+}
+
+function initAiChatUI() {
+  const btn = $('btnAiChat');
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.aiChatState) {
+    if (btn) btn.hidden = true; // Web 演示模式没有主进程模型通道，隐藏入口
+    return;
+  }
+  btn.addEventListener('click', () => {
+    if (isAiChatOpen()) closeAiChat();
+    else openAiChat();
+  });
+  window.omnibox.onAiChatEvent(handleAiChatEvent);
+  // 驾驶模式开关会同步到这里：开启时工作模式按钮禁用，关闭后自动恢复
+  if (window.omnibox.onAgentState) window.omnibox.onAgentState(() => syncAiChatComposer());
+  window.omnibox
+    .aiChatState()
+    .then((s) => {
+      aiChatWork = !!(s && s.active && s.active.workEnabled);
+      aiChatActiveId = s ? s.activeId : null;
+      syncAiChatButton();
+    })
+    .catch(() => {});
+  // 起始页的模型胶囊在面板未打开时也要显示真实状态（只读配置，不取密钥）
+  if (typeof window.omnibox.aiChatConfigGet === 'function') {
+    window.omnibox
+      .aiChatConfigGet()
+      .then((cfg) => renderAiChatConfig(cfg))
+      .catch(() => syncAiHeroModel());
+  } else {
+    syncAiHeroModel();
+  }
 }
 
 /* ==================== 8.6 多 AI 圆桌（本地模型 / CLI / 桌面 Agent 协作） ====================
@@ -7011,12 +18270,14 @@ function initAgentUI() {
  * 状态推送只在原位更新「状态 / 等待 / 记录」三块，不重建输入框，避免打字丢焦点。
  */
 let roundtableStateCache = null;
+// W6：商店版隐藏外部 CLI 智能体入口（构建标记由 appMeta 异步给出，NSIS 版恒 false）
+let storeManagedUi = false;
 let rtLastBubbleCount = 0;
 let rtChatStickBottom = true;
 let rtLastTypingKey = '';
 let rtExpandedIds = new Set(); // 长文已展开的消息索引，状态推送重建 DOM 后仍保持
 let rtFailedText = ''; // 发送失败时保留的原文，供「重试」使用
-let rtActiveTab = 'chat'; // 双标签：chat（消息优先）/ settings（配置）
+let rtActiveTab = 'chat'; // 三标签：chat（消息）/ settings（配置）/ tasks（任务看板）
 let rtSafetyOpen = false; // 安全说明折叠面板是否展开（重建 DOM 后保持）
 let rtCreatingGroup = false; // 群聊栏的「新建项目群」输入框是否展开
 let rtMembersOpen = false; // 微信式群成员面板是否展开
@@ -7093,6 +18354,105 @@ function rtGroups() {
     },
   ];
 }
+/**
+ * 项目群面板的当前宿主：抽屉打开时是 #panelBody，AI 工作区切到「项目群」时是 #aiGroupsBody。
+ * 事件绑定与 live 刷新都走这里，保证同一套项目群逻辑在两个界面都能用。
+ */
+function rtActiveBody() {
+  if (aiWorkspaceView === 'groups') {
+    const host = $('aiGroupsBody');
+    if (host) return host;
+  }
+  return isDrawerOpen() && panelKind === 'roundtable' ? $('panelBody') : null;
+}
+
+/** 左侧栏点群：切到该群并刷新列表与主面板（沿用主面板切群的内核调用） */
+async function rtSidebarSwitchGroup(id) {
+  if (!id || id === rtGroupId()) return;
+  if (!window.omnibox || typeof window.omnibox.roundtableGroupSwitch !== 'function') {
+    toast('Web 演示：切换项目群仅在桌面端可用');
+    return;
+  }
+  try {
+    const r = await window.omnibox.roundtableGroupSwitch({ groupId: id });
+    if (r && r.ok === false) {
+      toast(r.error || '切换失败');
+      return;
+    }
+    rtExpandedIds.clear();
+    rtFailedText = '';
+    rtMembersOpen = false;
+    rtEditingMemberId = '';
+    setRoundtableState(await window.omnibox.roundtableState());
+    renderAiGroupList();
+    const body = rtActiveBody();
+    if (body) renderRoundtablePanel(body);
+  } catch (e) {
+    toast('切换失败：' + (e?.message || e));
+  }
+}
+
+/** 切换 AI 工作区左右两视图：会话（对话列表 + 对话流）/ 项目群（复用项目群面板） */
+function setAiWorkspaceView(view) {
+  const next = view === 'groups' ? 'groups' : 'chat';
+  aiWorkspaceView = next;
+  // 给 shell 打状态：项目群视图下对话主区让位，项目群挂载区占满内容区
+  document.querySelectorAll('.ai-shell').forEach((shell) => {
+    shell.dataset.aiWorkspace = next;
+  });
+  document.querySelectorAll('[data-ai-workspace]').forEach((b) => {
+    const on = b.dataset.aiWorkspace === next;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const chat = $('aiHistoryTabs'),
+    tools = $('aiHistoryTools'),
+    scope = $('aiHistoryScope'),
+    list = $('aiHistoryList'),
+    foot = $('aiHistoryFoot'),
+    groupList = $('aiGroupList'),
+    groupFoot = $('aiGroupFoot'),
+    heading = $('aiHistoryHeading');
+  const showChat = next === 'chat';
+  for (const el of [chat, tools, scope, list, foot]) if (el) el.hidden = !showChat;
+  for (const el of [groupList, groupFoot]) if (el) el.hidden = showChat;
+  if (heading) heading.textContent = showChat ? '会话' : 'AI 项目群';
+  const host = $('aiGroupsHost');
+  if (host) host.hidden = showChat;
+  if (!showChat) {
+    renderAiGroupList();
+    renderAiGroupsWorkspace();
+  } else {
+    renderAiConvBar();
+    void renderAiCliPanel();
+  }
+}
+
+/** 把项目群面板渲染进 AI 工作区；事件沿用 bindRoundtableActions，避免两套逻辑 */
+function renderAiGroupsWorkspace() {
+  const body = $('aiGroupsBody');
+  if (!body) return;
+  const s = roundtableStateCache || {};
+  if (!window.omnibox || typeof window.omnibox.roundtableState !== 'function') {
+    body.innerHTML =
+      '<div class="rt-empty"><div class="rt-empty-mark" aria-hidden="true"></div>' +
+      '<b>Web 演示模式</b><span>项目群调度内核仅在桌面端可用。</span></div>';
+    return;
+  }
+  // 内嵌视图不显示抽屉专属的关闭按钮：这里由「返回会话」和侧栏切换负责退出
+  body.classList.add('rt-panel-body');
+  renderRoundtablePanel(body);
+  const close = body.querySelector('#panelClose');
+  if (close) close.remove();
+  updateRoundtableLive();
+  void window.omnibox
+    .roundtableState()
+    .then((fresh) => {
+      if (aiWorkspaceView === 'groups') setRoundtableState(fresh);
+    })
+    .catch(() => {});
+}
+
 function rtGroupId() {
   return (roundtableStateCache && roundtableStateCache.activeGroupId) || rtGroups()[0].id;
 }
@@ -7125,8 +18485,10 @@ function setRoundtableState(s) {
   const prev = roundtableStateCache ? rtGroupSignature(roundtableStateCache) : '';
   roundtableStateCache = s;
   // 群列表变化（新建 / 切换 / 改名 / 成员变动）时重建横排栏；普通消息推送不动 DOM
-  if (prev !== rtGroupSignature(s) && isDrawerOpen() && panelKind === 'roundtable') {
-    renderGroupRail($('panelBody'));
+  const host = rtActiveBody();
+  if (prev !== rtGroupSignature(s)) {
+    if (host) renderGroupRail(host);
+    if (aiWorkspaceView === 'groups') renderAiGroupList();
   }
   renderRoundtableBar(s);
 }
@@ -7137,7 +18499,7 @@ function renderRoundtableBar(s) {
     badge = $('roundtableBadge');
   if (btn) btn.classList.toggle('rt-on', on);
   if (badge) badge.hidden = !on;
-  if (isDrawerOpen() && panelKind === 'roundtable') updateRoundtableLive();
+  if (rtActiveBody()) updateRoundtableLive();
 }
 
 async function rtApply(patch) {
@@ -7155,6 +18517,7 @@ function rtGuestCard(p) {
   const a = p.adapter || 'mock';
   const http = a === 'openai-http' || a === 'ollama-http';
   const opts = Object.keys(RT_ADAPTER_NAMES)
+    .filter((k) => !(storeManagedUi && k === 'cli'))
     .map(
       (k) =>
         '<option value="' +
@@ -7177,7 +18540,31 @@ function rtGuestCard(p) {
       '" placeholder="qwen2.5:7b"></label>' +
       '<label class="rt-label">API Key（可选）<input class="rt-input" type="password" data-field="apiKey" value="" placeholder="' +
       (p.hasKey ? '已配置，留空不改' : '本地服务通常不需要') +
-      '"></label>';
+      '"></label>' +
+      '<label class="rt-label">备用模型路由（可选，JSON 数组）<textarea class="rt-input" rows="2" data-field="routes" placeholder=\'[{"adapter":"openai-http","endpoint":"http://127.0.0.1:1235/v1","model":"qwen2.5:0.5b","capability":"fast"}]\'>' +
+      rtEsc(
+        JSON.stringify(
+          (p.routing || [])
+            .filter((r) => r.label !== '主端点')
+            .map((r) => ({
+              adapter: r.adapter,
+              endpoint: r.endpoint,
+              model: r.model,
+              capability: r.capability,
+              label: r.label,
+            })),
+        ),
+      ) +
+      '</textarea></label>' +
+      '<div class="rt-hint">识别能力：' +
+      rtEsc(p.capability || 'general') +
+      ' · 主端点健康：' +
+      ((p.routing || [])[0]?.healthy ? '是' : '冷却中') +
+      '</div>';
+  } else if (storeManagedUi && a === 'cli') {
+    // 商店版：旧存档里可能残留 CLI 嘉宾，只提示不可用，不渲染任何配置入口
+    detail =
+      '<div class="rt-hint">Microsoft Store 版不支持启动外部命令行程序，该嘉宾不会发言。</div>';
   } else if (a === 'cli') {
     detail =
       '<label class="rt-label">命令<input class="rt-input" data-field="command" value="' +
@@ -7185,7 +18572,13 @@ function rtGuestCard(p) {
       '" placeholder="rea / codex / opencode"></label>' +
       '<label class="rt-label">参数（空格分隔，{prompt} 为问题占位）<input class="rt-input" data-field="args" value="' +
       rtEsc((p.args || []).join(' ')) +
-      '" placeholder="-p {prompt}"></label>';
+      '" placeholder="-p {prompt}"></label>' +
+      '<label class="rt-label">额外环境变量（空格或逗号分隔）<input class="rt-input" data-field="envAllowlist" value="' +
+      rtEsc((p.envAllowlist || []).join(' ')) +
+      '" placeholder="例如：ANTHROPIC_API_KEY OPENAI_BASE_URL"></label>' +
+      '<div class="rt-hint">子进程只继承系统基础变量（PATH / HOME / TEMP 等）。' +
+      '要让它读到你自己的 Key 或代理设置，必须在这里显式列出变量名；' +
+      'NODE_OPTIONS 这类能改变启动行为的变量会被忽略。</div>';
   } else if (a === 'join') {
     detail =
       '<div class="rt-hint">' +
@@ -7372,6 +18765,7 @@ function rtMembersHtml(s) {
     '</div>' +
     '<div class="rt-members-add"><span>添加成员</span><div class="rt-presets">' +
     Object.keys(RT_PRESETS)
+      .filter((k) => !(storeManagedUi && k === 'cli'))
       .map(
         (k) =>
           '<button class="ag-btn" data-rt-preset="' +
@@ -7394,9 +18788,9 @@ function renderMembersPanel(body) {
   if (chatSec) chatSec.hidden = rtMembersOpen;
 }
 
-/** 切换「群消息 / 群设置」标签：只切显隐，不重建 DOM，避免输入框丢焦点 */
+/** 切换「群消息 / 群设置 / 任务看板」标签：只切显隐，不重建 DOM，避免输入框丢焦点 */
 function rtSwitchTab(body, tab) {
-  rtActiveTab = tab === 'settings' ? 'settings' : 'chat';
+  rtActiveTab = tab === 'settings' || tab === 'tasks' ? tab : 'chat';
   body.querySelectorAll('[data-rt-tab]').forEach((b) => {
     const on = b.dataset.rtTab === rtActiveTab;
     b.classList.toggle('active', on);
@@ -7430,6 +18824,11 @@ function renderRoundtablePanel(body) {
     '" data-rt-tab="settings" type="button" role="tab" aria-selected="' +
     (rtActiveTab === 'settings') +
     '">群设置</button>' +
+    '<button class="rt-tab' +
+    (rtActiveTab === 'tasks' ? ' active' : '') +
+    '" data-rt-tab="tasks" type="button" role="tab" aria-selected="' +
+    (rtActiveTab === 'tasks') +
+    '">任务看板</button>' +
     '</div>' +
     '<div class="rt-panes">' +
     '<div class="rt-pane" data-rt-pane="chat"' +
@@ -7442,8 +18841,30 @@ function renderRoundtablePanel(body) {
     '<div class="rt-chat-sec"><h3>群消息 <span class="ag-count" id="rtMsgCount"></span></h3>' +
     '<div class="rt-chat" id="rtChat"><div class="rt-chat-msgs" id="rtTranscript" role="log" aria-live="polite" aria-relevant="additions" aria-label="群消息记录"></div></div>' +
     '<div class="rt-send-error" id="rtSendError" role="alert" hidden></div>' +
-    '<div class="rt-composer"><textarea class="rt-compose-input" id="rtComposeInput" rows="1" placeholder="说点什么… (Ctrl+Enter 发送)" aria-label="群消息输入框"></textarea>' +
-    '<button class="ag-btn primary" id="rtComposeSend" type="button">发送</button></div>' +
+    '<div class="rt-composer ai-inputbar">' +
+    '<div class="ai-toggles">' +
+    '<button class="ai-chip on" type="button" data-rt-members-toggle title="提及群成员">@ 当前群</button>' +
+    '<button class="ai-chip' +
+    (aiChatWork ? ' on' : '') +
+    '" id="rtWorkToggle" type="button" title="开启后 AI 可以操作当前网页，每一步都会显示在对话里">工作模式</button>' +
+    '</div>' +
+    '<div class="ai-composer"><textarea class="rt-compose-input" id="rtComposeInput" rows="2" placeholder="问群，或交给本机执行…" aria-label="群消息输入框"></textarea></div>' +
+    '<div class="ai-composer-foot">' +
+    '<button class="ai-foot-btn" id="rtComposeMention" type="button" data-rt-members-toggle title="选择群成员" aria-label="选择群成员">@</button>' +
+    '<button class="ai-foot-btn" type="button" data-rt-goto="tasks" title="查看本机任务看板">本机任务 <span aria-hidden="true">⌄</span></button>' +
+    '<button class="ai-foot-btn" id="rtComposeQuick" type="button" title="群消息妙招" aria-expanded="false">妙招</button>' +
+    '<span class="ai-foot-grow"></span>' +
+    '<span class="ai-model-pill" id="rtComposePill" aria-live="polite">本机任务</span>' +
+    '<button class="ai-foot-btn ai-plug" type="button" data-rt-goto="settings" title="群设置" aria-label="群设置">⚙</button>' +
+    '<button class="ai-foot-btn" type="button" data-rt-goto="tasks" title="任务看板" aria-label="任务看板">⊞</button>' +
+    '<button class="ai-send" id="rtComposeSend" type="button" title="发送（Ctrl+Enter）" aria-label="发送">↑</button>' +
+    '</div>' +
+    '<div class="rt-quick-menu" id="rtComposeQuickMenu" hidden>' +
+    '<button class="ai-chip" type="button" data-rt-quick-prompt="请总结本群最近的工作汇报，列出结论与待办。">总结群汇报</button>' +
+    '<button class="ai-chip" type="button" data-rt-quick-prompt="有哪些任务还没完成？按负责人列出来。">列出未完成任务</button>' +
+    '<button class="ai-chip" type="button" data-rt-quick-prompt="基于当前主题，给每位成员安排下一步行动。">安排下一步</button>' +
+    '</div>' +
+    '</div>' +
     '</div>' +
     '</div>' +
     '<div class="rt-pane" data-rt-pane="settings"' +
@@ -7472,6 +18893,8 @@ function renderRoundtablePanel(body) {
       .join('') +
     '</select></label>' +
     '<div class="rt-actions"><button class="ag-btn primary" id="rtStart" type="button">开始汇报</button>' +
+    '<button class="ag-btn" id="rtPause" type="button">暂停</button>' +
+    '<button class="ag-btn" id="rtResume" type="button">继续</button>' +
     '<button class="ag-btn" id="rtStop" type="button">停止</button>' +
     '<button class="ag-btn warn" id="rtClear" type="button">清空记录</button>' +
     '<button class="ag-btn warn" id="rtGroupDelete" type="button" title="删除当前项目群（不可恢复）">删除本群</button></div>' +
@@ -7479,6 +18902,7 @@ function renderRoundtablePanel(body) {
     '<div class="ag-sec"><h3>群成员 <span class="ag-count" id="rtGuestCount"></span></h3><div id="rtGuests"></div>' +
     '<div class="rt-presets">' +
     Object.keys(RT_PRESETS)
+      .filter((k) => !(storeManagedUi && k === 'cli'))
       .map(
         (k) =>
           '<button class="ag-btn" data-rt-preset="' +
@@ -7502,7 +18926,20 @@ function renderRoundtablePanel(body) {
     (rtSafetyOpen ? '' : ' hidden') +
     '>协作桥只监听 127.0.0.1，每次开启都换新令牌；' +
     'API Key 与嘉宾令牌不会显示在页面状态里，只能通过「复制接入信息」一次性拿到。模型端点限制为本机地址；命令行智能体不使用 shell。' +
+    (storeManagedUi ? 'Microsoft Store 版不提供命令行智能体接入。' : '') +
     '点「关闭协作」或退出浏览器都会立即停服。</div>' +
+    '</div>' +
+    '</div>' +
+    '<div class="rt-pane" data-rt-pane="tasks"' +
+    (rtActiveTab === 'tasks' ? '' : ' hidden') +
+    ' role="tabpanel">' +
+    '<div class="ag-sec"><h3>新建任务 <span class="ag-count">建好后让 Agent 认领</span></h3><div class="ag-card">' +
+    '<label class="rt-label">任务标题<input class="rt-input" id="rtTaskTitle" placeholder="例如：修复安装包静默参数" maxlength="120"></label>' +
+    '<label class="rt-label">所属项目<input class="rt-input" id="rtTaskProject" placeholder="可选" maxlength="80"></label>' +
+    '<div class="rt-actions"><button class="ag-btn primary" id="rtTaskCreate" type="button">创建任务</button></div>' +
+    '</div></div>' +
+    '<div class="ag-sec"><h3>任务列表 <span class="ag-count" id="rtTaskCount"></span></h3>' +
+    '<div id="rtTaskBoard"></div></div>' +
     '</div>' +
     '</div>' +
     '</div>';
@@ -7524,12 +18961,18 @@ function renderRoundtablePanel(body) {
 
 function updateRoundtableLive() {
   const s = roundtableStateCache;
-  const body = $('panelBody');
-  if (!s || !body || panelKind !== 'roundtable') return;
+  const body = rtActiveBody();
+  if (!s || !body) return;
   const esc = rtEsc;
   const members = (s.participants || []).length;
   const msgCount = (s.messages || []).length;
   const wid = s.running && s.host?.waitingFor;
+  // 输入条状态胶囊：沿用首页 AI 的 model pill 视觉，内容取真实协作状态
+  const composePill = body.querySelector('#rtComposePill');
+  if (composePill) {
+    composePill.textContent = (rtOn() ? '协作中' : '本机任务') + ' · ' + members + ' 位成员';
+    composePill.classList.toggle('ready', rtOn());
+  }
 
   // 紧凑状态条（消息标签顶部）：取代原 100px 大卡片，一行看清协作/轮次/等待
   const bar = body.querySelector('#rtStatusBar');
@@ -7537,7 +18980,8 @@ function updateRoundtableLive() {
     const dot = rtOn() ? (s.running ? 'on' : 'idle') : 'off';
     let label;
     if (!rtOn()) label = '协作未开启';
-    else if (!s.running) label = '协作已开启 · 待开始';
+    else if (!s.running) label = s.resumable ? '有未完成断点 · 点「继续」' : '协作已开启 · 待开始';
+    else if (s.paused) label = '已暂停 · 第 ' + (s.host?.currentRound || 1) + ' 轮';
     else label = '第 ' + (s.host?.currentRound || 1) + ' 轮 · ' + (s.host?.waitingName || '进行中');
     bar.innerHTML =
       '<span class="rt-bar-dot ' +
@@ -7558,21 +19002,51 @@ function updateRoundtableLive() {
   }
   syncGroupRail(body);
 
+  const taskBoard = body.querySelector('#rtTaskBoard');
+  if (taskBoard) {
+    const list = (s.tasks || []).slice().reverse();
+    const taskCount = body.querySelector('#rtTaskCount');
+    if (taskCount) {
+      const open = list.filter((t) => t.status === 'open' || t.status === 'claimed').length;
+      const done = list.filter((t) => t.status === 'done').length;
+      taskCount.textContent = list.length
+        ? '待办 ' + open + ' · 待验收 ' + done + ' · 共 ' + list.length
+        : '暂无任务';
+    }
+    taskBoard.innerHTML = list.length
+      ? list.map(rtTaskCard).join('')
+      : rtEmptyState('还没有任务', '在这里建任务，Agent 认领后完成后会自动进入待验收。', '');
+  }
+
   const statusText = body.querySelector('#rtStatusText');
   if (statusText)
     statusText.textContent = s.running
-      ? '第 ' + (s.host?.currentRound || 1) + ' 轮 · ' + (s.host?.waitingName || '进行中')
-      : rtOn()
-        ? '已开启 · 待开始'
-        : '未开启';
+      ? s.paused
+        ? '已暂停 · 第 ' + (s.host?.currentRound || 1) + ' 轮'
+        : '第 ' + (s.host?.currentRound || 1) + ' 轮 · ' + (s.host?.waitingName || '进行中')
+      : s.resumable
+        ? '有断点可继续'
+        : rtOn()
+          ? '已开启 · 待开始'
+          : '未开启';
 
   const card = body.querySelector('#rtStatusCard');
   if (card) {
     const hub = s.hub || {};
+    const portNote =
+      hub.portFallback && hub.defaultPort
+        ? '<br><span class="rt-hint">默认端口 ' +
+          esc(hub.defaultPort) +
+          ' 已被占用，本次改用 ' +
+          esc(hub.port) +
+          '；外部 Agent 会自动从连接信息文件读到新端口。</span>'
+        : '';
     card.innerHTML = rtOn()
       ? '本机协作桥：<strong>' +
         esc(hub.baseUrl || '启动中…') +
-        '</strong><br>令牌：<strong>已隐藏（复制接入信息可取）</strong>' +
+        '</strong>' +
+        portNote +
+        '<br>令牌：<strong>已隐藏（复制接入信息可取）</strong>' +
         '<br>嘉宾 <strong>' +
         (s.participants || []).length +
         '</strong> 位 · 已发言 <strong>' +
@@ -7591,22 +19065,38 @@ function updateRoundtableLive() {
   if (mc) mc.textContent = msgCount + ' 条';
   const rtMemberCount = body.querySelector('#rtMemberCount');
   if (rtMemberCount) rtMemberCount.textContent = members;
-  const memberToggle = body.querySelector('[data-rt-members-toggle]');
-  if (memberToggle) {
-    memberToggle.setAttribute('aria-expanded', rtMembersOpen ? 'true' : 'false');
-    memberToggle.textContent = rtMembersOpen ? '收起成员' : '成员';
-  }
+  body.querySelectorAll('[data-rt-members-toggle]').forEach((toggle) => {
+    toggle.setAttribute('aria-expanded', rtMembersOpen ? 'true' : 'false');
+    if (toggle.classList.contains('rt-bar-members'))
+      toggle.textContent = rtMembersOpen ? '收起成员' : '成员';
+  });
   // 按钮状态：开始需至少 1 位成员且不在运行；停止仅运行时可用；清空仅有时可用
   const start = body.querySelector('#rtStart');
   if (start) {
     start.disabled = !!s.running || members === 0;
     start.title =
-      members === 0 ? '先在下方添加至少一位成员' : s.running ? '汇报进行中' : '开始本轮汇报';
+      members === 0
+        ? '先在下方添加至少一位成员'
+        : s.running
+          ? '汇报进行中'
+          : s.resumable
+            ? '重新开始会清除已有断点'
+            : '开始本轮汇报';
+  }
+  const pause = body.querySelector('#rtPause');
+  if (pause) {
+    pause.disabled = !s.running || !!s.paused;
+    pause.title = pause.disabled ? '当前没有可暂停的汇报' : '保存断点并暂停';
+  }
+  const resume = body.querySelector('#rtResume');
+  if (resume) {
+    resume.disabled = !(s.paused || s.resumable);
+    resume.title = resume.disabled ? '没有可恢复的断点' : '从断点继续汇报';
   }
   const stop = body.querySelector('#rtStop');
   if (stop) {
     stop.disabled = !s.running;
-    stop.title = s.running ? '停止当前汇报' : '当前没有进行中的汇报';
+    stop.title = s.running ? '停止当前汇报（断点会被清除）' : '当前没有进行中的汇报';
   }
   const clear = body.querySelector('#rtClear');
   if (clear) {
@@ -7650,11 +19140,33 @@ function updateRoundtableLive() {
   const tr = body.querySelector('#rtTranscript');
   if (tr) {
     const msgs = (s.messages || []).slice();
-    // 打字指示器：正在等待某位成员时，在消息流底部显示其头像 + 脉冲点，消除"卡住了吗"的疑虑
+    // 打字指示器：本地模型流式输出时直接显示增量文本；人工/桥接等待时显示脉冲点
     const wid = s.running && s.host?.waitingFor;
+    const stream = s.running && s.host?.streaming;
     let typingHtml = '',
       typingKey = '';
-    if (wid) {
+    if (stream) {
+      const tn = stream.name || '嘉宾';
+      const streamText = String(stream.text || '');
+      typingKey = 'stream:' + stream.participantId + ':' + streamText.length;
+      typingHtml =
+        '<div class="rt-typing" role="status" aria-live="polite" aria-busy="true" aria-label="' +
+        esc(tn) +
+        ' 正在回复">' +
+        '<div class="rt-avatar" aria-hidden="true" style="--rt-h:' +
+        rtAvatarHue(tn) +
+        '">' +
+        esc(String(tn).trim().slice(0, 1).toUpperCase()) +
+        '</div>' +
+        '<div class="rt-typing-bubble rt-stream-bubble">' +
+        (streamText
+          ? '<span class="rt-stream-text">' + esc(streamText) + '</span>'
+          : '<span></span><span></span><span></span>') +
+        '</div>' +
+        '<span class="rt-typing-label">' +
+        esc(tn) +
+        ' 正在回复…</span></div>';
+    } else if (wid) {
       const p = (s.participants || []).find((x) => x.id === wid);
       const tn = p?.name || s.host?.waitingName || '嘉宾';
       typingKey = wid;
@@ -7696,6 +19208,57 @@ function updateRoundtableLive() {
 
   const sub = body.querySelector('#rtGroupSub');
   if (sub) sub.textContent = (s.groupName || '默认项目群') + ' · ' + members + ' 位成员';
+}
+
+const RT_TASK_STATUS = {
+  open: ['待认领', 'open'],
+  claimed: ['进行中', 'claimed'],
+  done: ['待验收', 'done'],
+  accepted: ['已验收', 'accepted'],
+  rejected: ['已驳回', 'rejected'],
+};
+
+/** 任务看板卡片：认领 / 完工 / 验收都在这里完成，状态由内核状态机裁决 */
+function rtTaskCard(t) {
+  const esc = rtEsc;
+  const status = RT_TASK_STATUS[t.status] || RT_TASK_STATUS.open;
+  const action =
+    t.status === 'open'
+      ? '<button class="ag-btn" data-rt-task-act="claim" data-rt-task-id="' +
+        esc(t.id) +
+        '" type="button">认领</button>'
+      : t.status === 'claimed'
+        ? '<button class="ag-btn" data-rt-task-act="complete" data-rt-task-id="' +
+          esc(t.id) +
+          '" type="button">标记完工</button>'
+        : t.status === 'done'
+          ? '<button class="ag-btn primary" data-rt-task-act="accept" data-rt-task-id="' +
+            esc(t.id) +
+            '" type="button">验收</button>' +
+            '<button class="ag-btn warn" data-rt-task-act="reject" data-rt-task-id="' +
+            esc(t.id) +
+            '" type="button">驳回</button>'
+          : '';
+  return (
+    '<div class="rt-task-card status-' +
+    esc(status[1]) +
+    '"><div class="rt-task-head"><span class="rt-task-status">' +
+    esc(status[0]) +
+    '</span><code class="rt-task-id">' +
+    esc(t.id) +
+    '</code><span class="rt-task-time">' +
+    esc(rtTime(t.updatedAt || t.createdAt)) +
+    '</span></div>' +
+    '<div class="rt-task-title">' +
+    esc(t.title) +
+    '</div>' +
+    (t.project ? '<div class="rt-task-meta">项目：' + esc(t.project) + '</div>' : '') +
+    (t.owner ? '<div class="rt-task-meta">负责人：' + esc(t.owner) + '</div>' : '') +
+    (t.artifact ? '<div class="rt-task-meta">产物：' + esc(t.artifact) + '</div>' : '') +
+    (t.note ? '<div class="rt-task-note">' + esc(t.note) + '</div>' : '') +
+    (action ? '<div class="rt-actions">' + action + '</div>' : '') +
+    '</div>'
+  );
 }
 
 /** 微信式气泡：AI/外部在左带头像，用户在右，主持人/系统/跳过居中灰条 */
@@ -7771,10 +19334,23 @@ function rtChatBubble(m, idx) {
   const isReport = kind === 'report';
   const isExternal = m.via === 'external';
   const via = isExternal ? '<span class="rt-bubble-tag external">外部汇报</span>' : '';
+  const taskBadge = m.taskId
+    ? '<div class="rt-report-task">' +
+      '<span class="rt-task-status status-' +
+      esc(m.taskStatus || (m.taskConflict ? 'conflict' : 'done')) +
+      '">' +
+      esc(m.taskConflict ? '归属冲突' : m.taskStatus === 'done' ? '任务完工' : '关联任务') +
+      '</span><code>' +
+      esc(m.taskId) +
+      '</code>' +
+      (m.artifact ? '<span class="rt-report-artifact">产物：' + esc(m.artifact) + '</span>' : '') +
+      '</div>'
+    : '';
   const body = isReport
     ? '<div class="rt-report-card"><div class="rt-report-proj">' +
       esc(m.project || '未命名项目') +
       '</div>' +
+      taskBadge +
       '<div class="rt-report-content">' +
       textHtml +
       '</div></div>'
@@ -7834,9 +19410,60 @@ function bindRoundtableActions(body) {
   body.querySelectorAll('[data-rt-tab]').forEach((t) => {
     t.onclick = () => rtSwitchTab(body, t.dataset.rtTab);
   });
+  const taskCreate = body.querySelector('#rtTaskCreate');
+  if (taskCreate)
+    taskCreate.onclick = async () => {
+      const title = (body.querySelector('#rtTaskTitle')?.value || '').trim();
+      const project = (body.querySelector('#rtTaskProject')?.value || '').trim();
+      if (!title) {
+        toast('先填写任务标题');
+        return;
+      }
+      try {
+        const r = await window.omnibox.roundtableTask(
+          rtWithGroup({ action: 'create', title, project, name: '本机用户' }),
+        );
+        if (r && r.error) {
+          toast('创建失败：' + r.error);
+          return;
+        }
+        body.querySelector('#rtTaskTitle').value = '';
+        toast(r && r.duplicate ? '已有相同任务' : '任务已创建');
+        setRoundtableState(await window.omnibox.roundtableState());
+      } catch (e) {
+        toast('创建失败：' + (e?.message || e));
+      }
+    };
   // 统一事件委托：面板重建后仍然有效；先摘旧监听，避免多次 bind 叠加
   if (body._rtClickHandler) body.removeEventListener('click', body._rtClickHandler);
   body._rtClickHandler = async (e) => {
+    const taskBtn = e.target.closest('[data-rt-task-act]');
+    if (taskBtn) {
+      const action = taskBtn.dataset.rtTaskAct;
+      const taskId = taskBtn.dataset.rtTaskId;
+      try {
+        const r = await window.omnibox.roundtableTask(
+          rtWithGroup({ action, taskId, name: '本机用户' }),
+        );
+        if (r && r.error) toast('操作失败：' + r.error);
+        else
+          toast(
+            '任务已' +
+              ({ claim: '认领', complete: '标记完工', accept: '验收', reject: '驳回' }[action] ||
+                '更新'),
+          );
+        setRoundtableState(await window.omnibox.roundtableState());
+      } catch (err) {
+        toast('操作失败：' + (err?.message || err));
+      }
+      return;
+    }
+    // 项目群输入条的「工作模式」胶囊：与首页共用同一开关，不是跳设置页
+    if (e.target.closest('#rtWorkToggle')) {
+      void toggleAiWorkMode();
+      return;
+    }
+
     const go = e.target.closest('[data-rt-goto]');
     if (go) {
       rtSwitchTab(body, go.dataset.rtGoto);
@@ -7960,6 +19587,19 @@ function bindRoundtableActions(body) {
       void addRtPreset(body, preset.dataset.rtPreset);
       return;
     }
+    const quickPrompt = e.target.closest('[data-rt-quick-prompt]');
+    if (quickPrompt) {
+      const input = body.querySelector('#rtComposeInput');
+      if (input) {
+        input.value = quickPrompt.dataset.rtQuickPrompt;
+        input.focus();
+      }
+      const menu = body.querySelector('#rtComposeQuickMenu');
+      if (menu) menu.hidden = true;
+      const quickBtn = body.querySelector('#rtComposeQuick');
+      if (quickBtn) quickBtn.setAttribute('aria-expanded', 'false');
+      return;
+    }
     const safety = e.target.closest('#rtSafetyToggle');
     if (safety) {
       rtSafetyOpen = !rtSafetyOpen;
@@ -8019,6 +19659,13 @@ function bindRoundtableActions(body) {
   if (sendBtn)
     sendBtn.onclick = () => {
       void sendCompose();
+    };
+  const quickBtn = body.querySelector('#rtComposeQuick');
+  const quickMenu = body.querySelector('#rtComposeQuickMenu');
+  if (quickBtn && quickMenu)
+    quickBtn.onclick = () => {
+      quickMenu.hidden = !quickMenu.hidden;
+      quickBtn.setAttribute('aria-expanded', String(!quickMenu.hidden));
     };
   if (compose) {
     compose.onkeydown = (e) => {
@@ -8154,6 +19801,28 @@ function bindRoundtableActions(body) {
         toast('停止失败：' + (e?.message || e));
       }
     };
+  const pause = body.querySelector('#rtPause');
+  if (pause)
+    pause.onclick = async () => {
+      try {
+        const out = await window.omnibox.roundtablePause(rtWithGroup({}));
+        if (out && out.ok === false) toast(out.error || '暂停失败');
+        else toast('已暂停，进度已保存');
+      } catch (e) {
+        toast('暂停失败：' + (e?.message || e));
+      }
+    };
+  const resume = body.querySelector('#rtResume');
+  if (resume)
+    resume.onclick = async () => {
+      try {
+        const out = await window.omnibox.roundtableResume(rtWithGroup({}));
+        if (out && out.ok === false) toast(out.error || '恢复失败');
+        else toast('已从断点继续');
+      } catch (e) {
+        toast('恢复失败：' + (e?.message || e));
+      }
+    };
   const clear = body.querySelector('#rtClear');
   if (clear)
     clear.onclick = async () => {
@@ -8235,10 +19904,33 @@ function bindRoundtableActions(body) {
       const id = card.dataset.rtGuest;
       const field = input.dataset.field;
       if (field === 'apiKey' && !input.value) return;
-      const patch =
-        field === 'args'
-          ? { args: input.value.trim().split(/\s+/).filter(Boolean) }
-          : { [field]: input.value };
+      let patch;
+      if (field === 'routes') {
+        let parsed;
+        try {
+          parsed = JSON.parse(input.value.trim() || '[]');
+        } catch {
+          toast('备用路由不是合法 JSON');
+          return;
+        }
+        if (!Array.isArray(parsed)) {
+          toast('备用路由必须是 JSON 数组');
+          return;
+        }
+        patch = { routes: parsed };
+      } else {
+        patch =
+          field === 'args'
+            ? { args: input.value.trim().split(/\s+/).filter(Boolean) }
+            : field === 'envAllowlist'
+              ? {
+                  envAllowlist: input.value
+                    .split(/[\s,]+/)
+                    .map((k) => k.trim())
+                    .filter(Boolean),
+                }
+              : { [field]: input.value };
+      }
       const next = (roundtableStateCache?.participants || []).map((p) =>
         p.id === id ? { ...p, ...patch } : p,
       );
@@ -8247,6 +19939,156 @@ function bindRoundtableActions(body) {
   }
 
   // 预设按钮已由上面的 body 事件委托统一处理（含动态渲染的群成员面板）
+}
+
+/* ==================== D0-04 桌面操作受控控制面 ==================== */
+let desktopState = null;
+
+function setDesktopState(s) {
+  desktopState = s || null;
+  const badge = $('desktopBadge');
+  if (badge) badge.hidden = !(s && (s.enabled || s.halted));
+  if (isDrawerOpen() && panelKind === 'desktop') renderDesktopPanel($('panelBody'));
+}
+
+/** 最小可用控制面：允许清单、逐次确认、在途目标、失败原因、急停、审计。审计只回传脱敏字段。 */
+function renderDesktopPanel(body) {
+  const s = desktopState;
+  const head = `<div class="panel-head"><h2>桌面操作 · 受控执行</h2><button class="icon-btn" id="panelClose" type="button">×</button></div>`;
+  const notice = `<p class="ds-notice">默认关闭。仅下方允许清单中的动作可用；写操作需逐次确认，只读动作免确认但留审计。无任意命令执行，敏感正文不落盘。</p>`;
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.desktopState || !s) {
+    body.innerHTML =
+      head +
+      notice +
+      `<div class="empty-state"><span class="em">🖥</span><b>${IS_ELECTRON ? '正在读取桌面控制面状态…' : '桌面版专属能力'}</b><span>${IS_ELECTRON ? '若长时间停留，请重启应用。' : '请用 Mini Browser 桌面版打开。'}</span></div>`;
+    const c = $('panelClose');
+    if (c) c.addEventListener('click', closeDrawer);
+    return;
+  }
+  const cur = s.current
+    ? `<div class="ds-current"><b>正在操作：</b>${escapeHtml(s.current.app || '—')} · ${escapeHtml(s.current.action || '—')} · ${escapeHtml(String(s.current.startedAt || ''))}</div>`
+    : `<div class="ds-idle">当前空闲 · 队列 ${s.queueLength || 0}</div>`;
+  const halt = s.halted ? `<div class="ds-halt">⛔ 已急停（新动作被拒，需恢复）</div>` : '';
+
+  // 失败原因回显（D1）：只显示分类文案，不含原始正文。
+  const result = s.lastResult
+    ? `<div class="ds-result ${s.lastResult.ok ? 'ds-ok' : 'ds-fail'}">` +
+      `<b>${s.lastResult.ok ? '成功' : '失败'}：</b>${escapeHtml(s.lastResult.action || '')} · ` +
+      `${escapeHtml(s.lastResult.message || '')}</div>`
+    : '';
+
+  // 逐次确认点（D1）：显示动作、目标（已脱敏）、确认/拒绝按钮。
+  let pending = '';
+  if (s.pending) {
+    const p = s.pending;
+    pending =
+      `<div class="ds-pending"><div class="ds-pending-title">⏸ 待确认的写操作</div>` +
+      `<div class="ds-pending-line"><b>应用：</b>${escapeHtml(p.app || '—')} · <b>动作：</b>${escapeHtml(p.action || '')}</div>` +
+      `<div class="ds-pending-line"><b>说明：</b>${escapeHtml(p.label || '')}</div>` +
+      `<div class="ds-pending-line"><b>目标：</b>${escapeHtml(String(p.target || '—'))}（已脱敏）</div>` +
+      `<div class="ds-actions">` +
+      `<button type="button" id="dsConfirm" class="ds-primary">确认执行</button>` +
+      `<button type="button" id="dsReject">拒绝</button>` +
+      `</div></div>`;
+  }
+
+  // 允许清单（D1）：照 controller 的 actionList 渲染，未列举的动作无法提交。
+  const allow = (s.actionList || [])
+    .map(
+      (a) =>
+        `<div class="ds-allow-row"><span>${escapeHtml(a.app || '全局')}</span>` +
+        `<span>${escapeHtml(a.action || '')}</span>` +
+        `<span>${escapeHtml(a.label || '')}</span>` +
+        `<span class="${a.mutating ? 'ds-mutating' : 'ds-readonly'}">${a.mutating ? '写操作·需确认' : '只读'}</span></div>`,
+    )
+    .join('');
+
+  body.innerHTML =
+    head +
+    notice +
+    `<div class="ds-status">${cur}${halt}${result}</div>` +
+    `<div class="set-row"><div class="lbl">桌面操作开关<small>默认关闭；开启后才可提交动作</small></div>` +
+    `<label class="switch"><input type="checkbox" id="dsEnable" ${s.enabled ? 'checked' : ''}><span></span></label></div>` +
+    pending +
+    `<div class="ds-allow-head"><b>允许清单</b><small>仅以下动作可提交，其余一律拒绝</small></div>` +
+    `<div class="ds-allow">${allow || '（未加载到允许清单）'}</div>` +
+    `<div class="ds-actions">` +
+    `<button type="button" id="dsSnapshot" ${s.enabled && !s.halted && !s.pending ? '' : 'disabled'}>读取窗口快照</button>` +
+    `<button type="button" id="dsStop" ${s.halted ? 'disabled' : ''}>⛔ 急停</button>` +
+    `<button type="button" id="dsResume" ${s.halted ? '' : 'disabled'}>恢复</button>` +
+    `</div>` +
+    `<div class="ds-audit-head"><b>最近审计</b><button type="button" id="dsRefresh">刷新</button></div>` +
+    `<div class="ds-audit" id="dsAuditList">加载中…</div>`;
+  $('panelClose').addEventListener('click', closeDrawer);
+  $('dsEnable').addEventListener('change', async (e) => {
+    setDesktopState(await window.omnibox.desktopEnable(e.target.checked));
+  });
+  const confirmBtn = $('dsConfirm');
+  if (confirmBtn)
+    confirmBtn.addEventListener('click', async () => {
+      setDesktopState(await window.omnibox.desktopConfirm(s.pending.id, true));
+    });
+  const rejectBtn = $('dsReject');
+  if (rejectBtn)
+    rejectBtn.addEventListener('click', async () => {
+      setDesktopState(await window.omnibox.desktopReject('面板拒绝'));
+    });
+  // 约定：desktop:enable / run / confirm / reject / stop / resume 都回「状态快照」，所以一律 setDesktopState。
+  // （此前 confirm / run / reject 回的是操作结果，会把面板状态覆盖成「未加载到允许清单」。）
+  $('dsSnapshot').addEventListener('click', async () => {
+    setDesktopState(await window.omnibox.desktopRun({ action: 'windows.snapshot' }));
+  });
+  $('dsStop').addEventListener('click', async () => {
+    setDesktopState(await window.omnibox.desktopStop('面板急停'));
+  });
+  $('dsResume').addEventListener('click', async () => {
+    setDesktopState(await window.omnibox.desktopResume());
+  });
+  $('dsRefresh').addEventListener('click', loadDesktopAudit);
+  loadDesktopAudit();
+}
+
+async function loadDesktopAudit() {
+  const el = $('dsAuditList');
+  if (!el || !window.omnibox?.desktopAudit) return;
+  try {
+    const r = await window.omnibox.desktopAudit(50);
+    const entries = (r && r.entries) || [];
+    if (!entries.length) {
+      el.textContent = '（暂无审计记录）';
+      return;
+    }
+    el.innerHTML = entries
+      .slice()
+      .reverse()
+      .map(
+        (e) =>
+          `<div class="ds-audit-row"><span>${escapeHtml(
+            String(e.ts || '')
+              .replace('T', ' ')
+              .slice(0, 19),
+          )}</span>` +
+          `<span>${escapeHtml(e.step || '')}</span><span>${escapeHtml(e.app || '—')}</span>` +
+          `<span>${escapeHtml(e.action || '—')}</span><span>${escapeHtml(e.result || '')}</span></div>`,
+      )
+      .join('');
+  } catch (e) {
+    el.textContent = '审计读取失败：' + (e?.message || e);
+  }
+}
+
+function initDesktopUI() {
+  const btn = $('btnDesktop');
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.desktopState) {
+    if (btn) btn.hidden = true;
+    return;
+  }
+  btn.addEventListener('click', () => openDrawer('desktop'));
+  window.omnibox.onDesktopState((s) => setDesktopState(s));
+  window.omnibox
+    .desktopState()
+    .then(setDesktopState)
+    .catch(() => {});
 }
 
 function initRoundtableUI() {
@@ -8388,10 +20230,38 @@ function init() {
     if (t.histIdx >= t.hist.length) t.histIdx = t.hist.length - 1;
   });
 
+  // 一次性收敛：历史版本遗留的左侧垂直标签栏按用户明确要求带回顶部横置。
+  // 只执行一次，之后完全尊重用户在设置里的选择；标记单独存，不污染档案快照。
+  const LAYOUT_MIGRATED_KEY = 'mini-browser.tab-layout-horizontal.v1';
+  try {
+    if (localStorage.getItem(LAYOUT_MIGRATED_KEY) !== '1') {
+      state.settings.tabLayout = 'horizontal';
+      localStorage.setItem(LAYOUT_MIGRATED_KEY, '1');
+    }
+  } catch (_) {}
+
   setTheme(state.settings.theme);
+  applyTabLayout();
   bindEvents();
+  bindAccountBar();
+  bindZoomMenu();
+  bindToolMoreMenu();
   initAgentUI();
+  initAiChatUI();
+  initWorkbenchCompanionUI();
+  initWorkbenchHomeUI();
+  initSuggestStatus();
+  void initP3Status();
+  // W6：商店版 UI 过滤外部 CLI 入口；失败按非商店版处理，不阻塞启动。
+  if (IS_ELECTRON && window.omnibox && window.omnibox.appMeta)
+    void window.omnibox
+      .appMeta()
+      .then((m) => {
+        storeManagedUi = !!(m && m.storeBuild);
+      })
+      .catch(() => {});
   initRoundtableUI();
+  initDesktopUI();
   initPerfProbe();
 
   if (!state.tabs.length) {
@@ -8402,7 +20272,11 @@ function init() {
     renderTabs();
     syncStage();
     syncChrome();
+    syncCompanionHint();
   }
+
+  // 启动自检更新：延后到首屏稳定后，仅在发现新构建时弹窗（自检 / E2E 环境自动跳过）
+  scheduleStartupUpdateCheck();
 }
 
 /* ==================== 7.7 设置页：站点权限 ==================== */

@@ -1,6 +1,6 @@
 {
   "name": "minibrowser-android",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Mini Browser Android stage-0 engineering fixture; original Electron frontend not bundled.",
   "scripts": {

@@ -33,15 +33,13 @@
     />
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>迷你浏览器 · Mini Browser · Android 诊断版</title>
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234da3ff'/%3E%3Ctext x='32' y='45' font-size='34' font-weight='900' text-anchor='middle' fill='%23fff' font-family='Arial'%3EM%3C/text%3E%3C/svg%3E"
-    />
-    <script src="liquid-start.js?v=4d2da29c0539"></script>
+    <link rel="icon" type="image/png" href="app/brand.png" />
+    <script src="liquid-start.js?v=d1aed2b3d2c1"></script>
     <!-- 地址栏本地解析引擎（纯 TS 编译，由 scripts/build-omni.mjs 生成）：提供拼音变体与输入分类，供打包版联想使用 -->
-    <script defer src="electron/omni/engine.js?v=ebc514b767b9"></script>
+    <script defer src="electron/omni/engine.js?v=9da852c5526e"></script>
     <link rel="stylesheet" href="app.css" />
-  </head>
+    <link rel="stylesheet" href="readonly-panel.css?v=d6618ddb6d86">
+</head>
   <body>
     <div class="app">
       <!-- 标签栏 -->
@@ -82,7 +80,10 @@
             aria-label="后退"
             disabled
           >
-            ←
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M14.5 5.5 8 12l6.5 6.5" /></svg
+            ></span>
           </button>
           <button
             class="icon-btn"
@@ -92,7 +93,10 @@
             aria-label="前进"
             disabled
           >
-            →
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9.5 5.5 16 12l-6.5 6.5" /></svg
+            ></span>
           </button>
           <button
             class="icon-btn"
@@ -101,7 +105,11 @@
             title="刷新 (Ctrl+R)"
             aria-label="刷新"
           >
-            ⟳
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M19.4 12a7.4 7.4 0 1 1-2.2-5.2" />
+                <path d="M19.6 4.4v4h-4" /></svg
+            ></span>
           </button>
           <button
             class="icon-btn"
@@ -110,13 +118,24 @@
             title="主页（新标签页）"
             aria-label="主页"
           >
-            ⌂
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 11.2 12 4.6l8 6.6" />
+                <path d="M6.6 10.2V19.2h10.8v-9" /></svg
+            ></span>
           </button>
         </div>
         <span class="nav-divider" aria-hidden="true"></span>
 
         <form class="address" id="addrForm" autocomplete="off">
-          <span class="addr-scheme" id="addrScheme">🌐</span>
+          <span class="addr-scheme" id="addrScheme"
+            ><span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="8" />
+                <path d="M4 12h16" />
+                <path d="M12 4c2.4 2.4 2.4 13.6 0 16" />
+                <path d="M12 4c-2.4 2.4-2.4 13.6 0 16" /></svg></span
+          ></span>
           <input
             class="addr-input"
             id="addrInput"
@@ -132,7 +151,12 @@
             title="收藏当前页面"
             aria-label="收藏"
           >
-            ☆
+            <span class="glyph"
+              ><svg class="ic ic-star" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 4.8l2.3 4.7 5.2.8-3.8 3.7.9 5.2-4.6-2.5-4.6 2.5.9-5.2-3.8-3.7 5.2-.8z"
+                /></svg
+            ></span>
           </button>
           <div class="suggest" id="suggest" hidden></div>
         </form>
@@ -141,21 +165,34 @@
         <div class="navbar-tools">
           <button
             class="icon-btn"
-            id="btnAgent"
+            id="btnAiChat"
             type="button"
-            title="AI 驾驶模式：让外部 AI 简洁地操控浏览器，并把每一步用中文显示出来"
-            aria-label="AI 驾驶模式"
+            title="AI 对话：就当前打开的网页提问，或开启工作模式让 AI 帮你操作浏览器"
+            aria-label="AI 对话"
           >
-            🤖<span class="badge ag-live" id="agentBadge" hidden>ON</span>
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M4.6 6.2c0-1.3 1.1-2.4 2.4-2.4h10c1.3 0 2.4 1.1 2.4 2.4v7.2c0 1.3-1.1 2.4-2.4 2.4H9.8l-4 3.6c-.4.3-1 .1-1-.5v-3H6.4c-1.3 0-2.4-1.1-2.4-2.4z"
+                />
+                <path d="M8.2 9h7.6" />
+                <path d="M8.2 12h4.6" /></svg></span
+            ><span class="chat-label">Chat</span>
           </button>
           <button
             class="icon-btn"
-            id="btnRoundtable"
+            id="btnAgent"
             type="button"
-            title="AI 工作项目群：按工作项目建群，让本地 Agent 入群协作与汇报"
-            aria-label="AI 工作项目群"
+            title="AI 驾驶：外部 AI 接管浏览器，每一步都会记进当前 AI 对话"
+            aria-label="AI 驾驶（写入当前对话）"
           >
-            🗣<span class="badge rt-live" id="roundtableBadge" hidden>ON</span>
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="5.4" y="9.2" width="13.2" height="8.4" rx="2.4" />
+                <path d="M12 4.6v4.4" />
+                <path d="M9.6 13.2h.02" />
+                <path d="M14.4 13.2h.02" /></svg></span
+            ><span class="badge ag-live" id="agentBadge" hidden>ON</span>
           </button>
           <button
             class="icon-btn"
@@ -164,22 +201,26 @@
             title="在新窗口打开当前页"
             aria-label="在新窗口打开当前页"
           >
-            ↗
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M14 4.8h5.2v5.2" />
+                <path d="M19.2 4.8 12 12" />
+                <path d="M18.4 13.6V19H5.2V5.8h5.4" /></svg
+            ></span>
           </button>
           <button class="icon-btn" id="btnBookmarks" type="button" title="书签" aria-label="书签">
-            🔖
-          </button>
-          <button
-            class="icon-btn"
-            id="btnGrabber"
-            type="button"
-            title="资源拷贝：拖动网页里的图片 / 视频保存原文件"
-            aria-label="资源拷贝"
-          >
-            🧲<span class="badge" id="grabberBadge" hidden></span>
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 4.6h10v15l-5-3.6-5 3.6z" /></svg
+            ></span>
           </button>
           <button class="icon-btn" id="btnDownloads" type="button" title="下载" aria-label="下载">
-            📥<span class="badge" id="downloadBadge" hidden></span>
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4.4v9.8" />
+                <path d="M8.2 10.6 12 14.4l3.8-3.8" />
+                <path d="M5 19.4h14" /></svg></span
+            ><span class="badge" id="downloadBadge" hidden></span>
           </button>
           <button
             class="icon-btn"
@@ -188,7 +229,11 @@
             title="浏览历史"
             aria-label="浏览历史"
           >
-            🕘
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="7.8" />
+                <path d="M12 7.4V12l3 1.8" /></svg
+            ></span>
           </button>
           <button
             class="icon-btn"
@@ -197,7 +242,11 @@
             title="隐私防护"
             aria-label="隐私防护"
           >
-            🛡<span class="badge" id="privacyBadge" hidden></span>
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 4.4 19 7v5.4c0 4-3 6.3-7 7.6-4-1.3-7-3.6-7-7.6V7z" />
+                <path d="M9.2 11.9 11.2 14l3.6-3.8" /></svg></span
+            ><span class="badge" id="privacyBadge" hidden></span>
           </button>
           <button
             class="icon-btn"
@@ -206,28 +255,447 @@
             title="密码保险库：填充当前站点登录"
             aria-label="密码保险库"
           >
-            🔑<span class="badge" id="vaultHintBadge" hidden></span>
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="8.6" cy="15.4" r="3.4" />
+                <path d="M11 13 19.4 4.6" />
+                <path d="M16.4 7.6l2.6 2.6" /></svg></span
+            ><span class="badge" id="vaultHintBadge" hidden></span>
           </button>
           <button
             class="icon-btn"
+            id="btnAccount"
+            type="button"
+            title="账号与档案"
+            aria-label="账号与档案"
+            aria-expanded="false"
+            aria-haspopup="dialog"
+          >
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="8.6" r="3.6" />
+                <path d="M5.4 19.6c1.2-3.7 3.6-5.5 6.6-5.5s5.4 1.8 6.6 5.5" /></svg></span
+            ><span class="badge acct-badge" id="accountBadge" hidden></span>
+          </button>
+          <button
+            class="zoom-btn"
+            id="btnZoom"
+            type="button"
+            title="页面缩放 (Ctrl + / - / 0)"
+            aria-label="页面缩放"
+            aria-expanded="false"
+            aria-haspopup="true"
+          >
+            <span id="zoomLabel">100%</span>
+          </button>
+          <button
+            class="icon-btn"
+            id="btnMore"
+            type="button"
+            title="更多工具"
+            aria-label="更多工具"
+            aria-expanded="false"
+            aria-haspopup="true"
+          >
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6.2 12h.02" />
+                <path d="M12 12h.02" />
+                <path d="M17.8 12h.02" /></svg
+            ></span>
+          </button>
+          <button class="icon-btn" id="btnSettings" type="button" title="设置" aria-label="设置">
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.6 8.6h14.8" />
+                <path d="M4.6 15.4h14.8" />
+                <circle cx="9.2" cy="8.6" r="2.2" />
+                <circle cx="14.8" cy="15.4" r="2.2" /></svg
+            ></span>
+          </button>
+        </div>
+
+        <!-- 用户中心：参考 Tabbit 账号面板，但坚持 local-first——不虚构登录/付费状态 -->
+        <div
+          class="acct-popover"
+          id="accountPopover"
+          hidden
+          role="dialog"
+          aria-label="用户中心与档案"
+          tabindex="-1"
+        >
+          <div class="acct-head">
+            <span class="acct-avatar" id="acctAvatar" aria-hidden="true">默</span>
+            <span class="acct-ident">
+              <button
+                class="acct-name-btn"
+                id="acctActiveName"
+                type="button"
+                title="点击重命名当前档案"
+              >
+                默认档案
+              </button>
+              <span class="acct-status" id="acctStatus" data-state="local"
+                >本地 · 数据只在本机</span
+              >
+              <span class="acct-created" id="acctCreated">创建于本机</span>
+            </span>
+            <span class="acct-tier" id="acctTier">本地版</span>
+            <button
+              class="acct-x"
+              id="acctClose"
+              type="button"
+              title="收起用户中心"
+              aria-label="收起用户中心"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6.8 6.8l10.4 10.4" />
+                <path d="M17.2 6.8L6.8 17.2" />
+              </svg>
+            </button>
+          </div>
+          <div class="acct-body">
+            <div class="acct-overview">
+              <div class="acct-overview__head">
+                <span>当前档案数据</span><small id="acctOverviewHint">只统计这台设备</small>
+              </div>
+              <div class="acct-stats">
+                <button class="acct-stat" type="button" data-acct-action="bookmarks">
+                  <b id="acctStatBookmarks">0</b><span>收藏</span>
+                </button>
+                <button class="acct-stat" type="button" data-acct-action="history">
+                  <b id="acctStatHistory">0</b><span>历史</span>
+                </button>
+                <button class="acct-stat" type="button" data-acct-action="chat">
+                  <b id="acctStatChat">0</b><span>对话</span>
+                </button>
+                <button class="acct-stat" type="button" data-acct-action="shortcuts">
+                  <b id="acctStatShortcuts">0</b><span>快捷</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="acct-grid" id="acctGrid" aria-label="用户中心入口">
+              <button class="acct-tile" type="button" data-acct-action="chat" title="本地对话">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M5 6.5h14v9H12l-4 3v-3H5z" />
+                  <path d="M8.5 10h7" />
+                  <path d="M8.5 12.5h4" />
+                </svg>
+                <span>全部对话</span>
+                <small class="acct-tile__sub" id="acctSubChat">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileChat" hidden></span>
+              </button>
+              <button
+                class="acct-tile"
+                type="button"
+                data-acct-action="prompts"
+                title="本机妙招模板"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M9 18h6" />
+                  <path d="M10 21h4" />
+                  <path
+                    d="M8.4 14.6a6 6 0 1 1 7.2 0c-.7.5-1.1 1.2-1.2 2H9.6c-.1-.8-.5-1.5-1.2-2z"
+                  />
+                </svg>
+                <span>我的妙招</span>
+                <small class="acct-tile__sub" id="acctSubPrompts">读取中…</small>
+                <span class="acct-tile__badge" id="acctTilePrompts" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="bookmarks" title="本地收藏">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M12 4.5l2.3 4.7 5.2.8-3.8 3.7.9 5.2-4.6-2.5-4.6 2.5.9-5.2-3.8-3.7 5.2-.8z"
+                  />
+                </svg>
+                <span>我的收藏</span>
+                <small class="acct-tile__sub" id="acctSubBookmarks">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileBookmarks" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="groups" title="标签分组">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 4.5 20 9l-8 4.5L4 9z" />
+                  <path d="M4 13l8 4.5 8-4.5" />
+                </svg>
+                <span>标签页分组</span>
+                <small class="acct-tile__sub" id="acctSubGroups">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileGroups" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="history" title="浏览历史">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="7.5" />
+                  <path d="M12 7.5V12l3 2" />
+                </svg>
+                <span>历史记录</span>
+                <small class="acct-tile__sub" id="acctSubHistory">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileHistory" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="downloads" title="下载记录">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M12 4.5v10" />
+                  <path d="m8.5 11 3.5 3.5 3.5-3.5" />
+                  <path d="M5 18.5h14" />
+                </svg>
+                <span>下载内容</span>
+                <small class="acct-tile__sub" id="acctSubDownloads">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileDownloads" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="vault" title="密码保险库">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="8.5" cy="10" r="3" />
+                  <path d="m11 12 7 7" />
+                  <path d="m15.5 16 2-2" />
+                  <path d="m17.5 18 2-2" />
+                </svg>
+                <span>密码与填充</span>
+                <small class="acct-tile__sub" id="acctSubVault">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileVault" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="projects" title="项目群">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="5" y="5" width="6" height="6" rx="1" />
+                  <rect x="13" y="5" width="6" height="6" rx="1" />
+                  <rect x="5" y="13" width="6" height="6" rx="1" />
+                  <rect x="13" y="13" width="6" height="6" rx="1" />
+                </svg>
+                <span>我的项目</span>
+                <small class="acct-tile__sub" id="acctSubProjects">读取中…</small>
+                <span class="acct-tile__badge" id="acctTileProjects" hidden></span>
+              </button>
+            </div>
+
+            <div class="acct-cards">
+              <button class="acct-card acct-card--brand" type="button" data-acct-action="settings">
+                <span class="acct-card__icon" aria-hidden="true">◇</span>
+                <span class="acct-card__main">
+                  <b>本地档案</b>
+                  <small id="acctLocalStat">数据只在本机 · 云同步默认关闭</small>
+                </span>
+                <span class="acct-card__more" aria-hidden="true">›</span>
+              </button>
+              <button class="acct-card" type="button" data-acct-action="chat">
+                <span class="acct-card__icon" aria-hidden="true">✦</span>
+                <span class="acct-card__main">
+                  <b>AI 助手</b>
+                  <small id="acctAiStat">未配置模型 · 密钥仅存本机</small>
+                </span>
+                <span class="acct-card__more" aria-hidden="true">›</span>
+              </button>
+              <button class="acct-card" type="button" data-acct-action="privacy">
+                <span class="acct-card__icon" aria-hidden="true">◎</span>
+                <span class="acct-card__main">
+                  <b>隐私中心</b>
+                  <small>权限、崩溃留痕与数据导出</small>
+                </span>
+                <span class="acct-card__more" aria-hidden="true">›</span>
+              </button>
+            </div>
+
+            <div class="acct-subtitle">
+              <span>本地档案</span><small id="acctCount">1 / 12</small>
+            </div>
+            <div id="acctProfileList" class="acct-list"></div>
+            <div class="acct-io">
+              <button
+                class="acct-io__btn"
+                id="acctExportBtn"
+                type="button"
+                title="把当前档案导出为 JSON 文件"
+              >
+                导出当前档案
+              </button>
+              <button
+                class="acct-io__btn"
+                id="acctImportBtn"
+                type="button"
+                title="从 JSON 文件导入为新档案"
+              >
+                导入档案
+              </button>
+              <input id="acctImportFile" type="file" accept="application/json,.json" hidden />
+            </div>
+            <div class="acct-add">
+              <input
+                id="acctNewName"
+                type="text"
+                placeholder="新档案名称（最多 20 字）"
+                maxlength="20"
+                aria-label="新档案名称"
+              />
+              <button class="btn" id="acctAddBtn" type="button">新建</button>
+            </div>
+          </div>
+          <div class="acct-foot">
+            <div class="acct-sync" id="acctSyncHint" data-state="local">
+              未配置同步服务 · 数据只在本机
+            </div>
+            <div class="acct-foot__row">
+              <button class="btn ghost" id="acctSyncBtn" type="button" disabled>立即同步</button>
+              <button class="btn ghost" id="acctMoreBtn" type="button">全部设置</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 页面缩放：点工具栏百分比展开档位列表；快捷键与 Ctrl+滚轮由主进程回推同步 -->
+        <div class="zoom-menu" id="zoomMenu" hidden role="menu" aria-label="页面缩放">
+          <div class="zoom-head">页面缩放 <span id="zoomHeadPct">100%</span></div>
+          <div class="zoom-steps" id="zoomSteps"></div>
+          <div class="zoom-foot">
+            <button class="btn ghost" id="zoomOut" type="button" title="缩小 (Ctrl+-)">
+              − 缩小
+            </button>
+            <button class="btn" id="zoomReset" type="button" title="重置 (Ctrl+0)">100%</button>
+            <button class="btn ghost" id="zoomIn" type="button" title="放大 (Ctrl++)">
+              ＋ 放大
+            </button>
+          </div>
+        </div>
+
+        <!-- 更多工具：低频功能折叠在此，点工具栏 ⋯ 展开（按钮 id 保持不变，原有事件绑定不动） -->
+        <div class="tool-more-menu" id="toolMoreMenu" hidden role="menu" aria-label="更多工具">
+          <button
+            class="icon-btn tool-more-item"
+            id="btnRoundtable"
+            type="button"
+            role="menuitem"
+            title="AI 工作项目群：按工作项目建群，让本地 Agent 入群协作与汇报"
+            aria-label="AI 工作项目群"
+          >
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="9.2" cy="8.8" r="3" />
+                <path d="M3.6 19c.9-2.9 3-4.4 5.6-4.4s4.7 1.5 5.6 4.4" />
+                <circle cx="17" cy="9.6" r="2.2" />
+                <path d="M16.2 14.9c2 .3 3.5 1.6 4.2 4" /></svg></span
+            ><span class="tool-label">工作项目群</span
+            ><span class="badge rt-live" id="roundtableBadge" hidden>ON</span>
+          </button>
+          <button
+            class="icon-btn tool-more-item"
+            id="btnDesktop"
+            type="button"
+            role="menuitem"
+            title="桌面操作（开发者演示）：受控记事本／资源管理器闭环，带审计与急停；默认关闭"
+            aria-label="桌面操作"
+          >
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="4.4" y="6" width="15.2" height="10" rx="1.6" />
+                <path d="M9.6 19.6h4.8" />
+                <path d="M12 16v3.6" /></svg></span
+            ><span class="tool-label">桌面操作</span
+            ><span class="badge ds-live" id="desktopBadge" hidden>ON</span>
+          </button>
+          <button
+            class="icon-btn tool-more-item"
+            id="btnGrabber"
+            type="button"
+            role="menuitem"
+            title="资源拷贝：拖动网页里的图片 / 视频保存原文件"
+            aria-label="资源拷贝"
+          >
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6.4 4.6v6.6a5.6 5.6 0 0 0 11.2 0V4.6" />
+                <path d="M6.4 8.4h3.6" />
+                <path d="M14 8.4h3.6" /></svg></span
+            ><span class="tool-label">资源拷贝</span
+            ><span class="badge" id="grabberBadge" hidden></span>
+          </button>
+          <button
+            class="icon-btn tool-more-item"
             id="btnPrint"
             type="button"
+            role="menuitem"
             title="打印 / 另存为 PDF (Ctrl+P)"
             aria-label="打印"
           >
-            🖨
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7.2 9.4V4.6h9.6v4.8" />
+                <path d="M5.2 9.4h13.6v5.4h-2.6" />
+                <path d="M8.6 15.6v4h6.8v-4" /></svg></span
+            ><span class="tool-label">打印 / PDF</span>
           </button>
           <button
-            class="icon-btn"
+            class="icon-btn tool-more-item"
             id="btnTranslate"
             type="button"
+            role="menuitem"
             title="页面翻译"
             aria-label="页面翻译"
           >
-            译
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.2 6.2h7.2" />
+                <path d="M7.8 4.6v1.6" />
+                <path d="M9.8 6.2c-.6 2.7-2.7 4.7-5.6 5.6" />
+                <path d="M5.6 8.8c1.2 1.8 3.1 3 5.2 3.5" />
+                <path d="M13.2 19.8 16.7 11l3.5 8.8" />
+                <path d="M14.6 16.9h4.2" /></svg></span
+            ><span class="tool-label">页面翻译</span>
           </button>
-          <button class="icon-btn" id="btnSettings" type="button" title="设置" aria-label="设置">
-            ⚙
+          <button
+            class="icon-btn tool-more-item"
+            id="btnReader"
+            type="button"
+            role="menuitem"
+            title="阅读模式（剥离正文，纯本地排版）"
+            aria-label="阅读模式"
+          >
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M12 6.6c-2-1.4-4.3-1.7-7-1.3v12c2.7-.4 5 0 7 1.3 2-1.3 4.3-1.7 7-1.3v-12c-2.7-.4-5 .1-7 1.3z"
+                />
+                <path d="M12 6.6v12" /></svg></span
+            ><span class="tool-label">阅读模式</span>
+          </button>
+          <button
+            class="icon-btn tool-more-item"
+            id="btnScholar"
+            type="button"
+            role="menuitem"
+            title="学术工作台：有交付物直达工作台，否则进入检索；馆藏与问答可在面板内切换"
+            aria-label="学术工作台（智能入口）"
+          >
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path
+                  d="M5 5.6h5.2c.8 0 1.4.6 1.8 1.3.4-.7 1-1.3 1.8-1.3H19v12.8h-5.2c-.8 0-1.4.6-1.8 1.3-.4-.7-1-1.3-1.8-1.3H5z"
+                />
+                <path d="M12 6.9v12.8" /></svg></span
+            ><span class="tool-label">学术工作台</span
+            ><span class="badge scholar-live" id="scholarBadge" hidden>ON</span>
+          </button>
+          <button
+            class="icon-btn tool-more-item"
+            id="btnWorkbenchHome"
+            type="button"
+            role="menuitem"
+            title="全屏工作台：铺满内容区，零外发"
+            aria-label="打开全屏学术工作台"
+          >
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15" /></svg></span
+            ><span class="tool-label">全屏工作台</span>
+          </button>
+          <button
+            class="icon-btn tool-more-item"
+            id="btnDevTools"
+            type="button"
+            role="menuitem"
+            title="开发者工具 (F12 / Ctrl+Shift+I)"
+            aria-label="开发者工具"
+          >
+            <span class="glyph"
+              ><svg class="ic" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M8.4 7.2 4.6 12l3.8 4.8" />
+                <path d="M15.6 7.2 19.4 12l-3.8 4.8" />
+                <path d="M13.2 5.6 10.8 18.4" /></svg></span
+            ><span class="tool-label">开发者工具</span>
           </button>
         </div>
       </div>
@@ -239,7 +707,13 @@
           ><span id="agentModeText">AI 驾驶中</span></span
         >
         <div class="ag-main">
-          <div class="ag-title" id="agentTitle">等待外部 AI 的指令…</div>
+          <div class="ag-title-row">
+            <div class="ag-title" id="agentTitle">等待外部 AI 的指令…</div>
+            <span class="ag-stepno" id="agentStepNo" hidden></span>
+          </div>
+          <div class="ag-progress" id="agentProgress" hidden>
+            <i id="agentProgressFill"></i>
+          </div>
           <div class="ag-sub" id="agentSub">
             外部 AI 的每一步都会显示在这里；点「我来接管」可随时自己操作
           </div>
@@ -271,6 +745,96 @@
       <!-- 内容区 -->
       <main class="stage" id="stage">
         <div class="frames" id="frames"></div>
+        <!-- AI 驾驶常驻侧栏：显示当前页上下文，原生视图按 stage 实测矩形自动让位 -->
+        <aside class="agent-side" id="agentSide" hidden aria-label="AI 当前页上下文">
+          <div class="as-head">
+            <span class="as-title">当前页上下文</span>
+            <button
+              class="icon-btn"
+              id="agentSideRefresh"
+              type="button"
+              title="刷新上下文"
+              aria-label="刷新上下文"
+            >
+              ↻
+            </button>
+            <button
+              class="icon-btn"
+              id="agentSideClose"
+              type="button"
+              title="收起侧栏"
+              aria-label="收起侧栏"
+            >
+              ×
+            </button>
+          </div>
+          <div class="as-body" id="agentSideBody">
+            <div class="as-empty">开启 AI 驾驶模式后，这里会显示当前页的标题、网址与正文摘要。</div>
+          </div>
+          <div class="as-foot">
+            <button class="btn ghost" id="agentSideExpand" type="button">
+              在面板中查看完整记录
+            </button>
+          </div>
+        </aside>
+        <!-- 内置 AI 对话侧栏：参考 Tabbit Chat——网页在左、对话在右，边读边聊；
+             与抽屉不同，它只让内容区缩掉一条宽度，不打断浏览 -->
+        <aside class="chat-side" id="chatSide" hidden aria-label="AI 对话">
+          <div class="chat-side-body" id="chatSideBody"></div>
+        </aside>
+        <!-- 知网伴随侧栏：用户打开学术页时可选开启，只读当前页元数据，网页在左、伴随在右 -->
+        <aside class="wb-companion" id="wbCompanion" hidden aria-label="学术工作台伴随">
+          <div class="wb-companion-head">
+            <span class="wb-companion-title">工作台伴随</span>
+            <button
+              class="icon-btn"
+              id="wbCompanionClose"
+              type="button"
+              title="关闭伴随"
+              aria-label="关闭伴随"
+            >
+              ×
+            </button>
+          </div>
+          <div class="wb-companion-body" id="wbCompanionBody"></div>
+          <div class="wb-companion-foot" id="wbCompanionFoot"></div>
+        </aside>
+        <!-- 学术页命中提示：本地 hostname 匹配，用户点一下才开启伴随（不自动打扰） -->
+        <button class="wb-companion-hint" id="wbCompanionHint" type="button" hidden>
+          本页可用工作台伴随 · 开启
+        </button>
+        <!-- 全屏主页：工作台铺满内容区，复用 renderWorkbenchPanel 唯一渲染源（与抽屉态同一套四步面板） -->
+        <section class="wb-home" id="wbHome" hidden aria-label="全屏学术工作台">
+          <aside class="wb-home__rail">
+            <div class="wb-home__brand">
+              <span class="wb-home__mark">研</span>
+              <span class="wb-home__brand-copy"
+                ><b>学术工作台</b><small>本机优先 · 零外发</small></span
+              >
+            </div>
+            <button class="wb-home__exit" id="wbHomeExit" type="button" title="退出全屏工作台">
+              ← 返回浏览
+            </button>
+            <nav class="wb-home__nav" aria-label="四步导航">
+              <button type="button" data-wb-home-step="1">选模板</button>
+              <button type="button" data-wb-home-step="2">写问题</button>
+              <button type="button" data-wb-home-step="3">看草稿</button>
+              <button type="button" data-wb-home-step="4">验收导出</button>
+            </nav>
+            <div class="wb-home__privacy">
+              只读本机文献库；联网检索需单独开启学术增强，仅发查询词。
+            </div>
+            <button
+              class="wb-home__companion"
+              id="wbHomeCompanion"
+              type="button"
+              title="退出全屏并回到本页的伴随栏"
+            >
+              回到伴随模式
+            </button>
+          </aside>
+          <main class="wb-home__main" id="wbHomeMain"></main>
+        </section>
         <div class="findbar" id="findBar" hidden>
           <input
             class="find-input"
@@ -325,9 +889,16 @@
     <div class="toast" id="toast"></div>
     <div class="modal-root" id="modalRoot" hidden></div>
 
-    <script src="omnibox-shim.global.js?v=be94ce36cb67"></script>
+    <!-- 纯函数先加载：app.js 顶部即取 window.MB_PURE / MB_ACCOUNTS（传统脚本，不能用 defer） -->
+    <!-- 快捷键注册表 UMD：挂 window.MB_SHORTCUTS，与 Node 侧门禁 require() 共用同一份表 -->
+    <script src="app/shortcuts-registry.cjs"></script>
+    <script src="app/ui-pure.cjs"></script>
+    <script src="app/account-profiles.cjs"></script>
+    <script src="omnibox-shim.global.js?v=e3c0dfc9622d"></script>
     <script src="diagnostics-panel.global.js?v=7ff0748eac0b"></script>
     <!-- 不带 defer：保持原内联脚本的同步执行语义（原先它在 body 末尾同步跑，init() 依赖当时 DOM 已就绪） -->
-    <script src="app.js?v=ddbc0aa3ee49"></script>
-  </body>
+    <script src="app.js?v=c8d22ed09144"></script>
+    <script src="readonly-snapshot.global.js?v=a00b6a567001"></script>
+  <script src="readonly-panel.global.js?v=75a8055c2b53"></script>
+</body>
 </html>

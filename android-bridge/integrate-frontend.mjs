@@ -13,6 +13,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { buildSnapshot } from './readonly-snapshot.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const www = path.join(root, 'android-stage0', 'MiniBrowser-Android', 'www');
@@ -66,6 +67,20 @@ fs.copyFileSync(shimSrc, path.join(www, 'omnibox-shim.global.js'));
 fs.copyFileSync(diagSrc, path.join(www, 'diagnostics-panel.global.js'));
 console.log('[integrate] 复制 omnibox-shim.global.js + diagnostics-panel.global.js -> www/');
 
+// 3b) S4 只读镜像：校验模块 + 面板 + 样式。若尚无桌面导出的快照，
+//     生成一个 source=empty 的合法空快照，保证构建永远可跑（不伪造任何数据）。
+for (const f of ['readonly-snapshot.global.js', 'readonly-panel.global.js', 'readonly-panel.css']) {
+  const src = path.join(root, 'android-bridge', f);
+  if (!fs.existsSync(src)) fail('缺少 ' + f + '，请先运行 build-readonly.mjs');
+  fs.copyFileSync(src, path.join(www, f));
+}
+const snapshotFile = path.join(www, 'readonly-snapshot.json');
+if (!fs.existsSync(snapshotFile)) {
+  const empty = buildSnapshot({ source: 'empty', generatedAt: Date.now() });
+  fs.writeFileSync(snapshotFile, JSON.stringify(empty.snapshot, null, 2) + '\n', 'utf8');
+  console.log('[integrate] 未找到桌面快照，已写入 source=empty 空镜像');
+}
+
 // 4) 生成阶段1 index.html：原 index.html + shim 注入（仅此一处结构改动）
 //    关键：给所有本地脚本引用加内容哈希查询串（?v=xxx）。
 //    Capacitor 主 WebView 即使残留 HTTP 缓存，URL 变化也会强制重新读取新 APK 的 assets，
@@ -95,6 +110,32 @@ for (const f of ['liquid-start.js', 'electron/omni/engine.js']) {
     `src="${f}?v=${h}"`,
   );
 }
+// S4：只读镜像资源在 app.js 之后加载；校验模块必须先于面板脚本。
+const tailInject = (file, hash) => {
+  const re = new RegExp(file.replace(/\./g, '\\.') + '(?:\\?v=[0-9a-f]+)?', 'g');
+  if (re.test(html)) html = html.replace(re, `${file}?v=${hash}`);
+  else html = html.replace('</body>', `  <script src="${file}?v=${hash}"></script>\n</body>`);
+};
+tailInject('readonly-snapshot.global.js', contentHash(path.join(www, 'readonly-snapshot.global.js')));
+tailInject('readonly-panel.global.js', contentHash(path.join(www, 'readonly-panel.global.js')));
+const roCssHash = contentHash(path.join(www, 'readonly-panel.css'));
+if (!html.includes('readonly-panel.css')) {
+  html = html.replace(
+    '</head>',
+    `  <link rel="stylesheet" href="readonly-panel.css?v=${roCssHash}">\n</head>`,
+  );
+} else {
+  html = html.replace(
+    /readonly-panel\.css(?:\?v=[0-9a-f]+)?/g,
+    `readonly-panel.css?v=${roCssHash}`,
+  );
+}
+const snapHash = contentHash(snapshotFile);
+html = html.replace(
+  /readonly-snapshot\.json(?:\?v=[0-9a-f]+)?/g,
+  `readonly-snapshot.json?v=${snapHash}`,
+);
+
 // 标注诊断版（title 附加，不影响逻辑）
 if (!html.includes('· Android 诊断版')) {
   html = html.replace('· Android 阶段1', '· Android 诊断版');
@@ -111,8 +152,13 @@ const out = fs.readFileSync(path.join(www, 'index.html'), 'utf8');
 const pShim = out.indexOf('omnibox-shim.global.js');
 const pDiag = out.indexOf('diagnostics-panel.global.js');
 const pApp = out.indexOf('src="app.js');
-if (pShim < 0 || pDiag < 0 || pApp < 0 || pShim > pDiag || pDiag > pApp) {
-  fail('脚本顺序错误：必须是 shim < 诊断面板 < app.js');
+const pRoCore = out.indexOf('readonly-snapshot.global.js');
+const pRoPanel = out.indexOf('readonly-panel.global.js');
+if (
+  pShim < 0 || pDiag < 0 || pApp < 0 || pRoCore < 0 || pRoPanel < 0 ||
+  pShim > pDiag || pDiag > pApp || pApp > pRoCore || pRoCore > pRoPanel
+) {
+  fail('脚本顺序错误：必须是 shim < 诊断面板 < app.js < 只读校验 < 只读面板');
 }
 if (
   !/omnibox-shim\.global\.js\?v=[0-9a-f]{12}/.test(out) ||
@@ -128,6 +174,10 @@ for (const f of [
   path.join('electron', 'omni', 'engine.js'),
   'omnibox-shim.global.js',
   'diagnostics-panel.global.js',
+  'readonly-snapshot.global.js',
+  'readonly-panel.global.js',
+  'readonly-panel.css',
+  'readonly-snapshot.json',
   path.join('native', 'content_probe.js'),
 ]) {
   if (!fs.existsSync(path.join(www, f))) fail('接入后缺少 ' + f);

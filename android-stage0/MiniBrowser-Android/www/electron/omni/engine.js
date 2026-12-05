@@ -25247,6 +25247,7 @@ var MiniQuery = (() => {
     "!": "bang",
     "\uFF01": "bang"
   };
+  var SCHOLAR_PREFIXES = ["\u8BBA\u6587:", "\u8BBA\u6587\uFF1A", "scholar:", "scholar\uFF1A"];
   function isWhitespaceChar(ch) {
     return /\s/.test(ch);
   }
@@ -25256,6 +25257,21 @@ var MiniQuery = (() => {
     while (i < input.length && isWhitespaceChar(input[i])) i += 1;
     if (i >= input.length) {
       return { directives: [], rest: "", restStart: input.length };
+    }
+    for (const prefix of SCHOLAR_PREFIXES) {
+      if (input.startsWith(prefix, i)) {
+        let k2 = i + prefix.length;
+        while (k2 < input.length && isWhitespaceChar(input[k2])) k2 += 1;
+        const value2 = input.slice(k2).trim();
+        if (value2) {
+          return {
+            directives: [{ type: "scholar", value: value2, start: i, end: input.trimEnd().length }],
+            rest: value2,
+            restStart: k2
+          };
+        }
+        break;
+      }
     }
     const type = DIRECTIVE_MARKER_TYPES[input[i]];
     if (!type) {

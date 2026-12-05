@@ -1,0 +1,59 @@
+/* S4 Android 只读镜像面板样式。独立文件，避免改动桌面 app.css。 */
+.ro-panel-toggle {
+  position: fixed;
+  left: 12px;
+  bottom: 16px;
+  z-index: 2147483000;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 18px;
+  background: rgba(18, 22, 30, 0.86);
+  color: #f4f6fa;
+  font: 12px/1.4 system-ui, -apple-system, sans-serif;
+  cursor: pointer;
+}
+.ro-panel {
+  position: fixed;
+  left: 12px;
+  bottom: 58px;
+  z-index: 2147483001;
+  width: min(390px, calc(100vw - 24px));
+  max-height: 68vh;
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 12px;
+  background: rgba(18, 22, 30, 0.96);
+  color: #eef1f6;
+  font: 12px/1.55 system-ui, -apple-system, sans-serif;
+}
+.ro-panel[hidden] { display: none; }
+.ro-panel h3 { margin: 0 0 6px; font-size: 14px; }
+.ro-panel__meta { color: #a9b4c6; margin-bottom: 10px; }
+.ro-panel__group { margin-top: 12px; }
+.ro-panel__group > strong {
+  display: block;
+  margin-bottom: 4px;
+  color: #9ecbff;
+  font-weight: 600;
+}
+.ro-panel__item {
+  padding: 6px 8px;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  word-break: break-word;
+}
+.ro-panel__item small { display: block; color: #98a4b8; }
+.ro-panel__empty { color: #98a4b8; }
+.ro-panel__error { color: #ff9c9c; }
+.ro-panel__bar { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+.ro-panel__bar button {
+  padding: 5px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}

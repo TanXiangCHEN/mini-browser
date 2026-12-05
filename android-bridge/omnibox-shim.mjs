@@ -380,7 +380,7 @@ const QUERY_DEFAULTS = Object.freeze({
 });
 
 /** 移动端构建号：显示在所有失败文案末尾，便于从用户截图直接确认运行的是哪一版。 */
-export const MOBILE_BUILD = '0.1.17-recall-drag';
+export const MOBILE_BUILD = '0.2.0-readonly-mirror';
 function withBuildTag(detail) {
   const d = typeof detail === 'string' ? detail : String(detail ?? '');
   return `${d}（构建 ${MOBILE_BUILD}）`;
