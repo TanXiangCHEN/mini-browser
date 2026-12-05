@@ -95,8 +95,48 @@ npm run msix:check:built
 
 | 项 | 值 |
 |---|---|
-| MSIX 打包链路 | 已验证：`npm run build:store` 产出 0.1.120，195.3 MB，`msix:check` 15/15 PASS |
-| 产物 | `release/store/0.1.120/MiniBrowser-0.1.120-Store.appx`（sha256 `08c7ff20...`，**未签名**） |
-| 签名门禁 | `msix:check:built` 15 PASS / 1 FAIL（唯一 FAIL = 未签名，符合预期） |
-| OV 证书 | **缺**（硬阻塞）— 需用户提供 |
-| NSIS 主交付 | 0.1.119 不变，已安装验证；双轨互不污染 |
+| MSIX 打包链路 | 已验证：`npm run build:store` 产出 **0.1.121**，195.3 MB，`msix:check` 15/15 PASS |
+| 当前产物 | `release/store/0.1.121/MiniBrowser-0.1.121-Store.appx`，signed=true，sha256 `6bfeb5ee...ca08d`，大小 204,698,900 B；`Get-AuthenticodeSignature=Valid`，Publisher 预检 OK |
+| 签名门禁 | `npm run msix:check:built` **16 PASS / 0 FAIL**（哈希与元数据一致 + 已签名） |
+| 旧包 | 0.1.120 未签名且哈希与元数据漂移，已被 0.1.121 取代，不作为交付物 |
+| 签名口径标注 | **自签内测，不是 OV sideload**。`store-build.json` 已标 `signingKind=self-signed-internal-testing`、`externalTrust=false`、`internalTestingOnly=true`；外部 Windows 会告警，不可作为正式交付或真人验收证据 |
+| 版号策略 | 用户确认：MSIX 走 0.1.121；NSIS 主交付已推进至 **0.1.126**（见 0.1.126 安装验证报告）。`build-store.mjs` 已从 `store-build.json` 独立取递增下界，实测不触碰 NSIS 的 buildSeq/latest |
+| OV 证书 | **仍缺**（正式 sideload 硬阻塞）；OV 到位后须改 publisher → 重新打包（新版本）→ 重新签名 |
+| NSIS 主交付 | **0.1.126**，包 sha256 `ee47ba3b…6507fe` 回读一致；已静默安装并完成阶段 6 真机验收，双轨互不污染 |
+
+---
+
+## 6. 用户改选：Microsoft Store（MSIX）上架路线
+
+> 用户 12-03 16:11 明确选择 **Microsoft Store（MSIX）**。上面的 OV sideload 流程保留作备用，但不再是主线。
+> 商店路线的关键事实（微软官方）：**MSIX/AppX 提交不要求自有 CA 证书，不需要 OV/EV/USB Token/pfx**；微软认证通过后由商店用 Microsoft 证书自动重签，用户安装无 SmartScreen 下载警告。本地开发证书只用于本机安装测试，不能拿去对外分发。
+
+### 6.1 当前包离上架还差的东西
+
+当前 `0.1.121` 包的清单身份是打样值，**不能直接提交**：
+
+| 清单字段 | 当前值（打样） | 提交前必须改成 |
+|---|---|---|
+| `Identity/Name` | `com.workbuddy.minibrowser.store` | Partner Center 应用「产品标识」页给出的 **Package name** |
+| `Identity/Publisher` | `CN=Mini Browser Local Signing (Internal Testing)` | Partner Center 给出的 **Publisher**（X.509 Subject 字符串，逐字一致、区分大小写） |
+| `Properties/PublisherDisplayName` | `Mini Browser` | Partner Center 的 **Publisher display name** |
+| `DisplayName` | `Mini Browser` | 必须与在 Partner Center 保留的应用名称一致 |
+| `Version` | `0.1.121.0` | 四段式、第四段为 0；更新版必须比已发布包高 |
+
+> 这些值在 Partner Center → 应用概述 →「产品管理 / 查看应用标识详细信息」里查看，必须逐字抄写后改 `electron-builder.store.yml` 的 `appx.identityName` / `appx.publisher` / `appx.publisherDisplayName` / `appx.displayName`，再重新 `npm run build:store`（新版本，不能只改 manifest）。
+
+### 6.2 提交前清单（按微软 readiness checklist 收敛到本项目）
+
+1. **账号**：注册并验证 Partner Center 开发者账号；在 Partner Center **保留应用名称**。
+2. **身份**：抄回上表四个值；改配置 → 重新打包 → 核对包内 `AppxManifest.xml` 与网页逐字一致。
+3. **隐私策略 URL**：Win32/Desktop Bridge 打包应用**无论是否收集个人信息都必须提供**；先准备一个可公开访问的 URL（可用 GitHub Pages）。
+4. **商店素材**：至少 1 张真实 PNG 截图（建议 4+）、真实 PNG 商店徽标、说明与功能列表、年龄分级问卷。
+5. **能力说明**：当前包声明 `runFullTrust` 和 `minibrowser://` 协议扩展；认证若询问，说明是自研浏览器需要本地文件/系统访问，不是隐藏行为。
+6. **本地验证**：在干净机器/VM 上装包跑核心场景；跑 **Windows App Certification Kit（WACK）** 并修完失败项；键盘与屏幕阅读器基本场景过一遍。
+7. **提交**： Partner Center 创建提交 → 定价与可用性、属性、年龄分级、包、商店一览、提交选项 → 提交认证。上传的是未签名/本地签名的 `.appx` 即可，商店会重签。
+
+### 6.3 双轨结论
+
+- NSIS：主交付已更新至 **0.1.126**，保持现有自更新通道与安装验证，**不受商店提交影响**。
+- MSIX：0.1.121 自签包仅作本机/内测；拿到 Partner Center 身份后重打一个新版本用于提交，提交包不依赖 OV。
+- 若最终不上架、改回 sideload：回到第 1–5 节买 OV + Token 的路线。
