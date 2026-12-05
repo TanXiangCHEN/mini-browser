@@ -42,6 +42,7 @@ import {
   COMPACT_THRESHOLD,
   compactToolResult,
   foldOldToolResults,
+  MEMORY_TOOL_DEFS,
 } from '../electron/aichat/session.mjs';
 import { createAiChatWindows } from '../electron/aichat/windows.mjs';
 import { createConversationSet, clampTitle } from '../electron/aichat/conversations.mjs';
@@ -53,6 +54,9 @@ import {
   screenImportedMemoryText,
   tokenizeForRecall,
   scoreMemory,
+  extractFlushCandidates,
+  flushFromMessages,
+  MEMORY_SOURCES,
   MEMORY_KINDS,
   MEMORY_SCHEMA_VERSION,
   TTL_DAYS,
@@ -2934,6 +2938,223 @@ await acheck(
     return true;
   },
 );
+
+/* ==================== S1：记忆工具化 + 压缩前静默沉淀 ==================== */
+
+check('S1 接线：两种工作模式都挂载记忆工具 + wire/preload IPC + 来源白名单含 flush', () => {
+  const names = MEMORY_TOOL_DEFS.map((d) => d.function.name);
+  if (names.join(',') !== 'memory_search,memory_get')
+    throw new Error('记忆工具名变了：' + names.join(','));
+  const session = read('electron/aichat/session.mjs');
+  has(session, '...(cliMode ? CLI_TOOL_DEFS : TOOL_DEFS), ...MEMORY_TOOL_DEFS');
+  has(session, 'await flushBeforeCompact(text)');
+  has(session, 'userTexts.push(text)');
+  has(session, '压缩前静默沉淀失败'); // 失败只记日志，不阻塞
+  const wire = read('electron/aichat/wire.mjs');
+  has(wire, '"aichat:memory-get"');
+  has(wire, 'memorySearch: memory');
+  has(wire, 'memoryFlush: memory');
+  const pre = read('electron/preload.cjs');
+  has(pre, 'aiChatMemoryGet:');
+  has(pre, 'ranked: !!ranked');
+  has(read('app.js'), "m.source === 'flush' ? ' · 自动沉淀'");
+  if (!MEMORY_SOURCES.includes('flush')) throw new Error('flush 不在来源白名单');
+  return true;
+});
+
+await acheck('S1 记忆工具门面：200 条里按相关度命中第 180 条，get 只读且拒未知 id', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-s1-search-'));
+  let store = null;
+  try {
+    store = createMemoryStore({ file: join(dir, 'm.db') });
+    for (let i = 0; i < 199; i++) {
+      const text = i === 179 ? '第180条记录：蓝鲸项目走本地优先' : `普通记录编号${i}`;
+      const r = store.add({ kind: i % 2 ? 'preference' : 'task', text, source: 'user' });
+      if (!r.ok) throw new Error('写入失败：' + r.error);
+    }
+    const out = store.rankedSearch('蓝鲸 本地优先', { limit: 5 });
+    if (!out.ok || !out.items.length) throw new Error('评分召回失败');
+    if (!out.items[0].text.includes('蓝鲸'))
+      throw new Error('第 180 条未命中，实际首位：' + out.items[0].text);
+    const g = store.get(out.items[0].id);
+    if (!g.ok || g.item.text !== out.items[0].text) throw new Error('get 与命中项不一致');
+    if (store.get('m-not-exist').ok) throw new Error('未知 id 应拒绝');
+    if (store.rankedSearch('   ', {}).ok) throw new Error('空检索词应拒绝');
+  } finally {
+    store?.close?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+check('S1 静默沉淀：只识别用户三类句式，令牌/Cookie 样式 fail-closed', () => {
+  const hits = extractFlushCandidates([
+    '请记住我的回答用简体中文。',
+    '我们项目用 SQLite 存长期记忆。',
+    '我接下来要做压缩前沉淀。',
+  ]);
+  if (hits.length !== 3) throw new Error('三类句式应各抽一条，实际 ' + hits.length);
+  if (hits.map((x) => x.kind).join(',') !== 'preference,project,task')
+    throw new Error('类别不对：' + hits.map((x) => x.kind).join(','));
+  if (hits.some((x) => x.source !== 'flush' || x.ttlDays !== 0))
+    throw new Error('来源/期限不对');
+  for (const bad of [
+    '请记住 api_key: sk-abc1234567890',
+    '请记住 document.cookie = session=abcdefgh',
+    '请记住 token=abcdefghijklmnopqrstuvwx',
+  ]) {
+    if (extractFlushCandidates([bad]).length) throw new Error('敏感串应整条拒绝：' + bad);
+  }
+  if (extractFlushCandidates([{ role: 'assistant', content: '请记住这句话' }]).length)
+    throw new Error('助手消息不得沉淀');
+  return true;
+});
+
+await acheck('S1 静默沉淀闭环：flush 来源可审阅/删除，敏感串不落库', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-s1-flush-'));
+  let store = null;
+  try {
+    store = createMemoryStore({ file: join(dir, 'm.db') });
+    const r = flushFromMessages(['请记住回答用简体中文。'], store);
+    if (!r.ok || r.added.length !== 1) throw new Error('沉淀失败：' + JSON.stringify(r));
+    const hit = store.list().items.find((i) => i.source === 'flush');
+    if (!hit || !hit.text.includes('简体中文')) throw new Error('面板应能看到 flush 记忆');
+    if (!store.remove(hit.id).ok) throw new Error('flush 记忆应可删除');
+    if (store.list().items.some((i) => i.id === hit.id)) throw new Error('删除未生效');
+    const bad = flushFromMessages(['请记住 token=abcdefghijklmnopqrstuvwx'], store);
+    if (bad.added.length) throw new Error('敏感串不得落库');
+  } finally {
+    store?.close?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+await acheck('S1 端到端：模型调用 memory_search 拿到原文后给出终答', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'aichat-s1-e2e-'));
+  let store = null;
+  let handlerError = null;
+  let requestCount = 0;
+  let seenTool = null;
+  try {
+    store = createMemoryStore({ file: join(dir, 'm.db') });
+    const added = store.add({
+      kind: 'project',
+      text: '蓝鲸项目走本地优先',
+      source: 'user',
+    });
+    await withMockServer(
+      (req, res) => {
+        readJson(req, res, (parsed) => {
+          try {
+            requestCount += 1;
+            const names = (parsed.tools || []).map((t) => t.function?.name);
+            if (!names.includes('memory_search') || !names.includes('memory_get'))
+              throw new Error('工具表缺记忆工具：' + names.join(','));
+            if (requestCount === 1) {
+              sseReply(res, [
+                {
+                  choices: [
+                    {
+                      delta: {
+                        tool_calls: [
+                          {
+                            index: 0,
+                            id: 'mem1',
+                            function: {
+                              name: 'memory_search',
+                              arguments: '{"query":"蓝鲸"}',
+                            },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+                { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+              ]);
+            } else {
+              const toolMsg = parsed.messages?.find(
+                (m) => m.role === 'tool' && m.tool_call_id === 'mem1',
+              );
+              if (!toolMsg) throw new Error('记忆工具结果未回灌');
+              seenTool = toolMsg.content;
+              sseReply(res, [{ choices: [{ delta: { content: '查到了：蓝鲸项目走本地优先' } }] }]);
+            }
+          } catch (e) {
+            handlerError = e;
+            res.writeHead(500).end('handler: ' + (e?.message || e));
+          }
+        });
+      },
+      async (base) => {
+        const session = createAiChatSession({
+          config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+          activeWc: () => null,
+          runAction: async () => ({ ok: true }),
+          memorySearch: ({ query, limit } = {}) => store.rankedSearch(query, { limit }),
+          memoryGet: ({ id } = {}) => store.get(id),
+          onEvent: () => {},
+        });
+        session.setWorkEnabled(true);
+        const r = await session.send({ text: '查一下蓝鲸项目', withPage: false });
+        if (!r.ok) throw new Error('send 失败：' + r.error);
+        if (r.text !== '查到了：蓝鲸项目走本地优先') throw new Error('终答不对：' + r.text);
+      },
+    );
+    if (handlerError) throw handlerError;
+    if (requestCount !== 2) throw new Error('应正好两轮请求，实际 ' + requestCount);
+    if (!String(seenTool).includes(added.id) || !String(seenTool).includes('蓝鲸'))
+      throw new Error('回灌结果缺记忆正文：' + seenTool);
+  } finally {
+    store?.close?.();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+await acheck('S1 会话端到端：达到压缩阈值时先沉淀用户原话再压缩', async () => {
+  let handlerError = null;
+  let flushCalls = 0;
+  let seenTexts = null;
+  await withMockServer(
+    (req, res) => {
+      readJson(req, res, () => {
+        try {
+          sseReply(res, [{ choices: [{ delta: { content: '摘要正文' } }] }]);
+        } catch (e) {
+          handlerError = e;
+          res.writeHead(500).end('handler: ' + (e?.message || e));
+        }
+      });
+    },
+    async (base) => {
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        activeWc: () => null,
+        runAction: null,
+        memoryFlush: ({ userTexts } = {}) => {
+          flushCalls += 1;
+          seenTexts = userTexts;
+          return { ok: true, added: ['m-flush'], rejected: [], scanned: 1 };
+        },
+        onEvent: () => {},
+      });
+      for (let i = 0; i < 9; i++) {
+        const r = await session.send({
+          text: i === 0 ? '请记住回答用简体中文。' : `第${i}问`,
+          withPage: false,
+        });
+        if (!r.ok) throw new Error('第 ' + i + ' 轮失败：' + r.error);
+      }
+    },
+  );
+  if (handlerError) throw handlerError;
+  if (!flushCalls) throw new Error('压缩阈值到达时应调用静默沉淀');
+  if (!Array.isArray(seenTexts) || !seenTexts.some((t) => t.includes('请记住回答用简体中文')))
+    throw new Error('沉淀队列应含用户原话：' + JSON.stringify(seenTexts));
+  return true;
+});
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);
 if (failures.length) {

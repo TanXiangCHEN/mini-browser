@@ -313,8 +313,11 @@ await acheck('工作模式默认走 4 个 CLI 工具，命令真的打到动作�
           requestCount += 1;
           if (requestCount === 1) {
             const names = (parsed.tools || []).map((t) => t.function?.name);
-            if (names.length !== 4 || !CLI_TOOL_NAMES.has(names[0]))
-              throw new Error('首轮不是 4 个 CLI 工具：' + names.join(','));
+            const core = names.filter((n) => n !== 'memory_search' && n !== 'memory_get');
+            if (core.length !== 4 || !CLI_TOOL_NAMES.has(core[0]))
+              throw new Error('首轮不是 4 个 CLI 工具：' + core.join(','));
+            if (!names.includes('memory_search') || !names.includes('memory_get'))
+              throw new Error('只读记忆工具应随工作模式挂载：' + names.join(','));
             sseReply(res, [
               {
                 choices: [
@@ -370,7 +373,7 @@ await acheck('工作模式默认走 4 个 CLI 工具，命令真的打到动作�
   return true;
 });
 
-await acheck('cliAnything=false 显式回退旧 11 工具表', async () => {
+await acheck('cliAnything=false 回退旧 11 个浏览器工具，保留 2 个只读记忆工具', async () => {
   let requestCount = 0;
   let handlerError = null;
   await withMockServer(
@@ -380,8 +383,11 @@ await acheck('cliAnything=false 显式回退旧 11 工具表', async () => {
           requestCount += 1;
           if (requestCount === 1) {
             const names = (parsed.tools || []).map((t) => t.function?.name);
-            if (names.length !== 11 || !names.includes('navigate'))
-              throw new Error('未回退旧工具表：' + names.join(','));
+            const core = names.filter((n) => n !== 'memory_search' && n !== 'memory_get');
+            if (core.length !== 11 || !core.includes('navigate'))
+              throw new Error('未回退旧浏览器工具表：' + core.join(','));
+            if (!names.includes('memory_search') || !names.includes('memory_get'))
+              throw new Error('回退模式也应能只读查记忆：' + names.join(','));
             sseReply(res, [
               {
                 choices: [
