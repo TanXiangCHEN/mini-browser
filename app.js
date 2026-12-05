@@ -15777,6 +15777,7 @@ async function renderAiMemoryPanel() {
               ' · ' +
               aiMemoryTtlLabel(m.ttlDays) +
               (hits ? ' · 引用 ' + hits : '') +
+              (m.source === 'flush' ? ' · 自动沉淀' : '') +
               '</span>' +
               '<button class="ai-ext-item__btn" type="button" data-mem="edit" data-id="' +
               escapeHtml(String(m.id)) +

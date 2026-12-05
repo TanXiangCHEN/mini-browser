@@ -30,7 +30,7 @@ import { createBundledPlugins } from "../cli/bundled.mjs";
 import { createSkillBindings } from "../cli/skills.mjs";
 import { createSkillPacks } from "../cli/skill-packs.mjs";
 import { createAutomationStore, AUTOMATION_ORIGIN } from "../automation/store.mjs";
-import { createMemoryStore } from "../memory/store.mjs";
+import { createMemoryStore, flushFromMessages } from "../memory/store.mjs";
 import { createDependencyManager } from "../cli/deps.mjs";
 import { createMcpServers } from "../cli/mcp-servers.mjs";
 import { createMcpClient } from "../cli/mcp-client.mjs";
@@ -288,6 +288,16 @@ export function registerAiChat({
           cliRegistry,
           // 阶段3/5：只读注入本机记忆文本块；本轮查询词只用于本地评分，写入走独立 IPC
           memoryContext: memory ? ({ query } = {}) => memory.contextBlock({ query }) : () => "",
+          // S1：模型侧两个只读工具 + 压缩前静默沉淀；写权限仍不在模型手里
+          memorySearch: memory
+            ? ({ query, limit } = {}) => memory.rankedSearch(query, { limit })
+            : () => ({ ok: false, code: "UNAVAILABLE", error: "本机长期记忆不可用" }),
+          memoryGet: memory
+            ? ({ id } = {}) => memory.get(id)
+            : () => ({ ok: false, code: "UNAVAILABLE", error: "本机长期记忆不可用" }),
+          memoryFlush: memory
+            ? ({ userTexts } = {}) => flushFromMessages(userTexts, memory)
+            : () => ({ ok: true, added: [], rejected: [], scanned: 0 }),
           // factory 传入的 onEvent 由 ConversationSet 包装（会自动加 convId），
           // 再由 ConversationSet 的 onEvent 统一发回该窗口，事件只发一次
           onEvent,
@@ -439,9 +449,17 @@ export function registerAiChat({
   );
   registerUiHandler(
     "aichat:memory-search",
-    uiHandler(async ({ query, kind } = {}) =>
-      memory ? memory.search(query, { kind }) : memoryUnavailable(),
+    uiHandler(async ({ query, kind, ranked, limit } = {}) =>
+      memory
+        ? ranked
+          ? memory.rankedSearch(query, { kind, limit })
+          : memory.search(query, { kind })
+        : memoryUnavailable(),
     ),
+  );
+  registerUiHandler(
+    "aichat:memory-get",
+    uiHandler(async ({ id } = {}) => (memory ? memory.get(id) : memoryUnavailable())),
   );
   registerUiHandler(
     "aichat:memory-add",

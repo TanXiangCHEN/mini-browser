@@ -180,6 +180,40 @@ export const TOOL_DEFS = [
   },
 ];
 
+/**
+ * S1 记忆工具：只读本机长期记忆，两种工作模式（旧 11 工具表 / CLI 按需命令）都挂载。
+ * 不写记忆——写仍只走 UI 的独立 IPC 与压缩前静默沉淀，模型不能自行改写长期记忆。
+ */
+export const MEMORY_TOOL_DEFS = [
+  {
+    type: "function",
+    function: {
+      name: "memory_search",
+      description: "按相关度检索本机长期记忆；只读，返回 id 与摘要",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "检索词" },
+          limit: { type: "number", description: "最多几条，默认 8，上限 20" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "memory_get",
+      description: "按 id 读取一条本机长期记忆原文；只读",
+      parameters: {
+        type: "object",
+        properties: { id: { type: "string", description: "来自 memory_search 的 id" } },
+        required: ["id"],
+      },
+    },
+  },
+];
+
 /** 工具名 → 驾驶层动作名 + 参数整形 */
 const TOOL_TO_ACTION = {
   navigate: (a) => ["goto", { url: a.url, newTab: !!a.newTab }],
@@ -235,7 +269,36 @@ function headTail(s, limit) {
 
 export function compactToolResult(result, name) {
   let out = result;
-  if (CLI_TOOL_NAMES.has(name) && result && typeof result === "object") {
+  if (
+    (name === "memory_search" || name === "memory_get") &&
+    result &&
+    typeof result === "object"
+  ) {
+    // 记忆字段白名单：只回灌 id/kind/source/正文摘要/得分，不把整库元数据或错误栈塞回去
+    const picked = {};
+    for (const k of ["ok", "code", "error", "total"]) {
+      if (result[k] !== undefined) picked[k] = result[k];
+    }
+    if (Array.isArray(result.items)) {
+      picked.items = result.items.slice(0, 12).map((r) => ({
+        id: String(r?.id || ""),
+        kind: String(r?.kind || ""),
+        source: String(r?.source || ""),
+        score: Number(r?.score) || 0,
+        text: clipText(r?.text, 160),
+      }));
+    }
+    if (result.item && typeof result.item === "object") {
+      const r = result.item;
+      picked.item = {
+        id: String(r.id || ""),
+        kind: String(r.kind || ""),
+        source: String(r.source || ""),
+        text: clipText(r.text, 240),
+      };
+    }
+    out = picked;
+  } else if (CLI_TOOL_NAMES.has(name) && result && typeof result === "object") {
     // CLI 结果已在执行器里封顶；这里只做字段白名单，防止 meta 之类冗余字段重发
     const fields = [
       "ok",
@@ -382,6 +445,7 @@ const CHAT_SYSTEM =
 
 const WORK_SUFFIX =
   "\n\n工作模式：调用工具操作浏览器。流程 navigate → observe 取编号 → click / type_text → read_page。" +
+  "核对长期记忆用 memory_search / memory_get（只读）；如与新事实冲突，以用户当前说明为准。" +
   "每轮只调必要的工具；失败时读 err / hint 换方案，不要重复同一个失败动作。" +
   "登录 / 支付 / 提交表单等不可逆操作先停下用文字告知用户。" +
   "完成后用一段中文总结做了什么、结果是什么。";
@@ -392,6 +456,7 @@ const WORK_SUFFIX =
  */
 const CLI_WORK_SUFFIX =
   "\n\n工作模式：先 cli_help(topic) 取签名，再 cli_run(cmd) / cli_batch(steps) 执行。" +
+  "核对长期记忆用 memory_search / memory_get（只读）；如与新事实冲突，以用户当前说明为准。" +
   "只用 browser 语义命令，不截图、不猜坐标；长结果用 cli_result(id) 分页。" +
   "失败读 err/hint 换方案，不重复失败动作；登录/支付/提交等不可逆操作先停下告知用户。" +
   "完成后用一段中文总结做了什么、结果是什么。\n命令目录：" +
@@ -507,7 +572,27 @@ export function createAiChatSession(deps = {}) {
     }
   };
 
+  /**
+   * S1 压缩前静默沉淀：只扫描用户原始输入，不扫拼接后的页面正文 / @ 引用 / 工具结果。
+   * 来源固定 flush；静默 = 不推 UI 事件、不插对话气泡，结果由记忆面板审阅/更正/删除。
+   * 成功写入后清空待沉淀队列，避免每次压缩重复扫同一批原话；失败只记日志不阻塞对话。
+   */
+  async function flushBeforeCompact(extraText) {
+    if (typeof deps.memoryFlush !== "function") return;
+    const texts = extraText ? [...userTexts, String(extraText)] : [...userTexts];
+    try {
+      const r = await deps.memoryFlush({ userTexts: texts });
+      if (r?.added?.length) {
+        userTexts.length = 0;
+        log(`压缩前静默沉淀 ${r.added.length} 条记忆（来源 flush，不记正文）`);
+      }
+    } catch (e) {
+      log("压缩前静默沉淀失败：" + (e?.message || e));
+    }
+  }
+
   let messages = []; // OpenAI 消息数组（不含 system）
+  const userTexts = []; // 用户原始输入（不含拼接的页面正文/@ 引用），仅供压缩前静默沉淀
   let running = false;
   let workEnabled = false; // 工作模式：默认关，只能 UI 开启
   let abortCtrl = null;
@@ -602,6 +687,18 @@ export function createAiChatSession(deps = {}) {
   }
 
   async function runTool(call) {
+    if (call.name === "memory_search" || call.name === "memory_get") {
+      const fn =
+        call.name === "memory_search" ? deps.memorySearch : deps.memoryGet;
+      if (typeof fn !== "function")
+        return { ok: false, code: "MEMORY_UNAVAILABLE", error: "本机长期记忆不可用" };
+      const a = call.args || {};
+      return await fn(
+        call.name === "memory_search"
+          ? { query: a.query, limit: a.limit }
+          : { id: a.id },
+      );
+    }
     if (CLI_TOOL_NAMES.has(call.name)) {
       if (!cli) {
         const e = new Error("当前会话没有可用的命令执行器");
@@ -649,6 +746,10 @@ export function createAiChatSession(deps = {}) {
         return "前进";
       case "reload":
         return "刷新页面";
+      case "memory_search":
+        return "检索本机长期记忆 · " + clipText(a.query, 40);
+      case "memory_get":
+        return "读取长期记忆 · " + clipText(a.id, 24);
       case "cli_help":
         return "查看命令签名" + (a.topic ? " · " + a.topic : "");
       case "cli_run":
@@ -685,6 +786,7 @@ export function createAiChatSession(deps = {}) {
     try {
       // 0) 自动上下文压缩：历史过长时先压成摘要；失败/被中断则回退到裁剪，绝不影响本轮对话
       if (messages.length >= COMPACT_THRESHOLD) {
+        await flushBeforeCompact(text);
         try {
           const r = await compactMessages(messages, callModel, cfg, signal);
           if (r.ok && !signal.aborted) {
@@ -738,6 +840,7 @@ export function createAiChatSession(deps = {}) {
       }
       trimHistory();
 
+      userTexts.push(text); // 原始输入入队；页面正文/@ 引用不参与静默沉淀
       emit({
         type: "user",
         text,
@@ -780,7 +883,9 @@ export function createAiChatSession(deps = {}) {
               model: cfg.model,
               signal, // 用户点「停止」时真正中断在途 HTTP 请求
               messages: [{ role: "system", content: system }, ...messages],
-              tools: useTools ? (cliMode ? CLI_TOOL_DEFS : TOOL_DEFS) : undefined,
+              tools: useTools
+                ? [...(cliMode ? CLI_TOOL_DEFS : TOOL_DEFS), ...MEMORY_TOOL_DEFS]
+                : undefined,
               // 工具轮要的是「选对工具」，低温度更稳、少废话；纯对话保持自然度
               temperature: useTools ? 0.2 : 0.7,
             },
@@ -971,6 +1076,7 @@ export function createAiChatSession(deps = {}) {
   function clear() {
     if (running) stop();
     messages = [];
+    userTexts.length = 0;
     failures.clear();
     usage = emptyUsage();
     emit({ type: "usage", turn: { ...usage }, total: { ...usage } });
@@ -987,6 +1093,7 @@ export function createAiChatSession(deps = {}) {
     if (!cfg?.endpoint || !cfg?.model) return { ok: false, error: "先在上方配置 API 地址与模型" };
     if (messages.length <= COMPACT_KEEP)
       return { ok: false, error: `对话才 ${messages.length} 条，无需压缩` };
+    await flushBeforeCompact();
     try {
       const r = await compactMessages(messages, callModel, cfg);
       if (!r.ok) return { ok: false, error: "对话太短，无需压缩" };

@@ -234,7 +234,9 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatCompact: (convId) => ipcRenderer.invoke('aichat:compact', { convId }),
   // 阶段3/5 长期记忆：本机审阅 / 写入 / 更正 / 召回 / 导入导出，来源由主进程固定
   aiChatMemoryList: (kind) => ipcRenderer.invoke('aichat:memory-list', { kind }),
-  aiChatMemorySearch: (query, kind) => ipcRenderer.invoke('aichat:memory-search', { query, kind }),
+  aiChatMemorySearch: (query, kind, ranked) =>
+    ipcRenderer.invoke('aichat:memory-search', { query, kind, ranked: !!ranked }),
+  aiChatMemoryGet: (id) => ipcRenderer.invoke('aichat:memory-get', { id }),
   aiChatMemoryAdd: (kind, text, ttlDays) =>
     ipcRenderer.invoke('aichat:memory-add', { kind, text, ttlDays }),
   aiChatMemoryRecall: (query, kind, limit) =>

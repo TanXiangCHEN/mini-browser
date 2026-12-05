@@ -24,8 +24,8 @@ import { openDatabase } from "../roundtable/sqlite.mjs";
 
 /** 记忆类别白名单：写入时校验，防止调用方塞自定义类型污染注入块 */
 export const MEMORY_KINDS = Object.freeze(["preference", "project", "task"]);
-/** 来源白名单：IPC 层固定以 user / import 写入；自动沉淀接口另行内部调用 */
-export const MEMORY_SOURCES = Object.freeze(["user", "ui", "import"]);
+/** 来源白名单：IPC 层固定以 user / import 写入；flush 仅供压缩前静默沉淀内部调用 */
+export const MEMORY_SOURCES = Object.freeze(["user", "ui", "import", "flush"]);
 /** 单条正文上限：超过即拒（大段正文不该进记忆） */
 export const MAX_TEXT_CHARS = 500;
 /** 单条注入时的截断上限（存储保留全文，注入只取前面） */
@@ -99,6 +99,74 @@ export function screenImportedMemoryText(text) {
   if (IMPORT_INSTRUCTION_PATTERN.test(String(text).trim()))
     return { ok: false, code: "INSTRUCTION_REJECTED", error: "导入内容含指令式文本，拒绝记录" };
   return { ok: true };
+}
+
+/**
+ * 压缩前静默沉淀（S1）：只从用户消息里「明确说出口」的三种句式抽短句，
+ * 绝不把对话正文整段变记忆——正文里的页面内容、工具结果、助手推测都不参与。
+ * 每条仍走 screenMemoryText fail-closed；命中令牌/Cookie 样式即整条丢弃。
+ */
+const FLUSH_RULES = Object.freeze([
+  ["preference", /(?:请?记住|我(?:们)?(?:偏好|喜欢|习惯|要求)|以后(?:都)?(?:用|叫|说|回答))/g],
+  ["project", /(?:我们|这个|本)(?:项目|工程|系统|毕业设计)(?:用|是|采用|叫|改为|需要|走)/g],
+  ["task", /(?:我)?(?:正在|接下来|下一步|计划|准备|要)(?:做|完成|修复|实现|迁移|补)/g],
+]);
+const FLUSH_SCAN_RECENT = 12;
+const FLUSH_MAX_TEXT = 120;
+const FLUSH_MAX_ITEMS = 3;
+
+export function extractFlushCandidates(messages) {
+  const out = [];
+  const seen = new Set();
+  const recent = Array.isArray(messages) ? messages.slice(-FLUSH_SCAN_RECENT) : [];
+  for (const m of recent) {
+    // 只接受用户原始输入字符串：会话层传来的 content 可能拼了网页正文/@ 引用，
+    // 那种「正文里写着请记住……」绝不该变成长期记忆。
+    if (typeof m !== "string" && (!m || m.role !== "user")) continue;
+    let content = typeof m === "string" ? m : m.content;
+    if (Array.isArray(content))
+      content = content.map((x) => (typeof x === "string" ? x : x?.text || "")).join(" ");
+    content = String(content ?? "");
+    if (content.startsWith("【此前对话摘要】")) continue; // 压缩摘要不是用户原话
+    for (const [kind, rule] of FLUSH_RULES) {
+      if (out.filter((x) => x.kind === kind).length >= 1) continue; // 每类每次最多一条
+      const rx = new RegExp(rule.source, rule.flags);
+      let match;
+      while ((match = rx.exec(content))) {
+        const tail = content.slice(match.index + match[0].length);
+        const stop = tail.search(/[。！？；;\n]/);
+        let text = (match[0] + (stop >= 0 ? tail.slice(0, stop) : tail)).trim();
+        text = text.replace(/\s+/g, " ").slice(0, FLUSH_MAX_TEXT);
+        if (text.length < 6) continue;
+        if (!screenMemoryText(text).ok) continue; // 敏感串整条拒，不脱敏后写入
+        const key = kind + ":" + text;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ kind, text, source: "flush", ttlDays: 0 });
+        break;
+      }
+      if (out.length >= FLUSH_MAX_ITEMS) break;
+    }
+    if (out.length >= FLUSH_MAX_ITEMS) break;
+  }
+  return out;
+}
+
+/** 把候选写进 store；单条失败不影响其余，也不抛回会话层 */
+export function flushFromMessages(messages, store) {
+  const candidates = extractFlushCandidates(messages);
+  const added = [];
+  const rejected = [];
+  for (const c of candidates) {
+    try {
+      const r = store.add(c);
+      if (r?.ok) added.push(r.id);
+      else rejected.push(r?.code || "REJECTED");
+    } catch (e) {
+      rejected.push(e?.code || "FAILED");
+    }
+  }
+  return { ok: true, added, rejected, scanned: candidates.length };
 }
 
 const STOPWORDS = new Set([
@@ -401,6 +469,28 @@ export function createMemoryStore({ file, log } = {}) {
     return { ok: true, items: rows.map(view) };
   }
 
+  /** 工具门面：按 id 读取一条活跃记忆（只读安全视图，归档/不存在都返回 NOT_FOUND） */
+  function get(id) {
+    archiveExpired();
+    const key = String(id || "");
+    if (!key) return { ok: false, code: "BAD_ID", error: "缺少记忆 id" };
+    const row = db.prepare("SELECT * FROM memories WHERE id = ? AND archived = 0").get(key);
+    if (!row) return { ok: false, code: "NOT_FOUND", error: "记忆不存在或已归档" };
+    return { ok: true, item: view(row) };
+  }
+
+  /**
+   * 工具门面：按 token 相关度召回活跃记忆（与 UI 的 LIKE 精确检索并存，互不覆盖）。
+   * 复用 recall 的评分与限量，不更新 recallCount——工具读取不等于注入。
+   */
+  function rankedSearch(query, { kind, limit } = {}) {
+    if (!String(query ?? "").trim())
+      return { ok: false, code: "EMPTY_QUERY", error: "检索词不能为空" };
+    const r = recall(query, { kind, limit });
+    if (!r.ok) return r;
+    return { ok: true, items: r.items, total: r.items.length, tokens: r.tokens };
+  }
+
   /** 召回预览：按得分排序的活跃记忆，仅供 UI 审阅，不改变注入内容 */
   function recall(query, { kind, limit } = {}) {
     archiveExpired();
@@ -670,6 +760,8 @@ export function createMemoryStore({ file, log } = {}) {
     add,
     list,
     search,
+    get,
+    rankedSearch,
     recall,
     supersede,
     remove,
