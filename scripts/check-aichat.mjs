@@ -951,6 +951,13 @@ await acheck('配置存储：回环端点无 key 也算就绪（Ollama / LM Stud
 
 await acheck('配置模板：GLM 免费/低价模板预填合法、不携带 Key、publicState 带出', async () => {
   if (!Array.isArray(AI_CHAT_PRESETS) || !AI_CHAT_PRESETS.length) throw new Error('预设表为空');
+  const ark = AI_CHAT_PRESETS.find((p) => p.id === 'ark-deepseek-v41-flash');
+  if (!ark) throw new Error('缺少火山方舟 DeepSeek-V4.1-Flash 模板');
+  if (ark.endpoint !== 'https://ark.cn-beijing.volces.com/api/v3') throw new Error('方舟端点不对');
+  if (ark.model !== 'deepseek-v4-1-flash-261017') throw new Error('方舟模型名必须带日期后缀');
+  const arkEco = AI_CHAT_PRESETS.find((p) => p.id === 'ark-deepseek-v41-flash-economy');
+  if (!arkEco || arkEco.model !== 'deepseek-v4-1-flash-economy-261017')
+    throw new Error('缺少方舟经济版模板');
   const glm = AI_CHAT_PRESETS.find((p) => p.id === 'glm-4.7-flash');
   if (!glm) throw new Error('缺少 GLM-4.7-Flash 免费模板');
   if (glm.endpoint !== 'https://open.bigmodel.cn/api/paas/v4') throw new Error('GLM 端点不对');
@@ -1558,6 +1565,11 @@ check('模型模板：供应商分组、自动档在模型列表内，DeepSeek �
   }
   const glm = AI_CHAT_PROVIDERS.find((p) => p.id === 'glm');
   if (glm.autoModel !== 'glm-4.7-flash') throw new Error('智谱自动档应优先免费模型');
+  const ark = AI_CHAT_PROVIDERS.find((p) => p.id === 'ark');
+  if (!ark || ark.autoModel !== 'deepseek-v4-1-flash-261017')
+    throw new Error('火山方舟供应商自动档应是 1017 标准版');
+  if (!ark.models.some((m) => m.id === 'deepseek-v4-1-flash-economy-261017'))
+    throw new Error('火山方舟供应商应列出经济版');
   return true;
 });
 
