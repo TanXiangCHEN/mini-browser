@@ -15,6 +15,7 @@ import {
   rmSync,
   mkdirSync,
   existsSync,
+  symlinkSync,
 } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -67,7 +68,14 @@ import {
 import { createAiChatWindows } from '../electron/aichat/windows.mjs';
 import { createConversationSet, clampTitle } from '../electron/aichat/conversations.mjs';
 import { registerAiChat } from '../electron/aichat/wire.mjs';
-import { registerLocalFiles, MAX_TEXT_BYTES } from '../electron/aichat/local-files.mjs';
+import {
+  registerLocalFiles,
+  readFolderText,
+  MAX_TEXT_BYTES,
+  MAX_FOLDER_FILES,
+  MAX_FOLDER_BYTES,
+  MAX_FOLDER_DEPTH,
+} from '../electron/aichat/local-files.mjs';
 import {
   createMemoryStore,
   screenMemoryText,
@@ -1868,12 +1876,106 @@ check('local-files.mjs：本机引用有字节上限 / 目录条数上限 / 白�
   has(s, 'if (!abs || !picked.has(abs))');
   has(s, 'if (buf.includes(0))');
   has(s, 'st.size > MAX_TEXT_BYTES');
+  has(s, 'export const MAX_FOLDER_FILES = 40');
+  has(s, 'export const MAX_FOLDER_BYTES = 192 * 1024');
+  has(s, 'if (hasSensitiveText(text)) continue');
+  has(s, 'if (ent.name.startsWith(".") || ent.isSymbolicLink()) continue');
+  has(s, '["openDirectory", "multiSelections"]');
   if (MAX_TEXT_BYTES !== 96 * 1024) throw new Error('字节上限与文档不一致');
+  if (MAX_FOLDER_FILES !== 40 || MAX_FOLDER_BYTES !== 192 * 1024 || MAX_FOLDER_DEPTH !== 4)
+    throw new Error('文件夹引用上限与实现不一致');
   return true;
 });
 
 await acheck(localRefTestLabel(), async () => {
   await localRefTest();
+});
+
+await acheck('S5 文件夹引用：递归正文 / 敏感与隐藏文件跳过 / 手动路径兜底', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-folderref-'));
+  try {
+    const root = join(dir, 'project');
+    mkdirSync(join(root, 'src'), { recursive: true });
+    mkdirSync(join(root, '.git'));
+    writeFileSync(join(root, 'README.md'), '# 项目说明\n本地优先');
+    writeFileSync(join(root, 'src', 'main.js'), 'console.log("hello")');
+    writeFileSync(join(root, 'src', 'secret.txt'), 'api_key=abcdefghijklmnop');
+    writeFileSync(join(root, '.env'), 'SECRET=do-not-read');
+    const outside = join(dir, 'outside.txt');
+    writeFileSync(outside, '外部文件不能经符号链接混入');
+    let linked = false;
+    try {
+      symlinkSync(outside, join(root, 'src', 'link.txt'));
+      linked = true;
+    } catch {
+      // Windows 普通权限无法建符号链接时跳过这一项，其余断言照跑
+    }
+
+    const handlers = new Map();
+    registerLocalFiles({
+      registerUiHandler: (name, fn) => handlers.set(name, fn),
+      dialog: {
+        showOpenDialog: async (_win, opts) => {
+          if (!opts.properties.includes('openDirectory'))
+            throw new Error('文件夹引用未使用 openDirectory');
+          if (!opts.properties.includes('multiSelections'))
+            throw new Error('文件夹引用未开启多选');
+          return { canceled: false, filePaths: [root] };
+        },
+      },
+      getWin: () => null,
+      userDataDir: () => dir,
+      log: () => {},
+    });
+    const picked = await handlers.get('aichat:local-pick')({ kind: 'folder' });
+    if (!picked.ok || picked.items[0]?.kind !== 'folder')
+      throw new Error('文件夹 pick 失败：' + JSON.stringify(picked));
+    const read = await handlers.get('aichat:local-read')({ path: root });
+    if (!read.ok) throw new Error('文件夹读取失败：' + JSON.stringify(read));
+    const names = read.files.map((f) => f.name);
+    if (!names.includes('README.md') || !names.includes('src/main.js'))
+      throw new Error('未递归读取夹内正文：' + names.join(','));
+    const main = read.files.find((f) => f.name === 'src/main.js');
+    if (!main.text.includes('hello')) throw new Error('文件内容未随引用返回');
+    if (names.some((n) => n.startsWith('.') || n.includes('.git')))
+      throw new Error('隐藏文件 / VCS 目录不应被读取：' + names.join(','));
+    if (names.includes('src/secret.txt') || read.files.some((f) => f.text.includes('api_key')))
+      throw new Error('敏感串文件必须整文件跳过');
+    if (linked && names.includes('src/link.txt'))
+      throw new Error('符号链接不应进入引用');
+
+    const tree = readFolderText(root);
+    if (tree.bytes <= 0 || tree.bytes > MAX_FOLDER_BYTES)
+      throw new Error('累计字节统计越界：' + tree.bytes);
+    if (tree.files.length > MAX_FOLDER_FILES) throw new Error('文件数越界');
+
+    const added = await handlers.get('aichat:local-add')({ path: root });
+    if (!added.ok) throw new Error('手动路径引用失败：' + JSON.stringify(added));
+    const addedRead = await handlers.get('aichat:local-read')({ path: root });
+    if (!addedRead.ok || !addedRead.files.length) throw new Error('手动路径未进白名单');
+    const bad = await handlers.get('aichat:local-add')({ path: join(dir, 'nope') });
+    if (bad.ok) throw new Error('不存在的路径必须拒绝');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  return true;
+});
+
+check('S5 接线：@ 菜单按路径引用，文件夹正文进入会话', () => {
+  const app = read('app.js');
+  has(app, 'aiChatLocalAdd');
+  has(app, "action === 'path'");
+  has(app, 'files: x.files');
+  has(app, "text: '选择本地文件夹', note: '读取夹内文本，累计 192 KB 内'");
+  has(app, 'id="aiMentionPathRow"');
+  const pre = read('electron/preload.cjs');
+  has(pre, 'aiChatLocalAdd:');
+  const session = read('electron/aichat/session.mjs');
+  has(session, 'if (r.kind === "folder")');
+  has(session, 'chunk.push("--- " + f.name');
+  const css = read('app.css');
+  has(css, '.ai-mention__path');
+  return true;
 });
 
 check('wire.mjs / preload.cjs / app.js：@ 引用 IPC 与渲染层接线齐全', () => {
