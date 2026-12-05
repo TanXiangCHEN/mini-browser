@@ -1,8 +1,9 @@
 /**
  * 阶段4 · 本地定时自动化（local-first，零外发）
  *
- * 对比 OpenClaw 的 cron / heartbeat：只做「本地定时触发已注册受控动作」这一最小形态，
- * 不做任意命令调度、不做 webhook / 远程节点 / cron 表达式解析。
+ * 对比 OpenClaw 的 cron / heartbeat：只做「本地定时触发已注册受控动作」，
+ * 支持 once / every / 5 字段 cron + IANA 时区（解析在同目录纯函数 cron.mjs）；
+ * 不做任意命令调度、不做 webhook / 远程节点。
  *
  * 安全不变量（不可放宽，沿用 P2 / 阶段2 / 阶段3 纪律）：
  *   1. 任务只能引用「已注册技能命令」：plugin/cmd 必须命中注入的 skillBindings，
@@ -12,7 +13,9 @@
  *   3. 本模块不持有 gate.confirm / reject，mutating 任务到点进 pending，只能由用户在 UI 确认；
  *      origin 固定 'automation'（按确认闸的多队列隔离，独立于 ui 通道），任务不可自定义来源。
  *   4. 只写本机 SQLite（复用 roundtable/sqlite.mjs 适配层），零外发；不 import electron、不碰 main.mjs。
- *   5. 一次性任务执行后置 enabled=false；周期任务推进 nextAt；重复 tick 不会重复触发。
+ *   5. 一次性任务执行后置 enabled=false；周期/cron 推进 nextAt；重复 tick 不会重复触发。
+ *   6. 启动漏跑默认 skip（只记 missed 并推进 nextAt），missedPolicy='run' 才补跑一次；
+ *      运行历史只存归因字段，不记命令正文与返回值。
  *
  * 纯模块：可被 Node 直接自检。
  */
@@ -20,13 +23,16 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { openDatabase } from "../roundtable/sqlite.mjs";
 import { validateSkillArgs } from "../cli/skills.mjs";
+import { nextCronAt } from "./cron.mjs";
 
-export const SCHEDULE_KINDS = Object.freeze(["once", "every"]);
+export const SCHEDULE_KINDS = Object.freeze(["once", "every", "cron"]);
 export const AUTOMATION_ORIGIN = "automation";
 export const MAX_JOBS = 50;
 export const MAX_NAME_CHARS = 80;
 export const MIN_EVERY_MS = 60_000; // 最短 1 分钟，防止高频轰炸确认闸
 export const MAX_EVERY_MS = 30 * 24 * 60 * 60 * 1000; // 最长 30 天
+export const DEFAULT_TZ = "Asia/Shanghai";
+export const MISSED_POLICIES = Object.freeze(["skip", "run"]);
 
 /**
  * 校验一条定时任务的命令引用。fail-closed：
@@ -61,7 +67,27 @@ export function validateSchedule(schedule, now = Date.now()) {
     return { ok: false, code: "BAD_SCHEDULE", error: "缺少调度描述" };
   const kind = String(schedule.kind || "");
   if (!SCHEDULE_KINDS.includes(kind))
-    return { ok: false, code: "BAD_SCHEDULE_KIND", error: "调度类型只支持 once / every" };
+    return { ok: false, code: "BAD_SCHEDULE_KIND", error: "调度类型只支持 once / every / cron" };
+  if (kind === "cron") {
+    const missedPolicy = String(schedule.missedPolicy || "skip");
+    if (!MISSED_POLICIES.includes(missedPolicy))
+      return {
+        ok: false,
+        code: "BAD_MISSED_POLICY",
+        error: "漏跑策略只支持 skip / run",
+      };
+    const next = nextCronAt(schedule.expr, schedule.tz || DEFAULT_TZ, now);
+    if (!next.ok) return next;
+    return {
+      ok: true,
+      schedule: {
+        kind: "cron",
+        expr: String(schedule.expr).trim(),
+        tz: String(schedule.tz || DEFAULT_TZ).trim(),
+        missedPolicy,
+      },
+    };
+  }
   if (kind === "once") {
     const at = Number(schedule.at);
     // 必须是未来时点：过去/当前时间直接拒绝，避免创建即执行造成困惑；
@@ -119,6 +145,32 @@ export function createAutomationStore({
       "enabled INTEGER, source TEXT, createdAt INTEGER, nextAt INTEGER, " +
       "lastRunAt INTEGER, lastStatus TEXT, runCount INTEGER)",
   );
+  // S2：运行历史只存归因字段（时间/状态/短标识），不记命令正文与返回值
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS runs (" +
+      "id TEXT PRIMARY KEY, jobId TEXT, at INTEGER, status TEXT, detail TEXT, origin TEXT)",
+  );
+
+  /** 下一次触发时刻：周期从当前时刻起算，cron 由表达式+时区计算，once 保持原值 */
+  function nextFor(schedule, t) {
+    if (schedule?.kind === "every") return t + Number(schedule.everyMs);
+    if (schedule?.kind === "cron") {
+      const r = nextCronAt(schedule.expr, schedule.tz || DEFAULT_TZ, t);
+      return r.ok ? r.at : t + MIN_EVERY_MS;
+    }
+    return t;
+  }
+
+  function recordRun(jobId, at, status, detail) {
+    db.prepare("INSERT INTO runs (id,jobId,at,status,detail,origin) VALUES (?,?,?,?,?,?)").run(
+      nextId(at),
+      String(jobId),
+      at,
+      String(status || "").slice(0, 24),
+      String(detail || "").slice(0, 120),
+      AUTOMATION_ORIGIN,
+    );
+  }
 
   const rowToJob = (r) =>
     r && {
@@ -152,7 +204,7 @@ export function createAutomationStore({
     if (count() >= MAX_JOBS)
       return { ok: false, code: "JOB_LIMIT", error: `定时任务最多 ${MAX_JOBS} 条` };
     const id = nextId(t);
-    const nextAt = sch.schedule.kind === "once" ? sch.schedule.at : t + sch.schedule.everyMs;
+    const nextAt = sch.schedule.kind === "once" ? sch.schedule.at : nextFor(sch.schedule, t);
     db.prepare(
       "INSERT INTO jobs (id,name,plugin,cmd,argv,schedule,enabled,source,createdAt,nextAt,lastRunAt,lastStatus,runCount) " +
         "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -193,9 +245,7 @@ export function createAutomationStore({
     const job = get(id);
     if (!job) return { ok: false, code: "UNKNOWN_JOB", error: "没有这条定时任务" };
     const on = !!enabled;
-    const nextAt = on
-      ? now() + (job.schedule.kind === "every" ? job.schedule.everyMs : 0)
-      : job.nextAt;
+    const nextAt = on ? nextFor(job.schedule, now()) : job.nextAt;
     db.prepare("UPDATE jobs SET enabled=?, nextAt=? WHERE id=?").run(on ? 1 : 0, nextAt, job.id);
     return { ok: true, job: get(job.id) };
   }
@@ -224,10 +274,11 @@ export function createAutomationStore({
     const status = result?.pending ? "pending" : result?.ok === false ? "failed" : "done";
     // once 执行后停用；every 推进到下一个周期（从本次实际时刻起算，避免积压连跑）。
     const enabled = job.schedule.kind === "once" ? 0 : 1;
-    const nextAt = job.schedule.kind === "every" ? t + job.schedule.everyMs : job.nextAt;
+    const nextAt = job.schedule.kind === "once" ? job.nextAt : nextFor(job.schedule, t);
     db.prepare(
       "UPDATE jobs SET enabled=?, nextAt=?, lastRunAt=?, lastStatus=?, runCount=runCount+1 WHERE id=?",
     ).run(enabled, nextAt, t, status, job.id);
+    recordRun(job.id, t, status, result?.pending ? "PENDING" : result?.code || "OK");
     emit(`[automation] 执行 ${job.id} ${cmdText} → ${status}`);
     return { ok: result?.ok !== false, status, result, job: get(job.id) };
   }
@@ -236,6 +287,54 @@ export function createAutomationStore({
   async function tick() {
     const results = [];
     for (const job of due()) results.push({ id: job.id, ...(await fire(job.id)) });
+    return results;
+  }
+
+  /** 运行历史：默认最近 10 条，最多 50 条；只含归因字段，不记命令正文与返回值 */
+  function history(id, limit = 10) {
+    const cap = Math.max(1, Math.min(50, Number(limit) || 10));
+    const key = String(id || "");
+    const rows = key
+      ? db.prepare("SELECT * FROM runs WHERE jobId=? ORDER BY at DESC LIMIT ?").all(key, cap)
+      : db.prepare("SELECT * FROM runs ORDER BY at DESC LIMIT ?").all(cap);
+    return {
+      ok: true,
+      items: rows.map((r) => ({
+        id: r.id,
+        jobId: r.jobId,
+        at: r.at,
+        status: r.status,
+        detail: r.detail,
+        origin: r.origin,
+      })),
+    };
+  }
+
+  /**
+   * S2 启动漏跑恢复：扫描 nextAt<=now 的启用任务。
+   * 默认 skip —— 只写 lastStatus='missed' 并把 nextAt 推到未来，绝不补跑；
+   * missedPolicy='run' 才补跑一次（仍走 fire 的 gate 链），不会追补多次。
+   */
+  async function recoverMissed() {
+    const t = now();
+    const missed = list().filter((j) => j.enabled && j.nextAt && j.nextAt <= t);
+    const results = [];
+    for (const job of missed) {
+      const policy = job.schedule?.kind === "cron" ? job.schedule.missedPolicy || "skip" : "skip";
+      if (policy === "run") {
+        results.push({ id: job.id, ...(await fire(job.id)) });
+        continue;
+      }
+      const nextAt = nextFor(job.schedule, t);
+      db.prepare("UPDATE jobs SET lastStatus='missed', lastRunAt=?, nextAt=? WHERE id=?").run(
+        t,
+        nextAt,
+        job.id,
+      );
+      recordRun(job.id, t, "missed", "SKIPPED");
+      emit(`[automation] 漏跑跳过 ${job.id}（不补跑）`);
+      results.push({ id: job.id, ok: true, status: "missed" });
+    }
     return results;
   }
 
@@ -250,6 +349,7 @@ export function createAutomationStore({
       byStatus,
       max: MAX_JOBS,
       origin: AUTOMATION_ORIGIN,
+      runs: Number(db.prepare("SELECT COUNT(*) AS n FROM runs").get()?.n || 0),
     };
   }
 
@@ -261,5 +361,5 @@ export function createAutomationStore({
     }
   }
 
-  return { add, get, list, remove, toggle, due, fire, tick, stats, close, count };
+  return { add, get, list, remove, toggle, due, fire, tick, history, recoverMissed, stats, close, count };
 }

@@ -251,6 +251,10 @@ export function registerAiChat({
       },
       log,
     });
+    // S2 启动漏跑恢复：默认 skip 不补跑，只有 missedPolicy='run' 的任务补一次。
+    void automation
+      .recoverMissed()
+      .catch((e) => log("[automation] 漏跑恢复失败：" + (e?.message || e)));
     // 15 秒扫描一次到期任务；unref 避免拖住进程退出。tick 内每条失败独立降级。
     const automationTimer = setInterval(() => {
       void automation.tick().catch((e) => log("[automation] tick 失败：" + (e?.message || e)));
@@ -550,6 +554,13 @@ export function registerAiChat({
   registerUiHandler(
     "automation:run",
     uiHandler(async ({ id } = {}) => (automation ? automation.fire(id) : automationUnavailable())),
+  );
+  // S2 运行历史：只读归因字段，面板按任务展开，不回显命令正文
+  registerUiHandler(
+    "automation:history",
+    uiHandler(async ({ id, limit } = {}) =>
+      automation ? automation.history(id, limit) : automationUnavailable(),
+    ),
   );
   ipcMain.handle("aichat:state", (e) =>
     assertTrustedSender(e).ok ? convSetFor(windows.idForSender(e.sender))?.state() || null : null,

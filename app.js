@@ -16066,12 +16066,22 @@ const AI_AUTOMATION_STATUS = {
   done: '已完成',
   pending: '待确认',
   failed: '失败',
+  missed: '漏跑跳过',
 };
 let aiAutoDocBound = false;
 let aiAutoRemoveArmed = '';
 let aiAutoMsgText = '';
 let aiAutoScheduleKind = 'every';
-let aiAutoDraft = { name: '', command: 'sys-check:system', ref: '', everyMin: '60', at: '' };
+let aiAutoDraft = {
+  name: '',
+  command: 'sys-check:system',
+  ref: '',
+  everyMin: '60',
+  at: '',
+  cron: '0 9 * * 1-5',
+  tz: 'Asia/Shanghai',
+  missed: 'skip',
+};
 
 function aiAutoCommandInfo(id) {
   const hit = AI_AUTOMATION_COMMANDS.find(([value]) => value === id);
@@ -16087,6 +16097,15 @@ function aiAutoScheduleLabel(job) {
       ? '一次性 · ' + new Date(t).toLocaleString('zh-CN', { hour12: false })
       : '一次性';
   }
+  if (s.kind === 'cron') {
+    return (
+      'Cron · ' +
+      String(s.expr || '') +
+      ' · ' +
+      String(s.tz || 'Asia/Shanghai') +
+      (s.missedPolicy === 'run' ? ' · 漏跑补一次' : '')
+    );
+  }
   const min = Math.round(Number(s.everyMs || 0) / 60000);
   return min > 0 ? '每 ' + min + ' 分钟' : '周期任务';
 }
@@ -16101,12 +16120,18 @@ function readAiAutoDraft() {
     ref = $('aiAutoRef'),
     every = $('aiAutoEvery'),
     at = $('aiAutoAt'),
+    cron = $('aiAutoCron'),
+    tz = $('aiAutoTz'),
+    missed = $('aiAutoMissed'),
     kind = $('aiAutoKind');
   if (name) aiAutoDraft.name = name.value;
   if (command) aiAutoDraft.command = command.value;
   if (ref) aiAutoDraft.ref = ref.value;
   if (every) aiAutoDraft.everyMin = every.value;
   if (at) aiAutoDraft.at = at.value;
+  if (cron) aiAutoDraft.cron = cron.value;
+  if (tz) aiAutoDraft.tz = tz.value;
+  if (missed) aiAutoDraft.missed = missed.value;
   if (kind) aiAutoScheduleKind = kind.value || 'every';
 }
 
@@ -16178,6 +16203,15 @@ async function renderAiAutomationPanel() {
               escapeHtml(String(job.name || [job.plugin, job.cmd].join(':'))) +
               '<small>' +
               escapeHtml(aiAutoScheduleLabel(job)) +
+              (job.nextAt && job.enabled
+                ? ' · 下次 ' +
+                  escapeHtml(
+                    new Date(job.nextAt).toLocaleString('zh-CN', {
+                      timeZone: job.schedule?.tz || undefined,
+                      hour12: false,
+                    }),
+                  )
+                : '') +
               '</small>' +
               '</span>' +
               '<span class="ai-ext-item__state' +
@@ -16198,9 +16232,17 @@ async function renderAiAutomationPanel() {
               '">' +
               (job.enabled ? '停用' : '启用') +
               '</button>' +
+              (job.lastStatus === 'pending'
+                ? '<button class="ai-ext-item__btn" type="button" data-auto="confirm" data-id="' +
+                  id +
+                  '">去确认</button>'
+                : '') +
               '<button class="ai-ext-item__btn" type="button" data-auto="run" data-id="' +
               id +
               '">立即执行</button>' +
+              '<button class="ai-ext-item__btn" type="button" data-auto="history" data-id="' +
+              id +
+              '">历史</button>' +
               '<button class="ai-ext-item__btn" type="button" data-auto="remove" data-id="' +
               id +
               '">' +
@@ -16228,15 +16270,35 @@ async function renderAiAutomationPanel() {
       '>周期</option>' +
       '<option value="once"' +
       (aiAutoScheduleKind === 'once' ? ' selected' : '') +
-      '>一次性</option>';
+      '>一次性</option>' +
+      '<option value="cron"' +
+      (aiAutoScheduleKind === 'cron' ? ' selected' : '') +
+      '>Cron</option>';
     const scheduleInput =
       aiAutoScheduleKind === 'once'
         ? '<input id="aiAutoAt" class="ai-ext-input" type="datetime-local" aria-label="执行时间" value="' +
           escapeHtml(aiAutoDraft.at) +
           '">'
-        : '<input id="aiAutoEvery" class="ai-ext-input" type="number" min="1" max="43200" step="1" aria-label="间隔分钟" value="' +
-          escapeHtml(aiAutoDraft.everyMin) +
-          '">';
+        : aiAutoScheduleKind === 'cron'
+          ? '<div class="ai-ext-input-row">' +
+            '<input id="aiAutoCron" class="ai-ext-input" type="text" maxlength="120" placeholder="0 9 * * 1-5（分 时 日 月 周）" aria-label="cron 表达式" value="' +
+            escapeHtml(aiAutoDraft.cron) +
+            '">' +
+            '<input id="aiAutoTz" class="ai-ext-input" type="text" maxlength="64" placeholder="IANA 时区" aria-label="时区" value="' +
+            escapeHtml(aiAutoDraft.tz) +
+            '">' +
+            '<select id="aiAutoMissed" class="ai-ext-input" aria-label="漏跑策略">' +
+            '<option value="skip"' +
+            (aiAutoDraft.missed === 'skip' ? ' selected' : '') +
+            '>漏跑跳过</option>' +
+            '<option value="run"' +
+            (aiAutoDraft.missed === 'run' ? ' selected' : '') +
+            '>漏跑补一次</option>' +
+            '</select>' +
+            '</div>'
+          : '<input id="aiAutoEvery" class="ai-ext-input" type="number" min="1" max="43200" step="1" aria-label="间隔分钟" value="' +
+            escapeHtml(aiAutoDraft.everyMin) +
+            '">';
     box.innerHTML =
       '<div class="ai-ext-head"><b>定时任务</b>' +
       '<span class="ai-ext-badge">' +
@@ -16270,7 +16332,7 @@ async function renderAiAutomationPanel() {
           '</div>'
         : '') +
       rows +
-      '<div class="ai-ext-empty">任务只引用已注册技能命令，存于本机。周期最短 1 分钟；写任务到点进入确认闸，仍需你手动批准。</div>' +
+      '<div class="ai-ext-empty">任务只引用已注册技能命令，存于本机。周期最短 1 分钟；cron 用 5 字段 + IANA 时区（默认 Asia/Shanghai），关机期间漏跑默认跳过不补跑。写任务到点进入确认闸，仍需你手动批准。</div>' +
       '</div>';
   } catch (e) {
     if (box && !box.hidden) box.innerHTML = empty('读取失败：' + String(e?.message || e));
@@ -16330,6 +16392,16 @@ function bindAiAutomationPanel() {
           const at = new Date(aiAutoDraft.at).getTime();
           if (!Number.isFinite(at) || at <= Date.now()) return aiAutoMsg('请选一个未来的时间点');
           schedule = { kind: 'once', at };
+        } else if (aiAutoScheduleKind === 'cron') {
+          const expr = String(aiAutoDraft.cron || '').trim();
+          if (expr.split(/\s+/).length !== 5)
+            return aiAutoMsg('cron 需要 5 个字段：分 时 日 月 周');
+          schedule = {
+            kind: 'cron',
+            expr,
+            tz: String(aiAutoDraft.tz || 'Asia/Shanghai').trim(),
+            missedPolicy: aiAutoDraft.missed === 'run' ? 'run' : 'skip',
+          };
         } else {
           const min = Number(aiAutoDraft.everyMin);
           if (!Number.isInteger(min) || min < 1 || min > 43200)
@@ -16370,6 +16442,34 @@ function bindAiAutomationPanel() {
           r.status === 'pending'
             ? '已触发：写操作进入 automation 确认闸，请在确认卡手动批准'
             : '已执行一次（' + String(r.status || 'done') + '）';
+        void renderAiAutomationPanel();
+        return;
+      }
+      if (act === 'confirm') {
+        const card = document.querySelector('.ai-confirm.pending');
+        if (card && typeof card.scrollIntoView === 'function')
+          card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        aiAutoMsgText =
+          '写任务在 automation 确认闸等待批准：请在对话区的确认卡点「允许」，面板不会替你确认。';
+        void renderAiAutomationPanel();
+        return;
+      }
+      if (act === 'history') {
+        const r = await window.omnibox.automationHistory(id, 5);
+        if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '读取历史失败'));
+        const rows = Array.isArray(r.items) ? r.items : [];
+        aiAutoMsgText = rows.length
+          ? '最近运行：' +
+            rows
+              .map(
+                (x) =>
+                  new Date(x.at).toLocaleString('zh-CN', { hour12: false }) +
+                  ' ' +
+                  (AI_AUTOMATION_STATUS[x.status] || String(x.status || '')) +
+                  (x.detail ? '（' + String(x.detail) + '）' : ''),
+              )
+              .join('；')
+          : '这条任务还没有运行记录';
         void renderAiAutomationPanel();
         return;
       }
