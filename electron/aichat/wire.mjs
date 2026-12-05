@@ -29,6 +29,9 @@ import { createPlugins } from "../cli/plugins.mjs";
 import { createBundledPlugins } from "../cli/bundled.mjs";
 import { createSkillBindings } from "../cli/skills.mjs";
 import { createSkillPacks } from "../cli/skill-packs.mjs";
+import { discoverLocalSkills, localSkillsPrompt } from "../cli/local-skills.mjs";
+import { webSearch } from "./web-search.mjs";
+import { createApplyPatchStore } from "./apply-patch.mjs";
 import { createAutomationStore, AUTOMATION_ORIGIN } from "../automation/store.mjs";
 import { createMemoryStore, flushFromMessages } from "../memory/store.mjs";
 import { createDependencyManager } from "../cli/deps.mjs";
@@ -129,6 +132,15 @@ export function registerAiChat({
     return currentSkillBindings;
   }
   rebuildSkillBindings();
+  // S3a：只读发现本机提示词技能。结果与 SKILL_BINDINGS / SKILL_PACKS 完全隔离——
+  // 只进 system prompt 与设置页，不进 appById / executor；realpath 越界条目直接拒绝。
+  const cliLocalSkills = discoverLocalSkills({
+    dirs: [
+      join(userDataDir(), "skills", "local"),
+      join(process.env.USERPROFILE || process.env.HOME || "", ".workbuddy", "skills"),
+    ],
+    log,
+  });
   // 门面对象：bundled / automation 持有它；切换清单后原地更新，不重建实例、不放宽闸。
   const cliSkillBindings = {
     has: (...args) => currentSkillBindings.has(...args),
@@ -182,6 +194,13 @@ export function registerAiChat({
     auditFile: join(userDataDir(), "cli-audit.jsonl"),
     log,
   });
+  // S3b：补丁预览与写入分离。prepare 只生成预览；commit 只能由确认闸在用户批准后触发。
+  // 工作区限定在 userData/workspace，原文件备份到 apply-patch-backups，realpath 双重校验。
+  const applyPatchStore = createApplyPatchStore({
+    baseDir: join(userDataDir(), "workspace"),
+    backupDir: join(userDataDir(), "apply-patch-backups"),
+    log,
+  });
   const cliSources = createSources({
     registry: cliRegistry,
     plugins: cliPlugins,
@@ -195,6 +214,8 @@ export function registerAiChat({
       if (task?.mcp) return cliMcpClient.call(task.mcp.server, task.mcp.tool, task.mcp.args || {});
       // 内置插件：browser 语义层 / runner 固定模板 / 只读技能扫描，均在 bundled 内分流。
       if (task?.bundled) return cliBundled.run(task.bundled);
+      // S3b：补丁写入只认一次性预览 id，仍由同一确认闸放行；不新增执行入口。
+      if (task?.applyPatch) return applyPatchStore.commit(task.applyPatch.id);
       return cliRunner.run(task);
     },
     log,
@@ -290,6 +311,8 @@ export function registerAiChat({
           agentEnabled,
           cliGate,
           cliRegistry,
+          // S3a：本机提示词技能只作上下文注入，不挂载任何执行工具
+          localSkillsPrompt: () => localSkillsPrompt(cliLocalSkills.skills),
           // 阶段3/5：只读注入本机记忆文本块；本轮查询词只用于本地评分，写入走独立 IPC
           memoryContext: memory ? ({ query } = {}) => memory.contextBlock({ query }) : () => "",
           // S1：模型侧两个只读工具 + 压缩前静默沉淀；写权限仍不在模型手里
@@ -302,6 +325,47 @@ export function registerAiChat({
           memoryFlush: memory
             ? ({ userTexts } = {}) => flushFromMessages(userTexts, memory)
             : () => ({ ok: true, added: [], rejected: [], scanned: 0 }),
+          // S3b 联网检索：只读、白名单出站，隐私筛查在纯模块内 fail-closed
+          webSearch: ({ query, engine, limit } = {}) => webSearch({ query, engine, limit }),
+          // S3b 补丁：只生成预览并投递到同一确认闸；模型拿不到 approve 参数。
+          // 闸拒绝时立刻丢弃预览，避免一次性 id 泄漏后被复用。
+          applyPatchPrepare: ({ patch } = {}) => {
+            const prepared = applyPatchStore.prepare(patch);
+            if (!prepared.ok) return prepared;
+            const p = prepared.preview;
+            const submitted = cliGate.submit({
+              applyPatch: { id: prepared.id },
+              mutating: true,
+              app: "apply-patch",
+              cmd: "write",
+              cmdText:
+                "apply-patch write " +
+                p.file +
+                " (+" +
+                p.added.length +
+                "/-" +
+                p.removed.length +
+                ")",
+              label: "写入补丁：" + p.file,
+              source: "local",
+              capability: "write-user",
+              level: "write-user",
+              reason: "模型提交的文件补丁，必须由用户在面板确认",
+              origin: "aichat:" + id,
+              argv: [prepared.id, p.file],
+            });
+            if (!submitted.ok) {
+              applyPatchStore.discard(prepared.id);
+              return submitted;
+            }
+            return {
+              ok: true,
+              pending: true,
+              id: submitted.id,
+              preview: p,
+              note: submitted.note,
+            };
+          },
           // factory 传入的 onEvent 由 ConversationSet 包装（会自动加 convId），
           // 再由 ConversationSet 的 onEvent 统一发回该窗口，事件只发一次
           onEvent,
@@ -657,6 +721,15 @@ export function registerAiChat({
   );
   // 阶段6：本机技能包审阅 / 开关。写入只改启用 id，随后重建绑定门面；
   // 渲染层拿不到 target / preset，也无法绕过统一确认闸。
+  registerUiHandler(
+    "cli:local-skills-list",
+    uiHandler(async () => ({
+      skills: cliLocalSkills.skills,
+      rejected: cliLocalSkills.rejected,
+      roots: cliLocalSkills.roots,
+      truncated: cliLocalSkills.truncated,
+    })),
+  );
   registerUiHandler(
     "cli:skillpacks-list",
     uiHandler(async () => ({

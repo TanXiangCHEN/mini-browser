@@ -9295,7 +9295,51 @@ function cliSkillPackMsg(text) {
   if (el) el.textContent = String(text || '');
 }
 
+/** S3a 本地提示词技能：只读列表，不提供启用/调用按钮 */
+async function renderCliLocalSkills() {
+  const host = $('cliLocalSkillList');
+  if (!host) return;
+  if (!window.omnibox || typeof window.omnibox.cliLocalSkillsList !== 'function') {
+    host.innerHTML = '<span class="muted">Web 演示：本地技能发现仅在桌面端可用</span>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.cliLocalSkillsList();
+    const skills = Array.isArray(snap?.skills) ? snap.skills : [];
+    const rejected = Array.isArray(snap?.rejected) ? snap.rejected : [];
+    host.innerHTML =
+      (skills.length
+        ? skills
+            .map(
+              (s) =>
+                '<div class="cli-plugin-item">' +
+                '<span class="cli-plugin-name">' +
+                escapeHtml(String(s.name || s.id)) +
+                ' <em>' +
+                escapeHtml(String(s.id)) +
+                '</em></span>' +
+                '<span class="cli-bundled-tag">提示词 · 不可调用</span>' +
+                '<span class="cli-plugin-cmds">' +
+                escapeHtml(String(s.description || '无描述')) +
+                '</span></div>',
+            )
+            .join('')
+        : '<span class="muted">没有发现本地提示词技能</span>') +
+      (rejected.length
+        ? '<div class="muted">已跳过 ' +
+          rejected.length +
+          ' 项（越界或读取失败）：' +
+          escapeHtml(rejected.map((r) => r.code).join('、')) +
+          '</div>'
+        : '');
+  } catch (e) {
+    host.innerHTML =
+      '<span class="muted">本地技能读取失败：' + escapeHtml(String(e?.message || e)) + '</span>';
+  }
+}
+
 async function renderCliSkillPacks() {
+  void renderCliLocalSkills();
   const host = $('cliSkillPackList');
   if (!host) return;
   if (!window.omnibox || typeof window.omnibox.cliSkillPacksList !== 'function') {
@@ -10342,6 +10386,10 @@ function renderSettingsPanel(body) {
       <div class="set-row col">
         <div class="lbl">内置插件<small>随应用发布，不用安装。依赖本机软件的插件在未安装时会明确标注、无法调用；技能扫描只读本机技能清单，不执行技能内容。</small></div>
         <div id="cliBundledList" class="cli-plugin-list"><span class="muted">读取中…</span></div>
+      </div>
+      <div class="set-row col">
+        <div class="lbl">本地提示词技能<small>只读扫描本机 SKILL.md 的名称与描述，只作为提示词上下文；不含执行权限，不能通过命令面板调用。越界路径会被跳过。</small></div>
+        <div id="cliLocalSkillList" class="cli-plugin-list"><span class="muted">读取中…</span></div>
       </div>
       <div class="set-row col">
         <div class="lbl">本机技能包<small>清单只按 ID 开关代码里已审核的固定命令；导入文件不能写 target、preset 或 mutating。只读命令直跑，写沙箱命令仍要在工作模式面板里手动确认。</small></div>

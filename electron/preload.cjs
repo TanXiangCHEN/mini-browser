@@ -271,6 +271,8 @@ contextBridge.exposeInMainWorld('omnibox', {
   cliApps: () => ipcRenderer.invoke('cli:apps'),
   cliToolList: () => ipcRenderer.invoke('cli:tool-list'),
   cliBundledList: () => ipcRenderer.invoke('cli:bundled-list'),
+  // S3a 本地提示词技能：只读发现，不进执行面
+  cliLocalSkillsList: () => ipcRenderer.invoke('cli:local-skills-list'),
   // 阶段6 本机技能包：审阅 / 开关 / 导出 / 导入（清单只含启用 id）
   cliSkillPacksList: () => ipcRenderer.invoke('cli:skillpacks-list'),
   cliSkillPacksSet: (id, enabled) => ipcRenderer.invoke('cli:skillpacks-set', { id, enabled }),

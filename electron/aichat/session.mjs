@@ -214,6 +214,46 @@ export const MEMORY_TOOL_DEFS = [
   },
 ];
 
+/**
+ * S3b 工具：联网检索（只读）与补丁预览（只生成预览，写入必须经确认闸）。
+ * apply_patch 的 schema 里没有 approve 参数——模型在结构上无法自确认。
+ */
+export const S3_TOOL_DEFS = [
+  {
+    type: "function",
+    function: {
+      name: "web_search",
+      description: "白名单搜索引擎联网检索；只读，返回标题/链接/摘要",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "检索词，不要包含令牌或证件号" },
+          engine: { type: "string", enum: ["bing", "baidu", "duckduckgo"], description: "默认 bing" },
+          limit: { type: "number", description: "最多几条，默认 5，上限 8" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "apply_patch",
+      description:
+        "提交单文件 unified diff 预览；只生成预览并进入人工确认闸，模型不能自行写入",
+      parameters: {
+        type: "object",
+        properties: {
+          patch: { type: "string", description: "--- a/文件 +++ b/文件 后接 @@ hunk" },
+        },
+        required: ["patch"],
+      },
+    },
+  },
+];
+
+export const S3_TOOL_NAMES = new Set(["web_search", "apply_patch"]);
+
 /** 工具名 → 驾驶层动作名 + 参数整形 */
 const TOOL_TO_ACTION = {
   navigate: (a) => ["goto", { url: a.url, newTab: !!a.newTab }],
@@ -295,6 +335,42 @@ export function compactToolResult(result, name) {
         kind: String(r.kind || ""),
         source: String(r.source || ""),
         text: clipText(r.text, 240),
+      };
+    }
+    out = picked;
+  } else if (S3_TOOL_NAMES.has(name) && result && typeof result === "object") {
+    // S3 字段白名单：搜索只回标题/链接/摘要，补丁只回预览行；不回 HTML、原文或内部路径。
+    const picked = {};
+    for (const k of [
+      "ok",
+      "code",
+      "error",
+      "query",
+      "engine",
+      "total",
+      "id",
+      "pending",
+      "note",
+    ]) {
+      if (result[k] !== undefined) picked[k] = result[k];
+    }
+    if (Array.isArray(result.items)) {
+      picked.items = result.items.slice(0, 8).map((r) => ({
+        title: clipText(r?.title, 160),
+        url: clipText(r?.url, 240),
+        snippet: clipText(r?.snippet, 200),
+      }));
+    }
+    if (result.preview && typeof result.preview === "object") {
+      const p = result.preview;
+      picked.preview = {
+        file: clipText(p.file, 200),
+        removed: (Array.isArray(p.removed) ? p.removed : [])
+          .slice(0, 8)
+          .map((x) => clipText(x, 200)),
+        added: (Array.isArray(p.added) ? p.added : []).slice(0, 8).map((x) => clipText(x, 200)),
+        beforeChars: Number(p.beforeChars) || 0,
+        afterChars: Number(p.afterChars) || 0,
       };
     }
     out = picked;
@@ -446,6 +522,7 @@ const CHAT_SYSTEM =
 const WORK_SUFFIX =
   "\n\n工作模式：调用工具操作浏览器。流程 navigate → observe 取编号 → click / type_text → read_page。" +
   "核对长期记忆用 memory_search / memory_get（只读）；如与新事实冲突，以用户当前说明为准。" +
+  "联网查资料用 web_search（只读）；改本机文件用 apply_patch——它只生成预览并进确认闸，不能自行确认。" +
   "每轮只调必要的工具；失败时读 err / hint 换方案，不要重复同一个失败动作。" +
   "登录 / 支付 / 提交表单等不可逆操作先停下用文字告知用户。" +
   "完成后用一段中文总结做了什么、结果是什么。";
@@ -457,6 +534,7 @@ const WORK_SUFFIX =
 const CLI_WORK_SUFFIX =
   "\n\n工作模式：先 cli_help(topic) 取签名，再 cli_run(cmd) / cli_batch(steps) 执行。" +
   "核对长期记忆用 memory_search / memory_get（只读）；如与新事实冲突，以用户当前说明为准。" +
+  "联网查资料用 web_search（只读）；改本机文件用 apply_patch——它只生成预览并进确认闸，不能自行确认。" +
   "只用 browser 语义命令，不截图、不猜坐标；长结果用 cli_result(id) 分页。" +
   "失败读 err/hint 换方案，不重复失败动作；登录/支付/提交等不可逆操作先停下告知用户。" +
   "完成后用一段中文总结做了什么、结果是什么。\n命令目录：" +
@@ -567,6 +645,19 @@ export function createAiChatSession(deps = {}) {
     try {
       const s = typeof deps.memoryContext === "function" ? deps.memoryContext({ query }) : "";
       return s ? "\n\n" + String(s) : "";
+    } catch {
+      return "";
+    }
+  };
+
+  /**
+   * S3a 本地提示词技能：只把「本机装了什么」告诉模型，绝不挂载执行工具。
+   * 与 memoryBlock 同样容错：发现模块抛错时降级为空串，不影响本轮对话。
+   */
+  const localSkillsBlock = () => {
+    try {
+      const s = typeof deps.localSkillsPrompt === "function" ? deps.localSkillsPrompt() : "";
+      return s ? "\n\n" + String(s).slice(0, 2000) : "";
     } catch {
       return "";
     }
@@ -699,6 +790,17 @@ export function createAiChatSession(deps = {}) {
           : { id: a.id },
       );
     }
+    if (S3_TOOL_NAMES.has(call.name)) {
+      const fn = call.name === "web_search" ? deps.webSearch : deps.applyPatchPrepare;
+      if (typeof fn !== "function")
+        return { ok: false, code: "TOOL_UNAVAILABLE", error: "该工具在当前环境不可用" };
+      const a = call.args || {};
+      return await fn(
+        call.name === "web_search"
+          ? { query: a.query, engine: a.engine, limit: a.limit }
+          : { patch: a.patch },
+      );
+    }
     if (CLI_TOOL_NAMES.has(call.name)) {
       if (!cli) {
         const e = new Error("当前会话没有可用的命令执行器");
@@ -750,6 +852,10 @@ export function createAiChatSession(deps = {}) {
         return "检索本机长期记忆 · " + clipText(a.query, 40);
       case "memory_get":
         return "读取长期记忆 · " + clipText(a.id, 24);
+      case "web_search":
+        return "联网检索 · " + clipText(a.query, 40);
+      case "apply_patch":
+        return "提交补丁预览 · " + clipText(a.file || a.patch, 40);
       case "cli_help":
         return "查看命令签名" + (a.topic ? " · " + a.topic : "");
       case "cli_run":
@@ -861,6 +967,7 @@ export function createAiChatSession(deps = {}) {
         let system =
           CHAT_SYSTEM +
           (useTools ? (cliMode ? CLI_WORK_SUFFIX : WORK_SUFFIX) : "") +
+          localSkillsBlock() +
           memoryBlock(text);
         // P2：把本机探测到的软件命令补进目录（browser 已在 CLI_WORK_SUFFIX 里），按需加载细节
         if (useTools && cliMode && deps.cliRegistry) {
@@ -884,7 +991,11 @@ export function createAiChatSession(deps = {}) {
               signal, // 用户点「停止」时真正中断在途 HTTP 请求
               messages: [{ role: "system", content: system }, ...messages],
               tools: useTools
-                ? [...(cliMode ? CLI_TOOL_DEFS : TOOL_DEFS), ...MEMORY_TOOL_DEFS]
+                ? [
+                    ...(cliMode ? CLI_TOOL_DEFS : TOOL_DEFS),
+                    ...MEMORY_TOOL_DEFS,
+                    ...S3_TOOL_DEFS,
+                  ]
                 : undefined,
               // 工具轮要的是「选对工具」，低温度更稳、少废话；纯对话保持自然度
               temperature: useTools ? 0.2 : 0.7,
@@ -1019,7 +1130,7 @@ export function createAiChatSession(deps = {}) {
               model: cfg.model,
               signal,
               messages: [
-                { role: "system", content: CHAT_SYSTEM + memoryBlock(text) },
+                { role: "system", content: CHAT_SYSTEM + localSkillsBlock() + memoryBlock(text) },
                 ...foldOldToolResults(messages),
               ],
               temperature: 0.4,
