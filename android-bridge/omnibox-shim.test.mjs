@@ -353,7 +353,7 @@ test('移动端默认引擎从 bing 一次性迁移到 baidu（不覆盖用户�
 test('构建号常量存在且写入失败文案', () => {
   assert.match(
     MOBILE_BUILD,
-    /^\d+\.\d+\.\d+-(mobile|diag|nativebridge|pluginfix|crashfix|layoutfix|formal|layout|copybar|copyfix|corner|drag|recall-drag|copyfix)$/,
+    /^\d+\.\d+\.\d+-(mobile|diag|nativebridge|pluginfix|crashfix|layoutfix|formal|layout|copybar|copyfix|corner|drag|recall-drag|readonly-mirror)$/,
   );
   const { facade, emit } = createFacade();
   let got = null;
