@@ -49,6 +49,8 @@ android-dist/
 demo/*.log
 
 # ---- 本机/会话产物（含 AI 协作临时文件）----
+# 归档的引擎备份目录（只本地保留，不入库）
+_archive/
 .trae/
 .trae-html-share-packages/
 .workbuddy/

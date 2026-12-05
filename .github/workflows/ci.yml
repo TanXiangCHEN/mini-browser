@@ -142,12 +142,12 @@ jobs:
 
   # ---------- fast 门禁（覆盖 AI / MCP / 圆桌 / 桌面契约） ----------
   verify-fast:
-    name: fast 门禁（39 项）
+    name: fast 门禁（57 项）
     runs-on: windows-latest
     # 为什么放 Windows：这套自检里有大量路径分隔符、PowerShell、UIA 相关断言，
     # 在 Ubuntu 上跑会因平台差异产生环境性误红，失去「是不是真回归」的判断力。
     #
-    # 不需要 Electron 二进制：fast 档 39 项均不拉起 Electron 进程（真实浏览器类
+    # 不需要 Electron 二进制：fast 档 57 项均不拉起 Electron 进程（真实浏览器类
     # app:check / agent:e2e / perf:e2e 都在 slow 档）。check-security 在缺二进制时
     # 会降级为 WARN（有 ciSecurityGate.test.ts 守住），不会误红。
     # 因此这里保留 ELECTRON_SKIP_BINARY_DOWNLOAD，省下约 250MB 下载与安装时间。
@@ -165,7 +165,7 @@ jobs:
         run: npm ci --no-audit --no-fund --ignore-scripts
 
       - name: verify:all:fast
-        # 覆盖 39 项：AI 驾驶桥、MCP 工具、多 AI 圆桌、桌面控制器契约、
+        # 覆盖 57 项：AI 驾驶桥、MCP 工具、多 AI 圆桌、桌面控制器契约、
         # 媒体防线、隐私/去广告接线、打包配置 dry-run。
         # 不含 installed:*（需先打包产物）与需要真实窗口/浏览器的 slow 项。
         #
