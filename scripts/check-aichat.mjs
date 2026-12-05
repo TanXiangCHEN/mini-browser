@@ -2225,6 +2225,12 @@ check('阶段4 定时任务 UI：折叠区 + 审阅/添加/启停/立即运行/�
   // 客户端只做填写校验：once 必须未来、every 1 分钟~30 天，最终仍由 store fail-closed
   has(section, "kind: 'once'");
   has(section, "kind: 'every'");
+  has(section, "kind: 'cron'");
+  has(section, 'aiAutoCron');
+  has(section, 'aiAutoTz');
+  has(section, 'data-auto="history"');
+  has(section, 'data-auto="confirm"');
+  has(pre, 'automationHistory:');
   has(section, 'at <= Date.now()');
   has(section, 'min < 1 || min > 43200');
   has(section, 'everyMs: min * 60000');

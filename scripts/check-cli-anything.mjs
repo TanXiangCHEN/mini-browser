@@ -62,6 +62,12 @@ import {
   MIN_EVERY_MS,
 } from '../electron/automation/store.mjs';
 import {
+  parseCron,
+  nextCronAt,
+  zonedParts,
+  isIanaTimeZone,
+} from '../electron/automation/cron.mjs';
+import {
   createDependencyManager,
   DEPENDENCIES,
   venvPython,
@@ -2093,7 +2099,7 @@ check('阶段4 命令 fail-closed：只接受已注册技能命令 + @引用，�
   return true;
 });
 
-check('阶段4 调度校验：once/every 合法形态与间隔下限', () => {
+check('阶段4 调度校验：once/every/cron 合法形态、间隔下限与 fail-closed', () => {
   const now = 1_700_000_000_000;
   if (!validateSchedule({ kind: 'once', at: now + 1000 }, now).ok)
     throw new Error('未来一次性任务应通过');
@@ -2101,10 +2107,111 @@ check('阶段4 调度校验：once/every 合法形态与间隔下限', () => {
     throw new Error('下限周期应通过');
   if (validateSchedule({ kind: 'every', everyMs: MIN_EVERY_MS - 1 }, now).code !== 'BAD_INTERVAL')
     throw new Error('低于间隔下限应拒绝（防高频轰炸确认闸）');
-  if (validateSchedule({ kind: 'cron', expr: '* * * * *' }, now).code !== 'BAD_SCHEDULE_KIND')
-    throw new Error('cron 表达式不在支持范围，应拒绝');
+  const cron = validateSchedule(
+    { kind: 'cron', expr: '0 9 * * 1-5', tz: 'Asia/Shanghai' },
+    now,
+  );
+  if (!cron.ok || cron.schedule.expr !== '0 9 * * 1-5' || cron.schedule.tz !== 'Asia/Shanghai')
+    throw new Error('合法 cron 应通过并保留时区');
+  if (validateSchedule({ kind: 'cron', expr: '* * * *' }, now).code !== 'BAD_CRON')
+    throw new Error('字段数不对应拒绝');
+  if (validateSchedule({ kind: 'cron', expr: '0 9 * * *', tz: 'Mars/Olympus' }, now).code !== 'BAD_TIMEZONE')
+    throw new Error('非法 IANA 时区应拒绝');
+  if (validateSchedule({ kind: 'cron', expr: '0 9 * * *', missedPolicy: 'later' }, now).code !== 'BAD_MISSED_POLICY')
+    throw new Error('非法漏跑策略应拒绝');
   if (validateSchedule({ kind: 'once', at: now - 1000 }, now).ok)
     throw new Error('过去时间点应拒绝');
+  return true;
+});
+
+check('S2 cron 纯函数：5 字段解析、工作日 3 天命中、DST 跳过不误触发', () => {
+  const bad = [
+    '0 9 * *',
+    '60 9 * * *',
+    '0 24 * * *',
+    '0 9 32 * *',
+    '*/0 9 * * *',
+    '0 9 * * MON',
+    '0 9 * * 1-5/0',
+  ];
+  for (const expr of bad) if (parseCron(expr).ok) throw new Error('非法表达式应拒绝：' + expr);
+  if (!isIanaTimeZone('Asia/Shanghai') || !isIanaTimeZone('UTC'))
+    throw new Error('合法 IANA 时区应通过');
+  if (isIanaTimeZone('Mars/Olympus') || isIanaTimeZone('../../etc/passwd'))
+    throw new Error('非法时区应拒绝');
+  const base = Date.UTC(2026, 11, 6, 16, 0, 0); // 北京 12-07 00:00，周一
+  const hits = [];
+  let t = base;
+  for (let i = 0; i < 3; i++) {
+    const r = nextCronAt('0 9 * * 1-5', 'Asia/Shanghai', t);
+    if (!r.ok) throw new Error(r.error);
+    const p = zonedParts(r.at, 'Asia/Shanghai');
+    if (p.hour !== 9 || p.minute !== 0) throw new Error('应在北京时间 09:00 命中');
+    hits.push(r.at);
+    t = r.at;
+  }
+  if (hits[1] - hits[0] !== 86400000 || hits[2] - hits[1] !== 86400000)
+    throw new Error('连续工作日应每天命中一次');
+  const spring = nextCronAt('0 2 * * *', 'America/New_York', Date.UTC(2026, 2, 8, 5, 0, 0));
+  if (!spring.ok) throw new Error('DST 日之后应能算出下一次');
+  const sp = zonedParts(spring.at, 'America/New_York');
+  if (sp.month === 3 && sp.day === 8 && sp.hour === 2)
+    throw new Error('DST 跳过的不存在时刻不得触发');
+  return true;
+});
+
+await acheck('S2 漏跑策略：默认 skip 不补跑并推进 nextAt，run 补一次且留运行历史', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-auto-missed-'));
+  let clock = Date.UTC(2026, 11, 6, 16, 0, 0);
+  let fired = 0;
+  try {
+    const store = createAutomationStore({
+      file: join(dir, 'jobs.db'),
+      skillBindings: automationBindings(),
+      now: () => clock,
+      run: async () => {
+        fired += 1;
+        return { ok: true };
+      },
+    });
+    const skip = store.add({
+      name: '漏跑跳过',
+      plugin: 'sys-check',
+      cmd: 'system',
+      schedule: { kind: 'cron', expr: '0 9 * * *', tz: 'Asia/Shanghai' },
+    });
+    if (!skip.ok) throw new Error('cron 任务应添加成功：' + skip.error);
+    clock += 2 * 86400000; // 模拟关机两天
+    const rec = await store.recoverMissed();
+    if (rec.length !== 1 || rec[0].status !== 'missed') throw new Error('默认应跳过漏跑');
+    if (fired !== 0) throw new Error('skip 策略不得补跑');
+    if (store.get(skip.job.id).lastStatus !== 'missed') throw new Error('应写 missed 状态');
+    if (store.get(skip.job.id).nextAt <= clock) throw new Error('nextAt 应推进到未来');
+    const hist = store.history(skip.job.id, 10);
+    if (!hist.ok || !hist.items.some((x) => x.status === 'missed'))
+      throw new Error('漏跑应留运行历史');
+    const runJob = store.add({
+      name: '漏跑补一次',
+      plugin: 'sys-check',
+      cmd: 'version',
+      schedule: {
+        kind: 'cron',
+        expr: '0 9 * * *',
+        tz: 'Asia/Shanghai',
+        missedPolicy: 'run',
+      },
+    });
+    clock += 2 * 86400000;
+    const rec2 = await store.recoverMissed();
+    if (fired !== 1) throw new Error('run 策略应补跑且只补一次：' + JSON.stringify(rec2));
+    if (store.get(runJob.job.id).lastStatus !== 'done') throw new Error('补跑后状态应为 done');
+    if (!store.history(runJob.job.id).items.some((x) => x.status === 'done'))
+      throw new Error('补跑应留运行历史');
+    if (!store.stats().runs) throw new Error('stats 应统计运行历史条数');
+    store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
   return true;
 });
 
@@ -2284,12 +2391,15 @@ check('阶段4 接线：wire 创建单例+定时器+IPC / preload 暴露 / 不�
     'automation:toggle',
     'automation:stats',
     'automation:run',
+    'automation:history',
   ])
     has(wire, name);
+  has(wire, 'recoverMissed()');
   has(wire, 'automation,');
   has(pre, 'automationList:');
   has(pre, 'automationAdd:');
   has(pre, 'automationRun:');
+  has(pre, 'automationHistory:');
   if (/from ["']electron["']/.test(store)) throw new Error('store 不得 import electron');
   if (!/from "node:fs"/.test(store) || !/from "node:path"/.test(store))
     throw new Error('store 应只依赖 node 内置模块');
