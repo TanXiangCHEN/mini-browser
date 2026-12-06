@@ -21,7 +21,9 @@ import { join } from "node:path";
 import { createAiChatConfig } from "./config.mjs";
 import { createAiChatSession } from "./session.mjs";
 import { createConversationSet, clampTitle } from "./conversations.mjs";
+import { createConversationStore } from "./conv-store.mjs";
 import { registerLocalFiles } from "./local-files.mjs";
+import { registerWorkspace } from "./workspace.mjs";
 import { createProbe } from "../cli/probe.mjs";
 import { createRegistry } from "../cli/registry.mjs";
 import { createSources } from "../cli/sources.mjs";
@@ -30,7 +32,7 @@ import { createBundledPlugins } from "../cli/bundled.mjs";
 import { createSkillBindings } from "../cli/skills.mjs";
 import { createSkillPacks } from "../cli/skill-packs.mjs";
 import { discoverLocalSkills, localSkillsPrompt } from "../cli/local-skills.mjs";
-import { webSearch } from "./web-search.mjs";
+import { webFetch, webSearch } from "./web-search.mjs";
 import { createApplyPatchStore } from "./apply-patch.mjs";
 import { createAutomationStore, AUTOMATION_ORIGIN } from "../automation/store.mjs";
 import { createMemoryStore, flushFromMessages } from "../memory/store.mjs";
@@ -80,6 +82,26 @@ export function registerAiChat({
     log("长期记忆不可用，已降级为不注入：" + (e?.message || e));
   }
 
+  // ---- S7：本地对话历史（设备级单例，与记忆库同纪律）----
+  // 只存可见的 user / assistant 文字；SQLite 不可用时降级为纯内存多对话，不阻塞聊天。
+  let convHistory = null;
+  let convHistoryClosed = false;
+  function openConvHistory() {
+    if (convHistory && !convHistoryClosed) return convHistory;
+    try {
+      convHistory = createConversationStore({
+        file: join(userDataDir(), "aichat", "conversations.db"),
+        log,
+      });
+      convHistoryClosed = false;
+    } catch (e) {
+      convHistory = null;
+      log("对话历史不可用，已降级为本次会话内存：" + (e?.message || e));
+    }
+    return convHistory;
+  }
+  openConvHistory();
+
   // @ 引用本机文件：与对话同域的 IPC，统一走 uiHandler（可信来源校验）
   let localFiles = null;
   if (dialog && getWin)
@@ -89,6 +111,19 @@ export function registerAiChat({
       getWin,
       userDataDir,
       log,
+    });
+
+  // S6 工作空间：用户手选一个文件夹，建立元数据索引；AI 只按需读用户指定的文件。
+  // 与 localFiles 共用同一套「人选路径才授权」原则，文件内容只经会话工具层回灌。
+  let workspace = null;
+  if (dialog && getWin)
+    workspace = registerWorkspace({
+      registerUiHandler,
+      dialog,
+      getWin,
+      userDataDir,
+      log,
+      onSet: (entry) => localFiles?.recents.add(entry),
     });
 
   // ---- CLI-Anything P2：本机软件清单 + 写操作确认闸（设备级单例）----
@@ -291,6 +326,12 @@ export function registerAiChat({
     log("本地自动化不可用，已降级：" + (e?.message || e));
   }
 
+  const noWorkspace = {
+    ok: false,
+    code: "NO_WORKSPACE",
+    error: "当前没有工作空间，请先在 @ 菜单里选择一个文件夹",
+  };
+
   /** 某窗口的会话集合（按窗口号隔离，与既有结构一致） */
   function convSetFor(windowId) {
     const id = Number(windowId);
@@ -298,10 +339,12 @@ export function registerAiChat({
     const existing = convSets.get(id);
     if (existing) return existing;
     const set = createConversationSet({
-      factory: ({ onEvent }) =>
+      history: openConvHistory(),
+      factory: ({ onEvent, initialTurns }) =>
         createAiChatSession({
           // failover：会话拿有序候选链（主进程专用，含明文 key；绝不进 publicState）。
           // 单连接时链长为 1，callModel 自动退化为原单 endpoint 行为。
+          initialTurns,
           config: () => ({ ...config.secrets(), chain: config.failoverChain() }),
           activeWc: () =>
             (typeof windows.activeWcFor === "function" && windows.activeWcFor(id)) || activeWc?.(),
@@ -325,8 +368,15 @@ export function registerAiChat({
           memoryFlush: memory
             ? ({ userTexts } = {}) => flushFromMessages(userTexts, memory)
             : () => ({ ok: true, added: [], rejected: [], scanned: 0 }),
+          // S6 工作空间：只在用户显式选过文件夹后才挂工具；索引 / 分块读都在主进程完成
+          workspaceInfo: () => (workspace ? workspace.info() : noWorkspace),
+          workspacePrompt: () => (workspace ? workspace.prompt() : ""),
+          workspaceList: (args = {}) => (workspace ? workspace.list(args) : noWorkspace),
+          workspaceSearch: (args = {}) => (workspace ? workspace.search(args) : noWorkspace),
+          workspaceRead: (args = {}) => (workspace ? workspace.read(args) : noWorkspace),
           // S3b 联网检索：只读、白名单出站，隐私筛查在纯模块内 fail-closed
           webSearch: ({ query, engine, limit } = {}) => webSearch({ query, engine, limit }),
+          webFetch: ({ url, maxChars } = {}) => webFetch({ url, maxChars }),
           // S3b 补丁：只生成预览并投递到同一确认闸；模型拿不到 approve 参数。
           // 闸拒绝时立刻丢弃预览，避免一次性 id 泄漏后被复用。
           applyPatchPrepare: ({ patch } = {}) => {
@@ -401,6 +451,8 @@ export function registerAiChat({
       config.update({
         // CLI-Anything 按需调用开关；默认 true，false 回退旧 11 工具表
         cliAnything: patch.cliAnything,
+        // S12b：联网开关，默认关闭；只影响工具挂载，不改任何出站白名单
+        webSearchEnabled: patch.webSearchEnabled,
         // 旧式单连接字段（兼容旧调用方）
         endpoint: patch.endpoint,
         model: patch.model,
@@ -493,6 +545,14 @@ export function registerAiChat({
       async ({ convId } = {}, windowId) =>
         convSetFor(windowId)?.remove(String(convId || "")) || { ok: false, error: "无会话" },
     ),
+  );
+  registerUiHandler(
+    "aichat:conv-history",
+    uiHandler(async ({ convId } = {}, windowId) => {
+      const set = convSetFor(windowId);
+      if (!set) return { ok: false, code: "NO_SESSION" };
+      return set.historyFor(String(convId || ""));
+    }),
   );
   registerUiHandler(
     "aichat:compact",
@@ -944,11 +1004,21 @@ export function registerAiChat({
     cliHub: hub,
     memory,
     automation,
+    convHistory,
     sessionCount: () => convSets.size,
     disposeWindow: (windowId) => {
       const set = convSets.get(Number(windowId));
       set?.dispose();
       convSets.delete(Number(windowId));
+      // 最后一个窗口关闭时释放 SQLite 句柄（测试临时目录可清理；新窗口会惰性重开）
+      if (!convSets.size && convHistory && !convHistoryClosed) {
+        try {
+          convHistory.close();
+        } catch {
+          /* 已关闭 */
+        }
+        convHistoryClosed = true;
+      }
     },
     /** 驾驶模式被开启时关掉活动窗口所有对话的工作模式（共用动作层，不能并发） */
     disableActiveWork: () => {

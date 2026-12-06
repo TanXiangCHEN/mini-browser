@@ -1,0 +1,12 @@
+{
+  "floors": {
+    "top1Rate": 0.95,
+    "mrr": 0.95,
+    "whyCoverage": 0.99,
+    "holdoutTop1Rate": 0.75,
+    "holdoutMrr": 0.75,
+    "holdout2Top1Rate": 0.9,
+    "holdout2Mrr": 0.9
+  },
+  "note": "S10/S11 工作空间检索门禁：主卷 top-1 ≥95%、MRR ≥95%、命中原因覆盖 ≥99%；两个留出集 top-1/MRR 分别 ≥75% / ≥90%，且第一留出集不得低于旧算法水平。两个留出集均不参与调参；第一留出集的缺口已在 S11 用第二留出集复核泛化。"
+}

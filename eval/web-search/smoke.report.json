@@ -1,0 +1,61 @@
+{
+  "at": "2026-12-06T05:02:29.373Z",
+  "query": "electron 应用开发",
+  "passed": true,
+  "rows": [
+    {
+      "engine": "bing",
+      "ok": true,
+      "code": null,
+      "finalEngine": "bing",
+      "total": 3,
+      "attempts": [
+        {
+          "engine": "bing",
+          "code": "OK",
+          "items": 3,
+          "ms": 1306
+        }
+      ],
+      "ms": 1306
+    },
+    {
+      "engine": "baidu",
+      "ok": true,
+      "code": null,
+      "finalEngine": "bing",
+      "total": 3,
+      "attempts": [
+        {
+          "engine": "baidu",
+          "code": "FETCH_FAILED",
+          "items": 0,
+          "ms": 440
+        },
+        {
+          "engine": "bing",
+          "code": "OK",
+          "items": 3,
+          "ms": 1097
+        }
+      ],
+      "ms": 1537
+    },
+    {
+      "engine": "so360",
+      "ok": true,
+      "code": null,
+      "finalEngine": "so360",
+      "total": 3,
+      "attempts": [
+        {
+          "engine": "so360",
+          "code": "OK",
+          "items": 3,
+          "ms": 1827
+        }
+      ],
+      "ms": 1827
+    }
+  ]
+}

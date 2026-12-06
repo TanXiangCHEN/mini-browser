@@ -293,7 +293,13 @@ export function createAiChatConfig({ dir, onLog } = {}) {
   const vault = createSecretVault(dir, { onLog });
   const log = typeof onLog === "function" ? onLog : () => {};
 
-  let cache = { version: 2, activeId: "", connections: [], cliAnything: true };
+  let cache = {
+    version: 2,
+    activeId: "",
+    connections: [],
+    cliAnything: true,
+    webSearchEnabled: false, // S12b：联网开关默认关闭，零外发是默认承诺
+  };
 
   function load() {
     try {
@@ -310,6 +316,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
           connections: conns,
           activeId: conns.some((c) => c.id === activeId) ? activeId : conns[0]?.id || "",
           cliAnything: raw.cliAnything !== false,
+          webSearchEnabled: raw.webSearchEnabled === true,
         };
         return;
       }
@@ -330,6 +337,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
             activeId: "primary",
             connections: [c],
             cliAnything: raw.cliAnything !== false,
+            webSearchEnabled: raw.webSearchEnabled === true,
           };
       }
     } catch (e) {
@@ -347,6 +355,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
             activeId: cache.activeId,
             connections: cache.connections,
             cliAnything: cache.cliAnything !== false,
+            webSearchEnabled: cache.webSearchEnabled === true,
           },
           null,
           2,
@@ -369,6 +378,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
     return {
       version: 2,
       cliAnything: cache.cliAnything !== false,
+      webSearchEnabled: cache.webSearchEnabled === true,
       endpoint: active?.endpoint || "",
       model: effectiveModel(active),
       hasKey: !!key,
@@ -410,8 +420,10 @@ export function createAiChatConfig({ dir, onLog } = {}) {
       activeId: cache.activeId,
       connections: cache.connections.map((c) => ({ ...c, models: [...c.models] })),
       cliAnything: cache.cliAnything !== false,
+      webSearchEnabled: cache.webSearchEnabled === true,
     };
     if (patch.cliAnything !== undefined) next.cliAnything = !!patch.cliAnything;
+    if (patch.webSearchEnabled !== undefined) next.webSearchEnabled = !!patch.webSearchEnabled;
 
     const legacy =
       patch.endpoint !== undefined || patch.model !== undefined || patch.apiKey !== undefined;

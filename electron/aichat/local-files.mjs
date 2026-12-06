@@ -42,12 +42,12 @@ const SENSITIVE_PATTERNS = [
   /(?:^|[\s"'=])[A-Za-z0-9+/]{48,}={0,2}(?:$|[\s"',])/,
 ];
 
-function hasSensitiveText(text) {
+export function hasSensitiveText(text) {
   return SENSITIVE_PATTERNS.some((re) => re.test(text));
 }
 
-/** 跳过 VCS / 依赖 / IDE 缓存；隐藏文件（.env / .git 等）一律不读 */
-const SKIP_DIR_NAMES = new Set([
+/** 跳过 VCS / 依赖 / IDE 缓存；隐藏文件（.env / .git 等）一律不读。工作空间索引复用同一口径。 */
+export const SKIP_DIR_NAMES = new Set([
   "node_modules",
   "__pycache__",
   ".git",

@@ -4942,6 +4942,22 @@ function renderStartPage() {
             </div>
           </div>
         </div>
+
+        <div class="lb__sec" id="lbManager">
+          <div class="lb__sec-head">
+            <h2>自动化任务</h2>
+            <span class="cnt">任务管理者</span>
+          </div>
+          <div class="lb__scholar-entry">
+            <div class="lse__copy">
+              <b>设个目标与时长，交给任务管理者</b>
+              <span>自动拆任务 → 派给本地 AI / 项目群嘉宾 → 模型验收 → 驳回回炉，到点交付总结。密钥只在主进程。</span>
+            </div>
+            <div class="lse__acts">
+              <button class="lb__pill" type="button" id="lbManagerOpen" title="打开自动化任务面板（需先在项目群添加带 key 的 AI 连接）">开始自动化任务</button>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
     <!-- ==================== 工作台起始页：与全屏 overlay 共用四步面板渲染源 ==================== -->
@@ -5285,6 +5301,7 @@ function renderStartPage() {
     openDrawer('library');
   });
   page.querySelector('#lbScholarWB').addEventListener('click', () => openDrawer('workbench'));
+  page.querySelector('#lbManagerOpen')?.addEventListener('click', () => openDrawer('manager'));
   page.querySelector('#wbHomeOpen')?.addEventListener('click', () => setWorkbenchHome(true));
   page.querySelector('#lbScholarSearch').addEventListener('click', () => {
     const input = $('addrInput');
@@ -5622,6 +5639,140 @@ function wbDownloadText(text, filename, mime) {
   } catch (_) {
     return false;
   }
+}
+
+/* ---------- M5 自动化任务管理者面板 ---------- */
+const managerUi = { goal: '', durationMs: 30 * 60 * 1000, channels: { local: true, peer: true }, summary: null, lastReport: null };
+let managerTimer = null;
+
+function managerDurationLabel(ms) {
+  const m = Math.round(Number(ms || 0) / 60000);
+  return m >= 60 ? (m / 60).toFixed(m % 60 ? 1 : 0) + ' 小时' : m + ' 分钟';
+}
+
+/** 渲染自动化任务面板；所有 omnibox 访问做 typeof / 可选链守卫，适配单测沙箱。 */
+async function renderManagerPanel(body) {
+  const esc = (v) => escapeHtml(String(v ?? ''));
+  if (!window.omnibox?.managerStart) {
+    body.innerHTML = '<div class="panel-empty">自动化任务需要桌面端内核支持。</div>';
+    return;
+  }
+  let status = { status: 'idle', stats: {} };
+  let remainingMs = 0;
+  let tasks = [];
+  try {
+    const r = await window.omnibox.managerStatus();
+    if (r?.ok) {
+      status = r.state || status;
+      remainingMs = Number(r.remainingMs || 0);
+      tasks = r.tasks || [];
+    }
+  } catch (_) { /* 首屏未启动属正常 */ }
+
+  const running = ['planning', 'running', 'draining'].includes(status.status);
+  const durationOpts = [5, 30, 60, 120];
+  const durationHtml = durationOpts
+    .map((m) => `<option value="${m * 60000}" ${managerUi.durationMs === m * 60000 ? 'selected' : ''}>${m >= 60 ? m / 60 + ' 小时' : m + ' 分钟'}</option>`)
+    .join('');
+  const stat = (k) => Number((status.stats || {})[k] || 0);
+  const taskRows = (tasks || []).map((t) =>
+    `<div class="mgr-row"><span class="mgr-t">${esc(t.title || t.id)}</span>` +
+    `<span class="mgr-meta">${esc(t.channel || 'local')} · ${esc(t.status || '')}${Number(t.attempts || 0) > 0 ? ' · 重试 ' + esc(t.attempts) : ''}</span>` +
+    (t.status === 'review'
+      ? `<button type="button" class="mgr-reject" data-mgr-reject="${esc(t.id)}" title="人工否决，回炉重做">驳回</button>`
+      : '') +
+    `</div>`).join('');
+
+  body.innerHTML =
+    '<div class="mgr-panel">' +
+    '<div class="panel-head"><h2>自动化任务管理者</h2><span class="panel-sub">设目标与时长，自动拆解、派单、验收、回炉，到点交付</span></div>' +
+    '<div class="mgr-form">' +
+    `<label class="mgr-label">任务目标<textarea id="mgrGoal" rows="3" maxlength="2000" placeholder="例如：把本地文献库按主题分组，生成综述目录">${esc(managerUi.goal)}</textarea></label>` +
+    `<label class="mgr-label">运行时长<select id="mgrDuration">${durationHtml}</select></label>` +
+    '<div class="mgr-label">执行通道' +
+    `<label class="mgr-check"><input type="checkbox" id="mgrLocal" ${managerUi.channels.local ? 'checked' : ''}> 本地 AI</label>` +
+    `<label class="mgr-check"><input type="checkbox" id="mgrPeer" ${managerUi.channels.peer ? 'checked' : ''}> 项目群嘉宾</label>` +
+    '</div>' +
+    '<div class="mgr-acts">' +
+    `<button type="button" class="mgr-start" id="mgrStart" ${running || !managerUi.goal ? 'disabled' : ''}>开始任务</button>` +
+    `<button type="button" class="mgr-stop" id="mgrStop" ${running ? '' : 'disabled'}>停止并收尾</button>` +
+    '</div></div>' +
+    `<div class="mgr-progress"><span>状态：<b>${esc(status.status)}</b></span>` +
+    `<span>剩余：${running && status.status === 'running' ? esc(managerDurationLabel(remainingMs)) : '—'}</span>` +
+    `<span>完成 ${stat('accepted')} / 驳回 ${stat('rejected')} / 派单 ${stat('dispatched')} / 规划 ${stat('planned')}</span></div>` +
+    (taskRows ? `<div class="mgr-tasks">${taskRows}</div>` : '<div class="mgr-hint">开始后这里显示任务进度；驳回的任务会带理由回炉重做。</div>') +
+    '<div class="mgr-summary" id="mgrSummary"></div>' +
+    '</div>';
+
+  const goal = body.querySelector('#mgrGoal');
+  if (goal) goal.addEventListener('input', (e) => {
+    managerUi.goal = e.target.value || '';
+    const startBtn = body.querySelector('#mgrStart');
+    if (startBtn && !running) startBtn.disabled = !managerUi.goal.trim();
+  });
+  const dur = body.querySelector('#mgrDuration');
+  if (dur) dur.addEventListener('change', (e) => { managerUi.durationMs = Number(e.target.value) || managerUi.durationMs; });
+  const local = body.querySelector('#mgrLocal');
+  if (local) local.addEventListener('change', (e) => { managerUi.channels.local = !!e.target.checked; });
+  const peer = body.querySelector('#mgrPeer');
+  if (peer) peer.addEventListener('change', (e) => { managerUi.channels.peer = !!e.target.checked; });
+
+  body.querySelector('#mgrStart')?.addEventListener('click', async () => {
+    if (!managerUi.goal.trim()) return toast('先填写任务目标');
+    const channels = Object.entries(managerUi.channels).filter(([, on]) => on).map(([k]) => k);
+    if (!channels.length) return toast('至少勾选一个执行通道');
+    try {
+      const r = await window.omnibox.managerStart({ goal: managerUi.goal.trim(), durationMs: managerUi.durationMs, channels });
+      if (!r?.ok) return toast(r?.error || '启动失败');
+      toast('自动化任务已启动');
+      void renderManagerPanel(body);
+    } catch (e) { toast('启动失败：' + (e?.message || e)); }
+  });
+  body.querySelector('#mgrStop')?.addEventListener('click', async () => {
+    try {
+      const r = await window.omnibox.managerStop('human');
+      if (r?.ok) toast('已请求停止，等在途任务收尾');
+      else toast(r?.error || '停止失败');
+      void renderManagerPanel(body);
+    } catch (e) { toast('停止失败：' + (e?.message || e)); }
+  });
+  body.querySelectorAll('[data-mgr-reject]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const taskId = btn.getAttribute('data-mgr-reject');
+      const reason = window.prompt ? window.prompt('驳回理由（会交给执行者修正）：', '') : '';
+      if (reason === null) return;
+      try {
+        const r = await window.omnibox.managerApprove({ taskId, verdict: 'reject', reason: reason || '人工否决', by: 'user' });
+        if (r?.ok) toast('已驳回回炉'); else toast(r?.error || '驳回失败');
+        void renderManagerPanel(body);
+      } catch (e) { toast('驳回失败：' + (e?.message || e)); }
+    });
+  });
+  void renderManagerSummary(body);
+
+  if (managerTimer) clearInterval(managerTimer);
+  if (running) managerTimer = setInterval(() => { if (panelKind === 'manager') void renderManagerPanel(body); }, 3000);
+}
+
+async function renderManagerSummary(body) {
+  const box = body.querySelector('#mgrSummary');
+  if (!box) return;
+  if (typeof window.omnibox?.managerSummary !== 'function') return;
+  try {
+    const r = await window.omnibox.managerSummary();
+    const s = r?.summary;
+    if (!s) { box.innerHTML = ''; return; }
+    const stats = s.stats || {};
+    box.innerHTML =
+      '<div class="mgr-summary-card"><b>最近一次总结</b>' +
+      `<div class="mgr-meta">${esc(s.goal || '')} · 用时 ${managerDurationLabel(s.elapsedMs)} · ${esc(s.endReason || '')}</div>` +
+      `<div class="mgr-meta">完成 ${Number(stats.accepted || 0)} / 驳回 ${Number(stats.rejected || 0)} / 超时 ${Number(stats.timedOut || 0)} / 中断 ${Number(stats.interrupted || 0)}</div>` +
+      '<button type="button" id="mgrOpenReport">打开报告目录</button></div>';
+    box.querySelector('#mgrOpenReport')?.addEventListener('click', async () => {
+      const rr = await window.omnibox.managerOpenReport();
+      if (!rr?.ok) toast(rr?.error || '打不开报告目录');
+    });
+  } catch (_) { /* 无总结属正常 */ }
 }
 
 async function renderWorkbenchPanel(body, opts = {}) {
@@ -7849,6 +8000,11 @@ function renderPanel(kind) {
 
   if (kind === 'workbench') {
     renderWorkbenchPanel(body);
+    return;
+  }
+
+  if (kind === 'manager') {
+    void renderManagerPanel(body);
     return;
   }
 
@@ -14786,18 +14942,22 @@ function initAgentUI() {
  * 工作模式下 AI 的每一步操作都以动作条插进聊天流（复用 AI 驾驶的动作层）。
  * 与「AI 驾驶模式」的区别：驾驶模式是外部 AI 连进来操控；这里是内置对话，
  * 模型端点由用户自己配置（API Key 在主进程保险库，渲染层只见脱敏值）。
- * 聊天内容不落盘——关掉浏览器即清空，避免对话历史变成新的隐私面。
+ * S7：对话文字落本机 SQLite（仅 user / assistant 可见文字，敏感串 fail-closed），
+ * 关掉浏览器后仍可在左侧「会话」栏查看 / 删除；不上传、不进云同步。
  */
 const aiChatLog = []; // 当前对话的镜像日志 {kind, text, page?, phase?}
 let aiChatRunning = false;
 let aiChatWithPage = true; // 默认引用当前页（Tabbit 同款：当前页即上下文）
 let aiChatWork = false;
+let aiChatWebEnabled = false; // S12b：联网工具独立开关，默认关闭（零外发）
+let aiChatSources = []; // S12b：本轮 web_search 的 {ref,title,url}，供答案里的 [n] 渲染成引用
 let aiCliPanelShown = false; // P3：命令面板上次跟随的工作模式状态，避免重复拉取
 let aiChatCfgCache = null;
 let aiChatStreamEntry = null; // 正在流式追加的 ai 条目
 let aiChatConvs = null; // 主进程同步过来的多对话状态 {activeId, conversations, active}
 let aiChatActiveId = null; // 当前查看的对话 id
 let aiChatTurnUsage = null; // 本回合 token 用量（端点支持 usage 时才有）
+let aiChatTaskStats = null; // S9 本回合工具轨迹摘要：{budget,rounds,tools,cacheHits,repeatSkips,failed}
 let aiChatFullscreen = false; // 全屏对话工作模式
 /** AI 工作区左侧栏视图：chat=会话列表，groups=AI 工作项目群 */
 let aiWorkspaceView = 'chat';
@@ -14818,9 +14978,12 @@ const AI_PROMPT_PRESETS = [
 let aiHistoryScope = 'local';
 /** @ 引用的本机资料：{kind,name,path,text?,entries?,error?}，内容只在用户选择后读取 */
 const aiChatRefs = [];
+/** S6 工作空间：{path, files, bytes, truncated}，内容不进渲染层，只展示元数据 */
+let aiWorkspace = null;
 let aiMentionOpen = false;
 let aiMentionListCache = null;
 let aiMentionOutsideBound = false;
+let aiMentionPathMode = 'ref';
 
 /* ---- 多对话 ---- */
 
@@ -14891,7 +15054,7 @@ function renderAiHistoryList() {
   const scopeLabel = $('aiHistoryScope');
   if (scopeLabel) scopeLabel.textContent = cloud ? '云端对话' : '本地对话';
   const foot = document.querySelector('.ai-history__foot');
-  if (foot) foot.textContent = cloud ? '云同步未启用 · 历史只在本机' : '本地会话 · 不上传';
+  if (foot) foot.textContent = cloud ? '云同步未启用 · 历史只在本机' : '对话已存本机 · 不上传';
   list.textContent = '';
   if (cloud) {
     const empty = document.createElement('div');
@@ -14920,6 +15083,8 @@ function renderAiHistoryList() {
     return;
   }
   for (const c of items) {
+    const row = document.createElement('div');
+    row.className = 'ai-history__row';
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'ai-history__item' + (c.id === aiChatActiveId ? ' active' : '');
@@ -14943,7 +15108,16 @@ function renderAiHistoryList() {
       badge.title = unread + ' 条新消息';
       btn.appendChild(badge);
     }
-    list.appendChild(btn);
+    // S7：单条删除，不用先切过去再右键；running 的对话交给主进程拒绝
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'ai-history__del';
+    del.dataset.del = c.id;
+    del.title = '删除这段对话';
+    del.setAttribute('aria-label', '删除对话：' + (c.title || '新对话'));
+    del.textContent = '×';
+    row.append(btn, del);
+    list.appendChild(row);
   }
 }
 
@@ -15217,20 +15391,37 @@ async function removeAiConversation(convId) {
   }
 }
 
-/** 切换对话后：清空镜像日志（主进程历史不回放，避免重复），重置流式条目 */
+/** 切换对话后：从本机历史回放可见文字，再重置流式条目 */
 async function loadActiveConversation() {
   if (typeof agentStepEntries?.clear === 'function') agentStepEntries.clear();
   aiChatRefs.length = 0;
   renderAiChatRefs();
   aiChatLog.length = 0;
+  aiChatSources = [];
   aiChatStreamEntry = null;
   aiChatRunning = false;
   const st = aiChatConvs?.active;
+  // aiChatActiveId 由 refreshAiChatConvs 与主进程事件同步；不单依赖 state().active.id，
+  // 老版本主进程没下发 id 时也能回放，避免出现「列表有旧对话、点进去空白」。
+  const replayId = aiChatActiveId || st?.id;
   aiChatWork = !!(st && st.workEnabled);
   syncAiChatComposer();
   syncAiChatButton();
   const sub = $('aiChatSub');
   if (sub) sub.textContent = (st?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
+  // S7：主进程回放的只有 user / assistant 可见文字；工具动作条不重放，避免把旧操作当新动作
+  if (replayId && window.omnibox && typeof window.omnibox.aiChatConvHistory === 'function') {
+    try {
+      const r = await window.omnibox.aiChatConvHistory(replayId);
+      if (r && r.ok && Array.isArray(r.turns)) {
+        for (const t of r.turns) {
+          if (t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string') {
+            aiChatLog.push({ kind: t.role === 'user' ? 'user' : 'ai', text: t.text });
+          }
+        }
+      }
+    } catch (e) {}
+  }
   renderAiChatLog();
   // 清掉上一个对话遗留的标签特效
   clearAiLinkedTabs();
@@ -15340,6 +15531,56 @@ function pushAiChatEntry(entry) {
     }
   }
   syncAiChatButton();
+}
+
+/**
+ * S12b 引用渲染：只把答案里的 [n] 变成可点击来源，且只认本轮 web_search 回灌过的 ref。
+ * 全程用 textContent + createElement 拼装，不把模型文本拼进 innerHTML。
+ */
+function renderCitedText(node, text, sources) {
+  const s = String(text || '');
+  const map = new Map();
+  for (const x of (Array.isArray(sources) ? sources : [])) {
+    const ref = Number(x?.ref);
+    let u;
+    try {
+      u = new URL(String(x?.url || ''));
+    } catch {
+      continue;
+    }
+    if (!/^https?:$/.test(u.protocol)) continue;
+    if (ref > 0 && !map.has(ref)) map.set(ref, { url: u.toString(), title: String(x?.title || '') });
+  }
+  if (!map.size) {
+    node.textContent = s || '…';
+    return;
+  }
+  const re = /\[(\d{1,2})\]/g;
+  let last = 0;
+  let m;
+  node.textContent = '';
+  while ((m = re.exec(s)) !== null) {
+    const src = map.get(Number(m[1]));
+    if (!src) continue;
+    if (m.index > last) node.appendChild(document.createTextNode(s.slice(last, m.index)));
+    const a = document.createElement('a');
+    a.className = 'ai-cite';
+    a.href = src.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    a.textContent = m[0];
+    a.title = src.title || src.url;
+    a.addEventListener('click', (ev) => {
+      if (window.open) {
+        ev.preventDefault();
+        window.open(src.url, '_blank', 'noopener,noreferrer');
+      }
+    });
+    node.appendChild(a);
+    last = m.index + m[0].length;
+  }
+  if (last < s.length) node.appendChild(document.createTextNode(s.slice(last)));
+  if (!node.childNodes.length) node.textContent = s || '…';
 }
 
 function aiChatNode(entry) {
@@ -15539,7 +15780,7 @@ function aiChatNode(entry) {
   main.className = 'rt-bubble-main';
   const bubble = document.createElement('div');
   bubble.className = 'rt-bubble ai-bubble';
-  bubble.textContent = entry.text || '…';
+  renderCitedText(bubble, entry.text, entry.sources);
   main.appendChild(bubble);
   row.appendChild(main);
   return row;
@@ -16857,6 +17098,23 @@ function syncAiChatComposer() {
     workT.classList.toggle('on', aiChatWork);
     workT.title = workTitle;
   }
+  // S12b：联网开关独立于工作模式，普通对话也能用；状态由主进程配置持久化。
+  const webT = $('aiChatWebToggle');
+  if (webT) {
+    webT.classList.toggle('on', aiChatWebEnabled);
+    webT.setAttribute('aria-pressed', aiChatWebEnabled ? 'true' : 'false');
+    webT.title = aiChatWebEnabled
+      ? '联网已开启：AI 可用白名单检索与正文抓取（只发查询词）'
+      : '联网已关闭：AI 不会发出任何网络请求；点击开启';
+  }
+  // S6：工作空间条上的快捷开关与底部工作模式保持同一状态
+  const wsWork = $('aiWorkspaceWork');
+  if (wsWork) {
+    wsWork.disabled = driving;
+    wsWork.classList.toggle('on', aiChatWork);
+    wsWork.textContent = aiChatWork ? '工作模式已开' : '开启工作模式';
+    wsWork.title = workTitle;
+  }
   // P3：状态从任何路径变化（会话加载、驾驶模式互斥关闭）时都让命令面板跟随，
   // 仅在开关状态翻转时拉取，避免每次 composer 同步都打 IPC。
   if (aiCliPanelShown !== aiChatWork) {
@@ -16869,6 +17127,9 @@ function syncAiChatComposer() {
 /** 配置区：一行显示当前模型；展开后可切换已存密钥的连接、自动/手动选模型 */
 function renderAiChatConfig(cfg) {
   aiChatCfgCache = cfg || aiChatCfgCache;
+  // S12b：联网开关状态跟随主进程配置（默认关），面板未打开时同步函数自带 DOM 守卫
+  if (cfg && typeof cfg.webSearchEnabled === 'boolean') aiChatWebEnabled = cfg.webSearchEnabled;
+  if (typeof syncAiChatComposer === 'function') syncAiChatComposer();
   // 单测会把本函数抠到隔离沙箱里跑，缺失的 DOM 同步钩子要可降级
   if (typeof syncAiHeroModel === 'function') syncAiHeroModel();
   const c = aiChatCfgCache || {};
@@ -17261,6 +17522,90 @@ function renderAiChatRefs() {
   }
 }
 
+/* ---- S6 工作空间：选一个文件夹，AI 先定位后按文件读取 ---- */
+
+function applyAiWorkspace(workspace) {
+  aiWorkspace = workspace || null;
+  renderAiWorkspaceBar();
+  if (aiMentionOpen) renderAiMentionList();
+}
+
+function renderAiWorkspaceBar() {
+  const bar = $('aiWorkspaceBar');
+  if (!bar) return;
+  bar.hidden = !aiWorkspace;
+  if (!aiWorkspace) return;
+  const name = $('aiWorkspaceName');
+  const meta = $('aiWorkspaceMeta');
+  if (name) {
+    name.textContent = aiWorkspace.path;
+    name.title = aiWorkspace.path;
+  }
+  if (meta) {
+    const kb = Math.round((aiWorkspace.bytes || 0) / 1024);
+    meta.textContent =
+      (aiWorkspace.files || 0) + ' 个文件 · ' + kb + ' KB' + (aiWorkspace.truncated ? ' · 索引未列全' : '');
+  }
+  syncAiChatComposer();
+}
+
+async function refreshAiWorkspace() {
+  if (!window.omnibox || typeof window.omnibox.aiChatWorkspaceInfo !== 'function') return;
+  try {
+    const r = await window.omnibox.aiChatWorkspaceInfo();
+    applyAiWorkspace(r && r.workspace);
+  } catch (_) {
+    applyAiWorkspace(null);
+  }
+}
+
+async function chooseAiWorkspace(path) {
+  if (!window.omnibox) {
+    toast('Web 演示：工作空间仅在桌面端可用');
+    return;
+  }
+  try {
+    const r = path
+      ? await window.omnibox.aiChatWorkspaceSet(path)
+      : await window.omnibox.aiChatWorkspacePick();
+    if (r && r.canceled) return;
+    if (!r || r.ok === false) {
+      toast('设置失败：' + String(r?.error || '路径不可用'));
+      return;
+    }
+    applyAiWorkspace(r.workspace);
+    toast('工作空间已就绪：AI 会按文件名定位后再读，不会整夹扫读');
+  } catch (e) {
+    toast('设置失败：' + String(e?.message || e));
+  }
+}
+
+async function clearAiWorkspace() {
+  if (!window.omnibox || typeof window.omnibox.aiChatWorkspaceClear !== 'function') return;
+  try {
+    await window.omnibox.aiChatWorkspaceClear();
+    applyAiWorkspace(null);
+    toast('工作空间已清除');
+  } catch (e) {
+    toast('清除失败：' + String(e?.message || e));
+  }
+}
+
+/** 路径输入行复用给「引用」和「设工作空间」两种意图，避免两套几乎相同的输入框 */
+function showAiMentionPath(mode) {
+  aiMentionPathMode = mode === 'workspace' ? 'workspace' : 'ref';
+  const row = $('aiMentionPathRow');
+  const input = $('aiMentionPath');
+  if (row) row.hidden = false;
+  if (input) {
+    input.placeholder =
+      aiMentionPathMode === 'workspace'
+        ? '粘贴文件夹完整路径，回车设为工作空间'
+        : '粘贴文件或文件夹完整路径，回车引用';
+    input.focus({ preventScroll: true });
+  }
+}
+
 /** 读取一条本地引用。路径白名单与字节上限在主进程校验，渲染层只拿结果。 */
 async function addAiChatRef(entry) {
   if (!entry || !entry.path) return;
@@ -17293,6 +17638,7 @@ async function openAiMention() {
   if (!box) return;
   aiMentionOpen = true;
   box.hidden = false;
+  aiMentionPathMode = 'ref';
   const pathRow = $('aiMentionPathRow');
   if (pathRow) pathRow.hidden = true;
   renderAiMentionList();
@@ -17327,6 +17673,8 @@ function renderAiMentionList() {
     { key: 'fav', icon: '☆', text: '收藏', note: '本机收藏夹为空', disabled: true },
     { key: 'file', icon: '▤', text: '上传本地文件', note: '读取文本内容，最多 96 KB' },
     { key: 'folder', icon: '▣', text: '选择本地文件夹', note: '读取夹内文本，累计 192 KB 内' },
+    { key: 'workspace', icon: '◫', text: '设为工作空间…', note: 'AI 按文件名定位后只读相关文件' },
+    { key: 'workspace-path', icon: '⌁', text: '按路径设工作空间…', note: '对话框选不了时，粘贴完整目录' },
     { key: 'path', icon: '⌁', text: '按路径引用…', note: '对话框选不了时，粘贴完整路径' },
   ];
   for (const a of actions) {
@@ -17436,9 +17784,17 @@ function renderAiChatPanel(body) {
     '<div class="ai-inputbar">' +
     '<div class="ai-cfg" id="aiChatCfg"></div>' +
     '<div class="ai-refs" id="aiChatRefs" hidden></div>' +
+    '<div class="ai-workspace" id="aiWorkspaceBar" hidden>' +
+    '<span class="ai-workspace__icon" aria-hidden="true">◫</span>' +
+    '<span class="ai-workspace__name" id="aiWorkspaceName"></span>' +
+    '<small class="ai-workspace__meta" id="aiWorkspaceMeta"></small>' +
+    '<button class="ai-workspace__work" id="aiWorkspaceWork" type="button">开启工作模式</button>' +
+    '<button class="ai-workspace__clear" id="aiWorkspaceClear" type="button" title="清除工作空间" aria-label="清除工作空间">×</button>' +
+    '</div>' +
     '<div class="ai-toggles">' +
     '<button class="ai-chip on" id="aiChatPageToggle" type="button" title="把当前打开的网页内容一起发给 AI（标题/地址/正文节选）">@ 当前页</button>' +
     '<button class="ai-chip" id="aiChatWorkToggle" type="button">工作模式</button>' +
+    '<button class="ai-chip" id="aiChatWebToggle" type="button" title="开启后 AI 可调用白名单联网检索（仅发查询词，默认关闭）">联网</button>' +
     '</div>' +
     '<div class="ai-composer">' +
     '<textarea id="aiChatInput" rows="2" placeholder="问我，或交给本机执行…" aria-label="AI 对话输入"></textarea>' +
@@ -17775,6 +18131,7 @@ function renderAiChatPanel(body) {
   });
   $('aiChatClear').addEventListener('click', async () => {
     aiChatLog.length = 0;
+    aiChatSources = [];
     aiChatStreamEntry = null;
     clearAiLinkedTabs();
     try {
@@ -17804,6 +18161,26 @@ function renderAiChatPanel(body) {
     }
   });
   $('aiChatWorkToggle').addEventListener('click', () => toggleAiWorkMode());
+  $('aiChatWebToggle')?.addEventListener('click', async () => {
+    if (!window.omnibox || typeof window.omnibox.aiChatConfigSet !== 'function') {
+      toast('联网开关仅在桌面端可用');
+      return;
+    }
+    const next = !aiChatWebEnabled;
+    try {
+      const r = await window.omnibox.aiChatConfigSet({ webSearchEnabled: next });
+      if (r && r.ok === false) {
+        toast(r.error || '保存失败');
+        return;
+      }
+      aiChatWebEnabled = r?.state?.webSearchEnabled === undefined ? next : !!r.state.webSearchEnabled;
+      if (r?.state) aiChatCfgCache = r.state;
+      syncAiChatComposer();
+      toast(aiChatWebEnabled ? '联网已开启：仅白名单出站，只发查询词' : '联网已关闭：恢复零外发');
+    } catch (e) {
+      toast('切换失败：' + String(e?.message || e));
+    }
+  });
   for (const chip of body.querySelectorAll('[data-aiq]')) {
     chip.addEventListener('click', () => {
       const input = $('aiChatInput');
@@ -17830,22 +18207,30 @@ function renderAiChatPanel(body) {
     const input = $('aiMentionPath');
     const path = (input?.value || '').trim();
     if (!path) return;
-    if (!window.omnibox || typeof window.omnibox.aiChatLocalAdd !== 'function') {
-      toast('Web 演示：按路径引用仅在桌面端可用');
+    const asWorkspace = aiMentionPathMode === 'workspace';
+    const api = asWorkspace ? 'aiChatWorkspaceSet' : 'aiChatLocalAdd';
+    if (!window.omnibox || typeof window.omnibox[api] !== 'function') {
+      toast('Web 演示：按路径操作仅在桌面端可用');
       return;
     }
     try {
-      const r = await window.omnibox.aiChatLocalAdd(path);
+      const r = await window.omnibox[api](path);
       if (!r || r.ok === false) {
-        toast('引用失败：' + String(r?.error || '路径不可用'));
+        toast((asWorkspace ? '设置失败：' : '引用失败：') + String(r?.error || '路径不可用'));
         return;
       }
-      await addAiChatRef(r.item);
+      if (asWorkspace) {
+        applyAiWorkspace(r.workspace);
+        closeAiMention();
+        toast('工作空间已就绪：AI 会按文件名定位后再读');
+      } else {
+        await addAiChatRef(r.item);
+      }
       if (input) input.value = '';
       const row = $('aiMentionPathRow');
       if (row) row.hidden = true;
     } catch (err) {
-      toast('引用失败：' + String(err?.message || err));
+      toast((asWorkspace ? '设置失败：' : '引用失败：') + String(err?.message || err));
     }
   };
   $('aiMentionPathAdd')?.addEventListener('click', () => void addByTypedPath());
@@ -17880,10 +18265,13 @@ function renderAiChatPanel(body) {
       }
       return;
     }
-    if (action === 'path') {
-      const row = $('aiMentionPathRow');
-      if (row) row.hidden = !row.hidden;
-      if (row && !row.hidden) $('aiMentionPath')?.focus({ preventScroll: true });
+    if (action === 'workspace') {
+      closeAiMention();
+      await chooseAiWorkspace();
+      return;
+    }
+    if (action === 'path' || action === 'workspace-path') {
+      showAiMentionPath(action === 'workspace-path' ? 'workspace' : 'ref');
       return;
     }
     if (item.dataset.path) {
@@ -17904,6 +18292,10 @@ function renderAiChatPanel(body) {
     });
   }
   renderAiChatRefs();
+  renderAiWorkspaceBar();
+  $('aiWorkspaceWork')?.addEventListener('click', () => void toggleAiWorkMode());
+  $('aiWorkspaceClear')?.addEventListener('click', () => void clearAiWorkspace());
+  void refreshAiWorkspace();
 
   // 历史侧栏：本地 / 云端是诚实的两态——云同步未启用时不伪造记录
   const scopeTabs = body.querySelectorAll('[data-ai-scope]');
@@ -17918,6 +18310,12 @@ function renderAiChatPanel(body) {
   $('aiHistorySearch')?.addEventListener('input', renderAiHistoryList);
   $('aiHistoryAdd')?.addEventListener('click', () => void createAiConversation());
   $('aiHistoryList')?.addEventListener('click', (e) => {
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      e.stopPropagation();
+      void removeAiConversation(del.dataset.del);
+      return;
+    }
     const item = e.target.closest('.ai-history__item');
     if (item) void switchAiConversation(item.dataset.id);
   });
@@ -17963,7 +18361,9 @@ function renderAiChatPanel(body) {
   }
   // 多对话状态回填：activeId / 对话列表 / 工作模式都在 active 里
   refreshAiChatConvs()
-    .then(() => {
+    .then(async () => {
+      // S7：首屏把最近一次对话的已保存内容回放出来（历史只在本机）
+      await loadActiveConversation();
       const st = aiChatConvs && aiChatConvs.active;
       aiChatWork = !!(st && st.workEnabled);
       const sub = $('aiChatSub');
@@ -18041,6 +18441,12 @@ function restoreAiChatSub() {
   const sub = $('aiChatSub');
   if (!sub) return;
   let label = (aiChatConvs?.active?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
+  // S9 任务指标：只读计数与轮次，不展示正文；提前收尾时也能看到实际用了几轮
+  const ts = aiChatConvs?.active?.taskStats || aiChatTaskStats;
+  if (ts && (ts.tools || ts.rounds)) {
+    const skips = (Number(ts.cacheHits) || 0) + (Number(ts.repeatSkips) || 0);
+    label += ` · ${ts.tools || 0} 工具 / ${skips} 跳过 · ${ts.rounds || 0}/${ts.budget || 0} 轮`;
+  }
   // 只在模型真的回了 usage 时显示，避免给不支持的端点显示假的「0 tokens」
   const u = aiChatTurnUsage;
   if (u && (u.prompt || u.completion)) {
@@ -18048,6 +18454,17 @@ function restoreAiChatSub() {
     label += ` · 本轮 ${k(u.prompt + u.completion)} tokens`;
   }
   sub.textContent = label;
+}
+
+/** S9 工具执行中的状态行：只展示计数，任务结束后由 restoreAiChatSub 覆盖为最终统计 */
+function showAiChatLiveStats(ts) {
+  const sub = $('aiChatSub');
+  if (!sub) return;
+  const skips = (Number(ts.cacheHits) || 0) + (Number(ts.repeatSkips) || 0);
+  sub.textContent =
+    (aiChatConvs?.active?.title || '对话') +
+    (aiChatWork ? ' · 工作模式' : '') +
+    ` · 第 ${ts.rounds || 0}/${ts.budget || 0} 轮 · ${ts.tools || 0} 工具 / ${skips} 跳过`;
 }
 
 function handleAiChatEvent(ev) {
@@ -18129,6 +18546,34 @@ function handleAiChatEvent(ev) {
     }
     return;
   }
+  if (ev.type === 'tool_trace') {
+    // S9 逐条轨迹只用于计数：不把工具结果、路径正文或查询词带进渲染层日志
+    if (ev.convId && ev.convId !== aiChatActiveId) return;
+    const s = aiChatTaskStats || {
+      budget: Number(ev.budget) || 0,
+      rounds: 0,
+      tools: 0,
+      cacheHits: 0,
+      repeatSkips: 0,
+      failed: 0,
+    };
+    s.budget = Number(ev.budget) || s.budget;
+    s.rounds = Math.max(s.rounds, Number(ev.round) || 0);
+    s.tools += 1;
+    if (ev.cached) s.cacheHits += 1;
+    if (ev.source === 'repeat-fail') s.repeatSkips += 1;
+    if (!ev.ok) s.failed += 1;
+    aiChatTaskStats = s;
+    showAiChatLiveStats(s);
+    return;
+  }
+  if (ev.type === 'task_stats') {
+    if (ev.convId && ev.convId !== aiChatActiveId) return;
+    aiChatTaskStats = ev;
+    if (aiChatConvs && aiChatConvs.active) aiChatConvs.active.taskStats = ev;
+    restoreAiChatSub();
+    return;
+  }
   if (ev.type === 'work') {
     // 端点不支持工具时主进程自动降级，开关要跟着回到「对话模式」
     aiChatWork = !!ev.workEnabled;
@@ -18137,6 +18582,12 @@ function handleAiChatEvent(ev) {
     const sub = $('aiChatSub');
     if (sub)
       sub.textContent = (aiChatConvs?.active?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
+    return;
+  }
+  if (ev.type === 'sources') {
+    // S12b：来源先缓存，done 时挂到最后一条答案上；事件本身不插气泡，避免刷屏。
+    const list = Array.isArray(ev.sources) ? ev.sources.slice(0, 8) : [];
+    if (list.length) aiChatSources = list;
     return;
   }
   if (ev.type === 'user') {
@@ -18263,8 +18714,20 @@ function handleAiChatEvent(ev) {
     }
     aiChatStreamEntry = null;
     aiChatRunning = false;
-    restoreAiChatSub(); // 先把本轮 token 写进状态行
+    // S12b：把本轮来源挂到最终答案上，再重绘一次，让 [n] 变成可点击引用。
+    if (aiChatSources.length) {
+      for (let i = aiChatLog.length - 1; i >= 0; i--) {
+        if (aiChatLog[i].kind === 'ai') {
+          aiChatLog[i].sources = aiChatSources.slice();
+          break;
+        }
+      }
+      aiChatSources = [];
+      if (isAiChatOpen()) renderAiChatLog();
+    }
+    restoreAiChatSub(); // 先把本轮 token 与工具指标写进状态行
     aiChatTurnUsage = null; // 下一轮重新计数
+    aiChatTaskStats = null; // S9 下一轮重新累计工具轨迹
     syncAiChatComposer();
     syncAiChatButton();
     // 单测把 handleAiChatEvent 抠进 new Function 沙箱，DOM 钩子不一定注入，需 typeof 守卫
@@ -18276,6 +18739,7 @@ function handleAiChatEvent(ev) {
     aiChatStreamEntry = null;
     aiChatRunning = false;
     restoreAiChatSub();
+    aiChatTaskStats = null; // S9 下一轮重新累计，避免沿用失败前的计数
     syncAiChatComposer();
     syncAiChatButton();
   }

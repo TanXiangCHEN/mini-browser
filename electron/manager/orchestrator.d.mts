@@ -1,0 +1,74 @@
+/** electron/manager/orchestrator.mjs 的类型声明。 */
+
+export declare const RUN_STATES: readonly string[];
+export declare const TASK_STATES: readonly string[];
+export declare const CHANNELS: readonly string[];
+
+export interface ManagerLimits {
+  minDurationMs?: number;
+  maxDurationMs?: number;
+  defaultDurationMs?: number;
+  minTickMs?: number;
+  maxTickMs?: number;
+  defaultTickMs?: number;
+  maxMaxTasks?: number;
+  defaultMaxTasks?: number;
+  maxConcurrency?: number;
+  defaultConcurrency?: number;
+  minTaskTimeoutMs?: number;
+  maxTaskTimeoutMs?: number;
+  defaultTaskTimeoutMs?: number;
+  maxGraceMs?: number;
+  defaultGraceMs?: number;
+  maxAttempts?: number;
+  defaultMaxAttempts?: number;
+  maxConsecutiveErrors?: number;
+}
+
+export declare const DEFAULT_LIMITS: Readonly<Required<ManagerLimits>>;
+
+export interface StartInput {
+  goal: string;
+  durationMs?: number;
+  groupId?: string;
+  channels?: string[];
+  tickMs?: number;
+  maxTasks?: number;
+  concurrency?: number;
+  taskTimeoutMs?: number;
+  graceMs?: number;
+  maxAttempts?: number;
+}
+
+export declare function validateStart(
+  input?: StartInput,
+  limits?: ManagerLimits,
+  nowMs?: number,
+): { ok: true; value: Record<string, unknown> } | { ok: false; code: string; error: string };
+
+export interface OrchestratorDeps {
+  now?: () => number;
+  store?: import('./store.mjs').ManagerStore;
+  // 注入接口的形状由编排器内部按鸭子类型使用；声明放宽以便测试注入窄签名假实现。
+  planner?: { plan: (input: any) => Promise<any> };
+  executor?: {
+    dispatch: (task: any) => Promise<any>;
+    collect: (input: any) => Promise<any>;
+  };
+  reviewer?: { review: (input: any) => Promise<any> };
+  limits?: ManagerLimits;
+  onLog?: (event: Record<string, unknown>) => void;
+  idGen?: (kind: string) => string;
+}
+
+export interface Orchestrator {
+  start(input: StartInput): Record<string, unknown>;
+  tick(): Promise<Record<string, unknown>>;
+  stop(reason?: string): Record<string, unknown>;
+  rejectHuman(taskId: string, reason?: string, by?: string): Promise<Record<string, unknown>>;
+  state(): Record<string, unknown>;
+  tasks(): Record<string, unknown>[];
+  audit(): Record<string, unknown>[];
+}
+
+export declare function createOrchestrator(deps?: OrchestratorDeps): Orchestrator;

@@ -51,8 +51,8 @@
 ### 3.1 上限与配额
 
 - 授权上限：`MAIN_LINE_AUTHORIZED = 6500`（原 6400 + 一次性预算 100），锁"只降不升"。
-- 现行上限：`MAIN_LINE_LIMIT = 6157`（B4 S 线 + A 线工作台接线后棘轮下调，= 实测 6057 + 100）。
-- 当前实测：**6057 行** → S 线剩余可用 **93 行**（E-04 前三批累计已外移 348 行；S 线首笔 `setupScholar` 薄接线占 3 行，S5-2 `scholarService` 注入占 2 行，A 线 `setupWorkbench` 注入占 2 行）。
+- 现行上限：`MAIN_LINE_LIMIT = 6157`（B4 S 线 + A 线工作台 + M5 管理者接线后棘轮下调，= 实测 6060 + 97）。
+- 当前实测：**6060 行** → 剩余可用 **97 行**（E-04 前三批累计已外移 348 行；`setupScholar` 3 行、`scholarService` 2 行、`setupWorkbench` 2 行、M5 `setupManager` 3 行）。
 - 配额仅用于 S 线薄接线，按域分配：
 
 | 域 | 配额（行） | 允许写进 main.mjs 的内容 |

@@ -231,6 +231,7 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatConvSwitch: (convId) => ipcRenderer.invoke('aichat:conv-switch', { convId }),
   aiChatConvRename: (convId, title) => ipcRenderer.invoke('aichat:conv-rename', { convId, title }),
   aiChatConvRemove: (convId) => ipcRenderer.invoke('aichat:conv-remove', { convId }),
+  aiChatConvHistory: (convId) => ipcRenderer.invoke('aichat:conv-history', { convId }),
   aiChatCompact: (convId) => ipcRenderer.invoke('aichat:compact', { convId }),
   // 阶段3/5 长期记忆：本机审阅 / 写入 / 更正 / 召回 / 导入导出，来源由主进程固定
   aiChatMemoryList: (kind) => ipcRenderer.invoke('aichat:memory-list', { kind }),
@@ -265,6 +266,11 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatLocalAdd: (path) => ipcRenderer.invoke('aichat:local-add', { path }),
   aiChatLocalRead: (path) => ipcRenderer.invoke('aichat:local-read', { path }),
   aiChatLocalRemove: (path) => ipcRenderer.invoke('aichat:local-remove', { path }),
+  // S6 工作空间：渲染层只管选择 / 展示，文件内容只经主进程工具层给模型
+  aiChatWorkspaceInfo: () => ipcRenderer.invoke('aichat:workspace-info'),
+  aiChatWorkspacePick: () => ipcRenderer.invoke('aichat:workspace-pick'),
+  aiChatWorkspaceSet: (path) => ipcRenderer.invoke('aichat:workspace-set', { path }),
+  aiChatWorkspaceClear: () => ipcRenderer.invoke('aichat:workspace-clear'),
   onAiChatEvent: (h) => on('omnibox:aichat-event', h),
 
   // --- CLI-Anything P2：本机软件清单 + 写操作确认闸 ---
@@ -416,6 +422,16 @@ contextBridge.exposeInMainWorld('omnibox', {
   suggestQuery: (input) => ipcRenderer.invoke('suggest:query', { input }),
   suggestStatus: () => ipcRenderer.invoke('suggest:status'),
   suggestConfigure: (patch) => ipcRenderer.invoke('suggest:configure', patch || {}),
+
+  // --- AI 项目群自动化任务管理者：时长窗口 + 双通道派单 + 模型验收 + 到点总结 ---
+  // key / admin 令牌 / 端点都不经这里，只有归因与状态；人工只能否决，通过由模型验收
+  managerStart: (input) => ipcRenderer.invoke('manager:start', input || {}),
+  managerStatus: () => ipcRenderer.invoke('manager:status'),
+  managerSummary: () => ipcRenderer.invoke('manager:summary'),
+  managerStop: (reason) => ipcRenderer.invoke('manager:stop', { reason }),
+  managerApprove: (input) => ipcRenderer.invoke('manager:approve', input || {}),
+  managerOpenReport: () => ipcRenderer.invoke('manager:open-report'),
+  onManagerEvent: (h) => on('omnibox:manager-event', h),
 
   // --- AI 驾驶当前页上下文：只读摘要，经主进程守卫，供侧栏展示 ---
   agentContext: () => ipcRenderer.invoke('agent:context'),

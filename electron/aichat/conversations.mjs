@@ -11,7 +11,8 @@
  *   - 标题来自用户/首条消息，长度有上限，避免被当成注入面。
  */
 const MAX_TITLE = 60;
-const MAX_CONVERSATIONS = 12;
+/** 同时载入的对话数；与 conv-store 的 MAX_CONVS 对齐，超出由 store 按时间淘汰 */
+const MAX_CONVERSATIONS = 60;
 const MAX_SESSIONS_PER_WINDOW = 8;
 
 let seq = 0;
@@ -20,10 +21,15 @@ function nextId() {
   return "c" + Date.now().toString(36) + "-" + seq.toString(36);
 }
 
-export function createConversationSet({ factory, onEvent, onLog } = {}) {
+/**
+ * @param deps.history 可选的本地对话历史 store（conv-store.mjs）。注入后：
+ *   - 启动时恢复已保存的对话（含可见文字）
+ *   - 新建 / 改名 / 删除 / 每轮 user+assistant / 工作模式切换都同步落盘
+ * 不注入时行为与旧版完全一致（纯内存），便于自检与 Web 降级。
+ */
+export function createConversationSet({ factory, onEvent, onLog, history } = {}) {
   const list = new Map(); // id -> { id, title, session, createdAt }
   let activeId = null;
-
   const log = typeof onLog === "function" ? onLog : () => {};
   const emit =
     typeof onEvent === "function"
@@ -31,19 +37,60 @@ export function createConversationSet({ factory, onEvent, onLog } = {}) {
       : () => {
           /* 无事件通道时静默 */
         };
+  const persist =
+    history && typeof history === "object"
+      ? (fn, ...args) => {
+          try {
+            return typeof history[fn] === "function" ? history[fn](...args) : null;
+          } catch (e) {
+            log("对话历史写入失败：" + (e?.message || e));
+            return null;
+          }
+        }
+      : () => null;
 
-  function makeSession(id) {
+  function makeSession(id, turns = []) {
     if (typeof factory !== "function") throw new Error("会话工厂未接线");
     // 会话事件带上对话 id，UI 才能把流送到正确的对话窗口；同时转发给外层订阅者
+    // S7：每轮 user / done 之后把可见文字落盘；工作模式切换只更新元信息。
     return factory({
-      onEvent: (ev) => emit({ ...ev, convId: id }),
+      initialTurns: turns,
+      onEvent: (ev) => {
+        if (ev?.type === "user" || ev?.type === "done") saveTurns(id);
+        else if (ev?.type === "work") persist("setWork", id, !!ev.workEnabled);
+        emit({ ...ev, convId: id });
+      },
     });
+  }
+
+  /** 把某段对话的可见文字整段同步到历史库（整段替换，天然幂等） */
+  function saveTurns(id) {
+    const c = list.get(id);
+    if (!c || typeof c.session?.transcript !== "function") return;
+    persist("replaceTurns", id, c.session.transcript());
+  }
+
+  // S7：启动时从本机历史库恢复对话（含可见文字），最近的排在前面并设为活动
+  if (history && typeof history.list === "function") {
+    const saved = history.list();
+    for (const s of saved.slice(0, MAX_CONVERSATIONS)) {
+      const turns = typeof history.get === "function" ? history.get(s.id)?.turns || [] : [];
+      list.set(s.id, {
+        id: s.id,
+        title: s.title || "新对话",
+        session: makeSession(s.id, turns),
+        createdAt: Number(s.createdAt) || Date.now(),
+      });
+    }
+    if (saved.length) activeId = saved[0].id;
   }
 
   function ensure() {
     if (list.size) return;
     const id = nextId();
-    list.set(id, { id, title: "新对话", session: makeSession(id), createdAt: Date.now() });
+    const createdAt = Date.now();
+    list.set(id, { id, title: "新对话", session: makeSession(id), createdAt });
+    persist("upsertConv", { id, title: "新对话", createdAt });
     activeId = id;
     log("创建默认对话 " + id);
   }
@@ -65,7 +112,9 @@ export function createConversationSet({ factory, onEvent, onLog } = {}) {
       return { ok: false, error: "当前对话正在执行，先停止再新建" };
     const id = nextId();
     const safeTitle = clampTitle(title || "新对话");
-    list.set(id, { id, title: safeTitle, session: makeSession(id), createdAt: Date.now() });
+    const createdAt = Date.now();
+    list.set(id, { id, title: safeTitle, session: makeSession(id), createdAt });
+    persist("upsertConv", { id, title: safeTitle, createdAt });
     activeId = id;
     emit({ type: "conversations-changed", activeId, conversations: brief() });
     return { ok: true, id, title: safeTitle };
@@ -88,6 +137,7 @@ export function createConversationSet({ factory, onEvent, onLog } = {}) {
     const c = list.get(id);
     if (!c) return { ok: false, error: "对话不存在" };
     c.title = clampTitle(title);
+    persist("rename", id, c.title);
     emit({ type: "conversations-changed", activeId, conversations: brief() });
     return { ok: true, title: c.title };
   }
@@ -98,6 +148,7 @@ export function createConversationSet({ factory, onEvent, onLog } = {}) {
     const c = list.get(id);
     if (c.session?.state?.().running) return { ok: false, error: "该对话正在执行，先停止再删除" };
     list.delete(id);
+    persist("remove", id);
     try {
       c.session?.stop?.();
     } catch {
@@ -105,18 +156,33 @@ export function createConversationSet({ factory, onEvent, onLog } = {}) {
     }
     if (!list.size) {
       const freshId = nextId();
+      const createdAt = Date.now();
       list.set(freshId, {
         id: freshId,
         title: "新对话",
         session: makeSession(freshId),
-        createdAt: Date.now(),
+        createdAt,
       });
+      persist("upsertConv", { id: freshId, title: "新对话", createdAt });
       activeId = freshId;
     } else if (activeId === id) {
       activeId = [...list.keys()][0];
     }
     emit({ type: "conversations-changed", activeId, conversations: brief() });
     return { ok: true };
+  }
+
+  /** S7：取某段对话的可见历史；活动会话优先用内存 transcript（含本轮刚产生的内容） */
+  function historyFor(id) {
+    const c = list.get(String(id || ""));
+    if (c && typeof c.session?.transcript === "function") {
+      return { ok: true, turns: c.session.transcript() };
+    }
+    if (history && typeof history.get === "function") {
+      const saved = history.get(String(id || ""));
+      if (saved) return { ok: true, turns: saved.turns || [], title: saved.title };
+    }
+    return { ok: false, code: "NOT_FOUND" };
   }
 
   function has(id) {
@@ -150,7 +216,9 @@ export function createConversationSet({ factory, onEvent, onLog } = {}) {
     return {
       activeId,
       conversations: brief(),
-      active: a ? { ...a.session?.state?.(), title: a.title } : null,
+      // id 必须下发：渲染层靠它调用 aichat:conv-history 回放已保存的可见文字。
+      // 只给 title 会出现「列表里有旧对话、点进去却是空白」的假丢失。
+      active: a ? { ...a.session?.state?.(), id: a.id, title: a.title } : null,
       maxReached: list.size >= MAX_CONVERSATIONS,
     };
   }
@@ -174,6 +242,7 @@ export function createConversationSet({ factory, onEvent, onLog } = {}) {
     remove,
     has,
     get,
+    historyFor,
     active,
     brief,
     state,

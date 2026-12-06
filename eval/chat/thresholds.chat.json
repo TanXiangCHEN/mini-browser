@@ -1,0 +1,11 @@
+{
+  "floors": {
+    "passRate": 1,
+    "accuracy": 0.9,
+    "duplicateRateMax": 0.03,
+    "budgetHitRateMax": 0.1,
+    "tokenDriftMax": 0.15,
+    "tokenDriftMin": -0.15
+  },
+  "note": "S9 对话行为门禁：60 个确定性场景全过；非重复读场景重复率 <3%；非预算场景触顶率 <10%；证据类答案正确率 ≥90%；相对基线 token 漂移 ±15% 内。 modeled 回复由脚本给定，测的是工程链路而不是模型智能。"
+}

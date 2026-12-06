@@ -1,0 +1,24 @@
+{
+  "at": "2026-12-06T05:02:40.327Z",
+  "query": "electron 应用开发",
+  "search": {
+    "ok": true,
+    "engine": "bing",
+    "total": 3
+  },
+  "passed": true,
+  "got": {
+    "host": "www.electronjs.org",
+    "titleLength": 22,
+    "chars": 2000
+  },
+  "attempts": [
+    {
+      "host": "www.electronjs.org",
+      "ok": true,
+      "code": null,
+      "chars": 2000,
+      "ms": 4963
+    }
+  ]
+}

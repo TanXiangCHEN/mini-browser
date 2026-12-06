@@ -178,6 +178,7 @@ import { explainNetError } from "./net/errors.mjs";
 import { createUrlGuards } from "./net/url-guards.mjs";
 import { setupScholar } from "./scholar/main-wire.mjs";
 import { setupWorkbench } from "./workbench/main-wire.mjs";
+import { setupManager } from "./manager/wire.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -5033,6 +5034,8 @@ const product = registerProductivity({
 void product.p3.flushOnStart();
 const scholar = setupScholar({ ipcMain, app, assertTrustedSender, aiChat, getActiveWc: () => tabViews.get(String(activeTabId))?.view?.webContents ?? null, getWcForTab: (id) => tabViews.get(String(id))?.view?.webContents ?? null });
 setupWorkbench({ ipcMain, app, assertTrustedSender, scholarService: () => scholar });
+// AI 项目群自动化任务管理者：send 走 aichat failover，派单走 roundtable 内核；两者闭包懒取。
+setupManager({ ipcMain, app, assertTrustedSender, aiChat, roundtable, sendToUI, log: (m) => console.warn(m) });
 // 账号与档案：身份保险库 + 可插拔同步引擎，默认 offline（不发任何网络请求）。
 // 云同步只有在显式配置 mode=http + endpoint + token 后才会启用，避免破坏 local-first 承诺。
 const account = registerAccount({

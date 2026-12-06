@@ -79,6 +79,8 @@ const STEPS = [
   { name: 'frame:e2e', label: 'iframe 拷贝端到端', slow: false },
   { name: 'frame:drag', label: '跨 frame 真实拖动手势', slow: true },
   { name: 'agent:check', label: 'AI 驾驶模式接线与桥', slow: false },
+  // AI 项目群自动化编排器：纯逻辑状态机 / 倒计时 / 回炉 / 失败分类边界（M1 不跑模型）
+  { name: 'manager:check', label: 'AI 项目群自动化编排器', slow: false },
   // 内置 AI 对话：端点校验 / SSE 与工具循环 / 密钥不落盘 / 接线与 CSP
   { name: 'aichat:check', label: '内置 AI 对话与工作模式', slow: false },
   // CLI-Anything：按需命令目录 / 4 个通用工具 / 语义动作映射与回滚开关

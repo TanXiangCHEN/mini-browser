@@ -16,6 +16,7 @@
  *
  * 本模块不碰 Electron（activeWc / runAction 都是注入的依赖），便于纯 Node 自检。
  */
+import { createHash } from "node:crypto";
 import { chatCompletion, chatCompletionWithFailover } from "./client.mjs";
 import { readPageContext } from "../agent/context.mjs";
 import { CLI_TOOL_DEFS, CLI_TOOL_NAMES, compactCatalog } from "../cli/catalog.mjs";
@@ -24,7 +25,9 @@ import { createCliExecutor } from "../cli/executor.mjs";
 export { CLI_TOOL_DEFS };
 
 const MAX_HISTORY = 24; // 不含 system；超出从最早的用户轮开始裁（压缩失败时的兜底）
-const MAX_TOOL_ROUNDS = 6; // 一轮用户消息最多 6 轮「工具调用→回灌」
+export const MAX_TOOL_ROUNDS = 6; // 默认上限；工作空间+工作模式可放宽到 10，cfg.maxToolRounds 可覆盖
+const MAX_READ_LEDGER = 20; // 同一回合记住的最近读取区间数，防止重复读耗尽轮次
+const WORKSPACE_READ_LIMIT = 3600; // 与 workspace.mjs 的 MAX_WORKSPACE_CHARS 保持一致
 const TOOL_TIMEOUT_MS = 30_000; // 与驾驶模式动作超时一致
 /** 引用当前页时的正文上限，也是政策/商店元数据对齐的唯一真相源 */
 export const PAGE_TEXT_LIMIT = 6000;
@@ -228,7 +231,7 @@ export const S3_TOOL_DEFS = [
         type: "object",
         properties: {
           query: { type: "string", description: "检索词，不要包含令牌或证件号" },
-          engine: { type: "string", enum: ["bing", "baidu", "duckduckgo"], description: "默认 bing" },
+          engine: { type: "string", enum: ["bing", "baidu", "so360"], description: "默认 bing" },
           limit: { type: "number", description: "最多几条，默认 5，上限 8" },
         },
         required: ["query"],
@@ -253,6 +256,92 @@ export const S3_TOOL_DEFS = [
 ];
 
 export const S3_TOOL_NAMES = new Set(["web_search", "apply_patch"]);
+
+/**
+ * S12b 联网工具：与「工作模式」解耦，由 UI 上独立的联网开关控制。
+ * web_search 与 S3 的同名工具共用分发/回灌；web_fetch 只在这里出现。
+ */
+export const WEB_TOOL_DEFS = [
+  S3_TOOL_DEFS[0],
+  {
+    type: "function",
+    function: {
+      name: "web_fetch",
+      description:
+        "按 URL 抓取一个公网页面的正文纯文本；只读，先 web_search 拿到链接再按需抓，不要抓全部结果",
+      parameters: {
+        type: "object",
+        properties: {
+          url: { type: "string", description: "来自 web_search 的 https/http 链接" },
+          maxChars: { type: "number", description: "正文上限，默认 6000，最高 6000" },
+        },
+        required: ["url"],
+      },
+    },
+  },
+];
+
+export const WEB_TOOL_NAMES = new Set(["web_search", "web_fetch"]);
+
+/**
+ * S6 工作空间工具：只在用户显式选过文件夹后挂载。
+ * 三步流程写进 description 本身——模型选工具时就先定位再读，不靠长提示词兜底。
+ */
+export const WORKSPACE_TOOL_DEFS = [
+  {
+    type: "function",
+    function: {
+      name: "workspace_search",
+      description:
+        "在工作空间文件名索引里按关键词定位文件；只读，结果含 score 与 why 命中原因，优先读精确命中的那条",
+      parameters: {
+        type: "object",
+        properties: {
+          query: { type: "string", description: "文件名或路径关键词，空格分隔多个词" },
+          limit: { type: "number", description: "最多几条，默认 40，上限 40" },
+        },
+        required: ["query"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "workspace_list",
+      description: "列出工作空间某目录的直接子项；只读，用来按目录结构找文件",
+      parameters: {
+        type: "object",
+        properties: {
+          dir: { type: "string", description: "相对工作空间的目录，留空表示根目录" },
+          limit: { type: "number", description: "最多几条，默认 80，上限 80" },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "workspace_read",
+      description:
+        "分块读取工作空间内一个文本文件；路径必须来自 search/list，hasMore 时用 nextOffset 续读",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "工作空间内的相对路径" },
+          offset: { type: "number", description: "起始字符位置，默认 0" },
+          limit: { type: "number", description: "本次最多字符数，默认 3600，上限 3600" },
+        },
+        required: ["path"],
+      },
+    },
+  },
+];
+
+export const WORKSPACE_TOOL_NAMES = new Set([
+  "workspace_search",
+  "workspace_list",
+  "workspace_read",
+]);
 
 /** 工具名 → 驾驶层动作名 + 参数整形 */
 const TOOL_TO_ACTION = {
@@ -356,6 +445,7 @@ export function compactToolResult(result, name) {
     }
     if (Array.isArray(result.items)) {
       picked.items = result.items.slice(0, 8).map((r) => ({
+        ref: Number(r?.ref) || 0,
         title: clipText(r?.title, 160),
         url: clipText(r?.url, 240),
         snippet: clipText(r?.snippet, 200),
@@ -373,6 +463,47 @@ export function compactToolResult(result, name) {
         afterChars: Number(p.afterChars) || 0,
       };
     }
+    out = picked;
+  } else if (name === "web_fetch" && result && typeof result === "object") {
+    // 正文白名单：只回 URL/标题/限长纯文本与截断标记；不回 HTML、响应头或内部路径。
+    const picked = {};
+    for (const k of ["ok", "code", "error", "url", "title", "chars", "truncated"]) {
+      if (result[k] !== undefined) picked[k] = result[k];
+    }
+    if (typeof result.text === "string") picked.text = clipText(result.text, 4000);
+    out = picked;
+  } else if (WORKSPACE_TOOL_NAMES.has(name) && result && typeof result === "object") {
+    // 工作空间结果白名单：只回路径 / 大小 / 块信息；正文单独限长，避免一次塞满上下文。
+    const picked = {};
+    for (const k of [
+      "ok",
+      "code",
+      "error",
+      "root",
+      "dir",
+      "query",
+      "path",
+      "total",
+      "offset",
+      "chars",
+      "totalChars",
+      "hasMore",
+      "nextOffset",
+      "truncated",
+      "cached",
+      "hint",
+    ]) {
+      if (result[k] !== undefined) picked[k] = result[k];
+    }
+    for (const key of ["items", "files"]) {
+      if (!Array.isArray(result[key])) continue;
+      picked[key] = result[key].slice(0, 40).map((r) => ({
+        path: clipText(r?.path, 240),
+        type: String(r?.type || "file"),
+        ...(r?.size !== undefined ? { size: Number(r.size) || 0 } : {}),
+      }));
+    }
+    if (typeof result.text === "string") picked.text = clipText(result.text, 3200);
     out = picked;
   } else if (CLI_TOOL_NAMES.has(name) && result && typeof result === "object") {
     // CLI 结果已在执行器里封顶；这里只做字段白名单，防止 meta 之类冗余字段重发
@@ -450,6 +581,42 @@ function emptyUsage() {
   return { prompt: 0, completion: 0, calls: 0 };
 }
 
+/** S9 任务指标：只记计数与长度，绝不记录文件正文、查询结果或命令原文 */
+export function emptyTaskStats() {
+  return {
+    budget: 0,
+    rounds: 0,
+    tools: 0,
+    cacheHits: 0,
+    repeatSkips: 0,
+    failed: 0,
+    chars: 0,
+    endReason: "",
+  };
+}
+
+/** 参数指纹：sha256 前 10 位，足以对齐同参重复，又不泄露查询词 / 命令 / 密钥 */
+export function argFingerprint(name, args) {
+  try {
+    return (
+      name +
+      ":" +
+      createHash("sha256").update(JSON.stringify(args || {})).digest("hex").slice(0, 10)
+    );
+  } catch {
+    return name + ":na";
+  }
+}
+
+/**
+ * 轨迹里唯一允许出现的参数原文：工作空间读取路径（用户手选白名单内，且 UI 已显示）。
+ * 其余工具（联网检索、CLI、补丁）只留指纹，避免把用户查询或命令写进事件流。
+ */
+function traceTarget(name, args) {
+  if (name === "workspace_read") return clipText(String(args?.path || ""), 160);
+  return undefined;
+}
+
 /** 动作签名：同一工具 + 同一参数视为同一动作，用于失败去重 */
 function actionKey(name, args) {
   try {
@@ -457,6 +624,55 @@ function actionKey(name, args) {
   } catch {
     return name + ":" + String(args);
   }
+}
+
+/** 工作空间读取去重：同一 path+offset 视为同一区间；limit 更大时才需要真正重读 */
+function readCacheKey(name, args) {
+  if (name !== "workspace_read") return null;
+  const a = args || {};
+  const offset = Math.max(0, Number(a.offset) || 0);
+  return "workspace_read:" + String(a.path || "") + ":" + offset;
+}
+
+function readLimit(args) {
+  const n = Number(args?.limit);
+  return Number.isFinite(n) && n > 0 ? Math.min(n, WORKSPACE_READ_LIMIT) : WORKSPACE_READ_LIMIT;
+}
+
+/**
+ * 已读清单：折叠旧工具结果后，模型最容易“忘了读过”而重复读取。
+ * 把已读路径 / 区间 / 字数以极短文本每轮注入 system，并提供给收尾总结。
+ */
+function ledgerBlock(readLedger, forSummary = false) {
+  if (!readLedger || !readLedger.size) return "";
+  const rows = [...readLedger.entries()].slice(-MAX_READ_LEDGER);
+  const lines = rows.map(([key, v]) => {
+    const path = String(key.split(":").slice(1, -1).join(":"));
+    const chars = Number(v?.result?.chars) || 0;
+    const offset = Number(v?.offset) || 0;
+    return `- ${clipText(path, 160)} @${offset}（已读 ${chars} 字${v?.result?.hasMore ? "，可续读" : "，已读完"}）`;
+  });
+  return (
+    (forSummary ? "\n\n【本任务已读工作空间文件】" : "\n\n【已读记录：同一区间不要重复读取】") +
+    clipText(lines.join("\n"), 1400)
+  );
+}
+
+/** 每轮显式告知预算与剩余轮次，让模型在预算将尽时主动收尾，而不是闷头探索到硬上限 */
+function budgetBlock(round, budget) {
+  const left = Math.max(0, budget - round - 1);
+  return (
+    "\n\n【操作预算】本条消息最多 " +
+    budget +
+    " 轮工具调用，当前第 " +
+    (round + 1) +
+    " 轮，剩余 " +
+    left +
+    " 轮。" +
+    (left <= 2
+      ? "预算将尽：请立即停止调用工具，基于已获取信息给出结论。"
+      : "拿到所需信息就立即停止工具并回答；同一文件 / 网页不要重复读取。")
+  );
 }
 
 /**
@@ -518,6 +734,12 @@ const CHAT_SYSTEM =
   "用户经常就正在浏览的网页提问：引用页面内容时，回答要基于给出的页面材料，" +
   "不确定的地方明说，不要编造页面上没有的内容。" +
   "回答用简体中文（除非用户用别的语言），直接给结论，适度分点，不要写空话。";
+
+/** S12b：联网开关单独开启时追加，教模型用引用号，避免把来源写成长串 URL。 */
+const WEB_SUFFIX =
+  "\n\n联网检索已开启：web_search 返回的结果带 [n] 引用号。引用网上信息时在句末用 [n] 标注来源，" +
+  "例如「……[1]」；需要核对细节时再用 web_fetch(url) 抓一两条正文，不要抓全部结果。" +
+  "没有搜到就直说，不要用记忆里的旧信息冒充联网结果。";
 
 const WORK_SUFFIX =
   "\n\n工作模式：调用工具操作浏览器。流程 navigate → observe 取编号 → click / type_text → read_page。" +
@@ -608,6 +830,19 @@ export function foldOldToolResults(messages) {
     } else {
       outcome = raw.slice(0, 80);
     }
+    // 工作空间正文折叠后不能只剩「ok」：模型看不到已读内容就会重新读同一文件。
+    // 保留一段带路径的头尾摘要，并显式标注「勿重复读取」，兼顾 token 与准确率。
+    if (name === "workspace_read" && o && o.ok !== false && typeof o.text === "string") {
+      const path = clipText(String(o.path || ""), 160);
+      const excerpt = headTail(o.text, 560);
+      return {
+        ...m,
+        content:
+          `[workspace_read] 已读 ${path}（${Number(o.chars) || o.text.length} 字）：` +
+          excerpt +
+          "（历史结果已折叠，勿重复读取）",
+      };
+    }
     return { ...m, content: `[${name}] ${clipText(outcome, 110)}（历史结果已折叠）` };
   });
 }
@@ -664,6 +899,22 @@ export function createAiChatSession(deps = {}) {
   };
 
   /**
+   * S6 工作空间：只有用户选过文件夹才注入短指引。
+   * 指引随每轮 system 重发，但只有几百字；换来的是模型不会把整个文件夹逐个读一遍。
+   */
+  const workspaceBlock = () => {
+    try {
+      if (typeof deps.workspaceInfo !== "function") return "";
+      const info = deps.workspaceInfo();
+      if (!info?.workspace) return "";
+      const s = typeof deps.workspacePrompt === "function" ? deps.workspacePrompt() : "";
+      return s ? String(s).slice(0, 1600) : "";
+    } catch {
+      return "";
+    }
+  };
+
+  /**
    * S1 压缩前静默沉淀：只扫描用户原始输入，不扫拼接后的页面正文 / @ 引用 / 工具结果。
    * 来源固定 flush；静默 = 不推 UI 事件、不插对话气泡，结果由记忆面板审阅/更正/删除。
    * 成功写入后清空待沉淀队列，避免每次压缩重复扫同一批原话；失败只记日志不阻塞对话。
@@ -683,6 +934,21 @@ export function createAiChatSession(deps = {}) {
   }
 
   let messages = []; // OpenAI 消息数组（不含 system）
+  /**
+   * S7 对话历史：只镜像用户可见的 user / assistant 文字。
+   * 工具结果、网页正文、@ 引用文件正文都不进来——历史是可回看的对话，不是上下文转储。
+   */
+  let turns = Array.isArray(deps.initialTurns)
+    ? deps.initialTurns
+        .filter(
+          (t) =>
+            t && (t.role === "user" || t.role === "assistant") && typeof t.text === "string",
+        )
+        .slice(-MAX_HISTORY)
+        .map((t) => ({ role: t.role, text: t.text }))
+    : [];
+  // 恢复的对话仍能接着聊：把可见文字还原成最简 user / assistant 消息对
+  if (turns.length) messages = turns.map((t) => ({ role: t.role, content: t.text }));
   const userTexts = []; // 用户原始输入（不含拼接的页面正文/@ 引用），仅供压缩前静默沉淀
   let running = false;
   let workEnabled = false; // 工作模式：默认关，只能 UI 开启
@@ -690,6 +956,7 @@ export function createAiChatSession(deps = {}) {
   const linkedTabs = new Map(); // tabId -> { title, url }：本轮对话读过/操作过的网页
   const failures = new Map(); // 失败动作签名 -> 次数：防止模型对同一个错误反复重试烧 token
   let usage = emptyUsage(); // 本会话累计 token（端点支持 usage 时才有数据）
+  let lastTaskStats = emptyTaskStats(); // S9：最近一个回合的可观测指标，state() 与自检可读
   let modelIndex = 0; // failover：本会话当前锁定档位（config 候选链下标，不持久化）
   const cli =
     typeof deps.runAction === "function"
@@ -761,6 +1028,17 @@ export function createAiChatSession(deps = {}) {
     return entry;
   }
 
+  /** 历史轮次上限：与 MAX_HISTORY 对齐，避免内存里堆出另一份无界对话 */
+  function trimTurns() {
+    if (turns.length <= MAX_HISTORY) return;
+    turns.splice(0, turns.length - MAX_HISTORY);
+  }
+
+  /** S7：导出可回看的可见对话（纯 user / assistant 文字） */
+  function transcript() {
+    return turns.map((t) => ({ ...t }));
+  }
+
   /** 读当前活动页上下文（只在用户勾选「引用当前页」时调用） */
   async function readActivePage() {
     const ctx = await readPageContext(deps.activeWc?.(), { textLimit: PAGE_TEXT_LIMIT });
@@ -778,6 +1056,24 @@ export function createAiChatSession(deps = {}) {
   }
 
   async function runTool(call) {
+    if (WORKSPACE_TOOL_NAMES.has(call.name)) {
+      const fn =
+        call.name === "workspace_search"
+          ? deps.workspaceSearch
+          : call.name === "workspace_list"
+            ? deps.workspaceList
+            : deps.workspaceRead;
+      if (typeof fn !== "function")
+        return { ok: false, code: "TOOL_UNAVAILABLE", error: "工作空间工具在当前环境不可用" };
+      const a = call.args || {};
+      return await fn(
+        call.name === "workspace_read"
+          ? { path: a.path, offset: a.offset, limit: a.limit }
+          : call.name === "workspace_search"
+            ? { query: a.query, limit: a.limit }
+            : { dir: a.dir, limit: a.limit },
+      );
+    }
     if (call.name === "memory_search" || call.name === "memory_get") {
       const fn =
         call.name === "memory_search" ? deps.memorySearch : deps.memoryGet;
@@ -800,6 +1096,12 @@ export function createAiChatSession(deps = {}) {
           ? { query: a.query, engine: a.engine, limit: a.limit }
           : { patch: a.patch },
       );
+    }
+    if (call.name === "web_fetch") {
+      if (typeof deps.webFetch !== "function")
+        return { ok: false, code: "TOOL_UNAVAILABLE", error: "正文抓取在当前环境不可用" };
+      const a = call.args || {};
+      return await deps.webFetch({ url: a.url, maxChars: a.maxChars });
     }
     if (CLI_TOOL_NAMES.has(call.name)) {
       if (!cli) {
@@ -848,6 +1150,12 @@ export function createAiChatSession(deps = {}) {
         return "前进";
       case "reload":
         return "刷新页面";
+      case "workspace_search":
+        return "在工作空间查找 · " + clipText(a.query, 40);
+      case "workspace_list":
+        return "列出工作空间目录 · " + clipText(a.dir || "根目录", 40);
+      case "workspace_read":
+        return "读取工作空间文件 · " + clipText(a.path, 40);
       case "memory_search":
         return "检索本机长期记忆 · " + clipText(a.query, 40);
       case "memory_get":
@@ -872,6 +1180,38 @@ export function createAiChatSession(deps = {}) {
   }
 
   /**
+   * S9 结构化工具轨迹：每条只带轮次 / 名字 / 参数指纹 / 耗时 / 缓存命中 / 结果长度 / 成功码。
+   * 绝不携带文件正文、查询词、命令或 URL query——诊断需要的是行为模式，不是内容副本。
+   */
+  function emitTrace(round, budget, call, info) {
+    emit({
+      type: "tool_trace",
+      round: round + 1,
+      budget,
+      tool: String(call.name || "unknown"),
+      argHash: argFingerprint(call.name, call.args),
+      ...(traceTarget(call.name, call.args)
+        ? { target: traceTarget(call.name, call.args) }
+        : {}),
+      ms: Math.max(0, Math.round(Number(info.ms) || 0)),
+      source: String(info.source || "call"), // call | cache | repeat-fail
+      cached: !!info.cached,
+      ok: !!info.ok,
+      code: String(info.code || "OK"),
+      chars: Math.max(0, Number(info.chars) || 0),
+    });
+  }
+
+  /** 回合收尾指标：done / error 之前各发一次，供 UI 状态行与回归评测消费 */
+  function finishTaskStats(stats, reason, roundCount) {
+    stats.rounds = roundCount;
+    stats.endReason = String(reason || "done");
+    lastTaskStats = { ...stats };
+    emit({ type: "task_stats", ...lastTaskStats });
+    return lastTaskStats;
+  }
+
+  /**
    * 发送一条用户消息并跑完整个回合（含可能的工具循环）。
    * opts: { text, withPage }
    * 事件流：delta / action / done / error
@@ -882,6 +1222,22 @@ export function createAiChatSession(deps = {}) {
     if (running) return { ok: false, error: "上一条还在处理中，可先点「停止」" };
     const cfg = deps.config?.();
     if (!cfg?.endpoint || !cfg?.model) return { ok: false, error: "先在上方配置 API 地址与模型" };
+
+    // 每个回合独立的读取账本与轮次预算：防止「折叠后忘了读过」重复调用把预算烧光。
+    const readLedger = new Map(); // path:offset -> { result, limit, offset }
+    const workspacePossible =
+      typeof deps.workspaceInfo === "function" && !!deps.workspaceInfo()?.workspace;
+    const budget = Math.max(
+      1,
+      Math.min(
+        24,
+        Number(cfg.maxToolRounds) || (workspacePossible && workEnabled ? 10 : MAX_TOOL_ROUNDS),
+      ),
+    );
+    const stats = emptyTaskStats();
+    stats.budget = budget;
+    let roundsRun = 0;
+    let endReason = "done";
 
     running = true;
     abortCtrl = new AbortController();
@@ -957,6 +1313,7 @@ export function createAiChatSession(deps = {}) {
       trimHistory();
 
       userTexts.push(text); // 原始输入入队；页面正文/@ 引用不参与静默沉淀
+      turns.push({ role: "user", text }); // S7 历史：只存用户原话，不含拼接的页面正文
       emit({
         type: "user",
         text,
@@ -969,18 +1326,51 @@ export function createAiChatSession(deps = {}) {
       // 2) 对话 + 工具循环
       let finalText = "";
       let needSummary = false; // 工具轮次用尽后，必须再要一次纯文字结论
-      for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
+      let summaryReason = "cap"; // cap=预算用尽；duplicate=检测到重复读取，提前收尾
+      let toolsDisabledByEndpoint = false; // 端点明确不支持 tools 时，本回合不再重试
+      for (let round = 0; round < budget; round++) {
         if (signal.aborted) break;
-        const useTools = workEnabled && typeof deps.runAction === "function";
+        // 工作模式开浏览器工具；只设了工作空间时也允许工具循环，但只挂工作空间三件套。
+        const browserReady = workEnabled && typeof deps.runAction === "function";
+        const workspaceReady =
+          !toolsDisabledByEndpoint &&
+          typeof deps.workspaceInfo === "function" &&
+          !!deps.workspaceInfo()?.workspace;
         // cliAnything=false 是显式回滚开关；默认走按需命令，旧 11 工具表仍保留给回归与兼容
         const cliMode = cfg.cliAnything !== false;
+        const toolDefs = browserReady
+          ? [
+              ...(cliMode ? CLI_TOOL_DEFS : TOOL_DEFS),
+              ...MEMORY_TOOL_DEFS,
+              ...S3_TOOL_DEFS,
+              ...(workspaceReady ? WORKSPACE_TOOL_DEFS : []),
+            ]
+          : workspaceReady
+            ? [...WORKSPACE_TOOL_DEFS]
+            : [];
+        // S12b：联网开关独立于工作模式；已挂过的工具不重复添加。
+        const webReady =
+          cfg.webSearchEnabled === true && typeof deps.webSearch === "function";
+        if (webReady) {
+          const present = new Set(toolDefs.map((d) => d.function?.name));
+          for (const def of WEB_TOOL_DEFS) {
+            if (def.function.name === "web_fetch" && typeof deps.webFetch !== "function")
+              continue;
+            if (!present.has(def.function.name)) toolDefs.push(def);
+          }
+        }
+        const useTools = toolDefs.length > 0;
         let system =
           CHAT_SYSTEM +
-          (useTools ? (cliMode ? CLI_WORK_SUFFIX : WORK_SUFFIX) : "") +
+          (browserReady ? (cliMode ? CLI_WORK_SUFFIX : WORK_SUFFIX) : "") +
+          (webReady ? WEB_SUFFIX : "") +
+          workspaceBlock() +
+          ledgerBlock(readLedger) +
+          budgetBlock(round, budget) +
           localSkillsBlock() +
           memoryBlock(text);
         // P2：把本机探测到的软件命令补进目录（browser 已在 CLI_WORK_SUFFIX 里），按需加载细节
-        if (useTools && cliMode && deps.cliRegistry) {
+        if (browserReady && cliMode && deps.cliRegistry) {
           const sigs = deps.cliRegistry.signatures();
           if (sigs.length)
             system +=
@@ -1000,13 +1390,7 @@ export function createAiChatSession(deps = {}) {
               model: cfg.model,
               signal, // 用户点「停止」时真正中断在途 HTTP 请求
               messages: [{ role: "system", content: system }, ...messages],
-              tools: useTools
-                ? [
-                    ...(cliMode ? CLI_TOOL_DEFS : TOOL_DEFS),
-                    ...MEMORY_TOOL_DEFS,
-                    ...S3_TOOL_DEFS,
-                  ]
-                : undefined,
+              tools: useTools ? toolDefs : undefined,
               // 工具轮要的是「选对工具」，低温度更稳、少废话；纯对话保持自然度
               temperature: useTools ? 0.2 : 0.7,
             },
@@ -1034,6 +1418,8 @@ export function createAiChatSession(deps = {}) {
           if (useTools && /400|工具|tool/i.test(String(e?.message || ""))) {
             log("端点疑似不支持工具调用，降级为纯对话：" + (e?.message || e));
             workEnabled = false;
+            toolsDisabledByEndpoint = true;
+            endReason = "no-tools";
             // 同步 UI 开关：否则面板仍显示「工作模式」，用户要再点两次才能重新开启
             emit({ type: "work", workEnabled: false });
             emit({ type: "notice", text: "当前端点不支持工具调用，已退回纯对话模式" });
@@ -1062,10 +1448,47 @@ export function createAiChatSession(deps = {}) {
           })),
         });
 
+        let newInfoThisRound = false; // 本轮是否有真正的新结果；只有重复读取时提前收尾
+        let duplicateThisRound = 0;
         for (const call of r.toolCalls) {
           if (signal.aborted) break;
           const title = actionTitle(call.name, call.args);
           const key = actionKey(call.name, call.args);
+          const a = call.args || {};
+          const ck = readCacheKey(call.name, a);
+          const want = ck ? readLimit(a) : 0;
+          // 成功读取过的区间直接回灌缓存：不重复读盘、不浪费轮次，且把「已读」事实告诉模型
+          if (ck) {
+            const hit = readLedger.get(ck);
+            if (hit && (hit.limit >= want || hit.result?.hasMore === false)) {
+              const cachedPayload = compactToolResult(
+                {
+                  ...hit.result,
+                  cached: true,
+                  hint: "该区间本任务已读取，直接使用已读内容，不要重复调用",
+                },
+                call.name,
+              );
+              messages.push({
+                role: "tool",
+                tool_call_id: call.id,
+                content: cachedPayload,
+              });
+              duplicateThisRound += 1;
+              stats.tools += 1;
+              stats.cacheHits += 1;
+              stats.chars += String(cachedPayload).length;
+              emitTrace(round, budget, call, {
+                source: "cache",
+                cached: true,
+                ok: true,
+                code: "CACHE_HIT",
+                chars: String(cachedPayload).length,
+              });
+              emit({ type: "notice", text: `已跳过重复读取：${title}` });
+              continue;
+            }
+          }
           // 同一失败动作连续出现 2 次以上：不再白跑动作层，直接把「换方案」提示回灌，
           // 否则模型会对着同一个错误反复重试，既烧 token 又拖长任务
           const repeatFail = (failures.get(key) || 0) >= 2;
@@ -1076,15 +1499,49 @@ export function createAiChatSession(deps = {}) {
               msg: "这个动作已经连续失败 2 次，不要再试同样的参数。请改用 observe 重新确认元素，或换一种方式，否则直接说明卡在哪里。",
             });
             messages.push({ role: "tool", tool_call_id: call.id, content: hint });
+            stats.tools += 1;
+            stats.repeatSkips += 1;
+            stats.chars += hint.length;
+            emitTrace(round, budget, call, {
+              source: "repeat-fail",
+              ok: false,
+              code: "REPEATED_FAILURE",
+              chars: hint.length,
+            });
             emit({ type: "notice", text: `已跳过重复失败的动作：${title}` });
             continue;
           }
           emit({ type: "action", phase: "run", title });
+          const startedAt = Date.now();
           let payload;
           try {
             const result = await runTool(call);
             failures.delete(key); // 成功即清零，允许后续同名不同参的正常重试
+            newInfoThisRound = true;
             payload = compactToolResult(result, call.name);
+            // S12b：把搜索来源的 ref/title/url 推给 UI，供答案里的 [n] 渲染成可点击引用。
+            // 事件只带三个字段，snippet 与 attempts 都不下发。
+            if (call.name === "web_search" && result?.ok && Array.isArray(result.items)) {
+              const sources = result.items
+                .slice(0, 8)
+                .map((x) => ({
+                  ref: Number(x?.ref) || 0,
+                  title: String(x?.title || "").slice(0, 120),
+                  url: String(x?.url || "").slice(0, 400),
+                }))
+                .filter((x) => x.ref > 0 && /^https?:\/\//i.test(x.url));
+              if (sources.length) emit({ type: "sources", sources });
+            }
+            if (ck && result && result.ok !== false) {
+              const prev = readLedger.get(ck);
+              if (!prev || want > prev.limit) {
+                readLedger.set(ck, { result, limit: want, offset: Number(a.offset) || 0 });
+                if (readLedger.size > MAX_READ_LEDGER) {
+                  const oldest = readLedger.keys().next().value;
+                  readLedger.delete(oldest);
+                }
+              }
+            }
             // 工具返回的 tabId 更准确（navigate 新开页时 activeWc 可能还没切过去）
             const toolTabId = result && typeof result === "object" ? result.tabId : null;
             if (toolTabId) {
@@ -1099,6 +1556,17 @@ export function createAiChatSession(deps = {}) {
             } else {
               linkCurrentTab("action");
             }
+            const ok = result?.ok !== false;
+            stats.tools += 1;
+            stats.chars += String(payload).length;
+            if (!ok) stats.failed += 1;
+            emitTrace(round, budget, call, {
+              source: "call",
+              ms: Date.now() - startedAt,
+              ok,
+              code: ok ? "OK" : String(result.code || "FAILED"),
+              chars: String(payload).length,
+            });
             emit({ type: "action", phase: "ok", title });
           } catch (e) {
             const msg = String(e?.message || e);
@@ -1109,17 +1577,38 @@ export function createAiChatSession(deps = {}) {
               msg: clipText(msg, 200),
               hint: e?.hint || undefined,
             });
+            stats.tools += 1;
+            stats.failed += 1;
+            stats.chars += payload.length;
+            emitTrace(round, budget, call, {
+              source: "call",
+              ms: Date.now() - startedAt,
+              ok: false,
+              code: String(e?.code || "FAILED"),
+              chars: payload.length,
+            });
             emit({ type: "action", phase: "fail", title, detail: clipText(msg, 80) });
           }
           messages.push({ role: "tool", tool_call_id: call.id, content: payload });
         }
+        roundsRun = round + 1;
         trimHistory();
 
-        if (round === MAX_TOOL_ROUNDS - 1) {
+        // 全部工具调用都是「已读区间」时，再跑下去只会重复同一份内容，直接收尾更稳。
+        if (!newInfoThisRound && duplicateThisRound > 0 && round < budget - 1) {
           needSummary = true;
+          summaryReason = "duplicate";
+          endReason = "duplicate";
+          emit({ type: "notice", text: "检测到重复读取同一文件，提前整理结论…" });
+          break;
+        }
+
+        if (round === budget - 1) {
+          needSummary = true;
+          endReason = "budget";
           emit({
             type: "notice",
-            text: "已达到单次任务的操作轮次上限（6 轮），正在整理结论…",
+            text: "已达到单次任务的操作轮次上限（" + budget + " 轮），正在整理结论…",
           });
         }
       }
@@ -1128,8 +1617,13 @@ export function createAiChatSession(deps = {}) {
       //    finalText 还是上一轮那句过渡话术，UI 就表现为「动作跑完但没有回答」。
       if (!signal.aborted && needSummary) {
         const summaryPrompt =
-          "已达到单次任务的操作轮次上限，请立即基于上面已获取的信息用简体中文总结结论，" +
-          "不要再调用工具。如果信息不足，直说还缺什么。";
+          (summaryReason === "duplicate"
+            ? "已发现重复读取同一文件，工具阶段结束，请立即基于上面已获取的信息用简体中文总结结论，不要再调用工具。"
+            : "已达到单次任务的操作轮次上限（" +
+              budget +
+              " 轮），请立即基于上面已获取的信息用简体中文总结结论，不要再调用工具。") +
+          "如果信息不足，直说还缺什么。" +
+          ledgerBlock(readLedger, true);
         messages.push({ role: "user", content: summaryPrompt });
         try {
           const r = await callModel(
@@ -1140,7 +1634,15 @@ export function createAiChatSession(deps = {}) {
               model: cfg.model,
               signal,
               messages: [
-                { role: "system", content: CHAT_SYSTEM + localSkillsBlock() + memoryBlock(text) },
+                {
+                  role: "system",
+                  content:
+                    CHAT_SYSTEM +
+                    workspaceBlock() +
+                    ledgerBlock(readLedger, true) +
+                    localSkillsBlock() +
+                    memoryBlock(text),
+                },
                 ...foldOldToolResults(messages),
               ],
               temperature: 0.4,
@@ -1169,17 +1671,24 @@ export function createAiChatSession(deps = {}) {
           trimHistory();
         } catch (e) {
           log("工具轮次上限后的总结请求失败：" + (e?.message || e));
-          finalText = finalText || "已完成 6 轮操作，但整理结论时模型请求失败，可再问我一次。";
+          finalText =
+            finalText ||
+            "已完成 " + budget + " 轮操作，但整理结论时模型请求失败，可再问我一次。";
           emit({ type: "notice", text: "整理结论失败：" + String(e?.message || e) });
         }
       }
       if (!finalText) finalText = "已完成操作，但没有生成文字总结。";
+      if (signal.aborted) endReason = "abort";
+      turns.push({ role: "assistant", text: finalText });
+      trimTurns();
+      const taskStats = finishTaskStats(stats, endReason, roundsRun);
       emit({ type: "done", text: finalText });
-      return { ok: true, text: finalText };
+      return { ok: true, text: finalText, stats: taskStats };
     } catch (e) {
       const msg = signal.aborted ? "已停止" : String(e?.message || e);
+      finishTaskStats(stats, signal.aborted ? "abort" : "error", roundsRun);
       emit({ type: "error", text: msg });
-      return { ok: false, error: msg };
+      return { ok: false, error: msg, stats: lastTaskStats };
     } finally {
       running = false;
       abortCtrl = null;
@@ -1197,10 +1706,13 @@ export function createAiChatSession(deps = {}) {
   function clear() {
     if (running) stop();
     messages = [];
+    turns.length = 0;
     userTexts.length = 0;
     failures.clear();
     usage = emptyUsage();
+    lastTaskStats = emptyTaskStats();
     emit({ type: "usage", turn: { ...usage }, total: { ...usage } });
+    emit({ type: "task_stats", ...lastTaskStats });
     if (linkedTabs.size) {
       linkedTabs.clear();
       emit({ type: "tab-unlink-all" });
@@ -1256,6 +1768,7 @@ export function createAiChatSession(deps = {}) {
       toolsAvailable: typeof deps.runAction === "function",
       linkedTabs: [...linkedTabs.values()],
       usage: { ...usage },
+      taskStats: { ...lastTaskStats },
     };
   }
 
@@ -1263,5 +1776,15 @@ export function createAiChatSession(deps = {}) {
     return [...linkedTabs.values()];
   }
 
-  return { send, stop, clear, compact, setWorkEnabled, state, readActivePage, linkedTabList };
+  return {
+    send,
+    stop,
+    clear,
+    compact,
+    setWorkEnabled,
+    state,
+    transcript,
+    readActivePage,
+    linkedTabList,
+  };
 }

@@ -1,0 +1,255 @@
+{
+  "generatedAt": "2026-12-06T05:02:42.142Z",
+  "casesSha256": "30bc9606fe618138737c75e397875ca10acb15ba6bf9572deaa79357b536154f",
+  "total": 12,
+  "pass": 12,
+  "metrics": {
+    "top1Rate": 1,
+    "mrr": 1,
+    "whyCoverage": 1,
+    "emptyGuard": true
+  },
+  "rows": [
+    {
+      "id": "HO-01",
+      "query": "cache",
+      "note": "短主干优先于 cache-utils",
+      "expectedTop1": "lib/cache.js",
+      "actualTop1": "lib/cache.js",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 3,
+      "top": [
+        {
+          "path": "lib/cache.js",
+          "score": 15,
+          "why": "文件名精确:cache"
+        },
+        {
+          "path": "tests/cache.test.js",
+          "score": 14,
+          "why": "文件名分词:cache"
+        },
+        {
+          "path": "lib/cache-utils.js",
+          "score": 14,
+          "why": "文件名分词:cache"
+        }
+      ]
+    },
+    {
+      "id": "HO-02",
+      "query": "guide",
+      "note": "文件名分词命中",
+      "expectedTop1": "docs/user-guide.md",
+      "actualTop1": "docs/user-guide.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "docs/user-guide.md",
+          "score": 14,
+          "why": "文件名分词:guide"
+        }
+      ]
+    },
+    {
+      "id": "HO-03",
+      "query": "design",
+      "note": "文件名精确",
+      "expectedTop1": "docs/design.md",
+      "actualTop1": "docs/design.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "docs/design.md",
+          "score": 15,
+          "why": "文件名精确:design"
+        }
+      ]
+    },
+    {
+      "id": "HO-04",
+      "query": "changelog",
+      "note": "大小写不敏感",
+      "expectedTop1": "CHANGELOG.md",
+      "actualTop1": "CHANGELOG.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "CHANGELOG.md",
+          "score": 15,
+          "why": "文件名精确:changelog"
+        }
+      ]
+    },
+    {
+      "id": "HO-05",
+      "query": "deploy",
+      "note": "脚本名精确",
+      "expectedTop1": "scripts/deploy.sh",
+      "actualTop1": "scripts/deploy.sh",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "scripts/deploy.sh",
+          "score": 15,
+          "why": "文件名精确:deploy"
+        }
+      ]
+    },
+    {
+      "id": "HO-06",
+      "query": "dev",
+      "note": "短主干优先",
+      "expectedTop1": "settings/dev.yaml",
+      "actualTop1": "settings/dev.yaml",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "settings/dev.yaml",
+          "score": 15,
+          "why": "文件名精确:dev"
+        }
+      ]
+    },
+    {
+      "id": "HO-07",
+      "query": "prod",
+      "note": "文件名精确",
+      "expectedTop1": "settings/prod.yaml",
+      "actualTop1": "settings/prod.yaml",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "settings/prod.yaml",
+          "score": 15,
+          "why": "文件名精确:prod"
+        }
+      ]
+    },
+    {
+      "id": "HO-08",
+      "query": "test",
+      "note": "目录近似 + 文件名分词",
+      "expectedTop1": "tests/cache.test.js",
+      "actualTop1": "tests/cache.test.js",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "tests/cache.test.js",
+          "score": 18,
+          "why": "文件名分词:test+目录包含:test"
+        }
+      ]
+    },
+    {
+      "id": "HO-09",
+      "query": "缓存",
+      "note": "已知缺口：同义词表未覆盖",
+      "expectedTop1": "lib/cache.js",
+      "actualTop1": "lib/cache.js",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 3,
+      "top": [
+        {
+          "path": "lib/cache.js",
+          "score": 13.5,
+          "why": "缓存→cache 文件名精确:cache"
+        },
+        {
+          "path": "tests/cache.test.js",
+          "score": 12.6,
+          "why": "缓存→cache 文件名分词:cache"
+        },
+        {
+          "path": "lib/cache-utils.js",
+          "score": 12.6,
+          "why": "缓存→cache 文件名分词:cache"
+        }
+      ]
+    },
+    {
+      "id": "HO-10",
+      "query": "脚本",
+      "note": "已知缺口：同义词表未覆盖",
+      "expectedTop1": "scripts/deploy.sh",
+      "actualTop1": "scripts/deploy.sh",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "scripts/deploy.sh",
+          "score": 16.9,
+          "why": "脚本→scripts 顶层目录精确:scripts"
+        }
+      ]
+    },
+    {
+      "id": "HO-11",
+      "query": "readme",
+      "note": "精确文件名",
+      "expectedTop1": "README.md",
+      "actualTop1": "README.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "README.md",
+          "score": 15,
+          "why": "文件名精确:readme"
+        }
+      ]
+    },
+    {
+      "id": "HO-12",
+      "query": "settings",
+      "note": "顶层目录精确后短主干优先",
+      "expectedTop1": "settings/dev.yaml",
+      "actualTop1": "settings/dev.yaml",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 2,
+      "top": [
+        {
+          "path": "settings/dev.yaml",
+          "score": 19,
+          "why": "顶层目录精确:settings"
+        },
+        {
+          "path": "settings/prod.yaml",
+          "score": 19,
+          "why": "顶层目录精确:settings"
+        }
+      ]
+    }
+  ]
+}

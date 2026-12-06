@@ -1,0 +1,28 @@
+{
+  "at": "2026-12-06T05:02:06.508Z",
+  "query": "electron 应用开发",
+  "passed": true,
+  "rows": [
+    {
+      "engine": "bing",
+      "ok": true,
+      "code": null,
+      "total": 3,
+      "ms": 1380
+    },
+    {
+      "engine": "baidu",
+      "ok": true,
+      "code": null,
+      "total": 3,
+      "ms": 1834
+    },
+    {
+      "engine": "so360",
+      "ok": true,
+      "code": null,
+      "total": 3,
+      "ms": 1240
+    }
+  ]
+}

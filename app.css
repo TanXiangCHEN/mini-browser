@@ -6126,6 +6126,25 @@ body.ai-chat-fullscreen .ai-history__fold {
   color: var(--accent);
   border-color: var(--accent);
 }
+/* S12b 引用角标：答案里的 [n] 指向本轮 web_search 的真实来源 */
+.ai-cite {
+  display: inline-block;
+  margin: 0 1px;
+  padding: 0 4px;
+  border-radius: var(--r-sm);
+  background: var(--warm-ring);
+  color: var(--accent);
+  font-size: 0.88em;
+  font-weight: 600;
+  text-decoration: none;
+  vertical-align: baseline;
+}
+.ai-cite:hover,
+.ai-cite:focus-visible {
+  background: var(--accent);
+  color: var(--bg);
+  outline: none;
+}
 .ai-composer {
   display: flex;
   align-items: flex-end;
@@ -8452,6 +8471,38 @@ body.ai-chat-fullscreen .ai-history {
   overflow-y: auto;
   padding: 0 var(--sp-2) var(--sp-2);
 }
+.ai-history__row {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.ai-history__row .ai-history__item {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.ai-history__del {
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  margin-right: var(--sp-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ai-muted);
+  font-size: var(--fs-md);
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.ai-history__row:hover .ai-history__del,
+.ai-history__del:focus-visible {
+  opacity: 1;
+}
+.ai-history__del:hover {
+  background: var(--danger-soft, var(--brand-soft));
+  color: var(--danger);
+}
 .ai-history__item {
   position: relative;
   width: 100%;
@@ -9175,6 +9226,59 @@ body.ai-chat-fullscreen .ai-history {
 }
 .ai-ref__del:hover {
   color: var(--danger);
+}
+/* S6 工作空间：只展示元数据，正文仍留在主进程按需读取 */
+.ai-workspace {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  min-width: 0;
+  padding: 4px var(--sp-2);
+  border: 1px solid var(--brand-ring);
+  border-radius: var(--r-md);
+  background: var(--brand-soft);
+}
+.ai-workspace[hidden] {
+  display: none;
+}
+.ai-workspace__icon {
+  color: var(--brand);
+  font-size: var(--fs-sm);
+}
+.ai-workspace__name {
+  min-width: 0;
+  max-width: 260px;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-workspace__meta {
+  flex: 0 0 auto;
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+}
+.ai-workspace__work,
+.ai-workspace__clear {
+  flex: 0 0 auto;
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--elev);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.ai-workspace__work.on {
+  border-color: var(--brand-ring);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.ai-workspace__clear {
+  font-size: var(--fs-base);
 }
 .ai-toggles {
   gap: var(--sp-1);
@@ -10069,6 +10173,7 @@ body.ai-chat-fullscreen .ai-history {
 }
 .ai-inputbar .ai-cfg,
 .ai-inputbar .ai-refs,
+.ai-inputbar .ai-workspace,
 .ai-inputbar .ai-toggles {
   padding: 0 var(--sp-1);
 }
@@ -12305,4 +12410,57 @@ body.workbench-home .findbar {
   .wb-home__nav button {
     transition: none;
   }
+}
+
+/* ===== M5 自动化任务管理者面板 ===== */
+.mgr-panel { display: flex; flex-direction: column; gap: 14px; }
+.mgr-panel .panel-head { padding: 4px 0 10px; border-bottom: 1px solid var(--border); display: block; }
+.mgr-panel .panel-head h2 { font-size: var(--fs-lg); margin: 0 0 4px; }
+.mgr-panel .panel-sub { font-size: var(--fs-xs); color: var(--muted); }
+.mgr-form { display: flex; flex-direction: column; gap: 12px; }
+.mgr-label { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-sm); color: var(--text, var(--fg)); }
+.mgr-label textarea,
+.mgr-label select {
+  width: 100%; box-sizing: border-box; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: var(--r-md);
+  background: var(--surface, var(--panel, transparent)); color: var(--text, var(--fg));
+  font: inherit; resize: vertical;
+}
+.mgr-label textarea:focus, .mgr-label select:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+.mgr-check { display: inline-flex; align-items: center; gap: 6px; margin-right: 16px; cursor: pointer; }
+.mgr-acts { display: flex; gap: 10px; flex-wrap: wrap; }
+.mgr-acts button {
+  padding: 8px 16px; border-radius: var(--r-md); border: 1px solid var(--border);
+  font: inherit; cursor: pointer; background: var(--surface, var(--panel, transparent)); color: var(--text, var(--fg));
+}
+.mgr-acts button:disabled { opacity: 0.45; cursor: not-allowed; }
+.mgr-acts .mgr-start { background: var(--brand); color: #fff; border-color: var(--brand); }
+.mgr-acts .mgr-stop { border-color: var(--warm, var(--brand)); color: var(--warm, var(--brand)); }
+.mgr-progress {
+  display: flex; flex-wrap: wrap; gap: 8px 18px; padding: 10px 12px;
+  border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--fs-xs); color: var(--muted);
+}
+.mgr-progress b { color: var(--brand); }
+.mgr-tasks { display: flex; flex-direction: column; gap: 6px; }
+.mgr-row {
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--fs-sm);
+}
+.mgr-row .mgr-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mgr-meta { font-size: var(--fs-xs); color: var(--muted); }
+.mgr-reject {
+  padding: 3px 10px; border-radius: var(--r-sm); border: 1px solid var(--warm, var(--brand));
+  background: transparent; color: var(--warm, var(--brand)); font-size: var(--fs-xs); cursor: pointer;
+}
+.mgr-hint { font-size: var(--fs-xs); color: var(--muted); padding: 8px 2px; }
+.mgr-summary-card {
+  display: flex; flex-direction: column; gap: 6px; padding: 12px;
+  border: 1px solid var(--border); border-radius: var(--r-md); font-size: var(--fs-sm);
+}
+.mgr-summary-card button {
+  align-self: flex-start; padding: 5px 12px; border-radius: var(--r-sm);
+  border: 1px solid var(--brand); background: transparent; color: var(--brand); cursor: pointer; font: inherit;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mgr-acts button, .mgr-reject, .mgr-summary-card button { transition: none; }
 }

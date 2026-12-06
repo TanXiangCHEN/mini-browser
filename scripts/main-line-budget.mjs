@@ -12,7 +12,9 @@
  * （setupScholar import + 调用）+3 行 → 6053；S5-2 学术动作注入
  * （scholarService 闭包 + 注释）+2 行 → 6055；A 线工作台薄接线
  * （setupWorkbench import + 调用）+2 行 → 实测 6057，棘轮下调至 6157
- * （= 6057 + 100）。
+ * （= 6057 + 100）。M5 自动化任务管理者薄接线
+ * （setupManager import + 注释 + 调用）+3 行 → 实测 6060，棘轮下调预算至 97，
+ * 上限仍 6157（= 6060 + 97），只降不升的纪律不变。
  *
  * 详见 MiniBrowser-方向决策-主进程行数契约S0-1-20261201.md。
  * 禁止在测试或门禁脚本里再硬编码 6400 / 6500。
@@ -21,7 +23,7 @@
 export const MAIN_LINE_BASELINE = 6400;
 export const MAIN_LINE_AUTHORIZED = 6500;
 export const MAIN_LINE_LIMIT = 6157;
-export const S_LINE_WIRING_BUDGET = 100;
+export const S_LINE_WIRING_BUDGET = 97;
 
 export const S_LINE_ALLOCATION = Object.freeze({
   S0: 20,

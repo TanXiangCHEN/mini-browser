@@ -1,0 +1,515 @@
+{
+  "generatedAt": "2026-12-06T05:02:41.565Z",
+  "casesSha256": "456cdcf2bff7de7ce57eada003336ea2726b09cf753e649446b2feab197905cf",
+  "total": 24,
+  "pass": 24,
+  "metrics": {
+    "top1Rate": 1,
+    "mrr": 1,
+    "whyCoverage": 1,
+    "emptyGuard": true
+  },
+  "rows": [
+    {
+      "id": "BQ-01",
+      "query": "说明",
+      "note": "中文精确文件名",
+      "expectedTop1": "使用说明.md",
+      "actualTop1": "使用说明.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "使用说明.md",
+          "score": 12,
+          "why": "文件名后缀:说明"
+        }
+      ]
+    },
+    {
+      "id": "BQ-02",
+      "query": "readme",
+      "note": "英文不区分大小写",
+      "expectedTop1": "README.md",
+      "actualTop1": "README.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "README.md",
+          "score": 15,
+          "why": "文件名精确:readme"
+        }
+      ]
+    },
+    {
+      "id": "BQ-03",
+      "query": "helpers",
+      "note": "深层路径精确文件名",
+      "expectedTop1": "src/utils/helpers.ts",
+      "actualTop1": "src/utils/helpers.ts",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "src/utils/helpers.ts",
+          "score": 15,
+          "why": "文件名精确:helpers"
+        }
+      ]
+    },
+    {
+      "id": "BQ-04",
+      "query": "package",
+      "note": "根文件精确名",
+      "expectedTop1": "package.json",
+      "actualTop1": "package.json",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "package.json",
+          "score": 15,
+          "why": "文件名精确:package"
+        }
+      ]
+    },
+    {
+      "id": "BQ-05",
+      "query": "architecture",
+      "note": "文档精确名",
+      "expectedTop1": "docs/architecture.md",
+      "actualTop1": "docs/architecture.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "docs/architecture.md",
+          "score": 15,
+          "why": "文件名精确:architecture"
+        }
+      ]
+    },
+    {
+      "id": "BQ-06",
+      "query": "配置",
+      "note": "中文→config 同义词，目录命中",
+      "expectedTop1": "config/app.json",
+      "actualTop1": "config/app.json",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 3,
+      "top": [
+        {
+          "path": "config/app.json",
+          "score": 16.9,
+          "why": "配置→config 顶层目录精确:config"
+        },
+        {
+          "path": "config/settings.yaml",
+          "score": 16.9,
+          "why": "配置→config 顶层目录精确:config"
+        },
+        {
+          "path": "src/config.ts",
+          "score": 13.5,
+          "why": "配置→config 文件名精确:config"
+        }
+      ]
+    },
+    {
+      "id": "BQ-07",
+      "query": "测试",
+      "note": "中文→test 同义词，目录命中",
+      "expectedTop1": "test/app.test.ts",
+      "actualTop1": "test/app.test.ts",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "test/app.test.ts",
+          "score": 24.6,
+          "why": "测试→test 顶层目录精确:test+文件名分词:test"
+        }
+      ]
+    },
+    {
+      "id": "BQ-08",
+      "query": "文档",
+      "note": "中文→docs 同义词 + 文件名命中",
+      "expectedTop1": "docs/API文档.md",
+      "actualTop1": "docs/API文档.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 2,
+      "top": [
+        {
+          "path": "docs/API文档.md",
+          "score": 23.9,
+          "why": "文件名后缀:文档 / 文档→docs 顶层目录精确:docs"
+        },
+        {
+          "path": "docs/architecture.md",
+          "score": 16.9,
+          "why": "文档→docs 顶层目录精确:docs"
+        }
+      ]
+    },
+    {
+      "id": "BQ-09",
+      "query": "设置",
+      "note": "中文→settings 同义词",
+      "expectedTop1": "config/settings.yaml",
+      "actualTop1": "config/settings.yaml",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "config/settings.yaml",
+          "score": 13.5,
+          "why": "设置→settings 文件名精确:settings"
+        }
+      ]
+    },
+    {
+      "id": "BQ-10",
+      "query": "指南",
+      "note": "中文→说明/readme 弱同义词",
+      "expectedTop1": "使用说明.md",
+      "actualTop1": "使用说明.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "使用说明.md",
+          "score": 11,
+          "why": "指南→说明 文件名后缀:说明"
+        }
+      ]
+    },
+    {
+      "id": "BQ-11",
+      "query": "config",
+      "note": "目录 config 与 src/config.ts 竞争",
+      "expectedTop1": "config/app.json",
+      "actualTop1": "config/app.json",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 3,
+      "top": [
+        {
+          "path": "config/app.json",
+          "score": 19,
+          "why": "顶层目录精确:config"
+        },
+        {
+          "path": "config/settings.yaml",
+          "score": 19,
+          "why": "顶层目录精确:config"
+        },
+        {
+          "path": "src/config.ts",
+          "score": 15,
+          "why": "文件名精确:config"
+        }
+      ]
+    },
+    {
+      "id": "BQ-12",
+      "query": "app",
+      "note": "源码 app 与配置/测试 app 竞争",
+      "expectedTop1": "src/app.ts",
+      "actualTop1": "src/app.ts",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 3,
+      "top": [
+        {
+          "path": "src/app.ts",
+          "score": 15,
+          "why": "文件名精确:app"
+        },
+        {
+          "path": "config/app.json",
+          "score": 15,
+          "why": "文件名精确:app"
+        },
+        {
+          "path": "test/app.test.ts",
+          "score": 14,
+          "why": "文件名分词:app"
+        }
+      ]
+    },
+    {
+      "id": "BQ-13",
+      "query": "test",
+      "note": "测试目录命中",
+      "expectedTop1": "test/app.test.ts",
+      "actualTop1": "test/app.test.ts",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "test/app.test.ts",
+          "score": 28,
+          "why": "顶层目录精确:test+文件名分词:test"
+        }
+      ]
+    },
+    {
+      "id": "BQ-14",
+      "query": "settings",
+      "note": "英文文件名精确",
+      "expectedTop1": "config/settings.yaml",
+      "actualTop1": "config/settings.yaml",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "config/settings.yaml",
+          "score": 15,
+          "why": "文件名精确:settings"
+        }
+      ]
+    },
+    {
+      "id": "BQ-15",
+      "query": "api",
+      "note": "大小写混合前缀",
+      "expectedTop1": "docs/API文档.md",
+      "actualTop1": "docs/API文档.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "docs/API文档.md",
+          "score": 13,
+          "why": "文件名前缀:api"
+        }
+      ]
+    },
+    {
+      "id": "BQ-16",
+      "query": "utils",
+      "note": "仅目录命中，需回灌目录原因",
+      "expectedTop1": "src/utils/helpers.ts",
+      "actualTop1": "src/utils/helpers.ts",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "src/utils/helpers.ts",
+          "score": 16,
+          "why": "目录精确:utils"
+        }
+      ]
+    },
+    {
+      "id": "BQ-17",
+      "query": "json",
+      "note": "扩展名查询",
+      "expectedTop1": "config/app.json",
+      "actualTop1": "config/app.json",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 2,
+      "top": [
+        {
+          "path": "config/app.json",
+          "score": 8,
+          "why": "扩展名:json"
+        },
+        {
+          "path": "package.json",
+          "score": 8,
+          "why": "扩展名:json"
+        }
+      ]
+    },
+    {
+      "id": "BQ-18",
+      "query": "yaml",
+      "note": "扩展名查询",
+      "expectedTop1": "config/settings.yaml",
+      "actualTop1": "config/settings.yaml",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "config/settings.yaml",
+          "score": 8,
+          "why": "扩展名:yaml"
+        }
+      ]
+    },
+    {
+      "id": "BQ-19",
+      "query": "app config",
+      "note": "多词 AND：目录与文件名各命中一词",
+      "expectedTop1": "config/app.json",
+      "actualTop1": "config/app.json",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 5,
+      "top": [
+        {
+          "path": "config/app.json",
+          "score": 29,
+          "why": "文件名精确:app；顶层目录精确:config"
+        },
+        {
+          "path": "config/settings.yaml",
+          "score": 14,
+          "why": "顶层目录精确:config"
+        },
+        {
+          "path": "src/app.ts",
+          "score": 10,
+          "why": "文件名精确:app"
+        },
+        {
+          "path": "src/config.ts",
+          "score": 10,
+          "why": "文件名精确:config"
+        },
+        {
+          "path": "test/app.test.ts",
+          "score": 9,
+          "why": "文件名分词:app"
+        }
+      ]
+    },
+    {
+      "id": "BQ-20",
+      "query": "使用 说明",
+      "note": "多词同文件",
+      "expectedTop1": "使用说明.md",
+      "actualTop1": "使用说明.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "使用说明.md",
+          "score": 20,
+          "why": "文件名前缀:使用；文件名后缀:说明"
+        }
+      ]
+    },
+    {
+      "id": "BQ-21",
+      "query": "api 文档",
+      "note": "多词中英混合",
+      "expectedTop1": "docs/API文档.md",
+      "actualTop1": "docs/API文档.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 2,
+      "top": [
+        {
+          "path": "docs/API文档.md",
+          "score": 31.9,
+          "why": "文件名前缀:api；文件名后缀:文档 / 文档→docs 顶层目录精确:docs"
+        },
+        {
+          "path": "docs/architecture.md",
+          "score": 11.9,
+          "why": "文档→docs 顶层目录精确:docs"
+        }
+      ]
+    },
+    {
+      "id": "BQ-22",
+      "query": "setup",
+      "note": "setup→settings 同义词",
+      "expectedTop1": "config/settings.yaml",
+      "actualTop1": "config/settings.yaml",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "config/settings.yaml",
+          "score": 13.5,
+          "why": "setup→settings 文件名精确:settings"
+        }
+      ]
+    },
+    {
+      "id": "BQ-23",
+      "query": "配置 文件",
+      "note": "中英混合同义词",
+      "expectedTop1": "config/app.json",
+      "actualTop1": "config/app.json",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 3,
+      "top": [
+        {
+          "path": "config/app.json",
+          "score": 16.9,
+          "why": "配置→config 顶层目录精确:config"
+        },
+        {
+          "path": "config/settings.yaml",
+          "score": 16.9,
+          "why": "配置→config 顶层目录精确:config"
+        },
+        {
+          "path": "src/config.ts",
+          "score": 13.5,
+          "why": "配置→config 文件名精确:config"
+        }
+      ]
+    },
+    {
+      "id": "BQ-24",
+      "query": "missing-word",
+      "note": "无结果查询：必须明确返回空，不能硬凑",
+      "expectedTop1": null,
+      "actualTop1": null,
+      "rank": 0,
+      "ok": true,
+      "failures": [],
+      "total": 0,
+      "top": []
+    }
+  ]
+}

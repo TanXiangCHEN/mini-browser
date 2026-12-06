@@ -1,0 +1,209 @@
+{
+  "generatedAt": "2026-12-06T05:02:42.625Z",
+  "casesSha256": "dfe1051daee8e3ba8347e78f0ea70623b538c406d248a9a38f734c78c61bfc3f",
+  "total": 10,
+  "pass": 10,
+  "metrics": {
+    "top1Rate": 1,
+    "mrr": 1,
+    "whyCoverage": 1,
+    "emptyGuard": true
+  },
+  "rows": [
+    {
+      "id": "H2-01",
+      "query": "缓存",
+      "note": "新映射：目录 cache，短主干优先",
+      "expectedTop1": "src/cache/lru.js",
+      "actualTop1": "src/cache/lru.js",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 2,
+      "top": [
+        {
+          "path": "src/cache/lru.js",
+          "score": 14.4,
+          "why": "缓存→cache 目录精确:cache"
+        },
+        {
+          "path": "src/cache/index.js",
+          "score": 14.4,
+          "why": "缓存→cache 目录精确:cache"
+        }
+      ]
+    },
+    {
+      "id": "H2-02",
+      "query": "脚本",
+      "note": "新映射：顶层目录 scripts，短主干优先",
+      "expectedTop1": "scripts/test.sh",
+      "actualTop1": "scripts/test.sh",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 2,
+      "top": [
+        {
+          "path": "scripts/test.sh",
+          "score": 16.9,
+          "why": "脚本→scripts 顶层目录精确:scripts"
+        },
+        {
+          "path": "scripts/build.sh",
+          "score": 16.9,
+          "why": "脚本→scripts 顶层目录精确:scripts"
+        }
+      ]
+    },
+    {
+      "id": "H2-03",
+      "query": "配置",
+      "note": "原有映射不回归",
+      "expectedTop1": "config/db.json",
+      "actualTop1": "config/db.json",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "config/db.json",
+          "score": 16.9,
+          "why": "配置→config 顶层目录精确:config"
+        }
+      ]
+    },
+    {
+      "id": "H2-04",
+      "query": "文档",
+      "note": "原有映射不回归",
+      "expectedTop1": "docs/quickstart.md",
+      "actualTop1": "docs/quickstart.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "docs/quickstart.md",
+          "score": 16.9,
+          "why": "文档→docs 顶层目录精确:docs"
+        }
+      ]
+    },
+    {
+      "id": "H2-05",
+      "query": "csv",
+      "note": "扩展名命中不回归",
+      "expectedTop1": "data/export.csv",
+      "actualTop1": "data/export.csv",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "data/export.csv",
+          "score": 8,
+          "why": "扩展名:csv"
+        }
+      ]
+    },
+    {
+      "id": "H2-06",
+      "query": "lru",
+      "note": "字面精确不回归",
+      "expectedTop1": "src/cache/lru.js",
+      "actualTop1": "src/cache/lru.js",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "src/cache/lru.js",
+          "score": 15,
+          "why": "文件名精确:lru"
+        }
+      ]
+    },
+    {
+      "id": "H2-07",
+      "query": "build",
+      "note": "字面精确不回归",
+      "expectedTop1": "scripts/build.sh",
+      "actualTop1": "scripts/build.sh",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "scripts/build.sh",
+          "score": 15,
+          "why": "文件名精确:build"
+        }
+      ]
+    },
+    {
+      "id": "H2-08",
+      "query": "readme",
+      "note": "字面精确不回归",
+      "expectedTop1": "README.md",
+      "actualTop1": "README.md",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "README.md",
+          "score": 15,
+          "why": "文件名精确:readme"
+        }
+      ]
+    },
+    {
+      "id": "H2-09",
+      "query": "index",
+      "note": "字面精确不回归",
+      "expectedTop1": "src/cache/index.js",
+      "actualTop1": "src/cache/index.js",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "path": "src/cache/index.js",
+          "score": 15,
+          "why": "文件名精确:index"
+        }
+      ]
+    },
+    {
+      "id": "H2-10",
+      "query": "sh",
+      "note": "扩展名同分短主干优先",
+      "expectedTop1": "scripts/test.sh",
+      "actualTop1": "scripts/test.sh",
+      "rank": 1,
+      "ok": true,
+      "failures": [],
+      "total": 2,
+      "top": [
+        {
+          "path": "scripts/test.sh",
+          "score": 8,
+          "why": "扩展名:sh"
+        },
+        {
+          "path": "scripts/build.sh",
+          "score": 8,
+          "why": "扩展名:sh"
+        }
+      ]
+    }
+  ]
+}

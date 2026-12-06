@@ -220,9 +220,10 @@ describe('AI Chat 限流重试提示', () => {
       'aiChatConvs',
       'aiChatWork',
       'aiChatTurnUsage',
+      'aiChatTaskStats',
       `${extractFn('restoreAiChatSub')}\nreturn restoreAiChatSub;`,
     ) as (...args: unknown[]) => () => void;
-    const restore = make($, { active: { title: '总结本页' } }, false, null);
+    const restore = make($, { active: { title: '总结本页' } }, false, null, null);
     sub.textContent = '模型繁忙，1.2s 后自动重试（1/3）';
     restore();
     expect(sub.textContent).toBe('总结本页');
@@ -240,17 +241,49 @@ describe('AI Chat 限流重试提示', () => {
       'aiChatConvs',
       'aiChatWork',
       'aiChatTurnUsage',
+      'aiChatTaskStats',
       `${extractFn('restoreAiChatSub')}\nreturn restoreAiChatSub;`,
     ) as (...args: unknown[]) => () => void;
-    const small = make($, { active: { title: '对话' } }, false, { prompt: 120, completion: 30 });
+    const small = make($, { active: { title: '对话' } }, false, { prompt: 120, completion: 30 }, null);
     small();
     expect(sub.textContent).toBe('对话 · 本轮 150 tokens');
-    const large = make($, { active: { title: '对话' } }, false, { prompt: 1800, completion: 200 });
+    const large = make($, { active: { title: '对话' } }, false, { prompt: 1800, completion: 200 }, null);
     large();
     expect(sub.textContent).toBe('对话 · 本轮 2.0k tokens');
-    const none = make($, { active: { title: '对话' } }, false, { prompt: 0, completion: 0 });
+    const none = make($, { active: { title: '对话' } }, false, { prompt: 0, completion: 0 }, null);
     none();
     expect(sub.textContent).toBe('对话');
+  });
+
+  it('S9 任务指标在状态行显示工具数、跳过数与轮次', () => {
+    const win = new Window({ url: 'http://localhost/' });
+    const doc = win.document;
+    const sub = doc.createElement('span');
+    sub.id = 'aiChatSub';
+    doc.body.appendChild(sub);
+    const $ = (id: string) => doc.getElementById(id);
+    const make = new Function(
+      '$',
+      'aiChatConvs',
+      'aiChatWork',
+      'aiChatTurnUsage',
+      'aiChatTaskStats',
+      `${extractFn('restoreAiChatSub')}\nreturn restoreAiChatSub;`,
+    ) as (...args: unknown[]) => () => void;
+    const restore = make(
+      $,
+      {
+        active: {
+          title: '分析文档',
+          taskStats: { budget: 10, rounds: 3, tools: 5, cacheHits: 1, repeatSkips: 1 },
+        },
+      },
+      true,
+      null,
+      null,
+    );
+    restore();
+    expect(sub.textContent).toBe('分析文档 · 工作模式 · 5 工具 / 2 跳过 · 3/10 轮');
   });
 });
 
@@ -274,6 +307,7 @@ describe('AI Chat 工作模式终答落条', () => {
       aiChatStreamEntry: { kind: 'ai', text: '我来帮你查看接口文档…' },
       aiChatRunning: true,
       aiChatWork: true,
+      aiChatSources: [], // S12b：done 分支会读引用来源，沙箱需注入空数组
     };
 
     const make = new Function(
@@ -291,7 +325,7 @@ describe('AI Chat 工作模式终答落条', () => {
       'restoreAiChatSub',
       'syncAiChatComposer',
       'syncAiChatButton',
-      `let { aiChatActiveId, aiChatConvs, aiConvUnread, aiChatStreamEntry, aiChatRunning, aiChatWork, aiChatTurnUsage } = state;
+      `let { aiChatActiveId, aiChatConvs, aiConvUnread, aiChatStreamEntry, aiChatRunning, aiChatWork, aiChatTurnUsage, aiChatSources } = state;
        ${extractFn('handleAiChatEvent')}
        return function (ev) {
          handleAiChatEvent(ev);
