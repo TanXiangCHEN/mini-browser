@@ -16,6 +16,10 @@ import {
   normalizeFormat,
   parseBlocks,
   safeFileName,
+  buildXlsx,
+  buildPptx,
+  buildXlsxDigest,
+  buildPptxDigest,
 } from "./index.mjs";
 
 const SAMPLE = [
@@ -48,6 +52,48 @@ function zipEntries(buf) {
     off += 46 + nameLen + buf.readUInt16LE(off + 30) + buf.readUInt16LE(off + 32);
   }
   return out;
+}
+
+/** 取出每个 zip 条目的原文（STORE 模式），供 OOXML 结构断言用 */
+function zipFiles(buf) {
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  const count = buf.readUInt16LE(eocd + 10);
+  let off = buf.readUInt32LE(eocd + 16);
+  const out = Object.create(null);
+  for (let i = 0; i < count; i += 1) {
+    const nameLen = buf.readUInt16LE(off + 28);
+    const extraLen = buf.readUInt16LE(off + 30);
+    const commentLen = buf.readUInt16LE(off + 32);
+    const local = buf.readUInt32LE(off + 42);
+    const name = buf.subarray(off + 46, off + 46 + nameLen).toString("utf8");
+    const lnl = buf.readUInt16LE(local + 26);
+    const lel = buf.readUInt16LE(local + 28);
+    const size = buf.readUInt32LE(local + 18);
+    out[name] = buf.subarray(local + 30 + lnl + lel, local + 30 + lnl + lel + size).toString("utf8");
+    off += 46 + nameLen + extraLen + commentLen;
+  }
+  return out;
+}
+
+/** 轻量 XML 良构检查：只配平标签，零依赖，避免把 happy-dom 带进主进程源码 */
+function assertXmlWellFormed(text, name) {
+  const body = String(text)
+    .replace(/<\?[\s\S]*?\?>/g, "")
+    .replace(/<!--[\s\S]*?-->/g, "");
+  const stack = [];
+  const re = /<\/?([A-Za-z_][\w:.-]*)([^>]*?)(\/?)>/g;
+  let m;
+  while ((m = re.exec(body)) !== null) {
+    const raw = m[0];
+    const tag = m[1];
+    if (raw.startsWith("</")) {
+      const top = stack.pop();
+      if (top !== tag) throw new Error(name + " 标签不配平：" + top + " / " + tag);
+    } else if (m[3] !== "/") {
+      stack.push(tag);
+    }
+  }
+  if (stack.length) throw new Error(name + " 未闭合标签：" + stack.join(","));
 }
 
 test("markdown：补标题/来源/日期，保留正文，不重复加 H1", () => {
@@ -226,6 +272,63 @@ test("service：PDF 渲染通道可用时产出合法 PDF Buffer", async () => {
     assert.ok(existsSync(r.path));
     assert.match(receivedHtml, /项目小结/);
     assert.match(readFileSync(r.path, "latin1"), /^%PDF-/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("xlsx：zip 结构与 OOXML 合法，公式样式文本不写 <f>", () => {
+  const md = "# 季度总结\n\n| 项目 | 数值 |\n|---|---|\n| =HYPERLINK(x) | 12 |\n| +cmd | 34 |\n";
+  const buf = buildXlsx({ markdown: md });
+  const names = zipEntries(buf).map((e) => e.name);
+  for (const key of ["[Content_Types].xml", "_rels/.rels", "xl/workbook.xml", "xl/styles.xml", "xl/worksheets/sheet1.xml"])
+    assert.ok(names.includes(key), "缺少 xlsx 条目：" + key);
+  const files = zipFiles(buf);
+  for (const [name, text] of Object.entries(files)) assertXmlWellFormed(text, name);
+  const sheet = files["xl/worksheets/sheet1.xml"];
+  assert.equal(/<f[ >]/.test(sheet), false, "不允许写公式");
+  assert.ok(sheet.includes("&apos;=HYPERLINK"), "公式样式文本应前置单引号并转义");
+  assert.ok(sheet.includes("t=\"inlineStr\""), "单元格应使用 inlineStr");
+  assert.ok(buildXlsxDigest({ markdown: md }).includes("HYPERLINK"), "摘要应含表格文本");
+});
+
+test("pptx：zip 结构与 OOXML 合法，无外链 / 媒体 / 宏", () => {
+  const md = "# 第一季度\n\n- 第一点\n- 第二点\n\n## 第二页\n\n- 第三点\n";
+  const buf = buildPptx({ markdown: md, title: "汇报" });
+  const names = zipEntries(buf).map((e) => e.name);
+  for (const key of [
+    "[Content_Types].xml", "_rels/.rels", "ppt/presentation.xml",
+    "ppt/slideMasters/slideMaster1.xml", "ppt/slideLayouts/slideLayout1.xml",
+    "ppt/theme/theme1.xml", "ppt/slides/slide1.xml", "ppt/slides/slide2.xml",
+  ])
+    assert.ok(names.includes(key), "缺少 pptx 条目：" + key);
+  const files = zipFiles(buf);
+  for (const [name, text] of Object.entries(files)) assertXmlWellFormed(text, name);
+  const all = Object.values(files).join("");
+  assert.equal(/TargetMode="External"/.test(all), false, "不允许外链");
+  assert.equal(names.some((n) => n.includes("ppt/media/")), false, "不允许媒体");
+  assert.equal(names.some((n) => n.includes("vbaProject")), false, "不允许宏");
+  const digest = buildPptxDigest({ markdown: md, title: "汇报" });
+  assert.ok(digest.includes("第一季度") && digest.includes("第二页"), "摘要应含页标题");
+});
+
+test("service：xlsx / pptx 落盘带正确 MIME，同名不覆盖", async () => {
+  const root = mkdtempSync(join(tmpdir(), "mb-docgen-office-"));
+  try {
+    const svc = createDocService({ workspacePath: () => root });
+    for (const [format, mime] of [
+      ["xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"],
+      ["pptx", "application/vnd.openxmlformats-officedocument.presentationml.presentation"],
+    ]) {
+      const r = await svc.saveDocument({ title: "办公文档", content: "# 标题\n\n| A | B |\n|---|---|\n| 1 | 2 |\n", format });
+      assert.equal(r.ok, true, r.error);
+      assert.equal(r.mime, mime);
+      assert.equal(readFileSync(r.path).subarray(0, 2).toString(), "PK");
+      const again = await svc.saveDocument({ title: "办公文档", content: "重复内容", format });
+      assert.equal(again.ok, true, again.error);
+      assert.notEqual(again.path, r.path, "同名不应覆盖");
+    }
+    assert.equal(normalizeFormat("exe"), null);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

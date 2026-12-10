@@ -4,5 +4,7 @@
  */
 export { buildMarkdown, guessTitle, normalizeText, safeFileName } from "./markdown.mjs";
 export { buildDocx, parseBlocks, zipStore } from "./docx.mjs";
+export { buildXlsx, buildXlsxDigest } from "./xlsx.mjs";
+export { buildPptx, buildPptxDigest } from "./pptx.mjs";
 export { buildHtmlDocument, renderDocPdf } from "./pdf.mjs";
 export { createDocService, DOC_FORMATS, normalizeFormat } from "./service.mjs";

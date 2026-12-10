@@ -451,13 +451,17 @@ export const DOC_TOOL_DEFS = [
     function: {
       name: "doc_save",
       description:
-        "把内容保存为本地文档（md/docx/pdf）到工作空间；不覆盖同名文件。内容用 Markdown 写，title 作文件名。",
+        "把内容保存为本地文档（md/docx/pdf/xlsx/pptx）到工作空间；不覆盖同名文件。内容用 Markdown 写，title 作文件名；xlsx 取 Markdown 表格，pptx 取标题与列表。",
       parameters: {
         type: "object",
         properties: {
           title: { type: "string", description: "文档标题与文件名" },
           content: { type: "string", description: "Markdown 正文" },
-          format: { type: "string", enum: ["md", "docx", "pdf"], description: "默认 md" },
+          format: {
+            type: "string",
+            enum: ["md", "docx", "pdf", "xlsx", "pptx"],
+            description: "默认 md",
+          },
           tags: { type: "array", items: { type: "string" }, description: "可选参考来源" },
         },
         required: ["title", "content"],

@@ -27,6 +27,13 @@ const TASK_STATUSES = new Set([
 ]);
 /** 闸终态：确认卡片结束后从 waiting 回到 running / done，不允许永久等待 */
 const GATE_TERMINALS = new Set(["OK", "ALLOWED", "REJECT", "REJECTED", "EXPIRED", "TIMEOUT", "ABORTED"]);
+/** P3-B：导入包里的运行态在本机没有活会话，一律落回 planning */
+const ACTIVE_IMPORT_STATUSES = new Set(["running", "paused", "waiting"]);
+function normalizeImportStatus(status) {
+  const s = String(status || "");
+  if (!TASK_STATUSES.has(s) || ACTIVE_IMPORT_STATUSES.has(s)) return "planning";
+  return s;
+}
 
 let seq = 0;
 function nextId() {
@@ -193,6 +200,66 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
     activeId = id;
     emit({ type: "conversations-changed", activeId, conversations: brief() });
     return { ok: true, id, title: safeTitle };
+  }
+
+  /**
+   * P3-B：从任务包导入。始终生成新 id，不恢复运行态，不自动绑定工作目录。
+   * 只恢复可见文本与任务元信息；产物清单只用于提示，不重建产物。
+   */
+  function importConversation(input = {}) {
+    ensure();
+    if (list.size >= MAX_CONVERSATIONS)
+      return { ok: false, code: "MAX_REACHED", error: `最多同时开 ${MAX_CONVERSATIONS} 段对话` };
+    const active = list.get(activeId);
+    if (active?.session?.state?.().running)
+      return { ok: false, error: "当前对话正在执行，先停止再导入" };
+
+    const id = nextId();
+    const title = clampTitle(input.title || "导入的对话");
+    const createdAt = Number(input.createdAt) || Date.now();
+    const status = normalizeImportStatus(input.status);
+    const turns = Array.isArray(input.turns) ? input.turns : [];
+    const taskGroup = String(input.taskGroup ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 40);
+    const tags = Array.isArray(input.tags)
+      ? input.tags
+          .slice(0, 6)
+          .map((t) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, 20))
+          .filter(Boolean)
+      : [];
+    const workspaceName = String(input.workspaceName || "");
+    list.set(id, {
+      id,
+      title,
+      session: makeSession(id, turns),
+      createdAt,
+      status,
+      stopped: false,
+      taskGroup,
+      tags,
+      workspaceName: workspaceName ? workspaceName + " · 需重选工作区" : "",
+    });
+    const persisted = persist("importInto", {
+      id,
+      title,
+      createdAt,
+      status,
+      taskGroup,
+      tags,
+      turns,
+    });
+    activeId = id;
+    emit({ type: "conversations-changed", activeId, conversations: brief() });
+    return {
+      ok: true,
+      id,
+      title,
+      status,
+      kept: Number(persisted?.kept) || turns.length,
+      persisted: !!persisted,
+    };
   }
 
   /** 切换对话：目标必须存在，且当前对话不能在执行 */
@@ -364,6 +431,7 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
 
   return {
     create,
+    importConversation,
     switchTo,
     rename,
     patch,

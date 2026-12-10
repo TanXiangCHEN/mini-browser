@@ -17,8 +17,8 @@
  *
  * 与 p1/register.mjs 同款依赖注入：模块可被纯 Node 导入自检，不直接 require electron。
  */
-import { join } from "node:path";
-import { mkdirSync, writeFileSync, unlinkSync, existsSync, readdirSync, statSync } from "node:fs";
+import { basename, join } from "node:path";
+import { mkdirSync, writeFileSync, readFileSync, copyFileSync, unlinkSync, existsSync, readdirSync, statSync } from "node:fs";
 import { execFile, spawn } from "node:child_process";
 import { TRANSCRIBE_CODE } from "../cli/deps.mjs";
 import { createVoiceWorker } from "./voice-worker.mjs";
@@ -34,6 +34,8 @@ import { createTurnFileStore } from "./turn-files.mjs";
 import { registerLocalFiles } from "./local-files.mjs";
 import { registerWorkspace } from "./workspace.mjs";
 import { registerDocgen } from "./docgen-wire.mjs";
+import { buildXlsxDigest, buildPptxDigest } from "./docgen/index.mjs";
+import { createFileArtifactRegistry } from "./file-artifacts.mjs";
 import { createProbe } from "../cli/probe.mjs";
 import { createRegistry } from "../cli/registry.mjs";
 import { createSources } from "../cli/sources.mjs";
@@ -52,6 +54,7 @@ import { createAutomationStore, AUTOMATION_ORIGIN } from "../automation/store.mj
 import { publicAutomationJob } from "./automation-tools.mjs";
 import { createNotifier } from "./notify.mjs";
 import { projectDelegateResult } from "./delegate.mjs";
+import { buildPack, serializePack, parsePack } from "./task-pack.mjs";
 import { createMemoryStore, flushFromMessages } from "../memory/store.mjs";
 import { createDependencyManager } from "../cli/deps.mjs";
 import { createMcpServers } from "../cli/mcp-servers.mjs";
@@ -110,6 +113,14 @@ export function registerAiChat({
   // P0-B：惰性取工作台产物区，避免 registerAiChat 早于 setupWorkbench 的初始化顺序问题。
   const artifactBridge = createArtifactBridge({ artifacts, log });
 
+  // P3-A2：xlsx/pptx 等二进制产物的文件映射只存在于主进程，渲染层只拿 artifactId。
+  let fileArtifacts = null;
+  try {
+    fileArtifacts = createFileArtifactRegistry({ userDataDir, log });
+  } catch (e) {
+    log("产物文件登记不可用：" + (e?.message || e));
+  }
+
   /** 产物事件只带 id 与元信息，不带正文；按来源窗口定向投递 */
   function emitArtifact({ convId, windowId, artifactId, title, kind, source, turnId, truncated }) {
     const ev = {
@@ -128,6 +139,34 @@ export function registerAiChat({
     }
     for (const id of windows.allIds?.() || [])
       windows.send(id, "omnibox:aichat-event", { ...ev, windowId: id });
+  }
+
+  /** P3-A2：二进制文档只登记文本摘要；文件本体由主进程私有表按 artifactId 管理 */
+  function docArtifactProjection({ format = "", content = "", title = "", source = "" } = {}) {
+    const f = String(format || "");
+    if (f !== "xlsx" && f !== "pptx") return { content, source };
+    return {
+      content: f === "xlsx"
+        ? buildXlsxDigest({ markdown: content })
+        : buildPptxDigest({ markdown: content, title }),
+      source: source + ":" + f,
+    };
+  }
+
+  function attachBinaryFile({ artifactId, convId, r = {} }) {
+    if (!artifactId || !fileArtifacts || !r?.ok) return;
+    try {
+      fileArtifacts.register({
+        artifactId,
+        convId,
+        path: String(r.path || ""),
+        name: String(r.name || basename(String(r.path || "产物"))),
+        mime: String(r.mime || "application/octet-stream"),
+        bytes: Number(r.bytes) || 0,
+      });
+    } catch (e) {
+      log("二进制产物登记失败：" + (e?.message || e));
+    }
   }
 
   const config = createAiChatConfig({ dir: join(userDataDir(), "aichat"), onLog: log });
@@ -250,24 +289,32 @@ export function registerAiChat({
           const convId = String(args.convId || "");
           if (!convId) return;
           const title = String(args.title || r.fileName || "AI 文档").slice(0, 120);
+          const proj = docArtifactProjection({
+            format: r.format || args.format,
+            content: args.content,
+            title,
+            source: "doc_export",
+          });
           const ar = artifactBridge.record({
             convId,
             title,
             kind: "report",
-            content: args.content,
-            source: "doc_export",
-            sourceLabel: "doc_export",
+            content: proj.content,
+            source: proj.source,
+            sourceLabel: proj.source,
           });
-          if (ar.ok)
+          if (ar.ok) {
+            attachBinaryFile({ artifactId: ar.artifactId, convId, r });
             emitArtifact({
               convId,
               windowId: args.windowId,
               artifactId: ar.artifactId,
               title,
               kind: "report",
-              source: "doc_export",
+              source: proj.source,
               truncated: ar.truncated,
             });
+          }
         },
         log,
       });
@@ -626,17 +673,35 @@ export function registerAiChat({
       factory: ({ onEvent, initialTurns, convId }) => {
         // P0-B：产物归属到当前对话；事件经 ConversationSet 自动补 convId。
         const recordArtifact = (payload = {}) => {
-          const r = artifactBridge.record({ convId, ...payload });
-          if (r.ok)
+          const proj = docArtifactProjection({
+            format: payload.format,
+            content: payload.content,
+            title: String(payload.title || ""),
+            source: payload.source || "",
+          });
+          const r = artifactBridge.record({
+            convId,
+            ...payload,
+            content: proj.content,
+            source: proj.source,
+            sourceLabel: proj.source,
+          });
+          if (r.ok) {
+            attachBinaryFile({
+              artifactId: r.artifactId,
+              convId,
+              r: { ok: true, path: payload.filePath, name: payload.fileName, mime: payload.mime, bytes: payload.bytes },
+            });
             onEvent({
               type: "artifact",
               artifactId: r.artifactId,
               title: String(payload.title || "").slice(0, 120),
               kind: payload.kind || "report",
-              source: payload.source || "",
+              source: proj.source,
               turnId: payload.turnId || "",
               truncated: !!r.truncated,
             });
+          }
           return r;
         };
         // P2-A：委派状态按对话隔离；manager 受控 API 通过惰性回调取，启动闸复用同一 cliGate。
@@ -875,14 +940,29 @@ export function registerAiChat({
           docSave: docgen
             ? async (args = {}) => {
                 const r = await docgen.save(args);
-                if (r?.ok)
-                  recordArtifact({
-                    title: String(args.title || r.fileName || "AI 文档").slice(0, 120),
-                    kind: "report",
-                    content: args.content,
-                    source: "doc_save",
-                    sourceLabel: "doc_save",
-                  });
+                if (!r?.ok) return r;
+                const ar = recordArtifact({
+                  title: String(args.title || r.fileName || "AI 文档").slice(0, 120),
+                  kind: "report",
+                  content: args.content,
+                  format: r.format || args.format,
+                  filePath: r.path,
+                  fileName: r.name,
+                  mime: r.mime,
+                  bytes: r.bytes,
+                  source: "doc_save",
+                  sourceLabel: "doc_save",
+                });
+                // P3-A2：二进制文档只回文件名与 id，绝不把 path 回给模型
+                if (r.format === "xlsx" || r.format === "pptx")
+                  return {
+                    ok: true,
+                    format: r.format,
+                    name: r.name,
+                    bytes: r.bytes,
+                    mime: r.mime,
+                    artifactId: ar?.artifactId || "",
+                  };
                 return r;
               }
             : undefined,
@@ -1249,6 +1329,130 @@ export function registerAiChat({
         : { ok: false, code: "NOT_FOUND" };
     }),
   );
+  // ---- P3-B：任务包导出 / 导入。路径只由主进程的系统对话框产生 ----
+  registerUiHandler(
+    "aichat:pack-export",
+    uiHandler(async ({ convId } = {}, windowId) => {
+      const id = artifactConv(windowId, convId);
+      if (!id) return { ok: false, code: "NOT_FOUND" };
+      if (!dialog?.showSaveDialog || !getWin)
+        return { ok: false, code: "DIALOG_UNAVAILABLE" };
+      const summary = convHistory?.exportSummary?.(id) || { id, title: "AI 对话" };
+      const turns = convSetFor(windowId)?.historyFor(id)?.turns || [];
+      const listed = artifactBridge.list({ convId: id });
+      const pack = buildPack({
+        conv: { summary, turns },
+        artifacts: listed?.ok ? listed.items || [] : [],
+      });
+      const ser = serializePack(pack);
+      if (!ser.ok) return ser;
+      const res = await dialog.showSaveDialog(getWin() || undefined, {
+        title: "导出 AI 任务包",
+        defaultPath: "AI-任务包.aichatpack",
+        filters: [{ name: "AI 任务包", extensions: ["aichatpack"] }],
+        properties: ["showOverwriteConfirmation"],
+      });
+      if (res.canceled || !res.filePath) return { ok: true, canceled: true };
+      try {
+        writeFileSync(res.filePath, ser.text, { mode: 0o600 });
+      } catch (e) {
+        return { ok: false, error: String(e?.message || e).slice(0, 200) };
+      }
+      return {
+        ok: true,
+        name: basename(res.filePath),
+        bytes: ser.bytes,
+        skipped: pack.skipped,
+      };
+    }),
+  );
+  registerUiHandler(
+    "aichat:pack-import",
+    uiHandler(async (_arg, windowId) => {
+      const set = convSetFor(windowId);
+      if (!set) return { ok: false, code: "NO_SESSION" };
+      if (!dialog?.showOpenDialog || !getWin)
+        return { ok: false, code: "DIALOG_UNAVAILABLE" };
+      const res = await dialog.showOpenDialog(getWin() || undefined, {
+        title: "导入 AI 任务包",
+        filters: [{ name: "AI 任务包", extensions: ["aichatpack", "json"] }],
+        properties: ["openFile"],
+      });
+      if (res.canceled || !res.filePaths?.length) return { ok: true, canceled: true };
+      let parsed;
+      try {
+        parsed = parsePack(readFileSync(res.filePaths[0]));
+      } catch (e) {
+        return { ok: false, code: "READ_FAILED", error: String(e?.message || e).slice(0, 200) };
+      }
+      if (!parsed.ok) return parsed;
+      const imported = set.importConversation(parsed.value.conversation);
+      if (!imported.ok) return imported;
+      const wid = Number(windowId);
+      if (Number.isFinite(wid) && wid > 0)
+        windows.send(wid, "omnibox:aichat-event", {
+          type: "notice",
+          code: "PACK_IMPORTED",
+          convId: imported.id,
+          kept: imported.kept,
+          windowId: wid,
+        });
+      return {
+        ok: true,
+        convId: imported.id,
+        title: imported.title,
+        status: imported.status,
+        kept: imported.kept,
+        artifactCount: parsed.value.artifacts.length,
+      };
+    }),
+  );
+
+  // ---- P3-A2：二进制产物的本机文件动作。只传 artifactId，路径不出主进程 ----
+  registerUiHandler(
+    "aichat:artifact-open-folder",
+    uiHandler(async ({ convId, id } = {}, windowId) => {
+      const taskId = artifactConv(windowId, convId);
+      if (!taskId) return { ok: false, code: "NOT_FOUND" };
+      const resolved = fileArtifacts?.resolve(id, taskId) || { ok: false, code: "NOT_FOUND" };
+      if (!resolved.ok) return resolved;
+      try {
+        const { shell } = await import("electron");
+        shell.showItemInFolder(resolved.path);
+        return { ok: true, name: resolved.name };
+      } catch (e) {
+        return { ok: false, code: "SHELL_UNAVAILABLE", error: String(e?.message || e).slice(0, 200) };
+      }
+    }),
+  );
+  registerUiHandler(
+    "aichat:artifact-save-file",
+    uiHandler(async ({ convId, id } = {}, windowId) => {
+      const taskId = artifactConv(windowId, convId);
+      if (!taskId) return { ok: false, code: "NOT_FOUND" };
+      const resolved = fileArtifacts?.resolve(id, taskId) || { ok: false, code: "NOT_FOUND" };
+      if (!resolved.ok) return resolved;
+      if (!dialog?.showSaveDialog || !getWin) return { ok: false, code: "DIALOG_UNAVAILABLE" };
+      const ext = String(resolved.name || "").split(".").pop().toLowerCase();
+      const res = await dialog.showSaveDialog(getWin() || undefined, {
+        title: "另存产物文件",
+        defaultPath: resolved.name,
+        filters: [
+          { name: (ext ? ext.toUpperCase() : "文件") + " 文件", extensions: [ext || "*"] },
+          { name: "所有文件", extensions: ["*"] },
+        ],
+        properties: ["showOverwriteConfirmation"],
+      });
+      if (res.canceled || !res.filePath) return { ok: true, canceled: true };
+      try {
+        copyFileSync(resolved.path, res.filePath);
+        return { ok: true, name: basename(res.filePath) };
+      } catch (e) {
+        return { ok: false, error: String(e?.message || e).slice(0, 200) };
+      }
+    }),
+  );
+
   /**
    * 对话回退：按可见轮次下标截断会话。running 中由 session 拒绝；
    * 持久化由 conversations.mjs 监听 rollback 事件整段替换，UI 由同事件重放日志。

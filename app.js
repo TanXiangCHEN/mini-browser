@@ -15865,6 +15865,20 @@ function renderAiConvBar() {
   add.title = '新建对话';
   add.textContent = '+';
   actions.appendChild(add);
+  const packExport = document.createElement('button');
+  packExport.className = 'icon-btn';
+  packExport.type = 'button';
+  packExport.id = 'aiConvPackExport';
+  packExport.title = '导出当前对话为任务包（本机 JSON，不含产物正文）';
+  packExport.textContent = '⇩';
+  actions.appendChild(packExport);
+  const packImport = document.createElement('button');
+  packImport.className = 'icon-btn';
+  packImport.type = 'button';
+  packImport.id = 'aiConvPackImport';
+  packImport.title = '从本机任务包导入对话（生成新对话）';
+  packImport.textContent = '⇧';
+  actions.appendChild(packImport);
   const full = document.createElement('button');
   full.className = 'icon-btn' + (aiChatFullscreen ? ' on' : '');
   full.type = 'button';
@@ -15892,6 +15906,8 @@ function renderAiConvBar() {
     void removeAiConversation(chip.dataset.id);
   });
   add.addEventListener('click', () => void createAiConversation({ showHome: false }));
+  packExport.addEventListener('click', () => void exportAiPack());
+  packImport.addEventListener('click', () => void importAiPack());
   full.addEventListener('click', () => toggleAiChatFullscreen());
   // 单测会把本函数抠到隔离沙箱里跑，缺失的历史栏渲染钩子要可降级
   if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
@@ -15961,6 +15977,51 @@ async function createAiConversation(opts = {}) {
     if (input) input.focus({ preventScroll: true });
   } catch (e) {
     toast('新建失败：' + (e?.message || e));
+  }
+}
+
+/** P3-B：任务包导出 / 导入。路径与文件读写都在主进程，这里只传 convId。 */
+async function exportAiPack() {
+  const api = window.omnibox;
+  if (!api || typeof api.aiChatPackExport !== 'function') {
+    toast('Web 演示：任务包导出仅在桌面端可用');
+    return;
+  }
+  try {
+    const r = await api.aiChatPackExport(aiChatActiveId);
+    if (!r) return;
+    if (r.ok === false) {
+      toast('导出失败：' + String(r.code || r.error || '未知原因'));
+      return;
+    }
+    if (r.canceled) return;
+    const skipped = Number(r.skipped?.turns || 0) + Number(r.skipped?.artifacts || 0);
+    toast('已导出 ' + String(r.name || '任务包') + (skipped ? ' · 跳过 ' + skipped + ' 条' : ''));
+  } catch (e) {
+    toast('导出失败：' + (e?.message || e));
+  }
+}
+
+async function importAiPack() {
+  const api = window.omnibox;
+  if (!api || typeof api.aiChatPackImport !== 'function') {
+    toast('Web 演示：任务包导入仅在桌面端可用');
+    return;
+  }
+  try {
+    const r = await api.aiChatPackImport();
+    if (!r) return;
+    if (r.ok === false) {
+      toast('导入失败：' + String(r.code || r.error || '未知原因'));
+      return;
+    }
+    if (r.canceled) return;
+    await refreshAiChatConvs();
+    await loadActiveConversation();
+    renderAiChatLog();
+    toast('已导入「' + String(r.title || '对话') + '」· 请重新选择工作区');
+  } catch (e) {
+    toast('导入失败：' + (e?.message || e));
   }
 }
 
@@ -16652,7 +16713,7 @@ function buildAiDocExportBtn(text, entry) {
         if (picked.canceled) return;
         payload.targetPath = picked.path;
         const ext = String(picked.path || '').split('.').pop().toLowerCase();
-        if (ext === 'docx' || ext === 'pdf') payload.format = ext;
+        if (['docx', 'pdf', 'xlsx', 'pptx'].includes(ext)) payload.format = ext;
       }
       const r = await api.aiChatDocExport(payload);
       if (!r?.ok) {
@@ -16669,7 +16730,13 @@ function buildAiDocExportBtn(text, entry) {
     if (menu) { closeMenu(); return; }
     menu = document.createElement('div');
     menu.className = 'ai-doc-menu';
-    for (const [label, format] of [['Markdown (.md)', 'md'], ['Word (.docx)', 'docx'], ['PDF (.pdf)', 'pdf']]) {
+    for (const [label, format] of [
+      ['Markdown (.md)', 'md'],
+      ['Word (.docx)', 'docx'],
+      ['PDF (.pdf)', 'pdf'],
+      ['Excel (.xlsx)', 'xlsx'],
+      ['PowerPoint (.pptx)', 'pptx'],
+    ]) {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = label;
@@ -17418,6 +17485,10 @@ function aiArtifactSource(it) {
 function aiArtifactVersionCount(it) {
   return Math.max(1, Number(it?.versions?.length) || Number(it?.versionCount) || 1);
 }
+/** P3-A2：二进制产物只有文本摘要，动作走主进程文件登记 */
+function aiBinaryArtifact(it) {
+  return /^doc_save:(xlsx|pptx)$/.test(aiArtifactSource(it));
+}
 
 async function renderAiArtifactPanel() {
   const box = $('aiArtifactPanel');
@@ -17488,11 +17559,24 @@ async function renderAiArtifactPanel() {
       preview.type = 'button';
       preview.dataset.artifactPreview = String(it.id || '');
       preview.textContent = '预览';
+      const binary = aiBinaryArtifact(it);
       const save = document.createElement('button');
       save.type = 'button';
-      save.dataset.artifactExport = String(it.id || '');
-      save.textContent = '另存为';
+      if (binary) {
+        save.dataset.artifactSaveFile = String(it.id || '');
+        save.textContent = '另存文件';
+      } else {
+        save.dataset.artifactExport = String(it.id || '');
+        save.textContent = '另存为';
+      }
       actions.append(preview, save);
+      if (binary) {
+        const open = document.createElement('button');
+        open.type = 'button';
+        open.dataset.artifactOpenFolder = String(it.id || '');
+        open.textContent = '打开文件夹';
+        actions.appendChild(open);
+      }
       if (aiArtifactTab === 'changes') {
         for (const [action, label] of [['accept', '接受'], ['reject', '拒绝']]) {
           const b = document.createElement('button');
@@ -17537,7 +17621,12 @@ async function previewAiArtifact(id) {
       box.textContent = '预览不可用：' + String(r?.code || r?.error || '未知错误');
       return;
     }
+    const item = aiArtifactItems.find((x) => String(x.id) === String(id));
+    const banner = aiBinaryArtifact(item)
+      ? '二进制产物 · 以下为文本摘要，请用「另存文件」打开原文件\n\n'
+      : '';
     box.textContent =
+      banner +
       String(r.content || '') +
       (r.truncated ? '\n\n…（已截断，请用「另存为」查看完整内容）' : '');
   } catch (e) {
@@ -17578,6 +17667,41 @@ async function exportAiArtifact(id, title) {
     toast(r && r.ok !== false ? '已另存为' : '另存失败：' + String(r?.error || '写入失败'));
   } catch (e) {
     toast('另存失败：' + (e?.message || e));
+  }
+}
+
+/** P3-A2：二进制产物文件动作，渲染层只传 artifactId，路径不落地到 JS */
+async function saveBinaryArtifact(id) {
+  try {
+    const api = window.omnibox;
+    if (typeof api?.aiArtifactSaveFile !== 'function') {
+      toast('当前环境不支持另存产物文件');
+      return;
+    }
+    const r = await api.aiArtifactSaveFile(aiChatActiveId, id);
+    if (!r) return;
+    if (r.ok === false) {
+      toast('另存失败：' + String(r.code || r.error || '未知原因'));
+      return;
+    }
+    if (!r.canceled) toast('已另存 ' + String(r.name || '文件'));
+  } catch (e) {
+    toast('另存失败：' + (e?.message || e));
+  }
+}
+
+async function openArtifactFolder(id) {
+  try {
+    const api = window.omnibox;
+    if (typeof api?.aiArtifactOpenFolder !== 'function') {
+      toast('当前环境不支持打开文件夹');
+      return;
+    }
+    const r = await api.aiArtifactOpenFolder(aiChatActiveId, id);
+    if (!r) return;
+    if (r.ok === false) toast('打开失败：' + String(r.code || r.error || '未知原因'));
+  } catch (e) {
+    toast('打开失败：' + (e?.message || e));
   }
 }
 
@@ -19670,6 +19794,16 @@ function renderAiChatPanel(body) {
     const review = e.target.closest('[data-artifact-review]');
     if (review) {
       void reviewAiArtifact(review.dataset.id, review.dataset.artifactReview);
+      return;
+    }
+    const saveFile = e.target.closest('[data-artifact-save-file]');
+    if (saveFile) {
+      void saveBinaryArtifact(saveFile.dataset.artifactSaveFile);
+      return;
+    }
+    const openFolder = e.target.closest('[data-artifact-open-folder]');
+    if (openFolder) {
+      void openArtifactFolder(openFolder.dataset.artifactOpenFolder);
       return;
     }
     const exp = e.target.closest('[data-artifact-export]');

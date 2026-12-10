@@ -338,6 +338,73 @@ export function createConversationStore({
     return { ok: true };
   }
 
+  /** P3-B：导出用的元信息投影；完整路径只留目录名，不进任务包 */
+  function exportSummary(id) {
+    const key = String(id || "");
+    const row = db
+      .prepare(
+        "SELECT id,title,createdAt,updatedAt,status,taskGroup,tags,workspaceRef FROM convs WHERE id=?",
+      )
+      .get(key);
+    if (!row) return null;
+    let tags = [];
+    try {
+      const parsed = JSON.parse(row.tags || "[]");
+      if (Array.isArray(parsed)) tags = parsed;
+    } catch {
+      tags = [];
+    }
+    return {
+      id: row.id,
+      title: String(row.title || ""),
+      createdAt: Number(row.createdAt) || 0,
+      updatedAt: Number(row.updatedAt) || 0,
+      status: STATUS_SET.has(row.status) ? row.status : "planning",
+      taskGroup: String(row.taskGroup || ""),
+      tags: tags.slice(0, MAX_TASK_TAGS).map((t) => String(t).slice(0, MAX_TASK_TAG_CHARS)),
+      workspaceName: row.workspaceRef ? basename(String(row.workspaceRef)) : "",
+    };
+  }
+
+  /** P3-B：导入为新对话。新 id 由调用方生成；工作区绝对路径不恢复。 */
+  function importInto(input = {}) {
+    const key = String(input.id || "");
+    if (!key) return { ok: false, code: "NO_ID" };
+    const title = String(input.title || "导入的对话").slice(0, 80) || "导入的对话";
+    const createdAt = Number(input.createdAt) || now();
+    const status = STATUS_SET.has(String(input.status || "")) ? String(input.status) : "planning";
+    const taskGroup = String(input.taskGroup ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_TASK_GROUP_CHARS);
+    const tags = (Array.isArray(input.tags) ? input.tags : [])
+      .slice(0, MAX_TASK_TAGS)
+      .map((t) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_TASK_TAG_CHARS))
+      .filter(Boolean);
+    const at = now();
+    // 单事务内直接写 SQL：不再调用 upsertConv / replaceTurns，避免嵌套事务（node:sqlite 不支持）
+    tx(() => {
+      db.prepare(
+        "INSERT INTO convs (id,title,createdAt,updatedAt,workEnabled,turnCount,status,taskGroup,tags,workspaceRef) " +
+          "VALUES (?,?,?,?,0,0,?,?,?,'') " +
+          "ON CONFLICT(id) DO UPDATE SET title=excluded.title, updatedAt=excluded.updatedAt, " +
+          "status=excluded.status, taskGroup=excluded.taskGroup, tags=excluded.tags",
+      ).run(key, title, createdAt, at, status, taskGroup, JSON.stringify(tags));
+      db.prepare("DELETE FROM turns WHERE convId=?").run(key);
+      const ins = db.prepare("INSERT INTO turns (convId,seq,role,text) VALUES (?,?,?,?)");
+      let kept = 0;
+      let chars = 0;
+      for (const t of Array.isArray(input.turns) ? input.turns : []) {
+        const screened = screenTurnText(t?.text);
+        if (!screened.ok) continue;
+        if (kept >= maxTurns || chars + screened.text.length > maxTotalChars) break;
+        ins.run(key, kept, t.role === "user" ? "user" : "assistant", screened.text);
+        chars += screened.text.length;
+        kept += 1;
+      }
+      db.prepare("UPDATE convs SET turnCount=?, updatedAt=? WHERE id=?").run(kept, at, key);
+    });
+    prune();
+    return { ok: true, kept: Number(db.prepare("SELECT turnCount FROM convs WHERE id=?").get(key)?.turnCount) || 0 };
+  }
+
   function stats() {
     return {
       conversations: Number(db.prepare("SELECT COUNT(*) AS n FROM convs").get()?.n || 0),
@@ -357,6 +424,8 @@ export function createConversationStore({
     replaceTurns,
     list,
     get,
+    exportSummary,
+    importInto,
     remove,
     clear,
     stats,

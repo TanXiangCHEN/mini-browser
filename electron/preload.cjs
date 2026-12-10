@@ -246,6 +246,9 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatArtifactList: (convId) => ipcRenderer.invoke('aichat:artifact-list', { convId }),
   aiChatArtifactPreview: (convId, id, limit) =>
     ipcRenderer.invoke('aichat:artifact-preview', { convId, id, limit }),
+  // P3-B：任务包导出 / 导入（路径只由主进程系统对话框产生）
+  aiChatPackExport: (convId) => ipcRenderer.invoke('aichat:pack-export', { convId }),
+  aiChatPackImport: () => ipcRenderer.invoke('aichat:pack-import', {}),
   // P1-A1：本地提示词技能（写入 / 开关 / 只读预览；不碰执行面）
   aiLocalSkillList: () => ipcRenderer.invoke('aichat:local-skill-list'),
   aiLocalSkillCreate: (payload) => ipcRenderer.invoke('aichat:local-skill-create', payload || {}),
@@ -262,6 +265,11 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiProjectContext: () => ipcRenderer.invoke('aichat:project-context'),
   aiChatArtifactReview: (convId, id, action, note) =>
     ipcRenderer.invoke('aichat:artifact-review', { convId, id, action, note }),
+  // P3-A2：二进制产物文件动作，渲染层只传 artifactId
+  aiArtifactOpenFolder: (convId, id) =>
+    ipcRenderer.invoke('aichat:artifact-open-folder', { convId, id }),
+  aiArtifactSaveFile: (convId, id) =>
+    ipcRenderer.invoke('aichat:artifact-save-file', { convId, id }),
   aiChatRollback: (turnIndex, convId) => ipcRenderer.invoke('aichat:rollback', { turnIndex, convId }),
   aiChatCompact: (convId) => ipcRenderer.invoke('aichat:compact', { convId }),
   aiChatDistill: (payload) => ipcRenderer.invoke('aichat:distill', payload || {}),

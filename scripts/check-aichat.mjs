@@ -127,6 +127,15 @@ import {
   MAX_TURNS,
   MAX_TURN_CHARS,
 } from '../electron/aichat/conv-store.mjs';
+import {
+  PACK_MAGIC,
+  buildPack,
+  serializePack,
+  parsePack,
+  normalizeImportedStatus,
+} from '../electron/aichat/task-pack.mjs';
+import { createFileArtifactRegistry } from '../electron/aichat/file-artifacts.mjs';
+import { buildXlsxDigest, buildPptxDigest } from '../electron/aichat/docgen/index.mjs';
 import { registerAiChat } from '../electron/aichat/wire.mjs';
 import {
   registerLocalFiles,
@@ -5599,7 +5608,7 @@ check('P0-B 桥接：list 只按 taskId 过滤，review 动作白名单', () => 
 check('P0-B 静态接线：docSave / patch / preload / UI / main 惰性引用全部就位', () => {
   const wire = read('electron/aichat/wire.mjs');
   if (!wire.includes('convId: id')) throw new Error('factory 未传 convId');
-  if (!wire.includes('artifactBridge.record({ convId, ...payload })'))
+  if (!/artifactBridge\.record\(\{\s*convId,\s*\.\.\.payload/.test(wire))
     throw new Error('docSave 未走产物登记');
   if (!wire.includes('convId: task.convId') || !wire.includes('source: "apply_patch"'))
     throw new Error('补丁 commit 未登记产物');
@@ -6069,6 +6078,142 @@ check('P2 接线：manager 暴露 4 个受控方法，IPC handler 仍保留', ()
     if (!src.includes(key)) throw new Error('缺少 ' + key);
   for (const ipc of ['manager:start', 'manager:stop', 'manager:status', 'manager:summary'])
     if (!src.includes('register("' + ipc + '"')) throw new Error('IPC 回退：' + ipc);
+});
+
+check('P3-B 任务包只带白名单字段，敏感消息整条跳过', () => {
+  const pack = buildPack({
+    conv: {
+      summary: { title: '调研', status: 'done', tags: ['a'], workspaceName: 'D:/secret/proj' },
+      turns: [
+        { role: 'user', text: '正常问题' },
+        { role: 'assistant', text: 'password=abc12345' },
+      ],
+    },
+    artifacts: [{ id: 'af-1', title: '报告', kind: 'report', status: 'pending', version: 1, content: '正文', sourceLabel: 'doc_save' }],
+  });
+  const text = serializePack(pack).text;
+  if (pack.skipped.turns !== 1) throw new Error('敏感消息未跳过');
+  if (text.includes('password=') || text.includes('af-1') || text.includes('正文') || text.includes('D:/secret'))
+    throw new Error('任务包泄漏路径 / 产物正文 / 敏感消息');
+  const art = pack.artifacts[0];
+  for (const k of ['id', 'content', 'path']) if (Object.prototype.hasOwnProperty.call(art, k)) throw new Error('产物清单带禁止字段');
+});
+
+check('P3-B 任务包严格校验：magic/version/字段/角色/敏感串', () => {
+  const base = buildPack({ conv: { summary: { title: 'x' }, turns: [{ role: 'user', text: 'hi' }] } });
+  if (parsePack(serializePack(base).text).ok !== true) throw new Error('合法包被拒');
+  if (parsePack(JSON.stringify({ ...base, magic: 'other' })).code !== 'BAD_MAGIC') throw new Error('magic 未拒');
+  if (parsePack(JSON.stringify({ ...base, version: 2 })).code !== 'BAD_VERSION') throw new Error('version 未拒');
+  if (parsePack(JSON.stringify({ ...base, id: 'c1' })).code !== 'BAD_PACK_FIELD') throw new Error('禁止字段未拒');
+  const bad = JSON.parse(serializePack(base).text);
+  bad.conversation.turns.push({ role: 'assistant', text: 'Bearer abcdefghijklmno' });
+  if (parsePack(JSON.stringify(bad)).code !== 'SENSITIVE_PACK') throw new Error('敏感包未拒');
+  bad.conversation.turns = [{ role: 'system', text: 'hi' }];
+  if (parsePack(JSON.stringify(bad)).code !== 'BAD_ROLE') throw new Error('非法 role 未拒');
+  if (parsePack('x'.repeat(9 * 1024 * 1024)).code !== 'PACK_TOO_LARGE') throw new Error('超大包未拒');
+});
+
+check('P3-B 导入状态归一：运行态落回 planning', () => {
+  for (const s of ['running', 'paused', 'waiting']) {
+    if (normalizeImportedStatus(s) !== 'planning') throw new Error(s + ' 未归一');
+  }
+  if (normalizeImportedStatus('done') !== 'done' || normalizeImportedStatus('bogus') !== 'planning')
+    throw new Error('终态 / 非法态映射错');
+});
+
+check('P3-B 导出投影与导入落库：新 id、新状态、不恢复工作区路径', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p3-pack-'));
+  try {
+    const store = createConversationStore({ file: join(dir, 'history.db') });
+    store.upsertConv({ id: 'c1', title: '原对话', createdAt: 1000 });
+    store.appendTurn('c1', 'user', '原始问题');
+    store.setStatus('c1', 'running');
+    store.setWorkspaceRef('c1', join(dir, 'proj'));
+    const sum = store.exportSummary('c1');
+    if (!sum || sum.workspaceName !== 'proj' || Object.prototype.hasOwnProperty.call(sum, 'workspaceRef'))
+      throw new Error('导出投影含绝对路径或缺目录名');
+    const pack = buildPack({ conv: { summary: sum, turns: store.get('c1').turns }, artifacts: [] });
+    const parsed = parsePack(serializePack(pack).text);
+    const set = createConversationSet({
+      history: store,
+      factory: ({ initialTurns = [] }) => ({
+        state: () => ({ running: false, workEnabled: false, messageCount: initialTurns.length, usage: { prompt: 0, completion: 0, calls: 0 } }),
+        transcript: () => initialTurns,
+        stop() {},
+      }),
+    });
+    const r = set.importConversation(parsed.value.conversation);
+    if (!r.ok || r.id === 'c1' || r.status !== 'planning') throw new Error('导入未生成新 id / 状态未归一');
+    const again = store.get(r.id);
+    if (!again || again.turns.length !== 1 || again.turns[0].text !== '原始问题')
+      throw new Error('可见消息未恢复');
+    if (again.status !== 'planning') throw new Error('落库状态错误');
+    set.dispose();
+    store.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check('P3-B 接线：wire / preload / app 三端都有导出导入入口', () => {
+  const wire = readFileSync(join(ROOT, 'electron/aichat/wire.mjs'), 'utf8');
+  const preload = readFileSync(join(ROOT, 'electron/preload.cjs'), 'utf8');
+  const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  for (const key of ['aichat:pack-export', 'aichat:pack-import', 'buildPack', 'parsePack'])
+    if (!wire.includes(key)) throw new Error('wire 缺少 ' + key);
+  for (const key of ['aiChatPackExport', 'aiChatPackImport'])
+    if (!preload.includes(key)) throw new Error('preload 缺少 ' + key);
+  for (const key of ['aiConvPackExport', 'aiConvPackImport', 'exportAiPack', 'importAiPack'])
+    if (!app.includes(key)) throw new Error('app 缺少 ' + key);
+});
+
+check('P3-A2 二进制产物登记表：归属校验 / 无 path 投影 / 文件消失即 NOT_FOUND', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p3-fileart-'));
+  try {
+    const target = join(dir, 'report.xlsx');
+    writeFileSync(target, 'PK-mock');
+    const reg = createFileArtifactRegistry({ userDataDir: dir });
+    if (reg.register({ artifactId: 'af-1', convId: 'c1', path: 'relative.xlsx' }).code !== 'BAD_RECORD')
+      throw new Error('相对路径未拒');
+    if (!reg.register({ artifactId: 'af-1', convId: 'c1', path: target, name: 'report.xlsx', mime: 'application/x', bytes: 7 }).ok)
+      throw new Error('登记失败');
+    if (reg.resolve('af-1', 'c2').code !== 'NOT_FOUND') throw new Error('跨对话未拒');
+    const meta = reg.publicMeta('af-1', 'c1');
+    if (!meta.ok || Object.prototype.hasOwnProperty.call(meta, 'path')) throw new Error('publicMeta 泄漏路径');
+    const again = createFileArtifactRegistry({ userDataDir: dir });
+    if (!again.resolve('af-1', 'c1').ok) throw new Error('重启后未恢复');
+    rmSync(target, { force: true });
+    if (reg.resolve('af-1', 'c1').code !== 'NOT_FOUND') throw new Error('文件消失后仍可解析');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check('P3-A2 Office 摘要只回文本，不回路径或二进制', () => {
+  const md = '# 标题\n\n| A | B |\n|---|---|\n| 1 | 2 |\n';
+  const x = buildXlsxDigest({ markdown: md });
+  const p = buildPptxDigest({ markdown: md, title: '标题' });
+  if (!x.includes('1\t2') || !p.includes('标题')) throw new Error('摘要缺内容');
+  for (const s of [x, p]) {
+    if (/[A-Za-z]:[\\/]/.test(s) || s.includes('PK')) throw new Error('摘要泄漏路径 / 二进制');
+  }
+});
+
+check('P3-A2 接线：docgen 双格式、wire 文件动作、UI 只传 artifactId', () => {
+  const wire = readFileSync(join(ROOT, 'electron/aichat/wire.mjs'), 'utf8');
+  const session = readFileSync(join(ROOT, 'electron/aichat/session.mjs'), 'utf8');
+  const service = readFileSync(join(ROOT, 'electron/aichat/docgen/service.mjs'), 'utf8');
+  const preload = readFileSync(join(ROOT, 'electron/preload.cjs'), 'utf8');
+  const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  for (const key of ['aichat:artifact-open-folder', 'aichat:artifact-save-file', 'attachBinaryFile', 'docArtifactProjection'])
+    if (!wire.includes(key)) throw new Error('wire 缺少 ' + key);
+  if (!service.includes('xlsx:') || !service.includes('pptx:')) throw new Error('service 未注册新格式');
+  if (!session.includes('"xlsx", "pptx"')) throw new Error('doc_save enum 未扩展');
+  for (const key of ['aiArtifactOpenFolder', 'aiArtifactSaveFile'])
+    if (!preload.includes(key)) throw new Error('preload 缺少 ' + key);
+  for (const key of ['aiBinaryArtifact', 'data-artifact-save-file', 'data-artifact-open-folder', '二进制产物 · 以下为文本摘要'])
+    if (!app.includes(key)) throw new Error('app 缺少 ' + key);
+  if (!wire.includes('artifactId: ar?.artifactId || ""')) throw new Error('模型工具结果未投影');
 });
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);

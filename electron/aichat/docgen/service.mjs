@@ -14,6 +14,8 @@ import { existsSync, mkdirSync, realpathSync, statSync, writeFileSync } from "no
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { buildMarkdown, safeFileName } from "./markdown.mjs";
 import { buildDocx } from "./docx.mjs";
+import { buildXlsx } from "./xlsx.mjs";
+import { buildPptx } from "./pptx.mjs";
 import { renderDocPdf } from "./pdf.mjs";
 
 export const DOC_FORMATS = Object.freeze({
@@ -23,6 +25,14 @@ export const DOC_FORMATS = Object.freeze({
     mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   },
   pdf: { ext: ".pdf", mime: "application/pdf" },
+  xlsx: {
+    ext: ".xlsx",
+    mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  },
+  pptx: {
+    ext: ".pptx",
+    mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  },
 });
 
 export function normalizeFormat(format) {
@@ -140,6 +150,10 @@ export function createDocService({ workspacePath, renderHtml, now = () => new Da
         buffer = Buffer.from(markdown, "utf8");
       } else if (resolved.format === "docx") {
         buffer = buildDocx({ title, markdown, date: stamp });
+      } else if (resolved.format === "xlsx") {
+        buffer = buildXlsx({ markdown });
+      } else if (resolved.format === "pptx") {
+        buffer = buildPptx({ markdown, title });
       } else {
         if (typeof renderHtml !== "function")
           return { ok: false, code: "PDF_UNAVAILABLE", error: "当前环境不支持生成 PDF" };

@@ -10,8 +10,14 @@
 import { renderPdf } from "../print/engine.mjs";
 import { createDocService, safeFileName } from "./docgen/index.mjs";
 
-const EXT_BY_FORMAT = { md: "md", docx: "docx", pdf: "pdf" };
-const LABEL_BY_FORMAT = { md: "Markdown", docx: "Word 文档", pdf: "PDF 文档" };
+const EXT_BY_FORMAT = { md: "md", docx: "docx", pdf: "pdf", xlsx: "xlsx", pptx: "pptx" };
+const LABEL_BY_FORMAT = {
+  md: "Markdown",
+  docx: "Word 文档",
+  pdf: "PDF 文档",
+  xlsx: "Excel 工作簿",
+  pptx: "PowerPoint 演示文稿",
+};
 
 export function registerDocgen({
   registerUiHandler,
