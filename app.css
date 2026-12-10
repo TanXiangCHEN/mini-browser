@@ -8811,6 +8811,125 @@ body.ai-chat-fullscreen .ai-history {
   display: none;
 }
 
+/* 新一轮 P0-B：置顶 / 最近 / 分组三段任务视图（颜色/字号只用既有语义 token） */
+.ai-task-tools {
+  flex: 0 0 auto;
+  padding: 2px var(--sp-2) var(--sp-1);
+}
+.ai-task-tools[hidden] {
+  display: none;
+}
+.ai-task-group-add {
+  width: 100%;
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px dashed var(--border);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.ai-task-group-add:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+.ai-task-sections[hidden] {
+  display: none;
+}
+.ai-task-section {
+  margin-bottom: var(--sp-2);
+}
+.ai-task-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-1);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.ai-task-section-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-task-group-toggle,
+.ai-task-group-pin,
+.ai-task-group-rename,
+.ai-task-group-remove,
+.ai-task-readall {
+  flex: 0 0 auto;
+  min-width: 20px;
+  height: 22px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.ai-task-group-toggle:hover,
+.ai-task-group-pin:hover,
+.ai-task-group-rename:hover,
+.ai-task-group-remove:hover,
+.ai-task-readall:hover {
+  background: var(--elev);
+  color: var(--text);
+}
+.ai-task-group-pin.on {
+  color: var(--accent);
+}
+.ai-task-mark {
+  flex: 0 0 auto;
+  padding: 0 var(--sp-1);
+  border-radius: var(--r-pill);
+  background: var(--elev);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.ai-task-mark.mark-confirm {
+  color: var(--warm);
+}
+.ai-task-mark.mark-failed {
+  color: var(--danger);
+}
+.ai-task-mark.mark-unread {
+  color: var(--accent);
+}
+.ai-task-pin {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 26px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.ai-task-pin.on {
+  color: var(--accent);
+}
+.ai-task-pin:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.ai-task-group-select {
+  flex: 0 0 auto;
+  max-width: 76px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--elev);
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.ai-task-group-select:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 /* 新一轮 P0-A：全局搜索层（覆盖式浮层，样式只用既有变量） */
 .ai-search {
   position: absolute;

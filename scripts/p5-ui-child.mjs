@@ -27,6 +27,9 @@ const registerUiHandler = (name, fn) => {
 };
 
 const CONV = { id: 'c1', title: '竞品调研', status: 'done', messageCount: 2, taskGroup: '', tags: [], workspaceName: '' };
+// 新一轮 P0-B：可变数据源，P0-A 阶段保持单条，P0-B 阶段切换为多对话+分组
+let convData = [CONV];
+let groupData = [];
 
 // 搜索投影：q=销售 返回三类命中，含高亮区间；其余返回空
 function searchProjection(arg) {
@@ -75,8 +78,21 @@ async function main() {
   }));
   registerUiHandler('aichat:conv-list', () => ({
     ok: true, activeId: 'c1', active: { id: 'c1', title: '竞品调研', workEnabled: false },
-    conversations: [CONV],
+    conversations: convData,
   }));
+  // 新一轮 P0-B：分组与三段视图 IPC stub
+  registerUiHandler('aichat:group-list', () => groupData);
+  registerUiHandler('aichat:group-create', (event, arg) => {
+    evidence.stubCalls.groupCreate = arg;
+    return { ok: true, id: String(arg?.name || '') };
+  });
+  registerUiHandler('aichat:group-action', (event, arg) => {
+    (evidence.stubCalls.groupActions ||= []).push(arg);
+    return { ok: true };
+  });
+  registerUiHandler('aichat:conv-pin', (event, arg) => { evidence.stubCalls.convPin = arg; return { ok: true }; });
+  registerUiHandler('aichat:conv-group', (event, arg) => { evidence.stubCalls.convGroup = arg; return { ok: true }; });
+  registerUiHandler('aichat:conv-read', (event, arg) => { (evidence.stubCalls.convRead ||= []).push(arg?.convId); return { ok: true }; });
   registerUiHandler('aichat:conv-history', () => ({ ok: true, turns: [{ role: 'user', text: '帮我调研' }] }));
   registerUiHandler('aichat:conv-switch', (event, arg) => {
     evidence.stubCalls.convSwitch = arg;
@@ -203,6 +219,99 @@ async function main() {
   const closed = await readJS("!!document.querySelector('#aiSearchPanel')?.hidden");
   evidence.checks.escapePass = closed === true;
   log('搜索层关闭：' + closed);
+
+  // ============ 新一轮 P0-B：置顶 / 最近 / 分组三段视图 ============
+  convData = [
+    { id: 'c1', title: '置顶任务', status: 'done', pinned: true, taskGroup: '财务', updatedAt: 300, lastViewedAt: 0, messageCount: 3 },
+    { id: 'c2', title: '待确认任务', status: 'waiting', pinned: false, taskGroup: '财务', updatedAt: 200, lastViewedAt: 0, messageCount: 2 },
+    { id: 'c3', title: '最近任务', status: 'done', pinned: false, taskGroup: '', updatedAt: 100, lastViewedAt: 100, messageCount: 1 },
+    { id: 'c4', title: '失败任务', status: 'failed', pinned: false, taskGroup: '', updatedAt: 50, lastViewedAt: 0, messageCount: 1 },
+  ];
+  groupData = [{ id: '财务', name: '财务', pinned: false, sortOrder: 0, workspaceRef: '' }];
+  await readJS("(() => { void refreshAiChatConvs(); return true; })()");
+  await sleep(500);
+
+  // 三段容器：aiTaskSections 可见，原平铺列表隐藏
+  const sectionsVisible = await readJS(`(() => {
+    const sec = document.querySelector('#aiTaskSections');
+    const flat = document.querySelector('#aiHistoryList');
+    return { shown: !!sec && !sec.hidden, flatHidden: !!flat && flat.hidden };
+  })()`);
+  evidence.checks.p0bSections = sectionsVisible.shown && sectionsVisible.flatHidden;
+  log('三段容器：' + JSON.stringify(sectionsVisible));
+
+  // 置顶段顺序：置顶任务在 pinned 段；最近段按 updatedAt 倒序（最近任务→失败任务）
+  const order = await readJS(`(() => {
+    const ids = (sel) => Array.from(document.querySelectorAll(sel)).map((b) => b.dataset.id);
+    return {
+      pinned: ids('.ai-task-section--pinned .ai-task-item'),
+      recent: ids('.ai-task-section--recent .ai-task-item'),
+      groupRows: ids('.ai-task-section--group .ai-task-item'),
+    };
+  })()`);
+  evidence.checks.p0bPinnedOrder = order.pinned.join() === 'c1';
+  evidence.checks.p0bRecentOrder = order.recent.join() === 'c3,c4';
+  evidence.checks.p0bGroupRows = order.groupRows.join() === 'c2';
+  log('三段顺序：' + JSON.stringify(order));
+
+  // 聚合图标：置顶段未读标记 unread；财务组待确认优先于其他
+  const marks = await readJS(`(() => {
+    const pin = document.querySelector('.ai-task-section--pinned .ai-task-mark')?.textContent || '';
+    const grp = document.querySelector('.ai-task-section--group .ai-task-mark')?.textContent || '';
+    return { pin, grp };
+  })()`);
+  evidence.checks.p0bAggregate = marks.pin === '已完成未读' && marks.grp === '待确认';
+  log('聚合图标：' + JSON.stringify(marks));
+
+  // 置顶开关存在且带 data-ai-pin
+  const pinBtns = await readJS("Array.from(document.querySelectorAll('[data-ai-pin]')).map((b) => ({ id: b.dataset.aiPin, on: b.classList.contains('on') }))");
+  evidence.checks.p0bPinButtons = pinBtns.some((b) => b.id === 'c1' && b.on === true);
+  log('置顶按钮：' + JSON.stringify(pinBtns));
+
+  // 点击取消置顶：记录 conv-pin IPC
+  await readJS("(() => { document.querySelector('[data-ai-pin=\"c1\"]').click(); return true; })()");
+  await sleep(300);
+  evidence.checks.p0bPinAction = evidence.stubCalls.convPin?.convId === 'c1' && evidence.stubCalls.convPin?.pinned === false;
+  log('置顶动作：' + JSON.stringify(evidence.stubCalls.convPin));
+
+  // 分组折叠：点 toggle 后组行消失，再点恢复
+  await readJS("(() => { document.querySelector('[data-ai-group-toggle]')?.click(); return true; })()");
+  await sleep(250);
+  const collapsed = await readJS("document.querySelectorAll('.ai-task-section--group .ai-task-item').length");
+  await readJS("(() => { document.querySelector('[data-ai-group-toggle]')?.click(); return true; })()");
+  await sleep(250);
+  const expanded = await readJS("document.querySelectorAll('.ai-task-section--group .ai-task-item').length");
+  evidence.checks.p0bGroupCollapse = collapsed === 0 && expanded === 1;
+  log('分组折叠：' + collapsed + ' → ' + expanded);
+
+  // 移组下拉：change 事件记录 conv-group IPC（只传 id 与 groupId）
+  await readJS(`(() => {
+    const sel = document.querySelector('[data-ai-group="c3"]');
+    if (!sel) return false;
+    sel.value = '财务';
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  await sleep(300);
+  evidence.checks.p0bGroupMove = evidence.stubCalls.convGroup?.convId === 'c3' && evidence.stubCalls.convGroup?.groupId === '财务';
+  log('移组动作：' + JSON.stringify(evidence.stubCalls.convGroup));
+
+  // 标记全读：点击置顶段全读，只对「已完成未读」的 c1 生效（c4=failed 不该标记）
+  await readJS("(() => { document.querySelector('[data-ai-read-all=\"pinned\"]')?.click(); return true; })()");
+  await sleep(350);
+  const read = evidence.stubCalls.convRead || [];
+  evidence.checks.p0bMarkRead = read.includes('c1') && !read.includes('c4');
+  log('标记全读：' + JSON.stringify(read));
+
+  // 分组动作按钮：新建 / 重命名 / 移除 / 置顶按钮齐全，只带 id 不带路径
+  const gBtns = await readJS(`(() => {
+    const add = !!document.querySelector('#aiTaskGroupAdd');
+    const acts = Array.from(document.querySelectorAll('[data-ai-group-action]')).map((b) => b.dataset.aiGroupAction);
+    const anyPath = Array.from(document.querySelectorAll('[data-ai-group-id]')).some((b) => (b.dataset.aiGroupId || '').includes(':'));
+    return { add, acts, anyPath };
+  })()`);
+  evidence.checks.p0bGroupActions = gBtns.add && ['pin', 'rename', 'remove'].every((a) => gBtns.acts.includes(a)) && !gBtns.anyPath;
+  log('分组动作按钮：' + JSON.stringify(gBtns));
 
   const keys = Object.keys(evidence.checks);
   evidence.allPass = keys.length > 0 && keys.every((k) => evidence.checks[k] === true);

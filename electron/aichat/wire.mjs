@@ -1300,6 +1300,56 @@ export function registerAiChat({
     }),
   );
 
+  // ---- 新一轮 P0-B：置顶 / 分组 / 最近查看 ----
+  // 分组 CRUD 走设备级单例 convHistory；单对话动作走 convSetFor（patch 内已有 running 拒绝）。
+  const groupStore = () => openConvHistory();
+  registerUiHandler(
+    "aichat:group-list",
+    uiHandler(async () => groupStore()?.listGroups() || []),
+  );
+  registerUiHandler(
+    "aichat:group-create",
+    uiHandler(async ({ name } = {}) => groupStore()?.createGroup(name) || { ok: false, code: "NO_STORE" }),
+  );
+  registerUiHandler(
+    "aichat:group-action",
+    uiHandler(async ({ action, id, name } = {}, windowId) => {
+      const store = groupStore();
+      if (!store) return { ok: false, code: "NO_STORE" };
+      const key = String(id || "");
+      if (action === "rename") return store.renameGroup(key, name);
+      if (action === "remove") return store.removeGroup(key);
+      if (action === "pin") return store.setGroupPinned(key, !!name);
+      return { ok: false, code: "BAD_ACTION" };
+    }),
+  );
+  registerUiHandler(
+    "aichat:conv-pin",
+    uiHandler(
+      async ({ convId, pinned } = {}, windowId) =>
+        convSetFor(windowId)?.patch(String(convId || ""), { pinned: !!pinned }) ||
+        { ok: false, error: "无会话" },
+    ),
+  );
+  registerUiHandler(
+    "aichat:conv-group",
+    uiHandler(
+      async ({ convId, groupId } = {}, windowId) =>
+        convSetFor(windowId)?.patch(String(convId || ""), { groupId: String(groupId || "") }) ||
+        { ok: false, error: "无会话" },
+    ),
+  );
+  registerUiHandler(
+    "aichat:conv-read",
+    uiHandler(
+      async ({ convId } = {}, windowId) => {
+        const set = convSetFor(windowId);
+        if (!set) return { ok: false, error: "无会话" };
+        return { ok: set.markViewed(String(convId || "")) };
+      },
+    ),
+  );
+
   // ---- P0-B：产物 / 变更只读门面，跨对话一律 NOT_FOUND ----
   function artifactConv(windowId, convId) {
     const set = convSetFor(windowId);

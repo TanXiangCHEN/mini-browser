@@ -89,13 +89,40 @@ export function createConversationStore({
   if (!columns.has("taskGroup")) db.exec("ALTER TABLE convs ADD COLUMN taskGroup TEXT NOT NULL DEFAULT ''");
   if (!columns.has("tags")) db.exec("ALTER TABLE convs ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
   if (!columns.has("workspaceRef")) db.exec("ALTER TABLE convs ADD COLUMN workspaceRef TEXT NOT NULL DEFAULT ''");
+  // 新一轮 P0-B：置顶 / 最近查看，加法列；旧库默认 0，不改历史数据。
+  if (!columns.has("pinned")) db.exec("ALTER TABLE convs ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
+  if (!columns.has("lastViewedAt")) db.exec("ALTER TABLE convs ADD COLUMN lastViewedAt INTEGER NOT NULL DEFAULT 0");
   // 只在迁移那一次回填旧库：有可见轮次视为已完成，空对话视为待规划。
   db.exec(
     "UPDATE convs SET status = CASE WHEN turnCount > 0 THEN 'done' ELSE 'planning' END " +
       "WHERE status = '' OR status IS NULL",
   );
 
+  // 新一轮 P0-B：分组实体表。id 即规范化分组名（与 convs.taskGroup 同名），
+  // workspaceRef 只留字段不开放多目录绑定（只存标识，不写绝对路径）。
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS groups (" +
+      "id TEXT PRIMARY KEY, name TEXT, sortOrder INTEGER DEFAULT 0, " +
+      "pinned INTEGER DEFAULT 0, workspaceRef TEXT DEFAULT '')",
+  );
+  // 旧 taskGroup 按同名建 groups 行：保留原分组名，不丢数据。
+  txMigrateGroups();
+
   const tx = (fn) => db.transaction(fn)();
+
+  function txMigrateGroups() {
+    try {
+      const names = db.prepare("SELECT DISTINCT taskGroup FROM convs WHERE taskGroup<>''").all();
+      const ins = db.prepare("INSERT OR IGNORE INTO groups (id,name,sortOrder) VALUES (?,?,?)");
+      let order = 0;
+      for (const row of names) {
+        const name = String(row.taskGroup || "").slice(0, MAX_TASK_GROUP_CHARS);
+        if (name) ins.run(name, name, order++);
+      }
+    } catch (e) {
+      log("分组迁移失败（不影响对话）：" + (e?.message || e));
+    }
+  }
 
   function touch(id, patch = {}) {
     const row = db.prepare("SELECT * FROM convs WHERE id=?").get(String(id));
@@ -161,6 +188,11 @@ export function createConversationStore({
     const key = String(id || "");
     const value = String(group ?? "").slice(0, MAX_TASK_GROUP_CHARS);
     if (!exists(key)) return { ok: false, code: "NOT_FOUND" };
+    // 新一轮 P0-B：旧接口写入的分组名同步建组，保证 groups 表与 taskGroup 始终一致（幂等）
+    if (value && !db.prepare("SELECT 1 FROM groups WHERE id=?").get(value)) {
+      const order = Number(db.prepare("SELECT COALESCE(MAX(sortOrder),-1) AS m FROM groups").get()?.m ?? -1) + 1;
+      db.prepare("INSERT INTO groups (id,name,sortOrder) VALUES (?,?,?)").run(value, value, order);
+    }
     db.prepare("UPDATE convs SET taskGroup=?, updatedAt=? WHERE id=?").run(value, now(), key);
     return { ok: true, taskGroup: value };
   }
@@ -184,6 +216,103 @@ export function createConversationStore({
     if (!value || !isAbsolute(value)) return { ok: false, code: "BAD_PATH" };
     db.prepare("UPDATE convs SET workspaceRef=?, updatedAt=? WHERE id=?").run(value, now(), key);
     return { ok: true, workspaceName: basename(value) };
+  }
+
+  /** 新一轮 P0-B：置顶白名单开关；不参与任何权限判定 */
+  function setPinned(id, on) {
+    const key = String(id || "");
+    if (!exists(key)) return { ok: false, code: "NOT_FOUND" };
+    db.prepare("UPDATE convs SET pinned=?, updatedAt=? WHERE id=?").run(on ? 1 : 0, now(), key);
+    return { ok: true, pinned: !!on };
+  }
+
+  /** 新一轮 P0-B：最近查看时间，只由进入对话动作写入 */
+  function setLastViewedAt(id, ts) {
+    const key = String(id || "");
+    if (!exists(key)) return { ok: false, code: "NOT_FOUND" };
+    const at = Number(ts) || now();
+    db.prepare("UPDATE convs SET lastViewedAt=? WHERE id=?").run(at, key);
+    return { ok: true, lastViewedAt: at };
+  }
+
+  /** 新一轮 P0-B：移到分组；groupId 为空串表示移出分组（不删对话） */
+  function moveToGroup(id, groupId) {
+    const key = String(id || "");
+    if (!exists(key)) return { ok: false, code: "NOT_FOUND" };
+    const gid = String(groupId ?? "").slice(0, MAX_TASK_GROUP_CHARS);
+    if (gid) {
+      const group = db.prepare("SELECT 1 FROM groups WHERE id=?").get(gid);
+      if (!group) return { ok: false, code: "GROUP_NOT_FOUND" };
+    }
+    db.prepare("UPDATE convs SET taskGroup=?, updatedAt=? WHERE id=?").run(gid, now(), key);
+    return { ok: true, taskGroup: gid };
+  }
+
+  // ---- 新一轮 P0-B：分组实体的 CRUD（只存名称/标识，不写绝对路径）----
+  function listGroups() {
+    return db
+      .prepare("SELECT id,name,sortOrder,pinned,workspaceRef FROM groups ORDER BY pinned DESC, sortOrder ASC, name ASC")
+      .all()
+      .map((g) => ({
+        id: String(g.id || ""),
+        name: String(g.name || g.id || "").slice(0, MAX_TASK_GROUP_CHARS),
+        sortOrder: Number(g.sortOrder) || 0,
+        pinned: !!g.pinned,
+        workspaceRef: String(g.workspaceRef || ""),
+      }));
+  }
+
+  function createGroup(name, opts = {}) {
+    const clean = String(name ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, MAX_TASK_GROUP_CHARS);
+    if (!clean || /[\\/:*?"<>|]/.test(clean)) return { ok: false, code: "BAD_NAME" };
+    if (db.prepare("SELECT 1 FROM groups WHERE id=?").get(clean)) return { ok: false, code: "DUPLICATE" };
+    const sortOrder = Number(opts.sortOrder) || 0;
+    db.prepare("INSERT INTO groups (id,name,sortOrder,pinned,workspaceRef) VALUES (?,?,?,0,'')").run(
+      clean,
+      clean,
+      sortOrder,
+    );
+    return { ok: true, id: clean };
+  }
+
+  /** 重命名分组：同步把该组下对话的 taskGroup 一起改，避免孤儿分组 */
+  function renameGroup(id, name) {
+    const key = String(id || "");
+    if (!db.prepare("SELECT 1 FROM groups WHERE id=?").get(key)) return { ok: false, code: "NOT_FOUND" };
+    const clean = String(name ?? "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, MAX_TASK_GROUP_CHARS);
+    if (!clean || /[\\/:*?"<>|]/.test(clean)) return { ok: false, code: "BAD_NAME" };
+    if (clean !== key && db.prepare("SELECT 1 FROM groups WHERE id=?").get(clean))
+      return { ok: false, code: "DUPLICATE" };
+    if (clean === key) return { ok: true, id: key };
+    tx(() => {
+      db.prepare("UPDATE groups SET id=?, name=? WHERE id=?").run(clean, clean, key);
+      db.prepare("UPDATE convs SET taskGroup=? WHERE taskGroup=?").run(clean, key);
+    });
+    return { ok: true, id: clean };
+  }
+
+  /** 移除分组：只解除归属，不删对话、不删正文 */
+  function removeGroup(id) {
+    const key = String(id || "");
+    if (!db.prepare("SELECT 1 FROM groups WHERE id=?").get(key)) return { ok: false, code: "NOT_FOUND" };
+    tx(() => {
+      db.prepare("UPDATE convs SET taskGroup='' WHERE taskGroup=?").run(key);
+      db.prepare("DELETE FROM groups WHERE id=?").run(key);
+    });
+    return { ok: true };
+  }
+
+  function setGroupPinned(id, on) {
+    const key = String(id || "");
+    if (!db.prepare("SELECT 1 FROM groups WHERE id=?").get(key)) return { ok: false, code: "NOT_FOUND" };
+    db.prepare("UPDATE groups SET pinned=? WHERE id=?").run(on ? 1 : 0, key);
+    return { ok: true, pinned: !!on };
   }
 
   /** 单条可见消息追加；整条敏感 / 超长即跳过，不写残缺内容 */
@@ -266,7 +395,7 @@ export function createConversationStore({
   function list({ status, group, q } = {}) {
     const rows = db
       .prepare(
-        "SELECT id,title,createdAt,updatedAt,workEnabled,turnCount,status,taskGroup,tags,workspaceRef " +
+        "SELECT id,title,createdAt,updatedAt,workEnabled,turnCount,status,taskGroup,tags,workspaceRef,pinned,lastViewedAt " +
           "FROM convs ORDER BY updatedAt DESC",
       )
       .all();
@@ -296,6 +425,9 @@ export function createConversationStore({
           // 完整路径不出主进程；渲染层只拿得到目录名
           workspaceName: r.workspaceRef ? basename(String(r.workspaceRef)) : "",
           archived: r.status === "archived",
+          // 新一轮 P0-B：置顶 / 最近查看；未读由渲染层按 updatedAt>lastViewedAt 判定
+          pinned: !!r.pinned,
+          lastViewedAt: Number(r.lastViewedAt) || 0,
         };
       });
   }
@@ -317,6 +449,8 @@ export function createConversationStore({
       workEnabled: !!conv.workEnabled,
       status: STATUS_SET.has(conv.status) ? conv.status : "planning",
       taskGroup: String(conv.taskGroup || ""),
+      pinned: !!conv.pinned,
+      lastViewedAt: Number(conv.lastViewedAt) || 0,
       turns,
     };
   }
@@ -343,7 +477,7 @@ export function createConversationStore({
     const key = String(id || "");
     const row = db
       .prepare(
-        "SELECT id,title,createdAt,updatedAt,status,taskGroup,tags,workspaceRef FROM convs WHERE id=?",
+        "SELECT id,title,createdAt,updatedAt,status,taskGroup,tags,workspaceRef,pinned,lastViewedAt FROM convs WHERE id=?",
       )
       .get(key);
     if (!row) return null;
@@ -363,6 +497,9 @@ export function createConversationStore({
       taskGroup: String(row.taskGroup || ""),
       tags: tags.slice(0, MAX_TASK_TAGS).map((t) => String(t).slice(0, MAX_TASK_TAG_CHARS)),
       workspaceName: row.workspaceRef ? basename(String(row.workspaceRef)) : "",
+      // 新字段随元信息出投影，但 task-pack 白名单不收 pinned，导入后仍为 0
+      pinned: !!row.pinned,
+      lastViewedAt: Number(row.lastViewedAt) || 0,
     };
   }
 
@@ -420,6 +557,14 @@ export function createConversationStore({
     setTaskGroup,
     setTags,
     setWorkspaceRef,
+    setPinned,
+    setLastViewedAt,
+    moveToGroup,
+    listGroups,
+    createGroup,
+    renameGroup,
+    removeGroup,
+    setGroupPinned,
     appendTurn,
     replaceTurns,
     list,

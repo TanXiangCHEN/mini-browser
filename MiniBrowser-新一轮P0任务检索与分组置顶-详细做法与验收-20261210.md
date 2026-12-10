@@ -179,3 +179,45 @@
 ---
 
 *P0-A 为只读核对 → 规划 → 实施的完整闭环；未推送、未打包、未安装。*
+
+---
+
+## 8. P0-B 完成记录（2026-12-10）
+
+**状态：P0-B 置顶与分组管理已实施完成，本地提交；P0-A + P0-B 为本轮完整交付。未推送 / 未打包 / 未安装。**
+
+### 8.1 验收结果
+
+| 门禁 | 结果 |
+|---|---|
+| `aichat:check` | **227/227**（219 → +8 项 P0-B） |
+| `cli:check` | 106/106（未回退） |
+| `app:check` / `ui:tokens:check` | PASS / **53/53**（三段样式字号全部收敛，0 处硬编码） |
+| `typecheck` / `main-line-budget` / `build:check` / `security:check` | 0 error / 净增 0 行 / PASS / 14 PASS+3 WARN |
+| `eval:chat:gate` | **100/100**，13 组不变（未加等价 Mock 组） |
+| `verify:all:fast` | **61/61**，ALL_GREEN |
+| `npm test` | 954 vitest + 109 node 全过 |
+| `node scripts/check-p5-ui.mjs` | **22/22**（P0-A 11 项 + P0-B 11 项）真机 Electron DOM 回读，证据 `release/p5-ui-evidence/` |
+
+### 8.2 落地文件
+
+- 新增：`electron/aichat/group-view.mjs`（纯计算：组名校验 / 未读判定 / 状态标记 / 聚合 / 三段投影）
+- 数据层：`conv-store.mjs`（加法列 `pinned`/`lastViewedAt`、`groups` 表、旧 `taskGroup` 同名建组、白名单 setter + 分组 CRUD、投影扩字段）、`conversations.mjs`（brief 带新字段、patch 支持 `pinned`/`groupId`/`markRead`、running 拒绝、`switchTo` 写 `lastViewedAt`）
+- 主进程：`wire.mjs`（`aichat:group-list/create/action` + `aichat:conv-pin/group/read` 六个 handler，分组走设备级单例、单对话走 patch 内 running 闸）、`preload.cjs`（六个薄方法）
+- UI：`app.js`（`renderAiTaskSections` 三段渲染 + 聚合图标 + 分组 CRUD/置顶/移组/全读事件 + 组名校验、`renderAiHistoryList` 无筛选走三段有筛选走平铺）、`app.css`（三段样式，复用语义 token）
+- 自检：`scripts/check-aichat.mjs` +8 项、`scripts/check-p5-ui.mjs` 与 `scripts/p5-ui-child.mjs` +11 项真机判据
+
+### 8.3 实施中的四点修正
+
+1. **`setTaskGroup` 需同步建组**：旧接口运行时写入的分组名不会进 `groups` 表，导致 `moveToGroup` 报 `GROUP_NOT_FOUND`；改为写 taskGroup 时幂等 `INSERT OR IGNORE groups`。
+2. **聚合优先级口径**：`isUnread` 仅 `status==='done'` 且 `updatedAt>lastViewedAt`；`failed` 状态不算未读。真机「全读」判据据此选置顶段未读任务，而非失败任务。
+3. **三段/平铺共存**：有状态筛选或关键词时保留原平铺列表，无筛选才走三段视图，避免筛选语义冲突。
+4. **孤儿分组归最近**：`taskGroup` 指向已删组的对话归入「最近」段，不丢失、不隐藏。
+
+### 8.4 明确未做（P0-B）
+
+未开放分组关联多文件夹（`groups.workspaceRef` 只留字段）、未做置顶拖动排序（用按钮置顶 + updatedAt 稳定排序）、未做批量勾选/归档/删除、未做跨设备未读同步、置顶状态不带入任务包（导入 `pinned=0`）。
+
+---
+
+*P0-A + P0-B 均为只读核对 → 规划 → 实施的完整闭环；未推送、未打包、未安装。*

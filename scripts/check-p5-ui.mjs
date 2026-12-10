@@ -53,6 +53,10 @@ function main() {
     'panelOpened', 'searchToggle', 'inputFocused', 'tabsPass',
     'queryPass', 'highlightPass', 'scopePass', 'keyboardPass',
     'resultJumpPass', 'emptyPass', 'escapePass',
+    // 新一轮 P0-B：置顶 / 最近 / 分组三段视图
+    'p0bSections', 'p0bPinnedOrder', 'p0bRecentOrder', 'p0bGroupRows',
+    'p0bAggregate', 'p0bPinButtons', 'p0bPinAction', 'p0bGroupCollapse',
+    'p0bGroupMove', 'p0bMarkRead', 'p0bGroupActions',
   ];
   console.log('\n[p5-ui] 判据：');
   for (const k of keys) console.log('  ' + (evidence.checks[k] === true ? '[PASS]' : '[FAIL]') + ' ' + k);

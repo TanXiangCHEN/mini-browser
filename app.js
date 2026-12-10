@@ -15479,6 +15479,31 @@ const AI_TASK_STATUS_LABELS = {
   archived: '已归档',
 };
 let aiTaskStatusFilter = '';
+/** 新一轮 P0-B：任务分组实体列表（只含 id/name/状态，不含绝对路径） */
+let aiTaskGroups = [];
+const aiTaskGroupCollapsed = new Set(); // 收起的组 id；默认展开
+const aiTaskMarkLabels = { confirm: '待确认', unread: '已完成未读', failed: '有失败', running: '进行中' };
+/** P0-B：未读 / 聚合判定（与 electron/aichat/group-view.mjs 同口径，渲染层内联） */
+function aiTaskUnread(c) {
+  return !!c && c.status === 'done' && (Number(c.updatedAt) || 0) > (Number(c.lastViewedAt) || 0);
+}
+function aiTaskMark(c) {
+  if (!c || c.status === 'archived') return '';
+  if (c.status === 'waiting') return 'confirm';
+  if (aiTaskUnread(c)) return 'unread';
+  if (c.status === 'failed') return 'failed';
+  if (c.status === 'running') return 'running';
+  return '';
+}
+const AI_TASK_MARK_PRIORITY = { confirm: 4, unread: 3, failed: 2, running: 1 };
+function aiTaskAggregate(items) {
+  let best = '';
+  for (const c of items || []) {
+    const m = aiTaskMark(c);
+    if (m && (!best || AI_TASK_MARK_PRIORITY[m] > AI_TASK_MARK_PRIORITY[best])) best = m;
+  }
+  return best;
+}
 /** P0-B：产物面板的当前页签与缓存；正文只在用户点预览时按 convId 读取 */
 let aiArtifactTab = 'artifacts';
 let aiArtifactItems = [];
@@ -15502,6 +15527,9 @@ async function refreshAiChatConvs() {
     aiChatConvs = s;
     aiChatActiveId = s.activeId;
     renderAiConvBar();
+    // 新一轮 P0-B：同步分组实体与三段侧栏（分组只回 id/name，不回路径）
+    await loadAiTaskGroups();
+    renderAiHistoryList();
   } catch (e) {}
 }
 
@@ -15551,6 +15579,260 @@ function syncAiHeroModel() {
 }
 
 /** 对话历史：本地会话来自主进程；云端只是诚实占位，不假装已同步 */
+/** 新一轮 P0-B：加载分组实体（只回 id/name，不含绝对路径） */
+async function loadAiTaskGroups() {
+  try {
+    const rows = await window.omnibox?.aiGroupListApi?.();
+    aiTaskGroups = Array.isArray(rows) ? rows.filter((g) => g && g.id) : [];
+  } catch {
+    aiTaskGroups = [];
+  }
+}
+
+/** P0-B：分组新建 / 重命名 / 移除 / 置顶；名称在渲染层先校验，主进程再兜底 */
+async function createAiTaskGroup() {
+  const name = String(window.prompt?.('新建任务分组（≤40 字，不含 \\ / : * ? \" < > |）：', '') || '').trim();
+  if (!name) return;
+  const clean = name.replace(/\s+/g, ' ').trim();
+  if (!clean || clean.length > 40 || /[\\/:*?"<>|]/.test(clean)) {
+    toast('分组名含非法字符或超出 40 字');
+    return;
+  }
+  if (aiTaskGroups.some((g) => g.id === clean)) {
+    toast('已有同名分组');
+    return;
+  }
+  const r = await window.omnibox?.aiGroupCreate?.(clean).catch(() => null);
+  if (r && r.ok === false) toast('新建失败：' + String(r.error || r.code || '未知错误'));
+  else {
+    await loadAiTaskGroups();
+    renderAiHistoryList();
+  }
+}
+
+async function handleAiGroupAction(action, id) {
+  if (!id) return;
+  if (action === 'pin') {
+    const group = aiTaskGroups.find((g) => g.id === id);
+    const r = await window.omnibox?.aiGroupAction?.('pin', id, !group?.pinned).catch(() => null);
+    if (r && r.ok === false) toast('分组置顶失败');
+    else {
+      await loadAiTaskGroups();
+      renderAiHistoryList();
+    }
+    return;
+  }
+  if (action === 'remove') {
+    if (!window.confirm?.('移除该分组？对话与正文会保留，仅解除归属。')) return;
+    const r = await window.omnibox?.aiGroupAction?.('remove', id).catch(() => null);
+    if (r && r.ok === false) toast('移除失败：' + String(r.error || '未知错误'));
+    else {
+      aiTaskGroupCollapsed.delete(id);
+      await loadAiTaskGroups();
+      void refreshAiChatConvs();
+    }
+    return;
+  }
+  if (action === 'rename') {
+    const group = aiTaskGroups.find((g) => g.id === id);
+    const name = String(window.prompt?.('重命名分组（≤40 字）：', group?.name || '') || '').trim();
+    if (!name) return;
+    const clean = name.replace(/\s+/g, ' ').trim();
+    if (!clean || clean.length > 40 || /[\\/:*?"<>|]/.test(clean)) {
+      toast('分组名含非法字符或超出 40 字');
+      return;
+    }
+    if (clean !== id && aiTaskGroups.some((g) => g.id === clean)) {
+      toast('已有同名分组');
+      return;
+    }
+    const r = await window.omnibox?.aiGroupAction?.('rename', id, clean).catch(() => null);
+    if (r && r.ok === false) toast('重命名失败：' + String(r.error || r.code || '未知错误'));
+    else {
+      await loadAiTaskGroups();
+      void refreshAiChatConvs();
+    }
+  }
+}
+
+/** P0-B：把某一置顶/最近段内的对话全部标记已读 */
+async function markAiSectionRead(section) {
+  const all = (aiChatConvs && aiChatConvs.conversations) || [];
+  const known = new Set(aiTaskGroups.map((g) => String(g.id || '')));
+  const targets = section === 'pinned'
+    ? all.filter((c) => !!c.pinned)
+    : all.filter((c) => !c.pinned && (!c.taskGroup || !known.has(c.taskGroup)));
+  for (const c of targets) {
+    if (!aiTaskUnread(c)) continue;
+    await window.omnibox?.aiConvRead?.(c.id).catch(() => null);
+  }
+  void refreshAiChatConvs();
+}
+
+/** 新一轮 P0-B：三段任务视图——置顶 → 最近 → 分组，含聚合图标与分组管理动作 */
+function renderAiTaskSections(host, items) {
+  host.textContent = '';
+  const labels = typeof AI_TASK_STATUS_LABELS !== 'undefined' ? AI_TASK_STATUS_LABELS : {};
+  const known = new Set(aiTaskGroups.map((g) => String(g.id || '')));
+  const byRecent = (a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
+  const pinned = items.filter((c) => !!c.pinned).sort(byRecent);
+  const recent = items.filter((c) => !c.pinned && (!c.taskGroup || !known.has(c.taskGroup))).sort(byRecent);
+  const groups = aiTaskGroups
+    .map((g) => {
+      const rows = items.filter((c) => !c.pinned && c.taskGroup === String(g.id || '')).sort(byRecent);
+      return { ...g, items: rows, aggregate: aiTaskAggregate(rows) };
+    })
+    .filter((g) => g.items.length > 0)
+    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+
+  const makeRow = (c) => {
+    const row = document.createElement('div');
+    row.className = 'ai-history__row ai-task-row';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ai-history__item ai-task-item' + (c.id === aiChatActiveId ? ' active' : '');
+    btn.dataset.id = c.id;
+    const title = document.createElement('span');
+    title.className = 'ai-history__title';
+    title.textContent = c.title || '新对话';
+    const meta = document.createElement('span');
+    meta.className = 'ai-history__meta';
+    const st = labels[c.status] || c.status || '待规划';
+    const bits = [st];
+    if (aiTaskUnread(c) && c.id !== aiChatActiveId) bits.push('未读');
+    if (c.running) bits.push('执行中');
+    meta.textContent = bits.join(' · ');
+    btn.append(title, meta);
+    // 置顶开关：running 置灰，主进程 patch 内二次拒绝
+    const pin = document.createElement('button');
+    pin.type = 'button';
+    pin.className = 'ai-task-pin' + (c.pinned ? ' on' : '');
+    pin.dataset.aiPin = c.id;
+    pin.title = c.pinned ? '取消置顶' : '置顶这段对话';
+    pin.setAttribute('aria-label', pin.title);
+    pin.textContent = c.pinned ? '★' : '☆';
+    pin.disabled = !!c.running;
+    // 移入分组：只给 id 与分组名，不传路径；running 置灰
+    const sel = document.createElement('select');
+    sel.className = 'ai-task-group-select';
+    sel.dataset.aiGroup = c.id;
+    sel.setAttribute('aria-label', '移动对话到分组');
+    sel.disabled = !!c.running;
+    const none = document.createElement('option');
+    none.value = '';
+    none.textContent = '未分组';
+    sel.appendChild(none);
+    for (const g of aiTaskGroups) {
+      const opt = document.createElement('option');
+      opt.value = String(g.id || '');
+      opt.textContent = String(g.name || g.id || '未命名');
+      opt.selected = c.taskGroup === String(g.id || '');
+      sel.appendChild(opt);
+    }
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'ai-history__del';
+    del.dataset.del = c.id;
+    del.title = '删除这段对话';
+    del.setAttribute('aria-label', '删除对话：' + (c.title || '新对话'));
+    del.textContent = '×';
+    row.append(btn, pin, sel, del);
+    return row;
+  };
+
+  const section = (key, label, rows, withGroupManage) => {
+    const sec = document.createElement('div');
+    sec.className = 'ai-task-section ai-task-section--' + key;
+    const head = document.createElement('div');
+    head.className = 'ai-task-group-head';
+    const title = document.createElement('span');
+    title.className = 'ai-task-section-title';
+    title.textContent = label + '（' + rows.length + '）';
+    head.appendChild(title);
+    const mark = aiTaskAggregate(rows);
+    if (mark) {
+      const chip = document.createElement('span');
+      chip.className = 'ai-task-mark mark-' + mark;
+      chip.textContent = aiTaskMarkLabels[mark] || mark;
+      chip.title = '折叠时显示最高优先级状态';
+      head.appendChild(chip);
+    }
+    if (withGroupManage && rows.length) {
+      const markAll = document.createElement('button');
+      markAll.type = 'button';
+      markAll.className = 'ai-task-readall';
+      markAll.dataset.aiReadAll = key;
+      markAll.title = '把本段标记为已读';
+      markAll.textContent = '✓ 全读';
+      head.appendChild(markAll);
+    }
+    sec.appendChild(head);
+    for (const c of rows) sec.appendChild(makeRow(c));
+    return sec;
+  };
+
+  if (pinned.length) host.appendChild(section('pinned', '置顶', pinned, true));
+  host.appendChild(section('recent', '最近', recent, true));
+  for (const g of groups) {
+    const sec = document.createElement('div');
+    sec.className = 'ai-task-section ai-task-section--group';
+    const head = document.createElement('div');
+    head.className = 'ai-task-group-head';
+    const collapsed = aiTaskGroupCollapsed.has(g.id);
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'ai-task-group-toggle';
+    toggle.dataset.aiGroupToggle = g.id;
+    toggle.textContent = collapsed ? '▸' : '▾';
+    toggle.setAttribute('aria-label', (collapsed ? '展开' : '收起') + '分组 ' + g.name);
+    head.appendChild(toggle);
+    const title = document.createElement('span');
+    title.className = 'ai-task-section-title';
+    title.textContent = g.name + '（' + g.items.length + '）';
+    head.appendChild(title);
+    if (g.aggregate) {
+      const chip = document.createElement('span');
+      chip.className = 'ai-task-mark mark-' + g.aggregate;
+      chip.textContent = aiTaskMarkLabels[g.aggregate] || g.aggregate;
+      head.appendChild(chip);
+    }
+    // 分组重命名 / 移除 / 置顶：只传 id 与名称
+    const gPin = document.createElement('button');
+    gPin.type = 'button';
+    gPin.className = 'ai-task-group-pin' + (g.pinned ? ' on' : '');
+    gPin.dataset.aiGroupAction = 'pin';
+    gPin.dataset.aiGroupId = g.id;
+    gPin.title = g.pinned ? '取消分组置顶' : '置顶分组';
+    gPin.textContent = g.pinned ? '★' : '☆';
+    head.appendChild(gPin);
+    const gRename = document.createElement('button');
+    gRename.type = 'button';
+    gRename.className = 'ai-task-group-rename';
+    gRename.dataset.aiGroupAction = 'rename';
+    gRename.dataset.aiGroupId = g.id;
+    gRename.title = '重命名分组';
+    gRename.textContent = '✎';
+    head.appendChild(gRename);
+    const gRemove = document.createElement('button');
+    gRemove.type = 'button';
+    gRemove.className = 'ai-task-group-remove';
+    gRemove.dataset.aiGroupAction = 'remove';
+    gRemove.dataset.aiGroupId = g.id;
+    gRemove.title = '移除分组（不删对话）';
+    gRemove.textContent = '×';
+    head.appendChild(gRemove);
+    sec.appendChild(head);
+    if (!collapsed) for (const c of g.items) sec.appendChild(makeRow(c));
+    host.appendChild(sec);
+  }
+  if (!pinned.length && !recent.length && !groups.length) {
+    const empty = document.createElement('div');
+    empty.className = 'ai-history__empty';
+    empty.textContent = '还没有对话，点右上角 + 新建。';
+    host.appendChild(empty);
+  }
+}
+
 function renderAiHistoryList() {
   const list = $('aiHistoryList');
   if (!list) return;
@@ -15566,6 +15848,24 @@ function renderAiHistoryList() {
   if (scopeLabel) scopeLabel.textContent = cloud ? '云端对话' : '本地对话';
   const foot = document.querySelector('.ai-history__foot');
   if (foot) foot.textContent = cloud ? '云同步未启用 · 历史只在本机' : '对话已存本机 · 不上传';
+  const sections = $('aiTaskSections');
+  const qRaw = (search?.value || '').trim();
+  // 新一轮 P0-B：本地视图 + 无状态/关键词筛选 → 走三段分组视图；筛选时保留原平铺
+  if (!cloud && sections && !aiTaskStatusFilter && !qRaw) {
+    list.hidden = true;
+    sections.hidden = false;
+    const tools = $('aiTaskTools');
+    if (tools) tools.hidden = false;
+    const all = (aiChatConvs && aiChatConvs.conversations) || [];
+    const count = $('aiHistoryCount');
+    if (count) count.textContent = String(all.length);
+    renderAiTaskSections(sections, all);
+    return;
+  }
+  if (sections) sections.hidden = true;
+  const tools = $('aiTaskTools');
+  if (tools) tools.hidden = true;
+  list.hidden = false;
   list.textContent = '';
   if (cloud) {
     const empty = document.createElement('div');
@@ -15911,6 +16211,10 @@ function renderAiConvBar() {
   full.addEventListener('click', () => toggleAiChatFullscreen());
   // 单测会把本函数抠到隔离沙箱里跑，缺失的历史栏渲染钩子要可降级
   if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
+  // 新一轮 P0-B：面板首次渲染时拉取分组（沙箱缺 API 时静默降级）
+  if (typeof loadAiTaskGroups === 'function') void loadAiTaskGroups().then(() => {
+    if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
+  });
 }
 
 async function switchAiConversation(convId) {
@@ -19753,6 +20057,11 @@ function renderAiChatPanel(body) {
     '<button class="ai-history__add" id="aiHistoryAdd" type="button" title="新建对话" aria-label="新建对话">+</button>' +
     '</div>' +
     '<div class="ai-history__scope" id="aiHistoryScope">本地对话</div>' +
+    // 新一轮 P0-B：分组管理条（新建分组）+ 三段列表容器（置顶/最近/分组）
+    '<div class="ai-task-tools" id="aiTaskTools">' +
+    '<button class="ai-task-group-add" id="aiTaskGroupAdd" type="button" title="新建任务分组">＋ 新建分组</button>' +
+    '</div>' +
+    '<div class="ai-history__list ai-task-sections" id="aiTaskSections" hidden></div>' +
     '<div class="ai-history__list" id="aiHistoryList"></div>' +
     '<div class="ai-history__foot" id="aiHistoryFoot">本地会话 · 不上传</div>' +
     // 项目群视图：复用会话列表的视觉，列出所有已创建的项目群
@@ -20542,6 +20851,60 @@ function renderAiChatPanel(body) {
     renderAiHistoryList();
   });
   $('aiHistoryAdd')?.addEventListener('click', () => void createAiConversation({ showHome: false }));
+  // 新一轮 P0-B：三段任务视图的事件委托
+  $('aiTaskSections')?.addEventListener('click', (e) => {
+    const pin = e.target.closest('[data-ai-pin]');
+    if (pin) {
+      e.stopPropagation();
+      if (pin.disabled) return;
+      void (async () => {
+        const next = !pin.classList.contains('on');
+        const r = await window.omnibox?.aiConvPin?.(pin.dataset.aiPin, next).catch(() => null);
+        if (r && r.ok === false) toast('置顶失败：' + String(r.error || '未知错误'));
+        else void refreshAiChatConvs();
+      })();
+      return;
+    }
+    const toggle = e.target.closest('[data-ai-group-toggle]');
+    if (toggle) {
+      const id = toggle.dataset.aiGroupToggle;
+      if (aiTaskGroupCollapsed.has(id)) aiTaskGroupCollapsed.delete(id);
+      else aiTaskGroupCollapsed.add(id);
+      renderAiHistoryList();
+      return;
+    }
+    const gAction = e.target.closest('[data-ai-group-action]');
+    if (gAction) {
+      e.stopPropagation();
+      void handleAiGroupAction(gAction.dataset.aiGroupAction, gAction.dataset.aiGroupId);
+      return;
+    }
+    const readAll = e.target.closest('[data-ai-read-all]');
+    if (readAll) {
+      e.stopPropagation();
+      void markAiSectionRead(readAll.dataset.aiReadAll);
+      return;
+    }
+    const del = e.target.closest('[data-del]');
+    if (del) {
+      e.stopPropagation();
+      void removeAiConversation(del.dataset.del);
+      return;
+    }
+    const item = e.target.closest('.ai-task-item');
+    if (item) void switchAiConversation(item.dataset.id);
+  });
+  $('aiTaskSections')?.addEventListener('change', (e) => {
+    const sel = e.target.closest('[data-ai-group]');
+    if (!sel) return;
+    if (sel.disabled) return;
+    void (async () => {
+      const r = await window.omnibox?.aiConvGroup?.(sel.dataset.aiGroup, sel.value).catch(() => null);
+      if (r && r.ok === false) toast('移动分组失败：' + String(r.error || '未知错误'));
+      else void refreshAiChatConvs();
+    })();
+  });
+  $('aiTaskGroupAdd')?.addEventListener('click', () => void createAiTaskGroup());
   $('aiHistoryList')?.addEventListener('click', (e) => {
     const archive = e.target.closest('[data-archive]');
     if (archive) {

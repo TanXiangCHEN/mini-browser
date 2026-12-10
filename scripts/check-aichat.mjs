@@ -136,6 +136,13 @@ import {
 } from '../electron/aichat/task-pack.mjs';
 import { createFileArtifactRegistry } from '../electron/aichat/file-artifacts.mjs';
 import { createChatSearch, MAX_QUERY_CHARS, MAX_PER_SOURCE, MAX_RESULTS } from '../electron/aichat/search.mjs';
+import {
+  validGroupName,
+  isUnread,
+  statusMark,
+  aggregateStatus,
+  buildSections,
+} from '../electron/aichat/group-view.mjs';
 import { buildXlsxDigest, buildPptxDigest } from '../electron/aichat/docgen/index.mjs';
 import { registerAiChat } from '../electron/aichat/wire.mjs';
 import {
@@ -6330,6 +6337,176 @@ check('P0-A 接线：wire/preload/app 搜索层与隔离门面齐全', () => {
   for (const key of ['aiSearchPanel', 'data-ai-search-scope', 'aiSearchInput', 'Ctrl+K'])
     if (!app.includes(key)) throw new Error('app 缺少搜索层标记：' + key);
   if (MAX_QUERY_CHARS > 120) throw new Error('query 上限过宽');
+});
+
+// ---------------------------------------------------------------------------
+// 新一轮 P0-B：置顶与分组管理
+// ---------------------------------------------------------------------------
+check('P0-B 迁移：旧库 60 条加法 pinned/lastViewedAt 且 groups 表同名建组', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p0b-legacy-'));
+  const file = join(dir, 'conv.db');
+  const db = openDatabase(file);
+  db.exec(
+    'CREATE TABLE convs (id TEXT PRIMARY KEY, title TEXT, createdAt INTEGER, updatedAt INTEGER, workEnabled INTEGER, turnCount INTEGER, taskGroup TEXT)',
+  );
+  db.exec('CREATE TABLE turns (convId TEXT, seq INTEGER, role TEXT, text TEXT, PRIMARY KEY(convId, seq))');
+  const ins = db.prepare(
+    'INSERT INTO convs (id,title,createdAt,updatedAt,workEnabled,turnCount,taskGroup) VALUES (?,?,?,?,?,?,?)',
+  );
+  for (let i = 0; i < 60; i += 1) ins.run('c' + i, '旧' + i, 1000 + i, 1000 + i, 0, 0, i < 20 ? '财务' : '');
+  db.close();
+  const store = createConversationStore({ file });
+  const rows = store.list();
+  if (rows.length !== 60) throw new Error('迁移后对话数不对：' + rows.length);
+  if (rows.some((r) => !('pinned' in r) || !('lastViewedAt' in r))) throw new Error('新字段未投影');
+  if (rows.some((r) => r.pinned !== false || r.lastViewedAt !== 0)) throw new Error('旧库默认值错误');
+  const groups = store.listGroups();
+  if (groups.length !== 1 || groups[0].id !== '财务') throw new Error('旧 taskGroup 未同名建组');
+  if (store.get('c0').turns.length !== 0 || store.get('c59').title !== '旧59') throw new Error('历史数据丢失');
+  store.close();
+  const again = createConversationStore({ file });
+  if (again.listGroups().length !== 1) throw new Error('二次打开重复建组');
+  again.close();
+});
+
+check('P0-B pinned 白名单：置顶写入与全局默认，非法 id 不改', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p0b-pin-'));
+  const store = createConversationStore({ file: join(dir, 'conv.db') });
+  store.upsertConv({ id: 'a', title: 'A' });
+  if (!store.setPinned('a', true).ok) throw new Error('置顶失败');
+  if (store.list()[0].pinned !== true) throw new Error('置顶未投影');
+  if (!store.setPinned('a', false).ok || store.list()[0].pinned !== false) throw new Error('取消置顶失败');
+  if (store.setPinned('不存在', true).ok !== false) throw new Error('非法 id 应拒绝');
+  if (store.list()[0].pinned !== false) throw new Error('拒绝操作改动了原值');
+  store.close();
+});
+
+check('P0-B 分组 CRUD：同名建组 / 重命名同步 / 移除只解除归属', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p0b-crud-'));
+  const store = createConversationStore({ file: join(dir, 'conv.db') });
+  store.upsertConv({ id: 'a', title: 'A' });
+  store.upsertConv({ id: 'b', title: 'B' });
+  store.setTaskGroup('a', '财务');
+  store.setTaskGroup('b', '财务');
+  if (store.listGroups().length !== 1) throw new Error('setTaskGroup 未同步建组');
+  if (store.createGroup('a/b').ok !== false) throw new Error('非法组名应拒绝');
+  if (store.createGroup('财务').code !== 'DUPLICATE') throw new Error('同名组应拒绝');
+  if (!store.createGroup('产品').ok) throw new Error('新组创建失败');
+  if (!store.moveToGroup('b', '产品').ok) throw new Error('移组失败');
+  if (store.moveToGroup('b', '不存在').code !== 'GROUP_NOT_FOUND') throw new Error('未知组应拒绝');
+  if (!store.renameGroup('财务', '财务部').ok) throw new Error('重命名失败');
+  if (store.get('a').taskGroup !== '财务部') throw new Error('重命名未同步对话归属');
+  if (!store.removeGroup('财务部').ok) throw new Error('移除组失败');
+  if (store.get('a').taskGroup !== '' || store.get('a').title !== 'A') throw new Error('移除组误删对话');
+  if (!store.setGroupPinned('产品', true).ok || !store.listGroups()[0].pinned) throw new Error('分组置顶失败');
+  if (JSON.stringify(store.listGroups()).includes(String(join(dir, 'x')))) throw new Error('分组泄漏绝对路径');
+  store.close();
+});
+
+check('P0-B 纯函数：未读判定 / 状态标记 / archived 不聚合 / 名称校验', () => {
+  if (!isUnread({ status: 'done', updatedAt: 200, lastViewedAt: 100 })) throw new Error('未读判定失败');
+  if (isUnread({ status: 'done', updatedAt: 100, lastViewedAt: 100 })) throw new Error('已查看不应未读');
+  if (isUnread({ status: 'archived', updatedAt: 999, lastViewedAt: 0 })) throw new Error('归档不应未读');
+  if (statusMark({ status: 'archived' }) !== null) throw new Error('归档不应有标记');
+  const marked = aggregateStatus([
+    { status: 'running' },
+    { status: 'failed' },
+    { status: 'done', updatedAt: 2, lastViewedAt: 1 },
+    { status: 'waiting' },
+    { status: 'archived' },
+  ]);
+  if (marked !== 'confirm') throw new Error('聚合优先级错误：' + marked);
+  if (aggregateStatus([{ status: 'failed' }, { status: 'running' }]) !== 'failed') throw new Error('失败优先级错误');
+  if (validGroupName('  ok  ') !== 'ok' || validGroupName('a/b') || validGroupName('')) throw new Error('名称校验错误');
+  if (validGroupName('一二三四五六七八九十'.repeat(5))) throw new Error('超长名称应拒绝');
+});
+
+check('P0-B 三段投影：置顶→最近→分组，孤儿分组归最近，收敛 count', () => {
+  const convs = [
+    { id: 'a', title: 'A', pinned: true, taskGroup: '', updatedAt: 300, status: 'done', lastViewedAt: 0 },
+    { id: 'b', title: 'B', pinned: false, taskGroup: '财务', updatedAt: 200, status: 'waiting', lastViewedAt: 0 },
+    { id: 'c', title: 'C', pinned: false, taskGroup: '', updatedAt: 100, status: 'done', lastViewedAt: 100 },
+    { id: 'd', title: 'D', pinned: false, taskGroup: '幽灵组', updatedAt: 50, status: 'failed', lastViewedAt: 0 },
+  ];
+  const groups = [{ id: '财务', name: '财务', pinned: false, sortOrder: 0 }];
+  const s = buildSections(convs, groups);
+  if (s.pinned.items.map((x) => x.id).join() !== 'a') throw new Error('置顶段错误');
+  if (s.recent.items.map((x) => x.id).join() !== 'c,d') throw new Error('最近段顺序/孤儿归组错误');
+  if (s.groups.length !== 1 || s.groups[0].id !== '财务' || s.groups[0].count !== 1) throw new Error('分组段错误');
+  if (s.groups[0].aggregate !== 'confirm') throw new Error('分组聚合错误');
+  if (s.pinned.aggregate !== 'unread') throw new Error('置顶聚合错误');
+  if (buildSections(convs, [...groups, { id: '空组', name: '空组' }]).groups.length !== 1)
+    throw new Error('空组不应显示');
+});
+
+check('P0-B conversations：running 拒绝置顶/移动，标记已读清未读', () => {
+  let running = false;
+  let feed = null;
+  const writes = [];
+  const history = {
+    list: () => [],
+    upsertConv: () => ({ ok: true }),
+    replaceTurns: () => ({ ok: true }),
+    setWork: () => ({ ok: true }),
+    setStatus: () => ({ ok: true }),
+    setTaskGroup: () => ({ ok: true }),
+    setTags: () => ({ ok: true }),
+    setPinned: (...a) => writes.push(['pin', ...a]),
+    setLastViewedAt: (...a) => writes.push(['view', ...a]),
+    moveToGroup: (...a) => { writes.push(['move', ...a]); return { ok: true }; },
+  };
+  const set = createConversationSet({
+    history,
+    factory: ({ onEvent }) => { feed = onEvent; return { state: () => ({ running, messageCount: 0 }), transcript: () => [] }; },
+  });
+  const id = set.active().id;
+  running = true;
+  if (set.patch(id, { pinned: true }).ok !== false) throw new Error('running 应拒绝置顶');
+  if (set.patch(id, { groupId: '财务' }).ok !== false) throw new Error('running 应拒绝移动');
+  running = false;
+  if (!set.patch(id, { pinned: true, groupId: '财务' }).ok) throw new Error('停止后应允许置顶/移动');
+  if (set.brief()[0].pinned !== true || set.brief()[0].taskGroup !== '财务') throw new Error('brief 未投影新字段');
+  if (!writes.some((w) => w[0] === 'pin')) throw new Error('setPinned 未落盘');
+  if (!writes.some((w) => w[0] === 'move')) throw new Error('moveToGroup 未落盘');
+  if (!set.patch(id, { markRead: true }).ok) throw new Error('标记已读失败');
+  if (!set.brief()[0].lastViewedAt) throw new Error('lastViewedAt 未更新');
+  if (!writes.some((w) => w[0] === 'view')) throw new Error('setLastViewedAt 未落盘');
+  set.dispose();
+});
+
+check('P0-B 任务包：导入新对话 pinned=0，不携带置顶状态', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p0b-pack-'));
+  const store = createConversationStore({ file: join(dir, 'conv.db') });
+  store.upsertConv({ id: 'a', title: 'A' });
+  store.setPinned('a', true);
+  const summary = store.exportSummary('a');
+  if (summary.pinned !== true) throw new Error('exportSummary 未带 pinned');
+  const pack = buildPack({ conv: { summary, turns: [{ role: 'user', text: ' hi ' }] }, artifacts: [] });
+  const parsed = parsePack(serializePack(pack).text);
+  if (!parsed.ok) throw new Error('任务包往返失败');
+  const imported = createConversationStore({ file: join(dir, 'imp.db') });
+  const r = imported.importInto({
+    id: 'imp', title: parsed.value.conversation.title, status: parsed.value.conversation.status,
+    turns: parsed.value.conversation.turns,
+  });
+  if (!r.ok || imported.list()[0].pinned !== false) throw new Error('导入不应带入置顶状态');
+  imported.close();
+  store.close();
+});
+
+check('P0-B 接线：wire/preload/app 三段侧栏与分组动作齐全', () => {
+  const wire = readFileSync(join(ROOT, 'electron/aichat/wire.mjs'), 'utf8');
+  const preload = readFileSync(join(ROOT, 'electron/preload.cjs'), 'utf8');
+  const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  const css = readFileSync(join(ROOT, 'app.css'), 'utf8');
+  for (const key of ['aichat:group-list', 'aichat:group-create', 'aichat:group-action', 'aichat:conv-pin', 'aichat:conv-group', 'aichat:conv-read'])
+    if (!wire.includes('"' + key + '"')) throw new Error('wire 缺少 IPC：' + key);
+  for (const key of ['aiGroupListApi', 'aiConvPin', 'aiConvGroup', 'aiConvRead', 'aiGroupAction'])
+    if (!preload.includes(key)) throw new Error('preload 缺少薄方法：' + key);
+  for (const key of ['ai-task-pin', 'ai-task-group-head', 'data-ai-group', 'data-ai-pin', 'data-ai-group-action'])
+    if (!app.includes(key)) throw new Error('app 缺少三段侧栏标记：' + key);
+  for (const key of ['.ai-task-section', '.ai-task-group-head', '.ai-task-mark'])
+    if (!css.includes(key)) throw new Error('app.css 缺少三段样式：' + key);
 });
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);

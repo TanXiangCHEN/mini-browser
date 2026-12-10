@@ -243,6 +243,13 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatConvRename: (convId, title) => ipcRenderer.invoke('aichat:conv-rename', { convId, title }),
   aiChatConvRemove: (convId) => ipcRenderer.invoke('aichat:conv-remove', { convId }),
   aiChatConvHistory: (convId) => ipcRenderer.invoke('aichat:conv-history', { convId }),
+  // 新一轮 P0-B：置顶 / 分组 / 最近查看（渲染层只传 id 与开关，不碰绝对路径）
+  aiGroupListApi: () => ipcRenderer.invoke('aichat:group-list'),
+  aiGroupCreate: (name) => ipcRenderer.invoke('aichat:group-create', { name }),
+  aiGroupAction: (action, id, name) => ipcRenderer.invoke('aichat:group-action', { action, id, name }),
+  aiConvPin: (convId, pinned) => ipcRenderer.invoke('aichat:conv-pin', { convId, pinned }),
+  aiConvGroup: (convId, groupId) => ipcRenderer.invoke('aichat:conv-group', { convId, groupId }),
+  aiConvRead: (convId) => ipcRenderer.invoke('aichat:conv-read', { convId }),
   aiChatArtifactList: (convId) => ipcRenderer.invoke('aichat:artifact-list', { convId }),
   // 新一轮 P0-A：全局搜索（只回投影，渲染层不能指定落盘路径）
   aiChatSearch: (payload) => ipcRenderer.invoke('aichat:search', payload || {}),

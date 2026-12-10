@@ -142,6 +142,9 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
         taskGroup: String(s.taskGroup || ""),
         tags: Array.isArray(s.tags) ? s.tags.slice(0, 6) : [],
         workspaceName: String(s.workspaceName || ""),
+        // 新一轮 P0-B：从历史库恢复置顶 / 最近查看状态
+        pinned: !!s.pinned,
+        lastViewedAt: Number(s.lastViewedAt) || 0,
       });
     }
     if (saved.length) activeId = saved[0].id;
@@ -266,13 +269,26 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
   function switchTo(id) {
     ensure();
     if (!list.has(id)) return { ok: false, error: "对话不存在" };
-    if (id === activeId) return { ok: true, id };
+    if (id === activeId) {
+      markViewed(id);
+      return { ok: true, id };
+    }
     const active = list.get(activeId);
     if (active?.session?.state?.().running)
       return { ok: false, error: "当前对话正在执行（读网页/调用工具中），不能切换" };
     activeId = id;
+    markViewed(id);
     emit({ type: "conversations-changed", activeId, conversations: brief() });
     return { ok: true, id };
+  }
+
+  /** 新一轮 P0-B：进入对话写最近查看时间，清除「已完成未读」标记 */
+  function markViewed(id) {
+    const c = list.get(String(id || ""));
+    if (!c) return false;
+    c.lastViewedAt = Date.now();
+    persist("setLastViewedAt", c.id, c.lastViewedAt);
+    return true;
   }
 
   function rename(id, title) {
@@ -301,6 +317,27 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
     if (patch.archive === true) {
       changed = applyStatus(c.id, "archived") || changed;
     }
+    // 新一轮 P0-B：置顶 / 移组 / 标记已读，均为元信息操作，running 中拒绝与切换锁一致
+    const wantsPin = patch.pinned != null;
+    const wantsMove = patch.groupId != null;
+    if ((wantsPin || wantsMove) && c.session?.state?.().running)
+      return { ok: false, error: "该对话正在执行，先停止再置顶或移动分组" };
+    if (wantsPin) {
+      c.pinned = !!patch.pinned;
+      persist("setPinned", c.id, c.pinned);
+      changed = true;
+    }
+    if (wantsMove) {
+      c.taskGroup = String(patch.groupId).replace(/\s+/g, " ").trim().slice(0, 40);
+      const r = persist("moveToGroup", c.id, c.taskGroup);
+      if (r && r.ok === false) return { ok: false, error: "分组不存在" };
+      changed = true;
+    }
+    if (patch.markRead === true) {
+      c.lastViewedAt = Date.now();
+      persist("setLastViewedAt", c.id, c.lastViewedAt);
+      changed = true;
+    }
     if (patch.taskGroup != null) {
       c.taskGroup = String(patch.taskGroup).replace(/\s+/g, " ").trim().slice(0, 40);
       persist("setTaskGroup", c.id, c.taskGroup);
@@ -321,6 +358,8 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
       stopped: !!c.stopped,
       taskGroup: c.taskGroup,
       tags: c.tags,
+      pinned: !!c.pinned,
+      lastViewedAt: Number(c.lastViewedAt) || 0,
     };
   }
 
@@ -401,6 +440,9 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
       tags: Array.isArray(c.tags) ? c.tags : [],
       updatedAt: Number(c.session?.state?.().updatedAt) || Number(c.createdAt) || 0,
       workspaceName: c.workspaceName || "",
+      // 新一轮 P0-B：置顶 / 最近查看；未读判定交给 group-view.isUnread（纯函数）
+      pinned: !!c.pinned,
+      lastViewedAt: Number(c.lastViewedAt) || 0,
     }));
   }
 
@@ -435,6 +477,7 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
     switchTo,
     rename,
     patch,
+    markViewed,
     remove,
     has,
     get,
