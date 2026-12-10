@@ -210,17 +210,17 @@ AI 工作模式的**功能广度已经做满了**：浏览器工具、记忆、�
 ### 验收结果
 | 项目 | 结果 |
 |---|---|
-| `verify:all:fast` | **60/61 ALL_GREEN**（唯一失败见下） |
+| `verify:all:fast` | **61/61 ALL_GREEN** |
 | `aichat:check` | 147/147 |
 | `cli:check` | 96/96 |
 | `eval:chat:gate` | 92/92、重复率 0.97%、触顶率 0%、token 漂移 0% |
 | `ui:tokens:check` / `app:check` | 53/53 / PASS |
 | `typecheck` / `main-line-budget` | 0 error / 通过（main.mjs 零增长） |
 
-**唯一未过 `update:check`（预先存在，非本轮引入）**：本机安装态更新通道已是 0.1.152，而源码 `version-meta.json` 停在 0.1.151，两边 latest.json 不一致。修复命令是 `npm run update:publish`（会写 AppData 更新通道），或下次打包到 0.1.152 时自动对齐；本轮未执行该写操作。`release/latest.json` 与源码一致，安装包本身无问题。
+**`update:check` 曾失败（预先存在，非本轮引入），已另行授权修复**：12-09 构建 0.1.152 后，本机通道与安装包均自洽，但被 git 跟踪的 `electron/version-meta.json` 没跟着提交、停在 0.1.151，导致源码与通道元数据不一致。经用户授权对齐到 0.1.152：把本机通道 latest.json 原样复制回 `release/latest.json`（逐字节一致）、`buildSeq.json` seq→152、`version-meta.json` 三字段对齐；未重新打包，复用已有安装包（sha256 `6eec5eac…dcbfe4` 实测吻合）。修复后 `update:check` 9/9、`verify:all:fast` **61/61 ALL_GREEN**。相关本地提交 `5c3cbdc`、`427f79c`。
 
 ### 未做 / 边界
 - 未打包、未安装、未 push；本轮产物是源码 + 本地提交。
 - 终检是机械规则判定（失败动作 vs 宣称完成），不做语义层「答案是否正确」判断，也不额外烧 token。
 
-*本轮已按拍板完成 P0–P3；未打包、未 push。*
+*本轮已按拍板完成 P0–P3 并修复 update:check；未打包、未 push。*
