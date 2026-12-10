@@ -220,4 +220,19 @@
 
 ---
 
-*P0-A + P0-B 均为只读核对 → 规划 → 实施的完整闭环；未推送、未打包、未安装。*
+*P0-A + P0-B 均为只读核对 → 规划 → 实施的完整闭环。*
+
+---
+
+## 9. 打包收口记录（2026-12-10）
+
+**状态：P0-A + P0-B 已随 0.1.155 打包、安装验证并推送远端，本轮完整闭环。**
+
+| 项 | 值 |
+|---|---|
+| 安装包 | `release/MiniBrowser-0.1.155-20261210131440-nsis.exe`（224/224 包清单，sha256 `ee411d3e…a17e6`） |
+| 打包前门禁 | `verify:all:fast` 61/61、`aichat:check` 227/227、`check-p5-ui` 22/22、npm test 954+109 全过 |
+| 安装态 | `installed:check` / `installed:desktop` / `installed:mcp` PASS，`update:check` 9/9（buildSeq=155） |
+| 提交 | `688207b`(P0-A) · `ab45b3a`(P0-B) · `f9e61af`(打包批) · `480d602`(报告回填)，均已 push |
+
+详见 `MiniBrowser-0.1.155-新一轮P0搜索与分组置顶打包验证报告-20261210.md`。
