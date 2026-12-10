@@ -141,3 +141,26 @@ P0–P3 把功能面铺满了，但**验证口径停留在"源码存在 + 静态
 4. **是否纳入毕设叙事？** 若纳入，"可控性 + 可观测 + 可验证"是一条完整主线，建议 P4 全做并出报告。
 
 你定完这四项，我按阶段动手，每项都用 `aichat:check` / `eval:chat:gate` / `verify:all:fast` 逐项验收，真机项单独取证。
+
+---
+
+## 6. 执行记录（2026-12-10 当日完成）
+
+用户拍板：**A2、授权打包、P4 全做**。全部落地。
+
+| 阶段 | 结果 | 关键实现 |
+|---|---|---|
+| P4-A | 完成 | `gate.waitTerminal(id,timeout,signal)` 复用现成 waiters/settle；wire 投递后 await 终态回灌；session TOOL_FIELDS 补终态字段 |
+| P4-B | 完成 | 确认卡片 source=browser 显示「网页操作」 |
+| P4-C | 完成 | planState + plan-progress 逐步骤高亮；eval 加 8 例（总 100 例 13 组） |
+| P4-D | 完成 | abort 经 signal 立即解除等待并 reject pending；pause 不解除 |
+| P4-F | 完成 | build 出包后检测 version-meta 未提交并告警（真实打包已验证生效） |
+| P4-E | 完成 | 打包 0.1.153 + 静默安装 + 真机 UI 回读 5/5 + 安装态三件套 |
+
+**验收**：`verify:all:fast` 61/61、`aichat:check` 154/154、`cli:check` 96/96、`eval:chat` 100/100、`update:check` 9/9、真机 UI 回读 5/5、installed:check/desktop/mcp 全 PASS。
+
+**两处规划与真相的偏差（已按实际修正）**：
+1. P4-F 规划假设"build 不写 version-meta"——实际 `build.mjs:230` 每次出包已重写，真正根因是"写了没 commit"。故改为出包后告警提示提交，而非重复重写。
+2. P4-E 规划的"真人点击验证"——受限于无 GUI 操作能力，改为"真机 DOM 回读"（真 Electron 进程注入事件回读 DOM），覆盖 4 类 UI 渲染，但 pause 点击 IPC/模型时序未覆盖，报告如实标注。
+
+**交付**：安装包 `release/MiniBrowser-0.1.153-20261210033256-nsis.exe`（150MB，sha256 `d8d76ca2…02dec`，209/209 一致）；报告 `MiniBrowser-0.1.153-P4闭环验证打包报告-20261210.md`；源码提交 `875dbc7`。未 push。
