@@ -133,6 +133,7 @@
     "adblock:test": "node electron/adblock/selftest.mjs",
     "adblock:check": "node scripts/check-adblock.mjs",
     "privacy:test": "node scripts/check-privacy.mjs",
+    "github:login:check": "node scripts/check-github-login.mjs",
     "omni:test": "node scripts/check-omni.mjs",
     "update:check": "node scripts/check-update.mjs",
     "update:publish": "node scripts/publish-update-channel.mjs",

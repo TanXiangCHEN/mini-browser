@@ -155,7 +155,7 @@ export function navigationTrailMode(level, options) {
 }
 
 /**
- * 默认对反指纹豁免的「人机验证宿主站点」。
+ * 默认对反指纹豁免的「验证友好宿主站点」。
  *
  * 为什么需要它：Turnstile / reCAPTCHA 读的是**顶层业务页**的指纹与行为信号，
  * 而不是 challenges.cloudflare.com 这个 iframe 的。因此只放行验证域名还不够——
@@ -166,8 +166,20 @@ export function navigationTrailMode(level, options) {
  *   名单里只有 viggle.com 时，viggle.ai 会落到「完整注入」分支 ——
  *   canvas / audio / readPixels 加噪 + 随机硬件画像，正是「被篡改过」的证据，
  *   Turnstile 必然判负。可通过隐私配置 verificationFriendlyHosts 增删。
+ *
+ * ★ 登录类站点（github.com，2026-12-10 实测）：
+ *   GitHub 对 POST /session 做严格风控，任何「被篡改」的指纹 / 请求头都会以
+ *   422 拒绝并渲染 "What? Your browser did something unexpected" 页。
+ *   任何反指纹注入（canvas 加噪、随机硬件画像、伪造 Referer、强改 DNT/
+ *   Accept-Language/Sec-CH-UA）都会触发它。GitHub 登录必须提交真实一致的
+ *   设备信号，故纳入本名单走温和模式（补齐原生 API，不加噪、不改画像）。
+ *   子域自动匹配：github.com 覆盖 www./gist./raw. 等所有 *.github.com。
  */
-export const DEFAULT_VERIFICATION_FRIENDLY_HOSTS = ["viggle.com", "viggle.ai"];
+export const DEFAULT_VERIFICATION_FRIENDLY_HOSTS = [
+  "viggle.com",
+  "viggle.ai",
+  "github.com",
+];
 
 /** 从磁盘读出的配置一律过这里：坏数据退回落盘前的默认，不让异常配置把浏览器搞坏 */
 export function normalizePolicy(raw) {

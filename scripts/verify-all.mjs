@@ -45,6 +45,8 @@ const STEPS = [
   { name: 'adblock:test', label: '去广告引擎', slow: false },
   { name: 'adblock:check', label: '去广告接线', slow: false },
   { name: 'privacy:test', label: '隐私策略与接线', slow: false },
+  // GitHub 登录可达性：反指纹/请求头改写不得把登录 POST 的 422 再引回来
+  { name: 'github:login:check', label: 'GitHub 登录友好站点豁免', slow: false },
   { name: 'privacy:decoy:check', label: '本地引擎真假库分流', slow: true },
   // 网站侧轨迹：必须真起 Electron 对比「HTTP Referer 头 vs 页内 document.referrer」
   { name: 'privacy:trail:check', label: '网站侧 referrer/history 伪装', slow: true },
