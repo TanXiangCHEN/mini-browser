@@ -381,13 +381,18 @@ export async function chatCompletionWithFailover(p, opts = {}) {
   const { onDelta, onFailover, ...restOpts } = opts;
   const n = chain.length;
   const start = Math.max(0, Math.min(n - 1, Number(p.startIndex) || 0));
+  // P2-A：冷却档跳过，但保留其在原链中的下标，持久化的 startIndex 才不会错位。
+  const slots = chain.map((c, idx) => ({ cand: c, idx }));
+  const ready = slots.filter((s) => !s.cand.cooling);
+  const pool = ready.length ? ready : slots; // 全冷却 fail-open
+  const pos = Math.max(0, Math.min(pool.length - 1, pool.findIndex((s) => s.idx === start)));
   // 旋转：上次成功档排第一，其余按原顺序兜底，保证每档一轮且只一轮
-  const order = [...chain.slice(start), ...chain.slice(0, start)];
+  const order = [...pool.slice(pos), ...pool.slice(0, pos)];
 
   let lastErr = null;
   for (let i = 0; i < order.length; i++) {
-    const cand = order[i];
-    const realIndex = (start + i) % n;
+    const cand = order[i].cand;
+    const realIndex = order[i].idx;
     let emitted = false;
     try {
       const r = await chatCompletion(

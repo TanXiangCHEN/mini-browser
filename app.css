@@ -5967,6 +5967,48 @@ body.ai-chat-fullscreen .ai-history__fold {
   border-style: solid;
 }
 
+/* P2-B：token 用量面板 */
+.ai-usage__rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ai-usage__row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  font-size: var(--fs-xs);
+  color: var(--muted);
+}
+.ai-usage__row b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* P1-A：执行计划清单（模型列出的步骤，只展示不干预） */
+.ai-plan {
+  align-self: flex-start;
+  max-width: 100%;
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-strong);
+  background: var(--chrome-2);
+  font-size: var(--fs-xs);
+  color: var(--text);
+}
+.ai-plan__title {
+  font-weight: 600;
+  color: var(--accent-2);
+  margin-bottom: 4px;
+}
+.ai-plan__list {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.7;
+  word-break: break-word;
+}
+
 /* CLI-Anything P2：本机写操作确认卡片 */
 .ai-confirm {
   align-self: flex-start;
@@ -10487,6 +10529,15 @@ body.ai-chat-fullscreen .ai-history {
 }
 .ai-voice-mic.on .ai-voice-bars i {
   background: var(--brand);
+}
+/* P1-C：暂停 / 继续按钮（只在工作模式任务运行时出现） */
+.ai-foot-btn.ai-pause-btn[hidden] {
+  display: none;
+}
+.ai-foot-btn.ai-pause-btn.on {
+  color: var(--brand);
+  border-color: var(--brand);
+  background: var(--chrome-2);
 }
 /* 1 秒一次呼吸、每轮换色相：橙 → 蓝 → 青绿 → 紫 */
 @keyframes ai-voice-breathe {

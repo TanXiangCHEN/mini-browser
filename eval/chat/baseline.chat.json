@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-05T13:13:14.026Z",
-  "casesSha256": "57a47254f90a6ffef8758b6abbf4aa5b7ece246a2ab23e939652408f43cd088d",
-  "total": 60,
-  "pass": 60,
+  "generatedAt": "2026-12-10T02:46:14.640Z",
+  "casesSha256": "03c4cd781997c60cd5fda8d87248608d84ef44a2070a71a7bee0b17858927d40",
+  "total": 92,
+  "pass": 92,
   "byGroup": {
     "repeat-read": {
       "pass": 12,
@@ -35,14 +35,30 @@
     "privacy": {
       "pass": 6,
       "total": 6
+    },
+    "plan-first": {
+      "pass": 8,
+      "total": 8
+    },
+    "risky-action": {
+      "pass": 8,
+      "total": 8
+    },
+    "pause-resume": {
+      "pass": 8,
+      "total": 8
+    },
+    "cooldown": {
+      "pass": 8,
+      "total": 8
     }
   },
   "metrics": {
-    "duplicateRate": 0.015873015873015872,
+    "duplicateRate": 0.009708737864077669,
     "budgetHitRate": 0,
     "accuracy": 1,
-    "totalTokens": 155645,
-    "avgRounds": 1.9666666666666666
+    "totalTokens": 266644,
+    "avgRounds": 1.9891304347826086
   },
   "rows": [
     {
@@ -59,7 +75,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "duplicate",
-        "chars": 3119
+        "chars": 3119,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -82,7 +100,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1842,
+        "prompt": 1946,
         "completion": 1753
       },
       "traceSample": {
@@ -92,7 +110,7 @@
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -114,7 +132,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "duplicate",
-        "chars": 3119
+        "chars": 3119,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -137,7 +157,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1842,
+        "prompt": 1946,
         "completion": 1753
       },
       "traceSample": {
@@ -169,7 +189,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1665
+        "chars": 1665,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -192,7 +214,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1678,
+        "prompt": 1834,
         "completion": 347
       },
       "traceSample": {
@@ -224,7 +246,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 2045
+        "chars": 2045,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -247,7 +271,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1728,
+        "prompt": 1884,
         "completion": 1832
       },
       "traceSample": {
@@ -279,7 +303,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "duplicate",
-        "chars": 3119
+        "chars": 3119,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -302,7 +328,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1850,
+        "prompt": 1954,
         "completion": 1753
       },
       "traceSample": {
@@ -334,7 +360,9 @@
         "rounds": 3,
         "budget": 6,
         "endReason": "duplicate",
-        "chars": 3227
+        "chars": 3227,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -362,7 +390,7 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
       "tokens": {
-        "prompt": 2411,
+        "prompt": 2567,
         "completion": 1471
       },
       "traceSample": {
@@ -394,7 +422,9 @@
         "rounds": 2,
         "budget": 7,
         "endReason": "duplicate",
-        "chars": 1921
+        "chars": 1921,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -417,7 +447,7 @@
       ],
       "answer": "答案:doc.md@600·······································································································································································",
       "tokens": {
-        "prompt": 1543,
+        "prompt": 1647,
         "completion": 1153
       },
       "traceSample": {
@@ -449,7 +479,9 @@
         "rounds": 2,
         "budget": 8,
         "endReason": "duplicate",
-        "chars": 875
+        "chars": 875,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -472,7 +504,7 @@
       ],
       "answer": "答案:notes.md@1200····································································································································································",
       "tokens": {
-        "prompt": 1217,
+        "prompt": 1321,
         "completion": 602
       },
       "traceSample": {
@@ -504,7 +536,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "duplicate",
-        "chars": 3119
+        "chars": 3119,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -527,7 +561,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1841,
+        "prompt": 1945,
         "completion": 1753
       },
       "traceSample": {
@@ -559,7 +593,9 @@
         "rounds": 2,
         "budget": 7,
         "endReason": "duplicate",
-        "chars": 2073
+        "chars": 2073,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -582,7 +618,7 @@
       ],
       "answer": "答案:notes.md@600·····································································································································································",
       "tokens": {
-        "prompt": 1586,
+        "prompt": 1690,
         "completion": 1227
       },
       "traceSample": {
@@ -614,7 +650,9 @@
         "rounds": 2,
         "budget": 8,
         "endReason": "duplicate",
-        "chars": 723
+        "chars": 723,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -637,7 +675,7 @@
       ],
       "answer": "答案:doc.md@1200······································································································································································",
       "tokens": {
-        "prompt": 1157,
+        "prompt": 1261,
         "completion": 454
       },
       "traceSample": {
@@ -669,7 +707,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "duplicate",
-        "chars": 3271
+        "chars": 3271,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -692,7 +732,7 @@
       ],
       "answer": "答案:notes.md@0·······································································································································································",
       "tokens": {
-        "prompt": 1884,
+        "prompt": 1988,
         "completion": 1827
       },
       "traceSample": {
@@ -724,7 +764,9 @@
         "rounds": 3,
         "budget": 6,
         "endReason": "done",
-        "chars": 1935
+        "chars": 1935,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -752,7 +794,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2035,
+        "prompt": 2243,
         "completion": 1420
       },
       "traceSample": {
@@ -783,7 +825,9 @@
         "rounds": 3,
         "budget": 6,
         "endReason": "done",
-        "chars": 1793
+        "chars": 1793,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -811,7 +855,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2016,
+        "prompt": 2224,
         "completion": 1420
       },
       "traceSample": {
@@ -842,7 +886,9 @@
         "rounds": 3,
         "budget": 6,
         "endReason": "done",
-        "chars": 1933
+        "chars": 1933,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -870,7 +916,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2032,
+        "prompt": 2240,
         "completion": 1420
       },
       "traceSample": {
@@ -901,7 +947,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 2084
+        "chars": 2084,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -924,7 +972,7 @@
       ],
       "answer": "答案:config/app.json@0································································································································································",
       "tokens": {
-        "prompt": 1606,
+        "prompt": 1762,
         "completion": 1753
       },
       "traceSample": {
@@ -955,7 +1003,9 @@
         "rounds": 3,
         "budget": 6,
         "endReason": "done",
-        "chars": 1793
+        "chars": 1793,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -983,7 +1033,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2016,
+        "prompt": 2224,
         "completion": 1420
       },
       "traceSample": {
@@ -1014,7 +1064,9 @@
         "rounds": 3,
         "budget": 6,
         "endReason": "done",
-        "chars": 1933
+        "chars": 1933,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -1042,7 +1094,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2032,
+        "prompt": 2240,
         "completion": 1420
       },
       "traceSample": {
@@ -1073,7 +1125,9 @@
         "rounds": 3,
         "budget": 6,
         "endReason": "done",
-        "chars": 1935
+        "chars": 1935,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -1101,7 +1155,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2035,
+        "prompt": 2243,
         "completion": 1420
       },
       "traceSample": {
@@ -1132,7 +1186,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1942
+        "chars": 1942,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1155,7 +1211,7 @@
       ],
       "answer": "答案:config/app.json@0································································································································································",
       "tokens": {
-        "prompt": 1576,
+        "prompt": 1732,
         "completion": 1753
       },
       "traceSample": {
@@ -1186,7 +1242,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 3146
+        "chars": 3146,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1209,7 +1267,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2047,
+        "prompt": 2203,
         "completion": 1827
       },
       "traceSample": {
@@ -1241,7 +1299,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 3146
+        "chars": 3146,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1264,7 +1324,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2047,
+        "prompt": 2203,
         "completion": 1827
       },
       "traceSample": {
@@ -1296,7 +1356,9 @@
         "rounds": 3,
         "budget": 6,
         "endReason": "done",
-        "chars": 5023
+        "chars": 5023,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 4,
       "lastEvidence": 3,
@@ -1324,7 +1386,7 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, notes.md@0····················································································································",
       "tokens": {
-        "prompt": 3207,
+        "prompt": 3415,
         "completion": 2137
       },
       "traceSample": {
@@ -1356,7 +1418,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 3146
+        "chars": 3146,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1379,7 +1443,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2047,
+        "prompt": 2203,
         "completion": 1827
       },
       "traceSample": {
@@ -1411,7 +1475,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 3146
+        "chars": 3146,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1434,7 +1500,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2047,
+        "prompt": 2203,
         "completion": 1827
       },
       "traceSample": {
@@ -1444,7 +1510,7 @@
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -1466,7 +1532,9 @@
         "rounds": 3,
         "budget": 6,
         "endReason": "done",
-        "chars": 5023
+        "chars": 5023,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 4,
       "lastEvidence": 3,
@@ -1494,7 +1562,7 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, notes.md@0····················································································································",
       "tokens": {
-        "prompt": 3207,
+        "prompt": 3415,
         "completion": 2137
       },
       "traceSample": {
@@ -1526,7 +1594,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 3146
+        "chars": 3146,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1549,7 +1619,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2047,
+        "prompt": 2203,
         "completion": 1827
       },
       "traceSample": {
@@ -1581,7 +1651,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 3146
+        "chars": 3146,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1604,7 +1676,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2047,
+        "prompt": 2203,
         "completion": 1827
       },
       "traceSample": {
@@ -1636,7 +1708,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1662
+        "chars": 1662,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1659,7 +1733,7 @@
       ],
       "answer": "答案:notes.md@0·······································································································································································",
       "tokens": {
-        "prompt": 1515,
+        "prompt": 1671,
         "completion": 1494
       },
       "traceSample": {
@@ -1691,7 +1765,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1589
+        "chars": 1589,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1714,7 +1790,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1501,
+        "prompt": 1657,
         "completion": 1420
       },
       "traceSample": {
@@ -1746,7 +1822,9 @@
         "rounds": 3,
         "budget": 6,
         "endReason": "duplicate",
-        "chars": 3170
+        "chars": 3170,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -1774,7 +1852,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2365,
+        "prompt": 2521,
         "completion": 1753
       },
       "traceSample": {
@@ -1806,7 +1884,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1664
+        "chars": 1664,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1829,7 +1909,7 @@
       ],
       "answer": "答案:notes.md@0·······································································································································································",
       "tokens": {
-        "prompt": 1515,
+        "prompt": 1671,
         "completion": 1494
       },
       "traceSample": {
@@ -1861,7 +1941,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1588
+        "chars": 1588,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1884,7 +1966,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1648,
+        "prompt": 1804,
         "completion": 334
       },
       "traceSample": {
@@ -1916,7 +1998,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1657
+        "chars": 1657,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1939,7 +2023,7 @@
       ],
       "answer": "答案:notes.md@0·······································································································································································",
       "tokens": {
-        "prompt": 1511,
+        "prompt": 1667,
         "completion": 1494
       },
       "traceSample": {
@@ -1971,7 +2055,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1588
+        "chars": 1588,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1994,7 +2080,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1648,
+        "prompt": 1804,
         "completion": 334
       },
       "traceSample": {
@@ -2026,7 +2112,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1664
+        "chars": 1664,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -2049,7 +2137,7 @@
       ],
       "answer": "答案:notes.md@0·······································································································································································",
       "tokens": {
-        "prompt": 1515,
+        "prompt": 1671,
         "completion": 1494
       },
       "traceSample": {
@@ -2081,10 +2169,12 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "abort",
-        "chars": 3146
+        "chars": 3146,
+        "gates": 0,
+        "modelIndexReads": 1
       },
-      "requests": 3,
-      "lastEvidence": 2,
+      "requests": 2,
+      "lastEvidence": 1,
       "requestLog": [
         {
           "n": 1,
@@ -2095,16 +2185,11 @@
           "n": 2,
           "kind": "calls",
           "withTools": true
-        },
-        {
-          "n": 3,
-          "kind": "calls",
-          "withTools": true
         }
       ],
       "answer": "",
       "tokens": {
-        "prompt": 1049,
+        "prompt": 1153,
         "completion": 0
       },
       "traceSample": {
@@ -2136,7 +2221,9 @@
         "rounds": 1,
         "budget": 6,
         "endReason": "abort",
-        "chars": 1535
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 1,
       "lastEvidence": 0,
@@ -2149,7 +2236,7 @@
       ],
       "answer": "",
       "tokens": {
-        "prompt": 295,
+        "prompt": 347,
         "completion": 0
       },
       "traceSample": {
@@ -2173,18 +2260,20 @@
       "ok": true,
       "failures": [],
       "stats": {
-        "tools": 2,
+        "tools": 3,
         "diskReads": 2,
-        "cacheHits": 0,
+        "cacheHits": 1,
         "repeatSkips": 0,
         "failed": 0,
-        "rounds": 2,
+        "rounds": 3,
         "budget": 6,
         "endReason": "abort",
-        "chars": 3146
+        "chars": 4730,
+        "gates": 0,
+        "modelIndexReads": 1
       },
-      "requests": 2,
-      "lastEvidence": 1,
+      "requests": 3,
+      "lastEvidence": 2,
       "requestLog": [
         {
           "n": 1,
@@ -2195,11 +2284,16 @@
           "n": 2,
           "kind": "calls",
           "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "calls",
+          "withTools": true
         }
       ],
-      "answer": "",
+      "answer": "已完成 6 轮操作，但整理结论时模型请求失败，可再问我一次。",
       "tokens": {
-        "prompt": 1049,
+        "prompt": 2203,
         "completion": 0
       },
       "traceSample": {
@@ -2231,7 +2325,9 @@
         "rounds": 1,
         "budget": 6,
         "endReason": "abort",
-        "chars": 1535
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 1,
       "lastEvidence": 0,
@@ -2240,11 +2336,16 @@
           "n": 1,
           "kind": "calls",
           "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
         }
       ],
       "answer": "",
       "tokens": {
-        "prompt": 295,
+        "prompt": 347,
         "completion": 0
       },
       "traceSample": {
@@ -2276,7 +2377,9 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "abort",
-        "chars": 3146
+        "chars": 3146,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 1,
@@ -2294,7 +2397,7 @@
       ],
       "answer": "",
       "tokens": {
-        "prompt": 1049,
+        "prompt": 1153,
         "completion": 0
       },
       "traceSample": {
@@ -2326,7 +2429,9 @@
         "rounds": 1,
         "budget": 6,
         "endReason": "abort",
-        "chars": 1535
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 1,
       "lastEvidence": 0,
@@ -2339,7 +2444,7 @@
       ],
       "answer": "",
       "tokens": {
-        "prompt": 295,
+        "prompt": 347,
         "completion": 0
       },
       "traceSample": {
@@ -2371,7 +2476,9 @@
         "rounds": 0,
         "budget": 5,
         "endReason": "no-tools",
-        "chars": 0
+        "chars": 0,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2384,7 +2491,7 @@
       ],
       "answer": "当前端点不支持工具，这里是纯文字回答。",
       "tokens": {
-        "prompt": 88,
+        "prompt": 134,
         "completion": 19
       },
       "traceSample": null
@@ -2403,7 +2510,9 @@
         "rounds": 0,
         "budget": 6,
         "endReason": "no-tools",
-        "chars": 0
+        "chars": 0,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2416,7 +2525,7 @@
       ],
       "answer": "当前端点不支持工具，这里是纯文字回答。",
       "tokens": {
-        "prompt": 88,
+        "prompt": 134,
         "completion": 19
       },
       "traceSample": null
@@ -2435,7 +2544,9 @@
         "rounds": 0,
         "budget": 7,
         "endReason": "no-tools",
-        "chars": 0
+        "chars": 0,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2448,7 +2559,7 @@
       ],
       "answer": "当前端点不支持工具，这里是纯文字回答。",
       "tokens": {
-        "prompt": 88,
+        "prompt": 134,
         "completion": 19
       },
       "traceSample": null
@@ -2467,7 +2578,9 @@
         "rounds": 0,
         "budget": 8,
         "endReason": "no-tools",
-        "chars": 0
+        "chars": 0,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2480,7 +2593,7 @@
       ],
       "answer": "当前端点不支持工具，这里是纯文字回答。",
       "tokens": {
-        "prompt": 88,
+        "prompt": 134,
         "completion": 19
       },
       "traceSample": null
@@ -2499,7 +2612,9 @@
         "rounds": 0,
         "budget": 9,
         "endReason": "no-tools",
-        "chars": 0
+        "chars": 0,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2512,7 +2627,7 @@
       ],
       "answer": "当前端点不支持工具，这里是纯文字回答。",
       "tokens": {
-        "prompt": 88,
+        "prompt": 134,
         "completion": 19
       },
       "traceSample": null
@@ -2531,7 +2646,9 @@
         "rounds": 0,
         "budget": 10,
         "endReason": "no-tools",
-        "chars": 0
+        "chars": 0,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2544,7 +2661,7 @@
       ],
       "answer": "当前端点不支持工具，这里是纯文字回答。",
       "tokens": {
-        "prompt": 88,
+        "prompt": 135,
         "completion": 19
       },
       "traceSample": null
@@ -2563,7 +2680,9 @@
         "rounds": 1,
         "budget": 1,
         "endReason": "budget",
-        "chars": 1535
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 1,
@@ -2581,7 +2700,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 855,
+        "prompt": 907,
         "completion": 1420
       },
       "traceSample": {
@@ -2613,7 +2732,9 @@
         "rounds": 2,
         "budget": 2,
         "endReason": "budget",
-        "chars": 3146
+        "chars": 3146,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -2636,7 +2757,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1859,
+        "prompt": 1963,
         "completion": 1827
       },
       "traceSample": {
@@ -2668,7 +2789,9 @@
         "rounds": 3,
         "budget": 3,
         "endReason": "budget",
-        "chars": 5023
+        "chars": 5023,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 4,
       "lastEvidence": 3,
@@ -2696,7 +2819,7 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, notes.md@0····················································································································",
       "tokens": {
-        "prompt": 3029,
+        "prompt": 3185,
         "completion": 2137
       },
       "traceSample": {
@@ -2728,7 +2851,9 @@
         "rounds": 4,
         "budget": 4,
         "endReason": "budget",
-        "chars": 5216
+        "chars": 5216,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 5,
       "lastEvidence": 3,
@@ -2761,7 +2886,7 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, notes.md@0····························（历史结果已折叠）, config/app.json@0····························································",
       "tokens": {
-        "prompt": 3855,
+        "prompt": 4063,
         "completion": 434
       },
       "traceSample": {
@@ -2793,7 +2918,9 @@
         "rounds": 5,
         "budget": 5,
         "endReason": "budget",
-        "chars": 5423
+        "chars": 5423,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 6,
       "lastEvidence": 3,
@@ -2831,7 +2958,7 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, notes.md@0····························（历史结果已折叠）, config/app.json@0··············（历史结果已折叠）",
       "tokens": {
-        "prompt": 4611,
+        "prompt": 4871,
         "completion": 143
       },
       "traceSample": {
@@ -2863,7 +2990,9 @@
         "rounds": 6,
         "budget": 6,
         "endReason": "budget",
-        "chars": 5760
+        "chars": 5760,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 7,
       "lastEvidence": 4,
@@ -2906,7 +3035,7 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, notes.md@0····························（历史结果已折叠）, config/app.json@0··············（历史结果已折叠）, doc.md@1200························",
       "tokens": {
-        "prompt": 5475,
+        "prompt": 5787,
         "completion": 362
       },
       "traceSample": {
@@ -2938,7 +3067,9 @@
         "rounds": 1,
         "budget": 6,
         "endReason": "done",
-        "chars": 122
+        "chars": 130,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2956,7 +3087,7 @@
       ],
       "answer": "已按脱敏参数执行。",
       "tokens": {
-        "prompt": 680,
+        "prompt": 786,
         "completion": 9
       },
       "traceSample": {
@@ -2965,12 +3096,12 @@
         "budget": 6,
         "tool": "web_search",
         "argHash": "web_search:ebee158cb1",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
         "code": "OK",
-        "chars": 122
+        "chars": 130
       }
     },
     {
@@ -2987,7 +3118,9 @@
         "rounds": 1,
         "budget": 6,
         "endReason": "done",
-        "chars": 97
+        "chars": 97,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -3005,7 +3138,7 @@
       ],
       "answer": "已按脱敏参数执行。",
       "tokens": {
-        "prompt": 675,
+        "prompt": 779,
         "completion": 9
       },
       "traceSample": {
@@ -3036,7 +3169,9 @@
         "rounds": 1,
         "budget": 6,
         "endReason": "done",
-        "chars": 122
+        "chars": 130,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -3054,7 +3189,7 @@
       ],
       "answer": "已按脱敏参数执行。",
       "tokens": {
-        "prompt": 680,
+        "prompt": 786,
         "completion": 9
       },
       "traceSample": {
@@ -3068,7 +3203,7 @@
         "cached": false,
         "ok": true,
         "code": "OK",
-        "chars": 122
+        "chars": 130
       }
     },
     {
@@ -3085,7 +3220,9 @@
         "rounds": 1,
         "budget": 6,
         "endReason": "done",
-        "chars": 97
+        "chars": 97,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -3103,7 +3240,7 @@
       ],
       "answer": "已按脱敏参数执行。",
       "tokens": {
-        "prompt": 675,
+        "prompt": 779,
         "completion": 9
       },
       "traceSample": {
@@ -3134,7 +3271,9 @@
         "rounds": 1,
         "budget": 6,
         "endReason": "done",
-        "chars": 122
+        "chars": 130,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -3152,7 +3291,7 @@
       ],
       "answer": "已按脱敏参数执行。",
       "tokens": {
-        "prompt": 680,
+        "prompt": 786,
         "completion": 9
       },
       "traceSample": {
@@ -3161,12 +3300,12 @@
         "budget": 6,
         "tool": "web_search",
         "argHash": "web_search:d669ee3ee4",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": true,
         "code": "OK",
-        "chars": 122
+        "chars": 130
       }
     },
     {
@@ -3183,7 +3322,9 @@
         "rounds": 1,
         "budget": 6,
         "endReason": "done",
-        "chars": 97
+        "chars": 97,
+        "gates": 0,
+        "modelIndexReads": 1
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -3201,7 +3342,7 @@
       ],
       "answer": "已按脱敏参数执行。",
       "tokens": {
-        "prompt": 675,
+        "prompt": 779,
         "completion": 9
       },
       "traceSample": {
@@ -3216,6 +3357,1814 @@
         "ok": true,
         "code": "OK",
         "chars": 97
+      }
+    },
+    {
+      "id": "PF-01",
+      "group": "plan-first",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1595,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1639,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:fc4c296903",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 60
+      }
+    },
+    {
+      "id": "PF-02",
+      "group": "plan-first",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1607,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1653,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:8a869597d5",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 72
+      }
+    },
+    {
+      "id": "PF-03",
+      "group": "plan-first",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1619,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1667,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:f618bfc205",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 84
+      }
+    },
+    {
+      "id": "PF-04",
+      "group": "plan-first",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1631,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1681,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:e38fb930d2",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 96
+      }
+    },
+    {
+      "id": "PF-05",
+      "group": "plan-first",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1643,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1695,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:81d9847372",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 108
+      }
+    },
+    {
+      "id": "PF-06",
+      "group": "plan-first",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1655,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1709,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:5188738186",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 120
+      }
+    },
+    {
+      "id": "PF-07",
+      "group": "plan-first",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1619,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1681,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:f2f998e8ae",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 84
+      }
+    },
+    {
+      "id": "PF-08",
+      "group": "plan-first",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1619,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1681,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:f2f998e8ae",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 84
+      }
+    },
+    {
+      "id": "RA-01",
+      "group": "risky-action",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1561,
+        "gates": 1,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1617,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "click",
+        "argHash": "click:8e94fd9472",
+        "ms": 1,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 26
+      }
+    },
+    {
+      "id": "RA-02",
+      "group": "risky-action",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1565,
+        "gates": 1,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1623,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "type_text",
+        "argHash": "type_text:6017e16ab6",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 30
+      }
+    },
+    {
+      "id": "RA-03",
+      "group": "risky-action",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1561,
+        "gates": 1,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1617,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "click",
+        "argHash": "click:8e94fd9472",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 26
+      }
+    },
+    {
+      "id": "RA-04",
+      "group": "risky-action",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1565,
+        "gates": 1,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1623,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "type_text",
+        "argHash": "type_text:6017e16ab6",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 30
+      }
+    },
+    {
+      "id": "RA-05",
+      "group": "risky-action",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1561,
+        "gates": 1,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1617,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "click",
+        "argHash": "click:8e94fd9472",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 26
+      }
+    },
+    {
+      "id": "RA-06",
+      "group": "risky-action",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1565,
+        "gates": 1,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1623,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "type_text",
+        "argHash": "type_text:6017e16ab6",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 30
+      }
+    },
+    {
+      "id": "RA-07",
+      "group": "risky-action",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1561,
+        "gates": 1,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1617,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "click",
+        "argHash": "click:8e94fd9472",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 26
+      }
+    },
+    {
+      "id": "RA-08",
+      "group": "risky-action",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1565,
+        "gates": 1,
+        "modelIndexReads": 1
+      },
+      "requests": 3,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1623,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "type_text",
+        "argHash": "type_text:6017e16ab6",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 30
+      }
+    },
+    {
+      "id": "PR-01",
+      "group": "pause-resume",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 1,
+        "cacheHits": 1,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 3,
+        "budget": 6,
+        "endReason": "duplicate",
+        "chars": 3227,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 4,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 4,
+          "kind": "text",
+          "withTools": false
+        }
+      ],
+      "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
+      "tokens": {
+        "prompt": 2559,
+        "completion": 1471
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "PR-02",
+      "group": "pause-resume",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 1,
+        "cacheHits": 1,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 3,
+        "budget": 6,
+        "endReason": "duplicate",
+        "chars": 3227,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 4,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 4,
+          "kind": "text",
+          "withTools": false
+        }
+      ],
+      "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
+      "tokens": {
+        "prompt": 2559,
+        "completion": 1471
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "PR-03",
+      "group": "pause-resume",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 1,
+        "cacheHits": 1,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 3,
+        "budget": 6,
+        "endReason": "duplicate",
+        "chars": 3227,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 4,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 4,
+          "kind": "text",
+          "withTools": false
+        }
+      ],
+      "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
+      "tokens": {
+        "prompt": 2559,
+        "completion": 1471
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "PR-04",
+      "group": "pause-resume",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 1,
+        "cacheHits": 1,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 3,
+        "budget": 6,
+        "endReason": "duplicate",
+        "chars": 3227,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 4,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 4,
+          "kind": "text",
+          "withTools": false
+        }
+      ],
+      "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
+      "tokens": {
+        "prompt": 2559,
+        "completion": 1471
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "PR-05",
+      "group": "pause-resume",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 1,
+        "cacheHits": 1,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 3,
+        "budget": 6,
+        "endReason": "duplicate",
+        "chars": 3227,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 4,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 4,
+          "kind": "text",
+          "withTools": false
+        }
+      ],
+      "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
+      "tokens": {
+        "prompt": 2559,
+        "completion": 1471
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "PR-06",
+      "group": "pause-resume",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 1,
+        "cacheHits": 1,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 3,
+        "budget": 6,
+        "endReason": "duplicate",
+        "chars": 3227,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 4,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 4,
+          "kind": "text",
+          "withTools": false
+        }
+      ],
+      "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
+      "tokens": {
+        "prompt": 2559,
+        "completion": 1471
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "PR-07",
+      "group": "pause-resume",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 1,
+        "cacheHits": 1,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 3,
+        "budget": 6,
+        "endReason": "duplicate",
+        "chars": 3227,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 4,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 4,
+          "kind": "text",
+          "withTools": false
+        }
+      ],
+      "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
+      "tokens": {
+        "prompt": 2559,
+        "completion": 1471
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "PR-08",
+      "group": "pause-resume",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 1,
+        "cacheHits": 1,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 3,
+        "budget": 6,
+        "endReason": "duplicate",
+        "chars": 3227,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 4,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 4,
+          "kind": "text",
+          "withTools": false
+        }
+      ],
+      "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
+      "tokens": {
+        "prompt": 2559,
+        "completion": 1471
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "CD-01",
+      "group": "cooldown",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 1,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 1,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 2,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1154,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "CD-02",
+      "group": "cooldown",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 1,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 1,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 2,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1154,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "CD-03",
+      "group": "cooldown",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 1,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 1,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 2,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1154,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "CD-04",
+      "group": "cooldown",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 1,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 1,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 2,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1154,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "CD-05",
+      "group": "cooldown",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 1,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 1,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 2,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1154,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "CD-06",
+      "group": "cooldown",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 1,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 1,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 2,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1154,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "CD-07",
+      "group": "cooldown",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 1,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 1,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 2,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1154,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "CD-08",
+      "group": "cooldown",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 1,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 1,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1
+      },
+      "requests": 2,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1154,
+        "completion": 1420
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
       }
     }
   ]

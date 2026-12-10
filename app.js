@@ -15425,6 +15425,7 @@ function initAgentUI() {
  */
 const aiChatLog = []; // 当前对话的镜像日志 {kind, text, page?, phase?}
 let aiChatRunning = false;
+let aiChatPaused = false; // P1-C：暂停态，当前步骤跑完即停，可点「继续」恢复
 let aiChatWithPage = true; // 默认引用当前页（Tabbit 同款：当前页即上下文）
 let aiChatWork = false;
 let aiChatWebEnabled = false; // S12b：联网工具独立开关，默认关闭（零外发）
@@ -16206,6 +16207,23 @@ function aiChatNode(entry) {
     row.className = 'ai-action ' + (entry.phase || 'run');
     const icon = entry.phase === 'ok' ? '✓' : entry.phase === 'fail' ? '✗' : '▶';
     row.textContent = icon + ' ' + entry.text + (entry.detail ? ' · ' + entry.detail : '');
+    return row;
+  }
+  if (entry.kind === 'plan') {
+    // P1-A：可见计划清单。只展示步骤，不附带执行状态，避免造成"已完成"误读。
+    row.className = 'ai-plan';
+    const title = document.createElement('div');
+    title.className = 'ai-plan__title';
+    title.textContent = '执行计划';
+    row.appendChild(title);
+    const list = document.createElement('ol');
+    list.className = 'ai-plan__list';
+    for (const s of Array.isArray(entry.steps) ? entry.steps : []) {
+      const li = document.createElement('li');
+      li.textContent = String(s).slice(0, 60);
+      list.appendChild(li);
+    }
+    row.appendChild(list);
     return row;
   }
   if (entry.kind === 'confirm') {
@@ -17253,12 +17271,55 @@ function aiAutoMsg(text) {
   void renderAiAutomationPanel();
 }
 
+/** P2-B：token 用量面板（只读汇总，端点未回 usage 时如实说明，不显示假 0） */
+async function renderAiUsagePanel() {
+  const box = $('aiUsagePanel');
+  if (!box) return;
+  box.textContent = '读取本机用量…';
+  if (!window.omnibox || typeof window.omnibox.aiChatUsageSummary !== 'function') {
+    box.textContent = '当前环境不支持 token 用量统计。';
+    return;
+  }
+  try {
+    const s = await window.omnibox.aiChatUsageSummary();
+    if (!s) { box.textContent = '暂无用量数据。'; return; }
+    if (!s.reported) {
+      box.textContent = '模型端点未返回 token 用量（prompt / completion / calls），这不是 0。';
+      return;
+    }
+    const box2 = document.createElement('div');
+    box2.className = 'ai-usage__rows';
+    const rows = [
+      ['本次运行累计提示 token', s.prompt],
+      ['本次运行累计生成 token', s.completion],
+      ['模型请求次数', s.calls],
+      ['本机对话数', s.conversations],
+    ];
+    for (const [label, value] of rows) {
+      const row = document.createElement('div');
+      row.className = 'ai-usage__row';
+      const l = document.createElement('span');
+      l.textContent = label;
+      const v = document.createElement('b');
+      v.textContent = Number(value || 0).toLocaleString('zh-CN');
+      row.appendChild(l);
+      row.appendChild(v);
+      box2.appendChild(row);
+    }
+    box.textContent = '';
+    box.appendChild(box2);
+  } catch (e) {
+    box.textContent = '用量读取失败：' + (e?.message || e);
+  }
+}
+
 /** 三个浮层互斥：打开一个新面板时收起其余两个，并清掉未完成的二次确认状态。 */
 function closeAiSidePanels(keepId) {
   const panels = [
     ['aiExtPanel', 'aiExtToggle'],
     ['aiMemoryPanel', 'aiMemoryToggle'],
     ['aiAutoPanel', 'aiAutoToggle'],
+    ['aiUsagePanel', 'aiUsageToggle'],
   ];
   for (const [panelId, toggleId] of panels) {
     if (panelId === keepId) continue;
@@ -18176,6 +18237,15 @@ function syncAiChatComposer() {
     send.setAttribute('aria-label', send.title);
     send.classList.toggle('danger', aiChatRunning);
   }
+  const pauseBtn = $('aiChatPause');
+  if (pauseBtn) {
+    // 暂停按钮只在工作模式且有任务在跑时出现；暂停中点它 = 继续
+    pauseBtn.hidden = !aiChatRunning || !aiChatWork;
+    pauseBtn.textContent = aiChatPaused ? '▶' : '❚❚';
+    pauseBtn.title = aiChatPaused ? '继续生成' : '暂停生成（当前步骤完成后停下）';
+    pauseBtn.setAttribute('aria-label', pauseBtn.title);
+    pauseBtn.classList.toggle('on', aiChatPaused);
+  }
   const pageT = $('aiChatPageToggle');
   if (pageT) pageT.classList.toggle('on', aiChatWithPage);
   // 与 AI 驾驶模式硬互斥：驾驶模式开启时不能从聊天侧再驱动同一动作层
@@ -18905,12 +18975,15 @@ function renderAiChatPanel(body) {
     '<button class="ai-foot-btn ai-memory-btn" id="aiMemoryToggle" type="button" title="长期记忆：本机审阅、添加与删除" aria-label="长期记忆" aria-expanded="false">◈</button>' +
     '<button class="ai-foot-btn ai-distill-btn" id="aiDistillToggle" type="button" title="经验蒸馏：把本次会话的失败与纠正沉淀为规则（只记拦网，不留正文）" aria-label="经验蒸馏">◇</button>' +
     '<button class="ai-foot-btn ai-auto-btn" id="aiAutoToggle" type="button" title="定时任务：本机添加、启停与立即执行" aria-label="定时任务" aria-expanded="false">◷</button>' +
+    '<button class="ai-foot-btn ai-usage-btn" id="aiUsageToggle" type="button" title="token 用量：本机本次运行累计" aria-label="token 用量" aria-expanded="false">◔</button>' +
     '<button class="ai-foot-btn ai-voice-mic" id="aiChatMic" type="button" title="语音输入（本机转写，不联网）" aria-label="语音输入" aria-pressed="false"><span class="ai-voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button>' +
+    '<button class="ai-foot-btn ai-pause-btn" id="aiChatPause" type="button" title="暂停：当前步骤完成后停下，可继续" aria-label="暂停" hidden>❚❚</button>' +
     '<button class="ai-send" id="aiChatSend" type="button" title="发送" aria-label="发送">↑</button>' +
     '</div>' +
     '<div class="ai-ext-panel" id="aiExtPanel" hidden></div>' +
     '<div class="ai-ext-panel ai-memory-panel" id="aiMemoryPanel" hidden></div>' +
     '<div class="ai-ext-panel ai-auto-panel" id="aiAutoPanel" hidden></div>' +
+    '<div class="ai-ext-panel ai-usage-panel" id="aiUsagePanel" hidden></div>' +
     '<div class="ai-mention" id="aiMention" hidden>' +
     '<input id="aiMentionSearch" type="search" placeholder="搜索本机文件…" aria-label="搜索本机文件">' +
     '<div class="ai-mention__path" id="aiMentionPathRow" hidden>' +
@@ -19048,6 +19121,16 @@ function renderAiChatPanel(body) {
     }
   });
   bindAiAutomationPanel();
+  $('aiUsageToggle')?.addEventListener('click', () => {
+    const box = $('aiUsagePanel');
+    if (!box) return;
+    const willOpen = box.hidden;
+    if (willOpen) closeAiSidePanels('aiUsagePanel');
+    box.hidden = !willOpen;
+    $('aiUsageToggle')?.setAttribute('aria-expanded', String(willOpen));
+    $('aiUsageToggle')?.classList.toggle('on', willOpen);
+    if (willOpen) void renderAiUsagePanel();
+  });
   $('aiExtPanel')?.addEventListener('click', async (ev) => {
     const btn = ev.target?.closest?.('[data-ext]');
     const box = $('aiExtPanel');
@@ -19306,6 +19389,23 @@ function renderAiChatPanel(body) {
     }
   });
   $('aiChatSend').addEventListener('click', () => void aiChatSendCurrent());
+  const pauseEl = $('aiChatPause');
+  if (pauseEl)
+    pauseEl.addEventListener('click', async () => {
+      if (!window.omnibox || typeof window.omnibox.aiChatPause !== 'function') return;
+      pauseEl.disabled = true;
+      try {
+        const r = aiChatPaused
+          ? await window.omnibox.aiChatResume({ convId: aiChatActiveId })
+          : await window.omnibox.aiChatPause({ convId: aiChatActiveId });
+        if (r && r.ok) aiChatPaused = !!r.paused;
+      } catch (e) {
+        toast((aiChatPaused ? '继续' : '暂停') + '失败：' + (e?.message || e));
+      } finally {
+        pauseEl.disabled = false;
+        syncAiChatComposer();
+      }
+    });
   $('aiChatMention')?.addEventListener('click', () => {
     if (aiMentionOpen) closeAiMention();
     else void openAiMention();
@@ -19741,6 +19841,7 @@ function handleAiChatEvent(ev) {
   if (ev.type === 'work') {
     // 端点不支持工具时主进程自动降级，开关要跟着回到「对话模式」
     aiChatWork = !!ev.workEnabled;
+    if (ev.paused === true || ev.paused === false) aiChatPaused = !!ev.paused;
     syncAiChatComposer();
     syncAiChatButton();
     const sub = $('aiChatSub');
@@ -19792,6 +19893,17 @@ function handleAiChatEvent(ev) {
       bubble.dataset.flow = '';
       aiChatScrollToEnd();
     }
+    return;
+  }
+  if (ev.type === 'plan') {
+    // P1-A：模型列出的步骤清单，渲染成可见计划卡（只展示，不干预执行）
+    if (!ev.convId || ev.convId === aiChatActiveId) {
+      pushAiChatEntry({ kind: 'plan', steps: Array.isArray(ev.steps) ? ev.steps.slice(0, 6) : [] });
+    }
+    return;
+  }
+  if (ev.type === 'delivery') {
+    // P3 终检结论：只记状态，不插气泡（提示已由 notice 给出）
     return;
   }
   if (ev.type === 'action') {
@@ -19905,6 +20017,7 @@ function handleAiChatEvent(ev) {
       }
     }
     aiChatRunning = false;
+    aiChatPaused = false;
     // S10b：本轮受控文件变更数挂到用户气泡；只收计数，不收路径与正文。
     if (Number(ev.fileChanges) > 0) {
       for (let i = aiChatLog.length - 1; i >= 0; i--) {
@@ -19938,6 +20051,7 @@ function handleAiChatEvent(ev) {
     pushAiChatEntry({ kind: 'error', text: ev.text || '出了点问题' });
     aiChatStreamEntry = null;
     aiChatRunning = false;
+    aiChatPaused = false;
     restoreAiChatSub();
     aiChatTaskStats = null; // S9 下一轮重新累计，避免沿用失败前的计数
     syncAiChatComposer();

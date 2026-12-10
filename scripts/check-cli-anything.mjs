@@ -325,10 +325,11 @@ await acheck('工作模式默认走 4 个 CLI 工具，命令真的打到动作�
           if (requestCount === 1) {
             const names = (parsed.tools || []).map((t) => t.function?.name);
             const core = names.filter(
-              (n) => !['memory_search', 'memory_get', 'web_search', 'apply_patch'].includes(n),
+              (n) => !['plan', 'memory_search', 'memory_get', 'web_search', 'apply_patch'].includes(n),
             );
             if (core.length !== 4 || !CLI_TOOL_NAMES.has(core[0]))
               throw new Error('首轮不是 4 个 CLI 工具：' + core.join(','));
+            if (!names.includes('plan')) throw new Error('P1-A 计划工具应随工作模式挂载');
             if (!names.includes('memory_search') || !names.includes('memory_get'))
               throw new Error('只读记忆工具应随工作模式挂载：' + names.join(','));
             if (!names.includes('web_search') || !names.includes('apply_patch'))
@@ -399,10 +400,11 @@ await acheck('cliAnything=false 回退旧 11 个浏览器工具，保留记忆�
           if (requestCount === 1) {
             const names = (parsed.tools || []).map((t) => t.function?.name);
             const core = names.filter(
-              (n) => !['memory_search', 'memory_get', 'web_search', 'apply_patch'].includes(n),
+              (n) => !['plan', 'memory_search', 'memory_get', 'web_search', 'apply_patch'].includes(n),
             );
             if (core.length !== 11 || !core.includes('navigate'))
               throw new Error('未回退旧浏览器工具表：' + core.join(','));
+            if (!names.includes('plan')) throw new Error('回退模式也应挂载计划工具');
             if (!names.includes('memory_search') || !names.includes('memory_get'))
               throw new Error('回退模式也应能只读查记忆：' + names.join(','));
             if (!names.includes('web_search') || !names.includes('apply_patch'))

@@ -87,6 +87,9 @@ const STEPS = [
   { name: 'creed:hardgate:check', label: '准则硬闸与终检不谎报', slow: false },
   // 内置 AI 对话：端点校验 / SSE 与工具循环 / 密钥不落盘 / 接线与 CSP
   { name: 'aichat:check', label: '内置 AI 对话与工作模式', slow: false },
+  // P2-C 对话行为回归卷：92 个确定性场景（零模型 / 零网络），锁住去重、预算、
+  // 计划、风险闸、暂停续跑与档位持久化的工程链路；约 2 秒，纳入 fast 门禁。
+  { name: 'eval:chat:gate', label: '对话行为评测（P2-C）', slow: false },
   // CLI-Anything：按需命令目录 / 4 个通用工具 / 语义动作映射与回滚开关
   { name: 'cli:check', label: 'CLI-Anything 按需调用', slow: false },
   // S 线学术增强：隐私门三负例 / fetchers 白名单 / 卡片三态（纯模块，零网络）

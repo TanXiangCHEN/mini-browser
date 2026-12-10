@@ -59,7 +59,19 @@ import {
   argFingerprint,
   WORKSPACE_TOOL_DEFS,
   WORKSPACE_TOOL_NAMES,
+  PLAN_TOOL_DEF,
+  PLAN_TOOL_NAMES,
+  PLAN_MAX_STEPS,
+  PLAN_STEP_CHARS,
+  classifyBrowserRisk,
+  BROWSER_WRITE_TOOLS,
 } from '../electron/aichat/session.mjs';
+import { createWorkFinalCheck } from '../electron/aichat/wire.mjs';
+import {
+  createModelStateStore,
+  markCooldowns,
+  DEFAULT_COOLDOWN_MS,
+} from '../electron/aichat/model-state.mjs';
 import {
   assertOutbound,
   assertSafeResultUrl,
@@ -1319,6 +1331,8 @@ check('aichat/wire.mjs：IPC 注册齐全且过可信来源校验', () => {
   hasIpcRegistration(s, 'aichat:config-set');
   hasIpcRegistration(s, 'aichat:send');
   hasIpcRegistration(s, 'aichat:stop');
+  hasIpcRegistration(s, 'aichat:pause');
+  hasIpcRegistration(s, 'aichat:resume');
   hasIpcRegistration(s, 'aichat:clear');
   hasIpcRegistration(s, 'aichat:set-work');
   hasIpcRegistration(s, 'aichat:state');
@@ -1334,7 +1348,7 @@ check('aichat/wire.mjs：IPC 注册齐全且过可信来源校验', () => {
   // secrets（含明文 key）只能出现在一处：喂给会话的 config 回调；不得出现在 sendToUI 参数里
   const secretUses = s.match(/config\.secrets\(\)/g) || [];
   if (secretUses.length !== 1) throw new Error('secrets 应只被会话 config 回调使用一次');
-  has(s, 'config: () => ({ ...config.secrets(), chain: config.failoverChain() })');
+  has(s, 'config: () => ({ ...config.secrets(), chain: chainForSession() })');
   has(s, 'agentEnabled,'); // 注入驾驶模式查询，用于工作模式互斥
   if (!/if \(on\)[\s\S]{0,500}agentEnabled/.test(read('electron/aichat/session.mjs')))
     throw new Error('工作模式开启前必须检查驾驶模式');
@@ -4923,6 +4937,173 @@ await acheck('S9 端到端：tool_trace 字段齐全、不记正文，task_stats
   );
   if (handlerError) throw handlerError;
   return true;
+});
+
+// ==================== P2-A：档位持久化与失败冷却 ====================
+check('P2-A 纯函数：markCooldowns 打标不重排，全冷却 fail-open', () => {
+  const chain = [{ label: 'a' }, { label: 'bad' }, { label: 'c' }];
+  const state = { cooldowns: { bad: Date.now() + 60_000 } };
+  const marked = markCooldowns(chain, state);
+  if (marked.length !== 3) throw new Error('不应删档位');
+  if (marked[0].label !== 'a' || marked[1].label !== 'bad' || marked[2].label !== 'c')
+    throw new Error('不应重排');
+  if (marked[0].cooling !== false || marked[1].cooling !== true || marked[2].cooling !== false)
+    throw new Error('冷却标记不对');
+  if (chain[1].cooling !== undefined) throw new Error('不应改动入参');
+  const all = markCooldowns(chain, { cooldowns: { a: 9e15, bad: 9e15, c: 9e15 } });
+  if (all.some((c) => c.cooling)) throw new Error('全冷却应 fail-open');
+  if (DEFAULT_COOLDOWN_MS !== 10 * 60 * 1000) throw new Error('默认冷却时长不对');
+});
+
+check('P2-A 持久化：只写下标与时间戳，不含端点/密钥，读失败降级', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ms-'));
+  const file = join(dir, 'model-state.json');
+  try {
+    const s = createModelStateStore({ file, now: () => 1_000_000 });
+    s.setIndex(1);
+    s.markCooldown('坏档');
+    const raw = readFileSync(file, 'utf8');
+    if (/endpoint|apiKey|http|sk-/.test(raw)) throw new Error('状态文件泄露端点或密钥');
+    const again = createModelStateStore({ file, now: () => 1_000_000 });
+    const st = again.state();
+    if (st.index !== 1 || !st.cooldowns['坏档']) throw new Error('档位/冷却未跨实例保留');
+    again.setIndex(99, 2);
+    if (again.state().index !== 1) throw new Error('越界下标未钳制');
+    const expired = createModelStateStore({ file, now: () => 9_000_000 }).state();
+    if (Object.keys(expired.cooldowns).length) throw new Error('过期冷却未清');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+await acheck('P2-A 端到端：冷却档被跳过、startIndex 仍指向原链正确档位', async () => {
+  let hitA = 0;
+  let hitC = 0;
+  await withMockServer(
+    (_req, res) => { hitA++; res.writeHead(503).end('{"message":"down"}'); },
+    async (a) => {
+      await withMockServer(
+        (req, res) => {
+          hitC++;
+          readJson(req, res, () => {
+            sseReply(res, [
+              { choices: [{ delta: { content: '来自 c' } }] },
+              { choices: [{ delta: {}, finish_reason: 'stop' }] },
+            ]);
+          });
+        },
+        async (c) => {
+          const chain = [
+            { endpoint: a, apiKey: 'k', model: 'm', label: 'a' },
+            { endpoint: a, apiKey: 'k', model: 'm', label: 'bad', cooling: true },
+            { endpoint: c, apiKey: 'k', model: 'm', label: 'c' },
+          ];
+          const r = await chatCompletionWithFailover(
+            { chain, messages: [{ role: 'user', content: 'hi' }], retry: { max: 0, baseMs: 0 } },
+            {},
+          );
+          if (r.text !== '来自 c') throw new Error('应跳过冷却档直达 c：' + r.text);
+          if (hitA !== 1 || hitC !== 1) throw new Error(`命中数不对 a=${hitA} c=${hitC}`);
+        },
+      );
+    },
+  );
+  return true;
+});
+
+check('P2-B 接线：用量只读 IPC + preload + UI 面板，端点未回不显示假 0', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  if (!wire.includes('"aichat:usage-summary"')) throw new Error('缺用量 IPC');
+  if (!wire.includes('reported: calls > 0')) throw new Error('未区分端点未回用量');
+  if (!wire.includes('assertTrustedSender(e).ok')) throw new Error('用量 IPC 未过可信校验');
+  const preload = read('electron/preload.cjs');
+  if (!preload.includes('aiChatUsageSummary:')) throw new Error('preload 缺桥接');
+  const app = read('app.js');
+  if (!app.includes('renderAiUsagePanel') || !app.includes('aiUsagePanel'))
+    throw new Error('UI 缺用量面板');
+  if (!app.includes('端点未返回 token 用量')) throw new Error('未如实说明端点未回用量');
+  const summary = read('electron/aichat/conversations.mjs');
+  if (!summary.includes('usage: c.session?.state?.().usage')) throw new Error('brief 未带 usage');
+});
+
+// ==================== P1/P3：计划 / 风险闸 / 暂停续跑 / 终检 ====================
+check('P1-A 计划工具：schema 合法、有上限、只读不执行', () => {
+  if (PLAN_TOOL_DEF?.type !== 'function') throw new Error('plan 不是 function 工具');
+  const f = PLAN_TOOL_DEF.function;
+  if (f.name !== 'plan' || !PLAN_TOOL_NAMES.has('plan')) throw new Error('plan 工具名不对');
+  const s = f.parameters?.properties?.steps;
+  if (!s || s.type !== 'array') throw new Error('steps 不是数组');
+  if (PLAN_MAX_STEPS !== 6 || PLAN_STEP_CHARS !== 60) throw new Error('计划上限不对');
+  const session = read('electron/aichat/session.mjs');
+  if (!session.includes('emit({ type: "plan", steps, turnId: currentTurnId })'))
+    throw new Error('plan 未推事件');
+  if (!session.includes('PLAN_TOOL_DEF,')) throw new Error('plan 未挂进工具表');
+});
+
+check('P1-B 风险分级：写类命中风险词才进闸，只读动作不判', () => {
+  if (!classifyBrowserRisk('click', { text: '确认订单' }).needConfirm)
+    throw new Error('中文风险词未命中');
+  if (!classifyBrowserRisk('type_text', { value: 'pay now' }).needConfirm)
+    throw new Error('英文风险词未命中');
+  if (!classifyBrowserRisk('click', { selector: '#delete-btn' }).needConfirm)
+    throw new Error('删除选择器未命中');
+  if (classifyBrowserRisk('click', { text: '查看详情' }).needConfirm)
+    throw new Error('普通点击误判为风险');
+  if (classifyBrowserRisk('navigate', { url: 'https://x.test/delete' }).needConfirm)
+    throw new Error('只读动作不应判风险');
+  if (!BROWSER_WRITE_TOOLS.has('click') || !BROWSER_WRITE_TOOLS.has('type_text'))
+    throw new Error('写类集合缺项');
+  if (BROWSER_WRITE_TOOLS.has('press')) throw new Error('press 无元素文字，不应入写类');
+});
+
+check('P1-B 接线：风险闸复用同一确认闸，批准后才执行浏览器动作', () => {
+  const session = read('electron/aichat/session.mjs');
+  if (!session.includes('deps.browserActionGate')) throw new Error('session 未接风险闸');
+  if (!session.includes('classifyBrowserRisk(call.name')) throw new Error('未做风险判定');
+  const wire = read('electron/aichat/wire.mjs');
+  if (!wire.includes('browserActionGate:')) throw new Error('wire 未注入风险闸');
+  if (!wire.includes('cliGate.submit({\n              browserAction:')) throw new Error('未投同一确认闸');
+  if (!wire.includes('if (task?.browserAction)')) throw new Error('闸 run 未放行浏览器动作');
+  if (!wire.includes('return runAction(action, params, { turnId: task.turnId })'))
+    throw new Error('批准后才调用动作层');
+});
+
+check('P1-C 暂停续跑：只在轮次/工具间等待，stop 可解除，状态可查', () => {
+  const session = read('electron/aichat/session.mjs');
+  if (!session.includes('let paused = false;')) throw new Error('无 paused 状态');
+  if (!session.includes('await waitWhilePaused(signal)')) throw new Error('无等待点');
+  if (!session.includes('signal?.addEventListener?.("abort", finish'))
+    throw new Error('stop 未解除暂停等待');
+  if (!session.includes('function resume()')) throw new Error('无 resume');
+  if (!session.includes('paused,\n      workEnabled,') && !session.includes('paused,'))
+    throw new Error('state 未暴露 paused');
+  const wire = read('electron/aichat/wire.mjs');
+  if (!wire.includes('"aichat:pause"') || !wire.includes('"aichat:resume"'))
+    throw new Error('缺暂停/续跑 IPC');
+  const preload = read('electron/preload.cjs');
+  if (!preload.includes('aiChatPause:') || !preload.includes('aiChatResume:'))
+    throw new Error('preload 缺桥接');
+  const app = read('app.js');
+  if (!app.includes("ev.type === 'plan'") || !app.includes("kind: 'plan'"))
+    throw new Error('UI 未渲染计划');
+  if (!app.includes('aiChatPause') || !app.includes('aiChatPaused'))
+    throw new Error('UI 未接暂停按钮');
+  if (!app.includes('ev.paused === true || ev.paused === false'))
+    throw new Error('work 事件未同步暂停态');
+});
+
+check('P3 终检：失败动作宣称完成才算 pending，正常交付不误伤', () => {
+  const gate = createWorkFinalCheck();
+  const pending = gate({ text: '已完成全部操作', failed: 2, endReason: 'done' });
+  if (!pending.pending || !pending.failed.includes('actions-unsettled'))
+    throw new Error('失败动作未拦住');
+  const ok = gate({ text: '已完成全部操作', failed: 0, endReason: 'done' });
+  if (ok.pending) throw new Error('正常交付被误伤');
+  const noClaim = gate({ text: '有 2 步未成功', failed: 2, endReason: 'done' });
+  if (noClaim.pending) throw new Error('未宣称完成时不应 pending');
+  const session = read('electron/aichat/session.mjs');
+  if (!session.includes('deps.workFinalCheck')) throw new Error('session 未接终检');
+  if (!session.includes('type: "delivery"')) throw new Error('未推终检事件');
 });
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);

@@ -163,4 +163,64 @@ AI 工作模式的**功能广度已经做满了**：浏览器工具、记忆、�
 - 状态：`git status --short`、`git log -1`、`node scripts/main-line-budget.mjs`、`package.json` scripts
 - 历史规划：`MiniBrowser-对比OpenClaw差距与完善规划-20261205.md`（S1–S3 已实装，本文取代其"剩余差距"章节）
 
-*本轮只做只读核对与规划；未改产品代码、未提交、未打包。*
+---
+
+## 7. 执行记录（2026-12-10 当日完成）
+
+> 用户拍板：P0 授权本地 commit（不 push）、P1 三项全做、P2/P3 全做。P1-B 采用**硬闸**（与 CLI 口径一致）。
+
+### P0 工作树收口 ✅
+- 两笔本地提交（**未 push**）：
+  - `27fa3ca` feat: 0.1.136–0.1.151 产品代码收口（102 文件）
+  - `cd56d33` docs: 补交验证报告、隐私政策与软著/专利材料（34 文件）
+- 提交前确认无凭据/密钥文件入库；`.workbuddy/`、签名目录、构建产物已被 `.gitignore` 排除。
+
+### P1-A 结构化计划 ✅
+- `session.mjs`：新增 `PLAN_TOOL_DEF`（≤6 步、每步≤60 字），工作模式工具表挂载；`runTool` 只 emit `plan` 事件不碰动作层；`WORK_SUFFIX`/`CLI_WORK_SUFFIX` 引导先列步骤。
+- `app.js`/`app.css`：`.ai-plan` 计划卡渲染步骤清单；按 convId 分流，不污染其它对话。
+
+### P1-B 浏览器写动作风险分级（硬闸）✅
+- `session.mjs`：导出纯函数 `classifyBrowserRisk`，只判 `click`/`type_text`，命中提交/支付/登录/删除等中英文词则投闸；`navigate`/`read`/`press` 不判（press 无元素文字，避免每次回车都打断）。
+- `wire.mjs`：注入 `browserActionGate` 复用同一个 `cliGate.submit`；闸的 `run` 新增 `browserAction` 分支，用户批准后才调 `runAction`；模型只拿到 `pending`，无法自确认。
+- `app.js`：复用现有 `ai-confirm` 卡片（确认执行 / 拒绝 / 本次会话内不再询问），无新弹窗。
+
+### P1-C 暂停 / 续跑 ✅
+- `session.mjs`：`pause()` 只在轮次/工具之间 `waitWhilePaused`，在途 HTTP 不中断；`resume()` 放行等待者；`stop()` 同时解除暂停等待；`state()` 暴露 `paused`；finally 兜底清理。
+- `wire.mjs`/`preload.cjs`：`aichat:pause` / `aichat:resume` IPC（可信来源校验）。
+- `app.js`/`app.css`：工作模式运行时显示 ❚❚ 按钮，暂停态切 ▶；`work` 事件同步暂停态，done/error 复位。
+
+### P2-A 档位持久化与失败冷却 ✅
+- 新模块 `electron/aichat/model-state.mjs`：`model-state.json` 只存下标 + 冷却时间戳（无端点、密钥、正文），读失败 fail-open。
+- `markCooldowns` **只打标不重排**，避免持久化 `startIndex` 错位；`client.mjs` failover 跳过冷却档，全冷却 fail-open；`onModelUsed` 回写档位、`onModelSwitched` 给失败档打 10 分钟冷却（可关）。
+- 抓手：failover 端到端测试验证冷却档被跳过且 `startIndex` 指向原链正确档位。
+
+### P2-B usage 历史面板 ✅
+- `wire.mjs`：`aichat:usage-summary` 只读 IPC（可信校验），聚合本机所有窗口/对话的 prompt/completion/calls，不下发端点/正文；`reported=calls>0`，端点未回 usage 时 UI 明确写「端点未返回」而不是假 0。
+- `preload.cjs`/`app.js`/`app.css`：◔ 用量面板，与其它浮层互斥。
+
+### P2-C chat 评测进 fast ✅
+- `eval/chat` 从 60 例扩到 **92 例 / 12 组**，新增 plan-first / risky-action / pause-resume / cooldown 各 8 例；`pause-resume` 组因刻意重复读，从重复率指标中排除。
+- `eval:chat:gate` 约 2 秒，已并入 `verify:all:fast`；基线更新至 92 例（voluntary expansion，非行为退化）。
+
+### P3 终检硬闸与质量闭环 ✅
+- `session.mjs`：done 前调注入的 `workFinalCheck`；失败动作数>0 却宣称「已完成」标 `delivery:pending` 并推 notice，不阻断用户采用结论。
+- `wire.mjs`：纯函数 `createWorkFinalCheck`（刻意不复用编排器 finalCheck——那套要求 accepted/artifact/reviewChecklist 语义，会误伤聊天轮次）。
+- 终检事件只在活动对话处理，不插气泡。
+
+### 验收结果
+| 项目 | 结果 |
+|---|---|
+| `verify:all:fast` | **60/61 ALL_GREEN**（唯一失败见下） |
+| `aichat:check` | 147/147 |
+| `cli:check` | 96/96 |
+| `eval:chat:gate` | 92/92、重复率 0.97%、触顶率 0%、token 漂移 0% |
+| `ui:tokens:check` / `app:check` | 53/53 / PASS |
+| `typecheck` / `main-line-budget` | 0 error / 通过（main.mjs 零增长） |
+
+**唯一未过 `update:check`（预先存在，非本轮引入）**：本机安装态更新通道已是 0.1.152，而源码 `version-meta.json` 停在 0.1.151，两边 latest.json 不一致。修复命令是 `npm run update:publish`（会写 AppData 更新通道），或下次打包到 0.1.152 时自动对齐；本轮未执行该写操作。`release/latest.json` 与源码一致，安装包本身无问题。
+
+### 未做 / 边界
+- 未打包、未安装、未 push；本轮产物是源码 + 本地提交。
+- 终检是机械规则判定（失败动作 vs 宣称完成），不做语义层「答案是否正确」判断，也不额外烧 token。
+
+*本轮已按拍板完成 P0–P3；未打包、未 push。*

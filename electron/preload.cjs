@@ -227,10 +227,13 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatConfigSet: (patch) => ipcRenderer.invoke('aichat:config-set', patch || {}),
   aiChatSend: (payload) => ipcRenderer.invoke('aichat:send', payload || {}),
   aiChatStop: (payload) => ipcRenderer.invoke('aichat:stop', payload || {}),
+  aiChatPause: (payload) => ipcRenderer.invoke('aichat:pause', payload || {}),
+  aiChatResume: (payload) => ipcRenderer.invoke('aichat:resume', payload || {}),
   aiChatClear: (payload) => ipcRenderer.invoke('aichat:clear', payload || {}),
   aiChatSetWork: (enabled, convId) =>
     ipcRenderer.invoke('aichat:set-work', { enabled: !!enabled, convId: convId || undefined }),
   aiChatState: () => ipcRenderer.invoke('aichat:state'),
+  aiChatUsageSummary: () => ipcRenderer.invoke('aichat:usage-summary'),
   // 多对话：切换/新建/重命名/删除 + 手动压缩上下文
   aiChatConvList: () => ipcRenderer.invoke('aichat:conv-list'),
   aiChatConvCreate: (title) => ipcRenderer.invoke('aichat:conv-create', { title }),

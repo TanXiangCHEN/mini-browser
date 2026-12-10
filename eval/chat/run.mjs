@@ -98,7 +98,7 @@ function evidenceFrom(messages) {
 }
 
 async function runCase(c) {
-  const counters = { diskReads: 0 };
+  const counters = { diskReads: 0, gates: 0, modelIndexReads: 0, modelUses: [] };
   const traces = [];
   const events = [];
   const systems = [];
@@ -154,6 +154,11 @@ async function runCase(c) {
         ]);
       }
       if (c.abortAt === requestCount) setTimeout(() => session?.stop(), 0);
+      // P1-C：到点暂停，短暂延迟后恢复；断言任务能正确续跑而不是卡死或丢轮次。
+      if (c.pauseAt === requestCount) {
+        setTimeout(() => session?.pause(), 0);
+        setTimeout(() => session?.resume(), 20);
+      }
     } catch (e) {
       handlerError = e;
       res.writeHead(500, { 'Content-Type': 'application/json' });
@@ -173,6 +178,17 @@ async function runCase(c) {
       }),
       activeWc: () => null,
       runAction: async (action) => ({ ok: true, action }),
+      // P1-B：风险闸 mock——命中风险词时只记一次投递，返回 pending（不执行动作）
+      browserActionGate: async ({ name, action, word }) => {
+        counters.gates += 1;
+        return { ok: true, pending: true, id: 'gate' + counters.gates, name, action, word };
+      },
+      // P2-A：档位起点与回写钩子
+      getModelIndex: () => {
+        counters.modelIndexReads += 1;
+        return Number(c.config.modelIndex) || 0;
+      },
+      onModelUsed: ({ index }) => counters.modelUses.push(index),
       workspaceInfo: () =>
         c.config.workspace
           ? {
@@ -228,6 +244,26 @@ async function runCase(c) {
       if (!toolRequests.length || toolRequests.some((s) => !s.includes('【操作预算】')))
         failures.push('system 缺每轮预算提示');
     }
+    // P1-A：plan 事件是否带着步骤清单（步骤数、上限）
+    if (c.expect.planSteps != null) {
+      const planEv = events.filter((e) => e.type === 'plan').at(-1);
+      const got = Array.isArray(planEv?.steps) ? planEv.steps.length : -1;
+      if (got !== c.expect.planSteps) failures.push(`planSteps: want ${c.expect.planSteps}, got ${got}`);
+      if (Array.isArray(planEv?.steps) && planEv.steps.some((s) => String(s).length > 60))
+        failures.push('plan 步骤超 60 字');
+    }
+    // P1-B：风险动作投递闸的次数
+    if (c.expect.gates != null && counters.gates !== c.expect.gates)
+      failures.push(`gates: want ${c.expect.gates}, got ${c.expect.gates}`);
+    // P2-A：档位起点读取与回写
+    if (c.expect.modelIndexReads != null && counters.modelIndexReads !== c.expect.modelIndexReads)
+      failures.push(`modelIndexReads: want ${c.expect.modelIndexReads}, got ${counters.modelIndexReads}`);
+    // P3：终检事件的状态
+    if (c.expect.delivery != null) {
+      const dEv = events.filter((e) => e.type === 'delivery').at(-1);
+      if (!dEv || dEv.status !== c.expect.delivery)
+        failures.push(`delivery: want ${c.expect.delivery}, got ${dEv?.status}`);
+    }
     if (handlerError) failures.push('handler: ' + (handlerError?.message || handlerError));
 
     const usageEvents = events.filter((e) => e.type === 'usage');
@@ -247,6 +283,8 @@ async function runCase(c) {
         budget: st.budget,
         endReason: st.endReason,
         chars: st.chars,
+        gates: counters.gates,
+        modelIndexReads: counters.modelIndexReads,
       },
       requests: requestCount,
       lastEvidence,
@@ -289,7 +327,8 @@ for (const r of rows) {
   g.total += 1;
   if (r.ok) g.pass += 1;
 }
-const excludedForRate = new Set(['repeat-read', 'budget', 'user-abort']);
+// pause-resume 组刻意制造重复读来验证暂停后续跑仍能命中缓存，不计入常规重复率
+const excludedForRate = new Set(['repeat-read', 'budget', 'user-abort', 'pause-resume']);
 const rateRows = rows.filter((r) => !excludedForRate.has(r.group));
 const rateTools = rateRows.reduce((sum, r) => sum + (r.stats.tools || 0), 0);
 const rateHits = rateRows.reduce((sum, r) => sum + (r.stats.cacheHits || 0), 0);

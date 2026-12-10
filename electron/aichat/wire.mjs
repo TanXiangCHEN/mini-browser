@@ -25,6 +25,7 @@ import { createVoiceWorker } from "./voice-worker.mjs";
 import { distill } from "../creed/distiller.mjs";
 import { createRuleStore } from "../creed/rule-store.mjs";
 import { createAiChatConfig } from "./config.mjs";
+import { createModelStateStore, markCooldowns } from "./model-state.mjs";
 import { createAiChatSession } from "./session.mjs";
 import { createConversationSet, clampTitle } from "./conversations.mjs";
 import { createConversationStore } from "./conv-store.mjs";
@@ -56,6 +57,27 @@ import { createCliExecutor } from "../cli/executor.mjs";
 import { installCliHub } from "../cli/hub.mjs";
 export { cliConnectText } from "../cli/connect-text.mjs";
 
+/**
+ * P3 工作模式交付终检（纯函数）：机械判定「失败动作未清零却宣称完成」。
+ * 刻意不复用编排器的 finalCheck——那套要求 accepted/artifact/reviewChecklist 语义，
+ * 与聊天轮次无关；这里只判能确定性判定的一项，避免误伤正常交付。
+ */
+export function createWorkFinalCheck() {
+  return function workFinalCheck({ text = "", failed = 0, endReason = "" } = {}) {
+    const body = String(text || "");
+    const failedN = Math.max(0, Number(failed) || 0);
+    const claimsDone = /已(完成|经完成)|全部(完成|成功)|都(已完成|搞定)/.test(body);
+    const pendingFailures = failedN > 0 || endReason === "error";
+    if (claimsDone && pendingFailures)
+      return {
+        pending: true,
+        reason: `本轮有 ${failedN} 个动作未成功，结论不应写「已完成」`,
+        failed: ["actions-unsettled"],
+      };
+    return { pending: false, failed: [] };
+  };
+}
+
 export function registerAiChat({
   ipcMain,
   registerUiHandler,
@@ -76,6 +98,23 @@ export function registerAiChat({
   const log = (m) => onLog("[aichat] " + m);
 
   const config = createAiChatConfig({ dir: join(userDataDir(), "aichat"), onLog: log });
+  // P2-A：模型档位持久化 + 失败冷却（只存下标与时间戳，无端点/密钥）
+  let modelState = null;
+  try {
+    modelState = createModelStateStore({
+      file: join(userDataDir(), "aichat", "model-state.json"),
+      log,
+    });
+  } catch (e) {
+    log("模型档位持久化不可用，按内存态继续：" + (e?.message || e));
+  }
+  /** 候选链按冷却过滤 + 从持久化档位起步；无 store 时完全保持旧行为 */
+  function chainForSession() {
+    const chain = config.failoverChain();
+    if (!modelState) return chain;
+    const st = modelState.state();
+    return markCooldowns(chain, st);
+  }
   // C4：工作模式的经验蒸馏与项目群共用同一份规则文件与白名单格式。
   const ruleStore = createRuleStore({ file: join(userDataDir(), "creed", "rules.json") });
   const convSets = new Map(); // windowNo -> ConversationSet
@@ -283,6 +322,11 @@ export function registerAiChat({
   });
   const cliGate = createCliGate({
     run: async (task) => {
+      // P1-B：浏览器写动作由统一闸放行后才真正执行（点击/输入走驾驶动作层）。
+      if (task?.browserAction) {
+        const { action, params } = task.browserAction;
+        return runAction(action, params, { turnId: task.turnId });
+      }
       // P3：外部 MCP 调用与本机 runner 分流；两者都只由 gate 触发，外部无法直连。
       if (task?.mcp) return cliMcpClient.call(task.mcp.server, task.mcp.tool, task.mcp.args || {});
       // 内置插件：browser 语义层 / runner 固定模板 / 只读技能扫描，均在 bundled 内分流。
@@ -399,7 +443,18 @@ export function registerAiChat({
           initialTurns,
           // S10b：回退时按轮次恢复受控文件；只传 turnId，台账内容不出主进程
           fileRollback: (turnId) => turnFiles.rollback(turnId),
-          config: () => ({ ...config.secrets(), chain: config.failoverChain() }),
+          config: () => ({ ...config.secrets(), chain: chainForSession() }),
+          // P2-A：档位起点取持久化值，failover 成功后回写、切换时给失败档位打冷却
+          getModelIndex: () => {
+            const n = modelState ? modelState.state().index : 0;
+            return n;
+          },
+          onModelUsed: ({ index }) => {
+            if (modelState) modelState.setIndex(index);
+          },
+          onModelSwitched: ({ from, label }) => {
+            if (modelState) modelState.markCooldown(label || from);
+          },
           activeWc: () =>
             (typeof windows.activeWcFor === "function" && windows.activeWcFor(id)) || activeWc?.(),
           tabId: () =>
@@ -408,6 +463,35 @@ export function registerAiChat({
           agentEnabled,
           cliGate,
           cliRegistry,
+          // P1-B：浏览器写动作命中高风险词时投同一确认闸，用户批准后才真正执行。
+          // 闸的 run 里新增 browserAction 分支；模型只拿到 pending，不自行确认。
+          browserActionGate: ({ name, action, params, word, turnId }) => {
+            const label = `浏览器${name === "type_text" ? "输入" : "点击"}（命中「${word}」）`;
+            const submitted = cliGate.submit({
+              browserAction: { action, params },
+              mutating: true,
+              app: "browser",
+              cmd: action,
+              cmdText: label,
+              label,
+              source: "browser",
+              capability: "write-user",
+              level: "write-user",
+              reason: "该操作命中高风险词（提交/支付/登录/删除等），需你确认后才执行",
+              origin: "aichat:" + id,
+              turnId,
+              argv: [name, action],
+            });
+            if (!submitted.ok) return submitted;
+            return {
+              ok: true,
+              pending: true,
+              id: submitted.id,
+              note: "该操作需用户在面板确认，模型不能自行确认；确认后动作才会执行",
+            };
+          },
+          // P3：工作模式交付终检——失败动作未清零却宣称完成即标 pending。
+          workFinalCheck: createWorkFinalCheck(),
           // S3a：本机提示词技能只作上下文注入，不挂载任何执行工具
           localSkillsPrompt: () => localSkillsPrompt(cliLocalSkills.skills),
           // 阶段3/5：只读注入本机记忆文本块；本轮查询词只用于本地评分，写入走独立 IPC
@@ -510,6 +594,29 @@ export function registerAiChat({
   ipcMain.handle("aichat:config-get", (e) =>
     assertTrustedSender(e).ok ? config.publicState() : null,
   );
+  /**
+   * P2-B：token 用量只读汇总（本次运行所有窗口 / 对话的累计）。
+   * 只聚合 prompt / completion / calls 三个数字，不下发端点、密钥或对话正文。
+   * 端点全会话都没回 usage 时 reported=false，UI 显示「端点未返回」而不是 0。
+   */
+  ipcMain.handle("aichat:usage-summary", (e) => {
+    if (!assertTrustedSender(e).ok) return null;
+    let prompt = 0;
+    let completion = 0;
+    let calls = 0;
+    let conversations = 0;
+    for (const set of convSets.values()) {
+      const st = set.state();
+      for (const c of Array.isArray(st?.conversations) ? st.conversations : []) {
+        const u = c?.usage || {};
+        prompt += Number(u.prompt) || 0;
+        completion += Number(u.completion) || 0;
+        calls += Number(u.calls) || 0;
+        conversations += 1;
+      }
+    }
+    return { prompt, completion, calls, conversations, reported: calls > 0 };
+  });
   registerUiHandler(
     "aichat:config-set",
     uiHandler(async (patch = {}) =>
@@ -563,6 +670,22 @@ export function registerAiChat({
     uiHandler(async ({ convId } = {}, windowId) => {
       sessionIn(windowId, convId)?.stop();
       return { ok: true };
+    }),
+  );
+  registerUiHandler(
+    "aichat:pause",
+    uiHandler(async ({ convId } = {}, windowId) => {
+      const s = sessionIn(windowId, convId);
+      if (!s) return { ok: false, error: "找不到当前窗口的对话会话" };
+      return s.pause();
+    }),
+  );
+  registerUiHandler(
+    "aichat:resume",
+    uiHandler(async ({ convId } = {}, windowId) => {
+      const s = sessionIn(windowId, convId);
+      if (!s) return { ok: false, error: "找不到当前窗口的对话会话" };
+      return s.resume();
     }),
   );
   registerUiHandler(

@@ -66,7 +66,7 @@ function main() {
   const sameCases = report.casesSha256 === baseline.casesSha256;
   rows.push(['卷指纹', report.casesSha256.slice(0, 12), baseline.casesSha256.slice(0, 12), sameCases, 'text']);
 
-  console.log('\n== S9 对话行为回归（60 场景 · 零模型） ==');
+  console.log(`\n== S9 对话行为回归（${report.total} 场景 · 零模型） ==`);
   for (const [label, after, before, ok, unit] of rows) {
     const fmt = (v) =>
       typeof v === 'string' ? v : unit === 'ratio' || unit === 'drift' ? pct(v) : String(v);

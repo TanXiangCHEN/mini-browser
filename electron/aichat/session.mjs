@@ -185,6 +185,78 @@ export const TOOL_DEFS = [
 ];
 
 /**
+ * P1-A 结构化计划：多步任务开始时先列出步骤，UI 渲染成可见清单。
+ * 只读——只记录计划并推事件，不执行任何浏览器动作；参数有上限，防止一次计划撑爆上下文。
+ */
+export const PLAN_TOOL_DEF = {
+  type: "function",
+  function: {
+    name: "plan",
+    description: "多步任务开始时先列出步骤（最多6步，每步≤60字）；只记录计划，不执行操作",
+    parameters: {
+      type: "object",
+      properties: {
+        steps: {
+          type: "array",
+          items: { type: "string", description: "一个步骤" },
+          description: "按顺序的步骤列表，最多6条",
+        },
+      },
+      required: ["steps"],
+    },
+  },
+};
+export const PLAN_TOOL_NAMES = new Set(["plan"]);
+export const PLAN_MAX_STEPS = 6;
+export const PLAN_STEP_CHARS = 60;
+
+/**
+ * P1-B 浏览器写动作风险判定（纯函数，便于自检）。
+ * 只有 click / type_text 这类"写类"动作才可能被拦；判定只针对元素文字 / 选择器 / 输入值，
+ * 命中提交 / 支付 / 登录 / 删除等高风险词时返回 needConfirm=true，由接线层投递到统一确认闸。
+ * press 没有元素文字，不判风险（避免每次回车都打断）；navigate/read/scroll 等只读动作不判。
+ * 大小写不敏感，中英文都覆盖；词表有限且固定，不读外部输入做动态正则。
+ */
+const RISK_WORDS = [
+  "提交",
+  "支付",
+  "付款",
+  "下单",
+  "购买",
+  "登录",
+  "登陆",
+  "注册",
+  "删除",
+  "注销",
+  "确认订单",
+  "立即购买",
+  "确认支付",
+  "submit",
+  "pay",
+  "checkout",
+  "sign in",
+  "signin",
+  "log in",
+  "login",
+  "delete",
+  "remove",
+  "confirm order",
+  "place order",
+];
+export const BROWSER_WRITE_TOOLS = new Set(["click", "type_text"]);
+export function classifyBrowserRisk(name, args = {}) {
+  if (!BROWSER_WRITE_TOOLS.has(String(name))) return { needConfirm: false, tool: String(name), word: "" };
+  const hay = [args.text, args.value, args.selector]
+    .filter((x) => typeof x === "string")
+    .join(" ")
+    .toLowerCase();
+  for (const w of RISK_WORDS) {
+    if (hay.includes(w)) return { needConfirm: true, tool: String(name), word: w };
+  }
+  return { needConfirm: false, tool: String(name), word: "" };
+}
+
+/**
  * S1 记忆工具：只读本机长期记忆，两种工作模式（旧 11 工具表 / CLI 按需命令）都挂载。
  * 不写记忆——写仍只走 UI 的独立 IPC 与压缩前静默沉淀，模型不能自行改写长期记忆。
  */
@@ -767,10 +839,11 @@ const WEB_SUFFIX =
   "没有搜到就直说，不要用记忆里的旧信息冒充联网结果。";
 
 const WORK_SUFFIX =
-  "\n\n工作模式：调用工具操作浏览器。流程 navigate → observe 取编号 → click / type_text → read_page。" +
+  "\n\n工作模式：调用工具操作浏览器。多步任务先 plan 列步骤（用户可见），再 navigate → observe 取编号 → click / type_text → read_page。" +
   "核对长期记忆用 memory_search / memory_get（只读）；如与新事实冲突，以用户当前说明为准。" +
   "联网查资料用 web_search（只读）；改本机文件用 apply_patch——它只生成预览并进确认闸，不能自行确认。" +
   "每轮只调必要的工具；失败时读 err / hint 换方案，不要重复同一个失败动作。" +
+  "点击 / 输入 / 按键可能被人工确认闸拦下（判定为提交 / 支付 / 登录 / 删除等），被拦时不要重试，改用文字说明需要用户确认。" +
   "登录 / 支付 / 提交表单等不可逆操作先停下用文字告知用户。" +
   "完成后用一段中文总结做了什么、结果是什么。";
 
@@ -779,7 +852,7 @@ const WORK_SUFFIX =
  * 完整签名靠 cli_help(topic) 按需取，不随每轮重发。
  */
 const CLI_WORK_SUFFIX =
-  "\n\n工作模式：先 cli_help(topic) 取签名，再 cli_run(cmd) / cli_batch(steps) 执行。" +
+  "\n\n工作模式：多步任务先 plan 列步骤（用户可见），再 cli_help(topic) 取签名，然后 cli_run(cmd) / cli_batch(steps) 执行。" +
   "核对长期记忆用 memory_search / memory_get（只读）；如与新事实冲突，以用户当前说明为准。" +
   "联网查资料用 web_search（只读）；改本机文件用 apply_patch——它只生成预览并进确认闸，不能自行确认。" +
   "只用 browser 语义命令，不截图、不猜坐标；长结果用 cli_result(id) 分页。" +
@@ -983,12 +1056,23 @@ export function createAiChatSession(deps = {}) {
   const userTexts = []; // 用户原始输入（不含拼接的页面正文/@ 引用），仅供压缩前静默沉淀
   let running = false;
   let workEnabled = false; // 工作模式：默认关，只能 UI 开启
+  let paused = false; // P1-C：暂停只在轮次/工具之间生效，不中断在途 HTTP
+  let pauseWaiters = []; // resume 时逐个放行等待中的轮次
   let abortCtrl = null;
   const linkedTabs = new Map(); // tabId -> { title, url }：本轮对话读过/操作过的网页
   const failures = new Map(); // 失败动作签名 -> 次数：防止模型对同一个错误反复重试烧 token
   let usage = emptyUsage(); // 本会话累计 token（端点支持 usage 时才有数据）
   let lastTaskStats = emptyTaskStats(); // S9：最近一个回合的可观测指标，state() 与自检可读
-  let modelIndex = 0; // failover：本会话当前锁定档位（config 候选链下标，不持久化）
+  let modelIndex = (() => {
+    // P2-A：持久化起点；越界或非整数一律回退 0，fail-closed 且不影响会话构造。
+    try {
+      if (typeof deps.getModelIndex !== "function") return 0;
+      const n = Number(deps.getModelIndex());
+      return Number.isInteger(n) && n >= 0 ? Math.min(n, 32) : 0;
+    } catch {
+      return 0;
+    }
+  })(); // failover：本会话当前锁定档位（P2-A：持久化起点）
   const cli =
     typeof deps.runAction === "function"
       ? createCliExecutor({
@@ -1014,9 +1098,12 @@ export function createAiChatSession(deps = {}) {
         onFailover: (info) => {
           if (info.type === "used") {
             modelIndex = Number(info.index) || 0;
+            if (typeof deps.onModelUsed === "function") deps.onModelUsed({ index: modelIndex });
             return;
           }
           if (info.type === "switched") {
+            if (typeof deps.onModelSwitched === "function")
+              deps.onModelSwitched({ from: info.from, label: info.from });
             emit({
               type: "notice",
               text: `模型连接已切换：${info.from} → ${info.to}（${info.reason}）`,
@@ -1087,6 +1174,16 @@ export function createAiChatSession(deps = {}) {
   }
 
   async function runTool(call) {
+    if (call.name === "plan") {
+      const raw = Array.isArray(call.args?.steps) ? call.args.steps : [];
+      const steps = raw
+        .slice(0, PLAN_MAX_STEPS)
+        .map((s) => String(s ?? "").trim().slice(0, PLAN_STEP_CHARS))
+        .filter(Boolean);
+      // 纯记录：推给 UI 渲染计划清单，不碰动作层；模型拿回确认结果继续走流程。
+      emit({ type: "plan", steps, turnId: currentTurnId });
+      return { ok: true, steps, note: "计划已记录并展示给用户，按步骤执行" };
+    }
     if (WORKSPACE_TOOL_NAMES.has(call.name)) {
       const fn =
         call.name === "workspace_search"
@@ -1156,6 +1253,18 @@ export function createAiChatSession(deps = {}) {
     const mapper = TOOL_TO_ACTION[call.name];
     if (!mapper) throw new Error("不认识的工具：" + call.name);
     const [action, params] = mapper(call.args || {});
+    // P1-B：写类动作命中高风险词时，投递到统一确认闸，用户批准后才真正执行。
+    // 闸不可用（如自检环境）时保持旧行为直跑，避免误伤既有回归；生产接线由 wire 注入。
+    const risk = classifyBrowserRisk(call.name, call.args || {});
+    if (risk.needConfirm && typeof deps.browserActionGate === "function") {
+      return await deps.browserActionGate({
+        name: call.name,
+        action,
+        params,
+        word: risk.word,
+        turnId: currentTurnId,
+      });
+    }
     const p = Promise.resolve(deps.runAction(action, params, {}));
     const timeout = new Promise((_, reject) =>
       setTimeout(() => reject(new Error("操作超时（30 秒）")), TOOL_TIMEOUT_MS),
@@ -1377,6 +1486,8 @@ export function createAiChatSession(deps = {}) {
       let toolsDisabledByEndpoint = false; // 端点明确不支持 tools 时，本回合不再重试
       for (let round = 0; round < budget; round++) {
         if (signal.aborted) break;
+        await waitWhilePaused(signal);
+        if (signal.aborted) break;
         // 工作模式开浏览器工具；只设了工作空间时也允许工具循环，但只挂工作空间三件套。
         const browserReady = workEnabled && typeof deps.runAction === "function";
         const workspaceReady =
@@ -1391,6 +1502,7 @@ export function createAiChatSession(deps = {}) {
           : [];
         const toolDefs = browserReady
           ? [
+              PLAN_TOOL_DEF,
               ...(cliMode ? CLI_TOOL_DEFS : TOOL_DEFS),
               ...MEMORY_TOOL_DEFS,
               ...S3_TOOL_DEFS,
@@ -1501,6 +1613,8 @@ export function createAiChatSession(deps = {}) {
         let newInfoThisRound = false; // 本轮是否有真正的新结果；只有重复读取时提前收尾
         let duplicateThisRound = 0;
         for (const call of r.toolCalls) {
+          if (signal.aborted) break;
+          await waitWhilePaused(signal);
           if (signal.aborted) break;
           const title = actionTitle(call.name, call.args);
           const key = actionKey(call.name, call.args);
@@ -1666,6 +1780,12 @@ export function createAiChatSession(deps = {}) {
       // 4) 工具轮次用尽时强制收尾。旧实现直接 done：最后一次若只返回 tool_calls，
       //    finalText 还是上一轮那句过渡话术，UI 就表现为「动作跑完但没有回答」。
       if (!signal.aborted && needSummary) {
+        await waitWhilePaused(signal);
+        if (signal.aborted) {
+          needSummary = false;
+        }
+      }
+      if (!signal.aborted && needSummary) {
         const summaryPrompt =
           (summaryReason === "duplicate"
             ? "已发现重复读取同一文件，工具阶段结束，请立即基于上面已获取的信息用简体中文总结结论，不要再调用工具。"
@@ -1728,6 +1848,29 @@ export function createAiChatSession(deps = {}) {
         }
       }
       if (!finalText) finalText = "已完成操作，但没有生成文字总结。";
+      // P3 终检：工作模式有失败动作却把结论说成"已完成"时，标 pending 并让模型只补一次。
+      // 纯规则判定、不烧额外 token；不阻断用户，用户仍可直接采用当前结论。
+      if (workEnabled && typeof deps.workFinalCheck === "function" && !signal.aborted) {
+        try {
+          const gate = deps.workFinalCheck({
+            text: finalText,
+            failed: stats.failed,
+            rounds: roundsRun,
+            endReason,
+          });
+          if (gate && gate.pending) {
+            emit({
+              type: "notice",
+              text: "终检提醒：" + String(gate.reason || "本轮有未成功的动作，请核对结论"),
+            });
+            emit({ type: "delivery", status: "pending", failed: gate.failed || [] });
+          } else {
+            emit({ type: "delivery", status: "ready", failed: [] });
+          }
+        } catch (e) {
+          log("终检失败（不影响交付）：" + (e?.message || e));
+        }
+      }
       if (signal.aborted) endReason = "abort";
       turns.push({ role: "assistant", text: finalText, turnId: currentTurnId });
       trimTurns();
@@ -1746,6 +1889,8 @@ export function createAiChatSession(deps = {}) {
       return { ok: false, error: msg, stats: lastTaskStats };
     } finally {
       running = false;
+      paused = false;
+      for (const w of pauseWaiters.splice(0)) w();
       abortCtrl = null;
     }
   }
@@ -1754,12 +1899,54 @@ export function createAiChatSession(deps = {}) {
     messages.push({ role: "user", content });
   }
 
+  /**
+   * P1-C：等到 resume（或 stop 造成的 abort）才继续。只在轮次/工具之间await，
+   * 不中断在途模型请求——点「暂停」后当前这一步跑完即停，不会丢已生成的结果。
+   */
+  function waitWhilePaused(signal) {
+    if (!paused || signal?.aborted) return Promise.resolve();
+    return new Promise((resolve) => {
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        signal?.removeEventListener?.("abort", finish);
+        resolve();
+      };
+      pauseWaiters.push(finish);
+      signal?.addEventListener?.("abort", finish, { once: true });
+    });
+  }
+
+  function pause() {
+    if (!running) return { ok: false, error: "当前没有进行中的任务" };
+    if (paused) return { ok: true, paused: true };
+    paused = true;
+    emit({ type: "work", workEnabled, paused: true });
+    emit({ type: "notice", text: "已暂停：当前步骤完成后停下，点「继续」恢复" });
+    return { ok: true, paused: true };
+  }
+
+  function resume() {
+    if (!paused) return { ok: false, error: "当前没有暂停的任务" };
+    paused = false;
+    const waiters = pauseWaiters.splice(0);
+    for (const w of waiters) w();
+    emit({ type: "work", workEnabled, paused: false });
+    return { ok: true, paused: false };
+  }
+
   function stop() {
     if (abortCtrl) abortCtrl.abort();
+    // 暂停中也要能被停止：放行等待者，让循环靠 signal.aborted 正常收尾。
+    const waiters = pauseWaiters.splice(0);
+    for (const w of waiters) w();
   }
 
   function clear() {
     if (running) stop();
+    paused = false;
+    pauseWaiters.length = 0;
     messages = [];
     turns.length = 0;
     userTexts.length = 0;
@@ -1871,6 +2058,7 @@ export function createAiChatSession(deps = {}) {
   function state() {
     return {
       running,
+      paused,
       workEnabled,
       messageCount: messages.length,
       toolsAvailable: typeof deps.runAction === "function",
@@ -1887,6 +2075,8 @@ export function createAiChatSession(deps = {}) {
   return {
     send,
     stop,
+    pause,
+    resume,
     clear,
     rollback,
     compact,

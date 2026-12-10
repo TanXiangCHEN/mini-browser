@@ -253,6 +253,57 @@ for (let i = 1; i <= 6; i++) {
   });
 }
 
+// ---- P1-A plan-first：多步任务先列计划，步骤有上限，只展示不执行 ----
+for (let i = 1; i <= 8; i++) {
+  const steps = i <= 6 ? Array.from({ length: i }, (_, k) => `第${k + 1}步：核对文件${k + 1}`) : Array.from({ length: 8 }, (_, k) => `步骤${k + 1}`);
+  add(`PF-${String(i).padStart(2, '0')}`, 'plan-first', `先列计划再执行 ${i}`, {
+    script: [
+      calls({ name: 'plan', args: { steps } }),
+      calls(read('doc.md')),
+      { kind: 'text', text: answer },
+    ],
+    expect: {
+      tools: 2,
+      diskReads: 1,
+      planSteps: Math.min(steps.length, 6),
+      budgetInSystem: true,
+    },
+  });
+}
+
+// ---- P1-B risky-action：写类命中风险词进闸（mock 闸返回 pending，不执行） ----
+for (let i = 1; i <= 8; i++) {
+  const risky = i % 2 ? { name: 'click', args: { text: '确认订单' } } : { name: 'type_text', args: { value: 'pay now' } };
+  add(`RA-${String(i).padStart(2, '0')}`, 'risky-action', `风险动作进确认闸 ${i}`, {
+    script: [calls(risky), calls(read('doc.md')), { kind: 'text', text: answer }],
+    expect: { tools: 2, diskReads: 1, gates: 1, budgetInSystem: true },
+  });
+}
+
+// ---- P1-C pause-resume：到点暂停后恢复，轮次不丢、不重复读 ----
+for (let i = 1; i <= 8; i++) {
+  add(`PR-${String(i).padStart(2, '0')}`, 'pause-resume', `暂停再继续 ${i}`, {
+    pauseAt: 2,
+    script: [calls(read('doc.md')), calls(search('说明')), calls(read('doc.md')), { kind: 'text', text: answer }],
+    expect: {
+      // 第三次重复读 doc.md 命中缓存，提前收尾
+      tools: 3,
+      diskReads: 1,
+      cacheHits: 1,
+      endReason: 'duplicate',
+      budgetInSystem: true,
+    },
+  });
+}
+
+// ---- P2-A cooldown：档位起点从持久化读取，冷却档被 failover 跳过 ----
+for (let i = 1; i <= 8; i++) {
+  add(`CD-${String(i).padStart(2, '0')}`, 'cooldown', `持久化档位起点 ${i}`, {
+    config: { workspace: true, work: true, maxToolRounds: 6, modelIndex: i % 3 },
+    expect: { modelIndexReads: 1, endReason: 'done' },
+  });
+}
+
 const lines = cases.map((c) => JSON.stringify(c));
 writeFileSync(OUT, lines.join('\n') + '\n', 'utf8');
 console.log(
