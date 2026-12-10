@@ -21,6 +21,13 @@ import { chatCompletion, chatCompletionWithFailover } from "./client.mjs";
 import { readPageContext } from "../agent/context.mjs";
 import { CLI_TOOL_DEFS, CLI_TOOL_NAMES, compactCatalog } from "../cli/catalog.mjs";
 import { createCliExecutor } from "../cli/executor.mjs";
+import {
+  AUTOMATION_TOOL_DEFS,
+  AUTOMATION_TOOL_NAMES,
+  shapeAutomationArgs,
+  projectAutomationResult,
+} from "./automation-tools.mjs";
+import { shapeDelegateArgs, projectDelegateResult } from "./delegate.mjs";
 import { chatCreed } from "../creed/creed.mjs";
 
 export { CLI_TOOL_DEFS };
@@ -32,6 +39,25 @@ const WORKSPACE_READ_LIMIT = 3600; // 与 workspace.mjs 的 MAX_WORKSPACE_CHARS 
 const MAX_PERSONA_CHARS_LOCAL = 1600; // P1-A2：与 persona.mjs MAX_PERSONA_CHARS 对齐
 const MAX_PROJECT_CHARS_LOCAL = 1600; // P1-B：项目上下文注入上限
 const TOOL_TIMEOUT_MS = 30_000; // 与驾驶模式动作超时一致
+/** P2-A：单一委派工具（start/status/stop），避免工作模式工具表膨胀 */
+const DELEGATE_TOOL_DEF = {
+  type: "function",
+  function: {
+    name: "delegate",
+    description: "把子目标派给本机项目群执行；启动需用户确认，只回结构化摘要，不回子模型工具调用。",
+    parameters: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["start", "status", "stop"] },
+        goal: { type: "string", description: "子目标，不超过 300 字" },
+        runId: { type: "string", description: "status/stop 时使用" },
+        role: { type: "string", description: "可选：期望执行角色名（仅展示，不指定执行目标）" },
+        reason: { type: "string", description: "stop 原因" },
+      },
+      required: ["action"],
+    },
+  },
+};
 /** 引用当前页时的正文上限，也是政策/商店元数据对齐的唯一真相源 */
 export const PAGE_TEXT_LIMIT = 6000;
 const TOOL_RESULT_LIMIT = 4000; // 回灌给模型的工具结果上限
@@ -1296,6 +1322,36 @@ export function createAiChatSession(deps = {}) {
           : { patch: a.patch, turnId: currentTurnId },
       );
     }
+    // P2-A：委派启动先过确认闸；闸拒绝就不调 manager。status/stop 不需要再确认。
+    if (call.name === "delegate") {
+      if (typeof deps.delegateCall !== "function")
+        return { ok: false, code: "TOOL_UNAVAILABLE", error: "项目群委派未接线" };
+      const shaped = shapeDelegateArgs(call.args || {});
+      if (!shaped.ok) return shaped;
+      if (shaped.value.action === "start" && typeof deps.delegateGate !== "function")
+        return { ok: false, code: "GATE_UNAVAILABLE", error: "委派启动需确认闸" };
+      const granted =
+        shaped.value.action === "start"
+          ? await deps.delegateGate({
+              goal: shaped.value.goal,
+              turnId: currentTurnId,
+              signal: abortCtrl?.signal || null,
+            })
+          : { ok: true };
+      if (!granted.ok) return granted;
+      const r = await deps.delegateCall(shaped.value);
+      return projectDelegateResult(r);
+    }
+    // P2-B：对话化定时任务。参数先过白名单整形，结果只投影公开字段；
+    // 工具不持有 confirm，mutating 的 pending 原样回灌给 UI 确认卡。
+    if (AUTOMATION_TOOL_NAMES.has(call.name)) {
+      if (typeof deps.automationCall !== "function")
+        return { ok: false, code: "TOOL_UNAVAILABLE", error: "定时自动化工具在当前环境不可用" };
+      const shaped = shapeAutomationArgs(call.name, call.args || {});
+      if (!shaped.ok) return shaped;
+      const r = await deps.automationCall(call.name, shaped.value);
+      return projectAutomationResult(call.name, r);
+    }
     if (DOC_TOOL_NAMES.has(call.name)) {
       if (typeof deps.docSave !== "function")
         return { ok: false, code: "TOOL_UNAVAILABLE", error: "文档生成工具在当前环境不可用" };
@@ -1400,6 +1456,20 @@ export function createAiChatSession(deps = {}) {
         return "读取命令结果 " + clipText(a.id, 20);
       case "cli_confirm":
         return "确认本机命令 " + clipText(a.id, 20);
+      case "automation_list":
+        return "查看本机定时任务";
+      case "automation_create":
+        return "创建定时任务 · " + clipText(a.name || [a.plugin, a.cmd].join(":"), 30);
+      case "automation_pause":
+        return (a.enabled ? "启用定时任务 · " : "停用定时任务 · ") + clipText(a.id, 20);
+      case "automation_run":
+        return "立即执行定时任务 · " + clipText(a.id, 20);
+      case "automation_history":
+        return "查看定时任务历史 · " + clipText(a.id, 20);
+      case "delegate":
+        if (a.action === "stop") return "停止委派 · " + clipText(a.runId, 20);
+        if (a.action === "status") return "查询委派状态 · " + clipText(a.runId, 20);
+        return "委派子任务 · " + clipText(a.goal, 40);
       default:
         return name;
     }
@@ -1582,6 +1652,10 @@ export function createAiChatSession(deps = {}) {
               ...MEMORY_TOOL_DEFS,
               ...S3_TOOL_DEFS,
               ...workspaceTools,
+              // P2-B：定时任务只挂工作模式；纯聊天 / 仅工作空间不挂，避免误创建。
+              ...(typeof deps.automationCall === "function" ? AUTOMATION_TOOL_DEFS : []),
+              // P2-A：委派同样只挂工作模式，且必须已注入受控入口。
+              ...(typeof deps.delegateCall === "function" ? [DELEGATE_TOOL_DEF] : []),
             ]
           : workspaceTools;
         // S12b：联网开关独立于工作模式；已挂过的工具不重复添加。
@@ -2022,6 +2096,12 @@ export function createAiChatSession(deps = {}) {
     // 暂停中也要能被停止：放行等待者，让循环靠 signal.aborted 正常收尾。
     const waiters = pauseWaiters.splice(0);
     for (const w of waiters) w();
+    // P2-A：级联终止尚未完成的子 run；pause 不级联（子任务在 manager 域独立验收）。
+    try {
+      deps.onStop?.();
+    } catch {
+      /* 级联失败不能阻断主会话停止 */
+    }
   }
 
   function clear() {

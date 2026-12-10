@@ -16268,6 +16268,71 @@ function aiChatNode(entry) {
     row.className = 'ai-action ' + (entry.phase || 'run');
     const icon = entry.phase === 'ok' ? '✓' : entry.phase === 'fail' ? '✗' : '▶';
     row.textContent = icon + ' ' + entry.text + (entry.detail ? ' · ' + entry.detail : '');
+    // P2-B：定时任务创建成功后给一个显式入口，不自动切面板打断对话。
+    if (entry.jumpAuto) {
+      const jump = document.createElement('button');
+      jump.type = 'button';
+      jump.className = 'ai-action-jump';
+      jump.textContent = '查看定时任务';
+      jump.addEventListener('click', (e) => {
+        e.stopPropagation();
+        jumpToAiAutoPanel();
+      });
+      row.appendChild(jump);
+    }
+    return row;
+  }
+  if (entry.kind === 'delegate') {
+    row.className = 'ai-delegate';
+    const status = String(entry.status || 'pending');
+    const failed = ['failed', 'interrupted', 'timeout'].includes(status);
+    const done = status === 'done';
+    const badge = document.createElement('span');
+    badge.className = 'ai-delegate__state ' + (failed ? 'fail' : done ? 'ok' : 'run');
+    badge.textContent = failed ? '未成功' : done ? '完成' : '进行中';
+    row.appendChild(badge);
+    const meta = document.createElement('div');
+    meta.className = 'ai-delegate__meta';
+    meta.textContent = '项目群委派 · ' + String(entry.runId || '').slice(0, 16);
+    row.appendChild(meta);
+    const sum = document.createElement('div');
+    sum.className = 'ai-delegate__summary';
+    sum.textContent = String(entry.summary || '').slice(0, 160);
+    row.appendChild(sum);
+    const arts = document.createElement('div');
+    arts.className = 'ai-delegate__arts';
+    for (const id of (Array.isArray(entry.artifactIds) ? entry.artifactIds : []).slice(0, 5)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ai-ext-item__btn';
+      b.textContent = '产物 ' + String(id).slice(0, 12);
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        jumpToAiArtifactPanel();
+      });
+      arts.appendChild(b);
+    }
+    if (arts.childNodes.length) row.appendChild(arts);
+    if (!done && !failed) {
+      const stop = document.createElement('button');
+      stop.type = 'button';
+      stop.className = 'ai-delegate__stop';
+      stop.textContent = '停止委派';
+      stop.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        stop.disabled = true;
+        try {
+          const r = await window.omnibox?.aiDelegateStop?.(entry.runId);
+          if (r?.ok !== false) {
+            entry.status = 'interrupted';
+            if (isAiChatOpen()) renderAiChatLog();
+          } else stop.disabled = false;
+        } catch {
+          stop.disabled = false;
+        }
+      });
+      row.appendChild(stop);
+    }
     return row;
   }
   if (entry.kind === 'plan') {
@@ -17716,9 +17781,12 @@ async function renderAiAutomationPanel() {
   }
   box.innerHTML = empty('正在读取本机定时任务…');
   try {
-    const [listRes, stats] = await Promise.all([
+    const [listRes, stats, notifyState] = await Promise.all([
       window.omnibox.automationList(),
       window.omnibox.automationStats(),
+      typeof window.omnibox.aiNotifyState === 'function'
+        ? window.omnibox.aiNotifyState()
+        : Promise.resolve(null),
     ]);
     if (!box || box.hidden) return;
     if (!listRes || listRes.ok === false) {
@@ -17853,6 +17921,15 @@ async function renderAiAutomationPanel() {
       '<button class="ai-ext-close" type="button" data-auto="close" title="关闭" aria-label="关闭">×</button>' +
       '</div>' +
       '<div class="ai-ext-body">' +
+      (notifyState?.ok !== false
+        ? '<label class="ai-ext-item ai-auto-notify">' +
+          '<input type="checkbox" id="aiAutoNotify"' +
+          (notifyState?.enabled === true ? ' checked' : '') +
+          ' aria-label="本机通知开关">' +
+          '<span>本机通知 · 默认关闭</span>' +
+          '<small>仅完成时 / 失败 / 待确认弹本机通知，不联网</small>' +
+          '</label>'
+        : '') +
       '<div class="ai-ext-form">' +
       '<input id="aiAutoName" class="ai-ext-input" type="text" maxlength="80" placeholder="任务名（可选）" aria-label="任务名" value="' +
       escapeHtml(aiAutoDraft.name) +
@@ -17881,6 +17958,41 @@ async function renderAiAutomationPanel() {
   } catch (e) {
     if (box && !box.hidden) box.innerHTML = empty('读取失败：' + String(e?.message || e));
   }
+}
+
+/** P2-A：委派卡片的产物入口——复用 P0-B 已建好的产物面板。 */
+function jumpToAiArtifactPanel() {
+  const box = $('aiArtifactPanel');
+  if (!box) return;
+  if (box.hidden) {
+    closeAiSidePanels('aiArtifactPanel');
+    box.hidden = false;
+    const t = $('aiArtifactToggle');
+    t?.setAttribute('aria-expanded', 'true');
+    t?.classList.add('on');
+    void renderAiArtifactPanel();
+  }
+  if (typeof box.scrollIntoView === 'function')
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+/** P2-B：对话动作条「查看定时任务」——只打开面板，不改任何任务状态。 */
+function jumpToAiAutoPanel() {
+  const box = $('aiAutoPanel');
+  if (!box) return;
+  if (box.hidden) {
+    closeAiSidePanels('aiAutoPanel');
+    box.hidden = false;
+    const t = $('aiAutoToggle');
+    t?.setAttribute('aria-expanded', 'true');
+    t?.classList.add('on');
+    aiAutoRemoveArmed = '';
+    aiAutoMsgText = '';
+    void renderAiAutomationPanel();
+    bindAiAutomationOutside();
+  }
+  if (typeof box.scrollIntoView === 'function')
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }
 
 function bindAiAutomationOutside() {
@@ -18033,9 +18145,25 @@ function bindAiAutomationPanel() {
       aiAutoMsg(String(e?.message || e));
     }
   });
-  box?.addEventListener('change', (ev) => {
+  box?.addEventListener('change', async (ev) => {
     if (ev.target?.id === 'aiAutoKind') {
       readAiAutoDraft();
+      void renderAiAutomationPanel();
+      return;
+    }
+    if (ev.target?.id === 'aiAutoNotify') {
+      const on = !!ev.target.checked;
+      try {
+        const r = await window.omnibox?.aiNotifySet?.(on);
+        aiAutoMsgText =
+          r?.ok === false
+            ? '通知开关写入失败：' + aiAutoErr(r, '未知原因')
+            : on
+              ? '本机通知已开启（完成 / 失败 / 待确认）'
+              : '本机通知已关闭';
+      } catch (e) {
+        aiAutoMsgText = '通知开关写入失败：' + String(e?.message || e);
+      }
       void renderAiAutomationPanel();
     }
   });
@@ -20317,6 +20445,28 @@ function handleAiChatEvent(ev) {
     });
     return;
   }
+  if (ev.type === 'delegate') {
+    if (ev.convId && ev.convId !== aiChatActiveId) return;
+    const runId = String(ev.runId || '').slice(0, 80);
+    let card = aiChatLog.find((it) => it.kind === 'delegate' && it.runId === runId);
+    if (!card) {
+      card = {
+        kind: 'delegate',
+        runId,
+        status: String(ev.status || 'pending'),
+        summary: String(ev.summary || '').slice(0, 1000),
+        artifactIds: Array.isArray(ev.artifactIds) ? ev.artifactIds.slice(0, 20) : [],
+      };
+      pushAiChatEntry(card);
+    } else {
+      card.status = String(ev.status || card.status);
+      card.summary = String(ev.summary || card.summary).slice(0, 1000);
+      if (Array.isArray(ev.artifactIds) && ev.artifactIds.length)
+        card.artifactIds = ev.artifactIds.slice(0, 20);
+      if (isAiChatOpen()) renderAiChatLog();
+    }
+    return;
+  }
   if (ev.type === 'artifact') {
     if (!ev.convId || ev.convId === aiChatActiveId) {
       pushAiChatEntry({
@@ -20548,6 +20698,8 @@ function handleAiChatEvent(ev) {
         if (it.kind === 'action' && it.phase === 'run') {
           it.phase = ev.phase;
           it.detail = ev.detail;
+          if (ev.phase === 'ok' && String(ev.title || '').startsWith('创建定时任务'))
+            it.jumpAuto = true;
           break;
         }
       }

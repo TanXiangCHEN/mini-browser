@@ -352,7 +352,9 @@ export function setupManager({
     return { ok: true, id, members: memberList() };
   });
 
-  register("manager:start", (input = {}) => {
+  // P2-A：四个 IPC 的实现体抽成受控函数，行为逐字保留；handler 只做可信校验 + 转调。
+  // 编程式入口（delegate*）复用它们，但入参先过白名单，绝不透传渲染层的回调 / 路径。
+  const doStart = (input = {}) => {
     if (runs.size >= MAX_RUNS) {
       return { ok: false, code: "TOO_MANY_RUNS", error: "并发自动化任务已达上限 " + MAX_RUNS };
     }
@@ -481,9 +483,10 @@ export function setupManager({
     startTimer(id, ctx, input?.tickMs);
     push("manager:start", { runId: id, groupId, policy, cliAgents: cliAgents.length });
     return { ok: true, state: started, runId: id };
-  });
+  };
+  register("manager:start", doStart);
 
-  register("manager:status", ({ runId } = {}) => {
+  const doStatus = ({ runId } = {}) => {
     const target = resolveRun(runId);
     if (!target)
       return { ok: true, state: { status: "idle", stats: {} }, remainingMs: 0, runs: [] };
@@ -498,9 +501,10 @@ export function setupManager({
       runId: target.id,
       runs: [...runs.keys()],
     };
-  });
+  };
+  register("manager:status", doStatus);
 
-  register("manager:summary", ({ runId } = {}) => {
+  const doSummary = ({ runId } = {}) => {
     const target = resolveRun(runId);
     const ctx = target?.ctx;
     const state = ctx ? ctx.orch.state() : null;
@@ -511,9 +515,10 @@ export function setupManager({
       report: summary ? ctx.lastReport || summarizer.writeReport(summary, ctx.orch.audit()) : null,
       runId: target?.id || null,
     };
-  });
+  };
+  register("manager:summary", doSummary);
 
-  register("manager:stop", ({ reason, runId, mode } = {}) => {
+  const doStop = ({ reason, runId, mode } = {}) => {
     const target = resolveRun(runId);
     if (!target) return { ok: false, error: "当前没有运行中的自动化任务" };
     const stopMode = String(mode) === "immediate" ? "immediate" : "grace";
@@ -530,7 +535,8 @@ export function setupManager({
       void settle(target.id, target.ctx, state);
     }
     return { ok: true, state, runId: target.id };
-  });
+  };
+  register("manager:stop", doStop);
 
   register("manager:approve", async ({ taskId, verdict, reason, by, runId } = {}) => {
     const target = resolveRun(runId);
@@ -572,6 +578,43 @@ export function setupManager({
   return {
     store,
     summarizer,
+    // P2-A：供主进程 AI 工具循环使用的受控入口。入参白名单；出参经 delegate.mjs
+    // 再投影一次才回模型，这里也不把报告正文 / 绝对路径 / 密钥放进返回值。
+    delegateStart: (input = {}) => {
+      const clean = {};
+      if (input?.goal != null) clean.goal = String(input.goal).slice(0, 300);
+      if (input?.groupId != null) clean.groupId = String(input.groupId).slice(0, 80);
+      if (Array.isArray(input?.memberIds))
+        clean.memberIds = input.memberIds.slice(0, 16).map((x) => String(x).slice(0, 80));
+      if (input?.policy != null) clean.policy = String(input.policy).slice(0, 24);
+      if (Array.isArray(input?.manualTasks))
+        clean.manualTasks = input.manualTasks.slice(0, 16).map((t) => ({
+          title: String(t?.title || "").slice(0, 200),
+          ...(t?.assigneeName ? { assigneeName: String(t.assigneeName).slice(0, 40) } : {}),
+          ...(t?.acceptance ? { acceptance: String(t.acceptance).slice(0, 500) } : {}),
+        }));
+      for (const key of ["maxTasks", "durationMs"]) {
+        const n = Number(input?.[key]);
+        if (Number.isFinite(n) && n > 0) clean[key] = n;
+      }
+      return doStart(clean);
+    },
+    delegateStop: (runId, mode = "immediate") =>
+      doStop({
+        runId: String(runId || "").slice(0, 80),
+        reason: "aichat-delegate",
+        mode: String(mode) === "grace" ? "grace" : "immediate",
+      }),
+    delegateStatus: (runId) => doStatus({ runId: String(runId || "").slice(0, 80) }),
+    delegateSummary: (runId) => {
+      const r = doSummary({ runId: String(runId || "").slice(0, 80) });
+      return {
+        ok: r?.ok !== false,
+        runId: r?.runId || null,
+        summary: r?.summary || null,
+        reportId: String(r?.report?.runId || "").slice(0, 80) || null,
+      };
+    },
     state: () => {
       const target = resolveRun(undefined);
       return target ? target.ctx.orch.state() : { status: "idle", stats: {} };

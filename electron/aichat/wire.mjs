@@ -49,6 +49,9 @@ import { createProjectContext } from "./project-context.mjs";
 import { webFetch, webSearch } from "./web-search.mjs";
 import { createApplyPatchStore } from "./apply-patch.mjs";
 import { createAutomationStore, AUTOMATION_ORIGIN } from "../automation/store.mjs";
+import { publicAutomationJob } from "./automation-tools.mjs";
+import { createNotifier } from "./notify.mjs";
+import { projectDelegateResult } from "./delegate.mjs";
 import { createMemoryStore, flushFromMessages } from "../memory/store.mjs";
 import { createDependencyManager } from "../cli/deps.mjs";
 import { createMcpServers } from "../cli/mcp-servers.mjs";
@@ -96,6 +99,8 @@ export function registerAiChat({
   getWin,
   BrowserWindow = null,
   artifacts = null,
+  // P2-A：manager 在 registerAiChat 之后才 setup，用惰性回调取受控委派 API。
+  delegateApi = null,
   denyObj = { ok: false, error: "untrusted sender" },
   onLog = (m) => console.warn(m),
 } = {}) {
@@ -510,6 +515,34 @@ export function registerAiChat({
     ? installCliHub({ call: (tool, args, opts) => cliExecutor.call(tool, args, opts) })
     : null;
 
+  // P2-B：本地系统通知（默认关闭）。无 Notification 能力时降级为 UNSUPPORTED，
+  // 只发任务名与状态，不携带命令串 / 参数 / 返回值正文。
+  let notifier = null;
+  try {
+    notifier = createNotifier({ file: join(userDataDir(), "aichat", "notify.json"), log });
+  } catch (e) {
+    log("本地通知不可用，已降级：" + (e?.message || e));
+  }
+
+  /** 一次任务运行的通知投影；missed / 重复 jobId+lastRunAt 由 notifier 自行过滤。 */
+  function notifyAutomationRun(jobId, r) {
+    if (!notifier) return;
+    const status = String(r?.status || "");
+    const kind =
+      status === "pending"
+        ? "pending"
+        : r?.ok === false || status === "failed"
+          ? "failed"
+          : "done";
+    notifier.maybeNotify({
+      kind,
+      jobId,
+      at: Number(r?.job?.lastRunAt) || Date.now(),
+      name: r?.job?.name || "",
+      status,
+    });
+  }
+
   // ---- 阶段4：本地定时自动化（设备级单例）----
   // 到点只经 executor 的 automation origin 调用，复用同一确认闸；模块不持有 confirm，
   // mutating 任务进 pending 后只能由用户在 UI 确认，定时任务无法自确认。
@@ -532,7 +565,12 @@ export function registerAiChat({
       .catch((e) => log("[automation] 漏跑恢复失败：" + (e?.message || e)));
     // 15 秒扫描一次到期任务；unref 避免拖住进程退出。tick 内每条失败独立降级。
     const automationTimer = setInterval(() => {
-      void automation.tick().catch((e) => log("[automation] tick 失败：" + (e?.message || e)));
+      void automation
+        .tick()
+        .then((results) => {
+          for (const r of results || []) notifyAutomationRun(r?.id, r);
+        })
+        .catch((e) => log("[automation] tick 失败：" + (e?.message || e)));
     }, 15_000);
     automationTimer.unref?.();
     // close 时同时停表 + 关库，避免自检/关窗后残留句柄（Windows 下相关目录才能删净）。
@@ -544,6 +582,32 @@ export function registerAiChat({
   } catch (e) {
     log("本地自动化不可用，已降级：" + (e?.message || e));
   }
+
+  /**
+   * P2-B：对话工具与面板共用同一 automation 实例。只做白名单转发 + 结果投影，
+   * 不在这里拼命令、不做确认——mutating 的 pending 由既有 UI 确认卡处理。
+   */
+  const automationCall = (name = "", args = {}) => {
+    if (!automation)
+      return { ok: false, code: "AUTOMATION_UNAVAILABLE", error: "本机定时自动化不可用" };
+    switch (name) {
+      case "automation_list":
+        return { ok: true, jobs: automation.list().map(publicAutomationJob) };
+      case "automation_create":
+        return automation.add(args);
+      case "automation_pause":
+        return automation.toggle(args.id, args.enabled);
+      case "automation_run":
+        return Promise.resolve(automation.fire(args.id)).then((r) => {
+          notifyAutomationRun(args.id, r);
+          return r;
+        });
+      case "automation_history":
+        return automation.history(args.id, args.limit);
+      default:
+        return { ok: false, code: "UNKNOWN_TOOL" };
+    }
+  };
 
   const noWorkspace = {
     ok: false,
@@ -575,6 +639,117 @@ export function registerAiChat({
             });
           return r;
         };
+        // P2-A：委派状态按对话隔离；manager 受控 API 通过惰性回调取，启动闸复用同一 cliGate。
+        let activeDelegateRunId = null;
+        const managerForDelegate = () =>
+          typeof delegateApi === "function" ? delegateApi() : null;
+        const asDelegateResult = (r = {}) => ({
+          ok: r.ok !== false,
+          code: r.code,
+          runId: r.runId,
+          status: r.status || r.state?.status,
+          summary: r.summary || r.state?.summary || r.state?.lastSummary,
+          artifactIds:
+            r.artifactIds ||
+            (Array.isArray(r.tasks)
+              ? r.tasks.map((t) => t?.artifact).filter(Boolean)
+              : []),
+          reason: r.reason,
+        });
+        const pushDelegateEvent = (runId, status, summary, artifactIds = []) => {
+          onEvent({
+            type: "delegate",
+            convId,
+            runId,
+            status: String(status || "").slice(0, 24),
+            summary: String(summary || "").slice(0, 1000),
+            artifactIds: artifactIds.slice(0, 20).map(String),
+          });
+        };
+        const delegateGate = async ({ goal, turnId, signal }) => {
+          const submitted = cliGate.submit({
+            browserAction: { action: "delegate-start", params: { goal } },
+            mutating: true,
+            app: "manager",
+            cmd: "delegate-start",
+            cmdText: "委派子任务 · " + String(goal).slice(0, 60),
+            label: "委派子任务到项目群",
+            source: "delegate",
+            capability: "write-user",
+            level: "write-user",
+            reason: "委派会启动项目群自动化并可能触发外部执行，需你确认",
+            origin: "aichat:" + id,
+            turnId,
+            convId,
+            argv: ["delegate-start"],
+          });
+          if (!submitted.ok) return submitted;
+          onEvent({ type: "notice", code: "CONFIRM_PENDING", gateId: submitted.id, turnId });
+          const terminal = await cliGate.waitTerminal(submitted.id, 330000, signal || null);
+          if (terminal.code === "ABORTED")
+            cliGate.reject({ id: submitted.id, reason: "用户已停止任务" });
+          return terminal.ok === false
+            ? { ok: false, code: terminal.code || "REJECTED", msg: terminal.msg }
+            : { ok: true, gateId: submitted.id };
+        };
+        const delegateCall = async (args = {}) => {
+          const api = managerForDelegate();
+          if (!api)
+            return { ok: false, code: "DELEGATE_UNAVAILABLE", error: "项目群委派不可用" };
+          if (args.action === "start") {
+            if (activeDelegateRunId) {
+              // UI 侧也可能直接停掉子 run；先核对终态再决定是否真的 BUSY，避免残留占位。
+              const prior = api.delegateStatus(activeDelegateRunId);
+              const priorStatus = String(prior?.state?.status || "");
+              const terminal =
+                priorStatus === "done" ||
+                priorStatus === "failed" ||
+                priorStatus === "interrupted" ||
+                priorStatus === "timeout";
+              if (terminal) activeDelegateRunId = null;
+              else return { ok: false, code: "DELEGATE_BUSY", error: "已有委派任务在进行" };
+            }
+            const r = await api.delegateStart({
+              goal: args.goal,
+              ...(args.role
+                ? { manualTasks: [{ title: args.goal, assigneeName: args.role }] }
+                : {}),
+            });
+            const out = projectDelegateResult(asDelegateResult(r));
+            if (r?.ok && r.runId) {
+              activeDelegateRunId = String(r.runId);
+              pushDelegateEvent(r.runId, out.status || "running", out.summary, out.artifactIds);
+            }
+            return out;
+          }
+          if (args.action === "status") {
+            const runId = args.runId || activeDelegateRunId;
+            if (!runId) return { ok: false, code: "NO_RUN", error: "当前没有委派任务" };
+            const r = api.delegateStatus(runId);
+            const out = projectDelegateResult(asDelegateResult(r));
+            pushDelegateEvent(runId, out.status || "pending", out.summary, out.artifactIds);
+            return out;
+          }
+          if (args.action === "stop") {
+            const runId = args.runId || activeDelegateRunId;
+            if (!runId) return { ok: false, code: "NO_RUN", error: "当前没有委派任务" };
+            const r = await api.delegateStop(runId, "immediate");
+            activeDelegateRunId = null;
+            const out = projectDelegateResult(asDelegateResult(r));
+            pushDelegateEvent(runId, "interrupted", out.summary || "用户已停止委派", out.artifactIds);
+            return out;
+          }
+          return { ok: false, code: "BAD_ACTION" };
+        };
+        const onStop = () => {
+          const api = managerForDelegate();
+          if (!activeDelegateRunId || !api) return;
+          const runId = activeDelegateRunId;
+          activeDelegateRunId = null;
+          void Promise.resolve(api.delegateStop(runId, "immediate")).catch(() => {});
+          pushDelegateEvent(runId, "interrupted", "主任务已停止，子委派同步终止", []);
+        };
+
         return createAiChatSession({
           convId,
           // failover：会话拿有序候选链（主进程专用，含明文 key；绝不进 publicState）。
@@ -602,6 +777,12 @@ export function registerAiChat({
           agentEnabled,
           cliGate,
           cliRegistry,
+          // P2-B：工作模式内的定时任务工具；与 automation:* IPC 共用同一实例。
+          automationCall,
+          // P2-A：受控委派入口 + 启动闸 + 停止级联；manager 通过 delegateApi 惰性取。
+          delegateCall,
+          delegateGate,
+          onStop,
           // P1-B：浏览器写动作命中高风险词时投同一确认闸，用户批准后才真正执行。
           // P4-A（A2）：投递后异步等待终态（确认执行/拒绝/过期/失败），把真实结果回灌模型，
           // 不再把 pending 当终态——模型能据结果继续下一步或如实总结。超时略大于闸过期时间，
@@ -1254,6 +1435,29 @@ export function registerAiChat({
     uiHandler(async ({ id, limit } = {}) =>
       automation ? automation.history(id, limit) : automationUnavailable(),
     ),
+  );
+  // P2-B：本地通知只读状态 + 显式开关；默认关闭，坏清单 fail-closed。
+  registerUiHandler(
+    "aichat:notify-state",
+    uiHandler(async () => (notifier ? notifier.state() : { ok: false, code: "UNSUPPORTED" })),
+  );
+  registerUiHandler(
+    "aichat:notify-set",
+    uiHandler(async ({ enabled } = {}) =>
+      notifier ? notifier.set(enabled) : { ok: false, code: "UNSUPPORTED" },
+    ),
+  );
+  // P2-A：委派卡片的停止按钮；只接受 runId，路径 / 回调一律不进主进程。
+  registerUiHandler(
+    "aichat:delegate-stop",
+    uiHandler(async ({ runId } = {}) => {
+      const api = typeof delegateApi === "function" ? delegateApi() : null;
+      if (!api) return { ok: false, code: "DELEGATE_UNAVAILABLE" };
+      const id = String(runId || "").slice(0, 80);
+      if (!id) return { ok: false, code: "BAD_RUN" };
+      const r = await api.delegateStop(id, "immediate");
+      return { ok: r?.ok !== false, runId: id };
+    }),
   );
   ipcMain.handle("aichat:state", (e) =>
     assertTrustedSender(e).ok ? convSetFor(windows.idForSender(e.sender))?.state() || null : null,

@@ -293,6 +293,9 @@ contextBridge.exposeInMainWorld('omnibox', {
   automationRun: (id) => ipcRenderer.invoke('automation:run', { id }),
   automationHistory: (id, limit) =>
     ipcRenderer.invoke('automation:history', { id, limit: limit || 10 }),
+  aiNotifyState: () => ipcRenderer.invoke('aichat:notify-state'),
+  aiNotifySet: (enabled) => ipcRenderer.invoke('aichat:notify-set', { enabled: !!enabled }),
+  aiDelegateStop: (runId) => ipcRenderer.invoke('aichat:delegate-stop', { runId }),
   // @ 引用本机文件：只能由用户在本机对话框挑选，渲染层不能凭路径直接读盘
   aiChatLocalList: () => ipcRenderer.invoke('aichat:local-list'),
   aiChatLocalPick: (kind) => ipcRenderer.invoke('aichat:local-pick', { kind }),

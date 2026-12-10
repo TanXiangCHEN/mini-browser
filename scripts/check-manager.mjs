@@ -724,6 +724,63 @@ check('npm script manager:check 已登记', () => {
   );
 });
 
+// ---- P2-A：manager 的受控编程 API（供 AI 工具循环使用，不暴露裸编排器）----
+check('P2-A setupManager 返回 4 个 delegate 受控方法', () => {
+  const src = read('electron/manager/wire.mjs');
+  for (const key of ['delegateStart:', 'delegateStop:', 'delegateStatus:', 'delegateSummary:'])
+    if (!src.includes(key)) throw new Error('缺少 ' + key);
+});
+
+check('P2-A 四个 IPC 行为抽函数后仍逐字转调', () => {
+  const src = read('electron/manager/wire.mjs');
+  for (const pair of [
+    ['const doStart', 'register("manager:start", doStart)'],
+    ['const doStatus', 'register("manager:status", doStatus)'],
+    ['const doSummary', 'register("manager:summary", doSummary)'],
+    ['const doStop', 'register("manager:stop", doStop)'],
+  ]) {
+    if (!src.includes(pair[0]) || !src.includes(pair[1])) throw new Error('抽函数未闭环：' + pair[0]);
+  }
+});
+
+check('P2-A delegateStart 只收白名单字段，不透传 input', () => {
+  const src = read('electron/manager/wire.mjs');
+  const at = src.indexOf('delegateStart:');
+  const block = src.slice(at, src.indexOf('delegateStop:', at));
+  if (!block.includes('const clean = {}')) throw new Error('缺少白名单对象');
+  if (/\.\.\.input/.test(block)) throw new Error('不应展开透传 input');
+  for (const key of ['goal', 'groupId', 'memberIds', 'policy', 'manualTasks', 'maxTasks', 'durationMs'])
+    if (!block.includes(key)) throw new Error('白名单缺字段：' + key);
+  for (const key of ['argv', 'path', 'endpoint', 'apiKey', 'send', 'executor']) {
+    if (block.includes('clean.' + key)) throw new Error('不应透传：' + key);
+  }
+});
+
+check('P2-A delegateStop 仅 grace/immediate，原因固定为 aichat-delegate', () => {
+  const src = read('electron/manager/wire.mjs');
+  const at = src.indexOf('delegateStop:');
+  const block = src.slice(at, src.indexOf('delegateStatus:', at));
+  if (!block.includes('"aichat-delegate"')) throw new Error('停止原因未固定');
+  if (!block.includes('"grace"') || !block.includes('"immediate"')) throw new Error('停止模式未收窄');
+});
+
+check('P2-A delegateSummary 只回摘要与报告 id，不回报告正文', () => {
+  const src = read('electron/manager/wire.mjs');
+  const at = src.indexOf('delegateSummary:');
+  const block = src.slice(at, src.indexOf('state: () =>', at));
+  if (!block.includes('reportId:') || !block.includes('r?.report?.runId'))
+    throw new Error('报告 id 映射缺失');
+  if (/report:\s*r\?\.report/.test(block)) throw new Error('报告正文被透传');
+  if (!block.includes('summary: r?.summary')) throw new Error('摘要字段缺失');
+});
+
+check('P2-A 委派入口不暴露裸 orchestrator / run ctx', () => {
+  const src = read('electron/manager/wire.mjs');
+  const at = src.indexOf('delegateStart:');
+  const block = src.slice(at, src.indexOf('state: () =>', at));
+  if (/orch\b/.test(block) || /runs\.get/.test(block)) throw new Error('委派入口暴露了内部对象');
+});
+
 console.log('');
 console.log(`[manager] ${pass} 项通过 · ${failures.length} 项失败`);
 if (failures.length) {

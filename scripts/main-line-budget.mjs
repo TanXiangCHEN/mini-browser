@@ -16,7 +16,9 @@
  * （setupManager import + 注释 + 调用）+3 行 → 实测 6060，棘轮下调预算至 97，
  * 上限仍 6157（= 6060 + 97），只降不升的纪律不变。P0-B 产物区惰性引用
  * （wbArtifacts 声明 + artifacts 注入，调用行只改不增）+2 行 → 实测 6062，
- * 预算下调至 95，上限仍 6157（= 6062 + 95）。
+ * 预算下调至 95，上限仍 6157（= 6062 + 95）。P2-A 委派惰性引用
+ * （managerApi 声明 + delegateApi 注入，调用行只改不增）+2 行 → 实测 6064，
+ * 预算下调至 93，上限仍 6157（= 6064 + 93）。
  *
  * 详见 MiniBrowser-方向决策-主进程行数契约S0-1-20261201.md。
  * 禁止在测试或门禁脚本里再硬编码 6400 / 6500。
@@ -25,7 +27,7 @@
 export const MAIN_LINE_BASELINE = 6400;
 export const MAIN_LINE_AUTHORIZED = 6500;
 export const MAIN_LINE_LIMIT = 6157;
-export const S_LINE_WIRING_BUDGET = 95;
+export const S_LINE_WIRING_BUDGET = 93;
 
 export const S_LINE_ALLOCATION = Object.freeze({
   S0: 20,

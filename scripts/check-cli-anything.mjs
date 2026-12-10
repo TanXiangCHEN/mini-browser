@@ -3155,6 +3155,54 @@ check('P1-A1 本地技能提示词始终带「不可调用」声明', () => {
   if (!p.includes('不可调用')) throw new Error('缺少不可调用声明');
 });
 
+// ---- P2-B：对话化定时任务与既有执行面 / 调度内核的边界 ----
+check('P2-B 非法 IANA 时区 → BAD_TIMEZONE', () => {
+  const r = validateSchedule({ kind: 'cron', expr: '0 9 * * 1-5', tz: 'Mars/Olympus' });
+  if (r.code !== 'BAD_TIMEZONE') throw new Error('非法时区未拒：' + r.code);
+});
+
+check('P2-B 非法 cron 表达式 → BAD_CRON', () => {
+  const r = validateSchedule({ kind: 'cron', expr: '* * * *', tz: 'Asia/Shanghai' });
+  if (r.code !== 'BAD_CRON') throw new Error('非法 cron 未拒：' + r.code);
+});
+
+check('P2-B 合法工作日 cron 落在 Asia/Shanghai 的 9 点', () => {
+  const r = validateSchedule(
+    { kind: 'cron', expr: '0 9 * * 1-5', tz: 'Asia/Shanghai' },
+    Date.UTC(2026, 11, 10, 1, 0, 0),
+  );
+  if (!r.ok) throw new Error('合法 cron 被拒：' + r.code);
+  const next = nextCronAt('0 9 * * 1-5', 'Asia/Shanghai', Date.UTC(2026, 11, 10, 1, 0, 0));
+  if (!next.ok) throw new Error('nextCronAt 失败');
+  const d = new Date(next.at);
+  if (d.getUTCHours() !== 1 || d.getUTCMinutes() !== 0) throw new Error('时点不在北京时间 9 点');
+});
+
+check('P2-B 工具模块不 import Electron / cliGate，不持有确认权', () => {
+  const src = readFileSync(join(ROOT, 'electron/aichat/automation-tools.mjs'), 'utf8');
+  if (/from\s+["']electron["']/.test(src)) throw new Error('工具模块不应 import Electron');
+  if (/cliGate|\.confirm\(|\.reject\(/.test(src)) throw new Error('工具模块不应持有确认闸');
+});
+
+check('P2-B automation:* IPC 与对话工具共用同一 automation 实例', () => {
+  const src = readFileSync(join(ROOT, 'electron/aichat/wire.mjs'), 'utf8');
+  if (!/const automationCall = \(\) =>/.test(src) && !/const automationCall = \(name/.test(src))
+    throw new Error('缺少统一 automationCall');
+  if (!src.includes('automation.list().map(publicAutomationJob)')) throw new Error('工具未走实例投影');
+  if (!src.includes('"automation:list"') || !src.includes('"automation:run"'))
+    throw new Error('面板 IPC 回退');
+  if (!src.includes('createAutomationStore({')) throw new Error('实例创建缺失');
+});
+
+check('P2-B 工具只挂工作模式，且条件依赖 automationCall 注入', () => {
+  const src = readFileSync(join(ROOT, 'electron/aichat/session.mjs'), 'utf8');
+  const needle = '...(typeof deps.automationCall === "function" ? AUTOMATION_TOOL_DEFS : [])';
+  if (!src.includes(needle)) throw new Error('工具表未按注入条件挂载');
+  const browserIdx = src.indexOf('const browserReady');
+  const toolIdx = src.indexOf(needle);
+  if (browserIdx < 0 || toolIdx < browserIdx) throw new Error('工具挂在了工作模式判定之前');
+});
+
 await Promise.all(asyncChecks);
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);
 if (failures.length) process.exitCode = 1;

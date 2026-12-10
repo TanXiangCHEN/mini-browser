@@ -19,6 +19,19 @@ import {
 } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
+import {
+  AUTOMATION_TOOL_DEFS,
+  AUTOMATION_TOOL_NAMES,
+  shapeAutomationArgs,
+  projectAutomationResult,
+} from '../electron/aichat/automation-tools.mjs';
+import { shouldNotify, createNotifier, notifyKey } from '../electron/aichat/notify.mjs';
+import {
+  MAX_DELEGATE_GOAL,
+  shapeDelegateArgs,
+  projectDelegateResult,
+  mapDelegateTerminal,
+} from '../electron/aichat/delegate.mjs';
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 
@@ -5914,6 +5927,149 @@ try {
 } catch {
   /* 临时目录清理失败不影响判定 */
 }
+
+// ---- P2：对话化定时任务 / 工作模式内委派（纯模块 + 静态接线）----
+check('P2-B 工具表：5 个工具定义与白名单集合一致', () => {
+  if (AUTOMATION_TOOL_DEFS.length !== 5) throw new Error('工具数不为 5');
+  for (const d of AUTOMATION_TOOL_DEFS) {
+    if (!AUTOMATION_TOOL_NAMES.has(d.function?.name))
+      throw new Error('工具名不在白名单：' + d.function?.name);
+  }
+});
+
+check('P2-B 命令串字段直接拒绝，不进 store', () => {
+  for (const key of ['cmdText', 'command', 'argv', 'shell', 'origin']) {
+    const r = shapeAutomationArgs('automation_create', { plugin: 'sys', cmd: 'check', [key]: 'x' });
+    if (r.ok !== false || r.code !== 'ARGS_REJECTED') throw new Error(key + ' 未拒绝');
+  }
+});
+
+check('P2-B 合法 create 只透传白名单字段', () => {
+  const r = shapeAutomationArgs('automation_create', {
+    name: '工作日检查', plugin: 'sys-check', cmd: 'system',
+    schedule: { kind: 'cron', expr: '0 9 * * 1-5', tz: 'Asia/Shanghai', missedPolicy: 'skip' },
+    injected: 'ignore-me',
+  });
+  if (!r.ok) throw new Error('合法参数被拒：' + r.code);
+  if (Object.prototype.hasOwnProperty.call(r.value, 'injected')) throw new Error('未知字段透传');
+  if (r.value.schedule.tz !== 'Asia/Shanghai') throw new Error('时区丢失');
+  if (!r.value.name || r.value.plugin !== 'sys-check') throw new Error('白名单字段丢失');
+});
+
+check('P2-B 非法技能引用 / 调度未知字段被拒', () => {
+  if (shapeAutomationArgs('automation_create', { plugin: 'Shell!!', cmd: 'x' }).code !== 'BAD_COMMAND_REF')
+    throw new Error('非法引用未拒');
+  const r = shapeAutomationArgs('automation_create', {
+    plugin: 'sys', cmd: 'check', schedule: { kind: 'cron', expr: '* * * * *', shell: 'x' },
+  });
+  if (r.code !== 'ARGS_REJECTED') throw new Error('调度未知字段未拒');
+});
+
+check('P2-B pause/run/history 参数整形与钳制', () => {
+  const p = shapeAutomationArgs('automation_pause', { id: 'j1', enabled: 'yes' });
+  if (!p.ok || p.value.enabled !== false) throw new Error('enabled 未强制布尔');
+  const r = shapeAutomationArgs('automation_run', { id: 'j1' });
+  if (!r.ok || r.value.id !== 'j1') throw new Error('run id 丢失');
+  const h = shapeAutomationArgs('automation_history', { id: 'j1', limit: 99 });
+  if (!h.ok || h.value.limit !== 10) throw new Error('limit 未钳制到 10');
+  if (shapeAutomationArgs('automation_run', {}).code !== 'BAD_ID') throw new Error('空 id 未拒');
+});
+
+check('P2-B 结果投影不含 argv / cmdText / run 正文', () => {
+  const r = projectAutomationResult('automation_create', {
+    ok: true, id: 'j1', job: { id: 'j1', name: 'N', argv: ['secret'], cmdText: 'shell x' },
+    result: { text: 'run 正文不得回灌' },
+  });
+  const s = JSON.stringify(r);
+  if (s.includes('argv') || s.includes('cmdText') || s.includes('run 正文')) throw new Error('结果投影泄漏');
+  if (r.job?.id !== 'j1') throw new Error('job 公开字段丢失');
+});
+
+check('P2-B automation_run 的 pending 原样保留，工具不确认', () => {
+  const r = projectAutomationResult('automation_run', { ok: false, status: 'pending', pending: true, code: 'PENDING' });
+  if (r.pending !== true || r.status !== 'pending') throw new Error('pending 被吞掉');
+  if (r.ok !== false) throw new Error('pending 不应报成功');
+});
+
+check('P2-B 通知默认关闭；missed / 重复 jobId+at 不通知', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p2notify-'));
+  try {
+    const n = createNotifier({ file: join(dir, 'notify.json') });
+    if (n.state().enabled !== false) throw new Error('通知默认应关闭');
+    if (shouldNotify({ kind: 'done', jobId: 'j1', at: 1, status: 'missed' })) throw new Error('missed 不应通知');
+    if (shouldNotify({ kind: 'pending', jobId: 'j1', at: 1 }, new Set([notifyKey({ jobId: 'j1', at: 1 })])))
+      throw new Error('重复运行不应再通知');
+    const set = n.set(true);
+    if (set.enabled !== true) throw new Error('显式开启失败');
+    if (!JSON.parse(readFileSync(join(dir, 'notify.json'), 'utf8')).enabled) throw new Error('开关未落盘');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+check('P2-A goal 空 / 超长 → BAD_GOAL，不进闸', () => {
+  if (shapeDelegateArgs({ action: 'start', goal: '' }).code !== 'BAD_GOAL') throw new Error('空 goal 未拒');
+  if (shapeDelegateArgs({ action: 'start', goal: 'x'.repeat(MAX_DELEGATE_GOAL + 1) }).code !== 'BAD_GOAL')
+    throw new Error('超长 goal 未拒');
+});
+
+check('P2-A 委派参数只收 action/goal/runId/role/reason', () => {
+  const r = shapeDelegateArgs({
+    action: 'start', goal: '做竞品分析', runId: 'r1', role: '研究员', reason: 'x',
+    endpoint: 'http://evil', apiKey: 'sk-xxx', path: 'C:/secret', command: 'rm -rf',
+  });
+  if (!r.ok) throw new Error('合法委派被拒');
+  for (const k of ['endpoint', 'apiKey', 'path', 'command']) {
+    if (Object.prototype.hasOwnProperty.call(r.value, k)) throw new Error(k + ' 未被丢弃');
+  }
+  if (r.value.role !== '研究员') throw new Error('展示角色丢失');
+});
+
+check('P2-A 未终态强制 PENDING，done/failed 明确终态', () => {
+  const running = projectDelegateResult({ status: 'running', ok: true });
+  if (running.ok !== false || running.code !== 'PENDING') throw new Error('未终态误报成功');
+  const done = projectDelegateResult({ status: 'done', ok: true });
+  if (done.ok !== true || done.code !== 'OK') throw new Error('done 未报成功');
+  const failed = projectDelegateResult({ status: 'failed', ok: true });
+  if (failed.ok !== false || !failed.code) throw new Error('failed 未报失败');
+  if (mapDelegateTerminal({ status: 'timeout' }).code !== 'TIMEOUT') throw new Error('timeout 映射错');
+});
+
+check('P2-A 结果不回报告正文 / 绝对路径，summary 截 1000 字', () => {
+  const r = projectDelegateResult({
+    status: 'done', ok: true, summary: 'x'.repeat(2000),
+    artifactIds: ['a1', 'a2'], reportPath: 'C:/secret/report.md',
+    audit: [{ text: '密钥 sk-xxx' }],
+  });
+  const s = JSON.stringify(r);
+  if (s.length > 1600) throw new Error('summary 未截断');
+  if (s.includes('reportPath') || s.includes('sk-xxx') || s.includes('audit')) throw new Error('结果投影泄漏');
+  if (!Array.isArray(r.artifactIds) || r.artifactIds.length !== 2) throw new Error('产物 id 丢失');
+});
+
+check('P2 接线：session 挂两个新工具，wire 惰性取 manager，main 有受控 API', () => {
+  const session = readFileSync(join(ROOT, 'electron/aichat/session.mjs'), 'utf8');
+  const wire = readFileSync(join(ROOT, 'electron/aichat/wire.mjs'), 'utf8');
+  const main = readFileSync(join(ROOT, 'electron/main.mjs'), 'utf8');
+  if (!session.includes('AUTOMATION_TOOL_DEFS') || !session.includes('DELEGATE_TOOL_DEF'))
+    throw new Error('session 未挂工具定义');
+  if (!session.includes('shapeDelegateArgs') || !session.includes('projectAutomationResult'))
+    throw new Error('session 未整形/投影');
+  if (!wire.includes('delegateApi') || !wire.includes('aichat:delegate-stop'))
+    throw new Error('wire 未接委派');
+  if (!wire.includes('automationCall') || !wire.includes('aichat:notify-state'))
+    throw new Error('wire 未接自动化工具/通知');
+  if (!main.includes('let managerApi = null') || !main.includes('delegateApi: () => managerApi'))
+    throw new Error('main 惰性引用缺失');
+});
+
+check('P2 接线：manager 暴露 4 个受控方法，IPC handler 仍保留', () => {
+  const src = readFileSync(join(ROOT, 'electron/manager/wire.mjs'), 'utf8');
+  for (const key of ['delegateStart:', 'delegateStop:', 'delegateStatus:', 'delegateSummary:'])
+    if (!src.includes(key)) throw new Error('缺少 ' + key);
+  for (const ipc of ['manager:start', 'manager:stop', 'manager:status', 'manager:summary'])
+    if (!src.includes('register("' + ipc + '"')) throw new Error('IPC 回退：' + ipc);
+});
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);
 if (failures.length) {

@@ -9190,6 +9190,86 @@ body.ai-chat-fullscreen .ai-history {
   padding: var(--sp-1) var(--sp-2);
   color: var(--ai-muted);
 }
+/* P2-B：本地通知开关 + 对话动作条跳转入口 */
+.ai-auto-notify {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1) var(--sp-2);
+  padding: var(--sp-1) var(--sp-2);
+}
+.ai-auto-notify input {
+  accent-color: var(--brand);
+}
+.ai-auto-notify small {
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+}
+.ai-action-jump {
+  margin-left: var(--sp-2);
+  padding: 1px var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--elev);
+  color: var(--brand);
+  cursor: pointer;
+  font-size: var(--fs-xs);
+}
+.ai-action-jump:hover {
+  border-color: var(--brand-ring);
+}
+/* P2-A：项目群委派卡片 */
+.ai-delegate {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  padding: var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--elev);
+}
+.ai-delegate__state {
+  align-self: flex-start;
+  padding: 1px var(--sp-2);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-xs);
+  color: var(--ai-muted);
+}
+.ai-delegate__state.ok {
+  color: var(--brand);
+}
+.ai-delegate__state.fail {
+  color: var(--danger);
+}
+.ai-delegate__meta {
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+.ai-delegate__summary {
+  color: var(--text);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+.ai-delegate__arts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-1);
+}
+.ai-delegate__stop {
+  align-self: flex-start;
+  padding: 2px var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-sm);
+  background: var(--elev);
+  color: var(--danger);
+  cursor: pointer;
+  font-size: var(--fs-xs);
+}
+.ai-delegate__stop:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
 /* P1-A1/A2：本地技能 / 专家人设 / 上下文摘要 */
 .ai-ext-panel__head {
   display: flex;
