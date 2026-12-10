@@ -3122,6 +3122,39 @@ check('S3a realpath 防目录逃逸；未启用技能包不进执行面', () => 
   return true;
 });
 
+// P1-A1：本地技能写入侧与执行面彻底隔离
+check('P1-A1 技能写入模块不 import 任何执行面模块', () => {
+  const src = readFileSync(join(ROOT, 'electron/aichat/local-skill-store.mjs'), 'utf8');
+  const imports = [...src.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]);
+  if (imports.some((p) => /skills\.mjs|bundled\.mjs|executor\.mjs|gate\.mjs/.test(p)))
+    throw new Error('写入侧不应 import 执行面：' + imports.join(','));
+  if (!src.includes('realpathSync')) throw new Error('缺少 realpath 防逃逸');
+});
+
+check('P1-A1 写入侧与 skill-packs 清单不同文件、不同 id 域', () => {
+  const src = readFileSync(join(ROOT, 'electron/aichat/wire.mjs'), 'utf8');
+  if (!src.includes('local-state.json')) throw new Error('本地技能开关未用独立清单');
+  const stateSrc = readFileSync(join(ROOT, 'electron/aichat/local-skill-state.mjs'), 'utf8');
+  if (/from\s+["'][^"']*skills\.mjs["']/.test(stateSrc)) throw new Error('本地技能开关不应 import 代码常量包');
+});
+
+check('P1-A1 写出的 SKILL.md 不能被 appById 当作可执行技能', () => {
+  const bindings = createSkillBindings({
+    allowedTargets: { 'shell.info': {} },
+    enabledPackIds: [],
+  });
+  // 本地技能 id 不在 SKILL_BINDINGS / SKILL_PACKS 中，绝不会被 appById 命中。
+  if (bindings.appById('演示技能') || bindings.appById('my-local-skill'))
+    throw new Error('本地技能不应进入执行面');
+  if (validateJobCommand({ plugin: 'my-local-skill', cmd: 'x' }, bindings).code !== 'UNKNOWN_SKILL')
+    throw new Error('自动化不应引用本地提示词技能');
+});
+
+check('P1-A1 本地技能提示词始终带「不可调用」声明', () => {
+  const p = localSkillsPrompt([{ id: 'x', name: 'X', description: '说明' }]);
+  if (!p.includes('不可调用')) throw new Error('缺少不可调用声明');
+});
+
 await Promise.all(asyncChecks);
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);
 if (failures.length) process.exitCode = 1;

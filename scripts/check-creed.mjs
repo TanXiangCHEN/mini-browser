@@ -11,6 +11,10 @@
 import { readFileSync, existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { normalizeRule, mergeRules, rulesForScene, styleRulesText } from '../electron/creed/style-rules.mjs';
+import { createProjectContext } from '../electron/aichat/project-context.mjs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 let pass = 0;
@@ -177,6 +181,58 @@ check('主进程行数不越棘轮（准则零主进程接线）', () => {
 check('npm 脚本 creed:check 已登记', () => {
   const pkg = JSON.parse(read('package.json'));
   return pkg.scripts?.['creed:check'] === 'node scripts/check-creed.mjs';
+});
+
+// P1-B：项目规则复用 creed 白名单格式（不是另写一套），项目级覆盖全局的注入顺序
+check('P1-B 项目规则复用 normalizeRule 白名单：非法 kind 丢弃、source=project', () => {
+  const r = normalizeRule({ kind: 'style-guide', text: '项目规则文本', source: 'project' });
+  if (!r || r.source !== 'project' || r.kind !== 'style-guide') throw new Error('归一化失败');
+  if (normalizeRule({ kind: 'shell', text: '危险', source: 'project' })) throw new Error('非法 kind 未丢');
+  const merged = mergeRules([r, r]);
+  if (merged.length !== 1) throw new Error('去重失败');
+});
+
+check('P1-B 项目规则按场景筛选与 styleRulesText 行为不变', () => {
+  const rules = [
+    normalizeRule({ kind: 'style-guide', text: '通用项目规则', scene: 'general' }),
+    normalizeRule({ kind: 'aesthetic', text: '代码场景规则', scene: 'code' }),
+  ];
+  if (rulesForScene(rules, 'code').length !== 2) throw new Error('场景筛选错');
+  if (rulesForScene(rules, 'writing').length !== 1) throw new Error('通用规则未保留');
+  if (!styleRulesText(rules, 'code').includes('代码场景规则')) throw new Error('规则文本缺项');
+});
+
+check('P1-B 项目规则注入优先于全局 creed：session 拼接顺序正确', () => {
+  const src = readFileSync(join(ROOT, 'electron/aichat/session.mjs'), 'utf8');
+  const main = src.indexOf('chatCreed(text) +');
+  const persona = src.indexOf('personaBlock() +');
+  const project = src.indexOf('projectBlock() +');
+  const workspace = src.indexOf('projectBlock() +\n          workspaceBlock()');
+  if (main < 0 || persona < main) throw new Error('专家应在 creed 之后');
+  if (project < 0 || project < persona) throw new Error('项目规则应在专家之后');
+  if (workspace < 0) throw new Error('项目规则应在工作空间之前');
+});
+
+check('P1-B 切工作区即时重载：路径变化触发 project.load', () => {
+  const src = readFileSync(join(ROOT, 'electron/aichat/wire.mjs'), 'utf8');
+  if (!src.includes('projectLoadedPath')) throw new Error('缺少路径变化跟踪');
+  if (!src.includes('project.load(path)')) throw new Error('未调用项目加载');
+  if (!src.includes('projectContextState()')) throw new Error('未提供只读状态门面');
+});
+
+check('P1-B 项目上下文不写工作区：模块无 writeFileSync / unlinkSync', () => {
+  const src = readFileSync(join(ROOT, 'electron/aichat/project-context.mjs'), 'utf8');
+  if (/writeFileSync|unlinkSync|rmSync|mkdirSync/.test(src)) throw new Error('项目上下文不应写工作区');
+  const ctx = createProjectContext();
+  const root = mkdtempSync(join(tmpdir(), 'creed-p1-'));
+  try {
+    mkdirSync(join(root, '.omnibox'), { recursive: true });
+    writeFileSync(join(root, '.omnibox', 'rules.md'), '- 一条项目规则\n');
+    ctx.load(root);
+    if (!ctx.contextBlock().includes('一条项目规则')) throw new Error('规则未注入');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 const total = pass + failures.length;

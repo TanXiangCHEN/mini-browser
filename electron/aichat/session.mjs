@@ -29,6 +29,8 @@ const MAX_HISTORY = 24; // 不含 system；超出从最早的用户轮开始裁�
 export const MAX_TOOL_ROUNDS = 6; // 默认上限；工作空间+工作模式可放宽到 10，cfg.maxToolRounds 可覆盖
 const MAX_READ_LEDGER = 20; // 同一回合记住的最近读取区间数，防止重复读耗尽轮次
 const WORKSPACE_READ_LIMIT = 3600; // 与 workspace.mjs 的 MAX_WORKSPACE_CHARS 保持一致
+const MAX_PERSONA_CHARS_LOCAL = 1600; // P1-A2：与 persona.mjs MAX_PERSONA_CHARS 对齐
+const MAX_PROJECT_CHARS_LOCAL = 1600; // P1-B：项目上下文注入上限
 const TOOL_TIMEOUT_MS = 30_000; // 与驾驶模式动作超时一致
 /** 引用当前页时的正文上限，也是政策/商店元数据对齐的唯一真相源 */
 export const PAGE_TEXT_LIMIT = 6000;
@@ -1009,6 +1011,45 @@ export function createAiChatSession(deps = {}) {
   };
 
   /**
+   * P1-A2 专家人设：只叠加 system 文本，不改工具表、不授权任何工具。
+   * 与 memoryBlock 同样容错：注入模块抛错时降级为空串，不影响本轮对话。
+   */
+  const personaBlock = () => {
+    try {
+      const s = typeof deps.personaPrompt === "function" ? deps.personaPrompt() : "";
+      return s ? String(s).slice(0, MAX_PERSONA_CHARS_LOCAL) : "";
+    } catch {
+      return "";
+    }
+  };
+
+  /**
+   * P1-B 项目级上下文：项目规则覆盖全局 creed，放在 workspaceBlock 之前注入。
+   * 只在选过工作区且有内容时返回；失败降级空串，不影响对话。
+   */
+  const projectBlock = () => {
+    try {
+      const s = typeof deps.projectPrompt === "function" ? deps.projectPrompt() : "";
+      return s ? String(s).slice(0, MAX_PROJECT_CHARS_LOCAL) : "";
+    } catch {
+      return "";
+    }
+  };
+
+  /** P1：每回合一次的可追踪上下文摘要（hash / 计数，无正文、无路径）。 */
+  const contextInfo = () => {
+    try {
+      return typeof deps.contextInfo === "function" ? deps.contextInfo() : {};
+    } catch {
+      return {};
+    }
+  };
+  const emitContext = () => {
+    const info = contextInfo();
+    emit({ type: "context", ...info });
+  };
+
+  /**
    * S6 工作空间：只有用户选过文件夹才注入短指引。
    * 指引随每轮 system 重发，但只有几百字；换来的是模型不会把整个文件夹逐个读一遍。
    */
@@ -1429,6 +1470,7 @@ export function createAiChatSession(deps = {}) {
     currentTurnId = "t" + Date.now().toString(36) + "-" + (++turnSeq).toString(36);
     abortCtrl = new AbortController();
     const signal = abortCtrl.signal;
+    emitContext(); // P1：每回合一次的上下文摘要（无正文 / 无路径）
     // 每个回合单独计量：usage 事件带本回合与累计两个口径，方便 UI 显示「这一条花了多少」
     const usageStart = { ...usage };
 
@@ -1557,8 +1599,10 @@ export function createAiChatSession(deps = {}) {
         let system =
           CHAT_SYSTEM +
           chatCreed(text) +
+          personaBlock() +
           (browserReady ? (cliMode ? CLI_WORK_SUFFIX : WORK_SUFFIX) : "") +
           (webReady ? WEB_SUFFIX : "") +
+          projectBlock() +
           workspaceBlock() +
           ledgerBlock(readLedger) +
           budgetBlock(round, budget) +
@@ -1843,6 +1887,8 @@ export function createAiChatSession(deps = {}) {
                   role: "system",
                   content:
                     CHAT_SYSTEM +
+                    personaBlock() +
+                    projectBlock() +
                     workspaceBlock() +
                     ledgerBlock(readLedger, true) +
                     localSkillsBlock() +

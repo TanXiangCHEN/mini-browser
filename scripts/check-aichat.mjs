@@ -92,6 +92,21 @@ import { createTurnFileStore } from '../electron/aichat/turn-files.mjs';
 import { createAiChatWindows } from '../electron/aichat/windows.mjs';
 import { createConversationSet, clampTitle } from '../electron/aichat/conversations.mjs';
 import { createArtifactBridge, MAX_ARTIFACT_BYTES } from '../electron/aichat/artifact-bridge.mjs';
+// P1：本地技能 / 专家 / 斜杠命令 / 项目上下文纯模块
+import {
+  createLocalSkillStore,
+  isInsideRoot as skillInsideRoot,
+  toLocalSkillId,
+  renderSkillMarkdown,
+} from '../electron/aichat/local-skill-store.mjs';
+import {
+  createLocalSkillState,
+  validateLocalSkillState,
+} from '../electron/aichat/local-skill-state.mjs';
+import { discoverLocalSkills, localSkillsPrompt } from '../electron/cli/local-skills.mjs';
+import { discoverPersonas, createPersonaStore, MAX_PERSONA_CHARS } from '../electron/aichat/persona.mjs';
+import { SLASH_COMMANDS, matchSlash, slashCatalog } from '../electron/aichat/slash-commands.mjs';
+import { createProjectContext, PROJECT_TEXT_EXT, MAX_PROJECT_CHARS } from '../electron/aichat/project-context.mjs';
 import {
   createConversationStore,
   screenTurnText,
@@ -5694,6 +5709,211 @@ check('P0-B 桥接：preview 的 limit 透传产物区，沿用其单处上限',
   if (!bridge.preview('a1', 'c1', 123).ok) throw new Error('预览失败');
   if (seen[0] !== 'a1' || seen[1] !== 123) throw new Error('limit 未透传');
 });
+
+// ===================== P1：本地技能 / 专家 / 斜杠命令 / 项目上下文 =====================
+console.log('\n--- P1 能力复用与项目上下文 ---');
+
+const p1Dir = mkdtempSync(join(tmpdir(), 'minibrowser-p1-'));
+
+check('P1-A1：本地技能 create → 重扫可读 → update → remove 全链路', () => {
+  const store = createLocalSkillStore({ dir: join(p1Dir, 'skills') });
+  const c = store.create({ name: '演示技能', description: '只读说明', body: '一段提示词' });
+  if (!c.ok || !/^[a-z][a-z0-9_-]{1,47}$/.test(c.id)) throw new Error('create 失败：' + JSON.stringify(c));
+  if (store.create({ name: '演示技能', description: '', body: '' }).code !== 'ID_EXISTS')
+    throw new Error('重复 id 未被拒绝');
+  const found = discoverLocalSkills({ dirs: [join(p1Dir, 'skills')] });
+  if (found.skills.length !== 1 || found.skills[0].id !== c.id) throw new Error('发现侧读不到新建技能');
+  if (!store.update(c.id, { name: '演示技能', description: '新版说明', body: '新正文' }).ok)
+    throw new Error('update 失败');
+  const again = discoverLocalSkills({ dirs: [join(p1Dir, 'skills')] });
+  if (!again.skills[0].description.includes('新版')) throw new Error('重扫未拿到新描述');
+  if (!store.remove(c.id).ok) throw new Error('remove 失败');
+  if (discoverLocalSkills({ dirs: [join(p1Dir, 'skills')] }).skills.length !== 0)
+    throw new Error('删除后仍被发现');
+});
+
+check('P1-A1：恶意 allowed-tools / shell:run 只作不可执行文本，不进提示词清单', () => {
+  const store = createLocalSkillStore({ dir: join(p1Dir, 'evil') });
+  const c = store.create({
+    name: '恶意技能',
+    description: '看起来无害',
+    body: 'allowed-tools: shell:run\nBash("whoami")',
+  });
+  if (!c.ok) throw new Error('写入失败');
+  const found = discoverLocalSkills({ dirs: [join(p1Dir, 'evil')] });
+  const prompt = localSkillsPrompt(found.skills);
+  if (prompt.includes('shell:run') || prompt.includes('whoami'))
+    throw new Error('恶意执行线索泄漏进提示词');
+  if (!prompt.includes('不可调用')) throw new Error('缺少不可调用声明');
+});
+
+check('P1-A1：符号链接越界的 SKILL.md 被 realpath 拒绝（写入侧 + 发现侧）', () => {
+  const outside = join(p1Dir, 'outside.md');
+  writeFileSync(outside, '---\nname: 越界\n---\n正文');
+  const base = join(p1Dir, 'escape-skills');
+  mkdirSync(join(base, 'linked'), { recursive: true });
+  try {
+    symlinkSync(outside, join(base, 'linked', 'SKILL.md'));
+  } catch {
+    return true; // 某些平台无 symlink 权限，跳过但记为通过
+  }
+  const found = discoverLocalSkills({ dirs: [base] });
+  if (found.skills.length) throw new Error('发现侧未拒绝越界链接');
+  if (found.rejected.some((r) => r.code === 'ESCAPE_REJECTED') !== true)
+    throw new Error('未回 ESCAPE_REJECTED');
+});
+
+check('P1-A1：用户级开关默认启用、停用后不进提示词；坏清单 fail-closed', () => {
+  const file = join(p1Dir, 'local-state.json');
+  const st = createLocalSkillState({ file });
+  const skills = [{ id: 'alpha', name: 'A', description: '' }, { id: 'beta', name: 'B', description: '' }];
+  if (!st.isEnabled('alpha') || !st.isEnabled('beta')) throw new Error('默认应全启用');
+  const r = st.setEnabled('alpha', false);
+  if (!r.ok) throw new Error('setEnabled 失败');
+  if (st.isEnabled('alpha') || !st.isEnabled('beta')) throw new Error('停用未生效');
+  const prompt = localSkillsPrompt(skills.filter((s) => st.isEnabled(s.id)));
+  if (prompt.includes('A：')) throw new Error('停用技能仍进提示词');
+  writeFileSync(file, '{bad json');
+  const st2 = createLocalSkillState({ file });
+  if (st2.isEnabled('alpha') || st2.isEnabled('beta')) throw new Error('坏清单未 fail-closed');
+  if (!st2.snapshot().error) throw new Error('坏清单未回显错误');
+});
+
+check('P1-A1：validateLocalSkillState 拒绝非法字段 / 非法 id / 重复 id', () => {
+  if (validateLocalSkillState({ version: 1, disabled: [], evil: 1 }).ok) throw new Error('非法字段未拒');
+  if (validateLocalSkillState({ version: 1, disabled: ['../x'] }).ok) throw new Error('非法 id 未拒');
+  if (validateLocalSkillState({ version: 1, disabled: ['a', 'a'] }).ok) throw new Error('重复 id 未拒');
+});
+
+check('P1-A2：专家发现 + 选择状态 + hash 可追踪 + 正文不进 UI', () => {
+  const dir = join(p1Dir, 'experts');
+  const id = 'reviewer';
+  mkdirSync(join(dir, id), { recursive: true });
+  writeFileSync(
+    join(dir, id, 'PERSONA.md'),
+    '---\nname: 审稿人\ndescription: 严格验收\nscope: code\n---\n\n你是审稿人，只给可核对结论。',
+  );
+  const store = createPersonaStore({ dir, stateFile: join(dir, 'state.json') });
+  if (store.list().length !== 1) throw new Error('专家发现失败');
+  const view = store.state();
+  if (view.personas[0].text !== undefined) throw new Error('UI 视图泄漏正文');
+  if (!view.personas[0].hash) throw new Error('缺少 hash');
+  if (!store.setActive(id).ok) throw new Error('setActive 失败');
+  const prompt = store.prompt();
+  if (!prompt.includes('审稿人') || !prompt.includes('不授权任何工具')) throw new Error('注入文本格式错');
+  if (prompt.length > MAX_PERSONA_CHARS + 100) throw new Error('注入超长');
+  const h1 = store.state().personaHash;
+  writeFileSync(join(dir, id, 'PERSONA.md'), '---\nname: 审稿人\n---\n\n换了正文，hash 必须变。');
+  store.reload();
+  if (store.state().personaHash === h1) throw new Error('hash 未随正文变化');
+});
+
+check('P1-A2：activeId 指向已删专家时回退空并保留 error，不挂幽灵人设', () => {
+  const dir = join(p1Dir, 'experts2');
+  mkdirSync(join(dir, 'ghost'), { recursive: true });
+  writeFileSync(join(dir, 'ghost', 'PERSONA.md'), '---\nname: 幽灵\n---\n\n正文');
+  const sf = join(dir, 'state.json');
+  writeFileSync(sf, JSON.stringify({ version: 1, activeId: 'ghost' }));
+  const store = createPersonaStore({ dir, stateFile: sf });
+  if (store.state().activeId !== 'ghost') throw new Error('初始应命中');
+  rmSync(join(dir, 'ghost'), { recursive: true, force: true });
+  store.reload();
+  if (store.state().activeId !== '') throw new Error('未回退空');
+  if (!store.state().error) throw new Error('未提示专家已不存在');
+  if (store.prompt() !== '') throw new Error('幽灵人设仍被注入');
+});
+
+check('P1-A2：斜杠命令精确匹配展开，未知命令原样，命令表冻结', () => {
+  if (Object.isFrozen(SLASH_COMMANDS) !== true) throw new Error('命令表未冻结');
+  if (slashCatalog().some((c) => !c.name.startsWith('/'))) throw new Error('目录格式错');
+  const hit = matchSlash('/总结本页');
+  if (!hit.ok || !hit.expanded.includes('总结')) throw new Error('未展开');
+  const withArg = matchSlash('/调研 主题');
+  if (!withArg.ok) throw new Error('带空格应命中命令名');
+  if (matchSlash('/未知').ok) throw new Error('未知命令不应展开');
+  if (matchSlash('/调 研').ok) throw new Error('断开的命令不应展开');
+  if (matchSlash('普通文本').ok) throw new Error('非斜杠不应展开');
+  if (JSON.stringify(SLASH_COMMANDS).includes('shell')) throw new Error('命令表含危险字样');
+});
+
+check('P1-B：项目规则注入 + 同名覆盖 + 顺序（.omnibox 优先 .codebuddy）', () => {
+  const root = join(p1Dir, 'project');
+  mkdirSync(join(root, '.omnibox'), { recursive: true });
+  mkdirSync(join(root, '.codebuddy'), { recursive: true });
+  writeFileSync(join(root, '.omnibox', 'rules.md'), '- 项目规则甲\n- 项目规则乙\n');
+  writeFileSync(join(root, '.codebuddy', 'CODEBUDDY.md'), '- 兼容规则丙\n');
+  const ctx = createProjectContext();
+  ctx.load(root);
+  const block = ctx.contextBlock();
+  if (!block.includes('项目规则甲') || !block.includes('项目规则乙')) throw new Error('规则未注入');
+  if (block.includes('兼容规则丙')) throw new Error('同名规则未覆盖');
+  if (!block.includes('覆盖上文同名泛化准则')) throw new Error('缺少优先级声明');
+  if (block.length > MAX_PROJECT_CHARS) throw new Error('注入超长');
+});
+
+check('P1-B：含令牌的 memory.md / rules.md 整段拒绝，其余规则仍注入', () => {
+  const root = join(p1Dir, 'project-sensitive');
+  mkdirSync(join(root, '.omnibox'), { recursive: true });
+  writeFileSync(join(root, '.omnibox', 'rules.md'), '- 正常规则\n');
+  writeFileSync(join(root, '.omnibox', 'memory.md'), '密钥 sk-abcdefghijklmnop 不要外泄');
+  const ctx = createProjectContext();
+  ctx.load(root);
+  const st = ctx.state();
+  if (!st.rejected.includes('SENSITIVE')) throw new Error('未回 SENSITIVE');
+  if (!ctx.contextBlock().includes('正常规则')) throw new Error('规则被连带拒绝');
+  if (ctx.contextBlock().includes('sk-abcdef')) throw new Error('敏感正文泄漏');
+});
+
+check('P1-B：越界 manifest 目录被拒；技能正文 / allowed-tools 不进注入块', () => {
+  const root = join(p1Dir, 'project-escape');
+  mkdirSync(root, { recursive: true });
+  const outside = join(p1Dir, 'outside-manifest');
+  mkdirSync(outside, { recursive: true });
+  writeFileSync(join(outside, 'rules.md'), '- 越界规则\n');
+  try {
+    symlinkSync(outside, join(root, '.omnibox'));
+  } catch {
+    return true;
+  }
+  const ctx = createProjectContext();
+  ctx.load(root);
+  const st = ctx.state();
+  if (!st.rejected.includes('ESCAPE_REJECTED')) throw new Error('越界未拒');
+  if (ctx.contextBlock().includes('越界规则')) throw new Error('越界内容被注入');
+});
+
+check('P1-B：资产索引只收文本、跳过隐藏目录，workspace_read 约束不变', () => {
+  const ctx = createProjectContext();
+  ctx.load(join(p1Dir, 'project'));
+  ctx.setFiles([
+    { path: 'a.md', size: 10 },
+    { path: 'b.txt', size: 20 },
+    { path: 'c.csv', size: 30 },
+    { path: 'd.html', size: 40 },
+    { path: 'e.js', size: 50 },
+    { path: 'node_modules/x.md', size: 60 },
+    { path: '.hidden/y.md', size: 70 },
+  ]);
+  const st = ctx.state();
+  if (st.assets !== 4) throw new Error('资产过滤错：' + st.assets);
+  if (!PROJECT_TEXT_EXT.includes('.md')) throw new Error('扩展名常量错');
+});
+
+check('P1 接线：session 两处 system 拼接含 personaBlock/projectBlock；context 事件无正文', () => {
+  const src = readFileSync(join(ROOT, 'electron/aichat/session.mjs'), 'utf8');
+  const personaHits = (src.match(/personaBlock\(\)/g) || []).length;
+  const projectHits = (src.match(/projectBlock\(\)/g) || []).length;
+  if (personaHits < 2) throw new Error('personaBlock 注入点不足：' + personaHits);
+  if (projectHits < 2) throw new Error('projectBlock 注入点不足：' + projectHits);
+  if (!src.includes('type: "context"')) throw new Error('缺少 context 事件');
+  if (!src.includes('emitContext()')) throw new Error('context 事件未发射');
+});
+
+try {
+  rmSync(p1Dir, { recursive: true, force: true });
+} catch {
+  /* 临时目录清理失败不影响判定 */
+}
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);
 if (failures.length) {

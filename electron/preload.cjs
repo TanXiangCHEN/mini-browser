@@ -246,6 +246,20 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatArtifactList: (convId) => ipcRenderer.invoke('aichat:artifact-list', { convId }),
   aiChatArtifactPreview: (convId, id, limit) =>
     ipcRenderer.invoke('aichat:artifact-preview', { convId, id, limit }),
+  // P1-A1：本地提示词技能（写入 / 开关 / 只读预览；不碰执行面）
+  aiLocalSkillList: () => ipcRenderer.invoke('aichat:local-skill-list'),
+  aiLocalSkillCreate: (payload) => ipcRenderer.invoke('aichat:local-skill-create', payload || {}),
+  aiLocalSkillUpdate: (id, payload) =>
+    ipcRenderer.invoke('aichat:local-skill-update', { id, ...(payload || {}) }),
+  aiLocalSkillRemove: (id) => ipcRenderer.invoke('aichat:local-skill-remove', { id }),
+  aiLocalSkillRead: (id) => ipcRenderer.invoke('aichat:local-skill-read', { id }),
+  aiLocalSkillSet: (id, enabled) =>
+    ipcRenderer.invoke('aichat:local-skill-set', { id, enabled: !!enabled }),
+  // P1-A2：专家人设 + 上下文摘要（只读）
+  aiPersonaList: () => ipcRenderer.invoke('aichat:persona-list'),
+  aiPersonaSet: (id) => ipcRenderer.invoke('aichat:persona-set', { id: id || '' }),
+  aiContextState: () => ipcRenderer.invoke('aichat:context-state'),
+  aiProjectContext: () => ipcRenderer.invoke('aichat:project-context'),
   aiChatArtifactReview: (convId, id, action, note) =>
     ipcRenderer.invoke('aichat:artifact-review', { convId, id, action, note }),
   aiChatRollback: (turnIndex, convId) => ipcRenderer.invoke('aichat:rollback', { turnIndex, convId }),

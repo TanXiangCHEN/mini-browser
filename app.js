@@ -15457,6 +15457,15 @@ const AI_PROMPT_PRESETS = [
   { title: '任务 · 代码', text: '请先定位相关文件与调用关系，再给出最小改动方案；写文件前必须让我确认。' },
   { title: '任务 · 数据整理', text: '请把当前数据按统一字段清洗、去重并汇总，输出表格和异常项说明。' },
 ];
+/** P1-A2：斜杠命令表（与 electron/aichat/slash-commands.mjs 保持一致，自检校验） */
+const SLASH_COMMANDS = [
+  { name: '/调研', hint: '列信息源、核对口径与交付结构，再按步骤执行', expanded: '请制定一份调研计划，列出信息源、核对口径和最终交付结构，然后按步骤执行。' },
+  { name: '/日报', hint: '把当日改动整理成日报', expanded: '把当前工作区今天相关的改动整理成一份日报，含结论、依据、待确认项。' },
+  { name: '/周报', hint: '把本周改动整理成周报', expanded: '把当前工作区本周相关改动整理成周报，分主题列结论与风险。' },
+  { name: '/总结本页', hint: '总结当前网页核心内容', expanded: '总结当前网页核心内容，分点列出要点。' },
+  { name: '/项目规则', hint: '列出当前项目规则与已启用技能', expanded: '列出当前工作区的项目规则与已启用技能，说明本轮会注入哪些。' },
+];
+
 /** 对话历史范围：本地是真实会话，云端仅保留占位说明（云同步默认关闭） */
 let aiHistoryScope = 'local';
 /** P0-A：任务状态中文标签；默认用「待确认」，只做展示不参与权限 */
@@ -15670,7 +15679,16 @@ function toggleAiPalette(force) {
   box.hidden = !willOpen;
   if (!willOpen) return;
   if (!box.dataset.built) {
-    box.innerHTML = AI_PROMPT_PRESETS.map(
+    const slashHint =
+      '<div class="ai-palette__slash"><span class="ai-ext-panel__hint">斜杠命令：</span>' +
+      SLASH_COMMANDS.map(
+        (c) =>
+          '<button class="ai-chip" type="button" data-slash="' +
+          escapeHtml(c.name) + '" title="' + escapeHtml(c.hint) + '">' +
+          escapeHtml(c.name) + '</button>',
+      ).join('') +
+      '</div>';
+    box.innerHTML = slashHint + AI_PROMPT_PRESETS.map(
       (p, i) =>
         '<button class="ai-palette__item" type="button" data-prompt-index="' +
         i +
@@ -17498,6 +17516,128 @@ async function exportAiArtifact(id, title) {
   }
 }
 
+/** P1-A1：本地提示词技能面板。只做提示词清单，不提供任何执行/调用入口。 */
+let aiSkillEditing = '';
+async function renderAiSkillPanel() {
+  const box = $('aiSkillPanel');
+  if (!box) return;
+  if (!window.omnibox || typeof window.omnibox.aiLocalSkillList !== 'function') {
+    box.innerHTML = '<div class="ai-ext-panel__note">当前环境不支持本地技能（需桌面端）。</div>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.aiLocalSkillList();
+    const skills = Array.isArray(snap?.skills) ? snap.skills : [];
+    const error = snap?.state?.error ? String(snap.state.error) : '';
+    box.innerHTML =
+      '<div class="ai-ext-panel__head"><b>本地提示词技能</b><span class="ai-ext-panel__hint">只提示「本机装了什么」，不可调用</span></div>' +
+      (skills.length
+        ? skills
+            .map(
+              (s) =>
+                '<div class="ai-ext-item">' +
+                '<span class="ai-ext-item__name">' +
+                escapeHtml(String(s.name || s.id)) +
+                ' <em>' + escapeHtml(String(s.id)) + '</em></span>' +
+                '<span class="ai-ext-item__desc">' +
+                escapeHtml(String(s.description || '无描述')) +
+                '</span>' +
+                '<span class="ai-ext-item__row">' +
+                '<button class="ai-ext-item__btn" type="button" data-skill-toggle="' +
+                escapeHtml(String(s.id)) +
+                '" data-on="' + (s.enabled ? '1' : '0') + '">' +
+                (s.enabled ? '停用' : '启用') +
+                '</button>' +
+                '<button class="ai-ext-item__btn" type="button" data-skill-edit="' +
+                escapeHtml(String(s.id)) + '">编辑</button>' +
+                '<button class="ai-ext-item__btn" type="button" data-skill-remove="' +
+                escapeHtml(String(s.id)) + '">删除</button>' +
+                '</span></div>',
+            )
+            .join('')
+        : '<div class="ai-ext-panel__note">还没有本地技能。新建一个 Markdown 模板试试。</div>') +
+      (error ? '<div class="ai-ext-panel__note">清单异常：' + escapeHtml(error) + '</div>' : '') +
+      '<div class="ai-skill-editor">' +
+      '<input id="aiSkillName" type="text" placeholder="技能名称" aria-label="技能名称">' +
+      '<input id="aiSkillDesc" type="text" placeholder="一句话说明" aria-label="技能说明">' +
+      '<textarea id="aiSkillBody" rows="5" placeholder="提示词正文（纯文本，不会被当作命令执行）"></textarea>' +
+      '<button class="ai-ext-item__btn" id="aiSkillSave" type="button">新建技能</button>' +
+      '<span class="ai-ext-panel__hint">写入 userData/skills/local；最多 4000 字</span>' +
+      '</div>' +
+      '<div class="ai-ext-panel__note" id="aiSkillMsg"></div>' +
+      '<div class="ai-project-context" id="aiProjectContextBlock"></div>';
+    if (window.omnibox?.aiProjectContext) {
+      void window.omnibox.aiProjectContext().then((p) => {
+        const el = $('aiProjectContextBlock');
+        if (!el || !p) return;
+        el.innerHTML =
+          '<div class="ai-ext-panel__head"><b>项目上下文</b><span class="ai-ext-panel__hint">' +
+          escapeHtml(String(p.workspace || '未选工作区')) + '</span></div>' +
+          '<div class="ai-ext-panel__note">项目规则 ' + (Number(p.rules) || 0) + ' 条 · 项目技能 ' +
+          (Array.isArray(p.skills) ? p.skills.length : 0) + ' 项 · 资产 ' + (Number(p.assets) || 0) + ' 条' +
+          (Array.isArray(p.rejected) && p.rejected.length
+            ? ' · 跳过 ' + escapeHtml(p.rejected.join('、'))
+            : '') + '</div>';
+      }).catch(() => {});
+    }
+    if (aiSkillEditing) {
+      const r = await window.omnibox.aiLocalSkillRead(aiSkillEditing);
+      if (r?.ok) {
+        const n = $('aiSkillName'), d = $('aiSkillDesc'), b = $('aiSkillBody'), s = $('aiSkillSave');
+        if (n) n.value = String(r.name || '');
+        if (d) d.value = String(r.description || '');
+        if (b) b.value = String(r.body || '');
+        if (s) s.textContent = '保存修改';
+      }
+    }
+  } catch (e) {
+    box.innerHTML = '<div class="ai-ext-panel__note">技能读取失败：' + escapeHtml(String(e?.message || e)) + '</div>';
+  }
+}
+
+function aiSkillMsg(text) {
+  const el = $('aiSkillMsg');
+  if (el) el.textContent = String(text || '');
+}
+
+/** P1-A2：专家人设面板（一次会话一个；只叠加 system 文本，不授权工具）。 */
+async function renderAiPersonaPanel() {
+  const box = $('aiPersonaPanel');
+  if (!box) return;
+  if (!window.omnibox || typeof window.omnibox.aiPersonaList !== 'function') {
+    box.innerHTML = '<div class="ai-ext-panel__note">当前环境不支持专家人设（需桌面端）。</div>';
+    return;
+  }
+  try {
+    const snap = await window.omnibox.aiPersonaList();
+    const personas = Array.isArray(snap?.personas) ? snap.personas : [];
+    box.innerHTML =
+      '<div class="ai-ext-panel__head"><b>专家人设</b><span class="ai-ext-panel__hint">本地角色文件 · 一次一个</span></div>' +
+      (personas.length
+        ? personas
+            .map(
+              (p) =>
+                '<button class="ai-ext-item ai-persona-item' + (p.active ? ' on' : '') +
+                '" type="button" data-persona="' + escapeHtml(String(p.id)) + '"' +
+                (aiChatRunning ? ' disabled' : '') + '>' +
+                '<span class="ai-ext-item__name">' + escapeHtml(String(p.name)) +
+                ' <em>' + escapeHtml(String(p.hash || '').slice(0, 8)) + '</em></span>' +
+                '<span class="ai-ext-item__desc">' + escapeHtml(String(p.description || p.scope || '无描述')) + '</span>' +
+                '</button>',
+            )
+            .join('')
+        : '<div class="ai-ext-panel__note">没有发现专家。把 PERSONA.md 放到 userData/experts/<角色>/ 下。</div>') +
+      (snap?.activeId
+        ? '<button class="ai-ext-item__btn" type="button" data-persona=""' +
+          (aiChatRunning ? ' disabled' : '') + '>取消选择</button>'
+        : '') +
+      (snap?.error ? '<div class="ai-ext-panel__note">' + escapeHtml(String(snap.error)) + '</div>' : '') +
+      '<div class="ai-ext-panel__note" id="aiPersonaMsg"></div>';
+  } catch (e) {
+    box.innerHTML = '<div class="ai-ext-panel__note">专家读取失败：' + escapeHtml(String(e?.message || e)) + '</div>';
+  }
+}
+
 /** P2-B：token 用量面板（只读汇总，端点未回 usage 时如实说明，不显示假 0） */
 async function renderAiUsagePanel() {
   const box = $('aiUsagePanel');
@@ -17548,6 +17688,8 @@ function closeAiSidePanels(keepId) {
     ['aiAutoPanel', 'aiAutoToggle'],
     ['aiUsagePanel', 'aiUsageToggle'],
     ['aiArtifactPanel', 'aiArtifactToggle'],
+    ['aiSkillPanel', 'aiSkillToggle'],
+    ['aiPersonaPanel', 'aiPersonaToggle'],
   ];
   for (const [panelId, toggleId] of panels) {
     if (panelId === keepId) continue;
@@ -19181,6 +19323,7 @@ function renderAiChatPanel(body) {
     '<button class="icon-btn" id="aiHeadFull" type="button" title="全屏对话" aria-label="全屏对话">⤢</button>' +
     '</div>' +
     '<div class="ai-conv-bar" id="aiConvBar"></div>' +
+    '<div class="ai-context-line" id="aiContextLine" hidden></div>' +
     '<div class="ai-quick">' +
     '<button class="ai-chip" type="button" data-aiq="总结当前网页的核心内容，分点列出要点。">总结本页</button>' +
     '<button class="ai-chip" type="button" data-aiq="提取当前网页的关键信息（数据、结论、行动项），用表格或清单整理">提取要点</button>' +
@@ -19220,6 +19363,8 @@ function renderAiChatPanel(body) {
     '<button class="ai-foot-btn ai-distill-btn" id="aiDistillToggle" type="button" title="经验蒸馏：把本次会话的失败与纠正沉淀为规则（只记拦网，不留正文）" aria-label="经验蒸馏">◇</button>' +
     '<button class="ai-foot-btn ai-auto-btn" id="aiAutoToggle" type="button" title="定时任务：本机添加、启停与立即执行" aria-label="定时任务" aria-expanded="false">◷</button>' +
     '<button class="ai-foot-btn ai-artifact-btn" id="aiArtifactToggle" type="button" title="产物与变更：查看本任务生成的文档和补丁" aria-label="产物与变更" aria-expanded="false">▤</button>' +
+    '<button class="ai-foot-btn ai-skill-btn" id="aiSkillToggle" type="button" title="本地技能：新建 / 启停本机提示词技能" aria-label="本地技能" aria-expanded="false">✎</button>' +
+    '<button class="ai-foot-btn ai-persona-btn" id="aiPersonaToggle" type="button" title="专家人设：选一个本地角色文件" aria-label="专家人设" aria-expanded="false">◎</button>' +
     '<button class="ai-foot-btn ai-usage-btn" id="aiUsageToggle" type="button" title="token 用量：本机本次运行累计" aria-label="token 用量" aria-expanded="false">◔</button>' +
     '<button class="ai-foot-btn ai-voice-mic" id="aiChatMic" type="button" title="语音输入（本机转写，不联网）" aria-label="语音输入" aria-pressed="false"><span class="ai-voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button>' +
     '<button class="ai-foot-btn ai-pause-btn" id="aiChatPause" type="button" title="暂停：当前步骤完成后停下，可继续" aria-label="暂停" hidden>❚❚</button>' +
@@ -19229,6 +19374,8 @@ function renderAiChatPanel(body) {
     '<div class="ai-ext-panel ai-memory-panel" id="aiMemoryPanel" hidden></div>' +
     '<div class="ai-ext-panel ai-auto-panel" id="aiAutoPanel" hidden></div>' +
     '<div class="ai-ext-panel ai-artifact-panel" id="aiArtifactPanel" hidden></div>' +
+    '<div class="ai-ext-panel ai-skill-panel" id="aiSkillPanel" hidden></div>' +
+    '<div class="ai-ext-panel ai-persona-panel" id="aiPersonaPanel" hidden></div>' +
     '<div class="ai-ext-panel ai-usage-panel" id="aiUsagePanel" hidden></div>' +
     '<div class="ai-mention" id="aiMention" hidden>' +
     '<input id="aiMentionSearch" type="search" placeholder="搜索本机文件…" aria-label="搜索本机文件">' +
@@ -19405,6 +19552,109 @@ function renderAiChatPanel(body) {
     }
     if (e.target.closest('[data-artifact-rollback]'))
       toast('请点对话里的「回退」按轮次恢复受控文件；此处只标记产物验收');
+  });
+  $('aiSkillToggle')?.addEventListener('click', () => {
+    const box = $('aiSkillPanel');
+    if (!box) return;
+    const willOpen = box.hidden;
+    if (willOpen) closeAiSidePanels('aiSkillPanel');
+    box.hidden = !willOpen;
+    $('aiSkillToggle')?.setAttribute('aria-expanded', String(willOpen));
+    $('aiSkillToggle')?.classList.toggle('on', willOpen);
+    if (willOpen) {
+      aiSkillEditing = '';
+      void renderAiSkillPanel();
+    }
+  });
+  $('aiSkillPanel')?.addEventListener('click', async (e) => {
+    if (!window.omnibox) return;
+    const toggle = e.target.closest('[data-skill-toggle]');
+    if (toggle) {
+      toggle.disabled = true;
+      try {
+        const r = await window.omnibox.aiLocalSkillSet(
+          toggle.dataset.skillToggle,
+          toggle.getAttribute('data-on') !== '1',
+        );
+        aiSkillMsg(r?.ok ? '已更新启用状态' : String(r?.msg || r?.error || '操作失败'));
+      } catch (err) {
+        aiSkillMsg('操作失败：' + String(err?.message || err));
+      } finally {
+        void renderAiSkillPanel();
+      }
+      return;
+    }
+    const edit = e.target.closest('[data-skill-edit]');
+    if (edit) {
+      aiSkillEditing = edit.dataset.skillEdit;
+      void renderAiSkillPanel();
+      return;
+    }
+    const remove = e.target.closest('[data-skill-remove]');
+    if (remove) {
+      remove.disabled = true;
+      try {
+        const r = await window.omnibox.aiLocalSkillRemove(remove.dataset.skillRemove);
+        aiSkillMsg(r?.ok ? '已删除' : String(r?.msg || r?.error || '删除失败'));
+        if (r?.ok && aiSkillEditing === remove.dataset.skillRemove) aiSkillEditing = '';
+      } catch (err) {
+        aiSkillMsg('删除失败：' + String(err?.message || err));
+      } finally {
+        void renderAiSkillPanel();
+      }
+      return;
+    }
+    if (e.target.closest('#aiSkillSave')) {
+      const name = ($('aiSkillName')?.value || '').trim();
+      const description = ($('aiSkillDesc')?.value || '').trim();
+      const body = $('aiSkillBody')?.value || '';
+      if (!name) return aiSkillMsg('请先填技能名称');
+      const btn = $('aiSkillSave');
+      if (btn) btn.disabled = true;
+      try {
+        const r = aiSkillEditing
+          ? await window.omnibox.aiLocalSkillUpdate(aiSkillEditing, { name, description, body })
+          : await window.omnibox.aiLocalSkillCreate({ name, description, body });
+        aiSkillMsg(
+          r?.ok
+            ? (aiSkillEditing ? '已保存' : '已新建（提示词技能，不可调用）')
+            : String(r?.msg || r?.error || r?.code || '保存失败'),
+        );
+        if (r?.ok) aiSkillEditing = '';
+      } catch (err) {
+        aiSkillMsg('保存失败：' + String(err?.message || err));
+      } finally {
+        void renderAiSkillPanel();
+      }
+    }
+  });
+  $('aiPersonaToggle')?.addEventListener('click', () => {
+    const box = $('aiPersonaPanel');
+    if (!box) return;
+    const willOpen = box.hidden;
+    if (willOpen) closeAiSidePanels('aiPersonaPanel');
+    box.hidden = !willOpen;
+    $('aiPersonaToggle')?.setAttribute('aria-expanded', String(willOpen));
+    $('aiPersonaToggle')?.classList.toggle('on', willOpen);
+    if (willOpen) void renderAiPersonaPanel();
+  });
+  $('aiPersonaPanel')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-persona]');
+    if (!btn || !window.omnibox || btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const r = await window.omnibox.aiPersonaSet(btn.getAttribute('data-persona'));
+      const msg = $('aiPersonaMsg');
+      if (msg)
+        msg.textContent = r?.ok
+          ? (r.activeId ? '已选择专家' : '已取消专家')
+          : String(r?.msg || r?.code || '操作失败');
+    } catch (err) {
+      const msg = $('aiPersonaMsg');
+      if (msg) msg.textContent = '操作失败：' + String(err?.message || err);
+    } finally {
+      void renderAiPersonaPanel();
+    }
   });
   $('aiUsageToggle')?.addEventListener('click', () => {
     const box = $('aiUsagePanel');
@@ -19861,6 +20111,17 @@ function renderAiChatPanel(body) {
   });
   $('aiPaletteToggle')?.addEventListener('click', () => toggleAiPalette());
   $('aiPalette')?.addEventListener('click', (e) => {
+    const slashBtn = e.target.closest('[data-slash]');
+    if (slashBtn) {
+      const cmd = SLASH_COMMANDS.find((c) => c.name === slashBtn.dataset.slash);
+      const box = $('aiChatInput');
+      if (cmd && box) {
+        box.value = cmd.name;
+        box.focus();
+      }
+      toggleAiPalette(false);
+      return;
+    }
     const item = e.target.closest('[data-prompt-index]');
     if (!item) return;
     const preset = AI_PROMPT_PRESETS[Number(item.dataset.promptIndex)];
@@ -19926,8 +20187,13 @@ async function aiChatSendCurrent() {
     } catch (e) {}
     return;
   }
-  const text = (input.value || '').trim();
-  if (!text) return;
+  const rawText = (input.value || '').trim();
+  if (!rawText) return;
+  // P1-A2：斜杠命令只展开输入文本，不改工具表、不自动开工作模式。
+  const slash = rawText.startsWith('/')
+    ? SLASH_COMMANDS.find((c) => rawText === c.name || rawText.startsWith(c.name + ' '))
+    : null;
+  const text = slash ? slash.expanded : rawText;
   if (aiVoiceState.active && aiVoiceState.which === 'chat') aiVoiceReset();
   if (!window.omnibox || typeof window.omnibox.aiChatSend !== 'function') {
     pushAiChatEntry({
@@ -19999,6 +20265,17 @@ function restoreAiChatSub() {
   sub.textContent = label;
 }
 
+/** P1：上下文摘要行（hash / 计数，无正文、无路径）；活跃时才显示。 */
+function renderAiContextLine(info = {}) {
+  const el = $('aiContextLine');
+  if (!el) return;
+  const persona = info.personaHash ? '专家 ' + String(info.personaHash).slice(0, 8) : '无专家';
+  const skills = Number(info.skillsEnabled) || 0;
+  const rules = Number(info.projectRules) || 0;
+  el.textContent = `本轮上下文 · ${persona} · 技能 ${skills} 项 · 项目规则 ${rules} 条`;
+  el.hidden = false;
+}
+
 /** S9 工具执行中的状态行：只展示计数，任务结束后由 restoreAiChatSub 覆盖为最终统计 */
 function showAiChatLiveStats(ts) {
   const sub = $('aiChatSub');
@@ -20031,6 +20308,15 @@ function handleAiChatEvent(ev) {
     // tab-link 是标签特效，属于该对话的操作痕迹；非活动对话的标签仍标记，便于切换后看到
   }
 
+  if (ev.type === 'context') {
+    renderAiContextLine({
+      personaId: ev.personaId,
+      personaHash: ev.personaHash,
+      skillsEnabled: ev.skillsEnabled,
+      projectRules: ev.projectRules,
+    });
+    return;
+  }
   if (ev.type === 'artifact') {
     if (!ev.convId || ev.convId === aiChatActiveId) {
       pushAiChatEntry({

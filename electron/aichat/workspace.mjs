@@ -555,6 +555,8 @@ export function registerWorkspace({
     read,
     setPath,
     clear,
+    /** P1-B：只读文件清单（path + size），供项目资产索引复用；不读正文、不放宽 workspace_read */
+    filesForProject: () => (state ? state.files.map((f) => ({ path: f.path, size: f.size })) : []),
     /** 测试注入：只供纯 Node 自检使用，渲染层拿不到 */
     setPathForTest: (p) => setPath(p, { save: false }),
   };

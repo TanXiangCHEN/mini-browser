@@ -42,6 +42,10 @@ import { createBundledPlugins } from "../cli/bundled.mjs";
 import { createSkillBindings } from "../cli/skills.mjs";
 import { createSkillPacks } from "../cli/skill-packs.mjs";
 import { discoverLocalSkills, localSkillsPrompt } from "../cli/local-skills.mjs";
+import { createLocalSkillStore } from "./local-skill-store.mjs";
+import { createLocalSkillState } from "./local-skill-state.mjs";
+import { createPersonaStore } from "./persona.mjs";
+import { createProjectContext } from "./project-context.mjs";
 import { webFetch, webSearch } from "./web-search.mjs";
 import { createApplyPatchStore } from "./apply-patch.mjs";
 import { createAutomationStore, AUTOMATION_ORIGIN } from "../automation/store.mjs";
@@ -200,6 +204,31 @@ export function registerAiChat({
       onSet: (entry) => localFiles?.recents.add(entry),
     });
 
+  // P1-B：项目级上下文（只读 .omnibox/ / .codebuddy/）。惰性同步：工作区路径变化时重载。
+  const project = createProjectContext({ log });
+  let projectLoadedPath = null;
+  function syncProject() {
+    const info = workspace ? workspace.info() : null;
+    const path = info?.workspace?.path || "";
+    if (path === projectLoadedPath) return;
+    projectLoadedPath = path;
+    if (path) {
+      project.load(path);
+      // 复用 workspace 的内存文件索引（只含 path/size），不二次扫盘、不读正文。
+      try {
+        project.setFiles(
+          typeof workspace.filesForProject === "function" ? workspace.filesForProject() : [],
+        );
+      } catch {
+        /* 资产索引失败不影响规则注入 */
+      }
+    }
+  }
+  function projectContextState() {
+    syncProject();
+    return project.state();
+  }
+
   // docgen：AI 回答 / 模型主动生成 → md / docx / pdf，默认写进上面的工作空间。
   // 与工作空间共用同一目录授权；不可用时静默降级，不影响对话主流程。
   let docgen = null;
@@ -285,11 +314,27 @@ export function registerAiChat({
   rebuildSkillBindings();
   // S3a：只读发现本机提示词技能。结果与 SKILL_BINDINGS / SKILL_PACKS 完全隔离——
   // 只进 system prompt 与设置页，不进 appById / executor；realpath 越界条目直接拒绝。
-  const cliLocalSkills = discoverLocalSkills({
-    dirs: [
-      join(userDataDir(), "skills", "local"),
-      join(process.env.USERPROFILE || process.env.HOME || "", ".workbuddy", "skills"),
-    ],
+  const localSkillDir = join(userDataDir(), "skills", "local");
+  const localSkillRoots = [
+    localSkillDir,
+    join(process.env.USERPROFILE || process.env.HOME || "", ".workbuddy", "skills"),
+  ];
+  // P1-A1：let + 重扫，写入 / 开关后立刻生效；失败保留旧清单，不清空。
+  let cliLocalSkills = discoverLocalSkills({ dirs: localSkillRoots, log });
+  const localSkillStore = createLocalSkillStore({ dir: localSkillDir, log });
+  const localSkillState = createLocalSkillState({
+    file: join(userDataDir(), "skills", "local-state.json"),
+    log,
+  });
+  function rescanLocalSkills() {
+    const next = discoverLocalSkills({ dirs: localSkillRoots, log });
+    cliLocalSkills = next;
+    return next;
+  }
+  // P1-A2：专家人设（一次会话一个，只叠加 system 文本）
+  const personaStore = createPersonaStore({
+    dir: join(userDataDir(), "experts"),
+    stateFile: join(userDataDir(), "experts", "state.json"),
     log,
   });
   // 门面对象：bundled / automation 持有它；切换清单后原地更新，不重建实例、不放宽闸。
@@ -604,7 +649,28 @@ export function registerAiChat({
           // P3：工作模式交付终检——失败动作未清零却宣称完成即标 pending。
           workFinalCheck: createWorkFinalCheck(),
           // S3a：本机提示词技能只作上下文注入，不挂载任何执行工具
-          localSkillsPrompt: () => localSkillsPrompt(cliLocalSkills.skills),
+          // P1-A1：用户级开关只过滤提示词注入，不改工具表、不碰执行面。
+          localSkillsPrompt: () =>
+            localSkillsPrompt(cliLocalSkills.skills.filter((s) => localSkillState.isEnabled(s.id))),
+          // P1-A2：专家人设只叠加 system 文本，不授权任何工具。
+          personaPrompt: () => personaStore.prompt(),
+          // P1-B：项目级上下文（项目规则覆盖全局），切工作区即重载。
+          projectPrompt: () => {
+            projectContextState();
+            return project.contextBlock();
+          },
+          // P1：每回合一次的上下文摘要（hash / 计数，无正文 / 无路径）
+          contextInfo: () => {
+            const ps = personaStore.state();
+            const enabled = cliLocalSkills.skills.filter((s) => localSkillState.isEnabled(s.id)).length;
+            const proj = typeof projectContextState === "function" ? projectContextState() : {};
+            return {
+              personaId: ps.activeId,
+              personaHash: ps.personaHash,
+              skillsEnabled: enabled,
+              projectRules: Number(proj.rules) || 0,
+            };
+          },
           // 阶段3/5：只读注入本机记忆文本块；本轮查询词只用于本地评分，写入走独立 IPC
           memoryContext: memory ? ({ query } = {}) => memory.contextBlock({ query }) : () => "",
           // S1：模型侧两个只读工具 + 压缩前静默沉淀；写权限仍不在模型手里
@@ -831,6 +897,87 @@ export function registerAiChat({
       if (!s) return { ok: false, error: "找不到当前窗口的对话会话" };
       return s.setWorkEnabled(!!enabled);
     }),
+  );
+
+  // ---- P1-A1：本地提示词技能（写入 / 开关 / 只读预览）----
+  // 只影响 system 里的提示词清单；render 层无法指定落盘路径、无法碰到执行面。
+  registerUiHandler(
+    "aichat:local-skill-list",
+    uiHandler(async () => {
+      rescanLocalSkills();
+      const skills = cliLocalSkills.skills.map((s) => ({
+        ...s,
+        enabled: localSkillState.isEnabled(s.id),
+      }));
+      return { skills, rejected: cliLocalSkills.rejected, state: localSkillState.snapshot() };
+    }),
+  );
+  registerUiHandler(
+    "aichat:local-skill-create",
+    uiHandler(async (args = {}) => {
+      const r = localSkillStore.create(args);
+      if (!r.ok) return r;
+      rescanLocalSkills();
+      return { ...r, state: localSkillState.snapshot() };
+    }),
+  );
+  registerUiHandler(
+    "aichat:local-skill-update",
+    uiHandler(async ({ id, ...patch } = {}, windowId) => {
+      const r = localSkillStore.update(id, patch);
+      if (!r.ok) return r;
+      rescanLocalSkills();
+      return { ...r, state: localSkillState.snapshot() };
+    }),
+  );
+  registerUiHandler(
+    "aichat:local-skill-remove",
+    uiHandler(async ({ id } = {}, windowId) => {
+      const r = localSkillStore.remove(id);
+      if (!r.ok) return r;
+      rescanLocalSkills();
+      return { ...r, state: localSkillState.snapshot() };
+    }),
+  );
+  registerUiHandler(
+    "aichat:local-skill-read",
+    uiHandler(async ({ id } = {}, windowId) => localSkillStore.read(id)),
+  );
+  registerUiHandler(
+    "aichat:local-skill-set",
+    uiHandler(async ({ id, enabled } = {}, windowId) => localSkillState.setEnabled(id, enabled)),
+  );
+
+  // ---- P1-A2：专家人设 + 上下文摘要 ----
+  registerUiHandler(
+    "aichat:persona-list",
+    uiHandler(async () => personaStore.state()),
+  );
+  registerUiHandler(
+    "aichat:persona-set",
+    uiHandler(async ({ id } = {}, windowId) => {
+      const active = convSetFor(windowId)?.state().active;
+      if (active?.running) return { ok: false, code: "BUSY", msg: "任务进行中，不能切换专家" };
+      return personaStore.setActive(id);
+    }),
+  );
+  registerUiHandler(
+    "aichat:context-state",
+    uiHandler(async () => {
+      const ps = personaStore.state();
+      const enabled = cliLocalSkills.skills.filter((s) => localSkillState.isEnabled(s.id)).length;
+      const proj = projectContextState();
+      return {
+        personaId: ps.activeId,
+        personaHash: ps.personaHash,
+        skillsEnabled: enabled,
+        projectRules: Number(proj.rules) || 0,
+      };
+    }),
+  );
+  registerUiHandler(
+    "aichat:project-context",
+    uiHandler(async () => projectContextState()),
   );
 
   // ---- 多对话管理 ----
