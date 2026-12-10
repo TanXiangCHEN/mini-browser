@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T02:52:28.884Z",
+  "generatedAt": "2026-12-10T03:06:49.964Z",
   "casesSha256": "03c4cd781997c60cd5fda8d87248608d84ef44a2070a71a7bee0b17858927d40",
   "total": 92,
   "pass": 92,
@@ -57,8 +57,8 @@
     "duplicateRate": 0.009708737864077669,
     "budgetHitRate": 0,
     "accuracy": 1,
-    "totalTokens": 265247,
-    "avgRounds": 1.9673913043478262
+    "totalTokens": 265594,
+    "avgRounds": 1.9782608695652173
   },
   "rows": [
     {
@@ -281,7 +281,7 @@
         "tool": "workspace_read",
         "argHash": "workspace_read:8fd049e719",
         "target": "doc.md",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -2173,8 +2173,8 @@
         "gates": 0,
         "modelIndexReads": 1
       },
-      "requests": 2,
-      "lastEvidence": 1,
+      "requests": 3,
+      "lastEvidence": 2,
       "requestLog": [
         {
           "n": 1,
@@ -2183,6 +2183,11 @@
         },
         {
           "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
           "kind": "calls",
           "withTools": true
         }
@@ -2272,8 +2277,8 @@
         "gates": 0,
         "modelIndexReads": 1
       },
-      "requests": 3,
-      "lastEvidence": 2,
+      "requests": 2,
+      "lastEvidence": 1,
       "requestLog": [
         {
           "n": 1,
@@ -2282,11 +2287,6 @@
         },
         {
           "n": 2,
-          "kind": "calls",
-          "withTools": true
-        },
-        {
-          "n": 3,
           "kind": "calls",
           "withTools": true
         }
@@ -2416,15 +2416,15 @@
       "ok": true,
       "failures": [],
       "stats": {
-        "tools": 0,
-        "diskReads": 0,
+        "tools": 1,
+        "diskReads": 1,
         "cacheHits": 0,
         "repeatSkips": 0,
         "failed": 0,
-        "rounds": 0,
+        "rounds": 1,
         "budget": 6,
         "endReason": "abort",
-        "chars": 0,
+        "chars": 1535,
         "gates": 0,
         "modelIndexReads": 1
       },
@@ -2439,10 +2439,23 @@
       ],
       "answer": "",
       "tokens": {
-        "prompt": 0,
+        "prompt": 347,
         "completion": 0
       },
-      "traceSample": null
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
     },
     {
       "id": "NT-01",
@@ -3445,7 +3458,7 @@
         "budget": 6,
         "tool": "plan",
         "argHash": "plan:8a869597d5",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -3837,7 +3850,7 @@
         "budget": 6,
         "tool": "click",
         "argHash": "click:8e94fd9472",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -4353,7 +4366,7 @@
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
