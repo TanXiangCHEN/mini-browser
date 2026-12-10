@@ -16,10 +16,13 @@ win:
 
 appx:
   applicationId: MiniBrowser
+  # 以下 identityName / publisher 当前为本地打样值（配套自签证书）。
+  # 正式提交前用 `npm run store:identity -- --publisher-id "CN=..." --identity-name "xxxxx.xxxxx"` 一键回填。
   identityName: com.workbuddy.minibrowser.store
   publisher: 'CN=Mini Browser Local Signing (Internal Testing)'
-  publisherDisplayName: Mini Browser
-  displayName: Mini Browser
+  # 显示名 / 发布者显示名为开发者自定项，已按 W1 候选优先级 1 定死。
+  publisherDisplayName: MiniBrowser
+  displayName: MiniBrowser
   languages:
     - zh-CN
     - en-US

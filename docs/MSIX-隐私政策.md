@@ -167,11 +167,11 @@ MiniBrowser is a **local-first** desktop browser. Our baseline: **we do not mone
 
 以下占位符**不得**原样提交到 Partner Center；脚本 `npm run store:meta:check` 会锁住此约束：
 
-| 占位符 | 填写内容 | 来源 |
+| 字段 | 填写内容 | 来源 |
 |---|---|---|
-| `{{PUBLISHER_NAME}}` | Partner Center 显示名（发布者） | W1 名称预留后回填 |
-| `{{PRODUCT_NAME}}` | 最终商店显示名 | W1 名称预留后回填 |
-| `{{IDENTITY_NAME}}` / `{{PUBLISHER_ID}}` | Partner Center 分配的身份 | W1 预留后回填到构建配置 |
+| **MiniBrowser** | 发布者显示名 | W1 已定（2026-12-10），写入 `appx.publisherDisplayName` |
+| **MiniBrowser** | 最终商店显示名 | W1 已定（2026-12-10），写入 `appx.displayName` |
+| `{{IDENTITY_NAME}}` / `{{PUBLISHER_ID}}` | Partner Center 分配的身份 | W1 预留后回填到构建配置；账号分配，无法提前代填 |
 
 已回填的两个非身份 URL（不再是占位符）：
 - 支持 URL：`https://github.com/TanXiangCHEN/mini-browser/issues`

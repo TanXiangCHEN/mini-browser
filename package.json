@@ -161,6 +161,7 @@
     "first-run:check": "node scripts/check-first-run.mjs",
     "first-run:check:built": "node scripts/check-first-run.mjs --built",
     "store:meta:check": "node scripts/check-store-metadata.mjs",
+    "store:identity": "node scripts/fill-store-identity.mjs",
     "store:policy:build": "node scripts/build-privacy-site.mjs",
     "icons:check": "node scripts/build-icons.mjs --check",
     "icons:build": "node scripts/build-icons.mjs",
