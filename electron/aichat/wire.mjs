@@ -27,6 +27,7 @@ import { createRuleStore } from "../creed/rule-store.mjs";
 import { createAiChatConfig } from "./config.mjs";
 import { createModelStateStore, markCooldowns } from "./model-state.mjs";
 import { createAiChatSession } from "./session.mjs";
+import { createArtifactBridge } from "./artifact-bridge.mjs";
 import { createConversationSet, clampTitle } from "./conversations.mjs";
 import { createConversationStore } from "./conv-store.mjs";
 import { createTurnFileStore } from "./turn-files.mjs";
@@ -90,12 +91,35 @@ export function registerAiChat({
   dialog,
   getWin,
   BrowserWindow = null,
+  artifacts = null,
   denyObj = { ok: false, error: "untrusted sender" },
   onLog = (m) => console.warn(m),
 } = {}) {
   if (!ipcMain || !registerUiHandler || !assertTrustedSender || !windows)
     throw new Error("aichat: 缺少 ipcMain / registerUiHandler / assertTrustedSender / windows");
   const log = (m) => onLog("[aichat] " + m);
+  // P0-B：惰性取工作台产物区，避免 registerAiChat 早于 setupWorkbench 的初始化顺序问题。
+  const artifactBridge = createArtifactBridge({ artifacts, log });
+
+  /** 产物事件只带 id 与元信息，不带正文；按来源窗口定向投递 */
+  function emitArtifact({ convId, windowId, artifactId, title, kind, source, turnId, truncated }) {
+    const ev = {
+      type: "artifact",
+      convId,
+      artifactId,
+      title,
+      kind,
+      source,
+      turnId,
+      truncated: !!truncated,
+    };
+    if (Number.isFinite(Number(windowId)) && Number(windowId) > 0) {
+      windows.send(Number(windowId), "omnibox:aichat-event", { ...ev, windowId: Number(windowId) });
+      return;
+    }
+    for (const id of windows.allIds?.() || [])
+      windows.send(id, "omnibox:aichat-event", { ...ev, windowId: id });
+  }
 
   const config = createAiChatConfig({ dir: join(userDataDir(), "aichat"), onLog: log });
   // P2-A：模型档位持久化 + 失败冷却（只存下标与时间戳，无端点/密钥）
@@ -187,6 +211,30 @@ export function registerAiChat({
         getWin,
         BrowserWindow,
         workspace,
+        // P0-B：UI 主动导出也进产物区；convId 由渲染层随导出请求带来。
+        onSaved: (args = {}, r = {}) => {
+          const convId = String(args.convId || "");
+          if (!convId) return;
+          const title = String(args.title || r.fileName || "AI 文档").slice(0, 120);
+          const ar = artifactBridge.record({
+            convId,
+            title,
+            kind: "report",
+            content: args.content,
+            source: "doc_export",
+            sourceLabel: "doc_export",
+          });
+          if (ar.ok)
+            emitArtifact({
+              convId,
+              windowId: args.windowId,
+              artifactId: ar.artifactId,
+              title,
+              kind: "report",
+              source: "doc_export",
+              truncated: ar.truncated,
+            });
+        },
         log,
       });
     } catch (e) {
@@ -336,6 +384,36 @@ export function registerAiChat({
         const r = await applyPatchStore.commit(task.applyPatch.id);
         if (r?.ok && r.turnId)
           turnFiles.record(r.turnId, { kind: "patch", target: r.target, backup: r.backup });
+        // P0-B：补丁经闸写盘成功后登记为「变更」产物。只存短 diff，不改写入/回退语义。
+        if (r?.ok && task.convId) {
+          const pv = task.preview || {};
+          const lines = [
+            ...(Array.isArray(pv.removed) ? pv.removed.map((l) => "-" + l) : []),
+            ...(Array.isArray(pv.added) ? pv.added.map((l) => "+" + l) : []),
+          ]
+            .slice(0, 400)
+            .join("\n");
+          const title = "补丁：" + String(pv.file || r.file || "文件").slice(0, 80);
+          const ar = artifactBridge.record({
+            convId: task.convId,
+            title,
+            kind: "text",
+            content: lines,
+            source: "apply_patch",
+            sourceLabel: "轮次 " + String(r.turnId || "").slice(0, 40),
+          });
+          if (ar.ok)
+            emitArtifact({
+              convId: task.convId,
+              windowId: String(task.origin || "").slice("aichat:".length),
+              artifactId: ar.artifactId,
+              title,
+              kind: "text",
+              source: "apply_patch",
+              turnId: r.turnId,
+              truncated: ar.truncated,
+            });
+        }
         return r;
       }
       // CLI 沙箱：只记执行后新增的目录；目录外写盘不可通用追踪，UI 明示边界。
@@ -436,8 +514,24 @@ export function registerAiChat({
     if (existing) return existing;
     const set = createConversationSet({
       history: openConvHistory(),
-      factory: ({ onEvent, initialTurns }) =>
-        createAiChatSession({
+      factory: ({ onEvent, initialTurns, convId }) => {
+        // P0-B：产物归属到当前对话；事件经 ConversationSet 自动补 convId。
+        const recordArtifact = (payload = {}) => {
+          const r = artifactBridge.record({ convId, ...payload });
+          if (r.ok)
+            onEvent({
+              type: "artifact",
+              artifactId: r.artifactId,
+              title: String(payload.title || "").slice(0, 120),
+              kind: payload.kind || "report",
+              source: payload.source || "",
+              turnId: payload.turnId || "",
+              truncated: !!r.truncated,
+            });
+          return r;
+        };
+        return createAiChatSession({
+          convId,
           // failover：会话拿有序候选链（主进程专用，含明文 key；绝不进 publicState）。
           // 单连接时链长为 1，callModel 自动退化为原单 endpoint 行为。
           initialTurns,
@@ -482,9 +576,12 @@ export function registerAiChat({
               reason: "该操作命中高风险词（提交/支付/登录/删除等），需你确认后才执行",
               origin: "aichat:" + id,
               turnId,
+              convId,
               argv: [name, action],
             });
             if (!submitted.ok) return submitted;
+            // P0-A：投递后把该对话标为「待确认」；终态由闸 done 事件恢复
+            onEvent({ type: "notice", code: "CONFIRM_PENDING", gateId: submitted.id, turnId });
             const terminal = await cliGate.waitTerminal(submitted.id, 330000, signal || null);
             // P4-D：用户点「停止」时主动丢弃该 pending，避免之后点旧卡片触发幽灵执行；
             // reject 会 emit done(ok:false) 让 UI 卡片同步成「已拒绝/已停止」。
@@ -527,7 +624,21 @@ export function registerAiChat({
           workspaceSearch: (args = {}) => (workspace ? workspace.search(args) : noWorkspace),
           workspaceRead: (args = {}) => (workspace ? workspace.read(args) : noWorkspace),
           // docgen：模型主动把内容写成 md / docx / pdf（只写工作空间，同名不覆盖）
-          docSave: docgen ? (args = {}) => docgen.save(args) : undefined,
+          // P0-B：成功落盘后自动登记为产物；产物区不可用也不影响文档写入成功。
+          docSave: docgen
+            ? async (args = {}) => {
+                const r = await docgen.save(args);
+                if (r?.ok)
+                  recordArtifact({
+                    title: String(args.title || r.fileName || "AI 文档").slice(0, 120),
+                    kind: "report",
+                    content: args.content,
+                    source: "doc_save",
+                    sourceLabel: "doc_save",
+                  });
+                return r;
+              }
+            : undefined,
           // S3b 联网检索：只读、白名单出站，隐私筛查在纯模块内 fail-closed
           webSearch: ({ query, engine, limit } = {}) => webSearch({ query, engine, limit }),
           webFetch: ({ url, maxChars } = {}) => webFetch({ url, maxChars }),
@@ -557,12 +668,15 @@ export function registerAiChat({
               reason: "模型提交的文件补丁，必须由用户在面板确认",
               origin: "aichat:" + id,
               turnId,
+              convId,
+              preview: { file: p.file, added: p.added, removed: p.removed },
               argv: [prepared.id, p.file],
             });
             if (!submitted.ok) {
               applyPatchStore.discard(prepared.id);
               return submitted;
             }
+            onEvent({ type: "notice", code: "CONFIRM_PENDING", gateId: submitted.id, turnId });
             return {
               ok: true,
               pending: true,
@@ -575,7 +689,8 @@ export function registerAiChat({
           // 再由 ConversationSet 的 onEvent 统一发回该窗口，事件只发一次
           onEvent,
           onLog: log,
-        }),
+        });
+      },
       onEvent: (ev) =>
         windows.send(id, "omnibox:aichat-event", {
           ...ev,
@@ -721,7 +836,18 @@ export function registerAiChat({
   // ---- 多对话管理 ----
   registerUiHandler(
     "aichat:conv-list",
-    uiHandler(async (_arg, windowId) => convSetFor(windowId)?.state() || null),
+    uiHandler(async ({ status, group, q } = {}, windowId) => {
+      const s = convSetFor(windowId)?.state();
+      if (!s) return null;
+      const needle = String(q || "").trim().toLowerCase();
+      const conversations = s.conversations.filter(
+        (c) =>
+          (!status || c.status === String(status)) &&
+          (!group || c.taskGroup === String(group)) &&
+          (!needle || String(c.title || "").toLowerCase().includes(needle)),
+      );
+      return { ...s, conversations };
+    }),
   );
   registerUiHandler(
     "aichat:conv-create",
@@ -749,11 +875,50 @@ export function registerAiChat({
     ),
   );
   registerUiHandler(
+    "aichat:conv-patch",
+    uiHandler(
+      async ({ convId, patch } = {}, windowId) =>
+        convSetFor(windowId)?.patch(String(convId || ""), patch || {}) ||
+        { ok: false, error: "无会话" },
+    ),
+  );
+  registerUiHandler(
     "aichat:conv-history",
     uiHandler(async ({ convId } = {}, windowId) => {
       const set = convSetFor(windowId);
       if (!set) return { ok: false, code: "NO_SESSION" };
       return set.historyFor(String(convId || ""));
+    }),
+  );
+
+  // ---- P0-B：产物 / 变更只读门面，跨对话一律 NOT_FOUND ----
+  function artifactConv(windowId, convId) {
+    const set = convSetFor(windowId);
+    if (!set) return null;
+    const id = String(convId || set.active()?.id || "");
+    return set.has(id) ? id : null;
+  }
+  registerUiHandler(
+    "aichat:artifact-list",
+    uiHandler(async ({ convId } = {}, windowId) => {
+      const id = artifactConv(windowId, convId);
+      return id ? artifactBridge.list({ convId: id }) : { ok: false, code: "NOT_FOUND" };
+    }),
+  );
+  registerUiHandler(
+    "aichat:artifact-preview",
+    uiHandler(async ({ convId, id, limit } = {}, windowId) => {
+      const taskId = artifactConv(windowId, convId);
+      return taskId ? artifactBridge.preview(id, taskId, limit) : { ok: false, code: "NOT_FOUND" };
+    }),
+  );
+  registerUiHandler(
+    "aichat:artifact-review",
+    uiHandler(async ({ convId, id, action, note } = {}, windowId) => {
+      const taskId = artifactConv(windowId, convId);
+      return taskId
+        ? artifactBridge.review(id, action, taskId, note)
+        : { ok: false, code: "NOT_FOUND" };
     }),
   );
   /**

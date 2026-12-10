@@ -15,6 +15,19 @@ const MAX_TITLE = 60;
 const MAX_CONVERSATIONS = 60;
 const MAX_SESSIONS_PER_WINDOW = 8;
 
+/** P0-A：任务状态白名单；与 conv-store.mjs 保持一致，但本模块保持纯内存可自检 */
+const TASK_STATUSES = new Set([
+  "planning",
+  "running",
+  "paused",
+  "waiting",
+  "done",
+  "failed",
+  "archived",
+]);
+/** 闸终态：确认卡片结束后从 waiting 回到 running / done，不允许永久等待 */
+const GATE_TERMINALS = new Set(["OK", "ALLOWED", "REJECT", "REJECTED", "EXPIRED", "TIMEOUT", "ABORTED"]);
+
 let seq = 0;
 function nextId() {
   seq += 1;
@@ -49,16 +62,52 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
         }
       : () => null;
 
+  /** 状态变化才落盘 + 广播；状态只描述生命周期，不参与任何执行权限判定 */
+  function applyStatus(id, status, extra = {}) {
+    const c = list.get(id);
+    if (!c || !TASK_STATUSES.has(status)) return false;
+    const changed = c.status !== status;
+    c.status = status;
+    for (const [key, value] of Object.entries(extra)) c[key] = value;
+    if (!changed) return false;
+    persist("setStatus", id, status);
+    emit({ type: "conversations-changed", activeId, conversations: brief() });
+    return true;
+  }
+
   function makeSession(id, turns = []) {
     if (typeof factory !== "function") throw new Error("会话工厂未接线");
     // 会话事件带上对话 id，UI 才能把流送到正确的对话窗口；同时转发给外层订阅者
     // S7：每轮 user / done 之后把可见文字落盘；工作模式切换只更新元信息。
     return factory({
+      // P0-B：产物按 convId 归属；现有工厂忽略多余字段，向后兼容
+      convId: id,
       initialTurns: turns,
       onEvent: (ev) => {
         // 回退是整段截断：与 user/done 一样整段替换历史，天然幂等，不留已删轮次
         if (ev?.type === "user" || ev?.type === "done" || ev?.type === "rollback") saveTurns(id);
         else if (ev?.type === "work") persist("setWork", id, !!ev.workEnabled);
+
+        // P0-A：会话事件 → 任务状态；只在变化时落盘与广播
+        const code = String(ev?.code || "").toUpperCase();
+        if (ev?.type === "user") {
+          applyStatus(id, "running", { stopped: false });
+        } else if (ev?.type === "work" && ev.workEnabled !== false) {
+          if (ev.paused === true) applyStatus(id, "paused");
+          else if (ev.paused === false) applyStatus(id, "running");
+        } else if (ev?.type === "notice" && code === "CONFIRM_PENDING") {
+          applyStatus(id, "waiting");
+        } else if (ev?.type === "cli-confirm" && ev.phase === "pending") {
+          applyStatus(id, "waiting");
+        } else if (ev?.type === "done" && GATE_TERMINALS.has(code)) {
+          const stillRunning = !!list.get(id)?.session?.state?.().running;
+          applyStatus(id, stillRunning ? "running" : "done");
+        } else if (ev?.type === "done") {
+          applyStatus(id, "done", { stopped: ev.endReason === "abort" });
+        } else if (ev?.type === "error") {
+          applyStatus(id, "failed");
+        }
+
         emit({ ...ev, convId: id });
       },
     });
@@ -81,6 +130,11 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
         title: s.title || "新对话",
         session: makeSession(s.id, turns),
         createdAt: Number(s.createdAt) || Date.now(),
+        status: TASK_STATUSES.has(s.status) ? s.status : turns.length ? "done" : "planning",
+        stopped: false,
+        taskGroup: String(s.taskGroup || ""),
+        tags: Array.isArray(s.tags) ? s.tags.slice(0, 6) : [],
+        workspaceName: String(s.workspaceName || ""),
       });
     }
     if (saved.length) activeId = saved[0].id;
@@ -90,7 +144,17 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
     if (list.size) return;
     const id = nextId();
     const createdAt = Date.now();
-    list.set(id, { id, title: "新对话", session: makeSession(id), createdAt });
+    list.set(id, {
+      id,
+      title: "新对话",
+      session: makeSession(id),
+      createdAt,
+      status: "planning",
+      stopped: false,
+      taskGroup: "",
+      tags: [],
+      workspaceName: "",
+    });
     persist("upsertConv", { id, title: "新对话", createdAt });
     activeId = id;
     log("创建默认对话 " + id);
@@ -114,7 +178,17 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
     const id = nextId();
     const safeTitle = clampTitle(title || "新对话");
     const createdAt = Date.now();
-    list.set(id, { id, title: safeTitle, session: makeSession(id), createdAt });
+    list.set(id, {
+      id,
+      title: safeTitle,
+      session: makeSession(id),
+      createdAt,
+      status: "planning",
+      stopped: false,
+      taskGroup: "",
+      tags: [],
+      workspaceName: "",
+    });
     persist("upsertConv", { id, title: safeTitle, createdAt });
     activeId = id;
     emit({ type: "conversations-changed", activeId, conversations: brief() });
@@ -143,6 +217,46 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
     return { ok: true, title: c.title };
   }
 
+  /**
+   * P0-A：用户主动改任务元信息。只允许白名单字段；归档不删对话，
+   * running 中拒绝归档（与 switchTo/remove 的运行时锁一致）。
+   */
+  function patch(id, patch = {}) {
+    const c = list.get(String(id || ""));
+    if (!c) return { ok: false, error: "对话不存在" };
+    const wantsArchive = patch.archive === true || patch.status === "archived";
+    if (wantsArchive && c.session?.state?.().running)
+      return { ok: false, error: "该对话正在执行，先停止再归档" };
+    let changed = false;
+    if (patch.status != null && TASK_STATUSES.has(String(patch.status))) {
+      changed = applyStatus(c.id, String(patch.status)) || changed;
+    }
+    if (patch.archive === true) {
+      changed = applyStatus(c.id, "archived") || changed;
+    }
+    if (patch.taskGroup != null) {
+      c.taskGroup = String(patch.taskGroup).replace(/\s+/g, " ").trim().slice(0, 40);
+      persist("setTaskGroup", c.id, c.taskGroup);
+      changed = true;
+    }
+    if (Array.isArray(patch.tags)) {
+      c.tags = patch.tags
+        .slice(0, 6)
+        .map((t) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, 20))
+        .filter(Boolean);
+      persist("setTags", c.id, c.tags);
+      changed = true;
+    }
+    if (changed) emit({ type: "conversations-changed", activeId, conversations: brief() });
+    return {
+      ok: true,
+      status: c.status,
+      stopped: !!c.stopped,
+      taskGroup: c.taskGroup,
+      tags: c.tags,
+    };
+  }
+
   /** 删除对话：删的是活动对话时切到相邻的一段；最后一段被删则重建空白对话 */
   function remove(id) {
     if (!list.has(id)) return { ok: false, error: "对话不存在" };
@@ -163,6 +277,11 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
         title: "新对话",
         session: makeSession(freshId),
         createdAt,
+        status: "planning",
+        stopped: false,
+        taskGroup: "",
+        tags: [],
+        workspaceName: "",
       });
       persist("upsertConv", { id: freshId, title: "新对话", createdAt });
       activeId = freshId;
@@ -208,6 +327,13 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
       messageCount: Number(c.session?.state?.().messageCount) || 0,
       usage: c.session?.state?.().usage || { prompt: 0, completion: 0, calls: 0 },
       linkedTabs: c.session?.linkedTabList?.() || [],
+      // P0-A：任务化字段。running 保留不删，避免旧 UI / 测试回退。
+      status: c.status || "planning",
+      stopped: !!c.stopped,
+      taskGroup: c.taskGroup || "",
+      tags: Array.isArray(c.tags) ? c.tags : [],
+      updatedAt: Number(c.session?.state?.().updatedAt) || Number(c.createdAt) || 0,
+      workspaceName: c.workspaceName || "",
     }));
   }
 
@@ -240,6 +366,7 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
     create,
     switchTo,
     rename,
+    patch,
     remove,
     has,
     get,

@@ -91,6 +91,7 @@ import {
 import { createTurnFileStore } from '../electron/aichat/turn-files.mjs';
 import { createAiChatWindows } from '../electron/aichat/windows.mjs';
 import { createConversationSet, clampTitle } from '../electron/aichat/conversations.mjs';
+import { createArtifactBridge, MAX_ARTIFACT_BYTES } from '../electron/aichat/artifact-bridge.mjs';
 import {
   createConversationStore,
   screenTurnText,
@@ -5277,6 +5278,421 @@ check('P4-F build 出包后检测 version-meta 未提交并告警（不自动 gi
   const ignore = read('.gitignore');
   if (/(^|\n)electron\/version-meta\.json/.test(ignore))
     throw new Error('version-meta 不应被 gitignore');
+});
+
+// ==================== P0-A / P0-B：任务化外壳 + 统一结果区 ====================
+check('P0-A 迁移：旧版 convs 表加法列成功，60 条按 turnCount 回填且不丢正文', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p0-legacy-'));
+  const file = join(dir, 'conv.db');
+  const db = openDatabase(file);
+  db.exec(
+    'CREATE TABLE convs (id TEXT PRIMARY KEY, title TEXT, createdAt INTEGER, updatedAt INTEGER, workEnabled INTEGER, turnCount INTEGER)',
+  );
+  db.exec(
+    'CREATE TABLE turns (convId TEXT, seq INTEGER, role TEXT, text TEXT, PRIMARY KEY(convId, seq))',
+  );
+  const ins = db.prepare(
+    'INSERT INTO convs (id,title,createdAt,updatedAt,workEnabled,turnCount) VALUES (?,?,?,?,?,?)',
+  );
+  const insTurn = db.prepare('INSERT INTO turns (convId,seq,role,text) VALUES (?,?,?,?)');
+  for (let i = 0; i < 60; i += 1) {
+    const turns = i < 30 ? 1 : 0;
+    ins.run('c' + i, '旧对话' + i, 1000 + i, 1000 + i, 0, turns);
+    if (turns) insTurn.run('c' + i, 0, 'user', '正文' + i);
+  }
+  db.close();
+  const store = createConversationStore({ file });
+  const rows = store.list();
+  if (rows.length !== 60) throw new Error('迁移后对话数不对：' + rows.length);
+  for (const r of rows) {
+    const i = Number(r.id.slice(1));
+    if (r.status !== (i < 30 ? 'done' : 'planning')) throw new Error('回填状态错误：' + r.id);
+    if (r.title !== '旧对话' + i) throw new Error('标题丢失：' + r.id);
+  }
+  if (store.get('c0').turns[0]?.text !== '正文0') throw new Error('旧正文丢失');
+  store.close();
+  const again = createConversationStore({ file });
+  const cols = again
+    .list()
+    .every((r) => ['status', 'taskGroup', 'tags', 'workspaceName'].every((k) => k in r));
+  again.close();
+  if (!cols) throw new Error('二次打开字段缺失或迁移不幂等');
+});
+
+check('P0-A setStatus 白名单：非法值拒绝且原值不变', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p0-status-'));
+  const store = createConversationStore({ file: join(dir, 'conv.db') });
+  store.upsertConv({ id: 'a', title: 'A' });
+  if (!store.setStatus('a', 'running').ok) throw new Error('合法状态应成功');
+  const bad = store.setStatus('a', 'admin');
+  if (bad.ok !== false || bad.code !== 'BAD_STATUS') throw new Error('非法状态未 fail-closed');
+  if (store.list()[0].status !== 'running') throw new Error('非法状态改动了原值');
+  store.close();
+});
+
+check('P0-A list 过滤：状态 / 分组 / 标题搜索与无参数全量并存', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p0-filter-'));
+  const store = createConversationStore({ file: join(dir, 'conv.db') });
+  store.upsertConv({ id: 'a', title: '月度报告' });
+  store.upsertConv({ id: 'b', title: '论文提纲' });
+  store.upsertConv({ id: 'c', title: '会议纪要' });
+  store.setStatus('a', 'running');
+  store.setStatus('b', 'done');
+  store.setTaskGroup('a', '论文');
+  store.setTaskGroup('c', '论文');
+  if (store.list().length !== 3) throw new Error('无参数应返回全量');
+  if (store.list({ status: 'running' }).map((x) => x.id).join() !== 'a')
+    throw new Error('状态过滤错误');
+  if (store.list({ group: '论文' }).map((x) => x.id).sort().join() !== 'a,c')
+    throw new Error('分组过滤错误');
+  if (store.list({ q: '报告' }).map((x) => x.id).join() !== 'a') throw new Error('搜索错误');
+  store.close();
+});
+
+check('P0-A 元信息 setter：tags / taskGroup / workspaceRef 只给渲染层目录名', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p0-meta-'));
+  const store = createConversationStore({ file: join(dir, 'conv.db') });
+  store.upsertConv({ id: 'a', title: 'A' });
+  const ref = join(dir, '工作区A');
+  const r = store.setWorkspaceRef('a', ref);
+  if (!r.ok || r.workspaceName !== '工作区A') throw new Error('工作区目录名未脱敏');
+  if (store.setWorkspaceRef('a', 'relative/path').ok !== false) throw new Error('相对路径应拒绝');
+  const tags = store.setTags('a', ['一', '二', '三']);
+  if (!tags.ok || tags.tags.length !== 3) throw new Error('tags 写入失败');
+  if (store.setTags('a', 'not-array').ok !== false) throw new Error('非法 tags 应拒绝');
+  if (!store.setTaskGroup('a', '分组').ok) throw new Error('分组写入失败');
+  const row = JSON.stringify(store.list()[0]);
+  if (row.includes(ref)) throw new Error('完整路径泄漏到渲染层数据');
+  store.close();
+});
+
+check('P0-A 状态机：user/work/notice/done 依次落到 running/paused/waiting/running', () => {
+  const statusWrites = [];
+  const events = [];
+  let feed = null;
+  let seenConvId = null;
+  let running = false;
+  const history = {
+    list: () => [],
+    upsertConv: () => ({ ok: true }),
+    replaceTurns: () => ({ ok: true }),
+    setWork: () => ({ ok: true }),
+    setStatus: (id, status) => {
+      statusWrites.push([id, status]);
+      return { ok: true };
+    },
+    setTaskGroup: () => ({ ok: true }),
+    setTags: () => ({ ok: true }),
+  };
+  const set = createConversationSet({
+    history,
+    onEvent: (ev) => events.push(ev),
+    factory: ({ onEvent, convId }) => {
+      feed = onEvent;
+      seenConvId = convId;
+      return {
+        state: () => ({ running, messageCount: 0, workEnabled: false }),
+        transcript: () => [],
+      };
+    },
+  });
+  const id = set.active().id;
+  if (seenConvId !== id) throw new Error('factory 未收到 convId');
+  if (set.brief()[0].status !== 'planning') throw new Error('初始应为 planning');
+  feed({ type: 'user', text: '开始' });
+  feed({ type: 'work', workEnabled: true, paused: true });
+  feed({ type: 'notice', code: 'CONFIRM_PENDING' });
+  running = true; // 闸等待期间会话仍在运行，终态应先回到 running
+  feed({ type: 'done', code: 'OK' });
+  const seq = statusWrites.map((x) => x[1]).join(',');
+  if (seq !== 'running,paused,waiting,running') throw new Error('状态落盘序列错误：' + seq);
+  const snapshots = events
+    .filter((e) => e.type === 'conversations-changed')
+    .map((e) => e.conversations.find((c) => c.id === id)?.status)
+    .join(',');
+  if (snapshots !== seq) throw new Error('广播快照与落盘不一致：' + snapshots);
+});
+
+check('P0-A 归档：running 拒绝，停止后可归档且历史仍可回放', () => {
+  let feed = null;
+  let running = false;
+  const set = createConversationSet({
+    history: {
+      list: () => [],
+      upsertConv: () => ({ ok: true }),
+      replaceTurns: () => ({ ok: true }),
+      setWork: () => ({ ok: true }),
+      setStatus: () => ({ ok: true }),
+      setTaskGroup: () => ({ ok: true }),
+      setTags: () => ({ ok: true }),
+    },
+    factory: ({ onEvent }) => {
+      feed = onEvent;
+      return { state: () => ({ running, messageCount: 0, workEnabled: false }), transcript: () => [{ role: 'user', text: '留档' }] };
+    },
+  });
+  const id = set.active().id;
+  running = true;
+  if (set.patch(id, { archive: true }).ok !== false) throw new Error('running 中不应允许归档');
+  running = false;
+  if (!set.patch(id, { archive: true }).ok) throw new Error('停止后归档失败');
+  if (set.brief()[0].status !== 'archived') throw new Error('归档状态未生效');
+  const h = set.historyFor(id);
+  if (!h.ok || h.turns[0]?.text !== '留档') throw new Error('归档后历史不可回放');
+  feed({ type: 'done' });
+  if (set.brief()[0].status !== 'done') throw new Error('终态应回到 done');
+});
+
+check('P0-A 静态接线：store / conversations / wire / preload / app 全部就位', () => {
+  const store = read('electron/aichat/conv-store.mjs');
+  if ((store.match(/ALTER TABLE convs ADD COLUMN/g) || []).length < 4)
+    throw new Error('缺 4 条加法式迁移');
+  if (!store.includes('PRAGMA table_info(convs)')) throw new Error('迁移未做幂等判断');
+  const conv = read('electron/aichat/conversations.mjs');
+  if (!conv.includes('convId: id')) throw new Error('factory 未传 convId');
+  const wire = read('electron/aichat/wire.mjs');
+  if (!hasIpcRegistration(wire, 'aichat:conv-patch')) throw new Error('conv-patch 未注册');
+  if (!wire.includes('code: "CONFIRM_PENDING"')) throw new Error('闸投递未通知等待态');
+  const pre = read('electron/preload.cjs');
+  if (!pre.includes('aiChatConvPatch')) throw new Error('preload 未暴露归档 API');
+  const app = read('app.js');
+  if (!app.includes('aiHistoryStatus') || !app.includes('AI_TASK_STATUS_LABELS'))
+    throw new Error('历史栏缺状态筛选/标签映射');
+});
+
+check('P0-B 桥接：record 带 convId 归属，返回 artifactId / pending / v1', () => {
+  let captured = null;
+  const bridge = createArtifactBridge({
+    artifacts: {
+      add: (input) => {
+        captured = input;
+        return { ok: true, artifactId: 'a1', status: 'pending', version: 1 };
+      },
+      list: () => [],
+    },
+  });
+  const r = bridge.record({ convId: 'c1', title: '报告', kind: 'report', content: '正文', source: 'doc_save' });
+  if (!r.ok || r.artifactId !== 'a1' || r.status !== 'pending' || r.version !== 1)
+    throw new Error('record 返回契约错误');
+  if (captured.taskId !== 'c1' || captured.by !== 'aichat' || captured.content !== '正文')
+    throw new Error('产物归属或内容错误');
+});
+
+check('P0-B 桥接：超过 256 KiB 截断但不抛错，sourceLabel 标注已截断', () => {
+  let captured = null;
+  const bridge = createArtifactBridge({
+    artifacts: {
+      add: (input) => {
+        captured = input;
+        return { ok: true, artifactId: 'a2' };
+      },
+      list: () => [],
+    },
+  });
+  const r = bridge.record({
+    convId: 'c1',
+    title: '大文件',
+    content: 'x'.repeat(MAX_ARTIFACT_BYTES + 1024),
+    sourceLabel: 'doc_save',
+  });
+  if (!r.ok || !r.truncated) throw new Error('大内容未降级为截断');
+  if (Buffer.byteLength(captured.content, 'utf8') > MAX_ARTIFACT_BYTES)
+    throw new Error('截断后仍超上限');
+  if (!captured.sourceLabel.includes('已截断')) throw new Error('sourceLabel 未标注截断');
+});
+
+check('P0-B 桥接：非法 kind 回退 report，标题控制字符被清洗', () => {
+  let captured = null;
+  const bridge = createArtifactBridge({
+    artifacts: {
+      add: (input) => {
+        captured = input;
+        return { ok: true, artifactId: 'a3' };
+      },
+      list: () => [],
+    },
+  });
+  bridge.record({ convId: 'c1', title: '恶\n意\t标题', kind: 'script', content: 'x' });
+  if (captured.kind !== 'report') throw new Error('非法 kind 未回退');
+  if (/[\n\t]/.test(captured.title)) throw new Error('标题控制字符未清洗');
+});
+
+check('P0-B 桥接：add 抛错返回 ARTIFACT_UNAVAILABLE，不影响主流程', () => {
+  const bridge = createArtifactBridge({
+    artifacts: {
+      add: () => {
+        throw new Error('zone down');
+      },
+      list: () => [],
+    },
+  });
+  const r = bridge.record({ convId: 'c1', title: 'A', content: 'x' });
+  if (r.ok !== false || r.code !== 'ARTIFACT_UNAVAILABLE') throw new Error('未 fail-open');
+});
+
+check('P0-B 桥接：跨对话 preview / review 一律 NOT_FOUND，不泄漏标题', () => {
+  const bridge = createArtifactBridge({
+    artifacts: {
+      add: () => ({ ok: true, artifactId: 'a1' }),
+      list: () => [],
+      get: () => ({ id: 'a1', taskId: 'c1', title: '秘密标题' }),
+      preview: () => ({ ok: true, content: '秘密正文' }),
+      review: () => ({ ok: true }),
+    },
+  });
+  const p = bridge.preview('a1', 'other');
+  const r = bridge.review('a1', 'accept', 'other');
+  if (p.code !== 'NOT_FOUND' || r.code !== 'NOT_FOUND') throw new Error('跨对话未拦截');
+  if (JSON.stringify(p).includes('秘密') || JSON.stringify(r).includes('秘密'))
+    throw new Error('跨对话泄漏了产物信息');
+  if (bridge.review('a1', 'delete', 'c1').code !== 'BAD_ACTION')
+    throw new Error('非法验收动作未拒绝');
+});
+
+check('P0-B 桥接：list 只按 taskId 过滤，review 动作白名单', () => {
+  let asked = null;
+  const bridge = createArtifactBridge({
+    artifacts: {
+      add: () => ({ ok: true, artifactId: 'a1' }),
+      list: (opts) => {
+        asked = opts.taskId;
+        return [{ id: 'a1', taskId: opts.taskId }];
+      },
+      get: () => ({ id: 'a1', taskId: 'c1' }),
+      review: () => ({ ok: true, status: 'accepted' }),
+    },
+  });
+  const l = bridge.list({ convId: 'c1' });
+  if (!l.ok || l.items.length !== 1 || asked !== 'c1') throw new Error('list 未按任务过滤');
+  const r = bridge.review('a1', 'accept', 'c1', 'ok');
+  if (!r.ok || r.status !== 'accepted') throw new Error('accept 失败');
+});
+
+check('P0-B 静态接线：docSave / patch / preload / UI / main 惰性引用全部就位', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  if (!wire.includes('convId: id')) throw new Error('factory 未传 convId');
+  if (!wire.includes('artifactBridge.record({ convId, ...payload })'))
+    throw new Error('docSave 未走产物登记');
+  if (!wire.includes('convId: task.convId') || !wire.includes('source: "apply_patch"'))
+    throw new Error('补丁 commit 未登记产物');
+  for (const ch of ['aichat:artifact-list', 'aichat:artifact-preview', 'aichat:artifact-review'])
+    if (!hasIpcRegistration(wire, ch)) throw new Error('缺少 IPC：' + ch);
+  const pre = read('electron/preload.cjs');
+  for (const api of ['aiChatArtifactList', 'aiChatArtifactPreview', 'aiChatArtifactReview'])
+    if (!pre.includes(api)) throw new Error('preload 缺少：' + api);
+  const app = read('app.js');
+  if (!app.includes('aiArtifactPanel') || !app.includes("closeAiSidePanels('aiArtifactPanel')"))
+    throw new Error('产物面板未做互斥');
+  if (!app.includes("ev.type === 'artifact'")) throw new Error('UI 未处理产物事件');
+  const main = read('electron/main.mjs');
+  if (!main.includes('artifacts: () => wbArtifacts') || !main.includes('wbArtifacts = setupWorkbench'))
+    throw new Error('main 未做惰性产物区引用');
+});
+
+check('P0-A 迁移幂等：第二次打开不会重复加列或改写状态', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p0-idem-'));
+  const file = join(dir, 'conv.db');
+  const db = openDatabase(file);
+  db.exec('CREATE TABLE convs (id TEXT PRIMARY KEY, title TEXT, createdAt INTEGER, updatedAt INTEGER, workEnabled INTEGER, turnCount INTEGER)');
+  db.exec('CREATE TABLE turns (convId TEXT, seq INTEGER, role TEXT, text TEXT, PRIMARY KEY(convId, seq))');
+  db.prepare('INSERT INTO convs VALUES (?,?,?,?,?,?)').run('a', 'A', 1, 1, 0, 0);
+  db.close();
+  const one = createConversationStore({ file });
+  one.setStatus('a', 'failed');
+  one.close();
+  const two = createConversationStore({ file });
+  const cols = two.list()[0];
+  if (cols.status !== 'failed') throw new Error('二次打开改写了已有状态');
+  if (!('workspaceName' in cols) || !('tags' in cols)) throw new Error('二次打开字段缺失');
+  two.close();
+});
+
+check('P0-A archived 修正：未归档对话不再被标成 archived=true', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p0-archflag-'));
+  const store = createConversationStore({ file: join(dir, 'conv.db') });
+  store.upsertConv({ id: 'a', title: 'A' });
+  store.setStatus('a', 'done');
+  if (store.list()[0].archived !== false) throw new Error('done 不应等于 archived');
+  store.setStatus('a', 'archived');
+  if (store.list()[0].archived !== true) throw new Error('archived 标记未生效');
+  store.close();
+});
+
+check('P0-A tags 有界：最多 6 个、每个最多 20 字且去空白', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'p0-tags-'));
+  const store = createConversationStore({ file: join(dir, 'conv.db') });
+  store.upsertConv({ id: 'a', title: 'A' });
+  const long = '  ' + '标'.repeat(30) + '  ';
+  const r = store.setTags('a', [long, long, long, long, long, long, long, long]);
+  if (r.tags.length !== 6) throw new Error('tags 未截断到 6 个');
+  if (r.tags[0].length !== 20 || r.tags[0] !== '标'.repeat(20)) throw new Error('单 tag 未截断到 20 字');
+  store.close();
+});
+
+check('P0-A 停止态：done(endReason=abort) 落 stopped=true 且可继续新一轮', () => {
+  let feed = null;
+  const set = createConversationSet({
+    factory: ({ onEvent }) => {
+      feed = onEvent;
+      return { state: () => ({ running: false, workEnabled: false }), transcript: () => [] };
+    },
+  });
+  set.active(); // 触发 ensure 后再拿 feed
+  feed({ type: 'done', endReason: 'abort' });
+  if (set.brief()[0].stopped !== true) throw new Error('abort 未落停止态');
+  feed({ type: 'user', text: '继续' });
+  if (set.brief()[0].stopped !== false) throw new Error('新一轮未清除停止态');
+});
+
+check('P0-B 桥接：缺 convId 直接 BAD_CONV_ID，不触达产物区', () => {
+  let touched = false;
+  const bridge = createArtifactBridge({
+    artifacts: {
+      add: () => {
+        touched = true;
+        return { ok: true };
+      },
+      list: () => [],
+    },
+  });
+  const r = bridge.record({ title: 'A', content: 'x' });
+  if (r.code !== 'BAD_CONV_ID' || touched) throw new Error('无归属产物不应写入');
+});
+
+check('P0-B 桥接：惰性 getter 抛错也 fail-open，不把异常抛回会话', () => {
+  const bridge = createArtifactBridge({
+    artifacts: () => {
+      throw new Error('late init');
+    },
+  });
+  const r = bridge.record({ convId: 'c1', title: 'A', content: 'x' });
+  if (r.ok !== false || r.code !== 'ARTIFACT_UNAVAILABLE') throw new Error('getter 异常未降级');
+  if (bridge.list({ convId: 'c1' }).code !== 'ARTIFACT_UNAVAILABLE') throw new Error('list 未降级');
+});
+
+check('P0-B 桥接：产物区不可用时 preview/review 也不抛错', () => {
+  const bridge = createArtifactBridge({ artifacts: null });
+  const p = bridge.preview('a1', 'c1', 100);
+  const r = bridge.review('a1', 'accept', 'c1');
+  if (p.code !== 'ARTIFACT_UNAVAILABLE' || r.code !== 'ARTIFACT_UNAVAILABLE')
+    throw new Error('不可用态未统一降级');
+});
+
+check('P0-B 桥接：preview 的 limit 透传产物区，沿用其单处上限', () => {
+  let seen = null;
+  const bridge = createArtifactBridge({
+    artifacts: {
+      add: () => ({ ok: true, artifactId: 'a1' }),
+      list: () => [],
+      get: () => ({ id: 'a1', taskId: 'c1' }),
+      preview: (id, limit) => {
+        seen = [id, limit];
+        return { ok: true, content: 'x' };
+      },
+    },
+  });
+  if (!bridge.preview('a1', 'c1', 123).ok) throw new Error('预览失败');
+  if (seen[0] !== 'a1' || seen[1] !== 123) throw new Error('limit 未透传');
 });
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);

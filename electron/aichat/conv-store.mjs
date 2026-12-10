@@ -8,7 +8,7 @@
  *   - 不碰 Electron / 网络，纯模块可在 Node 下自检（与 memory/store.mjs 同纪律）。
  */
 import { mkdirSync } from "node:fs";
-import { dirname } from "node:path";
+import { basename, dirname, isAbsolute } from "node:path";
 import { openDatabase } from "../roundtable/sqlite.mjs";
 
 /** 最多保存的对话数（按 updatedAt 淘汰最旧） */
@@ -19,6 +19,21 @@ export const MAX_TURNS = 400;
 export const MAX_TURN_CHARS = 4000;
 /** 单条历史总字符上限（按新到旧保留，超出丢最旧） */
 export const MAX_TOTAL_CHARS = 2_000_000;
+
+/** P0-A：任务化外壳的状态白名单；状态只描述生命周期，不参与任何权限判定 */
+export const TASK_STATUSES = [
+  "planning",
+  "running",
+  "paused",
+  "waiting",
+  "done",
+  "failed",
+  "archived",
+];
+const STATUS_SET = new Set(TASK_STATUSES);
+export const MAX_TASK_GROUP_CHARS = 40;
+export const MAX_TASK_TAGS = 6;
+export const MAX_TASK_TAG_CHARS = 20;
 
 /** 高置信敏感串：命中即跳过整条，不半存半遮 */
 const SENSITIVE_PATTERNS = [
@@ -68,6 +83,18 @@ export function createConversationStore({
   );
   db.exec("CREATE INDEX IF NOT EXISTS idx_conv_updated ON convs(updatedAt DESC)");
 
+  // P0-A：加法式迁移。只 ADD COLUMN，不删列、不改旧值；重复启动幂等。
+  const columns = new Set(db.prepare("PRAGMA table_info(convs)").all().map((r) => r.name));
+  if (!columns.has("status")) db.exec("ALTER TABLE convs ADD COLUMN status TEXT NOT NULL DEFAULT ''");
+  if (!columns.has("taskGroup")) db.exec("ALTER TABLE convs ADD COLUMN taskGroup TEXT NOT NULL DEFAULT ''");
+  if (!columns.has("tags")) db.exec("ALTER TABLE convs ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
+  if (!columns.has("workspaceRef")) db.exec("ALTER TABLE convs ADD COLUMN workspaceRef TEXT NOT NULL DEFAULT ''");
+  // 只在迁移那一次回填旧库：有可见轮次视为已完成，空对话视为待规划。
+  db.exec(
+    "UPDATE convs SET status = CASE WHEN turnCount > 0 THEN 'done' ELSE 'planning' END " +
+      "WHERE status = '' OR status IS NULL",
+  );
+
   const tx = (fn) => db.transaction(fn)();
 
   function touch(id, patch = {}) {
@@ -93,8 +120,8 @@ export function createConversationStore({
     if (!key) return { ok: false, code: "NO_ID" };
     const at = now();
     db.prepare(
-      "INSERT INTO convs (id,title,createdAt,updatedAt,workEnabled,turnCount) " +
-        "VALUES (?,?,?,?,?,0) ON CONFLICT(id) DO UPDATE SET title=excluded.title, updatedAt=excluded.updatedAt",
+      "INSERT INTO convs (id,title,createdAt,updatedAt,workEnabled,turnCount,status) " +
+        "VALUES (?,?,?,?,?,0,'planning') ON CONFLICT(id) DO UPDATE SET title=excluded.title, updatedAt=excluded.updatedAt",
     ).run(key, String(title || "新对话").slice(0, 80), Number(createdAt) || at, at, workEnabled ? 1 : 0);
     prune();
     return { ok: true };
@@ -114,6 +141,49 @@ export function createConversationStore({
     }
     touch(id, { workEnabled: !!on });
     return { ok: true };
+  }
+
+  function exists(id) {
+    return !!db.prepare("SELECT 1 FROM convs WHERE id=?").get(String(id));
+  }
+
+  /** P0-A：任务状态只接受白名单，非法值 fail-closed 且不改动原值 */
+  function setStatus(id, status) {
+    const key = String(id || "");
+    const value = String(status || "");
+    if (!exists(key)) return { ok: false, code: "NOT_FOUND" };
+    if (!STATUS_SET.has(value)) return { ok: false, code: "BAD_STATUS" };
+    db.prepare("UPDATE convs SET status=?, updatedAt=? WHERE id=?").run(value, now(), key);
+    return { ok: true, status: value };
+  }
+
+  function setTaskGroup(id, group) {
+    const key = String(id || "");
+    const value = String(group ?? "").slice(0, MAX_TASK_GROUP_CHARS);
+    if (!exists(key)) return { ok: false, code: "NOT_FOUND" };
+    db.prepare("UPDATE convs SET taskGroup=?, updatedAt=? WHERE id=?").run(value, now(), key);
+    return { ok: true, taskGroup: value };
+  }
+
+  function setTags(id, tags) {
+    const key = String(id || "");
+    if (!exists(key)) return { ok: false, code: "NOT_FOUND" };
+    if (!Array.isArray(tags)) return { ok: false, code: "BAD_TAGS" };
+    const clean = tags
+      .slice(0, MAX_TASK_TAGS)
+      .map((t) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, MAX_TASK_TAG_CHARS))
+      .filter(Boolean);
+    db.prepare("UPDATE convs SET tags=?, updatedAt=? WHERE id=?").run(JSON.stringify(clean), now(), key);
+    return { ok: true, tags: clean };
+  }
+
+  function setWorkspaceRef(id, path) {
+    const key = String(id || "");
+    const value = String(path || "");
+    if (!exists(key)) return { ok: false, code: "NOT_FOUND" };
+    if (!value || !isAbsolute(value)) return { ok: false, code: "BAD_PATH" };
+    db.prepare("UPDATE convs SET workspaceRef=?, updatedAt=? WHERE id=?").run(value, now(), key);
+    return { ok: true, workspaceName: basename(value) };
   }
 
   /** 单条可见消息追加；整条敏感 / 超长即跳过，不写残缺内容 */
@@ -192,22 +262,42 @@ export function createConversationStore({
     log(`对话历史超过 ${maxConvs} 段，已淘汰 ${extra.length} 段最旧对话`);
   }
 
-  /** 对话列表（按最近更新排序），供侧栏查看 */
-  function list() {
-    return db
+  /** 对话列表（按最近更新排序），供侧栏查看；带筛选参数时按状态/分组/标题过滤 */
+  function list({ status, group, q } = {}) {
+    const rows = db
       .prepare(
-        "SELECT id,title,createdAt,updatedAt,workEnabled,turnCount FROM convs ORDER BY updatedAt DESC",
+        "SELECT id,title,createdAt,updatedAt,workEnabled,turnCount,status,taskGroup,tags,workspaceRef " +
+          "FROM convs ORDER BY updatedAt DESC",
       )
-      .all()
-      .map((r) => ({
-        id: r.id,
-        title: r.title,
-        createdAt: Number(r.createdAt) || 0,
-        updatedAt: Number(r.updatedAt) || 0,
-        workEnabled: !!r.workEnabled,
-        messageCount: Number(r.turnCount) || 0,
-        archived: true,
-      }));
+      .all();
+    const needle = String(q || "").trim().toLowerCase();
+    return rows
+      .filter((r) => !status || r.status === String(status))
+      .filter((r) => !group || r.taskGroup === String(group))
+      .filter((r) => !needle || String(r.title || "").toLowerCase().includes(needle))
+      .map((r) => {
+        let tags = [];
+        try {
+          const parsed = JSON.parse(r.tags || "[]");
+          if (Array.isArray(parsed)) tags = parsed;
+        } catch {
+          tags = [];
+        }
+        return {
+          id: r.id,
+          title: r.title,
+          createdAt: Number(r.createdAt) || 0,
+          updatedAt: Number(r.updatedAt) || 0,
+          workEnabled: !!r.workEnabled,
+          messageCount: Number(r.turnCount) || 0,
+          status: STATUS_SET.has(r.status) ? r.status : "planning",
+          taskGroup: String(r.taskGroup || ""),
+          tags,
+          // 完整路径不出主进程；渲染层只拿得到目录名
+          workspaceName: r.workspaceRef ? basename(String(r.workspaceRef)) : "",
+          archived: r.status === "archived",
+        };
+      });
   }
 
   /** 单段对话的可见消息（回放用） */
@@ -225,6 +315,8 @@ export function createConversationStore({
       createdAt: Number(conv.createdAt) || 0,
       updatedAt: Number(conv.updatedAt) || 0,
       workEnabled: !!conv.workEnabled,
+      status: STATUS_SET.has(conv.status) ? conv.status : "planning",
+      taskGroup: String(conv.taskGroup || ""),
       turns,
     };
   }
@@ -257,6 +349,10 @@ export function createConversationStore({
     upsertConv,
     rename,
     setWork,
+    setStatus,
+    setTaskGroup,
+    setTags,
+    setWorkspaceRef,
     appendTurn,
     replaceTurns,
     list,

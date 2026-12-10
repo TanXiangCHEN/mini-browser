@@ -19,6 +19,7 @@ export function registerDocgen({
   getWin,
   BrowserWindow,
   workspace,
+  onSaved = null,
   log = () => {},
 } = {}) {
   if (!registerUiHandler) throw new Error("docgen-wire: 缺少 registerUiHandler");
@@ -59,7 +60,7 @@ export function registerDocgen({
 
   /** 统一落盘入口：UI 导出与 AI 工具共用 */
   async function save(args = {}) {
-    return service.saveDocument({
+    const r = await service.saveDocument({
       source: args.source || "迷你浏览器 AI 对话",
       title: args.title,
       content: args.content,
@@ -69,12 +70,24 @@ export function registerDocgen({
       tags: args.tags,
       printOptions: args.printOptions,
     });
+    // P0-B：产物登记是旁路。失败只记日志，不改变文档已写盘的结果。
+    if (r?.ok && typeof onSaved === "function") {
+      try {
+        await onSaved(args, r);
+      } catch (e) {
+        log("docgen: 产物登记旁路失败 " + String(e?.message || e));
+      }
+    }
+    return r;
   }
 
-  registerUiHandler("aichat:doc-export", async (args = {}) => {
+  registerUiHandler("aichat:doc-export", async (event, args = {}) => {
     try {
-      // 只接受渲染层传来的显式路径；不做任何"根据路径自动写盘"的推断
-      return await save(args);
+      // 兼容两种 registerUiHandler 形态；只接受显式路径，不做任何自动推断
+      const looksLikeInput = (v) =>
+        v && typeof v === "object" && ("targetPath" in v || "content" in v || "title" in v);
+      const input = looksLikeInput(args) ? args : looksLikeInput(event) ? event : {};
+      return await save(input);
     } catch (e) {
       return { ok: false, error: String(e?.message || e).slice(0, 200) };
     }

@@ -235,12 +235,19 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatState: () => ipcRenderer.invoke('aichat:state'),
   aiChatUsageSummary: () => ipcRenderer.invoke('aichat:usage-summary'),
   // 多对话：切换/新建/重命名/删除 + 手动压缩上下文
-  aiChatConvList: () => ipcRenderer.invoke('aichat:conv-list'),
+  aiChatConvList: (filters) => ipcRenderer.invoke('aichat:conv-list', filters || {}),
+  aiChatConvPatch: (convId, patch) =>
+    ipcRenderer.invoke('aichat:conv-patch', { convId, patch: patch || {} }),
   aiChatConvCreate: (title) => ipcRenderer.invoke('aichat:conv-create', { title }),
   aiChatConvSwitch: (convId) => ipcRenderer.invoke('aichat:conv-switch', { convId }),
   aiChatConvRename: (convId, title) => ipcRenderer.invoke('aichat:conv-rename', { convId, title }),
   aiChatConvRemove: (convId) => ipcRenderer.invoke('aichat:conv-remove', { convId }),
   aiChatConvHistory: (convId) => ipcRenderer.invoke('aichat:conv-history', { convId }),
+  aiChatArtifactList: (convId) => ipcRenderer.invoke('aichat:artifact-list', { convId }),
+  aiChatArtifactPreview: (convId, id, limit) =>
+    ipcRenderer.invoke('aichat:artifact-preview', { convId, id, limit }),
+  aiChatArtifactReview: (convId, id, action, note) =>
+    ipcRenderer.invoke('aichat:artifact-review', { convId, id, action, note }),
   aiChatRollback: (turnIndex, convId) => ipcRenderer.invoke('aichat:rollback', { turnIndex, convId }),
   aiChatCompact: (convId) => ipcRenderer.invoke('aichat:compact', { convId }),
   aiChatDistill: (payload) => ipcRenderer.invoke('aichat:distill', payload || {}),

@@ -4815,6 +4815,7 @@ ipcMain.handle("agent:copy-connect", (e) => {
 });
 
 // 内置 AI 对话与工作模式：实现与安全边界见 electron/aichat/wire.mjs
+let wbArtifacts = null; // P0-B：产物区在 setupWorkbench 之后才就绪，这里只留惰性引用
 const aiChat = registerAiChat({
   ipcMain,
   registerUiHandler,
@@ -4829,6 +4830,7 @@ const aiChat = registerAiChat({
   agentEnabled: () => !!agent?.isEnabled?.(),
   dialog,
   getWin: () => win, BrowserWindow, // docgen：隐藏窗口 + Chromium printToPDF 生成 PDF
+  artifacts: () => wbArtifacts,
 });
 
 // UI ↔ 多 AI 圆桌：所有写操作都要过可信来源校验，异常不把堆栈/密钥抛给渲染层
@@ -5033,7 +5035,7 @@ const product = registerProductivity({
 });
 void product.p3.flushOnStart();
 const scholar = setupScholar({ ipcMain, app, assertTrustedSender, aiChat, getActiveWc: () => tabViews.get(String(activeTabId))?.view?.webContents ?? null, getWcForTab: (id) => tabViews.get(String(id))?.view?.webContents ?? null });
-setupWorkbench({ ipcMain, app, assertTrustedSender, scholarService: () => scholar });
+wbArtifacts = setupWorkbench({ ipcMain, app, assertTrustedSender, scholarService: () => scholar });
 // AI 项目群自动化任务管理者：send 走 aichat failover，派单走 roundtable 内核；两者闭包懒取。
 setupManager({ ipcMain, app, assertTrustedSender, aiChat, roundtable, sendToUI, log: (m) => console.warn(m) });
 // 账号与档案：身份保险库 + 可插拔同步引擎，默认 offline（不发任何网络请求）。
