@@ -464,8 +464,10 @@ export function registerAiChat({
           cliGate,
           cliRegistry,
           // P1-B：浏览器写动作命中高风险词时投同一确认闸，用户批准后才真正执行。
-          // 闸的 run 里新增 browserAction 分支；模型只拿到 pending，不自行确认。
-          browserActionGate: ({ name, action, params, word, turnId }) => {
+          // P4-A（A2）：投递后异步等待终态（确认执行/拒绝/过期/失败），把真实结果回灌模型，
+          // 不再把 pending 当终态——模型能据结果继续下一步或如实总结。超时略大于闸过期时间，
+          // 确保 EXPIRED 终态先到；abort/pause 与等待的联动见 P4-D。
+          browserActionGate: async ({ name, action, params, word, turnId, signal }) => {
             const label = `浏览器${name === "type_text" ? "输入" : "点击"}（命中「${word}」）`;
             const submitted = cliGate.submit({
               browserAction: { action, params },
@@ -483,11 +485,23 @@ export function registerAiChat({
               argv: [name, action],
             });
             if (!submitted.ok) return submitted;
+            const terminal = await cliGate.waitTerminal(submitted.id, 330000, signal || null);
+            // P4-D：用户点「停止」时主动丢弃该 pending，避免之后点旧卡片触发幽灵执行；
+            // reject 会 emit done(ok:false) 让 UI 卡片同步成「已拒绝/已停止」。
+            if (terminal.code === "ABORTED") cliGate.reject({ id: submitted.id, reason: "用户已停止任务" });
             return {
-              ok: true,
-              pending: true,
+              ok: terminal.ok !== false,
               id: submitted.id,
-              note: "该操作需用户在面板确认，模型不能自行确认；确认后动作才会执行",
+              code: terminal.code,
+              msg: terminal.msg,
+              text: terminal.text,
+              confirmed: terminal.code !== "EXPIRED" && terminal.code !== "TIMEOUT",
+              note:
+                terminal.code === "EXPIRED" || terminal.code === "TIMEOUT"
+                  ? "用户未在限时内确认，操作未执行"
+                  : terminal.ok === false
+                    ? "用户拒绝或操作失败，未产生效果"
+                    : "用户已确认，操作已执行；请据结果继续或如实总结",
             };
           },
           // P3：工作模式交付终检——失败动作未清零却宣称完成即标 pending。

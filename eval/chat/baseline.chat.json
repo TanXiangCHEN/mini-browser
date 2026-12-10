@@ -1,8 +1,8 @@
 {
-  "generatedAt": "2026-12-10T02:46:14.640Z",
-  "casesSha256": "03c4cd781997c60cd5fda8d87248608d84ef44a2070a71a7bee0b17858927d40",
-  "total": 92,
-  "pass": 92,
+  "generatedAt": "2026-12-10T03:22:59.294Z",
+  "casesSha256": "1ea3efbfb23a1bb6f745320b6fba013974afabee091002a6272790ab4bdbdcf1",
+  "total": 100,
+  "pass": 100,
   "byGroup": {
     "repeat-read": {
       "pass": 12,
@@ -51,14 +51,18 @@
     "cooldown": {
       "pass": 8,
       "total": 8
+    },
+    "plan-progress": {
+      "pass": 8,
+      "total": 8
     }
   },
   "metrics": {
-    "duplicateRate": 0.009708737864077669,
+    "duplicateRate": 0.007874015748031496,
     "budgetHitRate": 0,
     "accuracy": 1,
-    "totalTokens": 266644,
-    "avgRounds": 1.9891304347826086
+    "totalTokens": 281497,
+    "avgRounds": 1.98
   },
   "rows": [
     {
@@ -77,7 +81,8 @@
         "endReason": "duplicate",
         "chars": 3119,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -134,7 +139,8 @@
         "endReason": "duplicate",
         "chars": 3119,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -191,7 +197,8 @@
         "endReason": "done",
         "chars": 1665,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -248,7 +255,8 @@
         "endReason": "done",
         "chars": 2045,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -305,7 +313,8 @@
         "endReason": "duplicate",
         "chars": 3119,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -362,7 +371,8 @@
         "endReason": "duplicate",
         "chars": 3227,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -424,7 +434,8 @@
         "endReason": "duplicate",
         "chars": 1921,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -481,7 +492,8 @@
         "endReason": "duplicate",
         "chars": 875,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -538,7 +550,8 @@
         "endReason": "duplicate",
         "chars": 3119,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -595,7 +608,8 @@
         "endReason": "duplicate",
         "chars": 2073,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -652,7 +666,8 @@
         "endReason": "duplicate",
         "chars": 723,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -709,7 +724,8 @@
         "endReason": "duplicate",
         "chars": 3271,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -766,7 +782,8 @@
         "endReason": "done",
         "chars": 1935,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -827,7 +844,8 @@
         "endReason": "done",
         "chars": 1793,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -888,7 +906,8 @@
         "endReason": "done",
         "chars": 1933,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -949,7 +968,8 @@
         "endReason": "done",
         "chars": 2084,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1005,7 +1025,8 @@
         "endReason": "done",
         "chars": 1793,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -1066,7 +1087,8 @@
         "endReason": "done",
         "chars": 1933,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -1127,7 +1149,8 @@
         "endReason": "done",
         "chars": 1935,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 1,
@@ -1188,7 +1211,8 @@
         "endReason": "done",
         "chars": 1942,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1244,7 +1268,8 @@
         "endReason": "done",
         "chars": 3146,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1301,7 +1326,8 @@
         "endReason": "done",
         "chars": 3146,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1358,7 +1384,8 @@
         "endReason": "done",
         "chars": 5023,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 3,
@@ -1420,7 +1447,8 @@
         "endReason": "done",
         "chars": 3146,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1477,7 +1505,8 @@
         "endReason": "done",
         "chars": 3146,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1510,7 +1539,7 @@
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -1534,7 +1563,8 @@
         "endReason": "done",
         "chars": 5023,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 3,
@@ -1596,7 +1626,8 @@
         "endReason": "done",
         "chars": 3146,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1653,7 +1684,8 @@
         "endReason": "done",
         "chars": 3146,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -1710,7 +1742,8 @@
         "endReason": "done",
         "chars": 1662,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1767,7 +1800,8 @@
         "endReason": "done",
         "chars": 1589,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1824,7 +1858,8 @@
         "endReason": "duplicate",
         "chars": 3170,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -1886,7 +1921,8 @@
         "endReason": "done",
         "chars": 1664,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -1943,7 +1979,8 @@
         "endReason": "done",
         "chars": 1588,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -2000,7 +2037,8 @@
         "endReason": "done",
         "chars": 1657,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -2057,7 +2095,8 @@
         "endReason": "done",
         "chars": 1588,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -2114,7 +2153,8 @@
         "endReason": "done",
         "chars": 1664,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -2161,105 +2201,6 @@
       "ok": true,
       "failures": [],
       "stats": {
-        "tools": 2,
-        "diskReads": 2,
-        "cacheHits": 0,
-        "repeatSkips": 0,
-        "failed": 0,
-        "rounds": 2,
-        "budget": 6,
-        "endReason": "abort",
-        "chars": 3146,
-        "gates": 0,
-        "modelIndexReads": 1
-      },
-      "requests": 2,
-      "lastEvidence": 1,
-      "requestLog": [
-        {
-          "n": 1,
-          "kind": "calls",
-          "withTools": true
-        },
-        {
-          "n": 2,
-          "kind": "calls",
-          "withTools": true
-        }
-      ],
-      "answer": "",
-      "tokens": {
-        "prompt": 1153,
-        "completion": 0
-      },
-      "traceSample": {
-        "type": "tool_trace",
-        "round": 1,
-        "budget": 6,
-        "tool": "workspace_read",
-        "argHash": "workspace_read:dd69097e6e",
-        "target": "doc.md",
-        "ms": 0,
-        "source": "call",
-        "cached": false,
-        "ok": true,
-        "code": "OK",
-        "chars": 1535
-      }
-    },
-    {
-      "id": "UA-02",
-      "group": "user-abort",
-      "ok": true,
-      "failures": [],
-      "stats": {
-        "tools": 1,
-        "diskReads": 1,
-        "cacheHits": 0,
-        "repeatSkips": 0,
-        "failed": 0,
-        "rounds": 1,
-        "budget": 6,
-        "endReason": "abort",
-        "chars": 1535,
-        "gates": 0,
-        "modelIndexReads": 1
-      },
-      "requests": 1,
-      "lastEvidence": 0,
-      "requestLog": [
-        {
-          "n": 1,
-          "kind": "calls",
-          "withTools": true
-        }
-      ],
-      "answer": "",
-      "tokens": {
-        "prompt": 347,
-        "completion": 0
-      },
-      "traceSample": {
-        "type": "tool_trace",
-        "round": 1,
-        "budget": 6,
-        "tool": "workspace_read",
-        "argHash": "workspace_read:dd69097e6e",
-        "target": "doc.md",
-        "ms": 0,
-        "source": "call",
-        "cached": false,
-        "ok": true,
-        "code": "OK",
-        "chars": 1535
-      }
-    },
-    {
-      "id": "UA-03",
-      "group": "user-abort",
-      "ok": true,
-      "failures": [],
-      "stats": {
         "tools": 3,
         "diskReads": 2,
         "cacheHits": 1,
@@ -2270,7 +2211,8 @@
         "endReason": "abort",
         "chars": 4730,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -2312,7 +2254,7 @@
       }
     },
     {
-      "id": "UA-04",
+      "id": "UA-02",
       "group": "user-abort",
       "ok": true,
       "failures": [],
@@ -2327,18 +2269,14 @@
         "endReason": "abort",
         "chars": 1535,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 1,
       "lastEvidence": 0,
       "requestLog": [
         {
           "n": 1,
-          "kind": "calls",
-          "withTools": true
-        },
-        {
-          "n": 2,
           "kind": "calls",
           "withTools": true
         }
@@ -2364,6 +2302,94 @@
       }
     },
     {
+      "id": "UA-03",
+      "group": "user-abort",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 2,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "abort",
+        "chars": 3146,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 0
+      },
+      "requests": 2,
+      "lastEvidence": 1,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        }
+      ],
+      "answer": "",
+      "tokens": {
+        "prompt": 1153,
+        "completion": 0
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "UA-04",
+      "group": "user-abort",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 0,
+        "diskReads": 0,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 0,
+        "budget": 6,
+        "endReason": "abort",
+        "chars": 0,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 0
+      },
+      "requests": 1,
+      "lastEvidence": 0,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        }
+      ],
+      "answer": "",
+      "tokens": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "traceSample": null
+    },
+    {
       "id": "UA-05",
       "group": "user-abort",
       "ok": true,
@@ -2379,10 +2405,11 @@
         "endReason": "abort",
         "chars": 3146,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
-      "requests": 2,
-      "lastEvidence": 1,
+      "requests": 3,
+      "lastEvidence": 2,
       "requestLog": [
         {
           "n": 1,
@@ -2391,6 +2418,11 @@
         },
         {
           "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
           "kind": "calls",
           "withTools": true
         }
@@ -2431,7 +2463,8 @@
         "endReason": "abort",
         "chars": 1535,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 1,
       "lastEvidence": 0,
@@ -2478,7 +2511,8 @@
         "endReason": "no-tools",
         "chars": 0,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2512,7 +2546,8 @@
         "endReason": "no-tools",
         "chars": 0,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2546,7 +2581,8 @@
         "endReason": "no-tools",
         "chars": 0,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2580,7 +2616,8 @@
         "endReason": "no-tools",
         "chars": 0,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2614,7 +2651,8 @@
         "endReason": "no-tools",
         "chars": 0,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2648,7 +2686,8 @@
         "endReason": "no-tools",
         "chars": 0,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -2682,7 +2721,8 @@
         "endReason": "budget",
         "chars": 1535,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 1,
@@ -2734,7 +2774,8 @@
         "endReason": "budget",
         "chars": 3146,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 2,
@@ -2791,7 +2832,8 @@
         "endReason": "budget",
         "chars": 5023,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 3,
@@ -2853,7 +2895,8 @@
         "endReason": "budget",
         "chars": 5216,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 5,
       "lastEvidence": 3,
@@ -2920,7 +2963,8 @@
         "endReason": "budget",
         "chars": 5423,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 6,
       "lastEvidence": 3,
@@ -2992,7 +3036,8 @@
         "endReason": "budget",
         "chars": 5760,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 7,
       "lastEvidence": 4,
@@ -3069,7 +3114,8 @@
         "endReason": "done",
         "chars": 130,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -3120,7 +3166,8 @@
         "endReason": "done",
         "chars": 97,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -3171,7 +3218,8 @@
         "endReason": "done",
         "chars": 130,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -3222,7 +3270,8 @@
         "endReason": "done",
         "chars": 97,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -3273,7 +3322,8 @@
         "endReason": "done",
         "chars": 130,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -3324,7 +3374,8 @@
         "endReason": "done",
         "chars": 97,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 0,
@@ -3375,7 +3426,8 @@
         "endReason": "done",
         "chars": 1595,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -3431,7 +3483,8 @@
         "endReason": "done",
         "chars": 1607,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -3487,7 +3540,8 @@
         "endReason": "done",
         "chars": 1619,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -3543,7 +3597,8 @@
         "endReason": "done",
         "chars": 1631,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -3599,7 +3654,8 @@
         "endReason": "done",
         "chars": 1643,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -3655,7 +3711,8 @@
         "endReason": "done",
         "chars": 1655,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -3711,7 +3768,8 @@
         "endReason": "done",
         "chars": 1619,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -3767,7 +3825,8 @@
         "endReason": "done",
         "chars": 1619,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 1
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -3821,9 +3880,10 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1561,
+        "chars": 1574,
         "gates": 1,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -3846,7 +3906,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1617,
+        "prompt": 1625,
         "completion": 1420
       },
       "traceSample": {
@@ -3860,7 +3920,7 @@
         "cached": false,
         "ok": true,
         "code": "OK",
-        "chars": 26
+        "chars": 39
       }
     },
     {
@@ -3877,9 +3937,10 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1565,
+        "chars": 1578,
         "gates": 1,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -3902,7 +3963,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1623,
+        "prompt": 1631,
         "completion": 1420
       },
       "traceSample": {
@@ -3916,7 +3977,7 @@
         "cached": false,
         "ok": true,
         "code": "OK",
-        "chars": 30
+        "chars": 43
       }
     },
     {
@@ -3933,9 +3994,10 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1561,
+        "chars": 1574,
         "gates": 1,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -3958,7 +4020,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1617,
+        "prompt": 1625,
         "completion": 1420
       },
       "traceSample": {
@@ -3972,7 +4034,7 @@
         "cached": false,
         "ok": true,
         "code": "OK",
-        "chars": 26
+        "chars": 39
       }
     },
     {
@@ -3989,9 +4051,10 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1565,
+        "chars": 1578,
         "gates": 1,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -4014,7 +4077,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1623,
+        "prompt": 1631,
         "completion": 1420
       },
       "traceSample": {
@@ -4028,7 +4091,7 @@
         "cached": false,
         "ok": true,
         "code": "OK",
-        "chars": 30
+        "chars": 43
       }
     },
     {
@@ -4045,9 +4108,10 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1561,
+        "chars": 1574,
         "gates": 1,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -4070,7 +4134,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1617,
+        "prompt": 1625,
         "completion": 1420
       },
       "traceSample": {
@@ -4084,7 +4148,7 @@
         "cached": false,
         "ok": true,
         "code": "OK",
-        "chars": 26
+        "chars": 39
       }
     },
     {
@@ -4101,9 +4165,10 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1565,
+        "chars": 1578,
         "gates": 1,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -4126,7 +4191,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1623,
+        "prompt": 1631,
         "completion": 1420
       },
       "traceSample": {
@@ -4140,7 +4205,7 @@
         "cached": false,
         "ok": true,
         "code": "OK",
-        "chars": 30
+        "chars": 43
       }
     },
     {
@@ -4157,9 +4222,10 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1561,
+        "chars": 1574,
         "gates": 1,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -4182,7 +4248,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1617,
+        "prompt": 1625,
         "completion": 1420
       },
       "traceSample": {
@@ -4196,7 +4262,7 @@
         "cached": false,
         "ok": true,
         "code": "OK",
-        "chars": 26
+        "chars": 39
       }
     },
     {
@@ -4213,9 +4279,10 @@
         "rounds": 2,
         "budget": 6,
         "endReason": "done",
-        "chars": 1565,
+        "chars": 1578,
         "gates": 1,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 3,
       "lastEvidence": 1,
@@ -4238,7 +4305,7 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1623,
+        "prompt": 1631,
         "completion": 1420
       },
       "traceSample": {
@@ -4252,7 +4319,7 @@
         "cached": false,
         "ok": true,
         "code": "OK",
-        "chars": 30
+        "chars": 43
       }
     },
     {
@@ -4271,7 +4338,8 @@
         "endReason": "duplicate",
         "chars": 3227,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -4333,7 +4401,8 @@
         "endReason": "duplicate",
         "chars": 3227,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -4395,7 +4464,8 @@
         "endReason": "duplicate",
         "chars": 3227,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -4457,7 +4527,8 @@
         "endReason": "duplicate",
         "chars": 3227,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -4519,7 +4590,8 @@
         "endReason": "duplicate",
         "chars": 3227,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -4581,7 +4653,8 @@
         "endReason": "duplicate",
         "chars": 3227,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -4643,7 +4716,8 @@
         "endReason": "duplicate",
         "chars": 3227,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -4705,7 +4779,8 @@
         "endReason": "duplicate",
         "chars": 3227,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 4,
       "lastEvidence": 2,
@@ -4767,7 +4842,8 @@
         "endReason": "done",
         "chars": 1535,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 1,
@@ -4819,7 +4895,8 @@
         "endReason": "done",
         "chars": 1535,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 1,
@@ -4871,7 +4948,8 @@
         "endReason": "done",
         "chars": 1535,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 1,
@@ -4923,7 +5001,8 @@
         "endReason": "done",
         "chars": 1535,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 1,
@@ -4975,7 +5054,8 @@
         "endReason": "done",
         "chars": 1535,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 1,
@@ -5027,7 +5107,8 @@
         "endReason": "done",
         "chars": 1535,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 1,
@@ -5079,7 +5160,8 @@
         "endReason": "done",
         "chars": 1535,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 1,
@@ -5131,7 +5213,8 @@
         "endReason": "done",
         "chars": 1535,
         "gates": 0,
-        "modelIndexReads": 1
+        "modelIndexReads": 1,
+        "planProgress": 0
       },
       "requests": 2,
       "lastEvidence": 1,
@@ -5165,6 +5248,462 @@
         "ok": true,
         "code": "OK",
         "chars": 1535
+      }
+    },
+    {
+      "id": "PP-01",
+      "group": "plan-progress",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 2,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 706,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 2
+      },
+      "requests": 3,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1497,
+        "completion": 395
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:f618bfc205",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 84
+      }
+    },
+    {
+      "id": "PP-02",
+      "group": "plan-progress",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 2,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 706,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 2
+      },
+      "requests": 3,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1497,
+        "completion": 395
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:f618bfc205",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 84
+      }
+    },
+    {
+      "id": "PP-03",
+      "group": "plan-progress",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 2,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 706,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 2
+      },
+      "requests": 3,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1497,
+        "completion": 395
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:f618bfc205",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 84
+      }
+    },
+    {
+      "id": "PP-04",
+      "group": "plan-progress",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 2,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 706,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 2
+      },
+      "requests": 3,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1497,
+        "completion": 395
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:f618bfc205",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 84
+      }
+    },
+    {
+      "id": "PP-05",
+      "group": "plan-progress",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 2,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 706,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 2
+      },
+      "requests": 3,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1497,
+        "completion": 395
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:f618bfc205",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 84
+      }
+    },
+    {
+      "id": "PP-06",
+      "group": "plan-progress",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 2,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 706,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 2
+      },
+      "requests": 3,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1497,
+        "completion": 395
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:f618bfc205",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 84
+      }
+    },
+    {
+      "id": "PP-07",
+      "group": "plan-progress",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 2,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 706,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 2
+      },
+      "requests": 3,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1497,
+        "completion": 395
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:f618bfc205",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 84
+      }
+    },
+    {
+      "id": "PP-08",
+      "group": "plan-progress",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 2,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "done",
+        "chars": 706,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 2
+      },
+      "requests": 3,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "text",
+          "withTools": true
+        }
+      ],
+      "answer": "答案:doc.md@0·········································································································································································",
+      "tokens": {
+        "prompt": 1497,
+        "completion": 395
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "round": 1,
+        "budget": 6,
+        "tool": "plan",
+        "argHash": "plan:f618bfc205",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 84
       }
     }
   ]

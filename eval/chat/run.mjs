@@ -252,6 +252,18 @@ async function runCase(c) {
       if (Array.isArray(planEv?.steps) && planEv.steps.some((s) => String(s).length > 60))
         failures.push('plan 步骤超 60 字');
     }
+    // P4-C：plan-progress 的 stepIndex 必须递增且不越界
+    if (c.expect.planProgress != null) {
+      const prog = events.filter((e) => e.type === 'plan-progress');
+      if (prog.length !== c.expect.planProgress)
+        failures.push(`planProgress count: want ${c.expect.planProgress}, got ${prog.length}`);
+      const idxs = prog.map((e) => Number(e.stepIndex));
+      for (let k = 1; k < idxs.length; k++) {
+        if (idxs[k] < idxs[k - 1]) failures.push(`planProgress stepIndex 回退: ${idxs.join(',')}`);
+      }
+      if (prog.some((e) => !Number.isInteger(e.stepIndex) || e.stepIndex < 0))
+        failures.push('planProgress stepIndex 非法');
+    }
     // P1-B：风险动作投递闸的次数
     if (c.expect.gates != null && counters.gates !== c.expect.gates)
       failures.push(`gates: want ${c.expect.gates}, got ${c.expect.gates}`);
@@ -285,6 +297,7 @@ async function runCase(c) {
         chars: st.chars,
         gates: counters.gates,
         modelIndexReads: counters.modelIndexReads,
+        planProgress: events.filter((e) => e.type === 'plan-progress').length,
       },
       requests: requestCount,
       lastEvidence,

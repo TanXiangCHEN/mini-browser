@@ -240,6 +240,26 @@ async function main() {
   );
   console.log(`[build] 构建序号 buildSeq=${nextSeq}（上一次 ${nextSeq - 1}）`);
 
+  // P4-F：版本漂移防复发。version-meta.json 是被 git 跟踪的真相源，每次出包都会重写到这里；
+  // 若构建后相对 HEAD 有未提交改动，醒目提示「必须随包提交」，否则下次 update:check 必漂移。
+  // 只检测 + 提示，绝不自动 git add/commit（外部动作由用户决定，符合安全边界）。
+  try {
+    const rel = 'electron/version-meta.json';
+    const diff = spawnSync('git', ['diff', '--quiet', 'HEAD', '--', rel], {
+      cwd: ROOT,
+      encoding: 'utf8',
+    });
+    if (diff.status === 1) {
+      console.warn(
+        `\n[build] ⚠ 版本元数据 ${rel} 已随本次出包更新但尚未提交。` +
+          `\n[build]   请务必随包一并 commit，否则源码版本停在旧版、update:check 将漂移。` +
+          `\n[build]   例：git add ${rel} && git commit -m "build: ${version} 版本元数据"\n`,
+      );
+    }
+  } catch {
+    // 非 git 环境 / git 不可用：静默跳过，不阻断构建
+  }
+
   const before = exeSnapshot();
   // 版本号必须在 electron-builder 读 package.json 之前就位；结束后同步还原
   await withPackageVersion(

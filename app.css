@@ -6008,6 +6008,30 @@ body.ai-chat-fullscreen .ai-history__fold {
   line-height: 1.7;
   word-break: break-word;
 }
+/* P4-C：计划步骤进度——当前步高亮、完成打勾、失败标红 */
+.ai-plan__list li {
+  transition: color 0.15s ease, opacity 0.15s ease;
+}
+.ai-plan__list li::marker {
+  color: var(--text-3, var(--muted));
+}
+.ai-plan__list li.is-current {
+  color: var(--accent);
+  font-weight: 600;
+}
+.ai-plan__list li.is-done {
+  color: var(--text-3, var(--muted));
+  opacity: 0.85;
+}
+.ai-plan__list li.is-done::marker {
+  color: var(--ok, var(--accent));
+}
+.ai-plan__list li.is-fail {
+  color: var(--danger);
+}
+.ai-plan__list li.is-fail::marker {
+  color: var(--danger);
+}
 
 /* CLI-Anything P2：本机写操作确认卡片 */
 .ai-confirm {

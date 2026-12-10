@@ -304,6 +304,26 @@ for (let i = 1; i <= 8; i++) {
   });
 }
 
+// ---- P4-C plan-progress：工具执行后计划步骤逐格推进（stepIndex 递增） ----
+for (let i = 1; i <= 8; i++) {
+  const steps = Array.from({ length: 3 }, (_, k) => `第${k + 1}步：核对文件${k + 1}`);
+  add(`PP-${String(i).padStart(2, '0')}`, 'plan-progress', `计划进度推进 ${i}`, {
+    files: files('doc.md', 'notes.md'),
+    script: [
+      calls({ name: 'plan', args: { steps } }),
+      calls(read('doc.md', 0, 200), read('notes.md', 0, 200)),
+      { kind: 'text', text: answer },
+    ],
+    expect: {
+      tools: 3,
+      diskReads: 2,
+      planSteps: 3,
+      planProgress: 2,
+      budgetInSystem: true,
+    },
+  });
+}
+
 const lines = cases.map((c) => JSON.stringify(c));
 writeFileSync(OUT, lines.join('\n') + '\n', 'utf8');
 console.log(

@@ -5106,6 +5106,179 @@ check('P3 终检：失败动作宣称完成才算 pending，正常交付不误�
   if (!session.includes('type: "delivery"')) throw new Error('未推终检事件');
 });
 
+// ==================== P4-A：风险闸终态回灌（A2） ====================
+await acheck('P4-A waitTerminal：确认执行 / 拒绝 / 超时 三种终态都回灌真实结果', async () => {
+  const gate = createCliGate({
+    run: async (task) => ({ ok: true, action: task?.browserAction?.action }),
+    multiQueue: true,
+    strictMismatch: true,
+    // 本测试聚焦 waitTerminal 终态回灌，不开 token 闸（token 行为由 cli:check 覆盖）
+    now: () => Date.now(),
+  });
+
+  // 1) 提交 → pending；确认 → waitTerminal 拿到执行终态
+  const s1 = gate.submit({
+    browserAction: { action: 'click', params: { ref: 1 } },
+    cmd: 'click',
+    cmdText: '浏览器点击',
+    app: 'browser',
+    mutating: true,
+  });
+  if (!s1.ok || !s1.pending) throw new Error('submit 未进 pending');
+  const waiting1 = gate.waitTerminal(s1.id, 1000);
+  const c1 = gate.confirm({ id: s1.id, approve: true, origin: 'test' });
+  const t1 = await waiting1;
+  await c1;
+  if (!t1.ok || t1.id !== s1.id) throw new Error('确认后终态未回灌 ok');
+
+  // 2) 拒绝 → waitTerminal 拿到 ok:false
+  const s2 = gate.submit({
+    browserAction: { action: 'click', params: { ref: 2 } },
+    cmd: 'click',
+    cmdText: '浏览器点击2',
+    app: 'browser',
+    mutating: true,
+  });
+  const waiting2 = gate.waitTerminal(s2.id, 1000);
+  gate.reject({ id: s2.id, reason: '测试拒绝' });
+  const t2 = await waiting2;
+  if (t2.ok !== false) throw new Error('拒绝后终态应为 ok:false');
+
+  // 3) 超时 → waitTerminal 明确 TIMEOUT，不误报成功
+  const s3 = gate.submit({
+    browserAction: { action: 'type_text', params: { value: 'x' } },
+    cmd: 'type_text',
+    cmdText: '浏览器输入',
+    app: 'browser',
+    mutating: true,
+  });
+  const t3 = await gate.waitTerminal(s3.id, 15);
+  if (t3.ok !== false || t3.code !== 'TIMEOUT') throw new Error('超时终态应为 TIMEOUT');
+
+  // 4) 已终态后再等 → 立即返回同一结果（幂等）
+  const t4 = await gate.waitTerminal(s1.id, 1000);
+  if (!t4.ok) throw new Error('已终态重复等待应返回同样结果');
+});
+
+check('P4-A 接线：gate 暴露 waitTerminal，wire 投递后等待终态，session 回灌字段', () => {
+  const gate = read('electron/cli/gate.mjs');
+  if (!gate.includes('function waitTerminal')) throw new Error('gate 未实现 waitTerminal');
+  if (!/waitTerminal,/.test(gate)) throw new Error('gate 未暴露 waitTerminal');
+  if (!gate.includes('waiters.get(key)')) throw new Error('waitTerminal 未复用 waiters');
+
+  const wire = read('electron/aichat/wire.mjs');
+  if (!wire.includes('await cliGate.waitTerminal('))
+    throw new Error('browserActionGate 未等待终态');
+  if (!wire.includes('confirmed:')) throw new Error('wire 未回灌 confirmed 判定');
+  // 只检查 browserActionGate 函数体：从标记到 workFinalCheck 之间不应再有 pending 当终态
+  const bag = wire.slice(
+    wire.indexOf('browserActionGate:'),
+    wire.indexOf('workFinalCheck:'),
+  );
+  if (bag.includes('pending: true')) throw new Error('browserActionGate 仍把 pending 当终态返回');
+
+  const session = read('electron/aichat/session.mjs');
+  for (const f of ['code', 'msg', 'confirmed', 'note']) {
+    if (!new RegExp(`click: \\[[^\\]]*${f}`).test(session))
+      throw new Error('click 结果白名单缺 ' + f);
+  }
+  if (!session.includes('return await deps.browserActionGate'))
+    throw new Error('session 未 await 闸结果');
+});
+
+// ==================== P4-D：pause 不解除闸等待，stop(abort) 解除 ====================
+await acheck('P4-D waitTerminal：abort 立即解除等待并回 ABORTED，不留 waiter', async () => {
+  const gate = createCliGate({
+    run: async () => ({ ok: true }),
+    multiQueue: true,
+    now: () => Date.now(),
+  });
+  const ac = new AbortController();
+  const s = gate.submit({
+    browserAction: { action: 'click', params: {} },
+    cmd: 'click',
+    cmdText: '点击',
+    app: 'browser',
+    mutating: true,
+  });
+  const waiting = gate.waitTerminal(s.id, 60000, ac.signal);
+  ac.abort();
+  const t = await waiting;
+  if (t.ok !== false || t.code !== 'ABORTED') throw new Error('abort 未回 ABORTED 终态');
+  // 已 abort 的 signal 再等应立即返回，不挂起
+  const again = await gate.waitTerminal(s.id, 60000, ac.signal);
+  if (again.code !== 'ABORTED') throw new Error('已 abort signal 未立即返回');
+});
+
+check('P4-D 接线：session 传 abort signal，pause 不解除，abort 丢弃 pending', () => {
+  const gate = read('electron/cli/gate.mjs');
+  if (!gate.includes('function waitTerminal(id, timeoutMs = 5 * 60 * 1000, signal = null)'))
+    throw new Error('waitTerminal 未接收 signal');
+  if (!gate.includes('signal.addEventListener("abort"'))
+    throw new Error('waitTerminal 未监听 abort');
+  if (!gate.includes('typeof w.cleanup === "function"'))
+    throw new Error('settle 未清理 abort listener');
+
+  const session = read('electron/aichat/session.mjs');
+  if (!session.includes('signal: abortCtrl?.signal || null'))
+    throw new Error('session 未把 abort signal 传给闸');
+
+  const wire = read('electron/aichat/wire.mjs');
+  if (!wire.includes('cliGate.waitTerminal(submitted.id, 330000, signal || null)'))
+    throw new Error('wire 未把 signal 传给 waitTerminal');
+  if (!wire.includes('terminal.code === "ABORTED"'))
+    throw new Error('abort 未丢弃 pending');
+});
+
+// ==================== P4-B：确认卡片分来源措辞 ====================
+check('P4-B 确认卡片：浏览器写动作显示「网页操作」而非「本机命令」', () => {
+  const app = read('app.js');
+  const confirmRow = app.slice(
+    app.indexOf("if (entry.kind === 'confirm')"),
+    app.indexOf("if (entry.kind === 'notice' || entry.kind === 'error')"),
+  );
+  if (!confirmRow.includes("entry.source === 'browser'"))
+    throw new Error('未区分 browser 来源');
+  if (!confirmRow.includes("isBrowser ? '网页操作' : '本机命令'"))
+    throw new Error('browser 卡片仍显示「本机命令」');
+  if (!confirmRow.includes("'高风险网页操作'"))
+    throw new Error('browser 卡片缺专属能力标签');
+});
+
+// ==================== P4-C：plan 步骤进度推进 ====================
+check('P4-C 接线：session 推进 plan-progress，UI 高亮当前/完成/失败步', () => {
+  const session = read('electron/aichat/session.mjs');
+  if (!session.includes('function advancePlan')) throw new Error('session 未实现 advancePlan');
+  if (!session.includes('type: "plan-progress"')) throw new Error('未推 plan-progress 事件');
+  if ((session.match(/advancePlan\(ok\)/g) || []).length < 1)
+    throw new Error('成功分支未推进进度');
+  if (!session.includes("if (call.name !== \"plan\") advancePlan(false)"))
+    throw new Error('失败分支未推进进度');
+  if (!session.includes('planState = { steps: [], index: 0 }; // P4-C'))
+    throw new Error('回合开始未重置计划进度');
+
+  const app = read('app.js');
+  if (!app.includes("ev.type === 'plan-progress'")) throw new Error('UI 未处理 plan-progress');
+  if (!app.includes('li.className = \'is-current\'')) throw new Error('当前步未高亮');
+  if (!app.includes('li.className = \'is-done\'')) throw new Error('完成步未打勾');
+  if (!app.includes('li.className = \'is-fail\'')) throw new Error('失败步未标红');
+});
+
+// ==================== P4-F：版本漂移防复发 ====================
+check('P4-F build 出包后检测 version-meta 未提交并告警（不自动 git 操作）', () => {
+  const build = read('scripts/build.mjs');
+  if (!build.includes("git', ['diff', '--quiet', 'HEAD', '--', rel]"))
+    throw new Error('build 未检测 version-meta 未提交改动');
+  if (!build.includes('请务必随包一并 commit'))
+    throw new Error('build 未给出提交告警');
+  if (/git\s*',\s*\['add'/.test(build.slice(build.indexOf('P4-F'), build.indexOf('P4-F') + 900)))
+    throw new Error('build 不应自动 git add（外部动作由用户决定）');
+  // 真相源本身仍被跟踪（未被 gitignore 误伤）
+  const ignore = read('.gitignore');
+  if (/(^|\n)electron\/version-meta\.json/.test(ignore))
+    throw new Error('version-meta 不应被 gitignore');
+});
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);
 if (failures.length) {
   console.log('失败项：' + failures.join('；'));

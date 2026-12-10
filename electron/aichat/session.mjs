@@ -474,8 +474,20 @@ function pickTarget(a) {
  */
 const TOOL_FIELDS = {
   navigate: ["ok", "url", "tabId", "title"],
-  click: ["ok", "ref", "tag", "name", "sensitive"],
-  type_text: ["ok", "name", "length", "value", "sensitive"],
+  // P4-A：写动作命中风险词后经闸等待终态，这些字段必须回灌模型，否则模型不知道用户确认结果。
+  click: ["ok", "ref", "tag", "name", "sensitive", "code", "msg", "confirmed", "note", "id"],
+  type_text: [
+    "ok",
+    "name",
+    "length",
+    "value",
+    "sensitive",
+    "code",
+    "msg",
+    "confirmed",
+    "note",
+    "id",
+  ],
   press: ["ok"],
   scroll: ["ok", "direction", "amount"],
   wait: ["ok", "found", "selector", "waited"],
@@ -1058,6 +1070,9 @@ export function createAiChatSession(deps = {}) {
   let workEnabled = false; // 工作模式：默认关，只能 UI 开启
   let paused = false; // P1-C：暂停只在轮次/工具之间生效，不中断在途 HTTP
   let pauseWaiters = []; // resume 时逐个放行等待中的轮次
+  // P4-C：计划进度。plan 工具写入步骤后，每执行一个工具推进一格（启发式：工具与步骤无显式绑定），
+  // 只给用户「走到第几步」的感知，不烧额外 token、不改变模型推理。
+  let planState = { steps: [], index: 0 };
   let abortCtrl = null;
   const linkedTabs = new Map(); // tabId -> { title, url }：本轮对话读过/操作过的网页
   const failures = new Map(); // 失败动作签名 -> 次数：防止模型对同一个错误反复重试烧 token
@@ -1173,6 +1188,20 @@ export function createAiChatSession(deps = {}) {
     messages = messages.slice(cut);
   }
 
+  /** P4-C：推进计划进度——每执行一个工具标记当前步完成，再指向下一步；步数用尽后停在末步。 */
+  function advancePlan(ok) {
+    if (!planState.steps.length) return;
+    const done = Math.min(planState.index, planState.steps.length - 1);
+    emit({
+      type: "plan-progress",
+      stepIndex: done,
+      status: ok === false ? "fail" : "done",
+      total: planState.steps.length,
+      turnId: currentTurnId,
+    });
+    planState.index = Math.min(planState.index + 1, planState.steps.length);
+  }
+
   async function runTool(call) {
     if (call.name === "plan") {
       const raw = Array.isArray(call.args?.steps) ? call.args.steps : [];
@@ -1181,6 +1210,7 @@ export function createAiChatSession(deps = {}) {
         .map((s) => String(s ?? "").trim().slice(0, PLAN_STEP_CHARS))
         .filter(Boolean);
       // 纯记录：推给 UI 渲染计划清单，不碰动作层；模型拿回确认结果继续走流程。
+      planState = { steps, index: 0 };
       emit({ type: "plan", steps, turnId: currentTurnId });
       return { ok: true, steps, note: "计划已记录并展示给用户，按步骤执行" };
     }
@@ -1263,6 +1293,8 @@ export function createAiChatSession(deps = {}) {
         params,
         word: risk.word,
         turnId: currentTurnId,
+        // P4-D：用户点「停止」时解除闸等待；pause 不解除（已投递动作仍可确认）。
+        signal: abortCtrl?.signal || null,
       });
     }
     const p = Promise.resolve(deps.runAction(action, params, {}));
@@ -1391,6 +1423,7 @@ export function createAiChatSession(deps = {}) {
     stats.budget = budget;
     let roundsRun = 0;
     let endReason = "done";
+    planState = { steps: [], index: 0 }; // P4-C：每个回合独立计划进度，不残留上一轮
 
     running = true;
     currentTurnId = "t" + Date.now().toString(36) + "-" + (++turnSeq).toString(36);
@@ -1732,6 +1765,7 @@ export function createAiChatSession(deps = {}) {
               chars: String(payload).length,
             });
             emit({ type: "action", phase: "ok", title });
+            if (call.name !== "plan") advancePlan(ok); // plan 是规划步，不占执行进度
           } catch (e) {
             const msg = String(e?.message || e);
             failures.set(key, (failures.get(key) || 0) + 1);
@@ -1752,6 +1786,7 @@ export function createAiChatSession(deps = {}) {
               chars: payload.length,
             });
             emit({ type: "action", phase: "fail", title, detail: clipText(msg, 80) });
+            if (call.name !== "plan") advancePlan(false);
           }
           messages.push({ role: "tool", tool_call_id: call.id, content: payload });
         }

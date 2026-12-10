@@ -16218,9 +16218,16 @@ function aiChatNode(entry) {
     row.appendChild(title);
     const list = document.createElement('ol');
     list.className = 'ai-plan__list';
-    for (const s of Array.isArray(entry.steps) ? entry.steps : []) {
+    const steps = Array.isArray(entry.steps) ? entry.steps : [];
+    const progress = Array.isArray(entry.progress) ? entry.progress : [];
+    for (let i = 0; i < steps.length; i++) {
       const li = document.createElement('li');
-      li.textContent = String(s).slice(0, 60);
+      const state = progress[i] || 'pending';
+      if (state === 'done') li.className = 'is-done';
+      else if (state === 'fail') li.className = 'is-fail';
+      else if (i === progress.findIndex((p) => p === 'pending')) li.className = 'is-current';
+      const mark = state === 'done' ? '✓ ' : state === 'fail' ? '✗ ' : '';
+      li.textContent = mark + String(steps[i]).slice(0, 60);
       list.appendChild(li);
     }
     row.appendChild(list);
@@ -16266,13 +16273,18 @@ function aiChatNode(entry) {
             : entry.ok === false
               ? '已拒绝 / 失败'
               : '已执行';
+    // P4-B：浏览器写动作复用同一确认闸，但措辞不能叫「本机命令」——用户点的是网页按钮/输入。
+    const isBrowser = entry.source === 'browser';
     const head = document.createElement('div');
     head.className = 'ai-confirm__head';
-    head.textContent = icon + ' 本机命令 · ' + status;
+    head.textContent = icon + ' ' + (isBrowser ? '网页操作' : '本机命令') + ' · ' + status;
     const level = document.createElement('span');
     level.className = 'ai-confirm__level';
     level.textContent =
-      (capText[cap] || (write ? '写入' : '只读')) + (entry.escalated ? ' · 已升级' : '');
+      (isBrowser
+        ? '高风险网页操作'
+        : capText[cap] || (write ? '写入' : '只读')) +
+      (entry.escalated ? ' · 已升级' : '');
     head.appendChild(level);
     if ((entry.source && entry.source !== 'local') || (entry.origin && entry.origin !== 'ui')) {
       const origin = document.createElement('span');
@@ -19897,9 +19909,26 @@ function handleAiChatEvent(ev) {
   }
   if (ev.type === 'plan') {
     // P1-A：模型列出的步骤清单，渲染成可见计划卡（只展示，不干预执行）
+    // P4-C：附 progress 数组，随 plan-progress 事件逐步骤更新高亮/打勾。
     if (!ev.convId || ev.convId === aiChatActiveId) {
-      pushAiChatEntry({ kind: 'plan', steps: Array.isArray(ev.steps) ? ev.steps.slice(0, 6) : [] });
+      const steps = Array.isArray(ev.steps) ? ev.steps.slice(0, 6) : [];
+      pushAiChatEntry({
+        kind: 'plan',
+        steps,
+        progress: steps.map(() => 'pending'),
+      });
     }
+    return;
+  }
+  if (ev.type === 'plan-progress') {
+    // P4-C：只更新最后一张计划卡的第 stepIndex 步状态，不新增气泡。
+    if (ev.convId && ev.convId !== aiChatActiveId) return;
+    const card = [...aiChatLog].reverse().find((it) => it.kind === 'plan');
+    if (!card || !Array.isArray(card.progress)) return;
+    const i = Number(ev.stepIndex);
+    if (!Number.isInteger(i) || i < 0 || i >= card.progress.length) return;
+    card.progress[i] = ev.status === 'fail' ? 'fail' : 'done';
+    if (isAiChatOpen()) renderAiChatLog();
     return;
   }
   if (ev.type === 'delivery') {

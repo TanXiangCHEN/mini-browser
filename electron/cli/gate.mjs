@@ -175,7 +175,8 @@ export function createCliGate({
     const list = waiters.get(id) || [];
     waiters.delete(id);
     for (const w of list) {
-      clearTimeout(w.timer);
+      if (typeof w.cleanup === "function") w.cleanup();
+      else clearTimeout(w.timer);
       w.resolve(result);
     }
     if (results.size > AUDIT_MAX * 2) results.delete(results.keys().next().value);
@@ -500,6 +501,58 @@ export function createCliGate({
   }
 
   /** 读取终态：pending/running 立即返回 state，不阻塞工具调用 */
+  /**
+   * P4-A：异步等待某条命令的终态（确认执行 / 拒绝 / 过期 / 执行失败）。
+   * 复用现成的 waiters + results + settle：settle 时会 resolve 全部 waiter。
+   * - 已是终态：立即返回；
+   * - 超时：返回明确 TIMEOUT 终态，不误报成功；
+   * - 只等终态，不触发执行、不改变确认语义；模型无法用它绕过确认闸。
+   */
+  function waitTerminal(id, timeoutMs = 5 * 60 * 1000, signal = null) {
+    expireDue();
+    const key = String(id || "");
+    if (results.has(key)) {
+      const r = results.get(key);
+      return Promise.resolve({ ok: r.ok !== false, ...r });
+    }
+    // P4-D：用户点「停止」（abort）时立即解除等待，避免卡到确认超时；
+    // 注意 pause 不传 signal、不解除——已投递的动作仍可被用户确认执行。
+    if (signal?.aborted)
+      return Promise.resolve({
+        ok: false,
+        id: key,
+        code: "ABORTED",
+        msg: "已停止，未等待用户确认",
+      });
+    return new Promise((resolve) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        if (signal?.removeEventListener) signal.removeEventListener("abort", onAbort);
+        const list = (waiters.get(key) || []).filter((w) => w !== entry);
+        if (list.length) waiters.set(key, list);
+        else waiters.delete(key);
+      };
+      const onAbort = () => {
+        cleanup();
+        resolve({ ok: false, id: key, code: "ABORTED", msg: "已停止，未等待用户确认" });
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        resolve({
+          ok: false,
+          id: key,
+          code: "TIMEOUT",
+          msg: "等待用户确认超时，命令未执行",
+        });
+      }, Math.max(1, Number(timeoutMs) || 5 * 60 * 1000));
+      const entry = { resolve, timer, cleanup };
+      const list = waiters.get(key) || [];
+      list.push(entry);
+      waiters.set(key, list);
+      if (signal?.addEventListener) signal.addEventListener("abort", onAbort, { once: true });
+    });
+  }
+
   function result(id) {
     expireDue();
     const key = String(id || "");
@@ -526,6 +579,7 @@ export function createCliGate({
     halt,
     resume,
     result,
+    waitTerminal,
     state,
     isHalted: () => halted,
     expireDue,
