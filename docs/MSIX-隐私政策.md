@@ -171,7 +171,7 @@ MiniBrowser is a **local-first** desktop browser. Our baseline: **we do not mone
 |---|---|---|
 | **MiniBrowser** | 发布者显示名 | W1 已定（2026-12-10），写入 `appx.publisherDisplayName` |
 | **MiniBrowser** | 最终商店显示名 | W1 已定（2026-12-10），写入 `appx.displayName` |
-| `{{IDENTITY_NAME}}` / `{{PUBLISHER_ID}}` | Partner Center 分配的身份 | W1 预留后回填到构建配置；账号分配，无法提前代填 |
+| `{{IDENTITY_NAME}}` / `{{PUBLISHER_ID}}` | Partner Center 分配的身份 | ✅ 已回填：**MiniBrowser.MiniBrowserLite** / **CN=FED36819-3501-4757-AC8F-4EA4991F60D4** |
 
 已回填的两个非身份 URL（不再是占位符）：
 - 支持 URL：`https://github.com/TanXiangCHEN/mini-browser/issues`

@@ -9,7 +9,7 @@
  *   npm run store:identity -- --publisher-id "CN=XXXXXXXX" --identity-name "xxxxx.xxxxx" --reserved-date 2026-12-11
  *
  * 边界：
- *   - displayName / publisherDisplayName 已在 W1 定死为 MiniBrowser，本脚本不改。
+ *   - displayName / publisherDisplayName 为开发者自定/预留值（当前 Mini Browser Lite / MiniBrowser），本脚本不改。
  *   - 只接受形如 CN=... 的 publisher-id 与 xxxxx.xxxxx 的 identity-name；拒绝可疑字符，
  *     避免把注入内容写进 manifest 或文档。
  *   - 不打印、不落盘任何密钥/证书私钥；只处理公开身份字段。

@@ -2,7 +2,7 @@
 
 > 整理时间：2026-11-28。依据仓库实读 + W1–W7 实测结论。
 > 与 `docs/MSIX-隐私政策.md`、`docs/MSIX-外部依赖披露.md` 配套使用。
-> **W1 身份字段状态（2026-12-10 更新）**：可自定的两项已定死；仍需 Partner Center 分配的两项用 `{{...}}` 标注，提交前替换。
+> **W1 身份字段状态（2026-12-10 更新）**：四项身份已全部回填真实值（显示名 / 发布者显示名自定，Identity name / Publisher ID 由 Partner Center 分配）。`{{...}}` 仅为字段标签保留，真实值见状态列。
 > 支持 URL 与隐私政策 URL 已于 2026-11-28 回填并通过匿名实测（W1 第 3 节，政策页 HTTP 200，验收 28/28）。
 
 ---
@@ -11,16 +11,16 @@
 
 | 字段 | 当前值 | 状态 / 提交前动作 |
 |---|---|---|
-| 显示名称 | **MiniBrowser** | ✅ 已定（W1 候选优先级 1），已写入 `appx.displayName` |
+| 显示名称 | **Mini Browser Lite** | ✅ Partner Center 实际预留的产品名（候选 2），已写入 `appx.displayName` |
 | Publisher display name | **MiniBrowser** | ✅ 已定（与品牌一致），已写入 `appx.publisherDisplayName` |
-| Identity name | `{{IDENTITY_NAME}}` | ⏳ Partner Center 预留名称后分配（形如 `xxxxx.xxxxx`），见 W1 第 3 节 |
-| Publisher ID | `{{PUBLISHER_ID}}` | ⏳ Partner Center 账号实名后分配（形如 `CN=...`），见 W1 第 3 节 |
+| Identity name | `{{IDENTITY_NAME}}` | ✅ 已回填：**MiniBrowser.MiniBrowserLite** |
+| Publisher ID | `{{PUBLISHER_ID}}` | ✅ 已回填：**CN=FED36819-3501-4757-AC8F-4EA4991F60D4** |
 | 支持 URL | `https://github.com/TanXiangCHEN/mini-browser/issues` | ✅ 已回填；仓库公开后已匿名实测 |
 | 隐私政策 URL | `https://tanxiangchen.github.io/mini-browser/privacy/` | ✅ 已回填；Pages 发布后已匿名实测 28/28 |
 | 类别 | Productivity / Browsers（以 Partner Center 实际下拉为准） | 主类选浏览器/生产力，勿选游戏 |
 | 定价 | Free | 个人开发者账号免费 |
 
-> **红线**：`identityName` / `publisher` 仍是打样用的本地自签证书信息，**不可直接提交**。账号下来后按下方命令一键回填并重打 AppX（`displayName` / `publisherDisplayName` 已定死，无需再动）。
+> **身份已就绪**：`identityName` / `publisher` 已用真实身份回填（2026-12-10），可用 `npm run build:store` 重打 AppX 提交。`displayName`（Mini Browser Lite）/ `publisherDisplayName`（MiniBrowser）已对齐实际预留信息，无需再动。
 >
 > ```
 > npm run store:identity -- --publisher-id "CN=你的PublisherID" --identity-name "xxxxx.xxxxx" --reserved-date YYYY-MM-DD
@@ -166,9 +166,9 @@
 
 ## 9. 提交前总检查清单
 
-- [x] W1-a：显示名 / 发布者显示名已定死为 MiniBrowser（2026-12-10）。
-- [ ] W1-b：开发者账号实名通过；名称预留成功；用 `npm run store:identity` 回填第 1 节剩余两个身份占位符（`{{IDENTITY_NAME}}` / `{{PUBLISHER_ID}}`）并重打 AppX。
-- [ ] `electron-builder.store.yml` 身份字段改为 Partner Center 分配值，**重新构建并重签** `.appx`。
+- [x] W1-a：显示名 Mini Browser Lite / 发布者显示名 MiniBrowser 已定（2026-12-10）。
+- [x] W1-b：开发者账号实名通过；名称 `Mini Browser Lite` 预留成功（Store ID `9N540GXQNR`）；`npm run store:identity` 已回填 Identity name / Publisher ID（2026-12-10）。
+- [ ] `electron-builder.store.yml` 身份字段已为 Partner Center 分配值；待 `npm run build:store` **重新构建并重签** `.appx`。
 - [ ] `docs/privacy/index.html` 已发布到公开 https URL，浏览器可匿名打开（无登录墙）。
 - [ ] 隐私政策 URL 与支持 URL 在 Partner Center 填写正确。
 - [ ] 描述开头含外部依赖披露段（第 3 节），商店版截图与描述一致。

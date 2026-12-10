@@ -3,9 +3,9 @@
 # 继承 NSIS 主配置的文件白名单、asar=false、electronDist 等约定，
 # 只覆盖目标格式与 AppX 身份。不要直接改 electron-builder.yml 里的 NSIS 字段。
 #
-# 当前 publisher 对齐本机自签名证书 Subject，仅用于本地打样 / sideload。
-# 正式提交商店前，改为 Partner Center 分配的 Publisher 身份（W8），
-# 由微软重签，届时不需要本地证书。
+# 身份字段已于 2026-12-10 用 Partner Center 真实身份回填（identityName /
+# publisher / displayName）。AppX 提交后由微软重签，不需要本地证书。
+# 应用显示名对齐实际预留的产品名 Mini Browser Lite；发布者显示名 MiniBrowser。
 extends: ./electron-builder.yml
 
 artifactName: 'MiniBrowser-${version}-Store.${ext}'
@@ -16,13 +16,13 @@ win:
 
 appx:
   applicationId: MiniBrowser
-  # 以下 identityName / publisher 当前为本地打样值（配套自签证书）。
-  # 正式提交前用 `npm run store:identity -- --publisher-id "CN=..." --identity-name "xxxxx.xxxxx"` 一键回填。
-  identityName: com.workbuddy.minibrowser.store
-  publisher: 'CN=Mini Browser Local Signing (Internal Testing)'
-  # 显示名 / 发布者显示名为开发者自定项，已按 W1 候选优先级 1 定死。
+  # 以下 identityName / publisher 已于 2026-12-10 用真实身份回填。
+  # 如需换账号重建，用 `npm run store:identity -- --publisher-id "CN=..." --identity-name "xxxxx.xxxxx"` 一键回填。
+  identityName: MiniBrowser.MiniBrowserLite
+  publisher: 'CN=FED36819-3501-4757-AC8F-4EA4991F60D4'
+  # 发布者显示名 = 开发者品牌；应用显示名 = Partner Center 实际预留的产品名。
   publisherDisplayName: MiniBrowser
-  displayName: MiniBrowser
+  displayName: Mini Browser Lite
   languages:
     - zh-CN
     - en-US

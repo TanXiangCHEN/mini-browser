@@ -46,14 +46,14 @@
 
 ## 3. 回填给助手的信息（拿到后我据此改 W8/W10）
 
-> 2026-12-10 更新：四项中**两项已按推荐名定死，无需你操作**；另两项只能由 Partner Center 在你完成注册/预留后分配，无法提前代填真值，已整理成一条命令回填。
+> 2026-12-10 更新：四项身份**已全部回填真实值**——开发者账号实名通过、`Mini Browser Lite` 名称预留成功，Identity name / Publisher ID 由 Partner Center 分配后已用一键命令写入配置与文档。下一步是 `npm run build:store` 重打 AppX 并提交审核。
 
 请只发这些非敏感字段（**不要发密码、验证码、证件照片**）：
 
-- [x] **最终使用的商店名称（显示名）＝ `MiniBrowser`**（2026-12-10 已定，W1 候选优先级 1，与包名/协议名一致；已写入 `appx.displayName`）
+- [x] **最终使用的商店名称（显示名）＝ `Mini Browser Lite`**（2026-12-10 实际预留成功，W1 候选优先级 2；`MiniBrowser` 已被占用。Store ID `9N540GXQNR`；已写入 `appx.displayName`）
 - [x] **Publisher display name ＝ `MiniBrowser`**（2026-12-10 已定，与品牌一致；已写入 `appx.publisherDisplayName`）
-- [ ] **Publisher ID / Identity name**（ Partner Center 分配，形如 `CN=...` 与 `xxxxx.xxxxx`）：账号实名通过 + 名称预留后，在 Partner Center → 应用概述 →「查看应用标识详细信息」抄出，按下方命令回填
-- [ ] **预留日期**（判断 3 个月有效期）：即你点「保留产品名称」当天，回填时一并记入
+- [x] **Publisher ID / Identity name ＝ CN=FED36819-3501-4757-AC8F-4EA4991F60D4 / MiniBrowser.MiniBrowserLite**（ Partner Center 分配，形如 `CN=...` 与 `xxxxx.xxxxx`）：账号实名通过 + 名称预留后，在 Partner Center → 应用概述 →「查看应用标识详细信息」抄出，按下方命令回填
+- [x] **预留日期 ＝ 2026-12-10**（判断 3 个月有效期）：即你点「保留产品名称」当天，回填时一并记入
 - [x] **支持网址**：`https://github.com/TanXiangCHEN/mini-browser/issues`（2026-11-28 已回填；仓库公开后可匿名访问）
 - [x] **隐私政策网址**：`https://tanxiangchen.github.io/mini-browser/privacy/`（2026-11-28 已回填路径；须仓库公开 + Pages 启用后实测）
 
@@ -63,7 +63,7 @@
 npm run store:identity -- --publisher-id "CN=你的PublisherID" --identity-name "xxxxx.xxxxx" --reserved-date YYYY-MM-DD
 ```
 
-脚本 `scripts/fill-store-identity.mjs` 会处理全部落点，你不需要手动改任何文件，也不用再回来问我。`electron-builder.store.yml` 的 `identityName`/`publisher` 目前仍是打样用的本地自签证书信息，**在跑上面的命令之前不可用于正式提交**；`displayName`/`publisherDisplayName` 已定死。
+脚本 `scripts/fill-store-identity.mjs` 已处理全部落点（2026-12-10 执行完毕，门禁通过）。`electron-builder.store.yml` 的 `identityName` / `publisher` / `displayName` / `publisherDisplayName` 现均为 Partner Center 真实/预留值，**可用于 `npm run build:store` 重打 AppX**；此前打样用的本地自签证书信息已被替换。
 
 ### 3.1 仓库公开与 Pages（2026-11-28 已完成并实测）
 
