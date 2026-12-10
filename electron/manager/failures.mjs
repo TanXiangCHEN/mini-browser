@@ -71,6 +71,16 @@ export const TASK_FAIL_CODES = {
     hint: { action: "stop" },
     text: "任务不存在或状态不允许该操作",
   },
+  PEER_UNREACHABLE: {
+    retry: true,
+    hint: { action: "switch-channel" },
+    text: "外部回报桥不可达，可稍后重试或改走本地通道",
+  },
+  PEER_REJECTED: {
+    retry: false,
+    hint: { action: "stop" },
+    text: "外部回报被桥拒绝，令牌或任务归属不合法",
+  },
 };
 
 /** 构造一个带分类码的任务级失败。 */

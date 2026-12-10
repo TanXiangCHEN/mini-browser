@@ -4828,7 +4828,7 @@ const aiChat = registerAiChat({
   runAction: (name, params, ctx) => agentActions.run(name, params, ctx),
   agentEnabled: () => !!agent?.isEnabled?.(),
   dialog,
-  getWin: () => win,
+  getWin: () => win, BrowserWindow, // docgen：隐藏窗口 + Chromium printToPDF 生成 PDF
 });
 
 // UI ↔ 多 AI 圆桌：所有写操作都要过可信来源校验，异常不把堆栈/密钥抛给渲染层

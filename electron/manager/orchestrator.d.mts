@@ -38,6 +38,11 @@ export interface StartInput {
   taskTimeoutMs?: number;
   graceMs?: number;
   maxAttempts?: number;
+  adminStyle?: string;
+  manualTasks?: Record<string, unknown>[];
+  members?: Record<string, unknown>[];
+  memberIds?: string[];
+  rules?: Record<string, unknown>[];
 }
 
 export declare function validateStart(
@@ -54,17 +59,31 @@ export interface OrchestratorDeps {
   executor?: {
     dispatch: (task: any) => Promise<any>;
     collect: (input: any) => Promise<any>;
+    finalize?: (input: any) => Promise<any>;
   };
   reviewer?: { review: (input: any) => Promise<any> };
   limits?: ManagerLimits;
   onLog?: (event: Record<string, unknown>) => void;
   idGen?: (kind: string) => string;
+  // 鸭子类型：编排器只调用 quarantine / assertSingle，测试可注入窄签名假实现。
+  workspace?: {
+    assertSingle?: (topic: unknown) => { ok: boolean; code?: string | null; count?: number };
+    quarantine?: (input: { topic?: unknown; name?: string }) => { ok: boolean; code?: string | null };
+  } | null;
+  ruleSource?: () => any[];
+  ruleSink?: (input: {
+    reason: string;
+    title: string;
+    goal: string;
+    origin: string;
+    runId: string;
+  }) => { ok: boolean; added?: boolean; layer?: string; scene?: string; code?: string } | null;
 }
 
 export interface Orchestrator {
   start(input: StartInput): Record<string, unknown>;
   tick(): Promise<Record<string, unknown>>;
-  stop(reason?: string): Record<string, unknown>;
+  stop(reason?: string, mode?: 'grace' | 'immediate'): Record<string, unknown>;
   rejectHuman(taskId: string, reason?: string, by?: string): Promise<Record<string, unknown>>;
   state(): Record<string, unknown>;
   tasks(): Record<string, unknown>[];

@@ -281,6 +281,13 @@ export function createPermissionGate({
     }
 
     const host = hostOf(url) || hostOf(wc?.getURL?.());
+    // 应用自身起始页由 loadFile 加载，没有 host，也就没有可记忆的站点身份。
+    // 用户主动点麦克风按钮本身就是明确授权，这里直接放行；不再走弹窗链路
+    // （无 host 时提示无法落库，且上下文查找不稳定，会造成立即拒绝）。
+    // 有 host 的网页请求照旧逐站弹窗询问，安全边界不变。
+    if (!host && (permission === "media" || permission === "microphone" || permission === "camera")) {
+      return Promise.resolve(true);
+    }
     const remembered = host ? store.get(host, permission) : null;
     if (remembered === "allow") return Promise.resolve(true);
     if (remembered === "deny") {
@@ -358,7 +365,15 @@ export function createPermissionGate({
         }
       });
     },
-    /** setPermissionCheckHandler 必须同步：只认已确定的结论，没记忆就按未授权 */
+    /**
+     * setPermissionCheckHandler 必须同步。
+     *
+     * 只回答「已确定的结论」：明确 allow / deny 直接给出；ask 类权限即使没记忆
+     * 也要放行到 setPermissionRequestHandler，由运行时询问层弹窗裁决。
+     * 早期版本把「没记忆」判成 false，导致 file:// 这类拿不到 host 的页面
+     * （应用自身的起始页就是 loadFile）在检查阶段就被拒，getUserMedia 直接
+     * NotAllowedError，用户永远看不到授权弹窗。
+     */
     check({ wc, permission, origin }) {
       let verdict = "deny";
       try {
@@ -366,9 +381,11 @@ export function createPermissionGate({
       } catch (_) {
         verdict = "deny";
       }
+      if (verdict === "allow") return true;
+      if (verdict === "deny") return false;
       const host = hostOf(origin) || hostOf(wc?.getURL?.());
-      const stored = host ? store.get(host, permission) : null;
-      return verdict === "allow" ? true : verdict === "ask" ? stored === "allow" : false;
+      // 明确拒绝过就保持拒绝；未记忆（含 file:// 无 host）交给请求层的弹窗处理
+      return host ? store.get(host, permission) !== "deny" : true;
     },
     /** UI 回传：decision 为 "allow" / "deny" */
     resolve(id, decision, remember) {

@@ -18,12 +18,20 @@
  * 与 p1/register.mjs 同款依赖注入：模块可被纯 Node 导入自检，不直接 require electron。
  */
 import { join } from "node:path";
+import { mkdirSync, writeFileSync, unlinkSync, existsSync, readdirSync, statSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { TRANSCRIBE_CODE } from "../cli/deps.mjs";
+import { createVoiceWorker } from "./voice-worker.mjs";
+import { distill } from "../creed/distiller.mjs";
+import { createRuleStore } from "../creed/rule-store.mjs";
 import { createAiChatConfig } from "./config.mjs";
 import { createAiChatSession } from "./session.mjs";
 import { createConversationSet, clampTitle } from "./conversations.mjs";
 import { createConversationStore } from "./conv-store.mjs";
+import { createTurnFileStore } from "./turn-files.mjs";
 import { registerLocalFiles } from "./local-files.mjs";
 import { registerWorkspace } from "./workspace.mjs";
+import { registerDocgen } from "./docgen-wire.mjs";
 import { createProbe } from "../cli/probe.mjs";
 import { createRegistry } from "../cli/registry.mjs";
 import { createSources } from "../cli/sources.mjs";
@@ -59,6 +67,7 @@ export function registerAiChat({
   agentEnabled,
   dialog,
   getWin,
+  BrowserWindow = null,
   denyObj = { ok: false, error: "untrusted sender" },
   onLog = (m) => console.warn(m),
 } = {}) {
@@ -67,6 +76,8 @@ export function registerAiChat({
   const log = (m) => onLog("[aichat] " + m);
 
   const config = createAiChatConfig({ dir: join(userDataDir(), "aichat"), onLog: log });
+  // C4：工作模式的经验蒸馏与项目群共用同一份规则文件与白名单格式。
+  const ruleStore = createRuleStore({ file: join(userDataDir(), "creed", "rules.json") });
   const convSets = new Map(); // windowNo -> ConversationSet
 
   // ---- 阶段3：轻量长期记忆（local-first，设备级单例）----
@@ -125,6 +136,24 @@ export function registerAiChat({
       log,
       onSet: (entry) => localFiles?.recents.add(entry),
     });
+
+  // docgen：AI 回答 / 模型主动生成 → md / docx / pdf，默认写进上面的工作空间。
+  // 与工作空间共用同一目录授权；不可用时静默降级，不影响对话主流程。
+  let docgen = null;
+  if (workspace) {
+    try {
+      docgen = registerDocgen({
+        registerUiHandler,
+        dialog,
+        getWin,
+        BrowserWindow,
+        workspace,
+        log,
+      });
+    } catch (e) {
+      log("文档生成能力不可用，已降级：" + (e?.message || e));
+    }
+  }
 
   // ---- CLI-Anything P2：本机软件清单 + 写操作确认闸（设备级单例）----
   // 清单惰性探测已安装软件；执行器通过 @ 白名单解析路径；闸把 mutating 命令转 pending。
@@ -236,6 +265,15 @@ export function registerAiChat({
     backupDir: join(userDataDir(), "apply-patch-backups"),
     log,
   });
+  // S10b：对话回退时按轮次恢复文件副作用（补丁用 .bak、CLI 沙箱目录整目录隔离）
+  const turnFiles = createTurnFileStore({
+    file: join(userDataDir(), "aichat", "turn-files.json"),
+    workspaceRoot: join(userDataDir(), "workspace"),
+    backupRoot: join(userDataDir(), "apply-patch-backups"),
+    sandboxRoot: join(userDataDir(), "cli-sandbox"),
+    quarantineDir: join(userDataDir(), "aichat", "turn-rollback-quarantine"),
+    log,
+  });
   const cliSources = createSources({
     registry: cliRegistry,
     plugins: cliPlugins,
@@ -250,8 +288,22 @@ export function registerAiChat({
       // 内置插件：browser 语义层 / runner 固定模板 / 只读技能扫描，均在 bundled 内分流。
       if (task?.bundled) return cliBundled.run(task.bundled);
       // S3b：补丁写入只认一次性预览 id，仍由同一确认闸放行；不新增执行入口。
-      if (task?.applyPatch) return applyPatchStore.commit(task.applyPatch.id);
-      return cliRunner.run(task);
+      if (task?.applyPatch) {
+        const r = await applyPatchStore.commit(task.applyPatch.id);
+        if (r?.ok && r.turnId)
+          turnFiles.record(r.turnId, { kind: "patch", target: r.target, backup: r.backup });
+        return r;
+      }
+      // CLI 沙箱：只记执行后新增的目录；目录外写盘不可通用追踪，UI 明示边界。
+      const sandboxBefore = new Set(cliSandbox.list().map((e) => e.path));
+      const r = await cliRunner.run(task);
+      if (task?.turnId) {
+        for (const e of cliSandbox.list()) {
+          if (!sandboxBefore.has(e.path))
+            turnFiles.record(task.turnId, { kind: "sandbox", path: e.path });
+        }
+      }
+      return r;
     },
     log,
     auditSink: gateAuditSink(cliSecurity),
@@ -345,6 +397,8 @@ export function registerAiChat({
           // failover：会话拿有序候选链（主进程专用，含明文 key；绝不进 publicState）。
           // 单连接时链长为 1，callModel 自动退化为原单 endpoint 行为。
           initialTurns,
+          // S10b：回退时按轮次恢复受控文件；只传 turnId，台账内容不出主进程
+          fileRollback: (turnId) => turnFiles.rollback(turnId),
           config: () => ({ ...config.secrets(), chain: config.failoverChain() }),
           activeWc: () =>
             (typeof windows.activeWcFor === "function" && windows.activeWcFor(id)) || activeWc?.(),
@@ -374,13 +428,15 @@ export function registerAiChat({
           workspaceList: (args = {}) => (workspace ? workspace.list(args) : noWorkspace),
           workspaceSearch: (args = {}) => (workspace ? workspace.search(args) : noWorkspace),
           workspaceRead: (args = {}) => (workspace ? workspace.read(args) : noWorkspace),
+          // docgen：模型主动把内容写成 md / docx / pdf（只写工作空间，同名不覆盖）
+          docSave: docgen ? (args = {}) => docgen.save(args) : undefined,
           // S3b 联网检索：只读、白名单出站，隐私筛查在纯模块内 fail-closed
           webSearch: ({ query, engine, limit } = {}) => webSearch({ query, engine, limit }),
           webFetch: ({ url, maxChars } = {}) => webFetch({ url, maxChars }),
           // S3b 补丁：只生成预览并投递到同一确认闸；模型拿不到 approve 参数。
           // 闸拒绝时立刻丢弃预览，避免一次性 id 泄漏后被复用。
-          applyPatchPrepare: ({ patch } = {}) => {
-            const prepared = applyPatchStore.prepare(patch);
+          applyPatchPrepare: ({ patch, turnId } = {}) => {
+            const prepared = applyPatchStore.prepare(patch, { turnId });
             if (!prepared.ok) return prepared;
             const p = prepared.preview;
             const submitted = cliGate.submit({
@@ -402,6 +458,7 @@ export function registerAiChat({
               level: "write-user",
               reason: "模型提交的文件补丁，必须由用户在面板确认",
               origin: "aichat:" + id,
+              turnId,
               argv: [prepared.id, p.file],
             });
             if (!submitted.ok) {
@@ -421,7 +478,15 @@ export function registerAiChat({
           onEvent,
           onLog: log,
         }),
-      onEvent: (ev) => windows.send(id, "omnibox:aichat-event", { ...ev, windowId: id }),
+      onEvent: (ev) =>
+        windows.send(id, "omnibox:aichat-event", {
+          ...ev,
+          windowId: id,
+          // 本轮受控文件变更数：UI 挂在用户气泡上提示，内容/路径不出主进程日志
+          ...(ev?.type === "done" && ev?.turnId
+            ? { fileChanges: turnFiles.list(ev.turnId).length }
+            : {}),
+        }),
       onLog: log,
     });
     convSets.set(id, set);
@@ -554,12 +619,67 @@ export function registerAiChat({
       return set.historyFor(String(convId || ""));
     }),
   );
+  /**
+   * 对话回退：按可见轮次下标截断会话。running 中由 session 拒绝；
+   * 持久化由 conversations.mjs 监听 rollback 事件整段替换，UI 由同事件重放日志。
+   */
+  registerUiHandler(
+    "aichat:rollback",
+    uiHandler(async ({ convId, turnIndex } = {}, windowId) => {
+      const s = sessionIn(windowId, convId);
+      if (!s) return { ok: false, error: "找不到当前窗口的对话会话" };
+      return s.rollback(turnIndex);
+    }),
+  );
   registerUiHandler(
     "aichat:compact",
     uiHandler(async ({ convId } = {}, windowId) => {
       const s = sessionIn(windowId, convId);
       if (!s) return { ok: false, error: "找不到当前窗口的对话会话" };
       return s.compact();
+    }),
+  );
+  /**
+   * C4 工作模式经验蒸馏：显式调用，不烧模型 token。
+   * 只读可见 turn 文本（不含工具原文/端点/密钥），失败与纠正信号经 C3 脱敏归一后落盘；
+   * 写盘失败返回错误但不影响会话，调用方下次仍可重试。
+   */
+  registerUiHandler(
+    "aichat:distill",
+    uiHandler(async ({ convId } = {}, windowId) => {
+      const s = sessionIn(windowId, convId);
+      if (!s) return { ok: false, error: "找不到当前窗口的对话会话" };
+      const turns = s
+        .transcript()
+        .map((t) => ({ role: String(t?.role || ""), text: String(t?.text || "") }));
+      const goal = String(turns.find((t) => t.role === "user")?.text || "").slice(0, 200);
+      const result = distill({ kind: "chat", turns, goal, workEnabled: s.state().workEnabled });
+      if (!result.ok || !result.rules.length)
+        return {
+          ok: true,
+          skipped: true,
+          distilled: [],
+          reason: result.reason,
+          rules: ruleStore.load(),
+        };
+      try {
+        const rules = ruleStore.persist([...ruleStore.load(), ...result.rules]);
+        log("经验蒸馏写入 " + result.rules.length + " 条规则");
+        return {
+          ok: true,
+          skipped: false,
+          distilled: result.distilled,
+          reason: result.reason,
+          rules,
+        };
+      } catch (e) {
+        return {
+          ok: false,
+          code: "RULE_WRITE_FAILED",
+          error: String(e?.message || e).slice(0, 200),
+          rules: ruleStore.load(),
+        };
+      }
     }),
   );
 
@@ -832,6 +952,118 @@ export function registerAiChat({
       return r;
     }),
   );
+  // 语音输入专用通道：音频 base64 → 应用私有目录 → 隔离 venv 的 faster-whisper 转写。
+  // 固定解释器 + 固定代码常量，运行时 HF_HUB_OFFLINE=1 零联网；临时文件用完即删。
+  // A：修体积文案、启动清理残留、并发互斥；B：常驻 worker 复用模型，失败回退冷启动。
+  const voiceTmpDir = join(userDataDir(), "aichat", "voice-tmp");
+  const VOICE_MAX_B64 = 8 * 1024 * 1024; // base64 字符数上限，对应约 6MB 音频
+  let voiceBusy = false; // 主进程互斥：多窗口同时点麦克风不会起多个模型进程
+  let voiceWorker = null; // 常驻 worker 单例，惰性创建（未用语音功能不占内存）
+
+  // A：启动时清理上次崩溃 / 强杀遗留的临时音频（超过 1 小时的 voice-* 文件）。
+  try {
+    if (existsSync(voiceTmpDir)) {
+      const stale = Date.now() - 60 * 60 * 1000;
+      for (const name of readdirSync(voiceTmpDir)) {
+        if (!/^voice-/.test(name)) continue;
+        const p = join(voiceTmpDir, name);
+        try {
+          if (statSync(p).mtimeMs < stale) unlinkSync(p);
+        } catch {
+          /* 单个文件清理失败不影响启动 */
+        }
+      }
+    }
+  } catch {
+    /* 目录不可读时跳过清理 */
+  }
+
+  /** 冷启动回退：worker 不可用（启动失败/环境异常）时仍能用固定代码走完一次转写。 */
+  async function voiceColdTranscribe(py, file) {
+    const out = await new Promise((resolve) => {
+      execFile(
+        py,
+        ["-c", TRANSCRIBE_CODE, file],
+        {
+          windowsHide: true,
+          timeout: 240000,
+          maxBuffer: 4 * 1024 * 1024,
+          env: {
+            ...process.env,
+            HF_HUB_OFFLINE: "1",
+            HF_HUB_DISABLE_TELEMETRY: "1",
+            PYTHONUTF8: "1",
+            PYTHONIOENCODING: "utf-8",
+          },
+        },
+        (err, stdout, stderr) => resolve({ err, stdout, stderr }),
+      );
+    });
+    if (out.err) throw new Error(String(out.stderr || out.err.message).slice(0, 200));
+    return String(out.stdout || "").trim();
+  }
+
+  registerUiHandler(
+    "aichat:voice-transcribe",
+    uiHandler(async ({ audio, mime } = {}) => {
+      if (voiceBusy) return { ok: false, code: "VOICE_BUSY", error: "上一段语音仍在转写，请稍候" };
+      const b64 = String(audio || "");
+      if (!b64 || b64.length > VOICE_MAX_B64)
+        return { ok: false, error: "音频为空或超过 8MB 上限" };
+      if (!/^[A-Za-z0-9+/=\r\n]+$/.test(b64)) return { ok: false, error: "音频数据格式不正确" };
+      const py = cliDeps.venvPython();
+      if (!existsSync(py) || !(await cliDeps.installed("whisper")))
+        return { ok: false, error: "本地语音转写依赖未安装" };
+      voiceBusy = true; // 校验通过后才上锁，前置校验失败不占用互斥
+      mkdirSync(voiceTmpDir, { recursive: true });
+      const ext = String(mime || "").includes("mp4")
+        ? "m4a"
+        : String(mime || "").includes("ogg")
+          ? "ogg"
+          : "webm";
+      const file = join(
+        voiceTmpDir,
+        "voice-" + Date.now() + "-" + Math.random().toString(36).slice(2) + "." + ext,
+      );
+      try {
+        writeFileSync(file, Buffer.from(b64, "base64"));
+        let text;
+        let engine = "worker";
+        try {
+          if (!voiceWorker || voiceWorker.state().disposed) {
+            voiceWorker = createVoiceWorker({
+              py,
+              spawn,
+              onLog: log,
+              env: {},
+            });
+          }
+          text = await voiceWorker.transcribe(file);
+        } catch (e) {
+          // worker 首启 / 崩溃后回退冷启动，保证一次转写仍然能完成。
+          log("常驻 worker 不可用，回退冷启动：" + String(e?.message || e).slice(0, 120));
+          try {
+            voiceWorker?.dispose();
+          } catch {
+            /* 忽略 */
+          }
+          voiceWorker = null;
+          engine = "cold";
+          text = await voiceColdTranscribe(py, file);
+        }
+        return { ok: true, text, engine };
+      } catch (e) {
+        return { ok: false, error: String(e?.message || e).slice(0, 200) };
+      } finally {
+        try {
+          unlinkSync(file);
+        } catch {
+          /* 临时文件已删或从未生成 */
+        }
+        voiceBusy = false;
+      }
+    }),
+  );
   // 手动调用与模型侧共用 executor/gate：无新执行路径，写操作仍进同一确认闸。
   registerUiHandler(
     "cli:tool-call",
@@ -1004,6 +1236,7 @@ export function registerAiChat({
     cliHub: hub,
     memory,
     automation,
+    docgen,
     convHistory,
     sessionCount: () => convSets.size,
     disposeWindow: (windowId) => {

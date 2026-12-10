@@ -1285,6 +1285,9 @@ if (IS_ELECTRON) {
       if (b && h && h.present) b.title = '密码保险库 · Alt+V 填充';
     });
   }
+  if (window.omnibox.onVaultSaveAsk) {
+    window.omnibox.onVaultSaveAsk((ask) => showVaultSaveAsk(ask));
+  }
   // 启动即以主进程配置为准（配置在 userData，重装 / 回滚都不丢）
   window.omnibox
     .grabberGetConfig()
@@ -4633,6 +4636,33 @@ function readStartView() {
   }
 }
 let viewSwitchTimer = 0;
+/** 三态胶囊：渐变滑块滑到当前按钮下方并同步选中态。点击瞬间即触发，不等内容区动画。 */
+function syncModeSwitchInk(page, view, instant = false) {
+  const track = page.querySelector('.start__modeswitch-track');
+  const ink = track?.querySelector('.start__modeswitch-ink');
+  const btn = page.querySelector(`[data-start-view="${view}"]`);
+  if (!track || !btn) return;
+  track.dataset.view = view;
+  if (!ink) return;
+  if (instant) ink.classList.add('no-anim');
+  ink.style.width = btn.offsetWidth + 'px';
+  ink.style.transform = `translateX(${btn.offsetLeft}px)`;
+  if (instant) requestAnimationFrame(() => ink.classList.remove('no-anim'));
+}
+let modeInkResizeBound = false;
+function bindModeInkResize() {
+  if (modeInkResizeBound) return;
+  modeInkResizeBound = true;
+  let t = 0;
+  window.addEventListener('resize', () => {
+    clearTimeout(t);
+    t = setTimeout(() => {
+      const page = $('startPage');
+      if (page) syncModeSwitchInk(page, page.dataset.view, true);
+    }, 120);
+  });
+}
+
 function applyStartView(view, animate) {
   const next = START_VIEWS.includes(view) ? view : 'ai';
   const page = $('startPage');
@@ -4660,6 +4690,7 @@ function applyStartView(view, animate) {
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
     });
+    if (typeof syncModeSwitchInk === 'function') syncModeSwitchInk(page, next, !animate);
     // 粒子场只在浏览模式跑：AI 与工作台模式都立即停帧，省电且不抢主线程
     if (next === 'browse') {
       // dataset.view 此时已落地为 browse。若 160ms 的抢跑被 AI 守卫挡掉，
@@ -4721,6 +4752,7 @@ function renderStartPage() {
     state.history.slice(0, 6).map((h) => h.url + '|' + h.title),
   ]);
   if (page.dataset.built === '1' && page.dataset.sig === startPageSig) {
+    if (typeof syncModeSwitchInk === 'function') syncModeSwitchInk(page, page.dataset.view, true);
     if (page.dataset.view === 'browse' && window.resumeLiquid) window.resumeLiquid();
     return;
   }
@@ -4768,7 +4800,8 @@ function renderStartPage() {
   page.innerHTML = `
     <!-- 模式切换条：滚动层之外的兄弟节点，固定在顶部，不随内容滚动 -->
     <div class="start__modeswitch" role="tablist" aria-label="起始页模式">
-      <span class="start__modeswitch-track">
+      <span class="start__modeswitch-track" data-view="${page.dataset.view}">
+        <span class="start__modeswitch-ink" aria-hidden="true"></span>
         <button class="start__mode${page.dataset.view === 'ai' ? ' on' : ''}" type="button" role="tab" data-start-view="ai" aria-selected="${page.dataset.view === 'ai' ? 'true' : 'false'}"><i aria-hidden="true"></i>AI 模式</button>
         <button class="start__mode${page.dataset.view === 'browse' ? ' on' : ''}" type="button" role="tab" data-start-view="browse" aria-selected="${page.dataset.view === 'browse' ? 'true' : 'false'}"><i aria-hidden="true"></i>浏览模式</button>
         <button class="start__mode${page.dataset.view === 'workbench' ? ' on' : ''}" type="button" role="tab" data-start-view="workbench" aria-selected="${page.dataset.view === 'workbench' ? 'true' : 'false'}"><i aria-hidden="true"></i>工作台</button>
@@ -4818,6 +4851,7 @@ function renderStartPage() {
           <span class="ai-hero__context" id="aiHeroContext" hidden title="点击切换到普通对话"></span>
           <span class="ai-hero__grow"></span>
           <button class="ai-hero__model" id="aiHeroModel" type="button">未配置模型 · 点击设置</button>
+          <button class="ai-hero__mic ai-voice-mic" id="aiHeroMic" type="button" title="语音输入（本机转写，不联网）" aria-label="语音输入" aria-pressed="false"><span class="ai-voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button>
           <button class="ai-hero__send" id="aiHeroSend" type="submit" aria-label="发送">↑</button>
         </div>
       </form>
@@ -4826,6 +4860,12 @@ function renderStartPage() {
         <button type="button" data-ai-prompt="体验本地任务：用一句话描述你想让 AI 在本机上完成的事。">本地任务</button>
         <button type="button" data-ai-prompt="网页问答 Skill：总结当前页并给出可验证的出处。">网页问答</button>
         <button type="button" data-ai-prompt="为什么选择本地优先：说明数据留在本机的好处。">本地优先</button>
+      </div>
+      <div class="ai-hero__topics" role="group" aria-label="今日常见话题">
+        <span class="ai-hero__topics-hint" aria-hidden="true">今日常见</span>
+        <button type="button" data-ai-prompt="怎么备考四级？给我一份能执行的备考计划。">怎么备考四级</button>
+        <button type="button" data-ai-prompt="帮我安排今天的学习计划，按时间段拆开。">今日学习计划</button>
+        <button type="button" data-ai-prompt="帮我润色一段文字，让它更自然流畅：">润色一段文字</button>
       </div>
       <div class="ai-hero__quick">
         <button type="button" data-hero-action="chats" title="全部对话">对话</button>
@@ -5106,8 +5146,18 @@ function renderStartPage() {
         navigateActiveUrl(url);
         return;
       }
+      if (aiVoiceState.active && aiVoiceState.which === 'hero') aiVoiceReset();
       void submitAiHero(raw, heroWithPage);
     });
+    const heroMic = page.querySelector('#aiHeroMic');
+    if (heroMic) {
+      heroMic.title = aiVoiceTitle();
+      heroMic.addEventListener('click', () => toggleAiVoice('hero'));
+      heroMic.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        cycleAiVoiceLimit();
+      });
+    }
     page.querySelector('#aiHeroModel').addEventListener('click', () => {
       openAiChat();
       const cfg = $('aiChatCfg');
@@ -5342,6 +5392,12 @@ function renderStartPage() {
   });
 
   page.querySelector('#viewHistoryBtn').addEventListener('click', () => openDrawer('history'));
+
+  // 三态胶囊滑块：DOM 重建后按当前视图定位一次，并绑定 resize 重算
+  if (typeof syncModeSwitchInk === 'function') {
+    syncModeSwitchInk(page, page.dataset.view, true);
+    if (typeof bindModeInkResize === 'function') bindModeInkResize();
+  }
 }
 
 function removeShortcut(url) {
@@ -5642,7 +5698,12 @@ function wbDownloadText(text, filename, mime) {
 }
 
 /* ---------- M5 自动化任务管理者面板 ---------- */
-const managerUi = { goal: '', durationMs: 30 * 60 * 1000, channels: { local: true, peer: true }, summary: null, lastReport: null };
+const managerUi = {
+  goal: '', durationMs: 30 * 60 * 1000, channels: { local: true, peer: true },
+  adminStyle: 'balanced', policy: 'cost', memberIds: [], members: [], styles: [], policies: [],
+  manualTasks: [], summary: null, lastReport: null,
+  rules: [], layers: [], scenes: [], rulesLoaded: false,
+};
 let managerTimer = null;
 
 function managerDurationLabel(ms) {
@@ -5669,38 +5730,143 @@ async function renderManagerPanel(body) {
     }
   } catch (_) { /* 首屏未启动属正常 */ }
 
+  // 成员清单：两类来源（AI 连接 / 项目群嘉宾）由主进程脱敏后给到面板。
+  // typeof 守卫：测试沙箱与 Web 模式只注入了部分 omnibox 方法。
+  if (typeof window.omnibox?.managerMembers === 'function') {
+    try {
+      const mr = await window.omnibox.managerMembers();
+      if (mr?.ok) {
+        managerUi.members = mr.members || [];
+        managerUi.styles = mr.styles || [];
+        managerUi.policies = mr.policies || [];
+        // 首次拉取自动全选可用成员：否则新面板一进来没有任何成员，
+        // 用户填完目标点开始却被「至少勾选一个成员」挡住，体验割裂。
+        if (!managerUi.memberIds.length && typeof managerUi.memberIdsInitialized === 'undefined') {
+          managerUi.memberIds = managerUi.members.filter((m) => m.ready !== false).map((m) => m.id);
+          managerUi.memberIdsInitialized = true;
+        }
+      }
+    } catch (_) { /* 成员拉取失败保留上次的清单 */ }
+  }
+  // C3：规则清单由主进程从 userData/creed/rules.json 读出；驳回后自动回写的规则也在这里显示。
+  if (typeof window.omnibox?.managerCreed === 'function') {
+    try {
+      const cr = await window.omnibox.managerCreed({ action: 'view' });
+      if (cr?.ok) {
+        managerUi.rules = Array.isArray(cr.rules) ? cr.rules : [];
+        if (Array.isArray(cr.layers)) managerUi.layers = cr.layers;
+        if (Array.isArray(cr.scenes)) managerUi.scenes = cr.scenes;
+        managerUi.rulesLoaded = true;
+      }
+    } catch (_) { /* 规则文件不存在时 view 仍返回空数组，保留上次清单 */ }
+  }
+  // 旧宿主（单测沙箱 / 老版本状态）可能没有新字段，统一在这里兜底，
+  // 后续只读 local*，避免渲染中途因缺字段抛错。
+  const localMembers = managerUi.members || [];
+  const localStyles = managerUi.styles || [];
+  const localMemberIds = managerUi.memberIds || [];
+  const localManualTasks = managerUi.manualTasks || [];
+  const localAdminStyle = managerUi.adminStyle || 'balanced';
+  const localPolicies = managerUi.policies || [];
+  const localPolicy = managerUi.policy || 'cost';
+  const localRules = managerUi.rules || [];
+  const kindOpts = (cur) =>
+    [['style-guide', '风格/拦网'], ['aesthetic', '审美']]
+      .map(([id, label]) => `<option value="${id}" ${cur === id ? 'selected' : ''}>${label}</option>`)
+      .join('');
+  const sceneOpts = (cur) =>
+    (managerUi.scenes || []).filter((s) => s.id !== 'general')
+      .map((s) => `<option value="${esc(s.id)}" ${cur === s.id ? 'selected' : ''}>${esc(s.label)}</option>`)
+      .join('');
+  const layerLabel = (id) =>
+    (managerUi.layers || []).find((x) => x.id === id)?.label || (id ? String(id) : '未归类');
+  const ruleRows = localRules.map((r, i) =>
+    `<div class="mgr-rule-row" data-mgr-rule="${i}">` +
+    `<input type="text" data-mgr-rule-text="${i}" value="${esc(r.text || '')}" maxlength="240" title="规则文本">` +
+    `<select data-mgr-rule-kind="${i}" title="规则类别">${kindOpts(r.kind)}</select>` +
+    `<select data-mgr-rule-scene="${i}" title="适用场景"><option value="general" ${!r.scene || r.scene === 'general' ? 'selected' : ''}>通用</option>${sceneOpts(r.scene)}</select>` +
+    `<span class="mgr-meta">${esc(layerLabel(r.layer))} · ${esc(r.source || 'human')}</span>` +
+    `<button type="button" class="mgr-rule-remove" data-mgr-rule-remove="${i}" title="删除该规则">×</button></div>`).join('');
+
   const running = ['planning', 'running', 'draining'].includes(status.status);
-  const durationOpts = [5, 30, 60, 120];
-  const durationHtml = durationOpts
-    .map((m) => `<option value="${m * 60000}" ${managerUi.durationMs === m * 60000 ? 'selected' : ''}>${m >= 60 ? m / 60 + ' 小时' : m + ' 分钟'}</option>`)
+  const durationMinutes = Math.max(5, Math.min(480, Math.round(managerUi.durationMs / 60000) || 30));
+  const styleOpts = localStyles.length
+    ? localStyles
+    : [{ id: 'balanced', label: '均衡' }, { id: 'rigorous', label: '严谨' }, { id: 'brisk', label: '高效' }];
+  const styleHtml = styleOpts
+    .map((s) => `<option value="${esc(s.id)}" ${localAdminStyle === s.id ? 'selected' : ''}>${esc(s.label)}</option>`)
+    .join('');
+  const policyOpts = localPolicies.length
+    ? localPolicies
+    : [{ id: 'cost', label: '省钱优先' }, { id: 'speed', label: '效率优先' }];
+  const policyHtml = policyOpts
+    .map((p) => `<option value="${esc(p.id)}" ${localPolicy === p.id ? 'selected' : ''}>${esc(p.label)}</option>`)
     .join('');
   const stat = (k) => Number((status.stats || {})[k] || 0);
+  const originLabel = (o) => (o === 'user' ? '用户指定' : '管理员分配');
   const taskRows = (tasks || []).map((t) =>
     `<div class="mgr-row"><span class="mgr-t">${esc(t.title || t.id)}</span>` +
-    `<span class="mgr-meta">${esc(t.channel || 'local')} · ${esc(t.status || '')}${Number(t.attempts || 0) > 0 ? ' · 重试 ' + esc(t.attempts) : ''}</span>` +
+    `<span class="mgr-meta">${esc(originLabel(t.origin))}${t.assigneeName ? ' → ' + esc(t.assigneeName) : ''} · ${esc(t.channel || 'local')} · ${esc(t.status || '')}${Number(t.attempts || 0) > 0 ? ' · 重试 ' + esc(t.attempts) : ''}</span>` +
     (t.status === 'review'
       ? `<button type="button" class="mgr-reject" data-mgr-reject="${esc(t.id)}" title="人工否决，回炉重做">驳回</button>`
       : '') +
     `</div>`).join('');
+  const memberRows = localMembers.map((m) => {
+    const on = localMemberIds.includes(m.id);
+    const badge = m.kind === 'local' ? '本地 AI' : (m.runner === 'cli' ? '桌面成员' : '项目群嘉宾');
+    const detail = m.kind === 'local' ? (m.model || '未设模型') : (m.role || m.capability || '嘉宾');
+    return `<label class="mgr-member" data-mgr-member="${esc(m.id)}">` +
+      `<input type="checkbox" data-mgr-member-check="${esc(m.id)}" ${on ? 'checked' : ''} ${m.ready === false ? 'disabled' : ''}>` +
+      `<span class="mgr-member-name">${esc(m.name)}</span>` +
+      `<span class="mgr-member-kind">${esc(badge)} · ${esc(detail)}</span>` +
+      (m.removable ? `<button type="button" class="mgr-member-remove" data-mgr-member-remove="${esc(m.id)}" title="移除成员">×</button>` : '') +
+      `</label>`;
+  }).join('');
+  const manualRows = localManualTasks.map((t, i) =>
+    `<div class="mgr-manual-row" data-mgr-manual="${i}"><span>${esc(t.title)}</span>` +
+    `<span class="mgr-meta">→ ${esc(t.assigneeName || '自动分配')} · ${esc(t.channel)}</span>` +
+    `<button type="button" class="mgr-manual-remove" data-mgr-manual-remove="${i}" title="删除该任务">×</button></div>`).join('');
 
   body.innerHTML =
     '<div class="mgr-panel">' +
     '<div class="panel-head"><h2>自动化任务管理者</h2><span class="panel-sub">设目标与时长，自动拆解、派单、验收、回炉，到点交付</span></div>' +
     '<div class="mgr-form">' +
     `<label class="mgr-label">任务目标<textarea id="mgrGoal" rows="3" maxlength="2000" placeholder="例如：把本地文献库按主题分组，生成综述目录">${esc(managerUi.goal)}</textarea></label>` +
-    `<label class="mgr-label">运行时长<select id="mgrDuration">${durationHtml}</select></label>` +
-    '<div class="mgr-label">执行通道' +
-    `<label class="mgr-check"><input type="checkbox" id="mgrLocal" ${managerUi.channels.local ? 'checked' : ''}> 本地 AI</label>` +
-    `<label class="mgr-check"><input type="checkbox" id="mgrPeer" ${managerUi.channels.peer ? 'checked' : ''}> 项目群嘉宾</label>` +
+    `<label class="mgr-label">管理员风格<select id="mgrStyle">${styleHtml}</select></label>` +
+    `<label class="mgr-label">模型策略<select id="mgrPolicy">${policyHtml}</select></label>` +
+    `<label class="mgr-label">运行时长（分钟，5–480）<input type="number" id="mgrDuration" min="5" max="480" step="1" value="${durationMinutes}"></label>` +
+    '<div class="mgr-label">成员（本地 AI + 项目群嘉宾，勾选后参与任务）' +
+    `<div class="mgr-members">${memberRows || '<span class="mgr-hint">没有可用成员，请先在设置添加 AI 连接，或在项目群添加嘉宾。</span>'}</div>` +
+    '<div class="mgr-member-add"><input type="text" id="mgrNewMemberName" placeholder="成员名称（可选）" maxlength="40">' +
+    '<input type="text" id="mgrNewMemberModel" placeholder="模型，如 deepseek-v4" maxlength="120">' +
+    '<input type="text" id="mgrNewMemberEndpoint" placeholder="接口地址 https://…" maxlength="300">' +
+    '<input type="password" id="mgrNewMemberKey" placeholder="API Key（可选，仅入主进程保险库）">' +
+    '<button type="button" id="mgrMemberAdd">＋ 添加本地成员</button></div>' +
+    '</div>' +
+    '<div class="mgr-label">指定任务（可选，用户指派优先于管理员规划）' +
+    `<div class="mgr-manual">${manualRows || '<span class="mgr-hint">未指定时由管理员自动拆解目标。</span>'}</div>` +
+    '<div class="mgr-manual-add"><input type="text" id="mgrNewTask" placeholder="任务标题" maxlength="120">' +
+    `<select id="mgrNewTaskMember"><option value="">自动分配成员</option>${localMembers.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}（${m.kind === 'local' ? '本地' : '嘉宾'}）</option>`).join('')}</select>` +
+    '<button type="button" id="mgrTaskAdd">＋ 指定任务</button></div>' +
     '</div>' +
     '<div class="mgr-acts">' +
     `<button type="button" class="mgr-start" id="mgrStart" ${running || !managerUi.goal ? 'disabled' : ''}>开始任务</button>` +
     `<button type="button" class="mgr-stop" id="mgrStop" ${running ? '' : 'disabled'}>停止并收尾</button>` +
+    `<button type="button" class="mgr-stop mgr-kill" id="mgrKill" ${running ? '' : 'disabled'} title="立即终止：所有在途任务标记为中断，不等待收尾">立即终止</button>` +
     '</div></div>' +
     `<div class="mgr-progress"><span>状态：<b>${esc(status.status)}</b></span>` +
     `<span>剩余：${running && status.status === 'running' ? esc(managerDurationLabel(remainingMs)) : '—'}</span>` +
     `<span>完成 ${stat('accepted')} / 驳回 ${stat('rejected')} / 派单 ${stat('dispatched')} / 规划 ${stat('planned')}</span></div>` +
     (taskRows ? `<div class="mgr-tasks">${taskRows}</div>` : '<div class="mgr-hint">开始后这里显示任务进度；驳回的任务会带理由回炉重做。</div>') +
+    '<div class="mgr-label">准则与规则（驳回理由自动归类回写，这里可直接编辑）' +
+    `<div class="mgr-rules">${ruleRows || '<span class="mgr-hint">还没有沉淀规则；每次驳回会自动归类回写，也可在下方手动添加。</span>'}</div>` +
+    '<div class="mgr-rule-add"><input type="text" id="mgrNewRule" placeholder="规则文本，例如：交稿前必须核对引用" maxlength="240">' +
+    '<select id="mgrNewRuleKind"><option value="style-guide">风格/拦网</option><option value="aesthetic">审美</option></select>' +
+    `<select id="mgrNewRuleScene"><option value="general">通用</option>${sceneOpts('')}</select>` +
+    '<button type="button" id="mgrRuleAdd">＋ 添加</button>' +
+    '<button type="button" id="mgrRuleSave">保存规则</button>' +
+    '<button type="button" id="mgrRuleDistill" title="从最近一次任务的失败与终检未过项蒸馏规则（不存正文）">蒸馏本次任务</button></div>' +
+    '</div>' +
     '<div class="mgr-summary" id="mgrSummary"></div>' +
     '</div>';
 
@@ -5711,18 +5877,89 @@ async function renderManagerPanel(body) {
     if (startBtn && !running) startBtn.disabled = !managerUi.goal.trim();
   });
   const dur = body.querySelector('#mgrDuration');
-  if (dur) dur.addEventListener('change', (e) => { managerUi.durationMs = Number(e.target.value) || managerUi.durationMs; });
-  const local = body.querySelector('#mgrLocal');
-  if (local) local.addEventListener('change', (e) => { managerUi.channels.local = !!e.target.checked; });
-  const peer = body.querySelector('#mgrPeer');
-  if (peer) peer.addEventListener('change', (e) => { managerUi.channels.peer = !!e.target.checked; });
+  if (dur) dur.addEventListener('change', (e) => {
+    const minutes = Math.max(5, Math.min(480, Math.round(Number(e.target.value)) || 30));
+    e.target.value = String(minutes);
+    managerUi.durationMs = minutes * 60000;
+  });
+  const styleSel = body.querySelector('#mgrStyle');
+  if (styleSel) styleSel.addEventListener('change', (e) => { managerUi.adminStyle = e.target.value || 'balanced'; });
+  const policySel = body.querySelector('#mgrPolicy');
+  if (policySel) policySel.addEventListener('change', (e) => { managerUi.policy = e.target.value || 'cost'; });
+  body.querySelectorAll('[data-mgr-member-check]').forEach((chk) => {
+    chk.addEventListener('change', (e) => {
+      const id = chk.getAttribute('data-mgr-member-check');
+      const on = !!e.target.checked;
+      managerUi.memberIds = on
+        ? [...new Set([...managerUi.memberIds, id])]
+        : managerUi.memberIds.filter((x) => x !== id);
+      managerUi.channels = {
+        local: managerUi.members.some((m) => managerUi.memberIds.includes(m.id) && m.kind === 'local'),
+        peer: managerUi.members.some((m) => managerUi.memberIds.includes(m.id) && m.kind === 'peer'),
+      };
+    });
+  });
+  body.querySelector('#mgrMemberAdd')?.addEventListener('click', async () => {
+    if (typeof window.omnibox?.managerMemberAdd !== 'function') return toast('桌面端才支持添加本地成员');
+    const model = (body.querySelector('#mgrNewMemberModel')?.value || '').trim();
+    const endpoint = (body.querySelector('#mgrNewMemberEndpoint')?.value || '').trim();
+    if (!model || !endpoint) return toast('请填写模型与接口地址');
+    try {
+      const r = await window.omnibox.managerMemberAdd({
+        name: (body.querySelector('#mgrNewMemberName')?.value || '').trim(),
+        model, endpoint,
+        apiKey: (body.querySelector('#mgrNewMemberKey')?.value || '').trim(),
+      });
+      if (!r?.ok) return toast(r?.error || '添加失败');
+      managerUi.members = r.members || managerUi.members;
+      toast('本地成员已添加');
+      void renderManagerPanel(body);
+    } catch (e) { toast('添加失败：' + (e?.message || e)); }
+  });
+  body.querySelectorAll('[data-mgr-member-remove]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.getAttribute('data-mgr-member-remove');
+      if (typeof window.omnibox?.managerMemberRemove !== 'function') return;
+      const r = await window.omnibox.managerMemberRemove({ id });
+      if (!r?.ok) return toast(r?.error || '移除失败');
+      managerUi.members = r.members || managerUi.members;
+      managerUi.memberIds = managerUi.memberIds.filter((x) => x !== id);
+      void renderManagerPanel(body);
+    });
+  });
+  body.querySelector('#mgrTaskAdd')?.addEventListener('click', () => {
+    const title = (body.querySelector('#mgrNewTask')?.value || '').trim();
+    if (!title) return toast('请填写任务标题');
+    const assignee = body.querySelector('#mgrNewTaskMember')?.value || '';
+    const member = managerUi.members.find((m) => m.id === assignee);
+    if (managerUi.manualTasks.length >= 20) return toast('最多指定 20 个任务');
+    managerUi.manualTasks.push({
+      title, assignee,
+      assigneeName: member?.name || '',
+      channel: member?.kind === 'peer' ? 'peer' : 'local',
+    });
+    void renderManagerPanel(body);
+  });
+  body.querySelectorAll('[data-mgr-manual-remove]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      managerUi.manualTasks.splice(Number(btn.getAttribute('data-mgr-manual-remove')), 1);
+      void renderManagerPanel(body);
+    });
+  });
 
   body.querySelector('#mgrStart')?.addEventListener('click', async () => {
     if (!managerUi.goal.trim()) return toast('先填写任务目标');
     const channels = Object.entries(managerUi.channels).filter(([, on]) => on).map(([k]) => k);
-    if (!channels.length) return toast('至少勾选一个执行通道');
+    if (!channels.length) return toast('至少勾选一个成员（本地 AI 或项目群嘉宾）');
     try {
-      const r = await window.omnibox.managerStart({ goal: managerUi.goal.trim(), durationMs: managerUi.durationMs, channels });
+      const r = await window.omnibox.managerStart({
+        goal: managerUi.goal.trim(), durationMs: managerUi.durationMs, channels,
+        adminStyle: localAdminStyle,
+        policy: localPolicy,
+        memberIds: [...localMemberIds],
+        members: localMembers.filter((m) => localMemberIds.includes(m.id)),
+        manualTasks: localManualTasks.map((t) => ({ ...t })),
+      });
       if (!r?.ok) return toast(r?.error || '启动失败');
       toast('自动化任务已启动');
       void renderManagerPanel(body);
@@ -5736,6 +5973,15 @@ async function renderManagerPanel(body) {
       void renderManagerPanel(body);
     } catch (e) { toast('停止失败：' + (e?.message || e)); }
   });
+  body.querySelector('#mgrKill')?.addEventListener('click', async () => {
+    if (!window.confirm?.('立即终止会把所有在途任务标记为中断，且不可恢复。确定继续？')) return;
+    try {
+      const r = await window.omnibox.managerStop('human', 'immediate');
+      if (r?.ok) toast('已立即终止，在途任务标记为中断');
+      else toast(r?.error || '终止失败');
+      void renderManagerPanel(body);
+    } catch (e) { toast('终止失败：' + (e?.message || e)); }
+  });
   body.querySelectorAll('[data-mgr-reject]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const taskId = btn.getAttribute('data-mgr-reject');
@@ -5748,14 +5994,82 @@ async function renderManagerPanel(body) {
       } catch (e) { toast('驳回失败：' + (e?.message || e)); }
     });
   });
+  // C3 规则编辑：输入即时写回 managerUi，只在增/删/保存后重渲染，避免打字时失焦。
+  body.querySelectorAll('[data-mgr-rule-text]').forEach((input) => {
+    input.addEventListener('input', (e) => {
+      const i = Number(input.getAttribute('data-mgr-rule-text'));
+      if (managerUi.rules[i]) managerUi.rules[i].text = e.target.value || '';
+    });
+  });
+  body.querySelectorAll('[data-mgr-rule-kind]').forEach((sel) => {
+    sel.addEventListener('change', (e) => {
+      const i = Number(sel.getAttribute('data-mgr-rule-kind'));
+      if (managerUi.rules[i]) managerUi.rules[i].kind = e.target.value || 'style-guide';
+    });
+  });
+  body.querySelectorAll('[data-mgr-rule-scene]').forEach((sel) => {
+    sel.addEventListener('change', (e) => {
+      const i = Number(sel.getAttribute('data-mgr-rule-scene'));
+      if (managerUi.rules[i]) managerUi.rules[i].scene = e.target.value || 'general';
+    });
+  });
+  body.querySelectorAll('[data-mgr-rule-remove]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      managerUi.rules.splice(Number(btn.getAttribute('data-mgr-rule-remove')), 1);
+      void renderManagerPanel(body);
+    });
+  });
+  body.querySelector('#mgrRuleAdd')?.addEventListener('click', () => {
+    const input = body.querySelector('#mgrNewRule');
+    const text = (input?.value || '').trim();
+    if (!text) { toast('先填写规则文本'); return; }
+    managerUi.rules.push({
+      id: '',
+      kind: body.querySelector('#mgrNewRuleKind')?.value || 'style-guide',
+      scene: body.querySelector('#mgrNewRuleScene')?.value || 'general',
+      text, source: 'human',
+    });
+    void renderManagerPanel(body);
+  });
+  body.querySelector('#mgrRuleSave')?.addEventListener('click', async () => {
+    if (typeof window.omnibox?.managerCreed !== 'function') { toast('当前环境不支持规则保存'); return; }
+    const rules = (managerUi.rules || []).filter((r) => String(r?.text || '').trim());
+    try {
+      const r = await window.omnibox.managerCreed({ action: 'save', rules });
+      if (r?.ok) {
+        managerUi.rules = r.rules || [];
+        toast('规则已保存，下次任务自动生效');
+        void renderManagerPanel(body);
+      } else toast(r?.error || '规则保存失败');
+    } catch (e) { toast('规则保存失败：' + (e?.message || e)); }
+  });
+  body.querySelector('#mgrRuleDistill')?.addEventListener('click', async () => {
+    if (typeof window.omnibox?.managerDistill !== 'function') { toast('当前环境不支持经验蒸馏'); return; }
+    try {
+      const r = await window.omnibox.managerDistill({});
+      if (!r?.ok) { toast(r?.error || '蒸馏失败'); return; }
+      if (r.skipped) { toast(r.reason || '本次没有可蒸馏的内容'); return; }
+      managerUi.rules = r.rules || [];
+      toast(`已蒸馏 ${(r.distilled || []).length} 条规则，下次任务自动生效`);
+      void renderManagerPanel(body);
+    } catch (e) { toast('蒸馏失败：' + (e?.message || e)); }
+  });
   void renderManagerSummary(body);
 
   if (managerTimer) clearInterval(managerTimer);
-  if (running) managerTimer = setInterval(() => { if (panelKind === 'manager') void renderManagerPanel(body); }, 3000);
+  if (running) managerTimer = setInterval(() => {
+    // 兼容两处宿主：独立 manager 抽屉（panelKind==='manager'）与项目群「自动化任务」标签（rtActiveTab==='automation'）。
+    // rtActiveTab 在未注入的沙箱里不存在，用 typeof 守卫避免 ReferenceError。
+    const inDrawer = panelKind === 'manager';
+    const inGroupTab = typeof rtActiveTab !== 'undefined' && rtActiveTab === 'automation';
+    if (inDrawer || inGroupTab) void renderManagerPanel(body);
+  }, 3000);
 }
 
 async function renderManagerSummary(body) {
   const box = body.querySelector('#mgrSummary');
+  // 沙箱注入 escapeHtml 作参数，真实页面是全局；typeof 守卫兼容两处。
+  const esc = (v) => (typeof escapeHtml === 'function' ? escapeHtml(String(v ?? '')) : String(v ?? ''));
   if (!box) return;
   if (typeof window.omnibox?.managerSummary !== 'function') return;
   try {
@@ -5763,10 +6077,19 @@ async function renderManagerSummary(body) {
     const s = r?.summary;
     if (!s) { box.innerHTML = ''; return; }
     const stats = s.stats || {};
+    const delivery = s.delivery || {};
+    const pending = !!delivery.status && delivery.status !== 'ready';
+    const deliveryLabel = pending
+      ? '终检待确认（' + ((delivery.failed || []).join('、') || '未过') + '）'
+      : delivery.status === 'ready' ? '终检可交付' : '';
+    const failedItems = (delivery.items || []).filter((x) => !x.ok)
+      .map((x) => `<li>${esc(x.label)}：${esc(x.reason)}</li>`).join('');
     box.innerHTML =
       '<div class="mgr-summary-card"><b>最近一次总结</b>' +
       `<div class="mgr-meta">${esc(s.goal || '')} · 用时 ${managerDurationLabel(s.elapsedMs)} · ${esc(s.endReason || '')}</div>` +
       `<div class="mgr-meta">完成 ${Number(stats.accepted || 0)} / 驳回 ${Number(stats.rejected || 0)} / 超时 ${Number(stats.timedOut || 0)} / 中断 ${Number(stats.interrupted || 0)}</div>` +
+      (deliveryLabel ? `<div class="mgr-meta">${esc(deliveryLabel)}</div>` : '') +
+      (failedItems ? `<ul class="mgr-meta">${failedItems}</ul>` : '') +
       '<button type="button" id="mgrOpenReport">打开报告目录</button></div>';
     box.querySelector('#mgrOpenReport')?.addEventListener('click', async () => {
       const rr = await window.omnibox.managerOpenReport();
@@ -10494,7 +10817,19 @@ function renderSettingsPanel(body) {
         </div>
       </div>
       <div class="set-row">
-        <div class="lbl">填充规则<small>点工具栏 🔑 选账号填充。凭据按注册域名绑定；仿冒站、被本地信誉判为风险的站点一律拒绝填充。不会自动抓取你在网页里输入的密码。</small></div>
+        <div class="lbl">自动保存登录<small>仅在登录表单提交时读取一组账号密码，先弹询问条由你决定；确认后加密落盘。同站点同账号覆盖更新。改密页、跨站提交、风险站点不采集。</small></div>
+        <select id="vaultAutoSave" style="padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+          <option value="ask">每次询问（推荐）</option>
+          <option value="silent">自动保存</option>
+          <option value="off">关闭</option>
+        </select>
+      </div>
+      <div class="set-row">
+        <div class="lbl">自动填充<small>再进入同一站点且只有一条凭据、输入框为空时自动填入；多条不猜，仍点工具栏 🔑 选。仿冒站与风险站点一律拒绝。</small></div>
+        <select id="vaultAutoFill" style="padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+          <option value="on">开启</option>
+          <option value="off">关闭</option>
+        </select>
       </div>
     </div>
 
@@ -11985,6 +12320,7 @@ function scheduleStartupUpdateCheck(delay = 3500) {
 
 /* ==================== 7·P1 日常可用项：保险库 / 打印 / 翻译 ==================== */
 const P1_PRINT_KEY = 'mini-browser.p1.print.v1';
+let vaultRevealTimer = null;
 
 function getPrintPrefs() {
   const base = { pageSize: 'A4', landscape: false, background: true };
@@ -12024,6 +12360,52 @@ async function quickFillVault() {
     toast(r.ok ? '已填充当前站点凭据' : r.error || '当前页面没有可填充的凭据');
   } catch {
     toast('填充失败');
+  }
+}
+
+/**
+ * 自动保存询问：载荷只有 token / 站点 / 用户名，密码始终留在主进程内存。
+ * 用模态层而不是自绘 DOM 横条——原生内容视图浮在 UI 之上，普通 DOM 浮层会被网页盖住；
+ * openModal 会触发 applyContentViewLayout 让内容视图让位。
+ */
+let vaultAskTimer = null;
+function showVaultSaveAsk(ask) {
+  if (!IS_ELECTRON || !ask || !ask.token) return;
+  clearTimeout(vaultAskTimer);
+  let decided = false;
+  openModal({
+    title: '保存登录到密码保险库',
+    okText: '保存',
+    bodyHTML:
+      '<div class="vault-save-ask-body">站点：<b id="vaultAskSite"></b><br>账号：<b id="vaultAskUser"></b>' +
+      '<p>确认后用本机加密保险库保存；密码不上传、不进日志。25 秒不操作将自动放弃。</p></div>',
+    onSubmit: () => {
+      finish(true);
+    },
+    onOpen: (card) => {
+      const site = card.querySelector('#vaultAskSite');
+      const user = card.querySelector('#vaultAskUser');
+      if (site) site.textContent = ask.site || '当前站点';
+      if (user) user.textContent = ask.username || '(无用户名)';
+      const cancel = card.querySelector('[data-cancel]');
+      if (cancel) {
+        cancel.textContent = '不保存';
+        cancel.addEventListener('click', () => finish(false));
+      }
+      modalCloseHook = () => {
+        clearTimeout(vaultAskTimer);
+        if (!decided) finish(false);
+      };
+      vaultAskTimer = setTimeout(() => finish(false), 25000);
+    },
+  });
+  function finish(accept) {
+    if (decided) return;
+    decided = true;
+    clearTimeout(vaultAskTimer);
+    window.omnibox.vaultSaveConfirm(ask.token, !!accept).catch(() => {});
+    const card = document.querySelector('#modalRoot .vault-save-ask-body');
+    if (card) closeModal();
   }
 }
 
@@ -12139,6 +12521,16 @@ async function openVaultModal() {
         box.appendChild(b);
       });
     }
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'btn primary';
+    save.textContent = '保存当前站点账号';
+    save.addEventListener('click', () => {
+      closeModal();
+      openVaultAddModal(() => setTimeout(openVaultModal, 120));
+    });
+    box.appendChild(save);
+
     const manage = document.createElement('button');
     manage.type = 'button';
     manage.className = 'btn ghost';
@@ -12148,6 +12540,75 @@ async function openVaultModal() {
       openDrawer('settings');
     });
     box.appendChild(manage);
+  }
+}
+
+/**
+ * 新增登录表单：上栏保险库快捷入口与设置抽屉共用，避免两处重复。
+ * onSaved 在保存成功后回调（快捷入口用它重开列表，设置抽屉用它刷新列表）。
+ */
+async function openVaultAddModal(onSaved) {
+  if (!IS_ELECTRON || !window.omnibox.vaultGet) {
+    toast('密码保险库仅桌面版可用');
+    return;
+  }
+  const st = await window.omnibox.vaultGet();
+  if (!st.exists || st.locked) {
+    toast('请先建立并解锁保险库');
+    openVaultModal();
+    return;
+  }
+  const cur = await window.omnibox.vaultCurrent().catch(() => ({ url: '' }));
+  openModal({
+    title: '新增登录',
+    okText: '保存',
+    bodyHTML:
+      '<label style="display:block;margin-bottom:8px;font-size:12px">网址（决定填充到哪个站点）<input name="url" type="url" value="' +
+      escapeHtml(cur.url || 'https://') +
+      '" style="' +
+      p1InputStyle +
+      '"></label>' +
+      '<label style="display:block;margin-bottom:8px;font-size:12px">用户名 / 邮箱<input name="username" style="' +
+      p1InputStyle +
+      '"></label>' +
+      '<label style="display:block;margin-bottom:8px;font-size:12px">密码<input name="password" type="text" style="' +
+      p1InputStyle +
+      '"></label>' +
+      '<label style="display:block;font-size:12px">备注（可选）<input name="note" style="' +
+      p1InputStyle +
+      '"></label>',
+    onSubmit: (v) => {
+      if (!v.url || !v.password) {
+        toast('网址与密码不能为空');
+        return false;
+      }
+      window.omnibox
+        .vaultAdd(v)
+        .then((r) => {
+          toast(r && r.ok ? '已加密保存' : '保存失败：' + ((r && r.error) || '未知'));
+          if (r && r.ok) {
+            if (typeof onSaved === 'function') onSaved();
+            void refreshVaultBadge();
+          }
+        })
+        .catch(() => toast('保存失败'));
+    },
+  });
+  const box = document.querySelector('#modalRoot .modal-body');
+  if (box) {
+    const gen = document.createElement('button');
+    gen.type = 'button';
+    gen.className = 'btn';
+    gen.textContent = '生成强密码并填入';
+    gen.addEventListener('click', async () => {
+      const r = await window.omnibox.vaultGenerate(20).catch(() => null);
+      const input = box.querySelector('[name="password"]');
+      if (r && r.password && input) {
+        input.value = r.password;
+        toast('已生成 20 位强密码');
+      }
+    });
+    box.appendChild(gen);
   }
 }
 
@@ -12423,6 +12884,15 @@ function wireP1Settings(body) {
     if (toggle) toggle.textContent = !st.exists ? '建立保险库' : st.locked ? '解锁' : '锁定';
     const sel = $('vaultAutoLock');
     if (sel) sel.value = String(st.autoLockMs);
+    const autoSaveSel = $('vaultAutoSave');
+    if (autoSaveSel)
+      autoSaveSel.value = st.settings?.autoSave === false
+        ? 'off'
+        : st.settings?.saveMode === 'silent'
+          ? 'silent'
+          : 'ask';
+    const autoFillSel = $('vaultAutoFill');
+    if (autoFillSel) autoFillSel.value = st.settings?.autoFill === false ? 'off' : 'on';
     if (!listEl) return;
     if (st.locked) {
       listEl.innerHTML = '<span class="ce-empty">解锁后可查看与管理</span>';
@@ -12439,7 +12909,9 @@ function wireP1Settings(body) {
               escapeHtml(e.username || '(无用户名)') +
               ' · ' +
               escapeHtml(e.site) +
-              '</span><button class="ce-edit" type="button" data-edit="' +
+              '</span><button class="ce-view" type="button" data-view="' +
+              escapeHtml(e.id) +
+              '" title="查看账号密码">看</button><button class="ce-edit" type="button" data-edit="' +
               escapeHtml(e.id) +
               '" title="编辑">编</button><button class="ce-del" type="button" data-del="' +
               escapeHtml(e.id) +
@@ -12447,6 +12919,50 @@ function wireP1Settings(body) {
           )
           .join('')
       : '<span class="ce-empty">还没有保存的登录</span>';
+    listEl.querySelectorAll('[data-view]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const r = await window.omnibox.vaultReveal(btn.dataset.view).catch(() => null);
+        if (!r || !r.ok) {
+          toast('查看失败：' + ((r && r.error) || '保险库已锁定'));
+          return;
+        }
+        clearTimeout(vaultRevealTimer);
+        openModal({
+          title: '查看登录 · ' + (r.site || ''),
+          okText: '关闭',
+          bodyHTML:
+            '<div style="font-size:13px;margin-bottom:10px">账号：<b id="vaultViewUser">' +
+            escapeHtml(r.username || '') +
+            '</b></div>' +
+            '<div style="font-size:13px;margin-bottom:8px">密码：<span id="vaultViewPass">••••••••</span> ' +
+            '<button class="btn ghost" id="vaultViewToggle" type="button">显示</button></div>' +
+            '<small style="opacity:.7">明文默认隐藏，点「显示」后 30 秒自动遮盖；关闭弹窗即不再保留在页面上。</small>',
+          onOpen: (card) => {
+            const pass = card.querySelector('#vaultViewPass');
+            const toggle = card.querySelector('#vaultViewToggle');
+            let shown = false;
+            const hide = () => {
+              shown = false;
+              if (pass) pass.textContent = '••••••••';
+              if (toggle) toggle.textContent = '显示';
+            };
+            vaultRevealTimer = setTimeout(hide, 30000);
+            modalCloseHook = () => {
+              clearTimeout(vaultRevealTimer);
+              if (pass) pass.textContent = '';
+            };
+            if (toggle)
+              toggle.addEventListener('click', () => {
+                shown = !shown;
+                if (pass) pass.textContent = shown ? r.password : '••••••••';
+                toggle.textContent = shown ? '隐藏' : '显示';
+                clearTimeout(vaultRevealTimer);
+                vaultRevealTimer = setTimeout(hide, 30000);
+              });
+          },
+        });
+      });
+    });
     listEl.querySelectorAll('[data-del]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         if (!confirm('删除这条登录凭据？')) return;
@@ -12517,65 +13033,27 @@ function wireP1Settings(body) {
       await window.omnibox.vaultSetAutoLock(Number(autoLock.value));
       toast('自动锁定时间已保存');
     });
-  const addBtn = $('vaultAdd');
-  if (addBtn)
-    addBtn.addEventListener('click', async () => {
-      const st = await window.omnibox.vaultGet();
-      if (!st.exists || st.locked) {
-        toast('请先建立并解锁保险库');
-        openVaultModal();
-        return;
-      }
-      const cur = await window.omnibox.vaultCurrent().catch(() => ({ url: '' }));
-      openModal({
-        title: '新增登录',
-        okText: '保存',
-        bodyHTML:
-          '<label style="display:block;margin-bottom:8px;font-size:12px">网址（决定填充到哪个站点）<input name="url" type="url" value="' +
-          escapeHtml(cur.url || 'https://') +
-          '" style="' +
-          p1InputStyle +
-          '"></label>' +
-          '<label style="display:block;margin-bottom:8px;font-size:12px">用户名 / 邮箱<input name="username" style="' +
-          p1InputStyle +
-          '"></label>' +
-          '<label style="display:block;margin-bottom:8px;font-size:12px">密码<input name="password" type="text" style="' +
-          p1InputStyle +
-          '"></label>' +
-          '<label style="display:block;font-size:12px">备注（可选）<input name="note" style="' +
-          p1InputStyle +
-          '"></label>',
-        onSubmit: (v) => {
-          if (!v.url || !v.password) {
-            toast('网址与密码不能为空');
-            return false;
-          }
-          window.omnibox
-            .vaultAdd(v)
-            .then((r) => {
-              toast(r && r.ok ? '已加密保存' : '保存失败：' + ((r && r.error) || '未知'));
-              if (r && r.ok) refreshVault();
-            })
-            .catch(() => toast('保存失败'));
-        },
-      });
-      const box = document.querySelector('#modalRoot .modal-body');
-      if (box) {
-        const gen = document.createElement('button');
-        gen.type = 'button';
-        gen.className = 'btn';
-        gen.textContent = '生成强密码并填入';
-        gen.addEventListener('click', async () => {
-          const r = await window.omnibox.vaultGenerate(20).catch(() => null);
-          const input = box.querySelector('[name="password"]');
-          if (r && r.password && input) {
-            input.value = r.password;
-            toast('已生成 20 位强密码');
-          }
-        });
-        box.appendChild(gen);
-      }
+  const autoSaveSel = $('vaultAutoSave');
+  if (autoSaveSel)
+    autoSaveSel.addEventListener('change', async () => {
+      const mode = autoSaveSel.value;
+      const r = await window.omnibox
+        .vaultSettings({ autoSave: mode !== 'off', saveMode: mode === 'silent' ? 'silent' : 'ask' })
+        .catch(() => null);
+      toast(r && r.ok ? '自动保存设置已生效' : '保存设置失败');
+      refreshVault();
     });
+  const autoFillSel = $('vaultAutoFill');
+  if (autoFillSel)
+    autoFillSel.addEventListener('change', async () => {
+      const r = await window.omnibox
+        .vaultSettings({ autoFill: autoFillSel.value === 'on' })
+        .catch(() => null);
+      toast(r && r.ok ? '自动填充设置已生效' : '保存设置失败');
+      refreshVault();
+    });
+  const addBtn = $('vaultAdd');
+  if (addBtn) addBtn.addEventListener('click', () => openVaultAddModal(refreshVault));
   const destroyBtn = $('vaultDestroy');
   if (destroyBtn)
     destroyBtn.addEventListener('click', async () => {
@@ -15173,6 +15651,65 @@ function toggleAiPalette(force) {
 }
 
 /** O1 首屏提问的连锁叙事：丝带中心 → 顶栏 AI 图标，发射一枚一次性暖光点。 */
+/**
+ * 一镜到底：把首屏输入框克隆成一枚浮层，从首屏原位连续移动到工作区输入区。
+ * 纯视觉层，不改交互时序；reduced-motion / 元素缺失时返回 false 让调用方回退到原光点叙事。
+ */
+function morphHeroToChat(text) {
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  const form = $('aiHeroForm');
+  const hero = document.querySelector('.ai-hero');
+  if (!form || !hero || typeof form.animate !== 'function') return false;
+  const from = form.getBoundingClientRect();
+  // 首屏已不在视口里（例如从工作区再次发问）就不做转场
+  if (!from.width || !from.height || from.bottom < 0 || from.top > window.innerHeight) return false;
+  const ghost = form.cloneNode(true);
+  ghost.removeAttribute('id');
+  ghost.classList.add('ai-morph-ghost');
+  ghost.setAttribute('aria-hidden', 'true');
+  ghost.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
+  ghost.style.left = from.left + 'px';
+  ghost.style.top = from.top + 'px';
+  ghost.style.width = from.width + 'px';
+  ghost.style.height = from.height + 'px';
+  const gInput = ghost.querySelector('input');
+  if (gInput) {
+    gInput.value = String(text || '');
+    gInput.placeholder = '';
+    gInput.readOnly = true;
+  }
+  ghost.querySelectorAll('button').forEach((b) => { b.tabIndex = -1; });
+  document.body.appendChild(ghost);
+  hero.dataset.morphOut = '';
+  const cleanup = () => {
+    ghost.remove();
+    delete hero.dataset.morphOut;
+    const side = $('chatSide');
+    if (side) delete side.dataset.morphIn;
+  };
+  // 两帧后工作区已完成全屏布局，再测量终点
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const target = $('aiChatInput')?.closest('.ai-composer');
+    const to = target?.getBoundingClientRect();
+    const side = $('chatSide');
+    if (side) side.dataset.morphIn = '';
+    if (!to || !to.width || !to.height) { cleanup(); return; }
+    let anim;
+    try {
+      anim = ghost.animate(
+        [
+          { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px', opacity: 1 },
+          { left: to.left + 'px', top: to.top + 'px', width: to.width + 'px', height: to.height + 'px', opacity: 0.2 },
+        ],
+        { duration: 620, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
+      );
+    } catch (_) { cleanup(); return; }
+    anim.onfinish = cleanup;
+    setTimeout(cleanup, 900);
+  }));
+  return true;
+}
+
 function launchAiSpark() {
   if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const from = document.querySelector('.ai-hero__ink') || document.getElementById('aiHeroInput');
@@ -15206,9 +15743,8 @@ function launchAiSpark() {
 async function submitAiHero(text, withPage) {
   const q = String(text || '').trim();
   if (!q) return;
-  // O1 提交连锁叙事：首屏丝带收束成一枚光点飞向顶栏 AI 图标并点亮它。
-  // 纯叠加视觉层——与面板展开并行，不改交互时序；一次性元素，动画结束即移除。
-  launchAiSpark();
+  // 一镜到底：首屏输入框克隆成浮层连续飞到工作区输入区；不支持时回退到原光点叙事。
+  if (!morphHeroToChat(q)) launchAiSpark();
   openAiChat();
   enterAiChatFullscreen();
   if (aiChatWithPage !== withPage) {
@@ -15293,7 +15829,7 @@ function renderAiConvBar() {
     e.preventDefault();
     void removeAiConversation(chip.dataset.id);
   });
-  add.addEventListener('click', () => void createAiConversation());
+  add.addEventListener('click', () => void createAiConversation({ showHome: false }));
   full.addEventListener('click', () => toggleAiChatFullscreen());
   // 单测会把本函数抠到隔离沙箱里跑，缺失的历史栏渲染钩子要可降级
   if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
@@ -15357,8 +15893,10 @@ async function createAiConversation(opts = {}) {
       showAiHomeForNewConversation();
       return;
     }
+    // 侧栏「+」新建对话：留在当前 AI 对话工作区，不跳回起始页。
+    if (!isAiChatOpen()) openAiChat();
     const input = $('aiChatInput');
-    if (input) input.focus();
+    if (input) input.focus({ preventScroll: true });
   } catch (e) {
     toast('新建失败：' + (e?.message || e));
   }
@@ -15414,9 +15952,14 @@ async function loadActiveConversation() {
     try {
       const r = await window.omnibox.aiChatConvHistory(replayId);
       if (r && r.ok && Array.isArray(r.turns)) {
-        for (const t of r.turns) {
+        for (let i = 0; i < r.turns.length; i++) {
+          const t = r.turns[i];
           if (t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string') {
-            aiChatLog.push({ kind: t.role === 'user' ? 'user' : 'ai', text: t.text });
+            aiChatLog.push({
+              kind: t.role === 'user' ? 'user' : 'ai',
+              text: t.text,
+              turnIndex: i,
+            });
           }
         }
       }
@@ -15517,6 +16060,14 @@ function closeAiChat() {
   syncAiChatButton();
 }
 
+/** 清掉「正在思考」三点气泡：首个 delta / 完成 / 出错 / 切换会话时调用 */
+function removeAiThinkingEntry() {
+  const i = aiChatLog.findIndex((it) => it && it.kind === 'thinking');
+  if (i >= 0) aiChatLog.splice(i, 1);
+  const log = $('aiChatLog');
+  if (log) log.querySelector('.ai-thinking-row')?.remove();
+}
+
 /** 追加/更新聊天流；面板开着时原位更新 DOM，关着就只记账（按钮上有活动点） */
 function pushAiChatEntry(entry) {
   aiChatLog.push(entry);
@@ -15606,6 +16157,47 @@ function aiChatNode(entry) {
     const bubble = document.createElement('div');
     bubble.className = 'rt-bubble';
     bubble.textContent = entry.text;
+    main.appendChild(bubble);
+    // S10b：本轮受控文件变更数（只显示计数，路径与内容不出主进程）
+    if (Number(entry.fileCount) > 0) {
+      const fc = document.createElement('span');
+      fc.className = 'ai-file-change';
+      fc.textContent = '📄 ' + Number(entry.fileCount) + ' 项文件变更';
+      fc.title = '回退本轮会恢复这些受控文件（补丁 / CLI 沙箱）';
+      main.appendChild(fc);
+    }
+    // S10 对话回退：只在可见轮次的用户气泡上给入口，turnIndex 由主进程随事件下发，
+    // 避免用日志下标推算（工作模式一条轮次可能有多条 AI 气泡）。
+    if (Number.isInteger(entry.turnIndex)) {
+      const back = document.createElement('button');
+      back.type = 'button';
+      back.className = 'ai-rollback-btn';
+      back.textContent = '↶ 回退到此处';
+      back.title =
+        '删除这条及之后的所有对话，恢复本轮受控文件（含本机历史），之后可继续提问';
+      back.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (typeof aiChatRollbackTo === 'function') void aiChatRollbackTo(entry.turnIndex);
+      });
+      main.appendChild(back);
+    }
+    row.appendChild(main);
+    return row;
+  }
+  if (entry.kind === 'thinking') {
+    row.className = 'rt-bubble-row ai-thinking-row';
+    const main = document.createElement('div');
+    main.className = 'rt-bubble-main';
+    const bubble = document.createElement('div');
+    bubble.className = 'rt-bubble ai-thinking-bubble';
+    bubble.setAttribute('role', 'status');
+    bubble.setAttribute('aria-live', 'polite');
+    bubble.setAttribute('aria-label', 'AI 正在思考');
+    for (let i = 0; i < 3; i += 1) {
+      const dot = document.createElement('span');
+      dot.className = 'ai-thinking-dot';
+      bubble.appendChild(dot);
+    }
     main.appendChild(bubble);
     row.appendChild(main);
     return row;
@@ -15782,6 +16374,11 @@ function aiChatNode(entry) {
   bubble.className = 'rt-bubble ai-bubble';
   renderCitedText(bubble, entry.text, entry.sources);
   main.appendChild(bubble);
+  // 回答操作栏与追问：流式期间跳过（entry 就是 streamEntry），落定后重建/回放都带上。
+  if (typeof buildAiAnswerExtras === 'function') {
+    const extras = buildAiAnswerExtras(entry);
+    if (extras) main.appendChild(extras);
+  }
   row.appendChild(main);
   return row;
 }
@@ -15818,7 +16415,226 @@ function renderAiChatLog() {
   aiChatScrollToEnd();
 }
 
+/** S10 对话回退：二次确认后交给主进程截断内存与本地历史；UI 由 rollback 事件整段回放。 */
+async function aiChatRollbackTo(turnIndex) {
+  if (!Number.isInteger(turnIndex)) return;
+  if (aiChatRunning) {
+    toast('对话进行中，先停止再回退');
+    return;
+  }
+  if (!window.confirm('回退到这条消息？这条及其之后的对话会从本机历史中删除，不可恢复。'))
+    return;
+  try {
+    const r = await window.omnibox?.aiChatRollback?.(Number(turnIndex), aiChatActiveId);
+    if (!r || r.ok === false) toast('回退失败：' + (r?.error || '未知错误'));
+  } catch (e) {
+    toast('回退失败：' + (e?.message || e));
+  }
+}
+
 /** R4 引用溯源：从用户消息的 @当前页芯片到答案气泡画一条一次性暖线（纯装饰 SVG，零 rAF） */
+/** 回答下方的三条追问：本地规则生成，不额外请求模型、不消耗 token */
+function buildAiFollowUps(question, answer) {
+  const clean = String(question || '')
+    .replace(/[?？，。、！!：:；;]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const stop = /^(怎么|如何|什么|为什么|帮我|请|给我|一个|一下|可以|能不能|是否|关于|这个|那个|吗|呢|吧|的|了)$/;
+  const parts = clean.split(' ').filter((w) => w.length > 1 && !stop.test(w));
+  let subject = parts.length ? parts[0].replace(/^(帮我|请|给我|能不能|可以|如何|怎么|什么是)/, '') : clean;
+  if (subject.length > 14) subject = subject.slice(0, 14) + '…';
+  if (!subject) subject = '这个问题';
+  const hasList = /(^|\n)\s*(\d+[.、)]|[-*] |第[一二三四五六七八九十]步)/m.test(String(answer || ''));
+  return [
+    '能再深入讲讲「' + subject + '」吗？',
+    hasList ? '把上面的内容整理成一份可执行的清单' : '能不能举一个「' + subject + '」的具体例子？',
+    '还有哪些地方容易踩坑？',
+  ];
+}
+
+/** 找到当前回答之前最近的一句用户提问，供追问生成使用 */
+function findAiQuestionBefore(entry) {
+  const i = aiChatLog.indexOf(entry);
+  for (let j = (i >= 0 ? i : aiChatLog.length) - 1; j >= 0; j -= 1) {
+    if (aiChatLog[j] && aiChatLog[j].kind === 'user') return String(aiChatLog[j].text || '');
+  }
+  return '';
+}
+
+/**
+ * docgen：回答导出按钮 → md / docx / pdf。
+ * 默认写进已选的 AI 工作空间；「另存为…」先经系统保存对话框再写。
+ * 全程只把当前这条回答的文本与来源交给主进程，不读任何本地路径。
+ */
+function buildAiDocExportBtn(text, entry) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'ai-msg-act ai-doc-btn';
+  btn.textContent = '📄';
+  btn.title = '存为文档（Markdown / Word / PDF）';
+  btn.setAttribute('aria-label', btn.title);
+  let menu = null;
+  const closeMenu = () => { if (menu) { menu.remove(); menu = null; } };
+  const exportIt = async (format, pick) => {
+    closeMenu();
+    const api = window.omnibox;
+    if (!api || typeof api.aiChatDocExport !== 'function') {
+      toast('当前环境不支持文档导出');
+      return;
+    }
+    const q = findAiQuestionBefore(entry);
+    const title = String(q || 'AI 回答').replace(/\s+/g, ' ').trim().slice(0, 48) || 'AI 回答';
+    const tags = (Array.isArray(entry?.sources) ? entry.sources : [])
+      .map((s) => String(s?.url || '').trim())
+      .filter((u) => /^https?:\/\//i.test(u))
+      .slice(0, 10);
+    const payload = { title, content: text, format, tags };
+    try {
+      if (pick && typeof api.aiChatDocPickSave === 'function') {
+        const picked = await api.aiChatDocPickSave({ format, title });
+        if (!picked?.ok) { toast(picked?.error || '另存失败'); return; }
+        if (picked.canceled) return;
+        payload.targetPath = picked.path;
+        const ext = String(picked.path || '').split('.').pop().toLowerCase();
+        if (ext === 'docx' || ext === 'pdf') payload.format = ext;
+      }
+      const r = await api.aiChatDocExport(payload);
+      if (!r?.ok) {
+        toast(r?.code === 'NO_WORKSPACE' ? '请先在 AI 工作空间设置里选择文件夹' : (r?.error || '导出失败'));
+        return;
+      }
+      toast('已保存 ' + (r.name || '文档'));
+    } catch (e) {
+      toast('导出失败：' + (e?.message || e));
+    }
+  };
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (menu) { closeMenu(); return; }
+    menu = document.createElement('div');
+    menu.className = 'ai-doc-menu';
+    for (const [label, format] of [['Markdown (.md)', 'md'], ['Word (.docx)', 'docx'], ['PDF (.pdf)', 'pdf']]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = label;
+      b.addEventListener('click', (ev) => { ev.stopPropagation(); void exportIt(format, false); });
+      menu.appendChild(b);
+    }
+    const sep = document.createElement('div');
+    sep.className = 'ai-doc-sep';
+    menu.appendChild(sep);
+    const other = document.createElement('button');
+    other.type = 'button';
+    other.textContent = '另存为…';
+    other.title = '在系统对话框里自选位置与文件名';
+    other.addEventListener('click', (ev) => { ev.stopPropagation(); void exportIt('md', true); });
+    menu.appendChild(other);
+    (btn.parentElement || btn).appendChild(menu);
+    setTimeout(() => document.addEventListener('click', closeMenu, { once: true }), 0);
+  });
+  return btn;
+}
+
+/** 回答下方的复制 / 赞 / 踩 / 朗读 + 三条追问；流式期间不挂，避免复制到半截文本 */
+function buildAiAnswerExtras(entry) {
+  if (!entry || entry === aiChatStreamEntry) return null;
+  const text = String(entry.text || '');
+  if (!text.trim()) return null;
+  const box = document.createElement('div');
+  box.className = 'ai-answer-extras';
+  const acts = document.createElement('div');
+  acts.className = 'ai-msg-actions';
+  const mkAct = (label, title, onClick) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ai-msg-act';
+    b.textContent = label;
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.addEventListener('click', onClick);
+    acts.appendChild(b);
+    return b;
+  };
+  const copyBtn = mkAct('⧉', '复制回答', async () => {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+      }
+      copyBtn.textContent = '✓';
+      setTimeout(() => { copyBtn.textContent = '⧉'; }, 1200);
+    } catch (_) {
+      toast('复制失败，请手动选择文本');
+    }
+  });
+  acts.appendChild(buildAiDocExportBtn(text, entry));
+  const idx = aiChatLog.indexOf(entry);
+  const voteKey = 'mb-ai-vote:' + (aiChatActiveId || 'start') + ':' + (idx >= 0 ? idx : text.slice(0, 24));
+  let vote = '';
+  try { vote = localStorage.getItem(voteKey) || ''; } catch (_) {}
+  const up = mkAct('👍', '赞', () => doVote('up'));
+  const down = mkAct('👎', '踩', () => doVote('down'));
+  const paintVote = () => {
+    up.classList.toggle('on', vote === 'up');
+    down.classList.toggle('on', vote === 'down');
+  };
+  function doVote(v) {
+    vote = vote === v ? '' : v;
+    try {
+      if (vote) localStorage.setItem(voteKey, vote);
+      else localStorage.removeItem(voteKey);
+    } catch (_) {}
+    paintVote();
+  }
+  paintVote();
+  let speaking = false;
+  const readBtn = mkAct('🔊', '朗读回答', () => {
+    const synth = window.speechSynthesis;
+    if (!synth || typeof SpeechSynthesisUtterance !== 'function') {
+      toast('当前环境不支持朗读');
+      return;
+    }
+    if (speaking) {
+      synth.cancel();
+      return;
+    }
+    const u = new SpeechSynthesisUtterance(text.replace(/[*`#]/g, ' ').slice(0, 3000));
+    u.lang = 'zh-CN';
+    u.rate = 1.05;
+    u.onend = u.onerror = () => { speaking = false; readBtn.textContent = '🔊'; };
+    synth.cancel();
+    synth.speak(u);
+    speaking = true;
+    readBtn.textContent = '🔇';
+  });
+  box.appendChild(acts);
+  const follow = document.createElement('div');
+  follow.className = 'ai-followups';
+  for (const q of buildAiFollowUps(findAiQuestionBefore(entry), text)) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = q + ' ↗';
+    b.addEventListener('click', () => {
+      if (aiChatRunning) return;
+      const input = $('aiChatInput');
+      if (!input) return;
+      input.value = q;
+      void aiChatSendCurrent();
+    });
+    follow.appendChild(b);
+  }
+  box.appendChild(follow);
+  return box;
+}
+
 function drawAiRefWire() {
   const log = $('aiChatLog');
   if (!log || !isAiChatOpen()) return;
@@ -15867,6 +16683,11 @@ function syncAiChatButton() {
   if (btn) btn.classList.toggle('ag-on', aiChatRunning || aiChatWork || isAiChatOpen());
 }
 
+/** 清掉回答气泡的呼吸光晕标记，避免残留在历史气泡上 */
+function clearAiBreathe() {
+  document.querySelectorAll('.ai-breathe-host').forEach((el) => el.classList.remove('ai-breathe-host'));
+}
+
 /** 把真实运行状态映射到工作区动效：idle / thinking / streaming */
 function syncAiChatMotionState(force) {
   const main = document.querySelector('.ai-main');
@@ -15874,6 +16695,9 @@ function syncAiChatMotionState(force) {
   const next = force || (aiChatRunning ? (aiChatStreamEntry ? 'streaming' : 'thinking') : 'idle');
   const prev = main.dataset.aiState;
   if (prev !== next) main.dataset.aiState = next;
+  // 回答结束/停止/切换会话：撤掉呼吸光晕与三点气泡，避免残留在历史气泡上。
+  if (next !== 'streaming' && typeof clearAiBreathe === 'function') clearAiBreathe();
+  if (next !== 'thinking' && typeof removeAiThinkingEntry === 'function') removeAiThinkingEntry();
   // Q2 完成收束：streaming/talking→idle 时打一次性标记，轨道双环收拢成点 + 暖色余辉淡出。
   if ((prev === 'streaming' || prev === 'thinking') && next === 'idle') {
     main.dataset.aiDone = '';
@@ -17075,6 +17899,275 @@ async function toggleAiWorkMode() {
   }
 }
 
+/* ---------- AI 输入栏语音输入：麦克风 + 实时频谱波形 + 本机转写 ----------
+ * rAF 只在录音进行中运行，松开即 cancelAnimationFrame；首屏静息期零 rAF。
+ * 音频只经主进程 aichat:voice-transcribe 落到本机隔离目录、转写后即删，全程不联网。 */
+const AI_VOICE_LIMIT_KEY = 'mini-browser.voice-limit.v1';
+const AI_VOICE_LIMITS = [60, 90, 180, 300]; // 录音时长档位（秒）
+
+function aiVoiceLimitSec() {
+  const v = Number(localStorage.getItem(AI_VOICE_LIMIT_KEY));
+  return AI_VOICE_LIMITS.includes(v) ? v : 90;
+}
+function aiVoiceTitle() {
+  return '语音输入（本机转写，不联网）· 上限 ' + aiVoiceLimitSec() + ' 秒，右键调整';
+}
+function cycleAiVoiceLimit() {
+  const i = AI_VOICE_LIMITS.indexOf(aiVoiceLimitSec());
+  const next = AI_VOICE_LIMITS[(i + 1) % AI_VOICE_LIMITS.length];
+  try { localStorage.setItem(AI_VOICE_LIMIT_KEY, String(next)); } catch (_) {}
+  for (const el of document.querySelectorAll('.ai-voice-mic')) el.title = aiVoiceTitle();
+  toast('录音上限已设为 ' + next + ' 秒（右键可继续切换）');
+}
+
+const aiVoiceState = {
+  active: false,
+  which: '',
+  btn: null,
+  input: null,
+  stream: null,
+  ctx: null,
+  analyser: null,
+  buf: null,
+  raf: 0,
+  recorder: null,
+  chunks: [],
+  baseText: '',
+  timer: 0,
+  transcribing: false,
+  heardSpeech: false, // 是否检测到过声音（避免刚开始的静音误触自动断句）
+  silenceMs: 0, // 连续静音累计毫秒
+  lastTickAt: 0,
+};
+
+function aiVoiceParts(which) {
+  return which === 'hero'
+    ? { input: $('aiHeroInput'), btn: $('aiHeroMic') }
+    : { input: $('aiChatInput'), btn: $('aiChatMic') };
+}
+
+function aiVoiceReset() {
+  const s = aiVoiceState;
+  s.active = false;
+  if (s.raf) cancelAnimationFrame(s.raf);
+  if (s.timer) clearTimeout(s.timer);
+  s.raf = 0;
+  s.timer = 0;
+  if (s.recorder) {
+    try { s.recorder.onstop = null; if (s.recorder.state !== 'inactive') s.recorder.stop(); } catch (_) {}
+    s.recorder = null;
+  }
+  s.chunks = [];
+  if (s.stream) {
+    for (const track of s.stream.getTracks()) track.stop();
+    s.stream = null;
+  }
+  if (s.ctx) {
+    try { void s.ctx.close(); } catch (_) {}
+    s.ctx = null;
+  }
+  for (const el of document.querySelectorAll('.ai-voice-mic.on')) {
+    el.classList.remove('on');
+    el.setAttribute('aria-pressed', 'false');
+    el.style.removeProperty('--ai-voice-level');
+    for (const bar of el.querySelectorAll('.ai-voice-bars i')) bar.style.removeProperty('transform');
+  }
+  s.btn = null;
+  s.input = null;
+  s.which = '';
+}
+
+function aiVoiceTick() {
+  const s = aiVoiceState;
+  if (!s.active || !s.analyser) return;
+  s.analyser.getByteTimeDomainData(s.buf);
+  let sum = 0;
+  for (let i = 0; i < s.buf.length; i++) {
+    const v = (s.buf[i] - 128) / 128;
+    sum += v * v;
+  }
+  const rms = Math.sqrt(sum / s.buf.length);
+  const level = Math.min(1, rms * 7);
+  // C：静音自动断句——听到过声音后连续静音 2.2 秒就自动转写，省去手动点停。
+  const now = performance.now();
+  const dt = s.lastTickAt ? Math.min(120, now - s.lastTickAt) : 0;
+  s.lastTickAt = now;
+  if (level > 0.06) {
+    s.heardSpeech = true;
+    s.silenceMs = 0;
+  } else if (s.heardSpeech) {
+    s.silenceMs += dt;
+  }
+  if (s.btn) s.btn.style.setProperty('--ai-voice-level', level.toFixed(3));
+  const bars = s.btn ? s.btn.querySelectorAll('.ai-voice-bars i') : [];
+  bars.forEach((bar, i) => {
+    const wobble = 0.78 + 0.22 * Math.sin(performance.now() / (120 + i * 37) + i * 1.7);
+    const scale = 0.28 + level * (0.72 - i * 0.06) * wobble;
+    bar.style.transform = 'scaleY(' + Math.max(0.22, scale).toFixed(3) + ')';
+  });
+  if (s.silenceMs >= 2200) {
+    void stopAiVoice(true);
+    return; // stopAiVoice 会 cancel rAF，这里不再续帧
+  }
+  s.raf = requestAnimationFrame(aiVoiceTick);
+}
+
+async function startAiVoice(which) {
+  const { input, btn } = aiVoiceParts(which);
+  if (!input || !btn || aiVoiceState.active || aiVoiceState.transcribing) return;
+  if (!window.omnibox || typeof window.omnibox.aiChatVoiceTranscribe !== 'function') {
+    toast('本机转写通道不可用，请在桌面端使用');
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+    toast('无法访问麦克风：当前环境不提供录音能力');
+    return;
+  }
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    const name = String(e?.name || '');
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError')
+      toast('麦克风被拒绝：请在系统设置里允许本应用使用麦克风，再点一次');
+    else if (name === 'NotFoundError' || name === 'DevicesNotFoundError')
+      toast('没有检测到麦克风设备，请接入后重试');
+    else if (name === 'NotReadableError' || name === 'TrackStartError')
+      toast('麦克风被其它程序占用，关闭后重试');
+    else
+      toast('麦克风无法使用：' + (e?.message || String(e)));
+    return;
+  }
+  const s = aiVoiceState;
+  s.active = true;
+  s.heardSpeech = false;
+  s.silenceMs = 0;
+  s.lastTickAt = 0;
+  s.which = which;
+  s.input = input;
+  s.btn = btn;
+  s.stream = stream;
+  s.baseText = (input.value || '').replace(/\s+$/, '');
+  s.chunks = [];
+  btn.classList.add('on');
+  btn.setAttribute('aria-pressed', 'true');
+  btn.title = '结束并转写';
+  try {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    s.ctx = new AC();
+    const src = s.ctx.createMediaStreamSource(stream);
+    s.analyser = s.ctx.createAnalyser();
+    s.analyser.fftSize = 256;
+    s.buf = new Uint8Array(s.analyser.fftSize);
+    src.connect(s.analyser);
+    if (s.ctx.state === 'suspended') void s.ctx.resume();
+    aiVoiceTick();
+  } catch (_) {
+    // 拿不到频谱就只录音，波形退化为静态呼吸
+  }
+  const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+  const mime = types.find((t) => { try { return MediaRecorder.isTypeSupported(t); } catch (_) { return false; } }) || '';
+  try {
+    const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
+    rec.ondataavailable = (e) => {
+      if (e.data && e.data.size > 0) s.chunks.push(e.data);
+    };
+    rec.start(250);
+    s.recorder = rec;
+  } catch (e) {
+    toast('录音启动失败：' + (e?.message || String(e)));
+    aiVoiceReset();
+    return;
+  }
+  const limitSec = aiVoiceLimitSec();
+  s.timer = setTimeout(() => {
+    if (aiVoiceState.active) void stopAiVoice(true);
+  }, limitSec * 1000);
+  toast('正在听… 停顿 2 秒自动转写，最长 ' + limitSec + ' 秒（全程本机）');
+}
+
+function aiVoiceBlobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const out = String(reader.result || '');
+      const i = out.indexOf(',');
+      resolve(i >= 0 ? out.slice(i + 1) : out);
+    };
+    reader.onerror = () => reject(reader.error || new Error('音频读取失败'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function stopAiVoice(auto = false) {
+  const s = aiVoiceState;
+  if (!s.active || s.transcribing) return;
+  s.transcribing = true;
+  const input = s.input;
+  const baseText = s.baseText;
+  const rec = s.recorder;
+  if (s.raf) cancelAnimationFrame(s.raf);
+  if (s.timer) clearTimeout(s.timer);
+  s.raf = 0;
+  s.timer = 0;
+  if (rec) {
+    try { if (rec.state !== 'inactive') rec.stop(); } catch (_) {}
+  }
+  for (const el of document.querySelectorAll('.ai-voice-mic.on')) {
+    el.classList.remove('on');
+    el.setAttribute('aria-pressed', 'false');
+    for (const bar of el.querySelectorAll('.ai-voice-bars i')) bar.style.removeProperty('transform');
+  }
+  if (rec && rec.state !== 'inactive') {
+    await new Promise((resolve) => {
+      const done = () => resolve();
+      rec.addEventListener('stop', done, { once: true });
+      setTimeout(done, 1200);
+    });
+  }
+  const blob = new Blob(s.chunks, { type: (s.chunks[0] && s.chunks[0].type) || 'audio/webm' });
+  aiVoiceReset();
+  s.transcribing = false;
+  if (!blob.size) {
+    toast(auto ? '语音输入已结束（未检测到声音）' : '没有录到声音，请重试');
+    return;
+  }
+  toast('正在本机转写，稍等…');
+  try {
+    const audio = await aiVoiceBlobToBase64(blob);
+    const r = await window.omnibox.aiChatVoiceTranscribe({ audio, mime: blob.type });
+    if (!r || r.ok === false) {
+      toast('本地转写失败：' + String(r?.error || '未知错误'));
+      return;
+    }
+    const text = String(r.text || '').trim();
+    if (!text) {
+      toast('没听清内容，请再说一次');
+      return;
+    }
+    if (input && input.isConnected) {
+      const joined = (baseText ? baseText + ' ' : '') + text;
+      input.value = joined;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      try { input.setSelectionRange(joined.length, joined.length); } catch (_) {}
+      input.focus({ preventScroll: true });
+    }
+    toast('已转写（本机完成，未联网）');
+  } catch (e) {
+    toast('本地转写出错：' + (e?.message || String(e)));
+  }
+}
+
+function toggleAiVoice(which) {
+  if (aiVoiceState.transcribing) return;
+  if (aiVoiceState.active) {
+    if (aiVoiceState.which === which) void stopAiVoice();
+    else { aiVoiceReset(); void startAiVoice(which); }
+  } else {
+    void startAiVoice(which);
+  }
+}
+
 function syncAiChatComposer() {
   const send = $('aiChatSend');
   if (send) {
@@ -17098,6 +18191,8 @@ function syncAiChatComposer() {
     workT.classList.toggle('on', aiChatWork);
     workT.title = workTitle;
   }
+  // 工作模式下点亮蒸馏按钮，提示这次会话的操作经验可沉淀。
+  $('aiDistillToggle')?.classList.toggle('on', aiChatWork);
   // S12b：联网开关独立于工作模式，普通对话也能用；状态由主进程配置持久化。
   const webT = $('aiChatWebToggle');
   if (webT) {
@@ -17808,7 +18903,9 @@ function renderAiChatPanel(body) {
     '<button class="ai-foot-btn ai-plug" id="aiChatPlug" type="button" title="模型配置">⌘</button>' +
     '<button class="ai-foot-btn ai-ext-btn" id="aiExtToggle" type="button" title="插件 / MCP：手动连接、调用与配置" aria-label="插件与 MCP 扩展" aria-expanded="false">⊞</button>' +
     '<button class="ai-foot-btn ai-memory-btn" id="aiMemoryToggle" type="button" title="长期记忆：本机审阅、添加与删除" aria-label="长期记忆" aria-expanded="false">◈</button>' +
+    '<button class="ai-foot-btn ai-distill-btn" id="aiDistillToggle" type="button" title="经验蒸馏：把本次会话的失败与纠正沉淀为规则（只记拦网，不留正文）" aria-label="经验蒸馏">◇</button>' +
     '<button class="ai-foot-btn ai-auto-btn" id="aiAutoToggle" type="button" title="定时任务：本机添加、启停与立即执行" aria-label="定时任务" aria-expanded="false">◷</button>' +
+    '<button class="ai-foot-btn ai-voice-mic" id="aiChatMic" type="button" title="语音输入（本机转写，不联网）" aria-label="语音输入" aria-pressed="false"><span class="ai-voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button>' +
     '<button class="ai-send" id="aiChatSend" type="button" title="发送" aria-label="发送">↑</button>' +
     '</div>' +
     '<div class="ai-ext-panel" id="aiExtPanel" hidden></div>' +
@@ -17922,6 +19019,17 @@ function renderAiChatPanel(body) {
     }
   });
   bindAiMemoryPanel();
+  // C4：工作模式经验蒸馏（显式触发，不自动烧 token）
+  $('aiDistillToggle')?.addEventListener('click', () => void aiChatDistillCurrent());
+  const chatMic = $('aiChatMic');
+  if (chatMic) {
+    chatMic.title = aiVoiceTitle();
+    chatMic.addEventListener('click', () => toggleAiVoice('chat'));
+    chatMic.addEventListener('contextmenu', (e) => {
+      e.preventDefault();
+      cycleAiVoiceLimit();
+    });
+  }
   $('aiAutoToggle')?.addEventListener('click', () => {
     const box = $('aiAutoPanel');
     if (!box) return;
@@ -18308,7 +19416,7 @@ function renderAiChatPanel(body) {
     });
   }
   $('aiHistorySearch')?.addEventListener('input', renderAiHistoryList);
-  $('aiHistoryAdd')?.addEventListener('click', () => void createAiConversation());
+  $('aiHistoryAdd')?.addEventListener('click', () => void createAiConversation({ showHome: false }));
   $('aiHistoryList')?.addEventListener('click', (e) => {
     const del = e.target.closest('[data-del]');
     if (del) {
@@ -18374,6 +19482,21 @@ function renderAiChatPanel(body) {
     .catch(() => {});
 }
 
+/** C4：把当前会话的失败/纠正信号蒸馏成规则，只写拦网文本与归因，不保存对话正文。 */
+async function aiChatDistillCurrent() {
+  if (!window.omnibox || typeof window.omnibox.aiChatDistill !== 'function') {
+    toast('当前环境不支持经验蒸馏');
+    return;
+  }
+  try {
+    const r = await window.omnibox.aiChatDistill({});
+    if (!r?.ok) { toast(r?.error || '蒸馏失败'); return; }
+    toast(r.skipped
+      ? (r.reason || '本次没有可蒸馏的内容')
+      : `已蒸馏 ${(r.distilled || []).length} 条规则，下次任务自动生效`);
+  } catch (e) { toast('蒸馏失败：' + (e?.message || e)); }
+}
+
 async function aiChatSendCurrent() {
   const input = $('aiChatInput');
   if (!input) return;
@@ -18386,6 +19509,7 @@ async function aiChatSendCurrent() {
   }
   const text = (input.value || '').trim();
   if (!text) return;
+  if (aiVoiceState.active && aiVoiceState.which === 'chat') aiVoiceReset();
   if (!window.omnibox || typeof window.omnibox.aiChatSend !== 'function') {
     pushAiChatEntry({
       kind: 'error',
@@ -18508,6 +19632,46 @@ function handleAiChatEvent(ev) {
     clearAiLinkedTabs();
     return;
   }
+  // S10 回退：主进程已同步内存与本地历史，这里按回退后的可见轮次整段落回日志，
+  // 不留被删轮次的气泡 / 动作条；不自动补发问题，用户可基于保留的上下文继续提问。
+  if (ev.type === 'rollback') {
+    if (ev.convId && ev.convId !== aiChatActiveId) return;
+    aiChatLog.length = 0;
+    const kept = Array.isArray(ev.turns) ? ev.turns : [];
+    for (let i = 0; i < kept.length; i++) {
+      const t = kept[i];
+      if (t && (t.role === 'user' || t.role === 'assistant') && typeof t.text === 'string') {
+        aiChatLog.push({
+          kind: t.role === 'user' ? 'user' : 'ai',
+          text: t.text,
+          turnIndex: i,
+        });
+      }
+    }
+    aiChatStreamEntry = null;
+    aiChatRunning = false;
+    aiChatSources = [];
+    aiChatTaskStats = null;
+    if (typeof clearAiLinkedTabs === 'function') clearAiLinkedTabs();
+    const f = ev.files;
+    const restoredN = Array.isArray(f?.restored) ? f.restored.length : 0;
+    const skippedN = Array.isArray(f?.skipped) ? f.skipped.length : 0;
+    const fileTail = f
+      ? '，恢复受控文件 ' +
+        restoredN +
+        ' 项' +
+        (skippedN ? '（' + skippedN + ' 项已不存在）' : '')
+      : '';
+    pushAiChatEntry({
+      kind: 'notice',
+      text: '已回退 ' + (Number(ev.removed) || 0) + ' 条消息' + fileTail + '，可继续提问',
+    });
+    syncAiChatComposer();
+    syncAiChatButton();
+    restoreAiChatSub();
+    if (isAiChatOpen()) renderAiChatLog();
+    return;
+  }
   if (ev.type === 'compact') {
     if (!ev.convId || ev.convId === aiChatActiveId) {
       pushAiChatEntry({
@@ -18591,12 +19755,22 @@ function handleAiChatEvent(ev) {
     return;
   }
   if (ev.type === 'user') {
-    pushAiChatEntry({ kind: 'user', text: ev.text, page: ev.page, refs: ev.refs });
+    pushAiChatEntry({
+      kind: 'user',
+      text: ev.text,
+      page: ev.page,
+      refs: ev.refs,
+      turnIndex: ev.turnIndex,
+    });
     aiChatStreamEntry = null;
+    // 用户消息落地后挂三点跳动气泡，等首个 delta 到达再撤掉
+    if (typeof removeAiThinkingEntry === 'function') removeAiThinkingEntry();
+    pushAiChatEntry({ kind: 'thinking' });
     return;
   }
   if (ev.type === 'delta') {
     if (!aiChatStreamEntry) {
+      if (typeof removeAiThinkingEntry === 'function') removeAiThinkingEntry();
       aiChatStreamEntry = { kind: 'ai', text: '' };
       pushAiChatEntry(aiChatStreamEntry);
     }
@@ -18605,6 +19779,11 @@ function handleAiChatEvent(ev) {
     const log = $('aiChatLog');
     const bubble =
       log && log.lastElementChild ? log.lastElementChild.querySelector('.ai-bubble') : null;
+    // 呼吸光晕：只挂在当前生成气泡外层，历史回复不跟着亮；动作条抢走 last-child 时用兜底查找。
+    if (bubble) {
+      if (typeof clearAiBreathe === 'function') clearAiBreathe();
+      (bubble.closest('.rt-bubble-main') || bubble.parentElement)?.classList.add('ai-breathe-host');
+    }
     if (bubble && isAiChatOpen()) {
       bubble.textContent = aiChatStreamEntry.text || '…';
       // R1 逐字流光：每次 delta 重放一次性流光（删除→强制重排→补标记），不改文本结构
@@ -18712,8 +19891,29 @@ function handleAiChatEvent(ev) {
         pushAiChatEntry({ kind: 'ai', text: ev.text });
       }
     }
+    // 回答落定后给当前气泡补操作栏与追问（流式期间不挂，避免复制到半截文本）
+    const finished = aiChatStreamEntry;
     aiChatStreamEntry = null;
+    if (finished && isAiChatOpen()) {
+      const log = $('aiChatLog');
+      const rows = log && log.querySelectorAll('.rt-bubble-row:not(.right)');
+      const lastRow = rows && rows.length ? rows[rows.length - 1] : null;
+      const host = lastRow && lastRow.querySelector('.rt-bubble-main');
+      if (host && !host.querySelector('.ai-answer-extras') && typeof buildAiAnswerExtras === 'function') {
+        const extras = buildAiAnswerExtras(finished);
+        if (extras) host.appendChild(extras);
+      }
+    }
     aiChatRunning = false;
+    // S10b：本轮受控文件变更数挂到用户气泡；只收计数，不收路径与正文。
+    if (Number(ev.fileChanges) > 0) {
+      for (let i = aiChatLog.length - 1; i >= 0; i--) {
+        if (aiChatLog[i].kind === 'user') {
+          aiChatLog[i].fileCount = Number(ev.fileChanges);
+          break;
+        }
+      }
+    }
     // S12b：把本轮来源挂到最终答案上，再重绘一次，让 [n] 变成可点击引用。
     if (aiChatSources.length) {
       for (let i = aiChatLog.length - 1; i >= 0; i--) {
@@ -18790,7 +19990,7 @@ let rtChatStickBottom = true;
 let rtLastTypingKey = '';
 let rtExpandedIds = new Set(); // 长文已展开的消息索引，状态推送重建 DOM 后仍保持
 let rtFailedText = ''; // 发送失败时保留的原文，供「重试」使用
-let rtActiveTab = 'chat'; // 三标签：chat（消息）/ settings（配置）/ tasks（任务看板）
+let rtActiveTab = 'chat'; // 四标签：chat（消息）/ settings（配置）/ tasks（任务看板）/ automation（自动化任务）
 let rtSafetyOpen = false; // 安全说明折叠面板是否展开（重建 DOM 后保持）
 let rtCreatingGroup = false; // 群聊栏的「新建项目群」输入框是否展开
 let rtMembersOpen = false; // 微信式群成员面板是否展开
@@ -19301,9 +20501,9 @@ function renderMembersPanel(body) {
   if (chatSec) chatSec.hidden = rtMembersOpen;
 }
 
-/** 切换「群消息 / 群设置 / 任务看板」标签：只切显隐，不重建 DOM，避免输入框丢焦点 */
+/** 切换「群消息 / 群设置 / 任务看板 / 自动化任务」标签：只切显隐，不重建 DOM，避免输入框丢焦点 */
 function rtSwitchTab(body, tab) {
-  rtActiveTab = tab === 'settings' || tab === 'tasks' ? tab : 'chat';
+  rtActiveTab = tab === 'settings' || tab === 'tasks' || tab === 'automation' ? tab : 'chat';
   body.querySelectorAll('[data-rt-tab]').forEach((b) => {
     const on = b.dataset.rtTab === rtActiveTab;
     b.classList.toggle('active', on);
@@ -19312,6 +20512,11 @@ function rtSwitchTab(body, tab) {
   body.querySelectorAll('[data-rt-pane]').forEach((p) => {
     p.hidden = p.dataset.rtPane !== rtActiveTab;
   });
+  // 自动化任务面板按需渲染进专用宿主，避免 renderManagerPanel 重写整个项目群抽屉
+  if (rtActiveTab === 'automation') {
+    const host = body.querySelector('#rtManagerHost');
+    if (host) void renderManagerPanel(host);
+  }
 }
 
 function renderRoundtablePanel(body) {
@@ -19342,6 +20547,11 @@ function renderRoundtablePanel(body) {
     '" data-rt-tab="tasks" type="button" role="tab" aria-selected="' +
     (rtActiveTab === 'tasks') +
     '">任务看板</button>' +
+    '<button class="rt-tab' +
+    (rtActiveTab === 'automation' ? ' active' : '') +
+    '" data-rt-tab="automation" type="button" role="tab" aria-selected="' +
+    (rtActiveTab === 'automation') +
+    '">自动化任务</button>' +
     '</div>' +
     '<div class="rt-panes">' +
     '<div class="rt-pane" data-rt-pane="chat"' +
@@ -19454,6 +20664,11 @@ function renderRoundtablePanel(body) {
     '<div class="ag-sec"><h3>任务列表 <span class="ag-count" id="rtTaskCount"></span></h3>' +
     '<div id="rtTaskBoard"></div></div>' +
     '</div>' +
+    '<div class="rt-pane" data-rt-pane="automation"' +
+    (rtActiveTab === 'automation' ? '' : ' hidden') +
+    ' role="tabpanel">' +
+    '<div id="rtManagerHost"></div>' +
+    '</div>' +
     '</div>' +
     '</div>';
 
@@ -19470,6 +20685,11 @@ function renderRoundtablePanel(body) {
   renderMembersPanel(body);
   bindRoundtableActions(body);
   updateRoundtableLive();
+  // 面板重建（切群 / 状态刷新）后若停在自动化任务标签，补渲染专用宿主
+  if (rtActiveTab === 'automation') {
+    const host = body.querySelector('#rtManagerHost');
+    if (host) void renderManagerPanel(host);
+  }
 }
 
 function updateRoundtableLive() {

@@ -7,7 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "test": "vitest run && node --test android-bridge/android-crashfix-regression.test.mjs android-bridge/android-layout.test.mjs android-bridge/android-mainthread-regression.test.mjs android-bridge/android-performance.test.mjs android-bridge/android-plugin-registration.test.mjs android-bridge/diagnostics.test.mjs android-bridge/media-copy.test.mjs android-bridge/native-bridge-regression.test.mjs android-bridge/nav-param-alignment.test.mjs android-bridge/omnibox-shim.test.mjs android-stage0/MiniBrowser-Android/tests/fixture.test.mjs android-bridge/readonly-snapshot.test.mjs",
+    "test": "vitest run && node --test android-bridge/android-crashfix-regression.test.mjs android-bridge/android-layout.test.mjs android-bridge/android-mainthread-regression.test.mjs android-bridge/android-performance.test.mjs android-bridge/android-plugin-registration.test.mjs android-bridge/diagnostics.test.mjs android-bridge/media-copy.test.mjs android-bridge/native-bridge-regression.test.mjs android-bridge/nav-param-alignment.test.mjs android-bridge/omnibox-shim.test.mjs android-stage0/MiniBrowser-Android/tests/fixture.test.mjs android-bridge/readonly-snapshot.test.mjs electron/aichat/docgen/docgen.selftest.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
@@ -96,10 +96,14 @@
     "agent:ctl": "node electron/agent/cli.mjs",
     "agent:check": "node scripts/check-agent.mjs",
     "manager:check": "node scripts/check-manager.mjs",
+    "creed:check": "node scripts/check-creed.mjs",
+    "creed:hardgate:check": "node scripts/check-creed-hardgate.mjs",
     "manager:model:e2e": "node scripts/check-manager-model-e2e.mjs",
     "manager:executor:e2e": "node scripts/check-manager-executor-e2e.mjs",
     "manager:review:e2e": "node scripts/check-manager-review-e2e.mjs",
     "manager:run:e2e": "node scripts/check-manager-run-e2e.mjs",
+    "manager:peer:e2e": "node scripts/check-manager-peer-e2e.mjs",
+    "manager:phase2:e2e": "node scripts/check-manager-phase2-e2e.mjs",
     "aichat:check": "node scripts/check-aichat.mjs",
     "failover:ui": "node scripts/check-failover-ui.mjs",
     "cli:check": "node scripts/check-cli-anything.mjs",

@@ -184,7 +184,7 @@ export function createCliGate({
   async function execute(entry) {
     const id = entry.id;
     try {
-      const r = await run(entry.task || entry);
+      const r = await run({ ...(entry.task || entry), turnId: entry.turnId });
       const out = {
         ok: r?.ok !== false,
         id,
@@ -254,6 +254,8 @@ export function createCliGate({
       argvPreview: previewArgv(task?.argv),
       argvDigest: digestArgv(task?.argv),
       origin: String(task?.origin || "ui").slice(0, 40),
+      // S10b：生成轮次（不是确认时刻）决定文件产物归属，延后确认仍能回退到原对话轮次
+      turnId: String(task?.turnId || "").slice(0, 80),
       expiresAt: expiresMs > 0 ? now() + expiresMs : 0,
       token: requireToken ? randomBytes(6).toString("hex") : null,
     };

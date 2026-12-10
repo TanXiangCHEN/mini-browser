@@ -16,6 +16,10 @@
  */
 import { createMemoryStore } from "./store.mjs";
 import { taskFail } from "./failures.mjs";
+import { normalizeManualTasks, mergeTasks } from "./manual-tasks.mjs";
+import { resolveStyle } from "./style.mjs";
+import { finalCheck } from "../creed/final-check.mjs";
+import { mergeRules } from "../creed/style-rules.mjs";
 
 export const RUN_STATES = Object.freeze([
   "idle",
@@ -140,6 +144,10 @@ export function validateStart(input = {}, limits = DEFAULT_LIMITS, nowMs = Date.
       : [...CHANNELS];
   if (channels.some((c) => !CHANNELS.includes(c)))
     return { ok: false, code: "BAD_CHANNELS", error: "执行通道只支持 local / peer" };
+  // 管理员风格：非法值回退 balanced，绝不因风格放宽验收闸门。
+  const adminStyle = resolveStyle(input?.adminStyle).id;
+  // 用户指定任务：按白名单成员收敛；数量/字段在 manual-tasks 里已限制。
+  const manualTasks = normalizeManualTasks(input?.manualTasks, input?.members);
   const at = Number(nowMs);
   if (!Number.isFinite(at)) return { ok: false, code: "BAD_TIME", error: "当前时间不合法" };
   return {
@@ -157,6 +165,11 @@ export function validateStart(input = {}, limits = DEFAULT_LIMITS, nowMs = Date.
       groupId: String(input?.groupId ?? "")
         .trim()
         .slice(0, 80),
+      adminStyle,
+      manualTasks,
+      members: Array.isArray(input?.members)
+        ? input.members.map((m) => ({ id: String(m?.id ?? "").slice(0, 80), kind: String(m?.kind ?? "") }))
+        : [],
       at,
     },
   };
@@ -182,6 +195,14 @@ function normalizeTask(spec, index, runId, channels, t) {
     acceptance: String(spec?.acceptance ?? "")
       .trim()
       .slice(0, 500),
+    // 来源与指派：user=用户指定，admin=管理员规划；默认 admin 兼容旧调用。
+    origin: String(spec?.origin ?? "admin") === "user" ? "user" : "admin",
+    assignee: String(spec?.assignee ?? "")
+      .trim()
+      .slice(0, 80),
+    assigneeName: String(spec?.assigneeName ?? "")
+      .trim()
+      .slice(0, 40),
     status: "pending",
     attempts: 0,
     owner: "",
@@ -192,8 +213,8 @@ function normalizeTask(spec, index, runId, channels, t) {
   };
 }
 
-function buildSummary(run, tasks) {
-  return {
+function buildSummary(run, tasks, deps = {}) {
+  const summary = {
     runId: run.runId,
     goal: run.goal,
     startedAt: run.startedAt,
@@ -210,15 +231,29 @@ function buildSummary(run, tasks) {
       artifactChars: String(task.artifact || "").length,
       note: task.note,
       reviewOrigin: task.reviewOrigin || "",
+      reviewChecklist: task.reviewChecklist || null,
+      origin: task.origin || "admin",
+      assignee: task.assignee || "",
+      assigneeName: task.assigneeName || "",
     })),
   };
+  // 第五层终检：任一拦网未过就标 pending，不让 done 变成「谎报完成」。
+  summary.delivery = finalCheck({
+    tasks,
+    summary,
+    workspace: deps.workspace || null,
+    now: deps.now,
+  });
+  return summary;
 }
 
 /**
  * @param {{
  *   now?:()=>number, store?:object, planner?:object, executor?:object,
  *   reviewer?:object, limits?:object, onLog?:(e:object)=>void,
- *   idGen?:(kind:string)=>string
+ *   idGen?:(kind:string)=>string,
+ *   workspace?:object, ruleSource?:()=>any[],
+ *   ruleSink?:(input:{reason:string,title:string,goal:string,origin:string,runId:string})=>object
  * }} deps
  */
 export function createOrchestrator(deps = {}) {
@@ -322,16 +357,21 @@ export function createOrchestrator(deps = {}) {
         groupId: current.groupId,
         channels: current.channels,
         runId: current.runId,
+        adminStyle: current.adminStyle,
+        members: current.members,
       });
     } catch (e) {
       recordError(e, t);
       return;
     }
-    if (!Array.isArray(specs) || specs.length === 0) {
-      recordError(taskFail("PLAN_FAILED", "拆解器没有返回任何任务"), t);
+    // 用户指定任务优先于模型拆解；即使模型没返回任务，只要用户指定了也能跑。
+    const adminSpecs = Array.isArray(specs) ? specs : [];
+    const merged = mergeTasks(current.manualTasks, adminSpecs, current.limits.maxTasks);
+    if (merged.length === 0) {
+      recordError(taskFail("PLAN_FAILED", "拆解器没有返回任何任务，且没有用户指定任务"), t);
       return;
     }
-    const tasks = specs
+    const tasks = merged
       .slice(0, current.limits.maxTasks)
       .map((s, i) => normalizeTask(s, i, current.runId, current.channels, t));
     saveTasks(tasks);
@@ -427,6 +467,45 @@ export function createOrchestrator(deps = {}) {
       }
       requeue(task, "TASK_REJECTED", note, t);
       audit("task:rejected", { taskId: task.id, synced, origin: task.reviewOrigin });
+      // 第一层硬闸：验收未过的主题，可用件立刻挪进隔离目录，绝不留在正式位置。
+      if (deps.workspace && typeof deps.workspace.quarantine === "function") {
+        try {
+          const q = deps.workspace.quarantine({ topic: task.title || current.goal });
+          if (q && q.ok === false)
+            audit("workspace:quarantine-failed", { taskId: task.id, code: q.code });
+        } catch {
+          audit("workspace:quarantine-failed", { taskId: task.id, code: "EXCEPTION" });
+        }
+      }
+      // C3 元规则：每次驳回都把理由归类回写成可复用规则（补拦网），
+      // 编排器只发回调，不碰文件；失败只记审计，绝不打断状态机。
+      if (typeof deps.ruleSink === "function") {
+        try {
+          const written = deps.ruleSink({
+            reason: why,
+            title: task.title || "",
+            goal: current.goal,
+            origin,
+            runId: current.runId,
+          });
+          if (written && written.ok)
+            audit("creed:rule-recorded", {
+              taskId: task.id,
+              layer: String(written.layer || ""),
+              scene: String(written.scene || ""),
+              added: written.added === true,
+              origin,
+            });
+          else
+            audit("creed:rule-failed", {
+              taskId: task.id,
+              code: String(written?.code || "NO_RULE"),
+              origin,
+            });
+        } catch (e) {
+          audit("creed:rule-failed", { taskId: task.id, code: "EXCEPTION", origin });
+        }
+      }
     }
     return effective;
   }
@@ -450,11 +529,27 @@ export function createOrchestrator(deps = {}) {
           acceptance: task.acceptance,
           goal: current.goal,
           runId: current.runId,
+          adminStyle: current.adminStyle,
+          rules: current.rules || [],
         });
       } catch (e) {
         recordError(e, t);
         continue;
       }
+      // 第二层逐条判定结果随任务落盘，供终检核对；缺失视为未逐条判定。
+      const check = verdict?.checklist;
+      task.reviewChecklist =
+        check && typeof check === "object"
+          ? {
+              total: Number(check.total) || 0,
+              failed: Array.isArray(check.failed)
+                ? check.failed.slice(0, 5).map((x) => ({ id: String(x?.id || ""), reason: String(x?.reason || "") }))
+                : [],
+              passed: Number(check.passed) || 0,
+              complete: check.complete === true,
+              source: String(check.source || "unknown").slice(0, 20),
+            }
+          : { total: 0, failed: [], passed: 0, complete: false, source: "missing" };
       const passed = verdict?.verdict === "pass" || verdict?.ok === true;
       const raw = verdict?.reasons;
       const reason = Array.isArray(raw)
@@ -523,7 +618,7 @@ export function createOrchestrator(deps = {}) {
     if (changed) saveTasks(tasks);
     current.status = "done";
     current.endedAt = t;
-    current.summary = buildSummary(current, tasks);
+    current.summary = buildSummary(current, tasks, deps);
     audit("run:done", { reason: current.endReason, stats: { ...current.stats } });
   }
 
@@ -571,12 +666,24 @@ export function createOrchestrator(deps = {}) {
     const v = validateStart(input, limits, now());
     if (!v.ok) throw taskFail("BAD_START", v.error);
     const cfg = v.value;
+    // 第三、四层项目规则：启动输入优先，否则取主进程注入的规则源（用户数据文件）。
+    const rules = mergeRules(
+      Array.isArray(input.rules)
+        ? input.rules
+        : typeof deps.ruleSource === "function"
+          ? deps.ruleSource()
+          : [],
+    );
     current = {
       runId: idGen("run"),
       status: "planning",
       goal: cfg.goal,
       groupId: cfg.groupId,
       channels: cfg.channels,
+      adminStyle: cfg.adminStyle,
+      manualTasks: cfg.manualTasks,
+      members: cfg.members,
+      rules,
       startedAt: cfg.at,
       deadlineAt: cfg.at + cfg.durationMs,
       drainDeadlineAt: 0,
@@ -601,13 +708,40 @@ export function createOrchestrator(deps = {}) {
     return snapshot();
   }
 
-  function stop(reason = "human") {
+  /**
+   * 停止运行。两种语义：
+   *   grace（默认）：进 draining，等在途任务收尾，超宽限期标 interrupted；
+   *   immediate    ：不等待，所有 pending/inflight/review 立即标 interrupted，直接 done。
+   * 立即终止只标记状态，不撤销已发出的外部副作用（如已建的内核任务），
+   * 通过审计留痕，绝不谎报完成。
+   */
+  function stop(reason = "human", mode = "grace") {
     if (!current || ["done", "failed"].includes(current.status)) return snapshot();
-    beginDrain(reason, now());
+    const t = now();
+    if (String(mode) === "immediate") {
+      const tasks = store.getTasks(current.runId);
+      let changed = false;
+      for (const task of tasks) {
+        if (!["pending", "inflight", "review"].includes(task.status)) continue;
+        inflight.delete(task.id);
+        task.status = "interrupted";
+        current.stats.interrupted += 1;
+        changed = true;
+        audit("task:interrupted", { taskId: task.id, reason: "immediate-stop" });
+      }
+      if (changed) saveTasks(tasks);
+      current.status = "done";
+      current.endReason = String(reason || "human") + ":immediate";
+      current.endedAt = t;
+      current.summary = buildSummary(current, tasks, deps);
+      audit("run:done", { reason: current.endReason, stats: { ...current.stats } });
+    } else {
+      beginDrain(reason, t);
+    }
     try {
       store.updateRun(current.runId, current);
     } catch (e) {
-      recordError(e, now());
+      recordError(e, t);
     }
     return snapshot();
   }

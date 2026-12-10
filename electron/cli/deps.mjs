@@ -69,16 +69,69 @@ export function venvPython(userDataDir) {
  * faster-whisper 转写脚本：固定代码常量，路径由 @ 白名单解析后作为 argv[1] 传入。
  * 关键：本地模型目录加载 + HF_HUB_OFFLINE=1，运行时零联网（避免代理 502 / 隐私外泄）。
  * 模型目录从隔离 venv 解释器路径推导：venv 在 <depsRoot>/venv，模型在 <depsRoot>/model。
+ * 优先级：model-base（本地已有则优先）→ model(tiny) 兜底。
+ * 实测 small 对「C语言」这类超短中英混合词无改善、反而产生中文幻觉，故不采用。
+ * 运行时只读本地已下载模型，HF_HUB_OFFLINE=1 零联网；模型下载只在安装期走 hf-mirror。
+ * VAD 静音过滤 + 关续写 + 高静音阈值，减少幻听与提示词幻觉；OpenCC 做二次简转。
  */
 export const TRANSCRIBE_CODE = [
   "import sys, os",
+  "sys.stdout.reconfigure(encoding='utf-8')", // Windows 下默认 GBK，Node 按 utf8 读会乱码
   "os.environ['HF_HUB_OFFLINE']='1'",
+  "os.environ['HF_HUB_DISABLE_TELEMETRY']='1'",
   "root=os.path.dirname(sys.prefix)",
+  "base=os.path.join(root,'model-base')",
+  "model_dir=base if os.path.exists(os.path.join(base,'model.bin')) else os.path.join(root,'model')",
   "from faster_whisper import WhisperModel",
-  "m=WhisperModel(os.path.join(root,'model'), device='cpu', compute_type='int8')",
-  "segs,_=m.transcribe(sys.argv[1])",
-  "print('\\n'.join(s.text for s in segs))",
-].join("; ");
+  "m=WhisperModel(model_dir, device='cpu', compute_type='int8')",
+  "segs,_=m.transcribe(sys.argv[1], language='zh', beam_size=5, vad_filter=True, vad_parameters=dict(min_silence_duration_ms=300), no_speech_threshold=0.9, condition_on_previous_text=False)",
+  "text='\\n'.join(s.text.strip() for s in segs)",
+  "try:",
+  "  from opencc import OpenCC",
+  "  text=OpenCC('t2s').convert(text)",
+  "except Exception:",
+  "  pass",
+  "print(text)",
+].join("\n");
+
+/**
+ * 常驻语音转写 worker：进程启动时加载一次模型，之后按「一行 JSON 请求 → 一行 JSON 响应」复用。
+ * 目的：消除每次录音都冷启动 Python + 加载 145MB base 模型的数秒等待。
+ * 协议：启动完成输出 {"ready":true}；请求 {"file":"..."}；响应 {"ok":true,"text":...} 或 {"ok":false,"error":...}。
+ * 安全边界与冷启动一致：HF_HUB_OFFLINE=1、固定解释器、固定代码常量、只接收本地文件路径。
+ */
+export const VOICE_WORKER_CODE = [
+  "import sys, os, json",
+  "sys.stdout.reconfigure(encoding='utf-8')", // Windows 默认 GBK：协议输出强制 utf8
+  "os.environ['HF_HUB_OFFLINE']='1'",
+  "os.environ['HF_HUB_DISABLE_TELEMETRY']='1'",
+  "root=os.path.dirname(sys.prefix)",
+  "base=os.path.join(root,'model-base')",
+  "model_dir=base if os.path.exists(os.path.join(base,'model.bin')) else os.path.join(root,'model')",
+  "from faster_whisper import WhisperModel",
+  "m=WhisperModel(model_dir, device='cpu', compute_type='int8')",
+  "cc=None",
+  "try:",
+  "  from opencc import OpenCC",
+  "  cc=OpenCC('t2s')",
+  "except Exception:",
+  "  pass",
+  "sys.stdout.write(json.dumps({'ready':True})+chr(10))",
+  "sys.stdout.flush()",
+  "for line in sys.stdin:",
+  "  line=line.strip()",
+  "  if not line: continue",
+  "  try:",
+  "    req=json.loads(line)",
+  "    path=str(req.get('file',''))",
+  "    segs,_=m.transcribe(path, language='zh', beam_size=5, vad_filter=True, vad_parameters=dict(min_silence_duration_ms=300), no_speech_threshold=0.9, condition_on_previous_text=False)",
+  "    text=chr(10).join(s.text.strip() for s in segs)",
+  "    if cc is not None: text=cc.convert(text)",
+  "    sys.stdout.write(json.dumps({'ok':True,'text':text})+chr(10))", // ASCII 转义兜底，不再依赖 stdout 编码
+  "  except Exception as e:",
+  "    sys.stdout.write(json.dumps({'ok':False,'error':str(e)[:300]})+chr(10))",
+  "  sys.stdout.flush()",
+].join("\n");
 
 /**
  * @param {object} deps
@@ -220,6 +273,7 @@ export function createDependencyManager({
         ]);
         if (r.ok) {
           // 下载 tiny 模型到 deps/model（本地目录），运行时走 HF_HUB_OFFLINE 完全离线。
+          // 本机若已有从补丁提取的 model-base，代码会优先用它；新机器只下 tiny，避免 320MB 额外下载。
           const modelDir = join(root, "model");
           const dl = await exec(
             py,

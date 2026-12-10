@@ -46,8 +46,9 @@ function verdictOf(task) {
  * @param {object} [deps.fs]              注入的 fs（mkdirSync / writeFileSync）
  * @param {Function} [deps.report]        群内汇报函数 reportWork(input)
  * @param {Function} [deps.now]           当前时间
+ * @param {object} [deps.workspace]       第一层工作空间（commit 规范命名可用件）
  */
-export function createSummarizer({ dir, fs = null, report = null, now = null } = {}) {
+export function createSummarizer({ dir, fs = null, report = null, now = null, workspace = null } = {}) {
   if (!dir) throw new Error("manager/summarizer: 缺少 dir");
   const fsm = fs || { mkdirSync: nodeMkdirSync, writeFileSync: nodeWriteFileSync };
   const clock = typeof now === "function" ? now : () => Date.now();
@@ -102,6 +103,36 @@ export function createSummarizer({ dir, fs = null, report = null, now = null } =
           " |",
       );
     }
+    // 第五层终检结论写进报告；任一拦网未过就是 pending，不谎报完成。
+    const delivery = summary.delivery || null;
+    if (delivery) {
+      lines.push(
+        "",
+        "## 终检",
+        "",
+        `- 结论：${delivery.status === "ready" ? "可交付" : "待确认（pending）"}`,
+        `- 自检清单项数：${Number(delivery.checklistTotal) || 0}`,
+      );
+      for (const item of Array.isArray(delivery.items) ? delivery.items : [])
+        lines.push(`- ${item.ok ? "通过" : "未过"} ${esc(item.label)}：${esc(item.reason)}`);
+    }
+
+    // 第一层硬闸：把规范化命名的唯一可用件写进 可用/，旧件 rename 到 旧稿-不要用/。
+    let workspaceResult = null;
+    if (workspace && typeof workspace.commit === "function") {
+      workspaceResult = workspace.commit({
+        topic: summary.goal || summary.runId,
+        content: lines.join("\n"),
+        ext: ".md",
+      });
+      lines.push(
+        "",
+        "## 工作空间",
+        "",
+        `- 可用件：${esc(workspaceResult?.name || "未生成")}`,
+        `- 隔离旧稿：${Number(workspaceResult?.quarantined?.length) || 0} 份`,
+      );
+    }
     lines.push("", "（本报告只记归因与统计，不含密钥、端点、提示词与模型正文全文。）", "");
     fsm.writeFileSync(summaryPath, lines.join("\n"), "utf8");
 
@@ -129,6 +160,23 @@ export function createSummarizer({ dir, fs = null, report = null, now = null } =
         code: String(e?.code || ""),
         origin: String(e?.origin || ""),
       })),
+      delivery: delivery
+        ? {
+            status: String(delivery.status || "pending"),
+            failed: (Array.isArray(delivery.failed) ? delivery.failed : []).map((x) => String(x)),
+            checkedAt: Number(delivery.checkedAt) || 0,
+            checklistTotal: Number(delivery.checklistTotal) || 0,
+          }
+        : null,
+      workspace: workspaceResult
+        ? {
+            ok: workspaceResult.ok === true,
+            name: String(workspaceResult.name || ""),
+            path: String(workspaceResult.path || ""),
+            quarantined: Number(workspaceResult.quarantined?.length) || 0,
+            clean: workspaceResult.clean !== false,
+          }
+        : null,
     };
     fsm.writeFileSync(evidencePath, JSON.stringify(evidence, null, 2) + "\n", "utf8");
     return { ok: true, runId: evidence.runId, dir: runDir, summaryPath, evidencePath };
@@ -141,6 +189,7 @@ export function createSummarizer({ dir, fs = null, report = null, now = null } =
     const text = [
       `目标：${String(summary.goal || "").slice(0, 160)}`,
       `完成 ${Number(stats.accepted || 0)} 项 / 驳回 ${Number(stats.rejected || 0)} 次 / 超时 ${Number(stats.timedOut || 0)} 次`,
+      `终检${summary.delivery?.status === "ready" ? "可交付" : "待确认（pending）"}`,
       `用时 ${fmtDuration(summary.elapsedMs)}，结束原因 ${String(summary.endReason || "").slice(0, 40)}`,
     ].join("；");
     try {

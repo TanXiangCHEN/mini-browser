@@ -423,6 +423,11 @@ check('preload 暴露 P1 全部方法', () => {
     'vaultFill',
     'vaultQuickFill',
     'vaultGenerate',
+    'vaultSettings',
+    'vaultReveal',
+    'vaultSaveConfirm',
+    'vaultAutofill',
+    'onVaultSaveAsk',
     'printInfo',
     'printPdf',
     'printPreview',
@@ -453,11 +458,32 @@ check('main.mjs 注册 P1 并接入 Ctrl+P', () => {
   ok(s.includes('P1 IPC 往返'), '缺 selfTest 断言');
 });
 
-check('内容脚本：登录框提示不读输入 + 划词离线翻译', () => {
+check('内容脚本：登录框提示 + 提交时受控采集 + 划词离线翻译', () => {
   const s = src('electron/grabber/content-preload.cjs');
   ok(s.includes('vault:login-detected'), '缺登录框检测');
+  ok(s.includes('vault:capture'), '缺提交时的受控采集通道');
+  ok(s.includes('pws.length !== 1'), '改密页（多密码框）未排除');
+  ok(s.includes('initVaultCapture()'), '未初始化采集');
   ok(s.includes('translate:lookup'), '缺划词翻译');
-  ok(!/input\[type=.password.\][\s\S]{0,200}\.value/.test(s), '不应读取密码输入框的值');
+  ok(!/input\[type=.password.\][\s\S]{0,200}\.value/.test(s), '不应在非提交语境读取密码输入框的值');
+});
+
+check('自动保存 / 自动填充 / 直接查看接线', () => {
+  const reg = src('electron/p1/register.mjs');
+  const wire = src('electron/p1/main-wire.mjs');
+  const auto = src('electron/vault/autofill.mjs');
+  const ui = readUiSource(ROOT);
+  for (const k of ['vault:capture', 'vault:save-confirm', 'vault:settings', 'vault:reveal', 'vault:autofill']) {
+    ok(reg.includes('"' + k + '"'), '主进程缺 IPC：' + k);
+  }
+  ok(wire.includes("web-contents-created") && wire.includes('autoFill'), '未绑定页面生命周期自动填充');
+  ok(auto.includes('onlyEmpty: true'), '自动填充未走不覆盖语义');
+  ok(auto.includes('omnibox:vault-save-ask'), '询问事件缺失');
+  const askLine = auto.split('\n').find((l) => l.includes('sendToUI?.(')) || '';
+  ok(askLine.length > 0 && !/password/i.test(askLine), '询问载荷不得携带密码');
+  for (const k of ['vaultAutoSave', 'vaultAutoFill', 'showVaultSaveAsk', 'vaultReveal', 'ce-view']) {
+    ok(ui.includes(k), 'UI 缺：' + k);
+  }
 });
 
 check('index.html：工具栏入口 + 三个设置分组 + Ctrl+P', () => {

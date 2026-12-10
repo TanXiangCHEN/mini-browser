@@ -56,7 +56,8 @@ export function createConversationSet({ factory, onEvent, onLog, history } = {})
     return factory({
       initialTurns: turns,
       onEvent: (ev) => {
-        if (ev?.type === "user" || ev?.type === "done") saveTurns(id);
+        // 回退是整段截断：与 user/done 一样整段替换历史，天然幂等，不留已删轮次
+        if (ev?.type === "user" || ev?.type === "done" || ev?.type === "rollback") saveTurns(id);
         else if (ev?.type === "work") persist("setWork", id, !!ev.workEnabled);
         emit({ ...ev, convId: id });
       },

@@ -351,7 +351,7 @@ export function createCliExecutor({
     },
   };
 
-  async function runOne(rawCmd, fromOrigin = origin) {
+  async function runOne(rawCmd, fromOrigin = origin, opts = {}) {
     const cmd = String(rawCmd ?? "").trim();
     const parsed = parseCommand(cmd, router);
 
@@ -428,6 +428,7 @@ export function createCliExecutor({
             argv: isPlugin ? [...(cmdDef.presetArgs || []), ...parsed.argv] : parsed.argv,
             source: resolved.kind,
             origin: fromOrigin,
+            turnId: String(opts?.turnId || "").slice(0, 80),
             execTask,
             capability: decision.capability,
             level: decision.level,
@@ -485,7 +486,7 @@ export function createCliExecutor({
         const cmd = String(args.cmd ?? "").trim();
         if (!cmd) return fail(new Error("缺少 cmd"), "");
         try {
-          return compactResult(await runOne(cmd, fromOrigin));
+          return compactResult(await runOne(cmd, fromOrigin, opts));
         } catch (e) {
           return fail(e, cmd);
         }
@@ -521,7 +522,7 @@ export function createCliExecutor({
           }
           let full;
           try {
-            full = await runOne(cmd, fromOrigin);
+            full = await runOne(cmd, fromOrigin, opts);
           } catch (e) {
             full = fail(e, cmd);
           }

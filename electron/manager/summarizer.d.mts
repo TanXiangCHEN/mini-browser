@@ -20,9 +20,13 @@ export interface SummarizerDeps {
   fs?: {
     mkdirSync: (p: string, o?: Record<string, unknown>) => void;
     writeFileSync: (p: string, d: string, o?: string) => void;
+    renameSync?: (from: string, to: string) => void;
+    existsSync?: (p: string) => boolean;
+    readdirSync?: (p: string) => string[];
   };
   report?: (input: Record<string, unknown>) => unknown;
   now?: () => number;
+  workspace?: import('../creed/workspace-store.mjs').WorkspaceStore | null;
 }
 
 export interface Summarizer {

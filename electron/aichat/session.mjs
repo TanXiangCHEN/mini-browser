@@ -21,6 +21,7 @@ import { chatCompletion, chatCompletionWithFailover } from "./client.mjs";
 import { readPageContext } from "../agent/context.mjs";
 import { CLI_TOOL_DEFS, CLI_TOOL_NAMES, compactCatalog } from "../cli/catalog.mjs";
 import { createCliExecutor } from "../cli/executor.mjs";
+import { chatCreed } from "../creed/creed.mjs";
 
 export { CLI_TOOL_DEFS };
 
@@ -342,6 +343,30 @@ export const WORKSPACE_TOOL_NAMES = new Set([
   "workspace_list",
   "workspace_read",
 ]);
+
+/** docgen：把正文写成工作空间里的 md / docx / pdf；写盘只经主进程服务层 */
+export const DOC_TOOL_DEFS = [
+  {
+    type: "function",
+    function: {
+      name: "doc_save",
+      description:
+        "把内容保存为本地文档（md/docx/pdf）到工作空间；不覆盖同名文件。内容用 Markdown 写，title 作文件名。",
+      parameters: {
+        type: "object",
+        properties: {
+          title: { type: "string", description: "文档标题与文件名" },
+          content: { type: "string", description: "Markdown 正文" },
+          format: { type: "string", enum: ["md", "docx", "pdf"], description: "默认 md" },
+          tags: { type: "array", items: { type: "string" }, description: "可选参考来源" },
+        },
+        required: ["title", "content"],
+      },
+    },
+  },
+];
+
+export const DOC_TOOL_NAMES = new Set(["doc_save"]);
 
 /** 工具名 → 驾驶层动作名 + 参数整形 */
 const TOOL_TO_ACTION = {
@@ -933,6 +958,8 @@ export function createAiChatSession(deps = {}) {
     }
   }
 
+  let currentTurnId = ""; // S10b：本轮标识，随事件下发并在工具调用时带到文件台账
+  let turnSeq = 0;
   let messages = []; // OpenAI 消息数组（不含 system）
   /**
    * S7 对话历史：只镜像用户可见的 user / assistant 文字。
@@ -945,7 +972,11 @@ export function createAiChatSession(deps = {}) {
             t && (t.role === "user" || t.role === "assistant") && typeof t.text === "string",
         )
         .slice(-MAX_HISTORY)
-        .map((t) => ({ role: t.role, text: t.text }))
+        .map((t) => ({
+          role: t.role,
+          text: t.text,
+          turnId: String(t.turnId || "").slice(0, 80),
+        }))
     : [];
   // 恢复的对话仍能接着聊：把可见文字还原成最简 user / assistant 消息对
   if (turns.length) messages = turns.map((t) => ({ role: t.role, content: t.text }));
@@ -1094,8 +1125,19 @@ export function createAiChatSession(deps = {}) {
       return await fn(
         call.name === "web_search"
           ? { query: a.query, engine: a.engine, limit: a.limit }
-          : { patch: a.patch },
+          : { patch: a.patch, turnId: currentTurnId },
       );
+    }
+    if (DOC_TOOL_NAMES.has(call.name)) {
+      if (typeof deps.docSave !== "function")
+        return { ok: false, code: "TOOL_UNAVAILABLE", error: "文档生成工具在当前环境不可用" };
+      const a = call.args || {};
+      return await deps.docSave({
+        title: a.title,
+        content: a.content,
+        format: a.format || "md",
+        tags: a.tags,
+      });
     }
     if (call.name === "web_fetch") {
       if (typeof deps.webFetch !== "function")
@@ -1109,7 +1151,7 @@ export function createAiChatSession(deps = {}) {
         e.code = "CLI_UNAVAILABLE";
         throw e;
       }
-      return await cli.call(call.name, call.args || {});
+      return await cli.call(call.name, call.args || {}, { turnId: currentTurnId });
     }
     const mapper = TOOL_TO_ACTION[call.name];
     if (!mapper) throw new Error("不认识的工具：" + call.name);
@@ -1156,6 +1198,8 @@ export function createAiChatSession(deps = {}) {
         return "列出工作空间目录 · " + clipText(a.dir || "根目录", 40);
       case "workspace_read":
         return "读取工作空间文件 · " + clipText(a.path, 40);
+      case "doc_save":
+        return "生成文档 · " + clipText(a.title, 30) + " (" + String(a.format || "md").toUpperCase() + ")";
       case "memory_search":
         return "检索本机长期记忆 · " + clipText(a.query, 40);
       case "memory_get":
@@ -1240,6 +1284,7 @@ export function createAiChatSession(deps = {}) {
     let endReason = "done";
 
     running = true;
+    currentTurnId = "t" + Date.now().toString(36) + "-" + (++turnSeq).toString(36);
     abortCtrl = new AbortController();
     const signal = abortCtrl.signal;
     // 每个回合单独计量：usage 事件带本回合与累计两个口径，方便 UI 显示「这一条花了多少」
@@ -1313,10 +1358,12 @@ export function createAiChatSession(deps = {}) {
       trimHistory();
 
       userTexts.push(text); // 原始输入入队；页面正文/@ 引用不参与静默沉淀
-      turns.push({ role: "user", text }); // S7 历史：只存用户原话，不含拼接的页面正文
+      turns.push({ role: "user", text, turnId: currentTurnId }); // S7 历史：只存用户原话
       emit({
         type: "user",
         text,
+        turnIndex: turns.length - 1, // UI 回退按钮据此定位到本轮（可见轮次下标）
+        turnId: currentTurnId, // S10b：文件台账归属，延后确认也认得本轮
         page: pageNote || undefined,
         refs: refs.length
           ? refs.map((r) => ({ name: r.name, path: r.path, kind: r.kind, error: r.error }))
@@ -1338,16 +1385,18 @@ export function createAiChatSession(deps = {}) {
           !!deps.workspaceInfo()?.workspace;
         // cliAnything=false 是显式回滚开关；默认走按需命令，旧 11 工具表仍保留给回归与兼容
         const cliMode = cfg.cliAnything !== false;
+        // docgen：只要工作空间就绪就挂 doc_save（不依赖浏览器工具）
+        const workspaceTools = workspaceReady
+          ? [...WORKSPACE_TOOL_DEFS, ...(typeof deps.docSave === "function" ? DOC_TOOL_DEFS : [])]
+          : [];
         const toolDefs = browserReady
           ? [
               ...(cliMode ? CLI_TOOL_DEFS : TOOL_DEFS),
               ...MEMORY_TOOL_DEFS,
               ...S3_TOOL_DEFS,
-              ...(workspaceReady ? WORKSPACE_TOOL_DEFS : []),
+              ...workspaceTools,
             ]
-          : workspaceReady
-            ? [...WORKSPACE_TOOL_DEFS]
-            : [];
+          : workspaceTools;
         // S12b：联网开关独立于工作模式；已挂过的工具不重复添加。
         const webReady =
           cfg.webSearchEnabled === true && typeof deps.webSearch === "function";
@@ -1362,6 +1411,7 @@ export function createAiChatSession(deps = {}) {
         const useTools = toolDefs.length > 0;
         let system =
           CHAT_SYSTEM +
+          chatCreed(text) +
           (browserReady ? (cliMode ? CLI_WORK_SUFFIX : WORK_SUFFIX) : "") +
           (webReady ? WEB_SUFFIX : "") +
           workspaceBlock() +
@@ -1679,10 +1729,15 @@ export function createAiChatSession(deps = {}) {
       }
       if (!finalText) finalText = "已完成操作，但没有生成文字总结。";
       if (signal.aborted) endReason = "abort";
-      turns.push({ role: "assistant", text: finalText });
+      turns.push({ role: "assistant", text: finalText, turnId: currentTurnId });
       trimTurns();
       const taskStats = finishTaskStats(stats, endReason, roundsRun);
-      emit({ type: "done", text: finalText });
+      emit({
+        type: "done",
+        text: finalText,
+        turnIndex: turns.length - 1,
+        turnId: currentTurnId,
+      });
       return { ok: true, text: finalText, stats: taskStats };
     } catch (e) {
       const msg = signal.aborted ? "已停止" : String(e?.message || e);
@@ -1717,6 +1772,59 @@ export function createAiChatSession(deps = {}) {
       linkedTabs.clear();
       emit({ type: "tab-unlink-all" });
     }
+  }
+
+  /**
+   * 对话回退：按可见轮次索引截断会话（不自动重发请求，用户可继续提问）。
+   * 语义是「回到干净上下文」：turns 与模型上下文同步重建，只保留 user / assistant 可见文字，
+   * 被回退轮的页面正文、工具结果、失败签名与标签痕迹一并丢弃；累计 token 是真实消耗，不回滚。
+   */
+  function rollback(turnIndex) {
+    if (running) return { ok: false, error: "对话进行中，先停止再回退" };
+    const idx = turnIndex;
+    if (typeof idx !== "number" || !Number.isInteger(idx) || idx < 0 || idx >= turns.length)
+      return { ok: false, error: "回退位置无效，请选一条已发送的消息" };
+    const removed = turns.length - idx;
+    // 被删的每一轮都可能带文件副作用；先取出归属，再截断可见历史。
+    const removedTurnIds = [
+      ...new Set(turns.slice(idx).map((t) => String(t.turnId || "")).filter(Boolean)),
+    ];
+    turns.length = idx;
+    // 与「恢复本地历史对话」同一口径：不带工具结果 / 网页正文 / @ 引用正文。
+    messages = turns.map((t) => ({ role: t.role, content: t.text }));
+    userTexts.length = 0; // 已删轮次的用户原话不再参与压缩前静默沉淀
+    failures.clear(); // 旧失败签名不应阻止在干净上下文里重试
+
+    // S10b：按轮次恢复受控文件；恢复失败只记入结果，不打断对话回退。
+    let files = null;
+    if (typeof deps.fileRollback === "function" && removedTurnIds.length) {
+      const parts = [];
+      for (const id of removedTurnIds) {
+        try {
+          parts.push(deps.fileRollback(id));
+        } catch (e) {
+          parts.push({ ok: false, turnId: id, restored: [], skipped: [], errors: [
+            { path: "", error: String(e?.message || e).slice(0, 160) },
+          ] });
+        }
+      }
+      files = {
+        ok: parts.every((r) => r && r.ok !== false),
+        restored: parts.flatMap((r) => Array.isArray(r?.restored) ? r.restored : []),
+        skipped: parts.flatMap((r) => Array.isArray(r?.skipped) ? r.skipped : []),
+        errors: parts.flatMap((r) => Array.isArray(r?.errors) ? r.errors : []),
+      };
+    }
+
+    lastTaskStats = emptyTaskStats();
+    emit({ type: "task_stats", ...lastTaskStats });
+    if (linkedTabs.size) {
+      linkedTabs.clear();
+      emit({ type: "tab-unlink-all" });
+    }
+    const kept = transcript();
+    emit({ type: "rollback", turnIndex: idx, removed, turns: kept, files });
+    return { ok: true, removed, turns: kept, files };
   }
 
   /** 手动压缩上下文：running 中拒绝；压缩失败保留原样并回报错误 */
@@ -1780,6 +1888,7 @@ export function createAiChatSession(deps = {}) {
     send,
     stop,
     clear,
+    rollback,
     compact,
     setWorkEnabled,
     state,

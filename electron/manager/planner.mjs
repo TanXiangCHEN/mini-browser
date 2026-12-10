@@ -15,6 +15,8 @@
  *   4. 不记录模型原文到审计，不把 endpoint/key 放进任何返回值。
  */
 import { taskFail } from "./failures.mjs";
+import { stylePlanInstruction } from "./style.mjs";
+import { agentCreed, matchScene } from "../creed/creed.mjs";
 
 const SYSTEM_PROMPT =
   "你是自动化任务管理器的规划器。把用户目标拆成 2-6 个具体、可执行、可独立验收的子任务。" +
@@ -91,12 +93,20 @@ export function createPlanner({ send, onLog } = {}) {
         goal +
         "\n可用执行通道：" +
         channels.join(",") +
-        (input.groupId ? "\n所属项目群：" + String(input.groupId).slice(0, 80) : "");
+        (input.groupId ? "\n所属项目群：" + String(input.groupId).slice(0, 80) : "") +
+        "\n管理员拆解风格：" +
+        stylePlanInstruction(input.adminStyle) +
+        (Array.isArray(input.members) && input.members.length
+          ? "\n可用成员：" + input.members.map((m) => String(m?.name ?? m?.id ?? "")).filter(Boolean).join("、").slice(0, 300)
+          : "");
       let reply;
       try {
         reply = await send(
           [
-            { role: "system", content: SYSTEM_PROMPT },
+            {
+              role: "system",
+              content: SYSTEM_PROMPT + agentCreed("planner", matchScene(goal).scene),
+            },
             { role: "user", content: user },
           ],
           0.2,

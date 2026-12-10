@@ -10,6 +10,7 @@
 import { join } from "node:path";
 import { writeFileSync as fsWriteFile, unlinkSync as fsUnlinkSync } from "node:fs";
 import { createVaultEngine } from "../vault/engine.mjs";
+import { createVaultAutofill } from "../vault/autofill.mjs";
 import { renderPdf, pdfFileName } from "../print/engine.mjs";
 import { createTranslateEngine } from "../translate/engine.mjs";
 import { registerSuggest } from "../suggest/provider.mjs";
@@ -40,6 +41,18 @@ export function registerP1({
     },
   };
   const vault = createVaultEngine({ dir: join(userData, "vault"), reputation });
+  const autofill = createVaultAutofill({
+    vault,
+    reputation,
+    sendToUI,
+    execute: async (wc, script) => {
+      try {
+        return await wc.executeJavaScript(script);
+      } catch {
+        return { ok: false, reason: "页面脚本执行失败" };
+      }
+    },
+  });
   const translate = createTranslateEngine({ dir: join(userData, "translate"), fetchImpl });
   /**
    * 来源校验：只接受 UI 自己的 webContents + index.html 帧。
@@ -134,6 +147,28 @@ export function registerP1({
     "vault:generate",
     wrap((a) => ({ ok: true, password: vault.generatePassword(a) })),
   );
+  /** 自动保存 / 自动填充开关；不传 patch 时只读。 */
+  ipcMain.handle(
+    "vault:settings",
+    wrap((patch) =>
+      patch && typeof patch === "object" ? vault.setSettings(patch) : { ok: true, settings: vault.getState().settings },
+    ),
+  );
+  /** 直接查看：只返回明文给可信 UI，UI 侧限时隐藏，不落盘。 */
+  ipcMain.handle(
+    "vault:reveal",
+    wrap(({ id }) => vault.reveal(id)),
+  );
+  /** 对保存询问条作出决定：token 对应主进程内存里的候选，密码绝不经过渲染层。 */
+  ipcMain.handle(
+    "vault:save-confirm",
+    wrap(({ token, accept }) => autofill.confirm(token, !!accept)),
+  );
+  /** 手动触发一次自动填充（设置页「立即填充」与自检共用）。 */
+  ipcMain.handle(
+    "vault:autofill",
+    wrap(() => autofill.autoFill({ wc: getActiveWc(), url: currentUrl() })),
+  );
   ipcMain.handle(
     "vault:fill",
     wrap(async ({ id }) => {
@@ -174,6 +209,19 @@ export function registerP1({
       return { ok: !!r?.ok, filled: r?.filled || [], reason: r?.reason || "", site: verdict.site };
     }),
   );
+
+  /**
+   * 内容脚本在登录表单 submit 时上报候选。URL 一律以 sender 的真实地址为准，
+   * 不信任页面传来的 host；返回值不回传渲染层，密码只留在主进程内存等确认。
+   */
+  ipcMain.on("vault:capture", (event, payload) => {
+    if (!trusted(event, { allowContent: true }).ok) return;
+    try {
+      void autofill.capture({ wc: event.sender, payload });
+    } catch {
+      /* 捕获失败不影响页面提交 */
+    }
+  });
 
   /** 内容脚本只上报「此页有密码框」，绝不上报用户输入。 */
   ipcMain.on("vault:login-detected", (event, payload) => {
@@ -294,5 +342,5 @@ export function registerP1({
     wrap(() => readPageContext(getActiveWc())),
   );
 
-  return { vault, translate, suggest, currentUrl, currentTitle };
+  return { vault, autofill, translate, suggest, currentUrl, currentTitle };
 }

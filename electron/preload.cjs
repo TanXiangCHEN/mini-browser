@@ -151,6 +151,10 @@ contextBridge.exposeInMainWorld('omnibox', {
     ipcRenderer.invoke('vault:generate', { length: length || 20, noSymbols: !!noSymbols }),
   vaultFill: (id) => ipcRenderer.invoke('vault:fill', { id }),
   vaultQuickFill: () => ipcRenderer.invoke('vault:quick-fill'),
+  vaultSettings: (patch) => ipcRenderer.invoke('vault:settings', patch),
+  vaultReveal: (id) => ipcRenderer.invoke('vault:reveal', { id }),
+  vaultSaveConfirm: (token, accept) => ipcRenderer.invoke('vault:save-confirm', { token, accept }),
+  vaultAutofill: () => ipcRenderer.invoke('vault:autofill'),
 
   // --- P1 日常可用项：打印 / 另存为 PDF ---
   printInfo: () => ipcRenderer.invoke('print:info'),
@@ -177,6 +181,8 @@ contextBridge.exposeInMainWorld('omnibox', {
   // --- 主进程 → UI 事件 ---
   onSessionRestored: (h) => on('omnibox:session-restored', h),
   onVaultHint: (h) => on('omnibox:vault-hint', h),
+  // 自动保存询问条：载荷只有 token / 站点 / 用户名，不含密码
+  onVaultSaveAsk: (h) => on('omnibox:vault-save-ask', h),
   onReputationUpdate: (h) => on('omnibox:reputation-update', h),
   onPrivacyUpdate: (h) => on('omnibox:privacy-update', h),
   onPrivacyAlert: (h) => on('omnibox:privacy-alert', h),
@@ -232,7 +238,10 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatConvRename: (convId, title) => ipcRenderer.invoke('aichat:conv-rename', { convId, title }),
   aiChatConvRemove: (convId) => ipcRenderer.invoke('aichat:conv-remove', { convId }),
   aiChatConvHistory: (convId) => ipcRenderer.invoke('aichat:conv-history', { convId }),
+  aiChatRollback: (turnIndex, convId) => ipcRenderer.invoke('aichat:rollback', { turnIndex, convId }),
   aiChatCompact: (convId) => ipcRenderer.invoke('aichat:compact', { convId }),
+  aiChatDistill: (payload) => ipcRenderer.invoke('aichat:distill', payload || {}),
+  aiChatVoiceTranscribe: (payload) => ipcRenderer.invoke('aichat:voice-transcribe', payload || {}),
   // 阶段3/5 长期记忆：本机审阅 / 写入 / 更正 / 召回 / 导入导出，来源由主进程固定
   aiChatMemoryList: (kind) => ipcRenderer.invoke('aichat:memory-list', { kind }),
   aiChatMemorySearch: (query, kind, ranked) =>
@@ -271,6 +280,9 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatWorkspacePick: () => ipcRenderer.invoke('aichat:workspace-pick'),
   aiChatWorkspaceSet: (path) => ipcRenderer.invoke('aichat:workspace-set', { path }),
   aiChatWorkspaceClear: () => ipcRenderer.invoke('aichat:workspace-clear'),
+  // docgen：把 AI 回答生成 md / docx / pdf，默认写工作空间；另存路径必须先经系统对话框
+  aiChatDocExport: (payload) => ipcRenderer.invoke('aichat:doc-export', payload || {}),
+  aiChatDocPickSave: (payload) => ipcRenderer.invoke('aichat:doc-pick-save', payload || {}),
   onAiChatEvent: (h) => on('omnibox:aichat-event', h),
 
   // --- CLI-Anything P2：本机软件清单 + 写操作确认闸 ---
@@ -426,9 +438,15 @@ contextBridge.exposeInMainWorld('omnibox', {
   // --- AI 项目群自动化任务管理者：时长窗口 + 双通道派单 + 模型验收 + 到点总结 ---
   // key / admin 令牌 / 端点都不经这里，只有归因与状态；人工只能否决，通过由模型验收
   managerStart: (input) => ipcRenderer.invoke('manager:start', input || {}),
+  managerMembers: () => ipcRenderer.invoke('manager:members'),
+  // 准则查看 / 项目规则沉淀（第三、四层）；默认只读，add 才写 userData/creed/rules.json
+  managerCreed: (input) => ipcRenderer.invoke('manager:creed', input || {}),
+  managerDistill: (input) => ipcRenderer.invoke('manager:distill', input || {}),
+  managerMemberAdd: (input) => ipcRenderer.invoke('manager:member-add', input || {}),
+  managerMemberRemove: (input) => ipcRenderer.invoke('manager:member-remove', input || {}),
   managerStatus: () => ipcRenderer.invoke('manager:status'),
   managerSummary: () => ipcRenderer.invoke('manager:summary'),
-  managerStop: (reason) => ipcRenderer.invoke('manager:stop', { reason }),
+  managerStop: (reason, mode) => ipcRenderer.invoke('manager:stop', { reason, mode }),
   managerApprove: (input) => ipcRenderer.invoke('manager:approve', input || {}),
   managerOpenReport: () => ipcRenderer.invoke('manager:open-report'),
   onManagerEvent: (h) => on('omnibox:manager-event', h),

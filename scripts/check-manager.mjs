@@ -56,6 +56,9 @@ const { parsePlan, createPlanner } = await import('../electron/manager/planner.m
 const { parseVerdict, createReviewer } = await import('../electron/manager/reviewer.mjs');
 const { isLoopbackEndpoint, createExecutor } = await import('../electron/manager/executor.mjs');
 const { TASK_FAIL_CODES: FAIL_CODES } = await import('../electron/manager/failures.mjs');
+const { matchPeer, capabilityOfGuest } = await import('../electron/manager/matching.mjs');
+const { isLoopbackUrl, createPeerBridge } = await import('../electron/manager/peer-bridge.mjs');
+const { createRunRegistry, MAX_RUNS } = await import('../electron/manager/run-registry.mjs');
 
 check('M1 模块与类型声明齐备', () =>
   [
@@ -464,6 +467,8 @@ check('M5 wire 注册全部 manager IPC 且经 assertTrustedSender', () => {
     'manager:summary',
     'manager:approve',
     'manager:open-report',
+    'manager:members',
+    'manager:creed',
   ];
   return (
     channels.every((c) => src.includes('"' + c + '"')) &&
@@ -507,6 +512,205 @@ check('M5 summarizer evidence 只记归因字段', () => {
   );
 });
 
+check('M7 模块与类型声明齐备', () =>
+  [
+    'matching.mjs',
+    'matching.d.mts',
+    'peer-bridge.mjs',
+    'peer-bridge.d.mts',
+    'run-registry.mjs',
+    'run-registry.d.mts',
+  ].every((f) => relExists('electron/manager/' + f)),
+);
+
+check('M7 域模块零 Electron 依赖、零网络、零定时器（除 peer-bridge 注入 fetch）', () => {
+  const files = ['matching.mjs', 'run-registry.mjs'].map((f) => read('electron/manager/' + f));
+  return files.every(
+    (s) =>
+      !/from\s+["']electron["']/.test(s) &&
+      !/require\(["']electron["']\)/.test(s) &&
+      !/\bfetch\s*\(/.test(s) &&
+      !/setInterval|setTimeout/.test(s),
+  );
+});
+
+check('M7 嘉宾匹配：按能力选中且有 token 优先、输出脱敏、无匹配返回 null', () => {
+  const guests = [
+    { id: 'g1', name: '检索员', role: '检索员', capability: 'general', hasToken: true },
+    { id: 'g2', name: '验收员', role: '验收员', capability: 'fast', hasToken: true },
+    { id: 'g3', name: '规划者', role: '规划者', capability: 'reasoning', hasToken: false },
+  ];
+  const picked = matchPeer({ label: '验收', title: '检查成果' }, guests);
+  if (!picked || picked.id !== 'g2') throw new Error('验收任务应命中 fast 且有 token 的 g2');
+  if (picked.owner !== '验收员' || JSON.stringify(picked).includes('joinToken'))
+    throw new Error('匹配结果应脱敏且含 owner');
+  if (capabilityOfGuest({ role: '规划', hint: '架构设计' }) !== 'reasoning')
+    throw new Error('能力推断失败');
+  if (matchPeer({ label: 'x' }, []) !== null) throw new Error('无嘉宾应返回 null');
+});
+
+check('M7 回报桥：公网硬拒 + token 只进 header + 失败分类', () => {
+  if (isLoopbackUrl('https://evil.example.com')) throw new Error('公网地址不应视为回环');
+  let threw = false;
+  try {
+    createPeerBridge({
+      baseUrl: 'https://evil.example.com',
+      fetchImpl: async () => ({ ok: true }),
+    });
+  } catch {
+    threw = true;
+  }
+  if (!threw) throw new Error('公网桥地址应在构造期拒绝');
+  const src = read('electron/manager/peer-bridge.mjs');
+  if (!src.includes('"x-mb-roundtable-token"')) throw new Error('token 必须走 header');
+  if (/searchParams|url.*token/.test(src)) throw new Error('token 不得进 URL');
+  if (!FAIL_CODES.PEER_UNREACHABLE?.retry) throw new Error('PEER_UNREACHABLE 应可重试');
+  if (FAIL_CODES.PEER_REJECTED?.retry !== false) throw new Error('PEER_REJECTED 应不可重试');
+});
+
+check('M7 并发隔离：上限 fail-closed + 不传 runId 取 active + 不同 run 不串', () => {
+  const reg = createRunRegistry({ maxRuns: 2 });
+  reg.add('r1', { groupId: 'A' });
+  reg.add('r2', { groupId: 'B' });
+  if (reg.add('r3', { groupId: 'C' }) !== null) throw new Error('超出上限应拒绝');
+  if (reg.resolve(undefined)?.id !== 'r2') throw new Error('应取最近 active');
+  if (reg.resolve('r1')?.ctx.groupId !== 'A') throw new Error('run 隔离失败');
+  if (MAX_RUNS < 2) throw new Error('上限过小');
+});
+
+check(
+  'M7 wire 按 runId 并发：注册 start/stop/status/summary/approve/open-report 且定时器按 run 隔离',
+  () => {
+    const src = read('electron/manager/wire.mjs');
+    return (
+      src.includes('import { MAX_RUNS } from "./run-registry.mjs"') &&
+      src.includes('runs.set(id, ctx)') &&
+      src.includes('resolveRun(runId)') &&
+      src.includes('for (const ctx of runs.values()) stopTimer(ctx)') &&
+      src.includes('autoMatch: input.autoMatch !== false')
+    );
+  },
+);
+
+check('项目群抽屉「自动化任务」Tab：四标签 + 专用宿主 + 复用 manager 面板 + 通用 run', () => {
+  const app = read('app.js');
+  const src = app.slice(app.indexOf('function renderRoundtablePanel('));
+  return (
+    src.includes('data-rt-tab="automation"') &&
+    src.includes('data-rt-pane="automation"') &&
+    src.includes('id="rtManagerHost"') &&
+    src.includes('>自动化任务</button>') &&
+    // rtSwitchTab 白名单纳入 automation，切标签时按需渲染进专用宿主
+    /tab === 'settings' \|\| tab === 'tasks' \|\| tab === 'automation'/.test(app) &&
+    src.includes("body.querySelector('#rtManagerHost')") &&
+    app.includes('void renderManagerPanel(host)') &&
+    // 通用 run：managerStart 调用不带 groupId（第一期字段扩展也不改变这一点）
+    /managerStart\(\{/.test(app) &&
+    !/managerStart\([^)]*groupId/.test(app)
+  );
+});
+
+check('第一期·成员统一视图：两类来源脱敏 + 勾选解析 fail-closed', () => {
+  const members = read('electron/manager/members.mjs');
+  const wire = read('electron/manager/wire.mjs');
+  return (
+    members.includes('export function buildMembers(') &&
+    members.includes('LOCAL_PREFIX') &&
+    members.includes('PEER_PREFIX') &&
+    /endpoint \/ apiKey \/ keyRef \/ joinToken \/ command \/ args \/ envAllowlist 一律不出现/.test(members) &&
+    wire.includes('register("manager:members"') &&
+    wire.includes('register("manager:member-add"') &&
+    wire.includes('register("manager:member-remove"') &&
+    // 只移除 mgr- 前缀成员，绝不碰用户在设置里建的连接
+    wire.includes('id.startsWith("mgr-")') &&
+    read('electron/preload.cjs').includes('managerMemberAdd:')
+  );
+});
+
+check('第一期·管理员风格 / 用户指定任务：风格不改 fail-closed 闸门，用户任务优先', () => {
+  const style = read('electron/manager/style.mjs');
+  const manual = read('electron/manager/manual-tasks.mjs');
+  const orch = read('electron/manager/orchestrator.mjs');
+  return (
+    style.includes('ADMIN_STYLES') &&
+    style.includes('styleReviewInstruction') &&
+    style.includes('不确定时倾向 fail') &&
+    manual.includes('origin: "user"') &&
+    manual.includes('origin: "admin"') &&
+    manual.includes('export function mergeTasks(') &&
+    orch.includes('normalizeManualTasks(input?.manualTasks, input?.members)') &&
+    orch.includes('mergeTasks(current.manualTasks, adminSpecs') &&
+    read('electron/manager/planner.mjs').includes('stylePlanInstruction') &&
+    read('electron/manager/reviewer.mjs').includes('styleReviewInstruction')
+  );
+});
+
+check('第一期·时长任选与立即终止：数字输入 5–480 分钟 + immediate 标 interrupted', () => {
+  const app = read('app.js');
+  const orch = read('electron/manager/orchestrator.mjs');
+  const wire = read('electron/manager/wire.mjs');
+  return (
+    app.includes('id="mgrDuration"') &&
+    /min="5" max="480"/.test(app) &&
+    app.includes('id="mgrKill"') &&
+    app.includes("managerStop('human', 'immediate')") &&
+    orch.includes('task.status = "interrupted"') &&
+    orch.includes('String(mode) === "immediate"') &&
+    wire.includes('stopMode === "immediate"') &&
+    read('electron/preload.cjs').includes('managerStop: (reason, mode)')
+  );
+});
+
+check('第二期·对话进群：白名单转写 + 幂等 + group 路由 + 不穿透', () => {
+  const chatter = read('electron/manager/chatter.mjs');
+  const wire = read('electron/manager/wire.mjs');
+  return (
+    chatter.includes('const EVENTS = Object.freeze') &&
+    chatter.includes('idempotencyKey: key') &&
+    chatter.includes('if (!label) return') &&
+    wire.includes('createChatter(') &&
+    wire.includes('roundtable.reportWork') &&
+    wire.includes('chatter.onEvent(e)')
+  );
+});
+
+check('第二期·模型策略：省钱/效率重排 failover 链且不碰密钥', () => {
+  const policy = read('electron/manager/model-policy.mjs');
+  const wire = read('electron/manager/wire.mjs');
+  const app = read('app.js');
+  const preload = read('electron/preload.cjs');
+  return (
+    policy.includes('rankChain(') &&
+    policy.includes('MODEL_POLICIES') &&
+    policy.includes('CHEAP') &&
+    policy.includes('FAST') &&
+    wire.includes('buildSend(policy, "plan")') &&
+    wire.includes('rankChain(rawChain, policy, role)') &&
+    app.includes('id="mgrPolicy"') &&
+    app.includes('policy: localPolicy') &&
+    preload.includes('managerMembers')
+  );
+});
+
+check('第二期·桌面 CLI 成员唤醒：白名单 spawn + 群回报 + 立即终止 killAll', () => {
+  const cli = read('electron/manager/cli-agents.mjs');
+  const wire = read('electron/manager/wire.mjs');
+  const executor = read('electron/manager/executor.mjs');
+  const members = read('electron/manager/members.mjs');
+  return (
+    cli.includes('shell: false') &&
+    cli.includes('/[\\r\\n\\0]/.test(command)') &&
+    cli.includes('childEnv(agent.envAllowlist)') &&
+    cli.includes('killAll()') &&
+    cli.includes('idempotencyKey') &&
+    wire.includes('listCliAgents(') &&
+    wire.includes('agentDispatch') &&
+    wire.includes('ctx.cliRunner?.killAll()') &&
+    executor.includes('agentDispatch(task)') &&
+    members.includes('runner: String(p.adapter || "") === "cli"')
+  );
+});
+
 check('npm script manager:check 已登记', () => {
   const pkg = JSON.parse(read('package.json'));
   return (
@@ -514,7 +718,9 @@ check('npm script manager:check 已登记', () => {
     pkg.scripts?.['manager:model:e2e'] === 'node scripts/check-manager-model-e2e.mjs' &&
     pkg.scripts?.['manager:executor:e2e'] === 'node scripts/check-manager-executor-e2e.mjs' &&
     pkg.scripts?.['manager:review:e2e'] === 'node scripts/check-manager-review-e2e.mjs' &&
-    pkg.scripts?.['manager:run:e2e'] === 'node scripts/check-manager-run-e2e.mjs'
+    pkg.scripts?.['manager:run:e2e'] === 'node scripts/check-manager-run-e2e.mjs' &&
+    pkg.scripts?.['manager:peer:e2e'] === 'node scripts/check-manager-peer-e2e.mjs' &&
+    pkg.scripts?.['manager:phase2:e2e'] === 'node scripts/check-manager-phase2-e2e.mjs'
   );
 });
 

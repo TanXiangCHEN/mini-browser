@@ -5,10 +5,11 @@
  *   - 密码永不明文落盘。scrypt(master) 派生 32 字节密钥，AES-256-GCM 加密整个条目表；
  *     verifier 单独加密一段固定魔数，用于校验主密码而不用存哈希。
  *   - 密钥只在解锁后的内存中存在，自动锁定 / 手动锁定立即丢弃。
- *   - 不抓取页面里输入的任何内容。login-detected 只上报「这个页面有密码框」，
- *     绝不上报用户输入；保存凭据必须由用户在设置里主动录入。
+ *   - 页面捕获只在表单提交时由内容脚本上报候选，且必须经用户确认才落盘；
+ *     明文只驻留主进程内存，确认后立刻加密写入并丢弃，绝不进日志或渲染层。
  *   - 填充按 eTLD+1 绑定：条目 site 与当前页 site 不一致一律拒绝，避免给仿冒站送凭据；
  *     若本地信誉引擎判定该域名有风险，同样拒绝。
+ *   - 直接查看必须经 reveal() 且保险库处于解锁态；UI 侧默认隐藏、限时自动关闭。
  *   - 零网络、零第三方依赖，纯 node:crypto + node:fs。
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
@@ -20,6 +21,7 @@ const FILE = "vault.json";
 const MAGIC = "minibrowser-vault-v1";
 const KDF = { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 const AUTO_LOCK_OPTIONS = [0, 60000, 300000, 600000, 1800000];
+const DEFAULT_SETTINGS = Object.freeze({ autoSave: true, autoFill: true, saveMode: "ask" });
 const CHARSETS = {
   lower: "abcdefghijkmnopqrstuvwxyz",
   upper: "ABCDEFGHJKLMNPQRSTUVWXYZ",
@@ -91,15 +93,18 @@ function unseal(key, box) {
  * 页面内填充脚本（返回可序列化结果，由 webContents.executeJavaScript 执行）。
  * 用原型上的原生 setter 赋值再派发 input/change，React / Vue 受控输入也能感知。
  */
-export function buildFillScript(entry) {
+export function buildFillScript(entry, opts = {}) {
   const payload = JSON.stringify({
     username: String(entry?.username || ""),
     password: String(entry?.password || ""),
   });
   return `(() => {
   const cred = ${payload};
+  const onlyEmpty = ${opts.onlyEmpty === true};
   const set = (el, val) => {
     if (!el || !val) return false;
+    // 自动填充模式下不覆盖用户已输入的内容
+    if (onlyEmpty && String(el.value || '').length) return false;
     const proto = el.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const desc = Object.getOwnPropertyDescriptor(proto, 'value');
     try { if (desc && desc.set) desc.set.call(el, val); else el.value = val; }
@@ -137,6 +142,7 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
   let entries = [];
   let lastActivity = 0;
   let autoLockMs = 600000;
+  let settings = { ...DEFAULT_SETTINGS };
 
   function readDisk() {
     if (!existsSync(file)) return null;
@@ -157,7 +163,12 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
       kdf: { salt: saltHex, ...KDF },
       verifier: seal(keyToUse, MAGIC),
       payload: seal(keyToUse, JSON.stringify(entries)),
-      meta: { autoLockMs, updatedAt: new Date().toISOString(), count: entries.length },
+      meta: {
+        autoLockMs,
+        settings: { ...settings },
+        updatedAt: new Date().toISOString(),
+        count: entries.length,
+      },
     };
     writeFileSync(file, JSON.stringify(box), { encoding: "utf8", mode: 0o600 });
   }
@@ -188,6 +199,7 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
       count: key ? entries.length : (raw?.meta?.count ?? 0),
       autoLockMs: raw?.meta?.autoLockMs ?? autoLockMs,
       autoLockOptions: AUTO_LOCK_OPTIONS,
+      settings: { ...settings },
       sites: key ? [...new Set(entries.map((e) => e.site))].sort() : [],
     };
   }
@@ -205,7 +217,12 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
         kdf: { salt, ...KDF },
         verifier: seal(key, MAGIC),
         payload: seal(key, "[]"),
-        meta: { autoLockMs, updatedAt: new Date().toISOString(), count: 0 },
+        meta: {
+          autoLockMs,
+          settings: { ...settings },
+          updatedAt: new Date().toISOString(),
+          count: 0,
+        },
       }),
       { encoding: "utf8", mode: 0o600 },
     );
@@ -226,6 +243,7 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
       key = candidate;
       entries = list;
       autoLockMs = raw.meta?.autoLockMs ?? 600000;
+      settings = { ...DEFAULT_SETTINGS, ...(raw.meta?.settings || {}) };
       lastActivity = now();
       return { ok: true, state: getState() };
     } catch {
@@ -239,6 +257,64 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
     autoLockMs = AUTO_LOCK_OPTIONS.includes(n) ? n : 600000;
     if (key) writeDisk(key);
     return { ok: true, autoLockMs };
+  }
+
+  /** 自动保存 / 自动填充开关：只接受布尔与白名单模式，避免把任意对象写进 vault.json。 */
+  function setSettings(patch) {
+    if (!touch()) return { ok: false, error: "保险库已锁定" };
+    for (const k of ["autoSave", "autoFill"]) {
+      if (patch?.[k] !== undefined) settings[k] = !!patch[k];
+    }
+    if (patch?.saveMode === "ask" || patch?.saveMode === "silent") {
+      settings.saveMode = patch.saveMode;
+    }
+    writeDisk(key);
+    return { ok: true, settings: { ...settings }, state: getState() };
+  }
+
+  /**
+   * 提交确认后的落盘：同站点 + 同用户名视为同一条登录，覆盖更新而不是反复新增。
+   * 空用户名不写入——没有用户名的凭据没有可靠的去重键。
+   */
+  function upsert(input) {
+    if (!touch()) return { ok: false, error: "保险库已锁定" };
+    const url = String(input?.url || "").trim();
+    const site = siteOf(url) || siteOf(input?.site || "");
+    if (!site) return { ok: false, error: "站点不合法" };
+    const username = String(input?.username || "").trim();
+    const password = String(input?.password || "");
+    if (!username || !password) return { ok: false, error: "用户名或密码为空" };
+    const ts = now();
+    const hit = entries.find(
+      (e) => e.site === site && String(e.username || "").trim() === username,
+    );
+    if (hit) {
+      hit.password = password;
+      hit.url = url || hit.url;
+      if (input?.note) hit.note = String(input.note).slice(0, 200);
+      hit.updatedAt = ts;
+    } else {
+      entries.push({
+        id: randomBytes(9).toString("hex"),
+        site,
+        url,
+        username,
+        password,
+        note: String(input?.note || "").slice(0, 200),
+        createdAt: ts,
+        updatedAt: ts,
+      });
+    }
+    writeDisk(key);
+    return { ok: true, updated: !!hit, state: getState() };
+  }
+
+  /** 直接查看：只在解锁态返回明文，调用方必须经可信 UI 通道且不写入任何日志。 */
+  function reveal(id) {
+    if (!touch()) return { ok: false, error: "保险库已锁定" };
+    const e = entries.find((x) => x.id === id);
+    if (!e) return { ok: false, error: "条目不存在" };
+    return { ok: true, username: e.username, password: e.password, site: e.site };
   }
 
   /** UI 列表：密码字段留空，避免明文在渲染进程里常驻。 */
@@ -330,7 +406,7 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
    * 填充前的最后一道闸：站点必须一致，且本地信誉不得判为风险域名。
    * 返回 { ok, script } 或 { ok:false, error }，绝不把密码交给渲染进程。
    */
-  function fillVerdict(url, id) {
+  function fillVerdict(url, id, opts = {}) {
     if (!touch()) return { ok: false, error: "保险库已锁定，请先解锁" };
     const site = siteOf(url);
     if (!site) return { ok: false, error: "当前页面不是可识别的网站" };
@@ -350,7 +426,7 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
     } catch {
       /* 信誉引擎不可用时不影响正常填充 */
     }
-    return { ok: true, script: buildFillScript(entry), site };
+    return { ok: true, script: buildFillScript(entry, opts), site };
   }
 
   return {
@@ -359,7 +435,10 @@ export function createVaultEngine({ dir, reputation = null, now = () => Date.now
     unlock,
     lock,
     setAutoLock,
+    setSettings,
     listForUI,
+    reveal,
+    upsert,
     add,
     update,
     remove,

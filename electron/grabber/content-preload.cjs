@@ -13,10 +13,12 @@
  *          交给主进程用浏览器会话（Cookie / Referer / UA / 代理一致）下载原文件。
  *
  * 【隐私防护】转发主世界脚本的拦截计数；拦截「含密码框的表单提交到其它域名」。
- *          只判断是否存在 password 控件与 action 域名，不读取任何表单值。
  *
- * 安全边界：只读取媒体元素属性与拖放数据；只接受 http(s) 地址；不改写页面脚本、
- *          不读取表单内容；所有 URL 都经主进程二次校验后才发起下载。
+ * 【登录保存】只在表单真正 submit 时读取「恰好一个密码框 + 一个用户名字段」的值，
+ *          经 IPC 交给主进程暂存；明文不进日志、不进 UI，用户确认后才加密落盘。
+ *
+ * 安全边界：只读取媒体元素属性、拖放数据与登录表单提交瞬间的两个字段；
+ *          只接受 http(s) 地址；不改写页面脚本；所有 URL 都经主进程二次校验后才发起下载。
  *
  * 纯函数挂在 module.exports 上供 Node 自检直接 require（页面里由 document +
  * ipcRenderer 判定是否初始化，不依赖 module 是否存在）。
@@ -2093,6 +2095,66 @@ function initVaultHint() {
   else start();
 }
 
+/**
+ * 登录保存：仅在表单提交瞬间采集一个用户名 + 一个密码，交给主进程暂存。
+ * 三重收敛：单密码框（避开改密页）、同站提交（避开钓鱼外送）、2 秒内同值去重。
+ * 不监听输入、不读取其它字段、不碰 Cookie / 令牌，密码只经 IPC 交给主进程。
+ */
+function initVaultCapture() {
+  if (!ipcRenderer || typeof document === 'undefined') return;
+  let last = { at: 0, sig: '' };
+  document.addEventListener(
+    'submit',
+    (e) => {
+      try {
+        const form = e.target;
+        if (!form || form.tagName !== 'FORM') return;
+        const pws = Array.from(form.querySelectorAll('input[type="password"]'));
+        if (pws.length !== 1) return; // 改密/注册确认页可能有两个以上密码框，一律不采
+        const pw = pws[0];
+        const visible = (el) => {
+          try {
+            const r = el.getBoundingClientRect();
+            return !!el.offsetParent && r.width > 0 && r.height > 0;
+          } catch {
+            return false;
+          }
+        };
+        const users = Array.from(form.querySelectorAll('input')).filter(
+          (el) =>
+            el !== pw &&
+            /^(text|email|tel|username)$/i.test(el.type || 'text') &&
+            /user|name|mail|phone|account|login|id|email/i.test(
+              (el.name || '') + (el.id || '') + (el.autocomplete || '')
+            ),
+        );
+        const user = users.find(visible) || users[0];
+        const username = String((user && user.value) || '').trim();
+        const password = String(pw.value || '');
+        if (!username || !password) return;
+        // 跨站提交不采集，和隐私防护的跨站密码表单拦截保持同一边界
+        let toHost = '';
+        try {
+          toHost = new URL(form.getAttribute('action') || location.href, location.href).hostname;
+        } catch {
+          return;
+        }
+        const from = privacyDomain(location.hostname);
+        const to = privacyDomain(toHost);
+        if (!from || (to && from !== to)) return;
+        const sig = username + '\u0000' + password;
+        const at = Date.now();
+        if (sig === last.sig && at - last.at < 2000) return;
+        last = { at, sig };
+        ipcRenderer.send('vault:capture', { username, password, host: location.hostname });
+      } catch {
+        /* 判定异常时静默跳过，绝不影响页面正常提交 */
+      }
+    },
+    true,
+  );
+}
+
 /** 划词翻译浮层：选中文字 → 本地词典查询（translate:lookup），零网络请求。 */
 function initTranslateSelection() {
   if (!ipcRenderer || typeof document === 'undefined') return;
@@ -2700,6 +2762,7 @@ if (typeof document !== 'undefined' && ipcRenderer && typeof ipcRenderer.invoke 
   initGrabber();
   initPrivacy();
   initVaultHint();
+  initVaultCapture();
   initTranslateSelection();
   initScholarSelection();
 }

@@ -191,8 +191,8 @@ export function createApplyPatchStore({ baseDir, backupDir, fs = DEFAULT_FS, log
     return { ok: true, target: real };
   }
 
-  /** 只解析与生成预览；不写任何文件。预览 id 由 commit 一次性消费。 */
-  function prepare(patchText) {
+  /** 只解析与生成预览；不写任何文件。预览 id 由 commit 一次性消费，meta.turnId 供回退台账归属。 */
+  function prepare(patchText, meta = {}) {
     const parsed = parsePatch(patchText);
     if (!parsed.ok) return parsed;
     const res = resolveTarget(parsed.file);
@@ -214,7 +214,14 @@ export function createApplyPatchStore({ baseDir, backupDir, fs = DEFAULT_FS, log
     if (previews.size >= MAX_PREVIEWS) return { ok: false, code: "PREVIEW_LIMIT" };
     const id = "p" + ++seq + "-" + randomBytes(3).toString("hex");
     const preview = buildPreview(parsed.file, parsed.hunks, before, after);
-    previews.set(id, { file: parsed.file, target: res.target, before, after, preview });
+    previews.set(id, {
+      file: parsed.file,
+      target: res.target,
+      before,
+      after,
+      preview,
+      turnId: String(meta?.turnId || "").slice(0, 80),
+    });
     logger("[apply-patch] 已生成预览 " + id + " → " + parsed.file);
     return { ok: true, id, preview };
   }
@@ -241,6 +248,9 @@ export function createApplyPatchStore({ baseDir, backupDir, fs = DEFAULT_FS, log
       ok: true,
       id: String(id),
       file: entry.file,
+      target: entry.target, // 回退台账用绝对路径，不再二次拼接
+      backup: join(backupDir, String(id) + ".bak"),
+      turnId: entry.turnId || "",
       added: entry.preview.added.length,
       removed: entry.preview.removed.length,
     };

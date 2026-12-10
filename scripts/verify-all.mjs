@@ -81,6 +81,10 @@ const STEPS = [
   { name: 'agent:check', label: 'AI 驾驶模式接线与桥', slow: false },
   // AI 项目群自动化编排器：纯逻辑状态机 / 倒计时 / 回炉 / 失败分类边界（M1 不跑模型）
   { name: 'manager:check', label: 'AI 项目群自动化编排器', slow: false },
+  // AI 工作准则：通用底座 + 场景包，两个 AI 面的注入接线与 fail-closed 边界
+  { name: 'creed:check', label: 'AI 工作准则与场景包', slow: false },
+  // C2 硬闸：准则从提示词落成代码事实（目录隔离 / 逐条验收 / 终检 pending）
+  { name: 'creed:hardgate:check', label: '准则硬闸与终检不谎报', slow: false },
   // 内置 AI 对话：端点校验 / SSE 与工具循环 / 密钥不落盘 / 接线与 CSP
   { name: 'aichat:check', label: '内置 AI 对话与工作模式', slow: false },
   // CLI-Anything：按需命令目录 / 4 个通用工具 / 语义动作映射与回滚开关
