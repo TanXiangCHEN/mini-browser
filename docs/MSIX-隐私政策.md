@@ -8,7 +8,7 @@
 
 ## 中文版
 
-**生效日期：2026-11-28　|　最后更新：2026-11-28　|　版本：MSIX W8**
+**生效日期：2026-11-28　|　最后更新：2026-12-08　|　版本：MSIX W8**
 
 MiniBrowser 是**本机优先（local-first）**的桌面浏览器。我们的基本立场是：**不使用你的浏览行为赚钱，不做跨站追踪，不上传你的浏览历史**。绝大多数功能在完全断网、未登录的状态下可用。本政策说明应用会处理哪些数据、何时会发起网络请求、以及你如何关闭或删除它们。
 
@@ -32,8 +32,11 @@ MiniBrowser 是**本机优先（local-first）**的桌面浏览器。我们的�
 | 翻译文本 | 本机回环服务（127.0.0.1） | **默认完全离线** | 仅你配置外部上游后发送页面文本 | 可切回离线、清除密钥 |
 | AI 侧栏 / 圆桌上下文 | 会话内存 + 本地记录 | 只读当前页标题、网址与 ≤1200 字正文摘要 | 仅发往你自行配置的服务 | 可清空记录；商店版禁用 CLI |
 | 内置 AI 对话 | 会话内存（不落盘、不进档案快照） | 聊天记录关闭浏览器即清空；工作模式默认关闭；正文仅在勾选「引用当前页」时读取 | 仅发往你自行配置的模型端点 | 可清空对话、关闭工作模式、清除密钥 |
+| 经验蒸馏规则 | 本机 `userData/creed/rules.json` | 仅你显式点击「蒸馏」后，把失败/纠正信号归纳成脱敏拦网规则；不保存对话正文、端点或密钥 | **否**（蒸馏不额外调用模型） | 可在项目群面板查看、编辑、删除 |
+| 语音输入 | 临时音频落在 `userData/aichat/voice-tmp`，转写后**立即删除**；模型与运行环境在 `userData/deps` | 仅你点麦克风后经浏览器录音；转写全程 `HF_HUB_OFFLINE=1` 本地完成，不上传音频或转写结果 | **否**（完全离线） | 松开麦克风即结束；不录音可完全不用此功能 |
 | 下载与播放缓存 | 本机 userData 目录 | 7 天 / 2 GiB 自动淘汰 | **否** | 可清除未完成拷贝；卸载后手动删除目录 |
 | 站点权限决定 | 本机 | 敏感权限默认拒绝或逐次询问 | **否** | 可逐站清除 |
+| 网站登录凭据（密码保险库） | 本机 `userData/vault/vault.json`（AES-256-GCM，0600） | 默认逐次询问，且需先解锁保险库 | **否** | 自动保存可关闭；逐条查看/删除；整库删除 |
 | 灰度分桶标识 | 本机 | 默认安装 ID 本地生成 | **否**（外发事件只带哈希前 12 位） | 可覆盖开关 |
 
 ### 3. 逐项说明
@@ -66,32 +69,39 @@ MiniBrowser 是**本机优先（local-first）**的桌面浏览器。我们的�
 
 **内置 AI 对话（聊天侧栏）**：聊天记录**只保存在会话内存**，关闭浏览器即清空，**不落盘、不进入档案快照或云同步**。只有你勾选「引用当前页」时，当前标签的标题、网址与最多 **6000 字**可见正文才会随该条消息发往**你自行配置的**模型端点；不勾选就不发送页面内容。端点与模型名保存在本机 `userData/aichat/config.json`，API Key 经 Windows DPAPI（其他平台为 AES-256-GCM）加密存于独立保险库，界面只能看到脱敏值。公网端点必须是 **https**，本机回环（127.0.0.1 / localhost）可用 http。工作模式默认关闭，启用后模型可调用 11 项浏览器操作白名单（无脚本执行、无桌面控制），每一步都显示在对话流中，可随时点「停止」。对话模式本身不需要工作模式，也不会操作页面。
 
+**语音输入（本机转写，完全离线）**：这是一项**可选**功能——只有你主动点输入条上的麦克风才开始录音，浏览器权限未授权或拒绝时不会录音。录下的音频经加密通道交给主进程，写到应用私有目录 `userData/aichat/voice-tmp` 作为临时文件，交给隔离运行环境里的本地语音模型转写；运行时强制 `HF_HUB_OFFLINE=1`，**音频与转写结果都不联网、不上传**，转写完成或失败后临时音频**立即删除**。转写模型（tiny / base）与运行环境只保存在 `userData/deps`，不污染系统 Python。不点麦克风就完全不使用此功能，也不会请求录音权限。
+
+**经验蒸馏（AI 工作模式 / AI 项目群）**：只有你**显式点击**「蒸馏」时，应用才从当前会话的可见对话文字，或最近一次自动化任务的结构化结果里，提取**失败、纠正、自检未过**信号，脱敏后归纳成简短的拦网规则，保存到本机 `userData/creed/rules.json`，下次任务自动带上。**不保存对话正文、模型正文、端点或密钥**，蒸馏本身**不额外调用模型**；规则可在项目群面板查看、编辑或删除。
+
 #### 3.7 下载、媒体缓存与文件访问
 下载文件保存在你选择的位置。播放缓存位于本机 userData 目录，缓存键会丢弃 URL 的 query 与 fragment（令牌、过期时间、签名不落盘），按 **7 天 / 2 GiB** 自动淘汰。应用只在**你主动点击**时打开记事本、文件资源管理器或系统浏览器，且只操作应用自建的临时文件。
 
 #### 3.8 隐私防护与站点权限
 默认防护等级为**强化（hardened）**：拦截追踪器与统计像素、阻断第三方 Cookie、裁剪跨站 Referer、清除网址归因参数、发送 DNT、反指纹、防 WebRTC 内网 IP 泄露、拒绝敏感权限、拦截危险下载与跨站密码提交。你可在设置中切换「标准 / 强化 / 隔离 / 自定义」；隔离档会阻断全部第三方资源与跨站外发，部分站点可能打不开。站点权限按站点保存，可逐站清除。
 
-#### 3.9 自动更新
+#### 3.9 密码保险库（网站登录）
+只有你主动建立并解锁保险库后才会启用。提交登录表单时，内容脚本只读取该表单中**一个用户名与一个密码**字段，交给主进程暂存；界面只弹出站点与账号的询问框，密码不进入界面、不写日志。你点「保存」后才用 scrypt 派生的密钥以 AES-256-GCM 加密写入本机 `userData/vault/vault.json`（权限 0600），同站点同账号覆盖更新；点「不保存」或 25 秒无操作即丢弃。改密页（多个密码框）、跨站提交、被本地信誉判为风险的站点一律不采集。再次访问同一站点且只有一条凭据、输入框为空时自动填入；多条凭据不做猜测，仍由你点工具栏钥匙选择。查看明文需保险库处于解锁态，界面默认遮盖并在 30 秒后自动隐藏。凭据**永不上传、不参与同步**，关闭自动保存或删除保险库即可停止/清除。
+
+#### 3.10 自动更新
 非商店（NSIS）版会读取更新通道描述文件，并在你确认后下载安装包；商店版完全关闭这条链路，设置面板显示「更新由 Microsoft Store 管理」，不读取更新源、不下载、不执行安装程序。
 
-#### 3.10 儿童
+#### 3.11 儿童
 本应用不面向 13 岁以下儿童，也不会有意收集儿童个人信息。若你发现儿童提供了个人信息，请通过下方联系方式告知我们删除。
 
-#### 3.11 数据删除与卸载
+#### 3.12 数据删除与卸载
 设置提供「清空浏览历史 / 书签」「清空站点数据」「清空崩溃记录」「删除档案」「清除密钥」「清除权限」「清除下载记录」等入口。卸载应用后，残留的本机数据目录需手动删除。
 
-#### 3.12 政策变更
+#### 3.13 政策变更
 本政策随版本更新。重大变更会在项目仓库的发布说明中标注生效日期；继续使用即表示接受更新后的政策。
 
-#### 3.13 联系方式
+#### 3.14 联系方式
 你可以通过 Microsoft Store 应用页面上的「支持」链接联系我们；若项目仓库设为公开，也可以通过仓库的公开 Issues 页面反馈隐私相关问题。请在消息中注明「隐私」字样，我们会尽快处理数据删除与说明请求。
 
 ---
 
 ## English (for Microsoft Store)
 
-**Effective: 2026-11-28　|　Last updated: 2026-11-28　|　Revision: MSIX W8**
+**Effective: 2026-11-28　|　Last updated: 2026-12-08　|　Revision: MSIX W8**
 
 MiniBrowser is a **local-first** desktop browser. Our baseline: **we do not monetize your browsing, we do not cross-site track you, and we do not upload your browsing history.** Core features work offline and without signing in. This policy explains what data the app handles, when it makes network requests, and how you can turn them off or delete data.
 
@@ -116,6 +126,7 @@ MiniBrowser is a **local-first** desktop browser. Our baseline: **we do not mone
 | Built-in AI chat | In-memory only (not written to disk, not part of any profile snapshot) | Chat history is cleared when the browser closes; work mode is off by default; page text is read only when "Reference current page" is checked | Only to the model endpoint you configure | Clear conversation, turn off work mode, clear key |
 | Downloads and playback cache | Local userData directory | 7 days / 2 GiB auto-eviction | **No** | Clear incomplete copies; delete folder after uninstall |
 | Site permissions | On device | Sensitive permissions denied or asked | **No** | Clear per site |
+| Website logins (password vault) | On-device `userData/vault/vault.json` (AES-256-GCM, 0600) | Ask every time, and only after you unlock the vault | **No** | Turn off auto-save; reveal/delete individual entries; delete the whole vault |
 | Rollout bucket ID | On device | Locally generated install ID | **No** (events carry only a 12-char hash) | Override flags |
 
 ### 3. Details
@@ -138,15 +149,17 @@ MiniBrowser is a **local-first** desktop browser. Our baseline: **we do not mone
 
 **3.8 Privacy protection and site permissions.** The default level is **hardened**: trackers and analytics pixels, third-party cookies, cross-site referrers, attribution parameters, DNT, fingerprinting, WebRTC local IP, sensitive permissions, dangerous downloads and cross-site password submissions are handled. You can switch to Standard / Hardened / Lockdown / Custom; Lockdown blocks all third-party resources and cross-site posts, which may break some sites. Site permissions are stored per site and can be cleared.
 
-**3.9 Updates.** The NSIS build reads an update-channel manifest and downloads an installer only after your confirmation. The Store build disables this path entirely: Settings shows "Updates are managed by the Microsoft Store" and never reads an update source, downloads or executes an installer.
+**3.9 Password vault (website logins).** Available only after you create and unlock a vault. On form submission, the content script reads exactly one username and one password from that form and hands them to the main process for temporary holding. The UI dialog shows only the site and account name — the password never reaches the renderer or any log. It is encrypted with AES-256-GCM under a scrypt-derived key into on-device `userData/vault/vault.json` (0600) only after you choose Save; same site plus same account overwrites rather than duplicates. Choose "Don't save" or leave the prompt for 25 seconds and the candidate is discarded. Password-change forms (multiple password fields), cross-site submissions and sites flagged by the local reputation engine are never captured. Revisiting a site auto-fills only when there is exactly one matching credential and the input is empty; multiple credentials are never guessed — you pick one from the toolbar key icon. Revealing plaintext requires an unlocked vault; the UI masks it by default and hides it again after 30 seconds. Credentials are **never uploaded or synced**; turn off auto-save or delete the vault to stop/remove them.
 
-**3.10 Children.** The app is not directed at children under 13 and we do not knowingly collect children's personal information. Contact us if you believe a child has provided information.
+**3.10 Updates.** The NSIS build reads an update-channel manifest and downloads an installer only after your confirmation. The Store build disables this path entirely: Settings shows "Updates are managed by the Microsoft Store" and never reads an update source, downloads or executes an installer.
 
-**3.11 Deletion and uninstall.** Settings provides clear actions for history/bookmarks, site data, crash records, profiles, keys, permissions and downloads. After uninstall, remaining local data folders must be deleted manually.
+**3.11 Children.** The app is not directed at children under 13 and we do not knowingly collect children's personal information. Contact us if you believe a child has provided information.
 
-**3.12 Changes.** This policy is updated with releases; material changes are annotated with an effective date in the repository release notes. Continued use constitutes acceptance.
+**3.12 Deletion and uninstall.** Settings provides clear actions for history/bookmarks, site data, crash records, profiles, keys, permissions and downloads. After uninstall, remaining local data folders must be deleted manually.
 
-**3.13 Contact.** Use the Support link on the Microsoft Store listing, or the public Issues page of the project repository if it is made public. Please mark privacy-related messages as "Privacy" so we can prioritize deletion and clarification requests.
+**3.13 Changes.** This policy is updated with releases; material changes are annotated with an effective date in the repository release notes. Continued use constitutes acceptance.
+
+**3.14 Contact.** Use the Support link on the Microsoft Store listing, or the public Issues page of the project repository if it is made public. Please mark privacy-related messages as "Privacy" so we can prioritize deletion and clarification requests.
 
 ---
 

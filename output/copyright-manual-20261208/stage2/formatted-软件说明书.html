@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="docx-page-size" content="A4">
+<title>Mini Browser 软件说明书</title>
+<style>
+:root {
+  --ff-body: "SimSun", "宋体", serif;
+  --ff-heading: "SimHei", "黑体", sans-serif;
+  --fs-body: 12pt;
+  --fs-h1: 16pt;
+  --fs-h2: 14pt;
+  --fs-cover-title: 26pt;
+  --fs-cover-sub: 14pt;
+  --fs-toc: 12pt;
+  --lh-body: 1.55;
+  --fw-bold: 700;
+  --fw-normal: 400;
+  --color-text: #212121;
+  --color-primary: #1565C0;
+  --color-muted: #616161;
+  --color-border: #D7DEE8;
+  --color-head-bg: #EAF2FB;
+  --color-note-bg: #F5F7FA;
+  --spacing-paragraph: 0.75em;
+  --spacing-section: 1.6em;
+  --spacing-small: 0.4em;
+  --page-content-width: 15.6cm;
+  --margin-page: 2.4cm;
+  --indent-body: 2em;
+  --indent-none: 0;
+  --align-center: center;
+  --align-left: left;
+  --align-justify: justify;
+  --border-thin: 1px;
+  --border-collapse: collapse;
+  --padding-cell: 6px;
+  --padding-note: 8px;
+}
+@page { margin: var(--margin-page); @bottom-center { content: counter(page); } }
+@page cover { @bottom-center { content: none; } }
+section[role="cover"] { page: cover; }
+body {
+  max-width: var(--page-content-width);
+  margin-left: auto;
+  margin-right: auto;
+  font-family: var(--ff-body);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  color: var(--color-text);
+}
+.cover-title {
+  font-family: var(--ff-heading);
+  font-size: var(--fs-cover-title);
+  font-weight: var(--fw-bold);
+  text-align: var(--align-center);
+  color: var(--color-primary);
+  margin-top: var(--spacing-section);
+}
+.cover-sub {
+  font-family: var(--ff-body);
+  font-size: var(--fs-cover-sub);
+  text-align: var(--align-center);
+  color: var(--color-muted);
+  margin-top: var(--spacing-section);
+}
+.toc-title {
+  font-family: var(--ff-heading);
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-bold);
+  text-align: var(--align-center);
+  color: var(--color-primary);
+}
+.toc-list, .toc-list ol, .toc-list ul { list-style: none; }
+.toc-list li { font-family: var(--ff-body); font-size: var(--fs-toc); text-align: var(--align-left); text-indent: var(--indent-none); margin-top: var(--spacing-small); }
+h1 {
+  font-family: var(--ff-heading);
+  font-size: var(--fs-h1);
+  font-weight: var(--fw-bold);
+  color: var(--color-primary);
+  background-color: var(--color-head-bg);
+  text-align: var(--align-left);
+  text-indent: var(--indent-none);
+  margin-top: var(--spacing-section);
+}
+h2 {
+  font-family: var(--ff-heading);
+  font-size: var(--fs-h2);
+  font-weight: var(--fw-bold);
+  color: var(--color-primary);
+  text-align: var(--align-left);
+  text-indent: var(--indent-none);
+  margin-top: var(--spacing-section);
+}
+p {
+  font-family: var(--ff-body);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  text-align: var(--align-justify);
+  text-indent: var(--indent-body);
+  margin-top: var(--spacing-paragraph);
+}
+li {
+  font-family: var(--ff-body);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  text-align: var(--align-justify);
+  text-indent: var(--indent-none);
+  margin-top: var(--spacing-small);
+}
+code { font-family: var(--ff-body); font-size: var(--fs-body); }
+.note {
+  border-left: var(--border-thin) solid var(--color-primary);
+  background-color: var(--color-note-bg);
+  padding: var(--padding-note);
+}
+.data-table {
+  border-collapse: var(--border-collapse);
+  width: var(--page-content-width);
+  margin-top: var(--spacing-paragraph);
+}
+.data-table th, .data-table td {
+  border: var(--border-thin) solid var(--color-border);
+  padding: var(--padding-cell);
+  font-family: var(--ff-body);
+  font-size: var(--fs-body);
+  text-align: var(--align-left);
+  text-indent: var(--indent-none);
+}
+.data-table th { background-color: var(--color-head-bg); font-weight: var(--fw-bold); color: var(--color-primary); }
+</style>
+</head>
+<body>
+<section role="cover">
+  <p class="cover-title">Mini Browser 软件说明书</p>
+  <p class="cover-sub">版本 V0.1.149 · 软件著作权登记材料 · 2026-12-08</p>
+</section>
+<section role="cover">
+  <nav class="doc-toc" aria-label="文档目录">
+    <p class="toc-title">目录</p>
+    <ol class="toc-list"><li><a href="#section-1">一、软件概述</a></li><li><a href="#section-2">二、运行环境与安装</a></li><li><a href="#section-3">三、主界面与基础操作</a></li><li><a href="#section-4">四、检索式地址栏</a></li><li><a href="#section-5">五、AI 对话与工作模式</a></li><li><a href="#section-6">六、文档生成与导出</a></li><li><a href="#section-7">七、受控执行、审计与文件回退</a></li><li><a href="#section-8">八、学术工作台</a></li><li><a href="#section-9">九、语音输入</a></li><li><a href="#section-10">十、扩展体系与自动化</a></li><li><a href="#section-11">十一、隐私与安全边界</a></li><li><a href="#section-12">十二、验证与故障处理</a></li><li><a href="#section-13">十三、结束语</a></li></ol>
+  </nav>
+</section>
+<section role="body" data-page-restart="1">
+<h1 id="section-1">一、软件概述</h1><p>Mini Browser（迷你浏览器）是一款本地优先的智能桌面浏览器软件。软件基于 Electron 外壳与原生内容视图构建，未登录即可使用全部功能，账号与同步仅为可选增强。软件地址栏具备自研意图识别、多通道并行召回与统一排序能力，可在离线状态下完成网址直达、自然语言检索与命令输入。</p><p>软件面向科研检索、本地文档处理、隐私敏感场景与教学演示，内置 AI 对话与工作模式、文档生成与导出、多模型项目群、学术工作台、语音输入、插件与 MCP 扩展等模块。AI 助手的网页操作与文件写入受统一确认闸约束，危险操作不能由模型自行确认，写操作可按对话轮次回退。</p><p>本说明书对应版本 V0.1.149，构建日期 2026-12-07，适用于 Windows 10 1903 及以上和 Windows 11 操作系统。</p><h1 id="section-2">二、运行环境与安装</h1><h2>（一）硬件环境</h2><p>Intel 或 AMD x86-64 架构个人计算机，内存不低于 8 GB，推荐 16 GB；可用磁盘空间不低于 2 GB。语音转写与本地向量模型在首次使用时需要额外模型文件空间。</p><h2>（二）软件环境</h2><p>操作系统为 Windows 10 1903 及以上或 Windows 11。源码构建需要 Node.js 22 及以上版本；运行安装包不要求用户安装 Node.js。</p><h2>（三）安装步骤</h2><ol><li>从交付目录获取 <code>MiniBrowser-0.1.149-*-nsis.exe</code> 安装包。</li><li>双击安装包，按提示选择用户级安装目录并完成安装。</li><li>首次启动时，软件创建本地用户数据目录，用于保存配置、历史、索引、凭据保险库与审计日志。</li><li>如需使用语音输入或本地向量检索，按界面引导完成本地依赖与模型准备。</li></ol><h2>（四）卸载与数据保留</h2><p>可通过 Windows 设置中的应用管理卸载软件。卸载默认保留用户数据目录，避免误删历史与索引；如需彻底清理，请在卸载前自行备份并删除用户数据目录。</p><h1 id="section-3">三、主界面与基础操作</h1><p>软件启动后显示标签栏、地址栏、内容视图与侧边工具区。地址栏支持输入网址、搜索词和命令；内容视图采用原生 View，不使用 webview；侧边工具区提供 AI 对话、工作区、扩展中心、下载记录、账号与设置入口。</p><p>基础操作包括：</p><ul><li>新建标签页：点击标签栏加号，或使用界面提供的新建标签快捷键。</li><li>地址栏输入：输入网址时直达网页；输入自然语言时走本地检索；输入命令时按命令规则解析。</li><li>标签管理：支持关闭、切换与恢复会话；布局可在横向与纵向之间切换。</li><li>隐私模式：通过隐私防护入口选择预设档位，控制广告拦截、反指纹、Referer 裁剪等策略。</li></ul><h1 id="section-4">四、检索式地址栏</h1><h2>（一）功能说明</h2><p>地址栏不是普通搜索框，而是软件的本地检索入口。系统将用户输入解析为规范化查询与指令集合，计算导航、搜索、本地、命令与站内检索五类意图分值，再依据分值与查询长度生成召回计划。</p><h2>（二）召回流程</h2><ol><li>对输入做空白规整、协议头识别、域名识别、邮箱识别、数学表达式识别与本地提示命中判断。</li><li>根据多维信号计算并归一化五类意图分值。</li><li>启用历史高频、前缀树、全文与向量语义通道中的相应组合。</li><li>各通道并行执行，本地时间预算为 30 毫秒；预算到点时中止未完成通道并丢弃迟到结果。</li><li>汇总候选后按规范 URL 去重，按匹配类型优先级消解冲突，合并匹配区间。</li><li>对向量候选施加分语言相似度门槛与相对裕度过滤，最后输出排序结果。</li></ol><h2>（三）使用示例</h2><ul><li>输入完整网址或域名：直接导航到对应网页。</li><li>输入自然语言：在本机历史、文档与语义索引中召回相关结果。</li><li>输入拼音或简拼：通过拼音通道匹配已有本地条目。</li><li>输入命令标记：按命令规则执行本地或浏览器操作。</li></ul><h2>（四）结果可观测信息</h2><p>界面可展示各通道耗时、被丢弃通道与总耗时，便于判断结果是否受超时影响。评测产物显示，真实语料主评测 MRR 为 0.863、Recall@10 为 0.872；独立留出集 MRR 为 0.996，同时 near-miss 子集误召回率为 12.5%，该边界随指标同时披露。</p><h1 id="section-5">五、AI 对话与工作模式</h1><h2>（一）普通对话</h2><p>用户可在 AI 入口输入问题，软件将上下文与模型配置组合后发起对话。回答可继续追问、复制、导出，也可通过本地规则与工作准则进行质量约束。软件内置五层防错准则：目录隔离、自检清单、审美规矩、风格指南与终检，通用底座常驻，场景规则命中后才追加。</p><h2>（二）工作模式</h2><p>工作模式允许 AI 操作当前网页、引用本地文件、调用工具并执行受控命令。工作模式默认关闭，只能由用户显式开启；每次开启更换随机令牌，Host 限回环，防止 DNS rebinding。AI 的每一步操作显示在对话时间线中，用户可批准、拒绝或急停。</p><h2>（三）本地文件引用</h2><p>在输入框中使用 <code>@</code> 可引用本机文件。文本引用有 96 KB 上限，二进制文件拒绝引用，目录引用最多 120 条。引用内容只作为模型上下文，不改变文件本身。</p><h2>（四）回退</h2><p>用户气泡提供“回退到此处”入口。回退按可见对话轮次截断，running 状态拒绝回退，turnIndex 由主进程事件下发。对话回退时同步重建 turns 与 messages；若该轮产生过文件变更，文件按 turnId 记账逐个恢复。</p><h1 id="section-6">六、文档生成与导出</h1><h2>（一）导出格式</h2><p>每条 AI 回答下方提供文档导出入口，可生成 Markdown、Word 与 PDF 三种格式：</p><ul><li>Markdown：规范化后再落盘，便于后续编辑与版本管理。</li><li>Word：通过手写 OOXML 与 STORE ZIP 生成 <code>.docx</code>，不依赖重型文档库。</li><li>PDF：将 Markdown 转为 HTML 后，调用 Chromium 打印能力生成 <code>.pdf</code>。</li></ul><h2>（二）保存边界</h2><p>文档只能写入用户事先选定的 AI 工作空间。写入前校验真实路径是否位于工作空间根目录内，越界拒绝；同名文件不覆盖，自动追加序号；另存为必须经系统保存对话框由用户确认目标位置。</p><h2>（三）工作模式主动保存</h2><p>工作模式下，模型可调用 <code>doc_save</code> 工具主动保存文档。工具参数包括标题、内容、格式与文件名，仍受工作空间边界与同名不覆盖约束。</p><h1 id="section-7">七、受控执行、审计与文件回退</h1><h2>（一）命令分级</h2><p>工具调用先按来源与能力做白名单判定。只读命令直接执行并返回终态；变更型命令进入待确认队列，立即返回待确认状态，不等待人工确认，也不允许模型自我确认。</p><h2>（二）确认闸</h2><p>待确认项包含唯一标识、来源、应用名、命令、能力名、时间戳与一次性令牌。确认接口要求 approve 严格为真，且标识、令牌、来源均匹配；有效期 5 分钟，到期失效。错误标识或错误令牌会写入 confirm-mismatch 审计，短时高频错配触发可疑事件。急停接口可终止全部待确认项，恢复需显式调用。</p><h2>（三）哈希链审计</h2><p>关键事件逐条写成 JSONL 审计记录。每条记录包含事件名、时间戳、来源、应用、能力、结果类别、序号、前序摘要与本条摘要。摘要按固定字段顺序规范化后与前序摘要拼接，计算 SHA-256；链尾指针独立保存。审计只记归因，不记录工具调用完整参数与用户文档正文。</p><h2>（四）文件回退</h2><p>文件变更按 turnId 记账，分为两类：patch 类记录目标路径与写入前备份路径；sandbox 类记录隔离沙箱内创建的目录。回退时，patch 类以备份覆盖恢复，sandbox 类将目录整体重命名进隔离区，不执行永久删除。每轮记录条数有上限，总轮次上限 200。变更按生成时刻归属，延后确认仍回退到原轮次。</p><h1 id="section-8">八、学术工作台</h1><h2>（一）文献检索与本地库</h2><p>学术工作台支持 OpenAlex、arXiv、PubMed、Crossref 与 Unpaywall 多源聚合。联网访问默认关闭，开启后仍受域名与载荷双白名单约束，并采用独立会话、omit、redirect:error 与审计归因策略。检索结果可按 DOI 归一后存入本地文献库，只做本地 PDF 归档与 SHA-256 校验，不下载付费 PDF。</p><h2>（二）阅读与问答</h2><p>软件可从本地 PDF 抽取文本，建立三级锚点 <code>pN-bM-sK</code>。引用回答时强制三处定位，支持术语表同库 schema。知识库问答只基于用户已打开页或本地文献，不抓取知网、不绕过反爬、不下载付费内容。</p><h2>（三）综述流水线</h2><p>综述流程包括检索、纳入/排除、质疑、验收、版本化交付物与引用回查，支持 APA、GB/T 7714、BibTeX 与 CSL-JSON 四种引用格式导出。</p><h1 id="section-9">九、语音输入</h1><p>软件提供本地语音输入。录音经本地 faster-whisper 转写，模型加载一次后长驻复用，静音 2.2 秒自动断句。权限失败时按麦克风权限、设备占用与系统设置分类引导。语音输入默认零外发，转写文本进入输入框后可编辑再发送。</p><p>需注意：超短中英混合词（如“C语言”）在 base/small 级 Whisper 模型上存在识别幻觉或误听风险，属于模型能力边界；系统已关闭易引发续写幻觉的初始提示，并保留编码修复与异常模型回退策略。</p><h1 id="section-10">十、扩展体系与自动化</h1><h2>（一）内置插件</h2><p>软件内置 Agent Browser、办公四件套、Local Whisper、Skill scanner 与 Find skills 五个插件。插件不自定义可执行文件、不执行任意脚本；涉及写操作时同样进入统一确认闸。</p><h2>（二）MCP 与外部工具</h2><p>MCP 工具连接后按能力清单暴露给 AI，外部工具一律按 mutating 处理，返回文本标记为不可信数据，不直接获得提权。HTTP、MCP 与 CLI 三种入口共用进程级 hub 与白名单。</p><h2>（三）自动化</h2><p>自动化任务支持本地任务存储、定时规则与执行记录。任务状态采用 PASS / SKIP / FAIL 三态，缺产物时不假装全绿。</p><h1 id="section-11">十一、隐私与安全边界</h1><ol><li>默认离线零外发；账号、同步、崩溃上报均为可选增强。</li><li>凭据保险库使用 DPAPI / AES-256-GCM 加密落盘，仅主进程可访问。</li><li>IPC 一律经 registerUiHandler 与 assertTrustedSender 校验，contextIsolation 常开。</li><li>本地检索引擎对外部请求返回诱饵索引，真库需要进程内握手令牌。</li><li>学术联网默认关闭，开启后仍受域名与载荷双白名单约束。</li><li>安装包当前未签名，首装可能触发 SmartScreen 提示；MSIX 自签包仅供内测，商店版由微软重签。</li></ol><h1 id="section-12">十二、验证与故障处理</h1><h2>（一）验证口径</h2><p>0.1.149 版本中，快速门禁 60/60 全绿，vitest 与 node --test 共 106/106，文档生成自检 12/12，CI 含 static、test、security、build-check 与 verify-fast 五个 job。安装包构建时全量计算文件哈希，安装后回读校验一致。</p><h2>（二）常见问题</h2><table class="data-table"><thead><tr><th>问题</th><th>处理办法</th></tr></thead><tbody><tr><td>首次启动白屏</td><td>检查 index.html、app.css、app.js 三件套是否完整；运行安装校验</td></tr><tr><td>地址栏无本地结果</td><td>确认索引已生成；检查是否处于隐私模式或过滤条件过窄</td></tr><tr><td>AI 写操作被拒绝</td><td>查看确认闸提示；确认来源、令牌与有效期；必要时关闭工作模式后重试</td></tr><tr><td>语音转写失败</td><td>检查麦克风权限、设备占用与本地模型依赖；超短中英混合词可改用文本输入</td></tr><tr><td>文档导出失败</td><td>确认目标工作空间存在且可写；同名文件会自动加序号，不会覆盖</td></tr><tr><td>安装触发 SmartScreen</td><td>这是未签名安装包的已知取舍；从可信来源获取并核对安装包哈希后继续</td></tr></tbody></table><h2>（三）数据备份</h2><p>建议定期备份本地用户数据目录，尤其是文献库、索引、配置与审计日志。涉及回退操作前，软件会为被覆盖文件生成备份，并将沙箱产物移入隔离区，用户可在确认无误后自行清理隔离区。</p><h1 id="section-13">十三、结束语</h1><p>本软件把本地优先、可验证检索、受控 AI 执行与可逆交付整合到同一桌面应用中。用户不登录即可使用全部功能，AI 能力增强不以牺牲数据主权和操作可控性为代价。软件仍有明确边界：渲染内核基于 Electron 内嵌 Chromium，向量模型使用开源 bge-small-zh-v1.5，文档排版复用 OOXML 规范与 Chromium 打印能力；本软件的创新集中在地址栏检索内核、受控执行链、可逆回退与工程化评测门禁。</p>
+<p>&nbsp;</p>
+</section>
+</body>
+</html>

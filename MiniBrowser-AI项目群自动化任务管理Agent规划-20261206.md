@@ -379,3 +379,20 @@ done ──reviewer(模型)──▶ pass ──▶ engine.taskAction("accept")
 **验证**：`manager:run:e2e` PASS 7/7；全量 `verify:all:fast` 57/58（唯一红 `update:check` 既有漂移）。本轮无打包、无安装、无发布。
 
 **未做 / 边界（如实声明）**：真机 run 用假 clock 加速（未真的等 5 分钟窗口）、用 mock 嘉宾回报（未接真实外部带 key agent 跨进程回报）、peer 嘉宾按 role/capability 自动选仍是占位、多群并发未做。真实模型审核可能误判，本轮只验闭环机制与落盘，不验准确率。
+
+### M7 · 遗留边界补齐：嘉宾匹配 / 跨进程回报 / 多群并发（2026-12-06 完成）
+
+| 文件 | 状态 |
+|---|---|
+| `electron/manager/matching.mjs`（新增） | 纯函数按任务 label/title/project 与嘉宾画像 role/hint/capability 确定性打分，偏好有 joinToken（可回报）者；复用 router 的 capability 语义但独立实现；只输出 id/name/role/owner 身份，绝不输出 key/token/endpoint 明文；无嘉宾或无匹配返回 null → executor 降级 local。 |
+| `electron/manager/peer-bridge.mjs`（新增） | 真实跨进程回报桥客户端：注入 fetch + 回环地址，构造期硬拒公网；`report()` 走 `/report` 发群消息、`complete()` 走 `/task action=complete` 带 taskId 写 artifact、`readTask()` 走 `/tasks` 回读。token 只进 header（`X-MB-Roundtable-Token`），body.token 是嘉宾 joinToken 归属认证、两者不混用；新增 `PEER_UNREACHABLE`（可重试）/ `PEER_REJECTED`（不可重试）失败分类。 |
+| `electron/manager/run-registry.mjs`（新增） | 并发 run 注册表纯函数：runId → ctx 隔离、不传 runId 取最近 active（兼容旧单 run UI）、并发上限 8 fail-closed。wire 持有真实定时器，上限常量共用。 |
+| `electron/manager/executor.mjs`（改） | M7：peer 派单从注入的 `roundtable.stateForUI().participants` 自动匹配 owner（可 `autoMatch:false` 关闭）；**派单/回读/审核回写全程按 group 路由**（`task.group`），executor 内部 peerTasks/peerEndpoints/peerGuests/peerGroups 四张映射随通过终态一起清理。这是多群不串单的关键修复。 |
+| `electron/manager/wire.mjs`（改） | 由单 orch+单 timer 改为 `runId → {orch, timer, lastSummary, lastReport, groupId}` Map：6 个 IPC 全部支持可选 runId，状态/summary/stop/approve/open-report 定向到目标 run；定时器按 run 独立持有并在终态停表；并发上限 `MAX_RUNS`；不传 runId 走 active，旧 UI 零改动。 |
+| `scripts/check-manager-peer-e2e.mjs`（新增） | 纯 Node 真机：真实内核 + 真实 hub HTTP（系统分配回环端口）→ 嘉宾画像脱敏 → 匹配 owner → HTTP `/report` 群汇报 → HTTP `/task complete` 带 taskId 回报 → HTTP `/tasks` 回读 → executor 经内核回读；两群建单/回报/回读隔离不串。npm `manager:peer:e2e`，不进 verify:all:fast。 |
+
+**验证**：vitest 81/81（M1–M7 全量 + 契约 14）、`manager:check` 31/31、`manager:peer:e2e` **12/12 真机全绿**、`tsc --noEmit` 0 error、eslint 0 warning、prettier PASS、`verify:all:fast` **58/58 ALL_GREEN**。
+
+**一个真机口径修正**：hub 的 `/report` 端点不透传 taskId，带 taskId 的 artifact 回报必须走 `/task action=complete`（与 MCP `roundtable_task` 同路径）；初版把 taskId/artifact 塞进 `/report` 导致任务停在 open，改为 report 发群消息 + complete 写 artifact 后闭环成立。另修正一处安全细节：桥的 scope token 只进 header，绝不复制进 body（body.token 是另一套 joinToken 归属认证）。
+
+**未做 / 边界（如实声明）**：真机用真实 HTTP 桥 + 内核签发 token，但没有真的接一个带 key 的外部 agent 进程（回报用脚本模拟），也未验证跨机器/跨网络（桥设计只允许回环，公网硬拒）；多群并发验证了内核级与 registry 级隔离，未做真实多窗口 UI 并发压测。peer 嘉宾的 role/capability 匹配是关键词启发式，不是语义向量匹配。本轮未打包未发布。
