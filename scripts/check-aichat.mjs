@@ -135,6 +135,7 @@ import {
   normalizeImportedStatus,
 } from '../electron/aichat/task-pack.mjs';
 import { createFileArtifactRegistry } from '../electron/aichat/file-artifacts.mjs';
+import { createChatSearch, MAX_QUERY_CHARS, MAX_PER_SOURCE, MAX_RESULTS } from '../electron/aichat/search.mjs';
 import { buildXlsxDigest, buildPptxDigest } from '../electron/aichat/docgen/index.mjs';
 import { registerAiChat } from '../electron/aichat/wire.mjs';
 import {
@@ -6214,6 +6215,121 @@ check('P3-A2 接线：docgen 双格式、wire 文件动作、UI 只传 artifactI
   for (const key of ['aiBinaryArtifact', 'data-artifact-save-file', 'data-artifact-open-folder', '二进制产物 · 以下为文本摘要'])
     if (!app.includes(key)) throw new Error('app 缺少 ' + key);
   if (!wire.includes('artifactId: ar?.artifactId || ""')) throw new Error('模型工具结果未投影');
+});
+
+// ---- 新一轮 P0-A：全局搜索 ----
+check('P0-A 纯模块：空 query 返回最近任务且不含正文', () => {
+  const s = createChatSearch({
+    listConvs: () => [
+      { id: 'c1', title: '季度报告', updatedAt: 300, status: 'done' },
+      { id: 'c2', title: '调研笔记', updatedAt: 200, status: 'running' },
+    ],
+    historyFor: () => ({ ok: true, turns: [{ role: 'user', text: '绝密正文' }] }),
+  });
+  const r = s.search({ q: '' });
+  if (!r.ok || r.items.length !== 2) throw new Error('最近任务数量错误');
+  if (r.items[0].convId !== 'c1') throw new Error('未按 updatedAt 倒序');
+  if (JSON.stringify(r).includes('绝密正文')) throw new Error('空 query 泄漏正文');
+  if (r.items.some((x) => x.hitStart !== -1)) throw new Error('空 query 不应有高亮');
+});
+
+check('P0-A 纯模块：跨任务正文命中与高亮区间正确', () => {
+  const s = createChatSearch({
+    listConvs: () => [{ id: 'c1', title: '季度报告', updatedAt: 300 }],
+    historyFor: () => ({ ok: true, turns: [{ role: 'user', text: '请把销售额汇总' }] }),
+  });
+  const r = s.search({ q: '销售' });
+  if (r.items.length !== 1) throw new Error('正文未命中');
+  const hit = r.items[0];
+  if (hit.snippet.slice(hit.hitStart, hit.hitEnd) !== '销售') throw new Error('高亮区间错误');
+  if (hit.snippet.includes('汇总') === false) throw new Error('snippet 未保留上下文');
+});
+
+check('P0-A 纯模块：敏感串整条跳过，不进结果', () => {
+  const s = createChatSearch({
+    listConvs: () => [
+      { id: 'c1', title: '含密钥记录', updatedAt: 300 },
+      { id: 'c2', title: '正常任务', updatedAt: 200 },
+    ],
+    historyFor: (id) =>
+      id === 'c1'
+        ? { ok: true, turns: [{ role: 'user', text: 'API_KEY: sk-abcdefghijklmnop 请记住' }] }
+        : { ok: true, turns: [{ role: 'user', text: '正常内容' }] },
+  });
+  const r = s.search({ q: '请' });
+  const all = JSON.stringify(r);
+  if (all.includes('sk-abcdefghijklmnop')) throw new Error('敏感串泄漏到结果');
+  // c1 标题「含密钥记录」不含「请」，正文被跳过，故只应有 c2 命中
+  if (r.items.some((x) => x.convId === 'c1')) throw new Error('敏感正文整条未被跳过');
+});
+
+check('P0-A 纯模块：产物只出元数据不出正文，且高亮基于命中字段', () => {
+  const s = createChatSearch({
+    listConvs: () => [{ id: 'c1', title: '季度报告', updatedAt: 300 }],
+    listArtifacts: () => ({
+      ok: true,
+      items: [{ id: 'a1', title: '销售明细表', kind: 'csv', source: 'doc_save', status: 'pending' }],
+    }),
+  });
+  const r = s.search({ q: '销售', scope: 'artifact' });
+  if (r.items.length !== 1) throw new Error('产物未命中');
+  const it = r.items[0];
+  if (it.type !== 'artifact' || it.artifactId !== 'a1') throw new Error('产物投影错误');
+  if (it.snippet !== '销售明细表') throw new Error('高亮未基于标题字段');
+  if (JSON.stringify(r).includes('doc_save')) throw new Error('产物正文/来源不应进入命中 snippet');
+  if ('content' in it) throw new Error('结果含产物正文');
+});
+
+check('P0-A 纯模块：带 convId 只在该对话内检索', () => {
+  const s = createChatSearch({
+    listConvs: () => [
+      { id: 'c1', title: '销售报告', updatedAt: 300 },
+      { id: 'c2', title: '研发笔记', updatedAt: 200 },
+    ],
+    historyFor: (id) => ({ ok: true, turns: [{ role: 'user', text: id === 'c1' ? '销售数据' : '研发进度' }] }),
+  });
+  const r = s.search({ q: '销售', convId: 'c2' });
+  if (r.items.length !== 0) throw new Error('隔离失效，跨对话命中');
+  const r2 = s.search({ q: '销售', convId: 'c1' });
+  if (r2.items.length < 1 || r2.items.some((x) => x.convId !== 'c1')) throw new Error('同对话命中错误');
+});
+
+check('P0-A 纯模块：单源与总量硬上限，超出标记 truncated', () => {
+  const convs = Array.from({ length: 60 }, (_, i) => ({ id: 'c' + i, title: '销售任务' + i, updatedAt: i }));
+  const s = createChatSearch({ listConvs: () => convs });
+  const r = s.search({ q: '销售', limit: MAX_RESULTS });
+  // 所有命中都在 conv 单一来源，受单源上限 MAX_PER_SOURCE 约束
+  if (r.items.length !== MAX_PER_SOURCE) throw new Error('单源上限错误：' + r.items.length);
+  if (!r.truncated) throw new Error('超额未标记 truncated');
+  const r2 = s.search({ q: '销售', limit: 5 });
+  if (r2.items.length !== 5 || !r2.truncated) throw new Error('自定义上限错误');
+  if (MAX_PER_SOURCE > MAX_RESULTS) throw new Error('单源上限不应超过总量');
+});
+
+check('P0-A 纯模块：工作区只索引路径不含绝对路径、scope 过滤', () => {
+  const s = createChatSearch({
+    listConvs: () => [{ id: 'c1', title: '销售报告', updatedAt: 300 }],
+    filesForProject: () => [{ path: 'reports/销售数据.md', size: 100 }, { path: 'src/index.js', size: 50 }],
+  });
+  const r = s.search({ q: '销售', scope: 'workspace' });
+  if (r.items.length !== 1 || r.items[0].type !== 'workspace') throw new Error('工作区检索错误');
+  if (r.items[0].fileType !== 'file') throw new Error('fileType 投影错误');
+  const all = JSON.stringify(r);
+  if (all.includes('D:' + String.fromCharCode(92)) || all.includes('/home/')) throw new Error('泄漏绝对路径');
+  const r2 = s.search({ q: '销售', scope: 'group' });
+  if (r2.items.length !== 0) throw new Error('scope 过滤失效');
+});
+
+check('P0-A 接线：wire/preload/app 搜索层与隔离门面齐全', () => {
+  const wire = readFileSync(join(ROOT, 'electron/aichat/wire.mjs'), 'utf8');
+  const preload = readFileSync(join(ROOT, 'electron/preload.cjs'), 'utf8');
+  const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
+  if (!wire.includes('"aichat:search"')) throw new Error('wire 缺少搜索 IPC');
+  if (!wire.includes('createChatSearch')) throw new Error('wire 未接入搜索模块');
+  if (!preload.includes('aiChatSearch')) throw new Error('preload 缺少薄方法');
+  for (const key of ['aiSearchPanel', 'data-ai-search-scope', 'aiSearchInput', 'Ctrl+K'])
+    if (!app.includes(key)) throw new Error('app 缺少搜索层标记：' + key);
+  if (MAX_QUERY_CHARS > 120) throw new Error('query 上限过宽');
 });
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);

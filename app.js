@@ -17870,6 +17870,202 @@ async function renderAiUsagePanel() {
 }
 
 /** 三个浮层互斥：打开一个新面板时收起其余两个，并清掉未完成的二次确认状态。 */
+/* ===== 新一轮 P0-A：全局搜索层 =====
+ * 只渲染主进程返回的投影：命中高亮由 hitStart/hitEnd 绘制，snippet 已是受控短文本；
+ * 结果不携带绝对路径、产物正文或令牌。Ctrl+K 仅在 AI 面板打开时接管。
+ */
+let aiSearchScope = 'all';
+let aiSearchItems = [];
+let aiSearchIndex = -1;
+let aiSearchTimer = 0;
+
+function openAiSearch() {
+  const panel = $('aiSearchPanel');
+  if (!panel) return;
+  closeAiSidePanels();
+  panel.hidden = false;
+  $('aiSearchToggle')?.classList.add('on');
+  const input = $('aiSearchInput');
+  if (input) {
+    input.value = '';
+    input.focus({ preventScroll: true });
+  }
+  void runAiSearch('');
+}
+
+function closeAiSearch() {
+  const panel = $('aiSearchPanel');
+  if (!panel || panel.hidden) return;
+  panel.hidden = true;
+  $('aiSearchToggle')?.classList.remove('on');
+  aiSearchItems = [];
+  aiSearchIndex = -1;
+}
+
+function aiSearchHighlight(text, start, end) {
+  const frag = document.createDocumentFragment();
+  const s = String(text || '');
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > s.length) {
+    frag.appendChild(document.createTextNode(s));
+    return frag;
+  }
+  frag.appendChild(document.createTextNode(s.slice(0, start)));
+  const mark = document.createElement('mark');
+  mark.className = 'ai-search__hit';
+  mark.textContent = s.slice(start, end);
+  frag.appendChild(mark);
+  frag.appendChild(document.createTextNode(s.slice(end)));
+  return frag;
+}
+
+function renderAiSearchResults(r) {
+  const list = $('aiSearchList');
+  if (!list) return;
+  list.replaceChildren();
+  const items = Array.isArray(r?.items) ? r.items : [];
+  aiSearchItems = items;
+  aiSearchIndex = -1;
+  if (!items.length) {
+    const empty = document.createElement('div');
+    empty.className = 'ai-search__empty';
+    empty.textContent = r?.query ? '没有找到相关结果' : '暂无最近浏览的任务';
+    list.appendChild(empty);
+    return;
+  }
+  const typeLabel = { conv: '任务', group: '分组', artifact: '产物', workspace: '工作区' };
+  items.forEach((it, i) => {
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'ai-search__item';
+    row.dataset.aiSearchIndex = String(i);
+    const tag = document.createElement('span');
+    tag.className = 'ai-search__kind';
+    tag.textContent = typeLabel[it.type] || it.type || '结果';
+    const title = document.createElement('span');
+    title.className = 'ai-search__title';
+    title.appendChild(aiSearchHighlight(it.title || '', it.hitStart, it.hitEnd));
+    const snippet = document.createElement('span');
+    snippet.className = 'ai-search__snippet';
+    if (it.type === 'conv' || it.type === 'artifact' || it.type === 'group' || it.type === 'workspace') {
+      const both = (it.title || '') + ' ' + (it.snippet || '');
+      const off = String(it.title || '').length + 1;
+      if (both.trim()) {
+        snippet.appendChild(
+          aiSearchHighlight(
+            it.snippet || '',
+            Number.isInteger(it.hitStart) && it.hitStart >= 0 ? it.hitStart : -1,
+            Number.isInteger(it.hitEnd) ? it.hitEnd : -1,
+          ),
+        );
+        void off;
+      }
+    }
+    row.append(tag, title, snippet);
+    row.addEventListener('click', () => void openAiSearchResult(it));
+    list.appendChild(row);
+  });
+  if (r?.truncated) {
+    const more = document.createElement('div');
+    more.className = 'ai-search__empty';
+    more.textContent = '结果过多，仅显示前 ' + items.length + ' 条';
+    list.appendChild(more);
+  }
+}
+
+function aiSearchMove(delta) {
+  const rows = Array.from(document.querySelectorAll('.ai-search__item'));
+  if (!rows.length) return;
+  aiSearchIndex = (aiSearchIndex + delta + rows.length) % rows.length;
+  rows.forEach((row, i) => row.classList.toggle('on', i === aiSearchIndex));
+  rows[aiSearchIndex]?.scrollIntoView({ block: 'nearest' });
+}
+
+async function runAiSearch(q) {
+  if (!window.omnibox || typeof window.omnibox.aiChatSearch !== 'function') {
+    const list = $('aiSearchList');
+    if (list) {
+      list.replaceChildren();
+      const e = document.createElement('div');
+      e.className = 'ai-search__empty';
+      e.textContent = 'Web 演示：全局搜索仅在桌面端可用';
+      list.appendChild(e);
+    }
+    return;
+  }
+  try {
+    const r = await window.omnibox.aiChatSearch({ q: String(q || ''), scope: aiSearchScope, limit: 100 });
+    if (r && r.ok === false) {
+      renderAiSearchResults({ items: [], query: q });
+      return;
+    }
+    renderAiSearchResults(r);
+  } catch (e) {
+    toast('搜索失败：' + (e?.message || e));
+  }
+}
+
+async function openAiSearchResult(it) {
+  if (!it || !it.convId) return;
+  closeAiSearch();
+  if (it.convId !== aiChatActiveId) await switchAiConversation(it.convId);
+  // 产物类结果：切到对应对话后打开产物区，便于逐条查看；任务正文只定位到对话。
+  if (it.type === 'artifact') {
+    const toggle = $('aiArtifactToggle');
+    if (toggle && $('aiArtifactPanel')?.hidden) toggle.click();
+  }
+}
+
+function bindAiSearch() {
+  $('aiSearchToggle')?.addEventListener('click', () => {
+    if ($('aiSearchPanel')?.hidden) openAiSearch();
+    else closeAiSearch();
+  });
+  $('aiSearchClose')?.addEventListener('click', closeAiSearch);
+  $('aiSearchTabs')?.addEventListener('click', (e) => {
+    const tab = e.target.closest('[data-ai-search-scope]');
+    if (!tab) return;
+    aiSearchScope = tab.dataset.aiSearchScope || 'all';
+    $('aiSearchTabs').querySelectorAll('[data-ai-search-scope]').forEach((t) => {
+      t.classList.toggle('on', t === tab);
+    });
+    void runAiSearch($('aiSearchInput')?.value || '');
+  });
+  const input = $('aiSearchInput');
+  input?.addEventListener('input', () => {
+    clearTimeout(aiSearchTimer);
+    aiSearchTimer = setTimeout(() => void runAiSearch(input.value), 160);
+  });
+  input?.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      aiSearchMove(1);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      aiSearchMove(-1);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const it = aiSearchIndex >= 0 ? aiSearchItems[aiSearchIndex] : aiSearchItems[0];
+      if (it) void openAiSearchResult(it);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      closeAiSearch();
+      $('aiSearchToggle')?.focus();
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'k') return;
+    const panel = $('aiSearchPanel');
+    if (!panel) return;
+    // 仅当 AI 面板可见时接管；否则让地址栏的 Ctrl+K 正常工作
+    const host = panel.closest('.ai-workspace, .ai-chat, #aiPanel, [data-ai-panel]');
+    const aiOpen = isAiChatOpen?.() || !!document.querySelector('.ai-chat:not([hidden]), .ai-workspace:not([hidden])');
+    if (!aiOpen && !host) return;
+    e.preventDefault();
+    if (panel.hidden) openAiSearch();
+    else closeAiSearch();
+  });
+}
+
 function closeAiSidePanels(keepId) {
   const panels = [
     ['aiExtPanel', 'aiExtToggle'],
@@ -19570,6 +19766,7 @@ function renderAiChatPanel(body) {
     '<div class="panel-head ai-main-head">' +
     '<button class="icon-btn ai-side-toggle" id="aiSideToggle" type="button" title="展开对话列表" aria-label="展开对话列表">☰</button>' +
     '<span class="sub" id="aiChatSub"></span>' +
+    '<button class="icon-btn ai-search-toggle" id="aiSearchToggle" type="button" title="搜索任务 / 产物 / 工作区（Ctrl+K）" aria-label="全局搜索">⌕</button>' +
     '<button class="btn ghost" id="aiChatCompact" type="button" title="把较早的对话压成摘要，释放上下文（自动也会触发）">压缩</button>' +
     '<button class="btn ghost" id="aiChatClear" type="button" title="清空本次对话（不保存历史）">清空</button>' +
     '<button class="icon-btn" id="aiHeadFull" type="button" title="全屏对话" aria-label="全屏对话">⤢</button>' +
@@ -19583,6 +19780,22 @@ function renderAiChatPanel(body) {
     '<button class="ai-chip" type="button" data-aiq="用通俗语言解释当前网页里最难懂的概念，并举例说明。">解释概念</button>' +
     '</div>' +
     '<div class="ai-palette" id="aiPalette" hidden></div>' +
+    // 新一轮 P0-A：全局搜索层（只展示主进程投影，命中高亮由 hitStart/hitEnd 绘制）
+    '<div class="ai-search" id="aiSearchPanel" hidden>' +
+    '<div class="ai-search__bar">' +
+    '<input class="ai-search__input" id="aiSearchInput" type="text" maxlength="120" placeholder="搜索任务 / 产物 / 工作区…" aria-label="全局搜索输入" autocomplete="off" />' +
+    '<button class="icon-btn ai-search__close" id="aiSearchClose" type="button" title="关闭（Esc）" aria-label="关闭搜索">×</button>' +
+    '</div>' +
+    '<div class="ai-search__tabs" id="aiSearchTabs">' +
+    '<button class="ai-search__tab on" type="button" data-ai-search-scope="all">全部</button>' +
+    '<button class="ai-search__tab" type="button" data-ai-search-scope="conv">任务</button>' +
+    '<button class="ai-search__tab" type="button" data-ai-search-scope="group">分组</button>' +
+    '<button class="ai-search__tab" type="button" data-ai-search-scope="artifact">产物</button>' +
+    '<button class="ai-search__tab" type="button" data-ai-search-scope="workspace">工作区</button>' +
+    '</div>' +
+    '<div class="ai-search__hint" id="aiSearchHint">↑↓ 选择 · Enter 打开 · Esc 关闭 · Ctrl+K 打开</div>' +
+    '<div class="ai-search__list" id="aiSearchList"></div>' +
+    '</div>' +
     '<div class="ai-cli-panel" id="aiCliPanel" hidden></div>' +
     '<div class="ai-log" id="aiChatLog"></div>' +
     '<div class="ai-inputbar">' +
@@ -19675,6 +19888,7 @@ function renderAiChatPanel(body) {
     renderAiGroupsWorkspace();
   }
   void renderAiCliPanel();
+  bindAiSearch();
   // 独立 id：不能复用抽屉的 panelClose，否则抽屉渲染时会拿到隐藏聊天栏里的按钮
   $('aiChatClose').addEventListener('click', closeAiChat);
   body.querySelectorAll('[data-ai-workspace]').forEach((btn) => {

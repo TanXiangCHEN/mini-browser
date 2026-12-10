@@ -244,6 +244,8 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatConvRemove: (convId) => ipcRenderer.invoke('aichat:conv-remove', { convId }),
   aiChatConvHistory: (convId) => ipcRenderer.invoke('aichat:conv-history', { convId }),
   aiChatArtifactList: (convId) => ipcRenderer.invoke('aichat:artifact-list', { convId }),
+  // 新一轮 P0-A：全局搜索（只回投影，渲染层不能指定落盘路径）
+  aiChatSearch: (payload) => ipcRenderer.invoke('aichat:search', payload || {}),
   aiChatArtifactPreview: (convId, id, limit) =>
     ipcRenderer.invoke('aichat:artifact-preview', { convId, id, limit }),
   // P3-B：任务包导出 / 导入（路径只由主进程系统对话框产生）

@@ -36,6 +36,7 @@ import { registerWorkspace } from "./workspace.mjs";
 import { registerDocgen } from "./docgen-wire.mjs";
 import { buildXlsxDigest, buildPptxDigest } from "./docgen/index.mjs";
 import { createFileArtifactRegistry } from "./file-artifacts.mjs";
+import { createChatSearch } from "./search.mjs";
 import { createProbe } from "../cli/probe.mjs";
 import { createRegistry } from "../cli/registry.mjs";
 import { createSources } from "../cli/sources.mjs";
@@ -1327,6 +1328,33 @@ export function registerAiChat({
       return taskId
         ? artifactBridge.review(id, action, taskId, note)
         : { ok: false, code: "NOT_FOUND" };
+    }),
+  );
+
+  // ---- 新一轮 P0-A：全局搜索。只回投影，不回绝对路径 / 产物正文 / 令牌 ----
+  // 数据源按调用时的 windowId 动态注入，避免多窗口串会话；搜索器本身无状态。
+  function searchFor(windowId) {
+    return createChatSearch({
+      listConvs: () => convSetFor(windowId)?.state()?.conversations || [],
+      historyFor: (id) => convSetFor(windowId)?.historyFor(String(id)) || { ok: false },
+      listArtifacts: (id) => artifactBridge.list({ convId: id }),
+      filesForProject: () => {
+        try {
+          return typeof workspace?.filesForProject === "function" ? workspace.filesForProject() : [];
+        } catch {
+          return [];
+        }
+      },
+      log,
+    });
+  }
+  registerUiHandler(
+    "aichat:search",
+    uiHandler(async ({ q, scope, convId, limit } = {}, windowId) => {
+      if (!convSetFor(windowId)) return { ok: false, code: "NO_SESSION" };
+      // 带 convId 时先做归属校验；渲染层不能借搜索探别的对话
+      if (convId && !artifactConv(windowId, convId)) return { ok: false, code: "NOT_FOUND" };
+      return searchFor(windowId).search({ q, scope, convId, limit });
     }),
   );
   // ---- P3-B：任务包导出 / 导入。路径只由主进程的系统对话框产生 ----
