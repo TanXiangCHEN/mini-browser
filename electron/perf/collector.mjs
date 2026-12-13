@@ -7,8 +7,11 @@
  * 导航耗时改由「主进程墙钟 + 页面 Performance API」组合得到。
  *
  * 产物（userData/perf/）：
- *   nav.jsonl     每行一次导航：wall / ttfb / dcl / load / 按域名聚合的资源耗时
+ *   nav.jsonl     每行一次导航：wall / ttfb / dcl / load / 按域名聚合的资源耗时 / images 图片指标
  *   frames.jsonl  每行一秒 UI 帧采样：p50 / p95 / 超 50ms 帧数 / 长任务
+ *
+ * images 聚合（图片渲染速度基线）：count / bytes / cacheHit / total / max / avg。
+ * 只从 PerformanceResourceTiming 只读取数，不新增 CDP 监听——隐私引擎已占用同一 debugger。
  */
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -38,6 +41,41 @@ const NAV_SCRIPT = `(() => {
       avg: byHost[host].count ? byHost[host].total / byHost[host].count : 0,
       max: byHost[host].max,
     })).sort((a, b) => b.max - a.max).slice(0, 8);
+    // 图片渲染基线：只从 PerformanceResourceTiming 只读聚合，不常驻监听。
+    // 识别：initiatorType=img，或 URL 路径带图片扩展名（覆盖 css 背景图）。
+    const IMG_EXT = /\.(?:png|jpe?g|gif|webp|avif|bmp|ico|svg)(?:[?#]|$)/i;
+    const imgs = [];
+    for (const r of rs) {
+      let isImg = r.initiatorType === 'img';
+      if (!isImg) { try { isImg = IMG_EXT.test(new URL(r.name).pathname); } catch (e) {} }
+      if (!isImg) continue;
+      const transfer = Math.max(0, Number(r.transferSize) || 0);
+      const encoded = Math.max(0, Number(r.encodedBodySize) || 0);
+      const decoded = Math.max(0, Number(r.decodedBodySize) || 0);
+      const dur = Math.max(0, Number(r.duration) || 0);
+      // 缓存命中口径：transfer=0 但 encoded>0 才是真命中；三个全 0 说明
+      // 跨域资源无 Timing-Allow-Origin，字节数被浏览器遮蔽——测不出，不算命中。
+      let cache = 'miss';
+      if (transfer === 0 && encoded > 0) cache = 'hit';
+      else if (transfer === 0 && encoded === 0 && decoded === 0) cache = 'opaque';
+      imgs.push({ dur, transfer, decoded, cache });
+    }
+    let imgBytes = 0, imgTotal = 0, imgMax = 0, imgHit = 0, imgOpaque = 0;
+    for (const im of imgs) {
+      imgBytes += im.transfer; imgTotal += im.dur;
+      if (im.dur > imgMax) imgMax = im.dur;
+      if (im.cache === 'hit') imgHit += 1;
+      if (im.cache === 'opaque') imgOpaque += 1;
+    }
+    const images = {
+      count: imgs.length,
+      bytes: imgBytes,
+      total: imgTotal,
+      max: imgMax,
+      avg: imgs.length ? imgTotal / imgs.length : 0,
+      cacheHit: imgHit,
+      opaque: imgOpaque,
+    };
     return {
       ok: true,
       ttfb: nav ? nav.responseStart : 0,
@@ -45,6 +83,7 @@ const NAV_SCRIPT = `(() => {
       load: nav ? nav.loadEventEnd : 0,
       resourceCount: rs.length,
       hosts,
+      images,
     };
   } catch (err) { return { ok: false, error: String(err) }; }
 })()`;
@@ -141,6 +180,7 @@ export function createPerfCollector({
       load: detail?.load || 0,
       resourceCount: detail?.resourceCount || 0,
       hosts: detail?.hosts || [],
+      images: detail?.images || null,
       detailOk: !!detail?.ok,
     });
   }

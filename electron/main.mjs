@@ -5323,8 +5323,8 @@ function configureSession(partition = "persist:main") {
     } catch (err) {
       console.warn(`[reputation] 判定异常，已放行：${err?.message ?? err}`);
     }
-    // 媒体请求嗅探必须在去广告判定之前：被拦掉的请求也可能是用户想要的视频直链
-    maybeRecordMedia(details);
+    // 媒体嗅探在去广告前：被拦的也可能是视频直链。跳过 image——图片不会被 isMediaFile 认作视频，反被 isSegmentUrl 序号正则误判成 seg-N 分片（见 stream.mjs）。
+    if (details.resourceType !== "image") maybeRecordMedia(details);
     // 隐私判定先于去广告：追踪器 / 跨站外发 / 归因参数重定向不进规则中心统计。
     // 任何异常都按放行处理 —— 监听器抛异常会卡住该会话的全部请求。
     try {
