@@ -334,6 +334,8 @@ function contentLayoutNow() {
   const el = (id) => document.getElementById(id);
   const drawerOpen = !!(el('drawer') && !el('drawer').hidden);
   const modalOpen = !!(el('modalRoot') && !el('modalRoot').hidden);
+  // L7：产物预览浮层覆盖内容区，必须与弹窗同款隐藏原生视图，否则会被网页盖住
+  const previewOpen = !!(el('aiPreviewRoot') && !el('aiPreviewRoot').hidden);
   const fallbackOpen = !!(el('fallback') && !el('fallback').hidden);
   // 账号栏 / 缩放菜单 / 更多工具面板悬浮在内容区之上，需隐藏原生 BrowserView 才能盖住网页
   const accountOpen = !!(el('accountPopover') && !el('accountPopover').hidden);
@@ -350,6 +352,7 @@ function contentLayoutNow() {
   if (
     drawerOpen ||
     modalOpen ||
+    previewOpen ||
     fallbackOpen ||
     accountOpen ||
     zoomOpen ||
@@ -2736,6 +2739,21 @@ function syncChrome() {
   star.classList.toggle('on', marked);
   star.title = marked ? '取消收藏' : '收藏当前页面';
 
+  // 私密收藏🔒：非页面禁用；锁定态弱化；已解锁且当前页已收藏时点亮
+  const priv = $('btnPrivate');
+  if (priv) {
+    priv.disabled = !isPage || !IS_ELECTRON;
+    priv.classList.toggle('locked', privateBmLocked);
+    priv.classList.toggle('on', !privateBmLocked && privateBmUrls.has(tab && tab.url));
+    priv.title = !IS_ELECTRON
+      ? '私密收藏仅桌面版可用'
+      : privateBmLocked
+        ? '私密收藏（已锁定，点击解锁）'
+        : privateBmUrls.has(tab && tab.url)
+          ? '取消私密收藏'
+          : '私密收藏当前页面';
+  }
+
   $('btnReload').disabled = !isPage;
 
   // 「在新窗口打开当前页」：无页面时禁用；登录墙站点高亮提示（一键切出）
@@ -3288,6 +3306,156 @@ function openUrl(url, opts = {}) {
     navigateTo(tab, url);
   }
   if (isDrawerOpen()) closeDrawer();
+}
+
+/* ==================== 私密收藏（独立密码 + AES-256-GCM 密文） ====================
+ * 与普通书签完全隔离：不进 localStorage、不进历史、不进地址栏联想。
+ * 明文列表只在解锁态由主进程解密后短暂驻留本模块变量，锁定即清空。
+ */
+let privateBmLocked = true; // 初值=锁定，UI 初始化后向主进程查询真实状态
+let privateBmReady = false; // 是否已查询过主进程状态
+let privateBmItems = []; // [{id,url,title,time}]，仅解锁态有值
+const privateBmUrls = new Set(); // 当前已私密收藏的 URL，供🔒星标高亮
+
+/** 查询主进程私密收藏状态；成功后刷新内存标记与 UI。 */
+async function refreshPrivateBmState() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.privateBmState) return null;
+  const st = await window.omnibox.privateBmState().catch(() => null);
+  if (!st) return null;
+  privateBmLocked = !!st.locked;
+  privateBmReady = true;
+  if (privateBmLocked) {
+    privateBmItems = [];
+    privateBmUrls.clear();
+  } else {
+    const r = await window.omnibox.privateBmList().catch(() => null);
+    privateBmItems = r && Array.isArray(r.items) ? r.items : [];
+    privateBmUrls.clear();
+    privateBmItems.forEach((b) => privateBmUrls.add(b.url));
+  }
+  refreshAccountBar();
+  syncChrome();
+  if (isDrawerOpen() && panelKind === 'private') renderPanel('private');
+  return st;
+}
+
+/** 地址栏🔒：未建立→引导建库；锁定→引导解锁；已解锁→收藏/取消当前页。 */
+async function togglePrivateBookmark() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.privateBmState) {
+    toast('私密收藏仅桌面版可用');
+    return;
+  }
+  const tab = activeTab();
+  if (!tab || tab.kind !== 'page' || !tab.url) return;
+  const st = await window.omnibox.privateBmState().catch(() => null);
+  if (!st) {
+    toast('私密收藏不可用');
+    return;
+  }
+  privateBmLocked = !!st.locked;
+  privateBmReady = true;
+
+  // 尚未建立：引导设置独立密码
+  if (!st.exists) {
+    openPrivateSetupModal(() => togglePrivateBookmark());
+    return;
+  }
+  // 已锁定：引导解锁，解锁后继续本次收藏动作
+  if (st.locked) {
+    openPrivateUnlockModal(() => togglePrivateBookmark());
+    return;
+  }
+
+  // 已解锁：收藏 / 取消当前页（URL 以主进程当前标签为准）
+  const norm = normalizeUrlForPrivate(tab.url);
+  if (privateBmUrls.has(tab.url) || privateBmUrls.has(norm)) {
+    const hit = privateBmItems.find((b) => b.url === tab.url || b.url === norm);
+    if (hit) await window.omnibox.privateBmRemove(hit.id).catch(() => null);
+    toast('已取消私密收藏');
+  } else {
+    const r = await window.omnibox.privateBmAdd(tab.title || hostOf(tab.url)).catch(() => null);
+    toast(r && r.ok ? '已加入私密收藏' : '收藏失败：' + ((r && r.error) || '未知'));
+  }
+  await refreshPrivateBmState();
+}
+
+/** URL 规范化兜底（主进程用 new URL 规整过，这里做同样的尾部斜杠兼容读取）。 */
+function normalizeUrlForPrivate(u) {
+  try {
+    return new URL(u).href;
+  } catch {
+    return u;
+  }
+}
+
+/** 建立私密收藏：独立密码，两次确认。 */
+function openPrivateSetupModal(onDone) {
+  openModal({
+    title: '建立私密收藏',
+    okText: '建立',
+    bodyHTML:
+      '<p style="margin:0 0 12px;font-size:12.5px;line-height:1.6;opacity:.8">' +
+      '私密收藏使用独立密码（与密码保险库互不相通），网址与标题以 AES-256-GCM 密文存在本机，不进历史、不进地址栏联想。密码只用于本机派生密钥，不上传、不保存、也无法找回。</p>' +
+      '<label style="display:block;margin-bottom:8px;font-size:12px">密码（至少 8 位）<input type="password" name="p1" autocomplete="new-password" style="' +
+      p1InputStyle +
+      '"></label>' +
+      '<label style="display:block;font-size:12px">再输入一次<input type="password" name="p2" autocomplete="new-password" style="' +
+      p1InputStyle +
+      '"></label>',
+    onSubmit: (v) => {
+      if (!v.p1 || v.p1.length < 8) {
+        toast('密码至少 8 位');
+        return false;
+      }
+      if (v.p1 !== v.p2) {
+        toast('两次输入不一致');
+        return false;
+      }
+      window.omnibox
+        .privateBmSetup(v.p1)
+        .then(async (r) => {
+          if (!r || !r.ok) {
+            toast('建立失败：' + ((r && r.error) || '未知'));
+            return;
+          }
+          toast('私密收藏已建立');
+          await refreshPrivateBmState();
+          if (typeof onDone === 'function') onDone();
+        })
+        .catch(() => toast('建立失败'));
+    },
+  });
+}
+
+/** 解锁私密收藏。 */
+function openPrivateUnlockModal(onDone) {
+  openModal({
+    title: '解锁私密收藏',
+    okText: '解锁',
+    bodyHTML:
+      '<p style="margin:0 0 12px;font-size:12.5px;opacity:.8">输入建立私密收藏时设置的独立密码。密钥只在解锁期间驻留内存。</p>' +
+      '<label style="display:block;font-size:12px">密码<input type="password" name="pw" autocomplete="current-password" style="' +
+      p1InputStyle +
+      '"></label>',
+    onSubmit: (v) => {
+      if (!v.pw) {
+        toast('请输入密码');
+        return false;
+      }
+      window.omnibox
+        .privateBmUnlock(v.pw)
+        .then(async (r) => {
+          if (!r || !r.ok) {
+            toast('解锁失败：' + ((r && r.error) || '密码不正确'));
+            return;
+          }
+          toast('私密收藏已解锁');
+          await refreshPrivateBmState();
+          if (typeof onDone === 'function') onDone();
+        })
+        .catch(() => toast('解锁失败'));
+    },
+  });
 }
 
 function isBookmarked(url) {
@@ -4442,8 +4610,9 @@ function showSuggestFor(query) {
 
   const pool = [];
   // 当前打开的标签优先：Chrome 式「输入即匹配已开页面」，纯本地、零请求。
+  // 无痕标签（含私密收藏打开的页面）不进联想，避免私密网址在地址栏泄露。
   state.tabs.forEach((t) => {
-    if (t.url && t.url !== 'about:blank')
+    if (t.url && t.url !== 'about:blank' && !t.incognito)
       pool.push({ kind: '标签页', url: t.url, title: t.title || '' });
   });
   state.history.forEach((h) => pool.push({ kind: '历史', url: h.url, title: h.title }));
@@ -4649,6 +4818,81 @@ function syncModeSwitchInk(page, view, instant = false) {
   ink.style.transform = `translateX(${btn.offsetLeft}px)`;
   if (instant) requestAnimationFrame(() => ink.classList.remove('no-anim'));
 }
+
+/* ===== P5 · 栏目/浮层切换动效（复用起始页机制，零新依赖） =====
+   syncAiSegInk 复用 syncModeSwitchInk 的 width+translateX 定位法；
+   replayAiPaneFade 播一次淡入并在结束后清内联，避免 fill-mode:both 把
+   opacity:0 钉住导致整块透明（起始页 applyStartView 里记过这个事故）。 */
+function syncAiSegInk(container, instant = false) {
+  if (!container) return;
+  const ink = container.querySelector('.ai-seg-ink');
+  const on = container.querySelector('.on');
+  if (!ink || !on) return;
+  const place = () => {
+    ink.style.setProperty('--ink-w', on.offsetWidth + 'px');
+    ink.style.setProperty('--ink-x', on.offsetLeft + 'px');
+  };
+  if (instant) ink.classList.add('no-anim');
+  place();
+  if (instant) requestAnimationFrame(() => ink.classList.remove('no-anim'));
+}
+
+function replayAiPaneFade(el) {
+  if (!el) return;
+  // 清掉上一次残留的内联值，让 CSS 动画重新接管（同 clearPaneInline）
+  el.style.opacity = '';
+  el.style.transform = '';
+  el.classList.remove('ai-pane-fade');
+  void el.offsetWidth; // 强制 reflow，保证连续切换也能重播
+  el.classList.add('ai-pane-fade');
+}
+
+// P1 输入栏收敛：「更多」入口的启用角标。被折叠的按钮 id 与事件绑定全部不变，
+// 这里只跟踪它们的 .on 状态（工作模式 / 已打开的浮层），不触碰任何能力逻辑。
+let aiMoreBadgeObserver = null;
+function syncAiMoreBadge() {
+  const badge = $('aiFootMoreBadge');
+  const box = $('aiFootMore');
+  if (!badge || !box) return;
+  const active = box.querySelectorAll('.ai-foot-btn.on').length;
+  badge.textContent = String(active);
+  badge.hidden = active === 0;
+}
+function bindAiMoreBadge() {
+  const box = $('aiFootMore');
+  if (!box) return;
+  if (aiMoreBadgeObserver) aiMoreBadgeObserver.disconnect();
+  if (typeof MutationObserver === 'function') {
+    aiMoreBadgeObserver = new MutationObserver(() => syncAiMoreBadge());
+    aiMoreBadgeObserver.observe(box, { subtree: true, attributes: true, attributeFilter: ['class'] });
+  }
+  syncAiMoreBadge();
+}
+
+// P4 头部「⋯」外部点击关闭：模块级 guard 保证 document 监听只绑一次
+let aiHeadMoreDocBound = false;
+function closeAiHeadMore() {
+  const box = $('aiHeadMore');
+  if (!box || box.hidden) return;
+  box.hidden = true;
+  $('aiHeadMoreToggle')?.setAttribute('aria-expanded', 'false');
+  $('aiHeadMoreToggle')?.classList.remove('on');
+}
+function bindAiHeadMoreOutside() {
+  if (aiHeadMoreDocBound) return;
+  aiHeadMoreDocBound = true;
+  document.addEventListener('click', (ev) => {
+    const box = $('aiHeadMore');
+    if (!box || box.hidden) return;
+    const toggle = $('aiHeadMoreToggle');
+    const path = typeof ev.composedPath === 'function' ? ev.composedPath() : [];
+    if (path.includes(box) || (toggle && path.includes(toggle))) return;
+    if (box.contains(ev.target) || toggle?.contains(ev.target)) return;
+    closeAiHeadMore();
+  });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeAiHeadMore(); });
+}
+
 let modeInkResizeBound = false;
 function bindModeInkResize() {
   if (modeInkResizeBound) return;
@@ -4659,6 +4903,10 @@ function bindModeInkResize() {
     t = setTimeout(() => {
       const page = $('startPage');
       if (page) syncModeSwitchInk(page, page.dataset.view, true);
+      // P5：栏目墨条随窗口重算，避免布局变化后错位
+      syncAiSegInk(document.querySelector('.ai-workspace-switch'), true);
+      syncAiSegInk($('aiHistoryTabs'), true);
+      syncAiSegInk($('aiSearchTabs'), true);
     }, 120);
   });
 }
@@ -8260,6 +8508,133 @@ async function attachLibraryPdf(id) {
   }
 }
 
+/** 渲染私密收藏抽屉：未建立 / 已锁定 / 已解锁三种形态。 */
+async function renderPrivatePanel(body) {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.privateBmState) {
+    body.innerHTML =
+      '<div class="panel-head"><b>私密收藏</b><button class="icon-btn" id="panelClose" type="button" title="关闭">×</button></div>' +
+      '<div class="empty-state"><b>仅桌面版可用</b><span>私密收藏需要主进程的加密能力。</span></div>';
+    $('panelClose')?.addEventListener('click', closeDrawer);
+    return;
+  }
+  const st = await window.omnibox.privateBmState().catch(() => null);
+  privateBmLocked = st ? !!st.locked : true;
+  privateBmReady = true;
+
+  const head =
+    '<div class="panel-head"><b>私密收藏</b>' +
+    '<span class="sub">独立密码 · 密文存储</span>' +
+    '<button class="icon-btn" id="panelClose" type="button" title="关闭">×</button></div>';
+
+  // 未建立：引导建立
+  if (!st || !st.exists) {
+    body.innerHTML =
+      head +
+      '<div class="empty-state"><span class="em">🔒</span><b>还没有建立私密收藏</b>' +
+      '<span>用一个独立密码保护网址，密文只存在本机。不进历史、不进地址栏联想。</span>' +
+      '<button class="link-btn" id="privSetup" type="button">建立私密收藏</button></div>';
+    $('panelClose')?.addEventListener('click', closeDrawer);
+    $('privSetup')?.addEventListener('click', () => openPrivateSetupModal(() => renderPanel('private')));
+    return;
+  }
+
+  // 已锁定：引导解锁
+  if (st.locked) {
+    body.innerHTML =
+      head +
+      '<div class="empty-state"><span class="em">🔐</span><b>私密收藏已锁定</b>' +
+      '<span>已加密保存 ' +
+      (st.count || 0) +
+      ' 条网址。解锁后密钥只驻留内存。</span>' +
+      '<button class="link-btn" id="privUnlock" type="button">解锁</button></div>';
+    $('panelClose')?.addEventListener('click', closeDrawer);
+    $('privUnlock')?.addEventListener('click', () => openPrivateUnlockModal(() => renderPanel('private')));
+    return;
+  }
+
+  // 已解锁：列出明文（只在内存），支持打开（无痕）/删除/锁定/清空
+  const r = await window.omnibox.privateBmList().catch(() => null);
+  privateBmItems = r && Array.isArray(r.items) ? r.items : [];
+  privateBmUrls.clear();
+  privateBmItems.forEach((b) => privateBmUrls.add(b.url));
+  const rowHtml = (item) =>
+    '<div class="data-row" data-id="' +
+    escapeHtml(item.id) +
+    '">' +
+    favChipHtml(item.title, item.url, 'dr-fav') +
+    '<span class="dr-main" data-open>' +
+    '<span class="dr-t">' +
+    escapeHtml(item.title) +
+    '</span><span class="dr-u">' +
+    escapeHtml(item.url) +
+    '</span></span>' +
+    '<button class="row-x" type="button" title="移除">×</button></div>';
+  const isEmpty = privateBmItems.length === 0;
+  body.innerHTML =
+    head +
+    '<div class="panel-search"><span>🔍</span><input id="panelFilter" type="text" placeholder="搜索私密收藏" autocomplete="off"></div>' +
+    '<div class="panel-tools"><span>打开时不写入浏览历史、不进地址栏联想</span>' +
+    '<button class="link-btn" id="privLock" type="button">锁定</button>' +
+    (isEmpty ? '' : '<button class="link-btn" id="clearPanel" type="button">清空</button>') +
+    '</div>' +
+    '<div class="row-list" id="panelList">' +
+    privateBmItems.map(rowHtml).join('') +
+    '</div>' +
+    '<div class="empty-state" id="panelEmpty" ' +
+    (isEmpty ? '' : 'hidden') +
+    '><span class="em">🔒</span><b>还没有私密收藏</b>' +
+    '<span>在网页上点地址栏右侧的🔒即可加入。</span></div>';
+
+  $('panelClose')?.addEventListener('click', closeDrawer);
+  $('panelFilter')?.addEventListener('input', filterPanelList);
+  $('privLock')?.addEventListener('click', async () => {
+    await window.omnibox.privateBmLock().catch(() => null);
+    await refreshPrivateBmState();
+  });
+  $('clearPanel')?.addEventListener('click', () => {
+    openModal({
+      title: '清空私密收藏',
+      okText: '确认清空',
+      bodyHTML: '<p style="margin:0;font-size:13px;opacity:.85">将删除全部 ' + privateBmItems.length + ' 条私密收藏，此操作不可撤销。</p>',
+      onSubmit: () => {
+        window.omnibox
+          .privateBmClear()
+          .then(async () => {
+            await refreshPrivateBmState();
+            toast('私密收藏已清空');
+          })
+          .catch(() => toast('清空失败'));
+      },
+    });
+  });
+  body.querySelectorAll('.data-row [data-open]').forEach((el) => {
+    el.addEventListener('click', () => {
+      const row = el.closest('.data-row');
+      const item = privateBmItems.find((b) => b.id === row?.dataset.id);
+      if (item) openPrivateUrl(item.url);
+    });
+  });
+  body.querySelectorAll('.data-row .row-x').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const row = btn.closest('.data-row');
+      if (!row) return;
+      void window.omnibox
+        .privateBmRemove(row.dataset.id)
+        .then(async () => {
+          await refreshPrivateBmState();
+        })
+        .catch(() => toast('移除失败'));
+    });
+  });
+}
+
+/** 打开私密网址：强制无痕标签，确保不写浏览历史。 */
+function openPrivateUrl(url) {
+  if (!url) return;
+  openUrl(url, { incognito: true, newTab: true });
+}
+
 /** 渲染抽屉：历史 / 书签 / 设置 */
 function renderPanel(kind) {
   panelKind = kind;
@@ -8328,6 +8703,11 @@ function renderPanel(kind) {
 
   if (kind === 'manager') {
     void renderManagerPanel(body);
+    return;
+  }
+
+  if (kind === 'private') {
+    void renderPrivatePanel(body);
     return;
   }
 
@@ -13704,6 +14084,11 @@ function updateAccountStats() {
   }
   const hint = $('acctOverviewHint');
   if (hint) hint.textContent = window.omnibox ? '只统计这台设备' : '网页演示 · 只读统计';
+  // 私密收藏：锁定态不显示条数（避免泄露），解锁态显示内存中的条数
+  const privSub = $('acctSubPrivate');
+  const privBadge = $('acctTilePrivate');
+  if (privSub) privSub.textContent = privateBmReady && !privateBmLocked ? privateBmItems.length + ' 条私密' : '加密存储';
+  if (privBadge) privBadge.hidden = !(privateBmReady && !privateBmLocked && privateBmItems.length > 0);
   void refreshVaultBadge();
 }
 
@@ -13962,6 +14347,8 @@ function handleAccountAction(action) {
     else toast('先打开一个标签页，再把它加入分组');
   } else if (action === 'history') {
     openDrawer('history');
+  } else if (action === 'private') {
+    openDrawer('private');
   } else if (action === 'downloads') {
     openDrawer('downloads');
   } else if (action === 'vault') {
@@ -14529,6 +14916,7 @@ function bindEvents() {
   $('btnReload').addEventListener('click', () => reloadTab());
   $('btnHome').addEventListener('click', goHome);
   $('btnStar').addEventListener('click', toggleBookmark);
+  $('btnPrivate')?.addEventListener('click', togglePrivateBookmark);
 
   // 在新窗口打开当前页（登录墙站点的一键切出）
   $('btnPopout').addEventListener('click', () => {
@@ -14686,6 +15074,11 @@ function bindEvents() {
     const key = (e.key || '').toLowerCase();
 
     if (e.key === 'Escape') {
+      // L7：产物预览浮层开着时，Esc 只关浮层（优先于弹窗/抽屉）
+      if (typeof closeAiPreviewFloat === 'function' && !$('aiPreviewRoot').hidden) {
+        closeAiPreviewFloat();
+        return;
+      }
       if (tabMenuEl) {
         closeTabMenu();
         return;
@@ -15507,8 +15900,58 @@ function aiTaskAggregate(items) {
 /** P0-B：产物面板的当前页签与缓存；正文只在用户点预览时按 convId 读取 */
 let aiArtifactTab = 'artifacts';
 let aiArtifactItems = [];
+/** P8：工作过程记录缓存（按 convId），气泡展开与结果区页签共用 */
+let aiProcessTurns = [];
+let aiProcessLoadedFor = '';
+/**
+ * P3 常驻结果区状态：
+ *   'auto' 宽屏全屏时停靠右栏（默认）；'dock' 强制停靠；'float' 强制浮层（用户点×收起）。
+ * 只看 ai-main 自身宽度（侧栏模式下窗口再宽也仅约 600px，不该挤成两栏），≥ 阈值才允许停靠。
+ * 用户选择持久化，窄屏/非全屏一律降级为浮层，不改任何数据层契约。
+ */
+const AI_RESULT_DOCK_KEY = 'mini-browser.ai-result-dock.v1';
+const AI_RESULT_DOCK_MIN_W = 900;
+let aiResultDockPref = 'auto';
+let resultDockResizeBound = false;
+try {
+  const _dockPref = localStorage.getItem(AI_RESULT_DOCK_KEY);
+  if (_dockPref === 'auto' || _dockPref === 'dock' || _dockPref === 'float') aiResultDockPref = _dockPref;
+} catch (_) {}
+function saveAiResultDockPref(next) {
+  aiResultDockPref = next;
+  try { localStorage.setItem(AI_RESULT_DOCK_KEY, next); } catch (_) {}
+}
+/** 当前是否允许停靠：偏好非 float + 全屏 + 主区自身够宽 */
+function canDockAiResult() {
+  if (aiResultDockPref === 'float') return false;
+  const main = document.querySelector('.ai-main');
+  if (!main || !document.body.classList.contains('ai-chat-fullscreen')) return false;
+  return (main.clientWidth || 0) >= AI_RESULT_DOCK_MIN_W;
+}
+/** 同步停靠态：写 data-dock 给 CSS 布局，并让面板在停靠时常驻可见（不再走 hidden 抽屉） */
+function syncAiResultDock() {
+  const dock = $('aiResultDock');
+  if (!dock) return;
+  const docked = canDockAiResult();
+  dock.dataset.dock = docked ? 'on' : 'off';
+  dock.hidden = false; // 容器常驻；内部面板自行 hidden，避免整块 display:none 破坏浮层降级
+  // 浮层态面板锚在输入栏正上方：动态同步输入栏高度，避免硬编码 bottom 遮挡输入框
+  const shell = document.querySelector('.ai-shell');
+  const inputbar = document.querySelector('.ai-inputbar');
+  if (shell && inputbar) {
+    shell.style.setProperty('--ai-dock-float-bottom', (inputbar.offsetHeight || 120) + 8 + 'px');
+  }
+  const panel = $('aiArtifactPanel');
+  if (panel && docked && panel.hidden) {
+    panel.hidden = false;
+    if (aiArtifactTab !== 'changes') void renderAiArtifactPanel();
+  }
+  return docked;
+}
 /** @ 引用的本机资料：{kind,name,path,text?,entries?,error?}，内容只在用户选择后读取 */
 const aiChatRefs = [];
+/** P7 结果区文件编辑器状态：只承载已 @ 选中的文件路径，正文由主进程按需读取 */
+let aiFileView = null;
 /** S6 工作空间：{path, files, bytes, truncated}，内容不进渲染层，只展示元数据 */
 let aiWorkspace = null;
 let aiMentionOpen = false;
@@ -16360,6 +16803,7 @@ async function removeAiConversation(convId) {
 async function loadActiveConversation() {
   if (typeof agentStepEntries?.clear === 'function') agentStepEntries.clear();
   aiChatRefs.length = 0;
+  aiFileView = null;
   renderAiChatRefs();
   aiChatLog.length = 0;
   aiChatSources = [];
@@ -16397,17 +16841,31 @@ async function loadActiveConversation() {
   clearAiLinkedTabs();
 }
 
+/**
+ * P6：会话栏抽屉态。
+ * 收起 = collapsed（不占布局宽）；全屏展开 = 额外加 drawer（absolute 浮层，同样不占布局宽）。
+ * 两种状态都让对话区横向占满，"☰" 与栏内 "‹" 分别承担展开/收起。
+ */
+function setAiHistoryDrawer(open, instant) {
+  const side = $('aiHistory');
+  if (!side) return;
+  side.classList.toggle('collapsed', !open);
+  side.classList.toggle('drawer', !!(open && aiChatFullscreen));
+  const toggle = $('aiSideToggle');
+  if (toggle) toggle.setAttribute('aria-expanded', String(!!open));
+  if (!instant && open && aiChatFullscreen) replayAiPaneFade(side);
+}
+
 /** 全屏对话：给根容器加 class，让原生视图让位；网页特效仍在标签栏可见 */
 function setAiChatFullscreen(on) {
   // 互斥：进入 AI 全屏先退出工作台全屏（反向退出不回调本函数，不会循环）
   if (on && workbenchHomeOpen) setWorkbenchHome(false);
   aiChatFullscreen = !!on;
   document.body.classList.toggle('ai-chat-fullscreen', aiChatFullscreen);
-  // 全屏工作区固定显示左侧对话列表：之前手动收起后，侧栏上半截看起来像被顶栏截断。
-  if (aiChatFullscreen) {
-    const side = $('aiHistory');
-    if (side) side.classList.remove('collapsed');
-  }
+  // P6：进全屏默认收起会话栏，改为按需浮层抽屉；对话区不再被 248px 硬占宽。
+  // 退出时也按当前收起态重算一次，避免 drawer class 残留到下一次进入。
+  const side = $('aiHistory');
+  setAiHistoryDrawer(aiChatFullscreen ? false : !side?.classList.contains('collapsed'), true);
   const full = $('aiConvFull');
   if (full) {
     full.classList.toggle('on', aiChatFullscreen);
@@ -16415,18 +16873,19 @@ function setAiChatFullscreen(on) {
     full.textContent = aiChatFullscreen ? '⤡' : '⤢';
   }
   syncStageBounds();
+  // P3：全屏是停靠的前置条件之一，进出全屏都要重算结果区布局
+  syncAiResultDock();
 }
 
 function toggleAiChatFullscreen() {
   setAiChatFullscreen(!aiChatFullscreen);
 }
 
-/** 主页 AI 模式发问后直接铺满工作区：进全屏、展开历史栏，输入框保持可用 */
+/** 主页 AI 模式发问后直接铺满工作区：进全屏、会话栏按需浮层，输入框保持可用 */
 function enterAiChatFullscreen() {
   if (!isAiChatOpen()) openAiChat();
   if (!aiChatFullscreen) setAiChatFullscreen(true);
-  const side = $('aiHistory');
-  if (side) side.classList.remove('collapsed');
+  else setAiHistoryDrawer(false, true);
 }
 
 /** 退出全屏对话态：关侧栏/切到会整块盖住内容区的浮层前调用，避免状态残留 */
@@ -16434,12 +16893,16 @@ function exitAiChatFullscreen() {
   if (!aiChatFullscreen) return;
   aiChatFullscreen = false;
   document.body.classList.remove('ai-chat-fullscreen');
+  // P6：退出全屏时清掉浮层标记，保留用户的收起/展开选择
+  const side = $('aiHistory');
+  setAiHistoryDrawer(!side?.classList.contains('collapsed'), true);
   const full = $('aiConvFull');
   if (full) {
     full.classList.remove('on');
     full.title = '全屏对话工作';
     full.textContent = '⤢';
   }
+  syncAiResultDock();
 }
 
 /* ---- 被 AI 操作的网页标签特效 ---- */
@@ -16501,11 +16964,15 @@ function pushAiChatEntry(entry) {
   if (isAiChatOpen()) {
     const log = $('aiChatLog');
     if (log) {
+      // L5：标记转移到最新一条已落定 AI 回答；旧的增量节点摘掉交付卡片，避免双份
+      if (typeof syncLastAiMark === 'function') syncLastAiMark();
+      log.querySelectorAll('.ai-deliverables[data-deliverables="1"]').forEach((n) => n.remove());
       const node = aiChatNode(entry);
       // R2 弹性落位：仅对新追加的消息打标记；renderAiChatLog 全量重建时不带此标记
       if (node && node.classList.contains('rt-bubble-row')) node.dataset.fresh = '';
       log.appendChild(node);
       aiChatScrollToEnd();
+      if (typeof renderAiDeliverables === 'function') void renderAiDeliverables();
     }
   }
   syncAiChatButton();
@@ -16515,8 +16982,14 @@ function pushAiChatEntry(entry) {
  * S12b 引用渲染：只把答案里的 [n] 变成可点击来源，且只认本轮 web_search 回灌过的 ref。
  * 全程用 textContent + createElement 拼装，不把模型文本拼进 innerHTML。
  */
-function renderCitedText(node, text, sources) {
-  const s = String(text || '');
+/* ---------------------------------------------------------------------------
+ * P0 · 回答 Markdown 安全渲染
+ * 纯 DOM 拼装（createElement + textContent），模型文本永不进 innerHTML。
+ * 只解析回答里实际出现的语法子集：**加粗** / `行内码` / [n] 角标 /
+ * # 标题 / - 与 1. 列表 / | 表格 | / 空行分段。链接沿用 http(s) 白名单，
+ * 角标与 sources 合并为一次遍历，不再二次重绘。
+ * ------------------------------------------------------------------------- */
+function mdSourceMap(sources) {
   const map = new Map();
   for (const x of (Array.isArray(sources) ? sources : [])) {
     const ref = Number(x?.ref);
@@ -16529,36 +17002,145 @@ function renderCitedText(node, text, sources) {
     if (!/^https?:$/.test(u.protocol)) continue;
     if (ref > 0 && !map.has(ref)) map.set(ref, { url: u.toString(), title: String(x?.title || '') });
   }
-  if (!map.size) {
-    node.textContent = s || '…';
-    return;
-  }
-  const re = /\[(\d{1,2})\]/g;
+  return map;
+}
+
+function mdAddInline(host, s, map) {
+  const re = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[\d{1,2}\])/g;
   let last = 0;
   let m;
-  node.textContent = '';
+  const put = (t) => { if (t) host.appendChild(document.createTextNode(t)); };
   while ((m = re.exec(s)) !== null) {
-    const src = map.get(Number(m[1]));
-    if (!src) continue;
-    if (m.index > last) node.appendChild(document.createTextNode(s.slice(last, m.index)));
-    const a = document.createElement('a');
-    a.className = 'ai-cite';
-    a.href = src.url;
-    a.target = '_blank';
-    a.rel = 'noopener noreferrer';
-    a.textContent = m[0];
-    a.title = src.title || src.url;
-    a.addEventListener('click', (ev) => {
-      if (window.open) {
-        ev.preventDefault();
-        window.open(src.url, '_blank', 'noopener,noreferrer');
-      }
-    });
-    node.appendChild(a);
-    last = m.index + m[0].length;
+    put(s.slice(last, m.index));
+    const tok = m[0];
+    if (tok.startsWith('**')) {
+      const strong = document.createElement('strong');
+      strong.className = 'ai-md-b';
+      strong.textContent = tok.slice(2, -2);
+      host.appendChild(strong);
+    } else if (tok.charAt(0) === '`') {
+      const code = document.createElement('code');
+      code.className = 'ai-md-code';
+      code.textContent = tok.slice(1, -1);
+      host.appendChild(code);
+    } else {
+      const src = map.get(Number(tok.slice(1, -1)));
+      if (src) {
+        const a = document.createElement('a');
+        a.className = 'ai-cite';
+        a.href = src.url;
+        a.target = '_blank';
+        a.rel = 'noopener noreferrer';
+        a.textContent = tok;
+        a.title = src.title || src.url;
+        a.addEventListener('click', (ev) => {
+          if (window.open) {
+            ev.preventDefault();
+            window.open(src.url, '_blank', 'noopener,noreferrer');
+          }
+        });
+        host.appendChild(a);
+      } else put(tok);
+    }
+    last = m.index + tok.length;
   }
-  if (last < s.length) node.appendChild(document.createTextNode(s.slice(last)));
+  put(s.slice(last));
+}
+
+function renderAnswerMarkdown(node, text, sources) {
+  const s = String(text || '');
+  const map = mdSourceMap(sources);
+  node.textContent = '';
+  node.classList.add('ai-md');
+  if (!s.trim()) { node.textContent = '…'; return; }
+  const lines = s.replace(/\r\n?/g, '\n').split('\n');
+  const isPipeRow = (l) => /^\s*\|.*\|\s*$/.test(l);
+  const isSepRow = (l) => /^\s*\|[\s:|-]+\|\s*$/.test(l) && l.includes('-');
+  const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((x) => x.trim());
+  let i = 0;
+  let para = [];
+  const flush = () => {
+    if (!para.length) return;
+    const p = document.createElement('p');
+    p.className = 'ai-md-p';
+    mdAddInline(p, para.join('\n'), map);
+    node.appendChild(p);
+    para = [];
+  };
+  while (i < lines.length) {
+    const line = lines[i];
+    // 表格：表头行 + 分隔行 + 若干数据行，包一层横向可滚动容器
+    if (isPipeRow(line) && i + 1 < lines.length && isSepRow(lines[i + 1])) {
+      flush();
+      const head = cells(line);
+      i += 2;
+      const body = [];
+      while (i < lines.length && isPipeRow(lines[i])) { body.push(cells(lines[i])); i += 1; }
+      const wrap = document.createElement('div');
+      wrap.className = 'ai-md-table-wrap';
+      const table = document.createElement('table');
+      const thead = document.createElement('thead');
+      const hr = document.createElement('tr');
+      for (const h of head) {
+        const th = document.createElement('th');
+        mdAddInline(th, h, map);
+        hr.appendChild(th);
+      }
+      thead.appendChild(hr);
+      table.appendChild(thead);
+      const tbody = document.createElement('tbody');
+      for (const row of body) {
+        const tr = document.createElement('tr');
+        for (let c = 0; c < head.length; c += 1) {
+          const td = document.createElement('td');
+          mdAddInline(td, row[c] || '', map);
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.appendChild(tbody);
+      wrap.appendChild(table);
+      node.appendChild(wrap);
+      continue;
+    }
+    const hm = /^\s*(#{1,6})\s+(.+)$/.exec(line);
+    if (hm) {
+      flush();
+      const h = document.createElement(hm[1].length <= 2 ? 'h4' : 'h5');
+      h.className = 'ai-md-h';
+      mdAddInline(h, hm[2], map);
+      node.appendChild(h);
+      i += 1;
+      continue;
+    }
+    const um = /^\s*[-*+]\s+(.+)$/.exec(line);
+    const om = /^\s*\d+[.、)]\s+(.+)$/.exec(line);
+    if (um || om) {
+      flush();
+      const list = document.createElement(um ? 'ul' : 'ol');
+      list.className = 'ai-md-list';
+      while (i < lines.length) {
+        const mm = /^\s*[-*+]\s+(.+)$/.exec(lines[i]) || /^\s*\d+[.、)]\s+(.+)$/.exec(lines[i]);
+        if (!mm) break;
+        const li = document.createElement('li');
+        mdAddInline(li, mm[1], map);
+        list.appendChild(li);
+        i += 1;
+      }
+      node.appendChild(list);
+      continue;
+    }
+    if (!line.trim()) { flush(); i += 1; continue; }
+    para.push(line);
+    i += 1;
+  }
+  flush();
   if (!node.childNodes.length) node.textContent = s || '…';
+}
+
+/** 引用角标 + Markdown 统一入口（函数名保留，兼容既有接线与 check-aichat 契约） */
+function renderCitedText(node, text, sources) {
+  renderAnswerMarkdown(node, text, sources);
 }
 
 function aiChatNode(entry) {
@@ -16919,6 +17501,7 @@ function renderAiChatLog() {
     empty.innerHTML =
       '<div class="ai-empty__ring" aria-hidden="true"><i></i><i></i></div>' +
       '<h2 class="ai-empty__title">此刻，问我任何事</h2>' +
+      '<p class="ai-empty__sub">本地优先 · 零上传</p>' +
       '<button class="ai-empty__hint" id="aiEmptyPageHint" type="button"></button>';
     log.appendChild(empty);
     const hint = $('aiEmptyPageHint');
@@ -16932,8 +17515,10 @@ function renderAiChatLog() {
     }
     return;
   }
+  if (typeof syncLastAiMark === 'function') syncLastAiMark();
   for (const entry of aiChatLog) log.appendChild(aiChatNode(entry));
   aiChatScrollToEnd();
+  if (typeof renderAiDeliverables === 'function') void renderAiDeliverables();
 }
 
 /** S10 对话回退：二次确认后交给主进程截断内存与本地历史；UI 由 rollback 事件整段回放。 */
@@ -16982,6 +17567,264 @@ function findAiQuestionBefore(entry) {
   return '';
 }
 
+/* ---------------------------------------------------------------------------
+ * P8 · 工作过程可查看：气泡「查看工作过程」就地展开 + 结果区「过程」页签。
+ * 数据只来自主进程 aichat:process-list（元数据 + 脱敏摘要，无正文），
+ * 渲染层不拼路径、不读文件，纯展示。切换会话 / 回退后重新拉取。
+ * ------------------------------------------------------------------------- */
+async function loadAiProcess(convId, force) {
+  const id = String(convId || aiChatActiveId || '');
+  if (!id) return [];
+  if (!force && aiProcessLoadedFor === id) return aiProcessTurns;
+  const api = window.omnibox?.aiChatProcessList;
+  if (typeof api !== 'function') return aiProcessTurns;
+  try {
+    const r = await api(id);
+    aiProcessLoadedFor = id;
+    aiProcessTurns = r && r.ok !== false && Array.isArray(r.turns) ? r.turns : [];
+  } catch (_) {
+    aiProcessLoadedFor = id;
+    aiProcessTurns = [];
+  }
+  return aiProcessTurns;
+}
+
+function invalidateAiProcess() {
+  aiProcessLoadedFor = '';
+  aiProcessTurns = [];
+}
+
+/** 由一条 turn 记录构建时间线节点（气泡展开与结果区页签共用） */
+function buildAiProcessTimeline(rec, compact) {
+  const wrap = document.createElement('div');
+  wrap.className = 'ai-proc' + (compact ? ' ai-proc--compact' : '');
+  if (!rec) return wrap;
+  const head = document.createElement('div');
+  head.className = 'ai-proc__head';
+  const state = String(rec.status || 'done');
+  const stateText = state === 'error' ? '失败' : state === 'abort' ? '已停止' : '完成';
+  head.innerHTML =
+    '<b>工作过程</b>' +
+    '<span class="ai-proc__state ' + (state === 'done' ? 'ok' : 'fail') + '">' + stateText + '</span>' +
+    '<span class="ai-proc__count">' +
+    (Array.isArray(rec.steps) ? rec.steps.length : 0) + ' 步 · ' +
+    (Array.isArray(rec.artifactIds) ? rec.artifactIds.length : 0) + ' 产物</span>';
+  wrap.appendChild(head);
+
+  if (Array.isArray(rec.plan) && rec.plan.length) {
+    const sec = document.createElement('div');
+    sec.className = 'ai-proc__sec';
+    sec.innerHTML = '<div class="ai-proc__label">计划</div>';
+    const ol = document.createElement('ol');
+    ol.className = 'ai-proc__plan';
+    for (const step of rec.plan) {
+      const li = document.createElement('li');
+      li.textContent = String(step).slice(0, 60);
+      ol.appendChild(li);
+    }
+    sec.appendChild(ol);
+    wrap.appendChild(sec);
+  }
+
+  if (Array.isArray(rec.steps) && rec.steps.length) {
+    const sec = document.createElement('div');
+    sec.className = 'ai-proc__sec';
+    sec.innerHTML = '<div class="ai-proc__label">执行轨迹</div>';
+    const ol = document.createElement('ol');
+    ol.className = 'ai-proc__steps';
+    for (const s of rec.steps) {
+      const li = document.createElement('li');
+      const ok = s && s.ok !== false;
+      li.className = 'ai-proc__step' + (ok ? ' is-ok' : ' is-fail');
+      const tool = String(s?.tool || '工具').slice(0, 24);
+      const ms = Math.max(0, Number(s?.ms) || 0);
+      const code = String(s?.code || 'OK').slice(0, 16);
+      const line = document.createElement('div');
+      line.className = 'ai-proc__step-line';
+      line.textContent =
+        (ok ? '✓ ' : '✗ ') + tool + ' · ' + ms + 'ms · ' + code +
+        (s?.cached ? ' · 缓存' : '') +
+        (s?.target ? ' · ' + String(s.target).slice(0, 40) : '');
+      li.appendChild(line);
+
+      // W1：正文已落盘，每步可展开看参数与返回结果全文
+      const argText = String(s?.argText || '');
+      const resultText = String(s?.resultText || '');
+      if (argText || resultText) {
+        const detail = document.createElement('div');
+        detail.className = 'ai-proc__step-detail';
+        detail.hidden = true;
+        if (argText) {
+          const a = document.createElement('div');
+          a.className = 'ai-proc__kv';
+          const k = document.createElement('span');
+          k.className = 'ai-proc__kv-k';
+          k.textContent = '参数';
+          const v = document.createElement('pre');
+          v.className = 'ai-proc__kv-v';
+          v.textContent = argText;
+          a.appendChild(k); a.appendChild(v); detail.appendChild(a);
+        }
+        if (resultText) {
+          const r = document.createElement('div');
+          r.className = 'ai-proc__kv';
+          const k = document.createElement('span');
+          k.className = 'ai-proc__kv-k';
+          k.textContent = '返回';
+          const v = document.createElement('pre');
+          v.className = 'ai-proc__kv-v';
+          v.textContent = resultText;
+          r.appendChild(k); r.appendChild(v); detail.appendChild(r);
+        }
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'ai-proc__step-toggle';
+        toggle.textContent = '展开详情';
+        toggle.setAttribute('aria-expanded', 'false');
+        toggle.addEventListener('click', (e) => {
+          e.stopPropagation();
+          detail.hidden = !detail.hidden;
+          const open = !detail.hidden;
+          toggle.textContent = open ? '收起详情' : '展开详情';
+          toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+        });
+        line.appendChild(toggle);
+        li.appendChild(detail);
+      }
+      li.title = '第 ' + (Number(s?.round) || 0) + ' 轮 · 返回 ' + (Number(s?.chars) || 0) + ' 字';
+      ol.appendChild(li);
+    }
+    sec.appendChild(ol);
+    wrap.appendChild(sec);
+  }
+
+  if (rec.reasoning) {
+    const sec = document.createElement('div');
+    sec.className = 'ai-proc__sec';
+    const label = document.createElement('div');
+    label.className = 'ai-proc__label';
+    label.textContent = '思考过程（脱敏）';
+    const full = String(rec.reasoning);
+    const body = document.createElement('div');
+    body.className = 'ai-proc__reason';
+    const PREVIEW = 240;
+    if (full.length > PREVIEW) {
+      body.textContent = full.slice(0, PREVIEW) + '…';
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'ai-proc__reason-toggle';
+      toggle.textContent = '展开全部思考';
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const open = toggle.getAttribute('aria-expanded') !== 'true';
+        body.textContent = open ? full : full.slice(0, PREVIEW) + '…';
+        toggle.textContent = open ? '收起思考' : '展开全部思考';
+        toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      });
+      sec.appendChild(label);
+      sec.appendChild(body);
+      sec.appendChild(toggle);
+    } else {
+      body.textContent = full;
+      sec.appendChild(label);
+      sec.appendChild(body);
+    }
+    wrap.appendChild(sec);
+  }
+
+  if (Array.isArray(rec.artifactIds) && rec.artifactIds.length) {
+    const sec = document.createElement('div');
+    sec.className = 'ai-proc__sec';
+    sec.innerHTML = '<div class="ai-proc__label">本次产物</div>';
+    const box = document.createElement('div');
+    box.className = 'ai-proc__arts';
+    for (const id of rec.artifactIds.slice(0, 8)) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'ai-ext-item__btn';
+      b.textContent = '产物 ' + String(id).slice(0, 10);
+      b.title = '在结果区查看产物';
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void jumpToAiArtifactPanel();
+      });
+      box.appendChild(b);
+    }
+    sec.appendChild(box);
+    wrap.appendChild(sec);
+  }
+
+  if (!wrap.childNodes.length) {
+    wrap.textContent = '本轮没有记录到工作轨迹（纯对话或未开工作模式）。';
+  }
+  return wrap;
+}
+
+/** 气泡就地展开：点按钮时按 entry.turnId 取本轮记录，插在回答操作栏后 */
+async function toggleAiProcessInline(btn, entry, anchor) {
+  // P1：低频动作收进「⋯」菜单后，菜单项点击即被移除；用仍挂在 DOM 上的
+  // 锚点（更多按钮）定位宿主气泡。不传 anchor 时沿用原按钮，兼容旧调用。
+  const host = (anchor || btn)?.closest('.rt-bubble-main');
+  if (!host) return;
+  const existing = host.querySelector('.ai-proc-inline');
+  if (existing) {
+    existing.remove();
+    btn.classList.remove('on');
+    btn.setAttribute('aria-expanded', 'false');
+    return;
+  }
+  btn.classList.add('on');
+  btn.setAttribute('aria-expanded', 'true');
+  const panel = document.createElement('div');
+  panel.className = 'ai-proc-inline';
+  panel.textContent = '读取工作过程…';
+  host.appendChild(panel);
+  const turns = await loadAiProcess(aiChatActiveId);
+  const rec = turns.find((t) => t && String(t.turnId) === String(entry.turnId));
+  panel.textContent = '';
+  panel.appendChild(buildAiProcessTimeline(rec || null, true));
+  if (typeof replayAiPaneFade === 'function') replayAiPaneFade(panel);
+}
+
+/** 结果区「过程」页签：列出当前任务全部有轨迹的轮次 */
+async function renderAiProcessPanel() {
+  const box = $('aiProcessPanel');
+  if (!box) return;
+  box.textContent = '读取本任务工作过程…';
+  const turns = await loadAiProcess(aiChatActiveId, true);
+  box.textContent = '';
+  const head = document.createElement('div');
+  head.className = 'ai-ext-head';
+  head.innerHTML = '<b>工作过程</b><span class="ai-ext-badge">' + turns.length + '</span>' +
+    '<span class="ai-foot-grow"></span><small>仅本任务 · 脱敏摘要</small>';
+  box.appendChild(head);
+  if (!turns.length) {
+    const empty = document.createElement('div');
+    empty.className = 'ai-ext-empty';
+    empty.textContent = '本任务还没有过程记录。从本次更新开始，工作模式下每轮都会记录计划、工具轨迹、推理摘要与产物。';
+    box.appendChild(empty);
+    return;
+  }
+  for (const rec of turns) {
+    const item = document.createElement('div');
+    item.className = 'ai-proc-item';
+    const when = new Date(Number(rec.at) || Date.now());
+    const stamp = Number.isFinite(when.getTime())
+      ? when.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+      : '';
+    item.appendChild(buildAiProcessTimeline(rec, false));
+    const t = item.querySelector('.ai-proc__head');
+    if (t) {
+      const time = document.createElement('span');
+      time.className = 'ai-proc__time';
+      time.textContent = stamp;
+      t.appendChild(time);
+    }
+    box.appendChild(item);
+  }
+}
+
 /**
  * docgen：回答导出按钮 → md / docx / pdf。
  * 默认写进已选的 AI 工作空间；「另存为…」先经系统保存对话框再写。
@@ -17003,7 +17846,7 @@ function buildAiDocExportBtn(text, entry) {
       toast('当前环境不支持文档导出');
       return;
     }
-    const q = findAiQuestionBefore(entry);
+    const q = entry.question || findAiQuestionBefore(entry);
     const title = String(q || 'AI 回答').replace(/\s+/g, ' ').trim().slice(0, 48) || 'AI 回答';
     const tags = (Array.isArray(entry?.sources) ? entry.sources : [])
       .map((s) => String(s?.url || '').trim())
@@ -17071,15 +17914,17 @@ function buildAiAnswerExtras(entry) {
   box.className = 'ai-answer-extras';
   const acts = document.createElement('div');
   acts.className = 'ai-msg-actions';
-  const mkAct = (label, title, onClick) => {
+  // P1：data-tip 供即时 tooltip；append=false 用于创建暂不挂到操作栏的低频按钮
+  const mkAct = (label, title, onClick, append) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.className = 'ai-msg-act';
     b.textContent = label;
     b.title = title;
+    b.dataset.tip = title;
     b.setAttribute('aria-label', title);
     b.addEventListener('click', onClick);
-    acts.appendChild(b);
+    if (append !== false) acts.appendChild(b);
     return b;
   };
   const copyBtn = mkAct('⧉', '复制回答', async () => {
@@ -17103,6 +17948,14 @@ function buildAiAnswerExtras(entry) {
     }
   });
   acts.appendChild(buildAiDocExportBtn(text, entry));
+  // P1：过程 / 朗读属低频动作，收进「⋯」二级菜单，减少操作栏横向噪音。
+  // P8：本轮有 turnId 才给过程入口（历史旧轮次没有记录，不显示空菜单项）。
+  let procBtn = null;
+  if (entry.turnId) {
+    procBtn = mkAct('⌁', '查看工作过程', () => {}, false);
+    procBtn.classList.add('ai-proc-btn');
+    procBtn.setAttribute('aria-expanded', 'false');
+  }
   const idx = aiChatLog.indexOf(entry);
   const voteKey = 'mb-ai-vote:' + (aiChatActiveId || 'start') + ':' + (idx >= 0 ? idx : text.slice(0, 24));
   let vote = '';
@@ -17141,11 +17994,52 @@ function buildAiAnswerExtras(entry) {
     synth.speak(u);
     speaking = true;
     readBtn.textContent = '🔇';
+  }, false);
+
+  // P1：「⋯」二级菜单——菜单项点击即被移除，宿主定位靠 moreBtn 锚点传给过程展开
+  let moreMenu = null;
+  const closeMore = () => {
+    if (moreMenu) { moreMenu.remove(); moreMenu = null; }
+    moreBtn.setAttribute('aria-expanded', 'false');
+  };
+  const addMoreItem = (label, title, onClick) => {
+    const it = document.createElement('button');
+    it.type = 'button';
+    it.textContent = label + '  ' + title;
+    it.title = title;
+    it.setAttribute('aria-label', title);
+    it.addEventListener('click', (ev) => { ev.stopPropagation(); closeMore(); onClick(); });
+    moreMenu.appendChild(it);
+    return it;
+  };
+  const moreBtn = mkAct('⋯', '更多操作', (ev) => {
+    ev.stopPropagation();
+    if (moreMenu) { closeMore(); return; }
+    moreMenu = document.createElement('div');
+    moreMenu.className = 'ai-more-menu';
+    moreBtn.setAttribute('aria-expanded', 'true');
+    acts.appendChild(moreMenu);
+    if (procBtn) addMoreItem('⌁', '查看工作过程', () => void toggleAiProcessInline(procBtn, entry, moreBtn));
+    addMoreItem('🔊', speaking ? '停止朗读' : '朗读回答', () => readBtn.click());
   });
   box.appendChild(acts);
+  // L5：交付文档卡片只挂到最后一条 AI 回答，避免每轮重复拉产物区。
+  // 判断条件与 renderAiChatLog 顺序一致（末尾的 AI 回答），异步填充交给 renderAiDeliverables。
+  if (typeof aiArtifactSource === 'function' && entry?._deliver) {
+    const dl = document.createElement('div');
+    dl.className = 'ai-deliverables';
+    dl.dataset.deliverables = '1';
+    dl.innerHTML = '<div class="ai-deliverables__hd">本任务交付文档</div><div class="ai-deliverables__list">读取中…</div>';
+    box.appendChild(dl);
+  }
+  const followHd = document.createElement('div');
+  followHd.className = 'ai-followups-hd';
+  followHd.textContent = '接着问';
+  box.appendChild(followHd);
   const follow = document.createElement('div');
   follow.className = 'ai-followups';
-  for (const q of buildAiFollowUps(findAiQuestionBefore(entry), text)) {
+  // P1：优先用落定时固化的本轮问题，避免多轮里取到早期的「你好」
+  for (const q of buildAiFollowUps(entry.question || findAiQuestionBefore(entry), text)) {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = q + ' ↗';
@@ -17789,9 +18683,67 @@ function aiArtifactSource(it) {
 function aiArtifactVersionCount(it) {
   return Math.max(1, Number(it?.versions?.length) || Number(it?.versionCount) || 1);
 }
+/** L5：给最后一条已落定的 AI 回答打稳定标记，交付卡片只挂这一条 */
+function syncLastAiMark() {
+  let last = null;
+  for (const e of aiChatLog) {
+    if (!e || e === aiChatStreamEntry || e.kind !== 'ai' || !String(e.text || '').trim()) continue;
+    last = e;
+  }
+  for (const e of aiChatLog) if (e) delete e._deliver;
+  if (last) last._deliver = true;
+  return last;
+}
+/** L5：异步把本任务产物填进回答下方的交付卡片；无产物时隐藏整块。 */
+async function renderAiDeliverables() {
+  const host = document.querySelector('.ai-deliverables[data-deliverables="1"]');
+  if (!host) return;
+  const listEl = host.querySelector('.ai-deliverables__list');
+  if (!listEl) return;
+  const api = window.omnibox?.aiChatArtifactList;
+  if (typeof api !== 'function') { host.hidden = true; return; }
+  try {
+    const r = await api(aiChatActiveId);
+    const items = Array.isArray(r?.items) ? r.items.filter((x) => x && x.id) : [];
+    if (!items.length) { host.hidden = true; return; }
+    host.hidden = false;
+    listEl.textContent = '';
+    for (const it of items) {
+      const card = document.createElement('span');
+      card.className = 'ai-deliverable';
+      const name = document.createElement('span');
+      name.className = 'ai-deliverable__name';
+      name.textContent = String(it.title || it.fileName || it.id);
+      name.title = name.textContent;
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'ai-deliverable__act';
+      open.textContent = '打开';
+      open.title = '打开原文件';
+      open.addEventListener('click', (e) => { e.stopPropagation(); void openArtifactFile(String(it.id)); });
+      const prev = document.createElement('button');
+      prev.type = 'button';
+      prev.className = 'ai-deliverable__act';
+      prev.textContent = '预览';
+      prev.title = '在结果区预览';
+      prev.addEventListener('click', (e) => { e.stopPropagation(); void revealExportedDocument(String(it.id)); });
+      card.append(name, open, prev);
+      listEl.appendChild(card);
+    }
+  } catch (_) {
+    host.hidden = true;
+  }
+}
 /** P3-A2：二进制产物只有文本摘要，动作走主进程文件登记 */
 function aiBinaryArtifact(it) {
-  return /^doc_save:(xlsx|pptx)$/.test(aiArtifactSource(it));
+  const src = aiArtifactSource(it);
+  // P3-A2 原有：doc_save 的 xlsx/pptx；W3 扩展：doc_export 导出的全部格式都
+  // 已在主进程 attachBinaryFile 登记本体，应提供「打开」按钮把文件直接给用户。
+  // doc_save 的 md/docx/pdf 产物 source 为裸 "doc_save"（docArtifactProjection 只给
+  // xlsx/pptx 加后缀），它们都在主进程 attachBinaryFile 登记了原文件，应一样提供「打开」。
+  return src === 'doc_save'
+    || /^doc_save:(xlsx|pptx)$/.test(src)
+    || /^doc_export:(md|docx|pdf|xlsx|pptx)$/.test(src);
 }
 
 async function renderAiArtifactPanel() {
@@ -17824,8 +18776,12 @@ async function renderAiArtifactPanel() {
     head.innerHTML =
       '<b>产物与变更</b><span class="ai-ext-badge">' + shown.length + '</span>' +
       '<span class="ai-foot-grow"></span>' +
-      '<small>仅本任务 · 不跨对话</small>';
+      '<small>仅本任务 · 不跨对话</small>' +
+      '<button type="button" class="ai-artifact-float-close" data-ai-artifact-float-close title="关闭产物与变更" aria-label="关闭产物与变更">×</button>';
     box.appendChild(head);
+    // L8：面板是动态渲染的，顶层 wire 时节点尚未存在——在此（每次 render 后）补绑，函数内幂等
+    if (typeof aiArtifactWireFloat === 'function') aiArtifactWireFloat();
+    if (typeof aiArtifactFloatApply === 'function') aiArtifactFloatApply();
     const tabs = document.createElement('div');
     tabs.className = 'ai-artifact__tabs';
     for (const [key, label] of [['artifacts', '产物'], ['changes', '变更']]) {
@@ -17836,6 +18792,10 @@ async function renderAiArtifactPanel() {
       b.textContent = label;
       tabs.appendChild(b);
     }
+    const ink = document.createElement('i');
+    ink.className = 'ai-seg-ink';
+    ink.setAttribute('aria-hidden', 'true');
+    tabs.appendChild(ink);
     box.appendChild(tabs);
     const list = document.createElement('div');
     list.className = 'ai-artifact__list';
@@ -17877,9 +18837,13 @@ async function renderAiArtifactPanel() {
       if (binary) {
         const open = document.createElement('button');
         open.type = 'button';
-        open.dataset.artifactOpenFolder = String(it.id || '');
-        open.textContent = '打开文件夹';
-        actions.appendChild(open);
+        open.dataset.artifactOpen = String(it.id || '');
+        open.textContent = '打开';
+        const folder = document.createElement('button');
+        folder.type = 'button';
+        folder.dataset.artifactOpenFolder = String(it.id || '');
+        folder.textContent = '打开文件夹';
+        actions.append(open, folder);
       }
       if (aiArtifactTab === 'changes') {
         for (const [action, label] of [['accept', '接受'], ['reject', '拒绝']]) {
@@ -17900,7 +18864,7 @@ async function renderAiArtifactPanel() {
       list.appendChild(row);
     }
     box.appendChild(list);
-    const preview = document.createElement('pre');
+    const preview = document.createElement('div');
     preview.className = 'ai-artifact__preview';
     preview.id = 'aiArtifactPreview';
     preview.hidden = true;
@@ -17909,32 +18873,581 @@ async function renderAiArtifactPanel() {
     foot.className = 'ai-artifact__foot';
     foot.textContent = '接受 / 拒绝只改产物验收状态；文件回退请走对话里的「回退」入口。';
     box.appendChild(foot);
+    // P5：DOM 刚重建，墨条即时定位（不播位移动画），列表播一次淡入
+    syncAiSegInk(tabs, true);
+    replayAiPaneFade(list);
+    // P7：面板每次重建都把文件视图挂回来，状态存在 aiFileView 里不随 DOM 丢失
+    mountAiFileView(box);
   } catch (e) {
     box.textContent = '产物读取失败：' + (e?.message || e);
   }
 }
 
+/* ---- L7：产物预览浮层（可拖拽 / 缩放 / 记忆位置尺寸） -------------------
+   独立于 #modalRoot：后者被权限提示 / 通用弹窗 / 保险库共用，会被互相清空。
+   浮层只负责「壳」：搬运结果区已有的 #aiArtifactPreview 节点进 body，渲染仍复用 L6。
+   位置尺寸以 CSS 像素（= DIP）存 localStorage，打开时钳制进当前视口，避免拔屏后跑飞。 */
+const AI_PREVIEW_FRAME_KEY = 'mini-browser.ai-preview-frame.v1';
+const AI_PREVIEW_MIN_W = 360;
+const AI_PREVIEW_MIN_H = 260;
+
+function aiPreviewViewport() {
+  return { vw: window.innerWidth || 1280, vh: window.innerHeight || 800 };
+}
+/** 默认帧：居中，最大 1120×780，四周留 40px */
+function aiPreviewDefaultFrame() {
+  const { vw, vh } = aiPreviewViewport();
+  const w = Math.max(AI_PREVIEW_MIN_W, Math.min(1120, vw - 80));
+  const h = Math.max(AI_PREVIEW_MIN_H, Math.min(780, vh - 80));
+  return { x: Math.round((vw - w) / 2), y: Math.round((vh - h) / 2), w, h };
+}
+/** 钳制：整窗必须完整落在视口内（WorkBuddy 口径），且不小于最小尺寸 */
+function aiPreviewClampFrame(f) {
+  const { vw, vh } = aiPreviewViewport();
+  const w = Math.max(AI_PREVIEW_MIN_W, Math.min(Math.round(f.w || 0), vw - 16));
+  const h = Math.max(AI_PREVIEW_MIN_H, Math.min(Math.round(f.h || 0), vh - 16));
+  const x = Math.max(0, Math.min(Math.round(f.x || 0), vw - w));
+  const y = Math.max(0, Math.min(Math.round(f.y || 0), vh - h));
+  return { x, y, w, h };
+}
+function aiPreviewLoadFrame() {
+  try {
+    const f = JSON.parse(localStorage.getItem(AI_PREVIEW_FRAME_KEY) || 'null');
+    if (f && ['x', 'y', 'w', 'h'].every((k) => typeof f[k] === 'number' && isFinite(f[k])))
+      return aiPreviewClampFrame(f);
+  } catch (_) { /* 坏配置降级为默认 */ }
+  return aiPreviewDefaultFrame();
+}
+function aiPreviewSaveFrame(f) {
+  try { localStorage.setItem(AI_PREVIEW_FRAME_KEY, JSON.stringify(f)); } catch (_) {}
+}
+let aiPreviewFrame = null;
+let aiPreviewReturnHost = null; // 预览节点被搬走前的父节点，关闭时归位
+
+function aiPreviewApplyFrame() {
+  const win = $('aiPreviewWin');
+  if (!win || !aiPreviewFrame) return;
+  const f = aiPreviewFrame;
+  win.style.left = f.x + 'px';
+  win.style.top = f.y + 'px';
+  win.style.width = f.w + 'px';
+  win.style.height = f.h + 'px';
+}
+function aiPreviewSetTitle(text) {
+  const t = $('aiPreviewTitle');
+  if (t) t.textContent = String(text || '产物预览');
+}
+/** 打开浮层并把结果区的预览节点搬进来；重复打开只搬运一次 */
+function openAiPreviewFloat() {
+  const root = $('aiPreviewRoot');
+  const body = $('aiPreviewBody');
+  const pane = $('aiArtifactPreview');
+  if (!root || !body || !pane) return false;
+  if (pane.parentElement !== body) {
+    aiPreviewReturnHost = pane.parentElement;
+    body.appendChild(pane); // move，渲染逻辑与事件监听随节点一起带走
+  }
+  pane.hidden = false;
+  aiPreviewFrame = aiPreviewLoadFrame();
+  aiPreviewApplyFrame();
+  root.hidden = false;
+  if (typeof applyContentViewLayout === 'function') applyContentViewLayout();
+  return true;
+}
+/** 关闭浮层：节点归位到结果区，L6 探针与结果区仍可访问 */
+function closeAiPreviewFloat() {
+  const root = $('aiPreviewRoot');
+  if (!root || root.hidden) return;
+  const pane = $('aiArtifactPreview');
+  const body = $('aiPreviewBody');
+  if (pane && body && pane.parentElement === body) {
+    const host = aiPreviewReturnHost;
+    if (host && host.isConnected) host.appendChild(pane);
+    else {
+      const panel = $('aiArtifactPanel');
+      if (panel) panel.appendChild(pane);
+    }
+    pane.hidden = true;
+  }
+  aiPreviewReturnHost = null;
+  root.hidden = true;
+  if (typeof applyContentViewLayout === 'function') applyContentViewLayout();
+}
+function aiPreviewResetFrame() {
+  aiPreviewFrame = aiPreviewDefaultFrame();
+  aiPreviewSaveFrame(aiPreviewFrame);
+  aiPreviewApplyFrame();
+}
+/** 标题栏拖拽 + 右下角缩放：pointer 事件统一处理，move 只改样式、up 才落盘 */
+function aiPreviewWireDragResize() {
+  const bar = $('aiPreviewBar');
+  const handle = $('aiPreviewResize');
+  const win = $('aiPreviewWin');
+  const root = $('aiPreviewRoot');
+  if (!bar || !handle || !win || !root) return;
+
+  const start = (ev, kind) => {
+    if (kind === 'move' && ev.target.closest('button')) return;
+    if (!aiPreviewFrame) aiPreviewFrame = aiPreviewLoadFrame();
+    ev.preventDefault();
+    const origin = { ...aiPreviewFrame };
+    const px = ev.clientX;
+    const py = ev.clientY;
+    try { (kind === 'move' ? bar : handle).setPointerCapture(ev.pointerId); } catch (_) {}
+    const onMove = (e) => {
+      const dx = e.clientX - px;
+      const dy = e.clientY - py;
+      aiPreviewFrame = kind === 'move'
+        ? aiPreviewClampFrame({ ...origin, x: origin.x + dx, y: origin.y + dy })
+        : aiPreviewClampFrame({ ...origin, w: origin.w + dx, h: origin.h + dy });
+      aiPreviewApplyFrame();
+    };
+    const onUp = () => {
+      off();
+      aiPreviewSaveFrame(aiPreviewFrame); // 仅松手落盘，拖动中不写 localStorage
+    };
+    const off = () => {
+      bar.removeEventListener('pointermove', onMove);
+      bar.removeEventListener('pointerup', onUp);
+      bar.removeEventListener('pointercancel', onUp);
+      handle.removeEventListener('pointermove', onMove);
+      handle.removeEventListener('pointerup', onUp);
+      handle.removeEventListener('pointercancel', onUp);
+    };
+    const target = kind === 'move' ? bar : handle;
+    target.addEventListener('pointermove', onMove);
+    target.addEventListener('pointerup', onUp);
+    target.addEventListener('pointercancel', onUp);
+  };
+  bar.addEventListener('pointerdown', (e) => start(e, 'move'));
+  handle.addEventListener('pointerdown', (e) => start(e, 'resize'));
+  bar.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) aiPreviewResetFrame(); });
+
+  $('aiPreviewClose')?.addEventListener('click', closeAiPreviewFloat);
+  $('aiPreviewReset')?.addEventListener('click', aiPreviewResetFrame);
+  root.addEventListener('click', (e) => { if (e.target === root) closeAiPreviewFloat(); });
+}
+aiPreviewWireDragResize();
+
+/* ==================== L8 · 浮层态「产物与变更」面板可拖动 / 头部关闭 ====================
+   复用 L7 的钳制 + 松手落盘口径。仅作用于浮层态（data-dock!=='on'）；
+   停靠三列态是布局列（有自己的 × 关闭），不参与拖动与位置记忆。 */
+const AI_ARTIFACT_FLOAT_KEY = 'mini-browser.ai-artifact-float.v1';
+let aiArtifactDragFrame = null; // 拖动中的帧，仅 pointerup 落盘
+
+function aiArtifactFloatDocked() {
+  return $('aiResultDock')?.dataset.dock === 'on';
+}
+/** 浮层态面板相对 .ai-shell 的默认右下角位置（用 right/bottom 交给 CSS，返回 null 表示不覆盖 inline） */
+function aiArtifactFloatViewport() {
+  const shell = document.querySelector('.ai-shell');
+  return shell ? { w: shell.clientWidth || 0, h: shell.clientHeight || 0 } : { w: 0, h: 0 };
+}
+function aiArtifactFloatClamp(f) {
+  const { w: vw, h: vh } = aiArtifactFloatViewport();
+  const panel = $('aiArtifactPanel');
+  const pw = (panel && panel.offsetWidth) || 440;
+  const ph = (panel && panel.offsetHeight) || 200;
+  const right = Math.max(8, vw - pw - 8);
+  const bottom = Math.max(8, vh - ph - 8);
+  return {
+    left: Math.max(8, Math.min(Math.round(f.left || 0), right)),
+    top: Math.max(8, Math.min(Math.round(f.top || 0), bottom)),
+  };
+}
+function aiArtifactFloatDefault() {
+  const { w: vw, h: vh } = aiArtifactFloatViewport();
+  const panel = $('aiArtifactPanel');
+  const pw = (panel && panel.offsetWidth) || 440;
+  const ph = (panel && panel.offsetHeight) || 200;
+  const inputbar = document.querySelector('.ai-inputbar');
+  const barH = (inputbar && inputbar.offsetHeight) || 120;
+  return {
+    left: Math.max(8, vw - pw - 12),
+    top: Math.max(8, vh - ph - barH - 16),
+  };
+}
+function aiArtifactFloatLoad() {
+  try {
+    const f = JSON.parse(localStorage.getItem(AI_ARTIFACT_FLOAT_KEY) || 'null');
+    if (f && ['left', 'top'].every((k) => typeof f[k] === 'number' && isFinite(f[k])))
+      return aiArtifactFloatClamp(f);
+  } catch (_) {}
+  return null;
+}
+function aiArtifactFloatSave(f) {
+  try {
+    if (f) localStorage.setItem(AI_ARTIFACT_FLOAT_KEY, JSON.stringify(f));
+    else localStorage.removeItem(AI_ARTIFACT_FLOAT_KEY);
+  } catch (_) {}
+}
+/** 应用记忆帧：浮层态下把面板从 CSS 的 right/bottom 锚定改为 inline left/top；停靠态跳过 */
+function aiArtifactFloatApply() {
+  const panel = $('aiArtifactPanel');
+  if (!panel || aiArtifactFloatDocked()) return;
+  const f = aiArtifactFloatLoad();
+  if (!f) {
+    panel.style.left = '';
+    panel.style.top = '';
+    panel.style.right = '';
+    panel.style.bottom = '';
+    return;
+  }
+  panel.style.right = 'auto';
+  panel.style.bottom = 'auto';
+  panel.style.left = f.left + 'px';
+  panel.style.top = f.top + 'px';
+}
+/** 头部双击复位：清记忆并回到右下角默认锚定 */
+function aiArtifactFloatReset() {
+  aiArtifactFloatSave(null);
+  const panel = $('aiArtifactPanel');
+  if (!panel) return;
+  panel.style.left = '';
+  panel.style.top = '';
+  panel.style.right = '';
+  panel.style.bottom = '';
+}
+/** 浮层态关闭：与 ▤ 按钮 / 结果区 × 共用同一收起动作 */
+function closeAiArtifactFloat() {
+  const panel = $('aiArtifactPanel');
+  if (panel) panel.hidden = true;
+  const proc = $('aiProcessPanel');
+  if (proc) proc.hidden = true;
+  const toggle = $('aiArtifactToggle');
+  toggle?.setAttribute('aria-expanded', 'false');
+  toggle?.classList.remove('on');
+}
+/** 事件委托绑在静态容器（面板内容每次 render 重建，头部不能一次性绑） */
+let aiArtifactFloatWired = false;
+function aiArtifactWireFloat() {
+  if (aiArtifactFloatWired) return;
+  const panel = $('aiArtifactPanel');
+  if (!panel) return;
+  aiArtifactFloatWired = true;
+  panel.addEventListener('pointerdown', (e) => {
+    if (aiArtifactFloatDocked() || panel.hidden) return;
+    if (e.target.closest('button, a, input, [data-artifact-tab], [data-file-action], [data-artifact-action]')) return;
+    const head = e.target.closest('.ai-ext-head');
+    if (!head || head.parentElement !== panel) return;
+    e.preventDefault();
+    // 起点用面板当前实际位置（浮层态 absolute 相对 .ai-shell），避免拖动第一帧跳位
+    const base = (typeof panel.offsetLeft === 'number' && panel.offsetLeft !== 0)
+      ? { left: panel.offsetLeft, top: panel.offsetTop }
+      : (aiArtifactFloatLoad() || aiArtifactFloatDefault());
+    const px = e.clientX;
+    const py = e.clientY;
+    const origin = { ...base };
+    try { panel.setPointerCapture(e.pointerId); } catch (_) {}
+    const onMove = (ev) => {
+      const next = aiArtifactFloatClamp({ left: origin.left + ev.clientX - px, top: origin.top + ev.clientY - py });
+      panel.style.right = 'auto';
+      panel.style.bottom = 'auto';
+      panel.style.left = next.left + 'px';
+      panel.style.top = next.top + 'px';
+      aiArtifactDragFrame = next;
+    };
+    const onUp = () => {
+      panel.removeEventListener('pointermove', onMove);
+      panel.removeEventListener('pointerup', onUp);
+      panel.removeEventListener('pointercancel', onUp);
+      if (aiArtifactDragFrame) {
+        aiArtifactFloatSave(aiArtifactDragFrame);
+        aiArtifactDragFrame = null;
+      }
+    };
+    panel.addEventListener('pointermove', onMove);
+    panel.addEventListener('pointerup', onUp);
+    panel.addEventListener('pointercancel', onUp);
+  });
+  panel.addEventListener('dblclick', (e) => {
+    if (aiArtifactFloatDocked() || panel.hidden) return;
+    if (e.target.closest('button')) return;
+    const head = e.target.closest('.ai-ext-head');
+    if (!head || head.parentElement !== panel) return;
+    aiArtifactFloatReset();
+  });
+  panel.addEventListener('click', (e) => {
+    if (e.target.closest('[data-ai-artifact-float-close]')) {
+      if (aiArtifactFloatDocked()) return; // 停靠态不响应（布局列有自己的 ×）
+      e.stopPropagation();
+      closeAiArtifactFloat();
+    }
+  });
+}
+aiArtifactWireFloat();
+
+/** 富预览视图状态：每个产物记住当前是富文本还是原文 */
+const aiRichPreviewMode = Object.create(null); // id -> 'rich' | 'raw'
+
 async function previewAiArtifact(id) {
+  const opened = openAiPreviewFloat();
   const box = $('aiArtifactPreview');
   if (!box) return;
-  box.hidden = false;
+  if (!opened) box.hidden = false; // 浮层容器缺失时退回旧的内嵌行为
+  box.classList.add('ai-rich');
   box.textContent = '读取预览…';
   try {
-    const r = await window.omnibox.aiChatArtifactPreview(aiChatActiveId, id, 4000);
+    // 富预览：主进程已对全文做白名单渲染，limit 传大值让 content 也尽量全；
+    // html/full 字段由 artifacts.preview 直接给出，不再受 4000 字截断。
+    const r = await window.omnibox.aiChatArtifactPreview(aiChatActiveId, id, 200000);
     if (!r || r.ok === false) {
       box.textContent = '预览不可用：' + String(r?.code || r?.error || '未知错误');
       return;
     }
     const item = aiArtifactItems.find((x) => String(x.id) === String(id));
-    const banner = aiBinaryArtifact(item)
-      ? '二进制产物 · 以下为文本摘要，请用「另存文件」打开原文件\n\n'
-      : '';
-    box.textContent =
-      banner +
-      String(r.content || '') +
-      (r.truncated ? '\n\n…（已截断，请用「另存为」查看完整内容）' : '');
+    const hasFile = aiBinaryArtifact(item); // 有原文件登记 → 给「打开原文件」
+    const src = typeof aiArtifactSource === 'function' ? aiArtifactSource(item) : '';
+    const plainOnly = /^doc_(save|export):(xlsx|pptx)$/.test(src); // 只有摘要、无富文本正文
+    const mode = aiRichPreviewMode[String(id)] === 'raw' ? 'raw' : 'rich';
+    const hasHtml = !!r.html && !plainOnly;
+    const fullText = String(r.full ?? r.content ?? '');
+
+    box.textContent = '';
+    // 头部：标题 + 模式切换 + 打开原文件入口
+    const head = document.createElement('div');
+    head.className = 'ai-rich__head';
+    const title = document.createElement('b');
+    const docTitle = String(r.title || item?.title || '产物预览');
+    title.textContent = docTitle;
+    aiPreviewSetTitle(docTitle);
+    head.appendChild(title);
+    const grow = document.createElement('span');
+    grow.className = 'ai-foot-grow';
+    head.appendChild(grow);
+    if (hasHtml) {
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.textContent = mode === 'rich' ? '原文' : '富文本';
+      toggle.title = mode === 'rich' ? '查看原始 Markdown' : '查看富文本排版';
+      toggle.addEventListener('click', () => {
+        aiRichPreviewMode[String(id)] = mode === 'rich' ? 'raw' : 'rich';
+        void previewAiArtifact(id);
+      });
+      head.appendChild(toggle);
+    }
+    if (hasFile) {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.textContent = '打开原文件';
+      open.addEventListener('click', () => { void openArtifactFile(String(id)); });
+      head.appendChild(open);
+    }
+    box.appendChild(head);
+
+    const body = document.createElement('div');
+    body.className = 'ai-rich__body';
+    if (plainOnly) {
+      const tip = document.createElement('div');
+      tip.className = 'ai-rich__tip';
+      tip.textContent = '二进制产物 · 以下为文本摘要，请点「打开原文件」查看完整文档。';
+      body.appendChild(tip);
+      const pre = document.createElement('pre');
+      pre.className = 'ai-rich__raw';
+      pre.textContent = String(r.content || '') + (r.truncated ? '\n\n…（摘要已截断）' : '');
+      body.appendChild(pre);
+    } else if (hasHtml && mode === 'rich') {
+      // html 由主进程 renderRichHtml 先 escape 后仅生成白名单标签，无 script / 事件属性；
+      // CSP 禁 inline script，双重保障。
+      const rich = document.createElement('div');
+      rich.className = 'ai-rich__doc';
+      rich.innerHTML = String(r.html);
+      body.appendChild(rich);
+    } else {
+      const pre = document.createElement('pre');
+      pre.className = 'ai-rich__raw';
+      pre.textContent = fullText + (r.truncated ? '\n\n…（已截断，请用「另存为」查看完整内容）' : '');
+      body.appendChild(pre);
+    }
+    box.appendChild(body);
+    if (item && typeof syncAiSegInk === 'function') syncAiSegInk($('aiArtifactPanel')?.querySelector('.ai-artifact__tabs'), true);
   } catch (e) {
     box.textContent = '预览失败：' + (e?.message || e);
+  }
+}
+
+/* ---- P7：结果区文件预览 / 可编辑 ---------------------------------------
+   产物走原预览（内部记录无原文件路径）；已 @ 选中的本地文件走全文本通道，
+   编辑后写回原文件由主进程校验白名单、冲突、备份与原子替换。 */
+function aiFileNameOf(path) {
+  return String(path || '').split(/[\\/]/).pop() || String(path || '');
+}
+
+function mountAiFileView(box) {
+  if (!box || box.querySelector('#aiFileView')) return;
+  const host = document.createElement('div');
+  host.className = 'ai-file-view ai-pane-fade';
+  host.id = 'aiFileView';
+  host.hidden = true;
+  host.innerHTML =
+    '<div class="ai-file-view__head">' +
+    '<span class="ai-file-view__name"></span><small class="ai-file-view__meta"></small>' +
+    '<span class="ai-foot-grow"></span>' +
+    '<button type="button" data-file-action="edit">编辑</button>' +
+    '<button type="button" data-file-action="cancel" hidden>取消编辑</button>' +
+    '<button type="button" data-file-action="save" hidden>保存回原文件</button>' +
+    '<button type="button" data-file-action="close">关闭</button>' +
+    '</div>' +
+    '<div class="ai-file-view__body">' +
+    '<pre class="ai-file-view__read"></pre>' +
+    '<textarea class="ai-file-view__edit" id="aiFileEdit" spellcheck="false" aria-label="编辑本地文件内容" hidden></textarea>' +
+    '</div>' +
+    '<div class="ai-file-view__foot"></div>';
+  box.appendChild(host);
+  host.querySelector('#aiFileEdit')?.addEventListener('input', (e) => {
+    if (!aiFileView) return;
+    aiFileView.draft = e.target.value;
+    aiFileView.dirty = aiFileView.draft !== aiFileView.text;
+    const meta = host.querySelector('.ai-file-view__meta');
+    if (meta) meta.textContent = aiFileView.dirty ? '未保存改动' : '可编辑 · 写回前自动备份';
+  });
+  renderAiFileView();
+}
+
+function renderAiFileView() {
+  const host = $('aiFileView');
+  if (!host) return;
+  const st = aiFileView;
+  host.hidden = !st;
+  if (!st) return;
+  const nameEl = host.querySelector('.ai-file-view__name');
+  const metaEl = host.querySelector('.ai-file-view__meta');
+  const read = host.querySelector('.ai-file-view__read');
+  const edit = host.querySelector('#aiFileEdit');
+  const btn = (action) => host.querySelector('[data-file-action="' + action + '"]');
+  nameEl.textContent = st.name || aiFileNameOf(st.path);
+  nameEl.title = st.path;
+  metaEl.textContent = st.busy
+    ? '读取中…'
+    : st.error
+      ? '预览不可用'
+      : st.dirty
+        ? '未保存改动'
+        : '可编辑 · 写回前自动备份';
+  read.hidden = !!st.editing || !!st.error;
+  read.textContent = st.error || st.text || '';
+  edit.hidden = !st.editing || !!st.error;
+  if (st.editing && edit && edit.value !== (st.draft || '')) edit.value = st.draft || '';
+  btn('edit').hidden = !!st.editing || !!st.busy || !!st.error;
+  btn('cancel').hidden = !st.editing;
+  btn('save').hidden = !st.editing || !!st.busy;
+  btn('close').disabled = !!st.busy;
+  host.querySelector('.ai-file-view__foot').textContent = st.error ? st.error : st.path;
+}
+
+/** 确保结果区可见：停靠态直接复用；浮层态走原产物按钮打开，不改用户的 dock 偏好 */
+function ensureAiFilePanel() {
+  const panel = $('aiArtifactPanel');
+  if (!panel) return false;
+  if (panel.hidden) $('aiArtifactToggle')?.click();
+  return true;
+}
+
+async function openAiFileView(path) {
+  const ref = aiChatRefs.find((x) => x.path === path);
+  if (!ref) return;
+  if (ref.kind !== 'file') {
+    toast('文件夹暂不支持整夹编辑，请选择单个文件');
+    return;
+  }
+  if (typeof window.omnibox?.aiChatLocalReadFull !== 'function') {
+    toast('当前环境不支持本地文件编辑');
+    return;
+  }
+  if (!ensureAiFilePanel()) return;
+  aiFileView = {
+    path,
+    name: ref.name || aiFileNameOf(path),
+    text: '',
+    draft: '',
+    digest: '',
+    editing: false,
+    dirty: false,
+    busy: true,
+    error: '',
+  };
+  void renderAiArtifactPanel();
+  try {
+    const r = await window.omnibox.aiChatLocalReadFull(path);
+    if (aiFileView?.path !== path) return;
+    if (!r || r.ok === false) aiFileView.error = String(r?.error || r?.code || '读取失败');
+    else {
+      aiFileView.text = String(r.text || '');
+      aiFileView.draft = aiFileView.text;
+      aiFileView.digest = String(r.digest || '');
+    }
+  } catch (e) {
+    if (aiFileView?.path === path) aiFileView.error = String(e?.message || e);
+  }
+  if (aiFileView?.path === path) {
+    aiFileView.busy = false;
+    renderAiFileView();
+  }
+}
+
+async function saveAiFileView() {
+  const st = aiFileView;
+  const api = window.omnibox?.aiChatLocalWrite;
+  if (!st || !st.editing || st.busy) return;
+  if (typeof api !== 'function') {
+    toast('当前环境不支持写回原文件');
+    return;
+  }
+  const content = st.draft || '';
+  if (!window.confirm('写回原文件「' + (st.name || aiFileNameOf(st.path)) + '」？\n写前会自动备份，原路径不变。'))
+    return;
+  st.busy = true;
+  renderAiFileView();
+  try {
+    let r = await api({ path: st.path, content, expectDigest: st.digest });
+    if (r?.ok === false && r.code === 'SENSITIVE') {
+      if (!window.confirm(String(r.error || '内容含疑似密钥，确认仍要写回？'))) return;
+      r = await api({ path: st.path, content, expectDigest: st.digest, allowSensitive: true });
+    }
+    if (!r || r.ok === false) {
+      toast('保存失败：' + String(r?.error || r?.code || '未知错误'));
+      return;
+    }
+    // 写后重读，拿到新 digest，避免连续两次保存被误判为外部改动
+    const fresh = await window.omnibox.aiChatLocalReadFull(st.path);
+    if (fresh?.ok) {
+      st.text = String(fresh.text || '');
+      st.digest = String(fresh.digest || '');
+    } else {
+      st.text = content;
+    }
+    st.draft = st.text;
+    st.dirty = false;
+    st.editing = false;
+    toast('已写回原文件 · 备份：' + (r.backup || '已生成'));
+  } catch (e) {
+    toast('保存失败：' + (e?.message || e));
+  } finally {
+    st.busy = false;
+    renderAiFileView();
+  }
+}
+
+function handleAiFileAction(action) {
+  const st = aiFileView;
+  if (!st) return;
+  if (action === 'edit') {
+    if (st.busy || st.error) return;
+    st.editing = true;
+    st.draft = st.text;
+    renderAiFileView();
+    $('aiFileEdit')?.focus({ preventScroll: true });
+  } else if (action === 'cancel') {
+    st.editing = false;
+    st.draft = st.text;
+    st.dirty = false;
+    renderAiFileView();
+  } else if (action === 'save') {
+    void saveAiFileView();
+  } else if (action === 'close') {
+    if (st.dirty && !window.confirm('有未保存的改动，确定关闭并丢弃？')) return;
+    aiFileView = null;
+    renderAiFileView();
   }
 }
 
@@ -18004,6 +19517,23 @@ async function openArtifactFolder(id) {
     const r = await api.aiArtifactOpenFolder(aiChatActiveId, id);
     if (!r) return;
     if (r.ok === false) toast('打开失败：' + String(r.code || r.error || '未知原因'));
+  } catch (e) {
+    toast('打开失败：' + (e?.message || e));
+  }
+}
+
+/** 用系统默认程序打开产物原文件（文档生成后「直接发给我」的打开入口） */
+async function openArtifactFile(id) {
+  try {
+    const api = window.omnibox;
+    if (typeof api?.aiArtifactOpen !== 'function') {
+      toast('当前环境不支持打开文档');
+      return;
+    }
+    const r = await api.aiArtifactOpen(aiChatActiveId, id);
+    if (!r) return;
+    if (r.ok === false) toast('打开失败：' + String(r.code || r.error || '未知原因'));
+    else toast('已打开 ' + String(r.name || '文档'));
   } catch (e) {
     toast('打开失败：' + (e?.message || e));
   }
@@ -18189,6 +19719,8 @@ function openAiSearch() {
   closeAiSidePanels();
   panel.hidden = false;
   $('aiSearchToggle')?.classList.add('on');
+  // P5：面板从 hidden 变为可见后再定位墨条，否则 offsetWidth 为 0
+  syncAiSegInk($('aiSearchTabs'), true);
   const input = $('aiSearchInput');
   if (input) {
     input.value = '';
@@ -18332,6 +19864,8 @@ function bindAiSearch() {
     $('aiSearchTabs').querySelectorAll('[data-ai-search-scope]').forEach((t) => {
       t.classList.toggle('on', t === tab);
     });
+    syncAiSegInk(tab.parentElement);
+    replayAiPaneFade($('aiSearchList'));
     void runAiSearch($('aiSearchInput')?.value || '');
   });
   const input = $('aiSearchInput');
@@ -18371,17 +19905,35 @@ function bindAiSearch() {
 }
 
 function closeAiSidePanels(keepId) {
+  // P1：打开任一浮层时收起「更多」，避免两层浮层叠在一起
+  const moreBox = $('aiFootMore');
+  if (moreBox && !moreBox.hidden) {
+    moreBox.hidden = true;
+    $('aiFootMoreToggle')?.setAttribute('aria-expanded', 'false');
+    $('aiFootMoreToggle')?.classList.remove('on');
+  }
+  // P4：头部「⋯」（压缩/清空）同样随浮层开合收起
+  const headMoreBox = $('aiHeadMore');
+  if (headMoreBox && !headMoreBox.hidden) {
+    headMoreBox.hidden = true;
+    $('aiHeadMoreToggle')?.setAttribute('aria-expanded', 'false');
+    $('aiHeadMoreToggle')?.classList.remove('on');
+  }
   const panels = [
     ['aiExtPanel', 'aiExtToggle'],
     ['aiMemoryPanel', 'aiMemoryToggle'],
     ['aiAutoPanel', 'aiAutoToggle'],
     ['aiUsagePanel', 'aiUsageToggle'],
     ['aiArtifactPanel', 'aiArtifactToggle'],
+    ['aiProcessPanel', 'aiArtifactToggle'],
     ['aiSkillPanel', 'aiSkillToggle'],
     ['aiPersonaPanel', 'aiPersonaToggle'],
   ];
+  // P3：停靠态下产物面板是常驻第三栏，不是浮层——其它浮层开合不得把它 hidden 掉
+  const resultDocked = $('aiResultDock')?.dataset.dock === 'on';
   for (const [panelId, toggleId] of panels) {
     if (panelId === keepId) continue;
+    if (resultDocked && (panelId === 'aiArtifactPanel' || panelId === 'aiProcessPanel')) continue;
     const box = $(panelId);
     if (!box || box.hidden) continue;
     box.hidden = true;
@@ -18598,6 +20150,18 @@ function jumpToAiArtifactPanel() {
   }
   if (typeof box.scrollIntoView === 'function')
     box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+/** W3：文档生成后自动切到结果区产物页签，展开该文档预览（「直接把文档给你」）。 */
+async function revealExportedDocument(id) {
+  const tab = document.querySelector('[data-dock-tab="artifact"]');
+  if (tab && typeof tab.click === 'function') tab.click();
+  jumpToAiArtifactPanel();
+  await renderAiArtifactPanel();
+  if (id && typeof previewAiArtifact === 'function') {
+    // 列表刚重建，等一帧让预览节点挂载
+    setTimeout(() => { void previewAiArtifact(id); }, 0);
+  }
 }
 
 /** P2-B：对话动作条「查看定时任务」——只打开面板，不改任何任务状态。 */
@@ -19361,10 +20925,11 @@ function syncAiChatComposer() {
   }
   const pauseBtn = $('aiChatPause');
   if (pauseBtn) {
-    // 暂停按钮只在工作模式且有任务在跑时出现；暂停中点它 = 继续
-    pauseBtn.hidden = !aiChatRunning || !aiChatWork;
+    // 暂停按钮在任意对话有任务在跑时出现（工作/普通对话皆可）；暂停中点它 = 继续
+    // 普通对话也能暂停：流式文字暂存，点继续补发；点发送键 ■ 则停止丢弃暂存。
+    pauseBtn.hidden = !aiChatRunning;
     pauseBtn.textContent = aiChatPaused ? '▶' : '❚❚';
-    pauseBtn.title = aiChatPaused ? '继续生成' : '暂停生成（当前步骤完成后停下）';
+    pauseBtn.title = aiChatPaused ? '继续生成' : '暂停生成（文字暂存，可继续或停止）';
     pauseBtn.setAttribute('aria-label', pauseBtn.title);
     pauseBtn.classList.toggle('on', aiChatPaused);
   }
@@ -19786,6 +21351,19 @@ function renderAiChatRefs() {
     const path = document.createElement('small');
     path.className = 'ai-ref__path';
     path.textContent = ref.path;
+    // P7：单个本地文件可在结果区预览 / 编辑，写回前由主进程做白名单与备份校验
+    let view = null;
+    if (ref.kind === 'file') {
+      view = document.createElement('button');
+      view.type = 'button';
+      view.className = 'ai-ref__view';
+      view.textContent = '预览';
+      view.setAttribute('aria-label', '预览并编辑 ' + aiRefLabel(ref));
+      view.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void openAiFileView(ref.path);
+      });
+    }
     const del = document.createElement('button');
     del.type = 'button';
     del.className = 'ai-ref__del';
@@ -19804,7 +21382,10 @@ function renderAiChatRefs() {
       if (at >= 0) aiChatRefs.splice(at, 1);
       renderAiChatRefs();
     });
-    chip.append(icon, name, path, del);
+    const parts = [icon, name, path];
+    if (view) parts.push(view);
+    parts.push(del);
+    chip.append(...parts);
     box.appendChild(chip);
   }
 }
@@ -20040,10 +21621,12 @@ function renderAiChatPanel(body) {
     '<div class="ai-workspace-switch" role="tablist" aria-label="AI 工作区视图">' +
     '<button class="ai-workspace-tab on" type="button" data-ai-workspace="chat" role="tab" aria-selected="true">会话</button>' +
     '<button class="ai-workspace-tab" type="button" data-ai-workspace="groups" role="tab" aria-selected="false">AI 项目群</button>' +
+    '<i class="ai-seg-ink" aria-hidden="true"></i>' +
     '</div>' +
     '<div class="ai-history__tabs" id="aiHistoryTabs">' +
     '<button class="ai-history__tab" type="button" data-ai-scope="cloud"><span aria-hidden="true">☁</span> 云端</button>' +
     '<button class="ai-history__tab" type="button" data-ai-scope="local"><span aria-hidden="true">▣</span> 本地</button>' +
+    '<i class="ai-seg-ink" aria-hidden="true"></i>' +
     '</div>' +
     '<div class="ai-history__tools" id="aiHistoryTools">' +
     '<input id="aiHistorySearch" type="search" placeholder="搜索历史记录…" aria-label="搜索对话历史">' +
@@ -20070,18 +21653,32 @@ function renderAiChatPanel(body) {
     '<button class="ai-group-add" id="aiGroupAdd" type="button">＋ 新建项目群</button>' +
     '</div>' +
     '</aside>' +
+    // P6：浮层抽屉遮罩，仅全屏且抽屉展开时显示；点击即收起
+    '<div class="ai-history-scrim" id="aiHistoryScrim" aria-hidden="true"></div>' +
     '<div class="ai-main" data-ai-state="idle">' +
     '<div class="ai-orbit" id="aiOrbit" aria-hidden="true"><i></i><i></i><i></i></div>' +
     '<div class="panel-head ai-main-head">' +
     '<button class="icon-btn ai-side-toggle" id="aiSideToggle" type="button" title="展开对话列表" aria-label="展开对话列表">☰</button>' +
     '<span class="sub" id="aiChatSub"></span>' +
     '<button class="icon-btn ai-search-toggle" id="aiSearchToggle" type="button" title="搜索任务 / 产物 / 工作区（Ctrl+K）" aria-label="全局搜索">⌕</button>' +
-    '<button class="btn ghost" id="aiChatCompact" type="button" title="把较早的对话压成摘要，释放上下文（自动也会触发）">压缩</button>' +
-    '<button class="btn ghost" id="aiChatClear" type="button" title="清空本次对话（不保存历史）">清空</button>' +
+    // P4 头部收敛：压缩 / 清空是写操作、低频，收进「⋯」；id 原样保留，事件绑定不丢
+    '<span class="ai-head-actions">' +
+    '<button class="ai-more-toggle ai-head-more-toggle" id="aiHeadMoreToggle" type="button" title="会话操作：压缩 / 清空" aria-label="会话操作" aria-expanded="false"><span aria-hidden="true">⋯</span></button>' +
+    '<span class="ai-head-more" id="aiHeadMore" hidden>' +
+    '<button class="btn ghost" id="aiChatCompact" type="button" title="把较早的对话压成摘要，释放上下文（自动也会触发）">压缩上下文</button>' +
+    '<button class="btn ghost" id="aiChatClear" type="button" title="清空本次对话（不保存历史）">清空本次对话</button>' +
+    '</span>' +
+    '</span>' +
     '<button class="icon-btn" id="aiHeadFull" type="button" title="全屏对话" aria-label="全屏对话">⤢</button>' +
     '</div>' +
     '<div class="ai-conv-bar" id="aiConvBar"></div>' +
     '<div class="ai-context-line" id="aiContextLine" hidden></div>' +
+    // 额度用尽/欠费醒目提醒条：命中 quota 类错误时显示，带处理指引 + 手动关闭（跨对话切换仍保留）
+    '<div class="ai-quota-banner" id="aiQuotaBanner" hidden>' +
+    '<span class="ai-quota-banner__icon" aria-hidden="true">⚠</span>' +
+    '<span class="ai-quota-banner__body" id="aiQuotaBannerText"></span>' +
+    '<button class="ai-quota-banner__close" id="aiQuotaBannerClose" type="button" title="关闭提醒" aria-label="关闭提醒">×</button>' +
+    '</div>' +
     '<div class="ai-quick">' +
     '<button class="ai-chip" type="button" data-aiq="总结当前网页的核心内容，分点列出要点。">总结本页</button>' +
     '<button class="ai-chip" type="button" data-aiq="提取当前网页的关键信息（数据、结论、行动项），用表格或清单整理">提取要点</button>' +
@@ -20101,6 +21698,7 @@ function renderAiChatPanel(body) {
     '<button class="ai-search__tab" type="button" data-ai-search-scope="group">分组</button>' +
     '<button class="ai-search__tab" type="button" data-ai-search-scope="artifact">产物</button>' +
     '<button class="ai-search__tab" type="button" data-ai-search-scope="workspace">工作区</button>' +
+    '<i class="ai-seg-ink" aria-hidden="true"></i>' +
     '</div>' +
     '<div class="ai-search__hint" id="aiSearchHint">↑↓ 选择 · Enter 打开 · Esc 关闭 · Ctrl+K 打开</div>' +
     '<div class="ai-search__list" id="aiSearchList"></div>' +
@@ -20127,10 +21725,17 @@ function renderAiChatPanel(body) {
     '</div>' +
     '<div class="ai-composer-foot">' +
     '<button class="ai-foot-btn" id="aiChatMention" type="button" title="引用本地文件 / 文件夹" aria-label="引用本地文件">@</button>' +
-    '<button class="ai-foot-btn" id="aiChatCloud" type="button" title="任务只在这台设备上执行">本机任务 <span aria-hidden="true">⌄</span></button>' +
-    '<button class="ai-foot-btn" id="aiPaletteToggle" type="button">妙招</button>' +
     '<span class="ai-foot-grow"></span>' +
     '<button class="ai-model-pill" id="aiChatModelPill" type="button" title="模型配置（本机保存）">未配置模型 · 点击接入</button>' +
+    '<button class="ai-foot-btn ai-voice-mic" id="aiChatMic" type="button" title="语音输入（本机转写，不联网）" aria-label="语音输入" aria-pressed="false"><span class="ai-voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button>' +
+    '<button class="ai-foot-btn ai-pause-btn" id="aiChatPause" type="button" title="暂停：文字暂存，可继续或停止" aria-label="暂停" hidden>❚❚</button>' +
+    '<button class="ai-more-toggle" id="aiFootMoreToggle" type="button" title="更多能力：本机任务 / 妙招 / 插件 / 记忆 / 定时 / 产物 / 技能 / 专家 / 用量" aria-label="更多能力" aria-expanded="false"><span aria-hidden="true">⋯</span><span class="ai-more-badge" id="aiFootMoreBadge" hidden></span></button>' +
+    '<button class="ai-send" id="aiChatSend" type="button" title="发送" aria-label="发送">↑</button>' +
+    '</div>' +
+    // P1：低频能力收进「更多」——按钮 id / class / 属性原样保留，故原有按 id 的事件绑定全部不丢
+    '<div class="ai-foot-more" id="aiFootMore" hidden>' +
+    '<button class="ai-foot-btn" id="aiChatCloud" type="button" title="任务只在这台设备上执行">本机任务 <span aria-hidden="true">⌄</span></button>' +
+    '<button class="ai-foot-btn" id="aiPaletteToggle" type="button">妙招</button>' +
     '<button class="ai-foot-btn ai-plug" id="aiChatPlug" type="button" title="模型配置">⌘</button>' +
     '<button class="ai-foot-btn ai-ext-btn" id="aiExtToggle" type="button" title="插件 / MCP：手动连接、调用与配置" aria-label="插件与 MCP 扩展" aria-expanded="false">⊞</button>' +
     '<button class="ai-foot-btn ai-memory-btn" id="aiMemoryToggle" type="button" title="长期记忆：本机审阅、添加与删除" aria-label="长期记忆" aria-expanded="false">◈</button>' +
@@ -20140,14 +21745,10 @@ function renderAiChatPanel(body) {
     '<button class="ai-foot-btn ai-skill-btn" id="aiSkillToggle" type="button" title="本地技能：新建 / 启停本机提示词技能" aria-label="本地技能" aria-expanded="false">✎</button>' +
     '<button class="ai-foot-btn ai-persona-btn" id="aiPersonaToggle" type="button" title="专家人设：选一个本地角色文件" aria-label="专家人设" aria-expanded="false">◎</button>' +
     '<button class="ai-foot-btn ai-usage-btn" id="aiUsageToggle" type="button" title="token 用量：本机本次运行累计" aria-label="token 用量" aria-expanded="false">◔</button>' +
-    '<button class="ai-foot-btn ai-voice-mic" id="aiChatMic" type="button" title="语音输入（本机转写，不联网）" aria-label="语音输入" aria-pressed="false"><span class="ai-voice-bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span></button>' +
-    '<button class="ai-foot-btn ai-pause-btn" id="aiChatPause" type="button" title="暂停：当前步骤完成后停下，可继续" aria-label="暂停" hidden>❚❚</button>' +
-    '<button class="ai-send" id="aiChatSend" type="button" title="发送" aria-label="发送">↑</button>' +
     '</div>' +
     '<div class="ai-ext-panel" id="aiExtPanel" hidden></div>' +
     '<div class="ai-ext-panel ai-memory-panel" id="aiMemoryPanel" hidden></div>' +
     '<div class="ai-ext-panel ai-auto-panel" id="aiAutoPanel" hidden></div>' +
-    '<div class="ai-ext-panel ai-artifact-panel" id="aiArtifactPanel" hidden></div>' +
     '<div class="ai-ext-panel ai-skill-panel" id="aiSkillPanel" hidden></div>' +
     '<div class="ai-ext-panel ai-persona-panel" id="aiPersonaPanel" hidden></div>' +
     '<div class="ai-ext-panel ai-usage-panel" id="aiUsagePanel" hidden></div>' +
@@ -20162,6 +21763,21 @@ function renderAiChatPanel(body) {
     '</div>' +
     '</div>' +
     '</div>' +
+    // P3：常驻结果区——宽屏全屏时作为 .ai-shell 第三列并置，窄屏降级为浮层抽屉；
+    // 面板节点整体搬到这里（id 不变，所有按 id 的绑定与 P5 墨条/淡入逻辑不受影响）
+    '<aside class="ai-result-dock" id="aiResultDock" data-dock="auto">' +
+    '<div class="ai-result-dock__head">' +
+    '<b>结果区</b>' +
+    '<div class="ai-result-dock__tabs" role="tablist">' +
+    '<button class="ai-result-dock__tab on" id="aiDockTabArtifact" type="button" role="tab" aria-selected="true" data-dock-tab="artifact">产物</button>' +
+    '<button class="ai-result-dock__tab" id="aiDockTabProcess" type="button" role="tab" aria-selected="false" data-dock-tab="process">过程</button>' +
+    '</div>' +
+    '<span class="ai-result-dock__hint">仅本任务</span>' +
+    '<button class="ai-result-dock__close" id="aiResultDockClose" type="button" title="收起结果区（可再点产物按钮展开）" aria-label="收起结果区">×</button>' +
+    '</div>' +
+    '<div class="ai-ext-panel ai-artifact-panel" id="aiArtifactPanel" hidden></div>' +
+    '<div class="ai-ext-panel ai-process-panel" id="aiProcessPanel" hidden></div>' +
+    '</aside>' +
     '<section class="ai-groups-host" id="aiGroupsHost" hidden aria-label="AI 工作项目群">' +
     '<div class="ai-groups-host__head">' +
     '<b>AI 工作项目群</b>' +
@@ -20205,19 +21821,10 @@ function renderAiChatPanel(body) {
   });
   $('aiGroupsBack')?.addEventListener('click', () => setAiWorkspaceView('chat'));
   $('aiHeadFull')?.addEventListener('click', () => toggleAiChatFullscreen());
-  $('aiSideFold')?.addEventListener('click', () => {
-    // 全屏态不再提供收起：历史栏是工作区的一部分，收起会让上半区看起来被遮挡。
-    if (aiChatFullscreen) {
-      toast('全屏对话保留对话列表，退出全屏后可收起');
-      return;
-    }
-    const side = $('aiHistory');
-    if (side) side.classList.add('collapsed');
-  });
-  $('aiSideToggle')?.addEventListener('click', () => {
-    const side = $('aiHistory');
-    if (side) side.classList.remove('collapsed');
-  });
+  $('aiSideFold')?.addEventListener('click', () => setAiHistoryDrawer(false));
+  $('aiSideToggle')?.addEventListener('click', () => setAiHistoryDrawer(true));
+  // P6：遮罩点击收起浮层抽屉（与栏内 ‹ 等价，不碰对话区本身）
+  $('aiHistoryScrim')?.addEventListener('click', () => setAiHistoryDrawer(false));
   $('aiChatModelPill')?.addEventListener('click', () => {
     const cfg = $('aiChatCfg');
     if (!cfg) return;
@@ -20229,6 +21836,53 @@ function renderAiChatPanel(body) {
       if (box) box.scrollIntoView({ block: 'nearest' });
     }
   });
+  // P1：输入栏收敛——「⋯ 更多」展开 11 项低频能力；按钮自身绑定按 id 原样保留。
+  const moreToggle = $('aiFootMoreToggle');
+  const moreBox = $('aiFootMore');
+  moreToggle?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    if (!moreBox) return;
+    const willOpen = moreBox.hidden;
+    moreBox.hidden = !willOpen;
+    moreToggle.setAttribute('aria-expanded', String(willOpen));
+    moreToggle.classList.toggle('on', willOpen);
+    if (willOpen) syncAiMoreBadge();
+  });
+  moreBox?.addEventListener('click', (ev) => {
+    // 点了其中任一能力后自动收起，给可能打开的浮层让位（按钮自己的 handler 先跑）
+    if (!ev.target.closest('.ai-foot-btn')) return;
+    setTimeout(() => {
+      moreBox.hidden = true;
+      moreToggle?.setAttribute('aria-expanded', 'false');
+      moreToggle?.classList.remove('on');
+    }, 0);
+  });
+  // P4 头部收敛：「⋯」展开压缩 / 清空；两个按钮 id 与绑定原样保留，点菜单项后收起
+  const headMoreToggle = $('aiHeadMoreToggle');
+  const headMoreBox = $('aiHeadMore');
+  headMoreToggle?.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    if (!headMoreBox) return;
+    const willOpen = headMoreBox.hidden;
+    headMoreBox.hidden = !willOpen;
+    headMoreToggle.setAttribute('aria-expanded', String(willOpen));
+    headMoreToggle.classList.toggle('on', willOpen);
+    if (willOpen) {
+      // 与输入栏「更多」互斥，避免两处菜单同时展开
+      if (moreBox) moreBox.hidden = true;
+      moreToggle?.setAttribute('aria-expanded', 'false');
+      moreToggle?.classList.remove('on');
+    }
+  });
+  headMoreBox?.addEventListener('click', (ev) => {
+    if (!ev.target.closest('.btn')) return;
+    setTimeout(() => {
+      headMoreBox.hidden = true;
+      headMoreToggle?.setAttribute('aria-expanded', 'false');
+      headMoreToggle?.classList.remove('on');
+    }, 0);
+  });
+  if (headMoreToggle || headMoreBox) bindAiHeadMoreOutside();
   $('aiChatPlug')?.addEventListener('click', () => $('aiChatModelPill')?.click());
   $('aiExtToggle')?.addEventListener('click', () => {
     const box = $('aiExtPanel');
@@ -20292,6 +21946,13 @@ function renderAiChatPanel(body) {
   $('aiArtifactToggle')?.addEventListener('click', () => {
     const box = $('aiArtifactPanel');
     if (!box) return;
+    // P3：已停靠时点产物按钮 → 恢复浮层抽屉（相当于从常驻切回按需）
+    if ($('aiResultDock')?.dataset.dock === 'on') {
+      saveAiResultDockPref('float');
+      closeAiArtifactFloat();
+      syncAiResultDock();
+      return;
+    }
     const willOpen = box.hidden;
     if (willOpen) closeAiSidePanels('aiArtifactPanel');
     box.hidden = !willOpen;
@@ -20299,10 +21960,46 @@ function renderAiChatPanel(body) {
     $('aiArtifactToggle')?.classList.toggle('on', willOpen);
     if (willOpen) {
       aiArtifactTab = 'artifacts';
+      const proc = $('aiProcessPanel');
+      if (proc) proc.hidden = true;
+      for (const t of document.querySelectorAll('[data-dock-tab]')) {
+        const on = t.dataset.dockTab === 'artifact';
+        t.classList.toggle('on', on);
+        t.setAttribute('aria-selected', String(on));
+      }
       void renderAiArtifactPanel();
     }
   });
+  // P3：结果区关闭按钮——收起为浮层并记住选择（下次点产物按钮可再展开）
+  // L8：共用关闭动作，保证 ▤ × / 头部 × / 结果区 × 三处收起口径一致
+  $('aiResultDockClose')?.addEventListener('click', () => {
+    saveAiResultDockPref('float');
+    closeAiArtifactFloat();
+    syncAiResultDock();
+  });
+  // P8：结果区「产物 / 过程」页签切换（同一 dock 内二选一，不新开浮层）
+  for (const tab of document.querySelectorAll('[data-dock-tab]')) {
+    tab.addEventListener('click', () => {
+      const kind = tab.dataset.dockTab === 'process' ? 'process' : 'artifact';
+      for (const t of document.querySelectorAll('[data-dock-tab]')) {
+        const on = (t.dataset.dockTab === 'process' ? 'process' : 'artifact') === kind;
+        t.classList.toggle('on', on);
+        t.setAttribute('aria-selected', String(on));
+      }
+      const art = $('aiArtifactPanel');
+      const proc = $('aiProcessPanel');
+      if (art) art.hidden = kind !== 'artifact';
+      if (proc) proc.hidden = kind !== 'process';
+      if (kind === 'artifact') void renderAiArtifactPanel();
+      else void renderAiProcessPanel();
+    });
+  }
   $('aiArtifactPanel')?.addEventListener('click', (e) => {
+    const fileAct = e.target.closest('[data-file-action]');
+    if (fileAct) {
+      handleAiFileAction(fileAct.dataset.fileAction);
+      return;
+    }
     const tab = e.target.closest('[data-artifact-tab]');
     if (tab) {
       aiArtifactTab = tab.dataset.artifactTab || 'artifacts';
@@ -20322,6 +22019,11 @@ function renderAiChatPanel(body) {
     const saveFile = e.target.closest('[data-artifact-save-file]');
     if (saveFile) {
       void saveBinaryArtifact(saveFile.dataset.artifactSaveFile);
+      return;
+    }
+    const openFile = e.target.closest('[data-artifact-open]');
+    if (openFile) {
+      void openArtifactFile(openFile.dataset.artifactOpen);
       return;
     }
     const openFolder = e.target.closest('[data-artifact-open-folder]');
@@ -20843,8 +22545,26 @@ function renderAiChatPanel(body) {
       aiHistoryScope = tab.dataset.aiScope === 'cloud' ? 'cloud' : 'local';
       for (const t of scopeTabs) t.classList.toggle('on', t.dataset.aiScope === aiHistoryScope);
       renderAiHistoryList();
+      syncAiSegInk(tab.parentElement);
+      replayAiPaneFade($('aiHistoryList'));
     });
   }
+  // P5：面板重建后即时定位墨条（会话/项目群、云端/本地、搜索三处静态容器）
+  syncAiSegInk(document.querySelector('.ai-workspace-switch'), true);
+  syncAiSegInk($('aiHistoryTabs'), true);
+  if (typeof bindModeInkResize === 'function') bindModeInkResize();
+  // P3：面板重建后重算结果区停靠态；并挂一次性 resize 监听（窄屏/宽屏切换时重算）
+  syncAiResultDock();
+  if (!resultDockResizeBound) {
+    resultDockResizeBound = true;
+    let _dockRT;
+    window.addEventListener('resize', () => {
+      clearTimeout(_dockRT);
+      _dockRT = setTimeout(syncAiResultDock, 120);
+    });
+  }
+  // P1：面板重建后重新跟踪「更多」入口的启用角标
+  bindAiMoreBadge();
   $('aiHistorySearch')?.addEventListener('input', renderAiHistoryList);
   $('aiHistoryStatus')?.addEventListener('change', (e) => {
     aiTaskStatusFilter = String(e.target?.value || '');
@@ -20892,7 +22612,11 @@ function renderAiChatPanel(body) {
       return;
     }
     const item = e.target.closest('.ai-task-item');
-    if (item) void switchAiConversation(item.dataset.id);
+    if (item) {
+      // P6：置顶/最近/分组三段里的会话同样在浮层选中后自动收起
+      if (aiChatFullscreen) setAiHistoryDrawer(false);
+      void switchAiConversation(item.dataset.id);
+    }
   });
   $('aiTaskSections')?.addEventListener('change', (e) => {
     const sel = e.target.closest('[data-ai-group]');
@@ -20933,12 +22657,19 @@ function renderAiChatPanel(body) {
       return;
     }
     const item = e.target.closest('.ai-history__item');
-    if (item) void switchAiConversation(item.dataset.id);
+    if (item) {
+      // P6：浮层抽屉里选完会话自动收起，把横向空间还给对话
+      if (aiChatFullscreen) setAiHistoryDrawer(false);
+      void switchAiConversation(item.dataset.id);
+    }
   });
   // 左侧栏项目群列表：点击切群（复用主面板同一内核调用）
   $('aiGroupList')?.addEventListener('click', (e) => {
     const item = e.target.closest('[data-ai-group]');
-    if (item) void rtSidebarSwitchGroup(item.dataset.aiGroup);
+    if (item) {
+      if (aiChatFullscreen) setAiHistoryDrawer(false);
+      void rtSidebarSwitchGroup(item.dataset.aiGroup);
+    }
   });
   $('aiGroupAdd')?.addEventListener('click', () => {
     rtCreatingGroup = true;
@@ -21072,6 +22803,9 @@ async function aiChatSendCurrent() {
       if (!(last && last.kind === 'error' && last.text === r.error)) {
         pushAiChatEntry({ kind: 'error', text: r.error });
       }
+      // P1-E：同步返回的额度类错误也弹顶部横幅（typeof 守卫兼容抽取沙箱）
+      if (typeof isQuotaErrorCode === 'function' && isQuotaErrorCode(r?.code, r?.error))
+        showAiQuotaBanner(r.error);
     }
   } catch (e) {
     pushAiChatEntry({ kind: 'error', text: String(e?.message || e) });
@@ -21124,6 +22858,37 @@ function showAiChatLiveStats(ts) {
     (aiChatConvs?.active?.title || '对话') +
     (aiChatWork ? ' · 工作模式' : '') +
     ` · 第 ${ts.rounds || 0}/${ts.budget || 0} 轮 · ${ts.tools || 0} 工具 / ${skips} 跳过`;
+}
+
+/**
+ * 额度类错误醒目提醒条（P1-E）。
+ * 判断一次错误是否属于「额度用尽 / 欠费 / 用量上限」：结构化 code 优先，文案兜底
+ * （老主进程或未带 code 的事件也能识别）。仅作提示，不联网、不改模型配置。
+ */
+function isQuotaErrorCode(code, text) {
+  const c = String(code || '');
+  if (c === 'QUOTA_EXHAUSTED' || c === '1302' || c === '1303') return true;
+  const t = String(text || '');
+  return /额度已用尽|额度用尽|余额不足|欠费|SetLimitExceeded|usage limit|quota exceeded|insufficient quota/i.test(
+    t,
+  );
+}
+
+/** 在对话区顶部显示/关闭额度提醒条；跨对话切换保持显示，直到用户手动关闭或下次成功调用 */
+function showAiQuotaBanner(text) {
+  const bar = $('aiQuotaBanner');
+  if (!bar) return;
+  const body = $('aiQuotaBannerText');
+  if (body)
+    body.textContent =
+      (text ? text + ' ' : '') +
+      '可到火山方舟控制台查看额度或换一个还有免费额度的模型；关闭安心体验后超额将按量计费。';
+  bar.hidden = false;
+}
+
+function hideAiQuotaBanner() {
+  const bar = $('aiQuotaBanner');
+  if (bar) bar.hidden = true;
 }
 
 function handleAiChatEvent(ev) {
@@ -21180,11 +22945,21 @@ function handleAiChatEvent(ev) {
   }
   if (ev.type === 'artifact') {
     if (!ev.convId || ev.convId === aiChatActiveId) {
+      const src = String(ev.source || '');
+      const isDocArtifact = src.startsWith('doc_export') || src.startsWith('doc_save');
       pushAiChatEntry({
         kind: 'notice',
-        text: '已生成产物：' + String(ev.title || ev.artifactId || '').slice(0, 80),
+        text: (isDocArtifact ? '已生成文档：' : '已生成产物：') + String(ev.title || ev.artifactId || '').slice(0, 80),
       });
-      if (!$('aiArtifactPanel')?.hidden) void renderAiArtifactPanel();
+      if (isDocArtifact) {
+        // W3：文档直达结果区；L5 扩展到 AI 主动 doc_save（此前只在手动导出时生效）
+        void revealExportedDocument(ev.artifactId);
+      } else if (!$('aiArtifactPanel')?.hidden) {
+        void renderAiArtifactPanel();
+      }
+      // L5：产物事件后刷新回答下方交付卡片（pushAiChatEntry 已触发重渲染）
+      if (typeof renderAiDeliverables === 'function') void renderAiDeliverables();
+      if (typeof invalidateAiProcess === 'function') invalidateAiProcess();
     }
     return;
   }
@@ -21195,6 +22970,7 @@ function handleAiChatEvent(ev) {
       active: aiChatConvs?.active,
     };
     aiChatActiveId = ev.activeId;
+    if (typeof invalidateAiProcess === 'function') invalidateAiProcess();
     renderAiConvBar();
     // 会话状态变了，历史栏也要跟着刷新（新建 / 切换 / 标题更新）
     if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
@@ -21212,6 +22988,7 @@ function handleAiChatEvent(ev) {
   // 不留被删轮次的气泡 / 动作条；不自动补发问题，用户可基于保留的上下文继续提问。
   if (ev.type === 'rollback') {
     if (ev.convId && ev.convId !== aiChatActiveId) return;
+    if (typeof invalidateAiProcess === 'function') invalidateAiProcess();
     aiChatLog.length = 0;
     const kept = Array.isArray(ev.turns) ? ev.turns : [];
     for (let i = 0; i < kept.length; i++) {
@@ -21362,6 +23139,9 @@ function handleAiChatEvent(ev) {
       (bubble.closest('.rt-bubble-main') || bubble.parentElement)?.classList.add('ai-breathe-host');
     }
     if (bubble && isAiChatOpen()) {
+      // P0：流式阶段保留 .rt-bubble 的 pre-wrap 换行（整段重建时可能已挂 .ai-md），
+      // 落定时再由 renderAnswerMarkdown 挂回 .ai-md 切换为排版渲染，避免逐字重排。
+      bubble.classList.remove('ai-md');
       bubble.textContent = aiChatStreamEntry.text || '…';
       // R1 逐字流光：每次 delta 重放一次性流光（删除→强制重排→补标记），不改文本结构
       delete bubble.dataset.flow;
@@ -21487,6 +23267,15 @@ function handleAiChatEvent(ev) {
     return;
   }
   if (ev.type === 'done') {
+    // P8：把本轮 turnId 挂到最后一条 AI 气泡，「查看工作过程」据此精确取本轮记录
+    if (ev.turnId) {
+      for (let i = aiChatLog.length - 1; i >= 0; i--) {
+        if (aiChatLog[i].kind === 'ai') {
+          aiChatLog[i].turnId = String(ev.turnId);
+          break;
+        }
+      }
+    }
     if (ev.text) {
       if (!aiChatStreamEntry) {
         pushAiChatEntry({ kind: 'ai', text: ev.text });
@@ -21501,11 +23290,28 @@ function handleAiChatEvent(ev) {
     // 回答落定后给当前气泡补操作栏与追问（流式期间不挂，避免复制到半截文本）
     const finished = aiChatStreamEntry;
     aiChatStreamEntry = null;
+    // P1：追问取词在落定时固化到本轮 AI entry。多轮对话里 findAiQuestionBefore
+    // 靠索引回溯，工作模式插入额外气泡时会取到早期的「你好」；此处一次绑定终身复用。
+    if (typeof findAiQuestionBefore === 'function') {
+      if (finished && !finished.question) finished.question = findAiQuestionBefore(finished);
+      for (let i = aiChatLog.length - 1; i >= 0; i -= 1) {
+        if (aiChatLog[i].kind === 'ai') {
+          if (!aiChatLog[i].question) aiChatLog[i].question = findAiQuestionBefore(aiChatLog[i]);
+          break;
+        }
+      }
+    }
     if (finished && isAiChatOpen()) {
       const log = $('aiChatLog');
       const rows = log && log.querySelectorAll('.rt-bubble-row:not(.right)');
       const lastRow = rows && rows.length ? rows[rows.length - 1] : null;
       const host = lastRow && lastRow.querySelector('.rt-bubble-main');
+      // P0：流式期间气泡是逐字纯文本，落定时一次性切成安全 Markdown 渲染
+      // （typeof 守卫兼容 new Function 单测沙箱未注入该函数的场景）
+      const bubble = host && host.querySelector('.ai-bubble');
+      if (bubble && typeof renderAnswerMarkdown === 'function') {
+        renderAnswerMarkdown(bubble, finished.text, finished.sources);
+      }
       if (host && !host.querySelector('.ai-answer-extras') && typeof buildAiAnswerExtras === 'function') {
         const extras = buildAiAnswerExtras(finished);
         if (extras) host.appendChild(extras);
@@ -21540,10 +23346,18 @@ function handleAiChatEvent(ev) {
     syncAiChatButton();
     // 单测把 handleAiChatEvent 抠进 new Function 沙箱，DOM 钩子不一定注入，需 typeof 守卫
     if (typeof drawAiRefWire === 'function') drawAiRefWire();
+    // P8：本轮过程已落盘，失效缓存，下次展开取最新记录
+    if (typeof invalidateAiProcess === 'function') invalidateAiProcess();
+    // P8：结果区当前停在「过程」页签时即时刷新
+    if (!$('aiProcessPanel')?.hidden && typeof renderAiProcessPanel === 'function')
+      void renderAiProcessPanel();
     return;
   }
   if (ev.type === 'error') {
     pushAiChatEntry({ kind: 'error', text: ev.text || '出了点问题' });
+    // P1-E：额度类错误弹顶部醒目横幅；typeof 守卫兼容 new Function 抽取沙箱
+    if (typeof isQuotaErrorCode === 'function' && isQuotaErrorCode(ev.code, ev.text))
+      showAiQuotaBanner(ev.text);
     aiChatStreamEntry = null;
     aiChatRunning = false;
     aiChatPaused = false;
@@ -21552,10 +23366,15 @@ function handleAiChatEvent(ev) {
     syncAiChatComposer();
     syncAiChatButton();
   }
+  // P1-E：一次成功回答后自动收起额度提醒（说明额度已恢复或已换模型）
+  if (ev.type === 'done' && typeof hideAiQuotaBanner === 'function') hideAiQuotaBanner();
 }
 
 function initAiChatUI() {
   const btn = $('btnAiChat');
+  // P1-E：额度提醒条的关闭按钮（面板渲染后才存在，guard 兜底）
+  const quotaClose = $('aiQuotaBannerClose');
+  if (quotaClose) quotaClose.addEventListener('click', hideAiQuotaBanner);
   if (!IS_ELECTRON || !window.omnibox || !window.omnibox.aiChatState) {
     if (btn) btn.hidden = true; // Web 演示模式没有主进程模型通道，隐藏入口
     return;
@@ -21741,6 +23560,9 @@ function setAiWorkspaceView(view) {
   if (heading) heading.textContent = showChat ? '会话' : 'AI 项目群';
   const host = $('aiGroupsHost');
   if (host) host.hidden = showChat;
+  // P5：墨条跟随选中项 + 内容淡入（清内联防整块透明）
+  syncAiSegInk(document.querySelector('.ai-workspace-switch'));
+  replayAiPaneFade(showChat ? document.querySelector('.ai-main') : $('aiGroupsHost'));
   if (!showChat) {
     renderAiGroupList();
     renderAiGroupsWorkspace();
@@ -23557,6 +25379,8 @@ function init() {
   updateDownloadBadge();
   updateGrabberBadge();
   refreshPrivacyState();
+  // 私密收藏：向主进程查询建立/锁定状态（只取状态，锁定态不解密）
+  void refreshPrivateBmState();
   // Web 模式没有内容视图注入能力，按钮给出降级提示，这里隐藏角标避免误导
   if (!IS_ELECTRON && $('grabberBadge')) $('grabberBadge').hidden = true;
   if (!IS_ELECTRON && $('privacyBadge')) $('privacyBadge').hidden = true;

@@ -20,6 +20,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { randomBytes } from "node:crypto";
+import { renderRichHtml as previewHtml } from "./rich-preview.mjs";
 
 const DIR = "rt-artifacts";
 const INDEX = "index.json";
@@ -272,8 +273,20 @@ export function createArtifactZone(opts = {}) {
   function preview(id, limit = MAX_PREVIEW) {
     const entry = readEntry(id);
     if (!entry) return { ok: false, error: "交付物不存在" };
-    const content = entry.versions.slice(-1)[0]?.content || "";
+    const full = String(entry.versions.slice(-1)[0]?.content || "");
     const cap = Math.max(200, Math.min(MAX_PREVIEW, Number(limit) || MAX_PREVIEW));
+    const content = full.slice(0, cap);
+    // 富预览：主进程渲染一次安全 HTML 给结果区阅读视图；
+    // 保留原 content/truncated 给旧调用方（workbench 预览等），新字段 full/fullLength/html 供富视图。
+    let html = "";
+    let htmlTruncated = false;
+    try {
+      const rendered = previewHtml(full, { maxChars: full.length });
+      html = rendered.html;
+      htmlTruncated = rendered.truncated;
+    } catch {
+      html = "";
+    }
     return {
       ok: true,
       artifactId: entry.id,
@@ -281,8 +294,12 @@ export function createArtifactZone(opts = {}) {
       kind: entry.kind,
       status: entry.status,
       version: entry.versions.length,
-      truncated: content.length > cap,
-      content: content.slice(0, cap),
+      truncated: full.length > cap,
+      content,
+      full,
+      fullLength: full.length,
+      html,
+      htmlTruncated,
     };
   }
 

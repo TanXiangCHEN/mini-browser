@@ -42,8 +42,14 @@ export function errorCodeOf(detail) {
 export function rateLimitKind(status, detail) {
   const d = String(detail || "");
   const code = errorCodeOf(d);
-  // 额度类优先：HTTP 429 也可能携带余额不足码，别误判成可重试
-  if (/1302|1303|余额不足|额度用尽|欠费|insufficient\s*quota|quota\s*exceeded|exhausted/i.test(d))
+  // 额度类优先：HTTP 429 也可能携带余额不足码，别误判成可重试。
+  // SetLimitExceeded 是火山方舟「安心体验模式额度耗尽 / 模型用量上限」的码（HTTP 429），
+  // 属于额度类，重试无意义——必须判成 quota，否则会白重试并让 UI 误显示成「临时限流」。
+  if (
+    /1302|1303|余额不足|额度用尽|欠费|insufficient\s*quota|quota\s*exceeded|exhausted|set\s*limit\s*exceeded/i.test(
+      d,
+    )
+  )
     return { kind: "quota", code };
   if (
     /1301|1305|1306|rate.?limit|too\s*many\s*requests|concurrent\s*limit|访问量过大|请求频率过高|稍后再试/i.test(
@@ -129,6 +135,22 @@ export function contentDeltaOf(json) {
 }
 
 /**
+ * 从单个 SSE JSON 块取推理增量（DeepSeek reasoner / 带 think 的兼容端点）。
+ * 兼容三种常见字段：delta.reasoning_content / delta.reasoning / message.reasoning_content。
+ * 非推理模型这些字段缺失，返回空串，调用方行为完全不变。
+ */
+export function reasoningDeltaOf(json) {
+  if (!json || typeof json !== "object") return "";
+  const d = json.choices?.[0]?.delta ?? {};
+  return String(
+    d.reasoning_content ??
+      d.reasoning ??
+      json.choices?.[0]?.message?.reasoning_content ??
+      "",
+  );
+}
+
+/**
  * 把 delta.tool_calls 分片合并进 acc（按 OpenAI 的 index 语义）。
  * acc: [{ id, name, argsText }]；返回是否发生变化。
  */
@@ -189,7 +211,7 @@ export function chatCompletionsUrl(endpoint) {
  *   onDelta(text) 正文增量；onRetry(info) 每次限流重试前回调（供 UI 提示）。
  * @returns {Promise<{ text, toolCalls: [{id,name,args}], finishReason }>}
  */
-export async function chatCompletion(p, { onDelta, onRetry, onUsage } = {}) {
+export async function chatCompletion(p, { onDelta, onRetry, onUsage, onReasoning } = {}) {
   const url = chatCompletionsUrl(p.endpoint);
   const body = {
     model: p.model,
@@ -295,6 +317,13 @@ export async function chatCompletion(p, { onDelta, onRetry, onUsage } = {}) {
       finishReason = String(json?.choices?.[0]?.finish_reason || "");
       for (const t of toolCallsFromMessage(json)) acc.push(t);
       if (text && onDelta) onDelta(text);
+      // P8-B：整块回包里的推理内容（同样受脱敏在 session 层约束）
+      const wholeReasoning = reasoningDeltaOf(json);
+      if (wholeReasoning && typeof onReasoning === "function") {
+        try {
+          onReasoning(wholeReasoning);
+        } catch {}
+      }
     } else {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
@@ -330,6 +359,12 @@ export async function chatCompletion(p, { onDelta, onRetry, onUsage } = {}) {
           if (delta) {
             text += delta;
             if (onDelta) onDelta(delta);
+          }
+          const reasoning = reasoningDeltaOf(json);
+          if (reasoning && typeof onReasoning === "function") {
+            try {
+              onReasoning(reasoning);
+            } catch {}
           }
           mergeToolCallDeltas(acc, json?.choices?.[0]?.delta?.tool_calls);
           const fr = json?.choices?.[0]?.finish_reason;

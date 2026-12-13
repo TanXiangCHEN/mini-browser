@@ -45,6 +45,7 @@ import {
 } from '../electron/aichat/config.mjs';
 import {
   contentDeltaOf,
+  reasoningDeltaOf,
   mergeToolCallDeltas,
   toolCallsFromMessage,
   chatCompletionsUrl,
@@ -135,6 +136,7 @@ import {
   normalizeImportedStatus,
 } from '../electron/aichat/task-pack.mjs';
 import { createFileArtifactRegistry } from '../electron/aichat/file-artifacts.mjs';
+import { renderRichHtml, MAX_RICH_INPUT } from '../electron/roundtable/rich-preview.mjs';
 import { createChatSearch, MAX_QUERY_CHARS, MAX_PER_SOURCE, MAX_RESULTS } from '../electron/aichat/search.mjs';
 import {
   validGroupName,
@@ -146,9 +148,16 @@ import {
 import { buildXlsxDigest, buildPptxDigest } from '../electron/aichat/docgen/index.mjs';
 import { registerAiChat } from '../electron/aichat/wire.mjs';
 import {
+  createProcessLog,
+  reasoningDigest,
+  safeClip,
+  MAX_REASONING_CHARS,
+} from '../electron/aichat/process-log.mjs';
+import {
   registerLocalFiles,
   readFolderText,
   MAX_TEXT_BYTES,
+  MAX_EDIT_BYTES,
   MAX_FOLDER_FILES,
   MAX_FOLDER_BYTES,
   MAX_FOLDER_DEPTH,
@@ -359,6 +368,120 @@ await acheck('流式对话：delta 按序到达并拼出完整文本', async () 
   return true;
 });
 
+await acheck('P1-D 普通对话暂停：流式 delta 暂存、done 不提前落地、resume 后按序补发', async () => {
+  let releaseSecond = () => {};
+  const secondGate = new Promise((r) => (releaseSecond = r));
+  const events = [];
+  let handlerError = null;
+  await withMockServer(
+    (req, res) => {
+      readJson(req, res, () => {
+        try {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          // 第一段立即吐；第二段等测试脚本 pause 后再吐，模拟「用户看到一半按下暂停」
+          res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: '前半' } }] }) + '\n\n');
+          secondGate.then(() => {
+            res.write(
+              'data: ' + JSON.stringify({ choices: [{ delta: { content: '后半' } }] }) + '\n\n',
+            );
+            res.write(
+              'data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + '\n\n',
+            );
+            res.write('data: [DONE]\n\n');
+            res.end();
+          });
+        } catch (e) {
+          handlerError = e;
+          res.writeHead(500).end('handler: ' + (e?.message || e));
+        }
+      });
+    },
+    async (base) => {
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        activeWc: () => null,
+        onEvent: (ev) => events.push(ev),
+      });
+      const sendP = session.send({ text: 'hi' });
+      // 等到首个 delta 到达（说明模型正在流式输出）后立即暂停
+      for (let i = 0; i < 100 && !events.some((e) => e.type === 'delta'); i++)
+        await new Promise((r) => setTimeout(r, 10));
+      if (!events.some((e) => e.type === 'delta')) throw new Error('未收到首个 delta');
+      const paused = session.pause();
+      if (!paused.ok || !paused.paused) throw new Error('pause 未生效：' + JSON.stringify(paused));
+      releaseSecond();
+      // 给第二段 delta 与回合收尾充分的调度时间
+      await new Promise((r) => setTimeout(r, 120));
+      const visible = events.filter((e) => e.type === 'delta').map((e) => e.text).join('');
+      if (visible !== '前半') throw new Error('暂停期间不应向 UI 吐字，实际：' + visible);
+      if (events.some((e) => e.type === 'done')) throw new Error('暂停期间 done 不应提前落地');
+      if (!session.state().paused) throw new Error('暂停态未保持');
+      // 恢复：暂存文字补发，随后 done 落地，且顺序正确
+      const resumed = session.resume();
+      if (!resumed.ok || resumed.paused) throw new Error('resume 未生效：' + JSON.stringify(resumed));
+      await new Promise((r) => setTimeout(r, 60));
+      const after = events.filter((e) => e.type === 'delta').map((e) => e.text).join('');
+      if (after !== '前半后半') throw new Error('resume 后应按序补发暂存 delta，实际：' + after);
+      const final = await Promise.race([
+        sendP,
+        new Promise((_, rej) => setTimeout(() => rej(new Error('resume 后回合卡死')), 1500)),
+      ]);
+      if (!final?.ok || final.text !== '前半后半') throw new Error('终答不对：' + JSON.stringify(final));
+      if (!events.some((e) => e.type === 'done')) throw new Error('resume 后 done 应落地');
+    },
+  );
+  if (handlerError) throw handlerError;
+  return true;
+});
+
+await acheck('P1-D 暂停中停止：暂存文字丢弃，回合正常收尾不卡死', async () => {
+  let releaseSecond = () => {};
+  const secondGate = new Promise((r) => (releaseSecond = r));
+  const events = [];
+  let handlerError = null;
+  await withMockServer(
+    (req, res) => {
+      readJson(req, res, () => {
+        try {
+          res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+          res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: '保留' } }] }) + '\n\n');
+          secondGate.then(() => {
+            res.write(
+              'data: ' + JSON.stringify({ choices: [{ delta: { content: '丢弃' } }] }) + '\n\n',
+            );
+          });
+        } catch (e) {
+          handlerError = e;
+          res.writeHead(500).end('handler: ' + (e?.message || e));
+        }
+      });
+    },
+    async (base) => {
+      const session = createAiChatSession({
+        config: () => ({ endpoint: base, model: 'm', apiKey: '' }),
+        activeWc: () => null,
+        onEvent: (ev) => events.push(ev),
+      });
+      const sendP = session.send({ text: 'hi' });
+      for (let i = 0; i < 100 && !events.some((e) => e.type === 'delta'); i++)
+        await new Promise((r) => setTimeout(r, 10));
+      session.pause();
+      releaseSecond();
+      await new Promise((r) => setTimeout(r, 60));
+      // 暂停中停止：abort 放行等待者，回合收尾，不能卡死
+      session.stop();
+      const result = await Promise.race([
+        sendP,
+        new Promise((_, rej) => setTimeout(() => rej(new Error('停止后回合卡死')), 1500)),
+      ]);
+      if (result?.ok !== false) throw new Error('停止应返回失败态');
+      if (session.state().paused) throw new Error('停止后暂停态应清除');
+    },
+  );
+  if (handlerError) throw handlerError;
+  return true;
+});
+
 await acheck('401 错误被翻成人话', async () => {
   await withMockServer(
     (_req, res) => res.writeHead(401).end('invalid api key'),
@@ -403,6 +526,11 @@ await acheck('限流识别：HTTP 429 / 智谱 1305 可重试，1302 额度类�
   if (rateLimitKind(429, 'too many requests').kind !== 'retry') throw new Error('429 应判为可重试');
   if (rateLimitKind(429, '{"code":1302,"message":"余额不足"}').kind !== 'quota')
     throw new Error('1302 应判为额度类');
+  // P1-E：火山方舟 SetLimitExceeded（HTTP 429）是额度上限，不能误判成可重试
+  if (rateLimitKind(429, 'SetLimitExceeded: reached the set usage limit for the model').kind !== 'quota')
+    throw new Error('SetLimitExceeded 应判为额度类');
+  if (rateLimitKind(429, 'set limit exceeded').kind !== 'quota')
+    throw new Error('set limit exceeded（小写）应判为额度类');
   if (rateLimitKind(400, 'bad model').kind !== 'none') throw new Error('普通 400 不应重试');
   const d1 = retryDelayMs(1, 0.5),
     d2 = retryDelayMs(2, 0.5);
@@ -491,6 +619,35 @@ await acheck('额度类错误不重试：1302 余额不足立即失败', async (
       if (!msg.includes('额度') || !msg.includes('欠费'))
         throw new Error('提示不含额度/欠费：' + msg);
       if (calls !== 1) throw new Error('额度类不应重试，实际请求 ' + calls + ' 次');
+    },
+  );
+  return true;
+});
+
+await acheck('P1-E：火山方舟 SetLimitExceeded 判为额度类、不重试、提示含额度', async () => {
+  let calls = 0;
+  await withMockServer(
+    (_req, res) => {
+      calls++;
+      res.writeHead(429).end(
+        '{"code":"SetLimitExceeded","message":"reached the set usage limit for the model"}',
+      );
+    },
+    async (base) => {
+      let msg = '';
+      try {
+        await chatCompletion({
+          endpoint: base,
+          apiKey: '',
+          model: 'm',
+          messages: [],
+          retry: { max: 3, baseMs: 0 },
+        });
+      } catch (e) {
+        msg = String(e?.message || e);
+      }
+      if (!msg.includes('额度')) throw new Error('SetLimitExceeded 提示不含额度：' + msg);
+      if (calls !== 1) throw new Error('SetLimitExceeded 额度类不应重试，实际请求 ' + calls + ' 次');
     },
   );
   return true;
@@ -1983,6 +2140,230 @@ await acheck(localRefTestLabel(), async () => {
   await localRefTest();
 });
 
+check('P7 静态契约：编辑器全文本与写回原文件的四道闸', () => {
+  const s = read('electron/aichat/local-files.mjs');
+  has(s, 'export const MAX_EDIT_BYTES = 2 * 1024 * 1024');
+  has(s, 'registerLocalHandler("aichat:local-read-full"');
+  has(s, 'registerLocalHandler("aichat:local-write"');
+  has(s, 'registerLocalHandler(name, handler)');
+  has(s, 'if (!abs || !picked.has(abs))');
+  has(s, 'lstatSync(abs).isSymbolicLink()');
+  has(s, 'expectDigest !== current.digest');
+  has(s, 'code: "SENSITIVE"');
+  has(s, 'writeFileSync(backup, readFileSync(abs)');
+  has(s, 'renameSync(tmp, abs)');
+  has(s, 'mode: 0o600');
+  const pre = read('electron/preload.cjs');
+  has(pre, 'aiChatLocalReadFull:');
+  has(pre, 'aiChatLocalWrite:');
+  const main = read('electron/main.mjs');
+  // P7 只扩既有模块，不给 main.mjs 加行
+  if (/aichat:local-write/.test(main)) throw new Error('写回通道不应绕开模块直接进 main.mjs');
+  if (MAX_EDIT_BYTES !== 2 * 1024 * 1024) throw new Error('编辑上限与文档不一致');
+  return true;
+});
+
+check('P8 静态契约：过程日志只读通道 / reasoning 解析 / 不进 main.mjs', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  has(wire, 'createProcessLog({ userDataDir, log })');
+  has(wire, 'registerUiHandler(');
+  has(wire, '"aichat:process-list"');
+  has(wire, 'aggregateProcess(ev)');
+  has(wire, 'processLog.record(convId, cur)');
+  const client = read('electron/aichat/client.mjs');
+  has(client, 'export function reasoningDeltaOf');
+  has(client, 'onReasoning(wholeReasoning)');
+  has(client, 'onReasoning(reasoning)');
+  const session = read('electron/aichat/session.mjs');
+  has(session, 'onReasoning: collectReasoning');
+  has(session, 'type: "reasoning"');
+  has(session, 'turnId: currentTurnId, // P8：过程日志按轮聚合');
+  const pre = read('electron/preload.cjs');
+  has(pre, 'aiChatProcessList:');
+  const main = read('electron/main.mjs');
+  if (/aichat:process-list/.test(main)) throw new Error('过程日志不应绕开模块直接进 main.mjs');
+  if (/process-log/.test(main)) throw new Error('main.mjs 不应引入过程日志模块');
+  return true;
+});
+
+check('W1 静态契约：正文走私有旁路落盘 / tool_trace 无正文 / 推理全文上限', () => {
+  const session = read('electron/aichat/session.mjs');
+  has(session, 'function safeProcessText');
+  has(session, 'type: "process_detail"');
+  has(session, 'const REASONING_EMIT_LIMIT = 8000');
+  // tool_trace 事件对象里不得出现 argText/resultText（正文只在 process_detail）
+  const emitTraceBody = session.slice(
+    session.indexOf('function emitTrace('),
+    session.indexOf('function emitTrace(') + 1400,
+  );
+  if (/type: "tool_trace"[\s\S]*?argText:/.test(emitTraceBody))
+    throw new Error('tool_trace 不得含正文，必须走 process_detail 旁路');
+  const plog = read('electron/aichat/process-log.mjs');
+  has(plog, 'export const MAX_REASONING_CHARS = 8000');
+  has(plog, 'argText: safeClip(s?.argText, MAX_ARG_TEXT)');
+  has(plog, 'resultText: safeClip(s?.resultText, MAX_RESULT_TEXT)');
+  const wire = read('electron/aichat/wire.mjs');
+  has(wire, 't === "process_detail"');
+  has(wire, 'if (ev?.type === "process_detail")');
+  if (!/ev\.argText !== undefined\) step\.argText = ev\.argText/.test(wire))
+    throw new Error('process_detail 应按 seq 回填正文到 step');
+  const main = read('electron/main.mjs');
+  if (/safeProcessText/.test(main)) throw new Error('脱敏工具不应进 main.mjs');
+  return true;
+});
+
+check('W3 静态契约：文档打开通道走信任校验 / 只传 artifactId', () => {
+  const wire = read('electron/aichat/wire.mjs');
+  has(wire, '"aichat:artifact-open"');
+  has(wire, 'shell.openPath(resolved.path)');
+  if (!/"aichat:artifact-open",\s*\n\s*uiHandler\(/.test(wire))
+    throw new Error('artifact-open 必须包在 uiHandler 里');
+  const pre = read('electron/preload.cjs');
+  has(pre, "aiArtifactOpen: (convId, id) =>");
+  return true;
+});
+
+check('P8 纯模块：reasoning 解析 / 脱敏摘要 / 按 turn 落盘与只读', () => {
+  if (reasoningDeltaOf({ choices: [{ delta: { reasoning_content: '先想' } }] }) !== '先想')
+    throw new Error('reasoning_content 未解析');
+  if (reasoningDeltaOf({ choices: [{ delta: { reasoning: '再想' } }] }) !== '再想')
+    throw new Error('reasoning 别名未解析');
+  if (reasoningDeltaOf({ choices: [{ delta: { content: '正文' } }] }) !== '')
+    throw new Error('正文不应被当成推理');
+  if (reasoningDeltaOf({}) !== '') throw new Error('空块应为空串');
+  if (reasoningDigest('sk-' + 'a'.repeat(20) + ' 密钥') !== '')
+    throw new Error('含密钥的推理必须整段丢弃');
+  if (safeClip('password=12345678') !== '[已脱敏]')
+    throw new Error('含口令的元数据必须脱敏');
+  const long = '推'.repeat(9000);
+  if (reasoningDigest(long).length > MAX_REASONING_CHARS)
+    throw new Error('推理正文必须硬截断');
+  if (reasoningDigest(long).length < 7000)
+    throw new Error('W1 推理应放开到全文级（上限 8000），不应仍是摘要长度');
+  const dir = mkdtempSync(join(tmpdir(), 'mb-proc-'));
+  try {
+    const pl = createProcessLog({ userDataDir: () => dir });
+    const entry = {
+      turnId: 't1',
+      status: 'done',
+      plan: ['第一步', '第二步'],
+      steps: [{
+        tool: 'web_search', round: 1, ms: 120, ok: true, code: 'OK', chars: 900,
+        argText: '{"q":"今天天气"}',
+        resultText: '北京晴 25 度',
+      }],
+      reasoning: '这是一段推理摘要',
+      artifactIds: ['a1'],
+      answerChars: 640,
+    };
+    if (!pl.record('c1', entry).ok) throw new Error('记录失败');
+    const r = pl.list('c1');
+    if (!r.ok || r.turns.length !== 1) throw new Error('列表不符');
+    const got = r.turns[0];
+    if (got.plan.length !== 2 || got.steps[0].tool !== 'web_search') throw new Error('轨迹丢失');
+    if (got.steps[0].argText !== '{"q":"今天天气"}' || got.steps[0].resultText !== '北京晴 25 度')
+      throw new Error('W1 正文未落盘：' + JSON.stringify(got.steps[0]));
+    // 正文里的密钥必须整段脱敏
+    pl.record('c1', { ...entry, steps: [{ ...entry.steps[0], resultText: 'token=abcdefghijklmnop' }] });
+    const scrubbed = pl.list('c1').turns[0].steps[0].resultText;
+    if (scrubbed !== '[已脱敏]') throw new Error('W1 正文密钥未脱敏：' + scrubbed);
+    pl.record('c1', entry); // 恢复，供后续覆盖断言
+    if (got.reasoning !== '这是一段推理摘要') throw new Error('推理摘要丢失');
+    // 同 turnId 覆盖，不重复
+    pl.record('c1', { ...entry, status: 'error', reasoning: '' });
+    if (pl.list('c1').turns.length !== 1) throw new Error('同 turn 应覆盖');
+    if (pl.list('c1').turns[0].status !== 'error') throw new Error('覆盖未生效');
+    pl.removeConv('c1');
+    if (pl.list('c1').turns.length !== 0) throw new Error('删除未生效');
+  } finally {
+    try { rmSync(dir, { recursive: true, force: true }); } catch {}
+  }
+  return true;
+});
+
+await acheck('P7 编辑器实测：全文本 / 冲突检测 / 备份 / 写回 / 敏感二次确认', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mb-edit-'));
+  try {
+    const target = join(dir, 'draft.txt');
+    const outside = join(dir, 'outside.txt');
+    // 故意超过 96 KB：引用通道会拒绝，编辑器通道必须完整读到
+    const longText = ('第 1 行 · 本地编辑测试\n').repeat(6000);
+    writeFileSync(target, longText, 'utf8');
+    writeFileSync(outside, '白名单外文件');
+    const handlers = new Map();
+    registerLocalFiles({
+      registerUiHandler: (name, fn) => handlers.set(name, fn),
+      dialog: { showOpenDialog: async () => ({ canceled: false, filePaths: [target] }) },
+      getWin: () => null,
+      userDataDir: () => join(dir, 'userData'),
+      log: () => {},
+    });
+    await handlers.get('aichat:local-pick')({ kind: 'file' });
+
+    const readShort = await handlers.get('aichat:local-read')({ path: target });
+    if (readShort.ok) throw new Error('超过 96 KB 的文件不应进模型引用通道');
+    const full = await handlers.get('aichat:local-read-full')({ path: target });
+    if (!full.ok || full.text !== longText || full.truncated)
+      throw new Error('编辑器必须拿到未截断的全文本');
+    if (!/^[a-f0-9]{64}$/.test(full.digest)) throw new Error('缺少读时 digest');
+
+    const denied = await handlers.get('aichat:local-write')({
+      path: outside,
+      content: '越权写回',
+    });
+    if (denied.ok || denied.code !== 'DENIED') throw new Error('白名单外路径必须拒绝写回');
+
+    const next = full.text + '\n末尾新增一行';
+    const saved = await handlers.get('aichat:local-write')({
+      path: target,
+      content: next,
+      expectDigest: full.digest,
+    });
+    if (!saved.ok) throw new Error('写回失败：' + JSON.stringify(saved));
+    if (readFileSync(target, 'utf8') !== next) throw new Error('写回后文件内容不符');
+    if (!saved.backup || !existsSync(saved.backup)) throw new Error('写前备份未生成');
+    if (readFileSync(saved.backup, 'utf8') !== longText) throw new Error('备份不是写前内容');
+
+    const stale = await handlers.get('aichat:local-write')({
+      path: target,
+      content: '旧版本内容',
+      expectDigest: full.digest,
+    });
+    if (stale.ok || stale.code !== 'CONFLICT') throw new Error('外部改动必须触发冲突保护');
+
+    const sensitive = await handlers.get('aichat:local-write')({
+      path: target,
+      content: 'api_key=abcdefghijklmnop',
+      expectDigest: saved.digest,
+    });
+    if (sensitive.ok || sensitive.code !== 'SENSITIVE')
+      throw new Error('敏感串必须先拦截并要求二次确认');
+    const forced = await handlers.get('aichat:local-write')({
+      path: target,
+      content: 'api_key=abcdefghijklmnop',
+      expectDigest: saved.digest,
+      allowSensitive: true,
+    });
+    if (!forced.ok) throw new Error('二次确认后应允许写回：' + JSON.stringify(forced));
+
+    const bin = join(dir, 'blob.bin');
+    writeFileSync(bin, Buffer.from([0x41, 0x00, 0x42]));
+    const mod = registerLocalFiles({
+      registerUiHandler: (name, fn) => handlers.set(name, fn),
+      dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
+      getWin: () => null,
+      userDataDir: () => join(dir, 'userData'),
+      log: () => {},
+    });
+    mod.allowForTest(bin);
+    const badBin = await handlers.get('aichat:local-read-full')({ path: bin });
+    if (badBin.ok || badBin.code !== 'BINARY') throw new Error('二进制文件不得进入编辑态');
+    return true;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 await acheck('S5 文件夹引用：递归正文 / 敏感与隐藏文件跳过 / 手动路径兜底', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'mb-folderref-'));
   try {
@@ -2375,27 +2756,29 @@ check('主页 AI 模式：发送后自动进入全屏对话工作区', () => {
     s.indexOf('function enterAiChatFullscreen()'),
     s.indexOf('function enterAiChatFullscreen()') + 500,
   );
-  has(fn, "classList.remove('collapsed')");
+  // P6：进全屏即收起会话栏，改由 ☰ 按需唤出浮层抽屉
+  has(fn, 'setAiHistoryDrawer(false, true)');
   has(fn, 'setAiChatFullscreen(true)');
   return true;
 });
 
-check('全屏 AI 对话：侧栏不位移、历史栏常驻', () => {
+check('全屏 AI 对话：侧栏不位移、历史栏改为不占宽的浮层抽屉', () => {
   const css = read('app.css');
   const cssFn = css.slice(
     css.indexOf('body.ai-chat-fullscreen .chat-side'),
     css.indexOf('body.ai-chat-fullscreen .chat-side') + 420,
   );
   has(cssFn, 'animation: none');
-  has(cssFn, 'body.ai-chat-fullscreen .ai-history__fold');
-  has(cssFn, 'display: none');
+  has(css, 'body.ai-chat-fullscreen .ai-history.drawer');
+  has(css, 'position: absolute');
+  has(css, 'ai-history-scrim');
   const app = read('app.js');
   const fn = app.slice(
     app.indexOf('function setAiChatFullscreen('),
-    app.indexOf('function setAiChatFullscreen(') + 600,
+    app.indexOf('function setAiChatFullscreen(') + 700,
   );
-  has(fn, "classList.remove('collapsed')");
-  has(app, '全屏对话保留对话列表');
+  has(fn, 'setAiHistoryDrawer(');
+  if (/全屏对话保留对话列表/.test(app)) throw new Error('不应再阻止全屏态收起会话栏');
   return true;
 });
 
@@ -4882,7 +5265,7 @@ check('S9 指纹与空指标：参数指纹稳定且不含密钥原文，空指�
   return true;
 });
 
-await acheck('S9 端到端：tool_trace 字段齐全、不记正文，task_stats 与返回值一致', async () => {
+await acheck('W1 端到端：tool_trace 字段齐全、正文放开但密钥脱敏，task_stats 与返回值一致', async () => {
   const events = [];
   let handlerError = null;
   let requestCount = 0;
@@ -4937,7 +5320,7 @@ await acheck('S9 端到端：tool_trace 字段齐全、不记正文，task_stats
           ok: true,
           path,
           offset: 0,
-          text: 'SECRET_BODY_' + '中'.repeat(40),
+          text: '普通文件正文_' + '中'.repeat(40),
           chars: 52,
           totalChars: 52,
           hasMore: false,
@@ -4967,7 +5350,15 @@ await acheck('S9 端到端：tool_trace 字段齐全、不记正文，task_stats
         throw new Error('工具名/目标不对：' + JSON.stringify(trace));
       if (trace.budget !== 3 || trace.round !== 1 || !trace.ok || trace.code !== 'OK')
         throw new Error('轨迹指标不对：' + JSON.stringify(trace));
-      if (JSON.stringify(trace).includes('SECRET_BODY')) throw new Error('tool_trace 泄露文件正文');
+      // W1：正文走 process_detail 旁路（不进 tool_trace 事件流，S9 哨兵继续有效）
+      if ('argText' in trace || 'resultText' in trace)
+        throw new Error('tool_trace 不应含正文（必须走 process_detail 旁路）：' + JSON.stringify(trace));
+      const detail = events.find((e) => e.type === 'process_detail' && e.seq === trace.seq);
+      if (!detail || !detail.argText || !detail.resultText)
+        throw new Error('缺 process_detail 正文旁路或 seq 未对齐：' + JSON.stringify(events.filter((e) => e.type === 'process_detail')));
+      if (!detail.argText.includes('doc.md')) throw new Error('argText 应含参数原文：' + detail.argText);
+      if (!detail.resultText.includes('普通文件正文'))
+        throw new Error('resultText 应含结果正文：' + detail.resultText);
       if (trace.argHash.includes('doc.md')) throw new Error('argHash 应是哈希而非路径原文');
       const statsEv = events.filter((e) => e.type === 'task_stats').at(-1);
       if (!statsEv || statsEv.tools !== 1 || statsEv.endReason !== 'done')
@@ -5630,8 +6021,12 @@ check('P0-B 静态接线：docSave / patch / preload / UI / main 惰性引用全
     throw new Error('产物面板未做互斥');
   if (!app.includes("ev.type === 'artifact'")) throw new Error('UI 未处理产物事件');
   const main = read('electron/main.mjs');
-  if (!main.includes('artifacts: () => wbArtifacts') || !main.includes('wbArtifacts = setupWorkbench'))
-    throw new Error('main 未做惰性产物区引用');
+  if (!main.includes('artifacts: () => wbArtifacts?.artifacts') || !main.includes('wbArtifacts = setupWorkbench'))
+    throw new Error('main 未做惰性产物区引用（须解包 setupWorkbench 返回的 .artifacts）');
+  // L5 根因回归：artifact-bridge.zone() 要求传入对象自带 .add；
+  // main 必须传 setupWorkbench().artifacts 本身，不能传 {artifacts,trace,review} 包装对象。
+  if (/artifacts:\s*\(\)\s*=>\s*wbArtifacts\s*[,)]/.test(main))
+    throw new Error('产物区传参层级错误：会把包装对象当成 zone，导致 doc_save 产物静默登记失败');
 });
 
 check('P0-A 迁移幂等：第二次打开不会重复加列或改写状态', () => {
@@ -6507,6 +6902,88 @@ check('P0-B 接线：wire/preload/app 三段侧栏与分组动作齐全', () => 
     if (!app.includes(key)) throw new Error('app 缺少三段侧栏标记：' + key);
   for (const key of ['.ai-task-section', '.ai-task-group-head', '.ai-task-mark'])
     if (!css.includes(key)) throw new Error('app.css 缺少三段样式：' + key);
+});
+
+check('L6 富预览：markdown 转白名单 HTML（标题/表格/代码块/列表）', () => {
+  const md = ['# 标题', '', '**粗** 与 `码`', '', '| A | B |', '|---|---|', '| 1 | 2 |', '', '```js', 'const x=1;', '```', '', '- 一', '- 二'].join('\n');
+  const r = renderRichHtml(md);
+  if (!r.ok || !r.html.includes('<h1>') || !r.html.includes('<table>')) throw new Error('标题/表格未渲染');
+  if (!r.html.includes('<pre><code>') || !r.html.includes('<ul>')) throw new Error('代码块/列表未渲染');
+  if (!r.html.includes('<strong>') || !r.html.includes('<code>')) throw new Error('行内样式未渲染');
+});
+
+check('L6 富预览安全：原文转义 + 危险链接/事件属性不落地', () => {
+  const r = renderRichHtml('# <script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))');
+  if (r.html.includes('<script>') || r.html.includes('<img')) throw new Error('原文 HTML 未转义');
+  // 原文里的 onerror 只会作为转义文本 &lt;img ... onerror=...&gt; 存在；
+  // 断言的是「真实标签上带 on* 属性」而非文本子串。
+  const realTagsWithOn = r.html.match(/<(?:div|span|a|p|h\d|table|td|th|li|pre|code|blockquote)\b[^>]*\son\w+\s*=/gi);
+  if (realTagsWithOn) throw new Error('事件属性泄漏：' + realTagsWithOn.join(','));
+  if (/href="javascript:/i.test(r.html)) throw new Error('危险链接未拦截');
+  const safe = renderRichHtml('[ok](https://example.com)');
+  if (!safe.html.includes('rel="noopener noreferrer"')) throw new Error('安全链接缺 rel');
+  if (!Number.isFinite(MAX_RICH_INPUT) || MAX_RICH_INPUT < 1000) throw new Error('输入上限异常');
+});
+
+check('L6 接线：artifacts.preview 回 html/full，UI 富视图 + main 零改动', () => {
+  const art = read('electron/roundtable/artifacts.mjs');
+  if (!art.includes('renderRichHtml as previewHtml') || !/\bhtml,/.test(art) || !/\bfull,/.test(art)) throw new Error('artifacts 未回富预览字段');
+  const app = read('app.js');
+  if (!app.includes('aiRichPreviewMode') || !app.includes('rich.innerHTML') || !app.includes("classList.add('ai-rich')")) throw new Error('UI 富视图未接线');
+  if (!app.includes("mode === 'rich' ? '原文' : '富文本'")) throw new Error('UI 缺原文/富文本切换');
+  // 回归：doc_save 的 docx/md/pdf source 为裸 doc_save，必须算「有原文件」入口，
+  // xlsx/pptx 才走纯摘要（plainOnly）——否则富预览拿到空 html 渲染成空白。
+  if (!/src === 'doc_save'/.test(app) || !/plainOnly/.test(app)) throw new Error('裸 doc_save 原文件入口 / xlsx-pptx 摘要分流缺失');
+  const css = read('app.css');
+  if (!/\.ai-rich__doc table/.test(css) || !/\.ai-rich__doc pre/.test(css)) throw new Error('富预览排版样式缺失');
+  // main.mjs 行数棘轮：富预览不得新增主进程逻辑
+  if (read('electron/main.mjs').includes('rich-preview')) throw new Error('富预览不应进 main.mjs');
+});
+
+check('L7 产物预览浮层：独立容器 + 让位登记 + 拖拽缩放记忆 + 关闭归位', () => {
+  const html = read('index.html');
+  if (!html.includes('id="aiPreviewRoot"') || !html.includes('id="aiPreviewWin"') ||
+      !html.includes('id="aiPreviewResize"') || !html.includes('id="aiPreviewBody"'))
+    throw new Error('浮层 DOM 容器缺失');
+  // 必须独立于 modalRoot，否则会被权限提示/通用弹窗互相清空
+  const rootIdx = html.indexOf('id="aiPreviewRoot"');
+  const modalIdx = html.indexOf('id="modalRoot"');
+  if (rootIdx < 0 || modalIdx < 0 || Math.abs(rootIdx - modalIdx) < 20) throw new Error('浮层未独立于 modalRoot');
+  const app = read('app.js');
+  for (const fn of ['openAiPreviewFloat', 'closeAiPreviewFloat', 'aiPreviewClampFrame',
+                    'aiPreviewSaveFrame', 'aiPreviewLoadFrame', 'aiPreviewResetFrame',
+                    'aiPreviewWireDragResize'])
+    if (!app.includes('function ' + fn)) throw new Error('缺浮层函数：' + fn);
+  if (!/previewOpen[\s\S]{0,80}aiPreviewRoot/.test(app)) throw new Error('浮层未登记进 contentLayoutNow 让位');
+  if (!app.includes("AI_PREVIEW_FRAME_KEY")) throw new Error('未记忆位置尺寸');
+  if ((app.match(/pointerdown/g) || []).length < 2 || !/pointerup/.test(app) || !/pointermove/.test(app))
+    throw new Error('拖拽/缩放未用 pointer 事件');
+  // 关闭必须把预览节点归位，L6 探针/结果区仍可访问
+  if (!/aiPreviewReturnHost[\s\S]{0,400}appendChild\(pane\)/.test(app)) throw new Error('关闭未归位预览节点');
+  const css = read('app.css');
+  if (!/\.ai-preview-root/.test(css) || !/\.ai-preview-win__resize/.test(css))
+    throw new Error('浮层样式块缺失');
+  if (/rich-preview/.test(read('electron/main.mjs'))) throw new Error('浮层不得进 main.mjs');
+});
+
+check('L8 浮层态产物面板可拖动 / 头部关闭接线', () => {
+  const app = read('app.js');
+  for (const fn of ['aiArtifactFloatApply', 'aiArtifactFloatClamp', 'aiArtifactFloatLoad',
+                    'aiArtifactFloatSave', 'aiArtifactFloatReset', 'closeAiArtifactFloat',
+                    'aiArtifactWireFloat'])
+    if (!app.includes('function ' + fn)) throw new Error('缺 L8 函数：' + fn);
+  if (!app.includes('AI_ARTIFACT_FLOAT_KEY')) throw new Error('未记忆产物面板位置');
+  if (!/data-ai-artifact-float-close/.test(app)) throw new Error('头部缺 × 关闭按钮');
+  // 三处关闭口径统一：toggle / 结果区× / 头部× 都走 closeAiArtifactFloat
+  if ((app.match(/closeAiArtifactFloat\(\)/g) || []).length < 3)
+    throw new Error('关闭动作未三处共用');
+  // 停靠态不拖动：事件委托里必须判 aiArtifactFloatDocked
+  if (!/pointerdown[\s\S]{0,200}aiArtifactFloatDocked\(\)/.test(app))
+    throw new Error('停靠态未跳过拖拽');
+  if (!/aiArtifactFloatApply\(\)/.test(app)) throw new Error('渲染后未应用记忆帧');
+  const css = read('app.css');
+  if (!/\.ai-artifact-float-close/.test(css)) throw new Error('L8 样式块缺失');
+  if (/rich-preview/.test(read('electron/main.mjs'))) throw new Error('L8 不得进 main.mjs');
 });
 
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);

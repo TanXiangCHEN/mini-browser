@@ -22,6 +22,7 @@ import {
   generatePassword,
   buildFillScript,
 } from '../electron/vault/engine.mjs';
+import { createPrivateBookmarks, normalizeUrl } from '../electron/vault/private-bookmarks.mjs';
 import { normalizePrintOptions, pdfFileName, isPdf, renderPdf } from '../electron/print/engine.mjs';
 import { registerP1 } from '../electron/p1/register.mjs';
 import { lookup, dictionarySize } from '../electron/translate/dictionary.mjs';
@@ -183,6 +184,58 @@ check('损坏的保险库文件不导致崩溃', () => {
   v.setup(MASTER);
   writeFileSync(join(d, 'vault.json'), '{ not json', 'utf8');
   eq(createVaultEngine({ dir: d }).getState().exists, false, '损坏文件按不存在处理');
+});
+
+console.log('[P1] 私密收藏（独立密码 / 密文）------------------------------');
+
+const PRIV_PASS = 'private-pass-2026';
+check('normalizeUrl：只收 http(s)，规整 URL', () => {
+  eq(normalizeUrl('javascript:alert(1)'), '', 'js 协议应拒绝');
+  eq(normalizeUrl('file:///C:/x'), '', 'file 协议应拒绝');
+  eq(normalizeUrl('https://example.com'), 'https://example.com/', '应补尾部斜杠');
+});
+
+check('私密收藏：短密码/重复建立拒绝，错密码打不开', () => {
+  const pb = createPrivateBookmarks({ dir: join(tmp, 'private-1') });
+  eq(pb.setup('123').ok, false, '短密码应拒绝');
+  eq(pb.setup(PRIV_PASS).ok, true, '建立应成功');
+  eq(pb.setup(PRIV_PASS).ok, false, '重复建立应拒绝');
+  eq(pb.unlock('wrong-pass').ok, false, '错密码应拒绝');
+  eq(pb.unlock(PRIV_PASS).ok, true, '正确密码应解锁');
+});
+
+check('私密收藏：密文落盘无明文，锁定不解密，危险协议拒绝', () => {
+  const dir = join(tmp, 'private-2');
+  const pb = createPrivateBookmarks({ dir });
+  pb.setup(PRIV_PASS);
+  eq(pb.add({ url: 'javascript:alert(1)', title: 'x' }).ok, false, '危险协议不应收藏');
+  eq(pb.add({ url: 'https://secret.example/top', title: '机密站点' }).ok, true, '应收藏');
+  const disk = readFileSync(join(dir, 'bookmarks.json'), 'utf8');
+  ok(!disk.includes('secret.example'), '落盘不得出现明文 URL');
+  ok(!disk.includes('机密站点'), '落盘不得出现明文标题');
+  eq(pb.list().length, 1, '解锁态应返回 1 条');
+  pb.lock();
+  eq(pb.list(), null, '锁定态 list 应返回 null（主进程不解密）');
+  eq(pb.has('https://secret.example/top'), false, '锁定态 has 应为 false');
+  eq(pb.unlock(PRIV_PASS).ok, true, '应能重新解锁');
+  eq(pb.list()[0].title, '机密站点', '重新解锁后明文应恢复');
+});
+
+check('私密收藏：去重 / 移除 / 清空 / 销毁', () => {
+  const dir = join(tmp, 'private-3');
+  const pb = createPrivateBookmarks({ dir });
+  pb.setup(PRIV_PASS);
+  pb.add({ url: 'https://a.example', title: 'A' });
+  const r2 = pb.add({ url: 'https://a.example', title: 'A2' });
+  eq(r2.updated, true, '同 URL 应更新而非新增');
+  eq(pb.list().length, 1, '去重后仍 1 条');
+  const id = pb.list()[0].id;
+  eq(pb.remove(id).ok, true, '移除应成功');
+  eq(pb.list().length, 0, '移除后应为空');
+  pb.add({ url: 'https://b.example', title: 'B' });
+  eq(pb.clear().ok, true, '清空应成功');
+  eq(pb.list().length, 0, '清空后应为空');
+  eq(pb.destroy().ok, true, '销毁应成功');
 });
 
 console.log('[P1] 打印 / PDF --------------------------------------------');

@@ -156,6 +156,19 @@ contextBridge.exposeInMainWorld('omnibox', {
   vaultSaveConfirm: (token, accept) => ipcRenderer.invoke('vault:save-confirm', { token, accept }),
   vaultAutofill: () => ipcRenderer.invoke('vault:autofill'),
 
+  // --- 私密收藏：独立密码 + AES-256-GCM，密文落盘 ---
+  privateBmState: () => ipcRenderer.invoke('private-bm:state'),
+  privateBmSetup: (password) => ipcRenderer.invoke('private-bm:setup', { password }),
+  privateBmUnlock: (password) => ipcRenderer.invoke('private-bm:unlock', { password }),
+  privateBmLock: () => ipcRenderer.invoke('private-bm:lock'),
+  privateBmAutoLock: (ms) => ipcRenderer.invoke('private-bm:auto-lock', { ms }),
+  privateBmList: () => ipcRenderer.invoke('private-bm:list'),
+  privateBmAdd: (title) => ipcRenderer.invoke('private-bm:add', { title }),
+  privateBmHas: () => ipcRenderer.invoke('private-bm:has'),
+  privateBmRemove: (id) => ipcRenderer.invoke('private-bm:remove', { id }),
+  privateBmClear: () => ipcRenderer.invoke('private-bm:clear'),
+  privateBmDestroy: () => ipcRenderer.invoke('private-bm:destroy'),
+
   // --- P1 日常可用项：打印 / 另存为 PDF ---
   printInfo: () => ipcRenderer.invoke('print:info'),
   printPdf: (opts) => ipcRenderer.invoke('print:pdf', opts || {}),
@@ -251,6 +264,7 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiConvGroup: (convId, groupId) => ipcRenderer.invoke('aichat:conv-group', { convId, groupId }),
   aiConvRead: (convId) => ipcRenderer.invoke('aichat:conv-read', { convId }),
   aiChatArtifactList: (convId) => ipcRenderer.invoke('aichat:artifact-list', { convId }),
+  aiChatProcessList: (convId) => ipcRenderer.invoke('aichat:process-list', { convId }),
   // 新一轮 P0-A：全局搜索（只回投影，渲染层不能指定落盘路径）
   aiChatSearch: (payload) => ipcRenderer.invoke('aichat:search', payload || {}),
   aiChatArtifactPreview: (convId, id, limit) =>
@@ -275,6 +289,8 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatArtifactReview: (convId, id, action, note) =>
     ipcRenderer.invoke('aichat:artifact-review', { convId, id, action, note }),
   // P3-A2：二进制产物文件动作，渲染层只传 artifactId
+  aiArtifactOpen: (convId, id) =>
+    ipcRenderer.invoke('aichat:artifact-open', { convId, id }),
   aiArtifactOpenFolder: (convId, id) =>
     ipcRenderer.invoke('aichat:artifact-open-folder', { convId, id }),
   aiArtifactSaveFile: (convId, id) =>
@@ -319,6 +335,9 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatLocalAdd: (path) => ipcRenderer.invoke('aichat:local-add', { path }),
   aiChatLocalRead: (path) => ipcRenderer.invoke('aichat:local-read', { path }),
   aiChatLocalRemove: (path) => ipcRenderer.invoke('aichat:local-remove', { path }),
+  // P7 文件编辑：全文本读取（不截断）与写回原文件，白名单/备份/原子写在主进程校验
+  aiChatLocalReadFull: (path) => ipcRenderer.invoke('aichat:local-read-full', { path }),
+  aiChatLocalWrite: (payload) => ipcRenderer.invoke('aichat:local-write', payload || {}),
   // S6 工作空间：渲染层只管选择 / 展示，文件内容只经主进程工具层给模型
   aiChatWorkspaceInfo: () => ipcRenderer.invoke('aichat:workspace-info'),
   aiChatWorkspacePick: () => ipcRenderer.invoke('aichat:workspace-pick'),

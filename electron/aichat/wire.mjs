@@ -31,6 +31,7 @@ import { createArtifactBridge } from "./artifact-bridge.mjs";
 import { createConversationSet, clampTitle } from "./conversations.mjs";
 import { createConversationStore } from "./conv-store.mjs";
 import { createTurnFileStore } from "./turn-files.mjs";
+import { createProcessLog } from "./process-log.mjs";
 import { registerLocalFiles } from "./local-files.mjs";
 import { registerWorkspace } from "./workspace.mjs";
 import { registerDocgen } from "./docgen-wire.mjs";
@@ -191,6 +192,8 @@ export function registerAiChat({
   // C4：工作模式的经验蒸馏与项目群共用同一份规则文件与白名单格式。
   const ruleStore = createRuleStore({ file: join(userDataDir(), "creed", "rules.json") });
   const convSets = new Map(); // windowNo -> ConversationSet
+  /** P8：当前进行中 turn 的过程聚合器，key = convId；done/error 时落盘并清空 */
+  const procActive = new Map();
 
   // ---- 阶段3：轻量长期记忆（local-first，设备级单例）----
   // 所有窗口共用一份记忆库，才谈得上「跨会话」；创建失败（无 SQLite 后端）时降级为空，
@@ -290,11 +293,13 @@ export function registerAiChat({
           const convId = String(args.convId || "");
           if (!convId) return;
           const title = String(args.title || r.fileName || "AI 文档").slice(0, 120);
+          const exportFormat = String(r.format || args.format || "").toLowerCase();
           const proj = docArtifactProjection({
-            format: r.format || args.format,
+            format: exportFormat,
             content: args.content,
             title,
-            source: "doc_export",
+            // W3：带格式后缀，供 UI 识别为已登记文件并给出「打开」按钮
+            source: "doc_export:" + exportFormat,
           });
           const ar = artifactBridge.record({
             convId,
@@ -459,6 +464,8 @@ export function registerAiChat({
     quarantineDir: join(userDataDir(), "aichat", "turn-rollback-quarantine"),
     log,
   });
+  // P8：工作过程日志（计划 / 工具轨迹 / 推理摘要 / 产物 id），独立落盘、不存正文
+  const processLog = createProcessLog({ userDataDir, log });
   const cliSources = createSources({
     registry: cliRegistry,
     plugins: cliPlugins,
@@ -662,6 +669,69 @@ export function registerAiChat({
     code: "NO_WORKSPACE",
     error: "当前没有工作空间，请先在 @ 菜单里选择一个文件夹",
   };
+
+  /**
+   * P8/W1：把一轮工作事件聚合成一条过程记录，done/error 时落盘。
+   * 事件已由 ConversationSet 补上 convId；W1 起收集工具参数与结果正文，
+   * 正文在 session emitTrace 与 process-log.record 两处均已脱敏 + 限长。
+   */
+  function aggregateProcess(ev) {
+    if (!ev || typeof ev !== "object" || !ev.convId) return;
+    const t = String(ev.type || "");
+    const convId = String(ev.convId);
+    if (t === "user" && ev.turnId) {
+      procActive.set(convId, {
+        turnId: String(ev.turnId),
+        at: Date.now(),
+        status: "done",
+        plan: [],
+        steps: [],
+        reasoning: "",
+        artifactIds: [],
+      });
+      return;
+    }
+    const cur = procActive.get(convId);
+    if (!cur) return;
+    if (t === "plan" && Array.isArray(ev.steps)) {
+      cur.plan.push(...ev.steps.map((s) => String(s ?? "")));
+    } else if (t === "reasoning" && ev.text) {
+      cur.reasoning += String(ev.text);
+    } else if (t === "tool_trace") {
+      cur.steps.push({
+        _seq: ev.seq, // 仅内存对齐用，process-log.record 白名单不落盘
+        tool: ev.tool,
+        round: ev.round,
+        ms: ev.ms,
+        ok: ev.ok,
+        code: ev.code,
+        source: ev.source,
+        cached: ev.cached,
+        chars: ev.chars,
+        target: ev.target,
+      });
+    } else if (t === "process_detail") {
+      // W1：正文旁路事件，不进 UI。按 seq 找到刚 push 的 step 补正文。
+      const step = Number.isFinite(ev.seq)
+        ? cur.steps.find((s) => s?._seq === ev.seq)
+        : null;
+      if (step) {
+        if (ev.argText !== undefined) step.argText = ev.argText;
+        if (ev.resultText !== undefined) step.resultText = ev.resultText;
+      }
+    } else if (t === "artifact" && ev.artifactId) {
+      cur.artifactIds.push(String(ev.artifactId));
+    } else if (t === "done" || t === "error" || (t === "abort" && ev.turnId)) {
+      if (ev.turnId) cur.turnId = String(ev.turnId);
+      cur.status = t === "done" ? "done" : t === "error" ? "error" : "abort";
+      cur.answerChars = Math.max(0, String(ev.text || "").length);
+      cur.fileChanges = Number(ev.fileChanges) || 0;
+      // done 事件在 windows.send 里才补 fileChanges，这里先按台账实时取
+      if (cur.turnId) cur.fileChanges = turnFiles.list(cur.turnId).length;
+      procActive.delete(convId);
+      processLog.record(convId, cur);
+    }
+  }
 
   /** 某窗口的会话集合（按窗口号隔离，与既有结构一致） */
   function convSetFor(windowId) {
@@ -1019,15 +1089,23 @@ export function registerAiChat({
           onLog: log,
         });
       },
-      onEvent: (ev) =>
-        windows.send(id, "omnibox:aichat-event", {
+      onEvent: (ev) => {
+        // P8/W1：在事件送到 UI 前聚合工作过程。process_detail 带正文，只落盘、
+        // 绝不透传渲染层（正文不经 UI 的 IPC 通道，S9 事件流隐私契约不变）。
+        if (ev?.type === "process_detail") {
+          aggregateProcess(ev);
+          return;
+        }
+        aggregateProcess(ev);
+        return windows.send(id, "omnibox:aichat-event", {
           ...ev,
           windowId: id,
           // 本轮受控文件变更数：UI 挂在用户气泡上提示，内容/路径不出主进程日志
           ...(ev?.type === "done" && ev?.turnId
             ? { fileChanges: turnFiles.list(ev.turnId).length }
             : {}),
-        }),
+        });
+      },
       onLog: log,
     });
     convSets.set(id, set);
@@ -1278,10 +1356,17 @@ export function registerAiChat({
   );
   registerUiHandler(
     "aichat:conv-remove",
-    uiHandler(
-      async ({ convId } = {}, windowId) =>
-        convSetFor(windowId)?.remove(String(convId || "")) || { ok: false, error: "无会话" },
-    ),
+    uiHandler(async ({ convId } = {}, windowId) => {
+      const id = String(convId || "");
+      const r = convSetFor(windowId)?.remove(id) || { ok: false, error: "无会话" };
+      if (r?.ok) processLog.removeConv(id);
+      return r;
+    }),
+  );
+  /** P8：某对话的工作过程记录（只读，元数据与脱敏摘要，绝不返回正文） */
+  registerUiHandler(
+    "aichat:process-list",
+    uiHandler(async ({ convId } = {}, _windowId) => processLog.list(String(convId || ""))),
   );
   registerUiHandler(
     "aichat:conv-patch",
@@ -1497,6 +1582,24 @@ export function registerAiChat({
       try {
         const { shell } = await import("electron");
         shell.showItemInFolder(resolved.path);
+        return { ok: true, name: resolved.name };
+      } catch (e) {
+        return { ok: false, code: "SHELL_UNAVAILABLE", error: String(e?.message || e).slice(0, 200) };
+      }
+    }),
+  );
+  registerUiHandler(
+    "aichat:artifact-open",
+    uiHandler(async ({ convId, id } = {}, windowId) => {
+      const taskId = artifactConv(windowId, convId);
+      if (!taskId) return { ok: false, code: "NOT_FOUND" };
+      const resolved = fileArtifacts?.resolve(id, taskId) || { ok: false, code: "NOT_FOUND" };
+      if (!resolved.ok) return resolved;
+      try {
+        const { shell } = await import("electron");
+        const code = await shell.openPath(resolved.path);
+        // openPath 成功返回空串，非空即为错误描述
+        if (code) return { ok: false, code: "OPEN_FAILED", error: String(code).slice(0, 200) };
         return { ok: true, name: resolved.name };
       } catch (e) {
         return { ok: false, code: "SHELL_UNAVAILABLE", error: String(e?.message || e).slice(0, 200) };

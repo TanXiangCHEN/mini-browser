@@ -16,12 +16,19 @@ import {
   readdirSync,
   realpathSync,
   statSync,
+  lstatSync,
   writeFileSync,
   mkdirSync,
+  renameSync,
+  copyFileSync,
+  unlinkSync,
 } from "node:fs";
-import { basename, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { createHash } from "node:crypto";
 
 export const MAX_TEXT_BYTES = 96 * 1024;
+/** P7 编辑器专用上限：引用给模型仍守 96 KB，编辑写回允许更大的纯文本文件 */
+export const MAX_EDIT_BYTES = 2 * 1024 * 1024;
 export const MAX_DIR_ENTRIES = 120;
 export const MAX_REFS = 8;
 /** 文件夹批量引用的硬上限：防止一次把整个磁盘塞进 prompt */
@@ -200,6 +207,21 @@ export function registerLocalFiles({
   /** 本进程内已由用户亲手选中的路径白名单（绝对路径） */
   const picked = new Set();
 
+  /**
+   * 真实 registerUiHandler 把 ipc event 作为首参透传（fn(event, arg)），
+   * 而单测/探针直接传业务参数（fn(arg)）。这里统一归一成业务参数，
+   * 让 @ 引用与 P7 写回在真机和自检里都拿到同一个 { path } 形状。
+   */
+  function registerLocalHandler(name, handler) {
+    registerUiHandler(name, (event, arg) => {
+      const fromIpc =
+        event &&
+        typeof event === "object" &&
+        ("sender" in event || "senderFrame" in event || "frameId" in event);
+      return handler(fromIpc ? arg || {} : event || {});
+    });
+  }
+
   function describe(path) {
     const abs = resolve(path);
     if (!existsSync(abs)) return null;
@@ -218,13 +240,13 @@ export function registerLocalFiles({
     }
   }
 
-  registerUiHandler("aichat:local-list", async () => ({
+  registerLocalHandler("aichat:local-list", async () => ({
     ok: true,
     items: recents.list(),
     maxRefs: MAX_REFS,
   }));
 
-  registerUiHandler("aichat:local-pick", async ({ kind } = {}) => {
+  registerLocalHandler("aichat:local-pick", async ({ kind } = {}) => {
     const isFolder = kind === "folder";
     const res = await dialog.showOpenDialog(getWin() || undefined, {
       title: isFolder ? "选择要引用的本地文件夹" : "选择要引用的本地文件",
@@ -243,7 +265,7 @@ export function registerLocalFiles({
    * 系统文件夹选择框在某些环境里只能「进入」而不能直接确认当前目录。
    * 这里给一个显式兜底：用户手填绝对路径，同样经过 exists / 类型校验后才进白名单。
    */
-  registerUiHandler("aichat:local-add", async ({ path } = {}) => {
+  registerLocalHandler("aichat:local-add", async ({ path } = {}) => {
     const abs = typeof path === "string" ? resolve(path.trim()) : "";
     if (!abs || abs === resolve("/")) return { ok: false, error: "请输入有效的本机路径" };
     const info = describe(abs);
@@ -252,7 +274,7 @@ export function registerLocalFiles({
     return { ok: true, item: info };
   });
 
-  registerUiHandler("aichat:local-remove", async ({ path } = {}) => {
+  registerLocalHandler("aichat:local-remove", async ({ path } = {}) => {
     const abs = typeof path === "string" ? resolve(path) : "";
     recents.remove(abs);
     picked.delete(abs);
@@ -260,7 +282,7 @@ export function registerLocalFiles({
   });
 
   /** 读取引用内容：文本截断，文件夹只列一层；未经过选择对话框的路径一律拒绝 */
-  registerUiHandler("aichat:local-read", async ({ path } = {}) => {
+  registerLocalHandler("aichat:local-read", async ({ path } = {}) => {
     const abs = typeof path === "string" ? resolve(path) : "";
     if (!abs || !picked.has(abs))
       return { ok: false, error: "该路径不在本次引用白名单内，请重新选择" };
@@ -300,6 +322,116 @@ export function registerLocalFiles({
       };
     } catch (e) {
       return { ok: false, error: "读取文件失败：" + (e?.message || e) };
+    }
+  });
+
+  /**
+   * P7 · 编辑器全文本读取。
+   * 与 aichat:local-read 的 96 KB 截断通道分开：写回绝不能用截断文本当数据源，
+   * 否则会把原文尾巴整段抹掉。仍复用同一份「用户亲手选中」白名单。
+   */
+  function fullTextFile(abs) {
+    const info = describe(abs);
+    if (!info) return { ok: false, code: "MISSING", error: "路径已不存在" };
+    if (info.kind !== "file") return { ok: false, code: "FOLDER", error: "文件夹不支持整夹编辑" };
+    try {
+      // 符号链接可能指向白名单外的文件，一律不进编辑面
+      if (lstatSync(abs).isSymbolicLink())
+        return { ok: false, code: "LINK", error: "符号链接不支持写回原文件" };
+      const st = statSync(abs);
+      if (st.size > MAX_EDIT_BYTES)
+        return { ok: false, code: "TOO_LARGE", error: "文件超过 2 MB，暂不支持文本编辑" };
+      const buf = readFileSync(abs);
+      if (buf.includes(0))
+        return { ok: false, code: "BINARY", error: "二进制文件不支持文本编辑" };
+      // UTF-16 BOM / 非 UTF-8 解码一旦写回会破坏原文件，宁可拒绝并引导另存副本
+      if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe)
+        return { ok: false, code: "ENCODING", error: "UTF-16 编码暂不支持写回，请另存副本" };
+      const text = buf.toString("utf8");
+      if (text.includes("\ufffd"))
+        return { ok: false, code: "ENCODING", error: "非 UTF-8 编码，暂不支持写回原文件" };
+      return { ok: true, ...info, text, digest: createHash("sha256").update(buf).digest("hex") };
+    } catch (e) {
+      return { ok: false, code: "READ", error: "读取文件失败：" + (e?.message || e) };
+    }
+  }
+
+  registerLocalHandler("aichat:local-read-full", async ({ path } = {}) => {
+    const abs = typeof path === "string" ? resolve(path) : "";
+    if (!abs || !picked.has(abs))
+      return { ok: false, code: "DENIED", error: "该路径不在本次引用白名单内，请重新选择" };
+    return fullTextFile(abs);
+  });
+
+  /**
+   * P7 · 写回用户已 @ 选中的原文件。
+   * 四道闸：白名单 → 符号链接/编码/大小 → 读时 digest 冲突检测 → 写前备份 + 原子替换。
+   * 敏感串命中时先返回 SENSITIVE，渲染层必须拿到用户二次确认才带 allowSensitive 重试。
+   */
+  registerLocalHandler("aichat:local-write", async ({ path, content, expectDigest, allowSensitive } = {}) => {
+    const abs = typeof path === "string" ? resolve(path) : "";
+    if (!abs || !picked.has(abs))
+      return { ok: false, code: "DENIED", error: "该路径不在本次引用白名单内，请重新选择" };
+    if (typeof content !== "string")
+      return { ok: false, code: "BAD_CONTENT", error: "内容必须是文本" };
+    const bytes = Buffer.byteLength(content, "utf8");
+    if (bytes > MAX_EDIT_BYTES)
+      return { ok: false, code: "TOO_LARGE", error: "编辑后内容超过 2 MB" };
+    if (content.includes("\0"))
+      return { ok: false, code: "BINARY", error: "拒绝写入二进制内容" };
+    const current = fullTextFile(abs);
+    if (!current.ok) return current;
+    if (expectDigest && expectDigest !== current.digest)
+      return {
+        ok: false,
+        code: "CONFLICT",
+        error: "文件已在外部被修改，请重新预览后再保存",
+      };
+    if (hasSensitiveText(content) && allowSensitive !== true)
+      return {
+        ok: false,
+        code: "SENSITIVE",
+        error: "编辑内容含疑似密钥 / Cookie，确认仍要写回原文件？",
+      };
+
+    // 备份落在 userData，不污染用户目录；写失败时原文件仍完整保留
+    let backup = "";
+    try {
+      const dir = join(userDataDir(), "aichat", "backups");
+      mkdirSync(dir, { recursive: true });
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      backup = join(dir, basename(abs) + "." + stamp + ".bak");
+      writeFileSync(backup, readFileSync(abs), { mode: 0o600 });
+    } catch (e) {
+      return { ok: false, code: "BACKUP", error: "写前备份失败，已取消保存：" + (e?.message || e) };
+    }
+
+    const tmp = join(
+      dirname(abs),
+      "." + basename(abs) + ".aichat-" + process.pid + "-" + Date.now() + ".tmp",
+    );
+    try {
+      writeFileSync(tmp, content, "utf8");
+      try {
+        renameSync(tmp, abs);
+      } catch {
+        // 某些 Windows 卷不允许 rename 覆盖，退化为复制后删临时文件
+        copyFileSync(tmp, abs);
+        unlinkSync(tmp);
+      }
+      return {
+        ok: true,
+        path: abs,
+        backup,
+        digest: createHash("sha256").update(Buffer.from(content, "utf8")).digest("hex"),
+      };
+    } catch (e) {
+      try {
+        if (existsSync(tmp)) unlinkSync(tmp);
+      } catch {
+        /* 临时文件清理失败不影响主结论 */
+      }
+      return { ok: false, code: "WRITE", error: "写回失败：" + (e?.message || e) };
     }
   });
 

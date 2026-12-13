@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const css = readFileSync(join(ROOT, 'app.css'), 'utf8');
+const js = readFileSync(join(ROOT, 'app.js'), 'utf8');
 const lines = css.split('\n');
 
 const failures = [];
@@ -237,6 +238,553 @@ check(
   (css.match(/var\(--wco-caption-/g) || []).length >= 5,
   '需让位的浮层头部统一引用 --wco-caption-* 变量（至少 5 处）',
 );
+
+// --- 5b. P5 栏目切换动效契约 ------------------------------------------------
+check(
+  /@keyframes ai-pane-fade\s*\{[\s\S]*?opacity:\s*0[\s\S]*?translateY\(6px\)/.test(css),
+  'P5 定义栏目淡入 keyframes（opacity 0→1 + 上移 6px）',
+);
+check(
+  /\.ai-pane-fade\s*\{[^}]*animation:\s*ai-pane-fade var\(--view-xfade\)/.test(css),
+  'P5 淡入复用起始页 --view-xfade 时长/曲线',
+);
+check(
+  /\.ai-seg-ink\s*\{[\s\S]*?--ink-w[\s\S]*?--ink-x[\s\S]*?transition:[\s\S]*?var\(--dur-2\)/.test(css),
+  'P5 墨条用 --ink-x/--ink-w 定位并复用 --dur-2 过渡',
+);
+check(
+  /\.ai-ext-panel:not\(\[hidden\]\)\s*\{[^}]*animation:\s*ai-pane-fade/.test(css),
+  'P5 浮层从 hidden 显示时播淡入',
+);
+check(
+  /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.ai-pane-fade,[\s\S]*?animation:\s*none\s*!important/.test(css),
+  'P5 降效用户对淡入 animation:none !important 兜底（防钉在起始帧）',
+);
+
+// --- 5c. P1 输入栏收敛契约 ------------------------------------------------
+const footMatch = js.match(/'<div class="ai-composer-foot">' \+([\s\S]*?)'<\/div>' \+/);
+const moreMatch = js.match(/'<div class="ai-foot-more" id="aiFootMore" hidden>' \+([\s\S]*?)'<\/div>' \+/);
+check(!!footMatch && !!moreMatch, 'P1 输入栏拆成常驻 foot + 折叠 more 两个容器');
+const lowFreqIds = [
+  'aiChatCloud', 'aiPaletteToggle', 'aiChatPlug', 'aiExtToggle', 'aiMemoryToggle',
+  'aiDistillToggle', 'aiAutoToggle', 'aiArtifactToggle', 'aiSkillToggle',
+  'aiPersonaToggle', 'aiUsageToggle',
+];
+check(
+  !!moreMatch && lowFreqIds.every((id) => moreMatch[1].includes(`id="${id}"`)),
+  'P1 11 项低频能力全部收进「更多」且 id 原样保留（事件绑定不丢）',
+);
+check(
+  !!footMatch && lowFreqIds.every((id) => !footMatch[1].includes(`id="${id}"`)),
+  'P1 常驻 foot 不再直接排列 11 项低频按钮',
+);
+check(
+  /id="aiFootMoreToggle"[\s\S]{0,400}ai-more-badge/.test(js),
+  'P1「更多」入口带启用角标',
+);
+check(/\.ai-more-badge\[hidden\]\s*\{\s*display:\s*none/.test(css), 'P1 角标无启用项时隐藏');
+check(
+  /\.ai-foot-more:not\(\[hidden\]\)\s*\{\s*animation:\s*ai-pane-fade/.test(css),
+  'P1 展开行复用 P5 淡入，不引新动效',
+);
+check(
+  /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\.ai-foot-more:not\(\[hidden\]\)/.test(css),
+  'P1 降效用户兜底（防内容钉在起始帧）',
+);
+
+// --- 5d. P2 消息流视觉统一契约 --------------------------------------------
+check(
+  /\.ai-log \.rt-bubble-row\.right \.rt-bubble\s*\{[^}]*background:\s*var\(--chrome-2\)/.test(css),
+  'P2 用户气泡去橙：中性弱底（橙只点亮 AI）',
+);
+check(
+  /\.ai-log \.rt-bubble\.ai-bubble\s*\{[^}]*background:\s*var\(--elev\)[^}]*box-shadow:/.test(css),
+  'P2 AI 气泡白卡 + 细边框 + 极淡阴影',
+);
+check(
+  /\.ai-cite\s*\{[^}]*background:\s*var\(--brand-soft\)[^}]*color:\s*var\(--brand\)/.test(css),
+  'P2 引用角标去橙归蓝',
+);
+check(
+  /\.ai-thinking-dot\s*\{[^}]*background:\s*var\(--warm\)/.test(css)
+    && /\.ai-plan__list li\.is-current\s*\{[^}]*color:\s*var\(--warm\)/.test(css),
+  'P2 强调通道归位：思考三点 + 计划当前步用暖色',
+);
+check(
+  /\.ai-plan__list li\s*\{[^}]*transition:[^}]*var\(--dur-1\)[^}]*var\(--ease-out\)/.test(css),
+  'P2 微交互动效统一 --dur-1 + --ease-out',
+);
+
+// --- 5e. P3 常驻结果区契约 ------------------------------------------------
+check(
+  /\.ai-result-dock\s*\{[^}]*flex:\s*0 0 0/.test(css),
+  'P3 结果区容器浮层态不占布局宽度',
+);
+check(
+  /body\.ai-chat-fullscreen[^}]*\.ai-result-dock\[data-dock='on'\][^}]*\.ai-result-dock\s*\{[^}]*display:\s*flex[\s\S]*?flex:\s*0 0 clamp\(/.test(css),
+  'P3 全屏 + data-dock=on 时结果区变 flex 第三列并置（含 display:flex 铺满高度）',
+);
+check(
+  /\.ai-result-dock\s*\{\s*position:\s*relative[\s\S]{0,120}\.ai-shell\s*\{[^}]*position:\s*relative/.test(css)
+    || /\.ai-shell\s*\{[^}]*position:\s*relative/.test(css),
+  'P3 浮层面板有 shell 定位上下文',
+);
+check(
+  /\.ai-result-dock \.ai-artifact-panel:not\(\[hidden\]\)[^}]*bottom:\s*var\(--ai-dock-float-bottom/.test(css),
+  'P3 浮层态面板动态锚定输入栏上方（不硬编码遮挡）',
+);
+check(
+  /@media \(prefers-reduced-motion: reduce\)[^}]*\.ai-result-dock[\s\S]{0,120}animation:\s*none\s*!important/.test(css),
+  'P3 降效用户兜底',
+);
+
+// --- 5d. P4 空态收尾 + token 固化契约 -------------------------------------
+check(
+  /--ai-surface:\s*var\(--ai-card-solid\)/.test(css)
+    && /--ai-bubble-user:\s*var\(--chrome-2\)/.test(css)
+    && /--ai-bubble-ai:\s*var\(--elev\)/.test(css)
+    && /--ai-accent-soft:\s*var\(--warm-soft\)/.test(css),
+  'P4 四个 AI 语义 token 在主题块定义（深层套）',
+);
+check(
+  (css.match(/--ai-surface:\s*var\(--ai-card-solid\)/g) || []).length >= 2,
+  'P4 语义 token 明暗两套同名同构',
+);
+check(
+  /\.ai-log \.rt-bubble-row\.right \.rt-bubble\s*\{[^}]*background:\s*var\(--ai-bubble-user\)/.test(css)
+    && /\.ai-log \.rt-bubble\.ai-bubble\s*\{[^}]*background:\s*var\(--ai-bubble-ai\)/.test(css),
+  'P4 气泡背景收敛到 --ai-bubble-* 语义 token',
+);
+check(
+  /'<span class="ai-head-actions">'/.test(js)
+    && /id="aiHeadMore"/.test(js)
+    && /id="aiChatCompact"/.test(js)
+    && /id="aiChatClear"/.test(js),
+  'P4 头部压缩/清空收进 ⋯ 菜单且 id 原样保留',
+);
+check(
+  /\.ai-head-more:not\(\[hidden\]\)\s*\{[^}]*animation:\s*ai-pane-fade/.test(css),
+  'P4 头部菜单复用 P5 淡入，不引新动效',
+);
+check(
+  /ai-empty__sub/.test(js) && /\.ai-empty__sub\s*\{/.test(css),
+  'P4 空态补品牌副标且走 --ai-muted token',
+);
+check(
+  /bindAiHeadMoreOutside\(\)/.test(js) && /ev\.key === 'Escape'/.test(js),
+  'P4 头部菜单点外部 / Esc 关闭',
+);
+
+// --- 5e. P6 会话栏浮层抽屉契约 ---------------------------------------------
+check(
+  /function setAiHistoryDrawer/.test(js)
+    && /side\.classList\.toggle\('drawer'/.test(js)
+    && /id="aiHistoryScrim"/.test(js),
+  'P6 抽屉状态 helper 与遮罩节点齐全',
+);
+check(
+  !/全屏对话保留对话列表/.test(js)
+    && !/body\.ai-chat-fullscreen \.ai-history__fold\s*\{\s*display:\s*none/.test(css),
+  'P6 全屏态不再拒绝折叠 / 不再隐藏栏内收起入口',
+);
+check(
+  /if \(aiChatFullscreen\) setAiHistoryDrawer\(false\)/.test(js)
+    && /aiHistoryScrim'\)\?\.addEventListener\('click'/.test(js),
+  'P6 选中会话与点遮罩都自动收起抽屉',
+);
+check(
+  /\.ai-shell\s*\{[^}]*position:\s*relative/.test(css)
+    && /body\.ai-chat-fullscreen \.ai-history\.drawer\s*\{[^}]*position:\s*absolute[^}]*width:\s*248px/.test(css),
+  'P6 全屏侧栏为 absolute 浮层且不占布局宽',
+);
+check(
+  /body\.ai-chat-fullscreen \.ai-shell:has\(\.ai-history\.drawer\) \.ai-history-scrim/.test(css)
+    && /@media \(prefers-reduced-motion: reduce\)[^}]*ai-history-scrim[\s\S]{0,80}animation:\s*none\s*!important/.test(css),
+  'P6 遮罩复用现成淡入且有降效兜底',
+);
+
+// --- 5f. P7 文件预览 / 编辑渲染层契约 -------------------------------------
+check(
+  /function openAiFileView/.test(js)
+    && /function saveAiFileView/.test(js)
+    && /aiChatLocalReadFull\(path\)/.test(js)
+    && /aiChatLocalWrite/.test(js),
+  'P7 预览读全文本 / 保存走独立写回通道',
+);
+check(
+  /host\.id = 'aiFileView'/.test(js)
+    && /data-file-action="save"/.test(js)
+    && /ai-ref__view/.test(js)
+    && /handleAiFileAction\(fileAct\.dataset\.fileAction\)/.test(js),
+  'P7 引用胶囊入口与结果区编辑态节点齐全',
+);
+check(
+  /r\.code === 'SENSITIVE'/.test(js)
+    && /allowSensitive: true/.test(js)
+    && /写回原文件/.test(js),
+  'P7 敏感串二次确认与写回确认入口保留',
+);
+check(
+  /\.ai-file-view\s*\{/.test(css)
+    && /\.ai-ref__view\s*\{/.test(css)
+    && /--ai-surface/.test(css)
+    && /\.ai-file-view\.ai-pane-fade\s*\{\s*animation:\s*none\s*!important/.test(css),
+  'P7 新 UI 走 --ai-* token + P5 淡入 + 降效兜底',
+);
+
+// --- 5f. P8 工作过程可查看契约 ---------------------------------------------
+check(
+  /function loadAiProcess/.test(js)
+    && /aiChatProcessList/.test(js)
+    && /function invalidateAiProcess/.test(js),
+  'P8 过程数据走只读通道且按会话失效缓存',
+);
+check(
+  /function buildAiProcessTimeline/.test(js)
+    && /function toggleAiProcessInline/.test(js)
+    && /function renderAiProcessPanel/.test(js)
+    && /entry\.turnId/.test(js),
+  'P8 气泡就地展开与结果区页签共用时间线、按 turnId 精确取记录',
+);
+check(
+  /id="aiProcessPanel"/.test(js)
+    && /data-dock-tab="process"/.test(js)
+    && /data-dock-tab="artifact"/.test(js),
+  'P8 结果区产物/过程页签节点齐全',
+);
+check(
+  /invalidateAiProcess\(\)/.test(js)
+    && /ev\.type === 'rollback'/.test(js)
+    && /aiProcessLoadedFor/.test(js),
+  'P8 done/rollback/切会话后过程缓存失效',
+);
+check(
+  /\.ai-proc__reason\s*\{/.test(css)
+    && /\.ai-proc-inline\.ai-pane-fade/.test(css)
+    && /\.ai-result-dock__tab\.on\s*\{/.test(css)
+    && /--ai-surface/.test(css),
+  'P8 时间线样式走 --ai-* token + P5 淡入复用',
+);
+check(
+  /@media \(prefers-reduced-motion: reduce\)[\s\S]*?\.ai-proc-inline\.ai-pane-fade\s*,\s*\.ai-process-panel\.ai-pane-fade\s*\{\s*animation:\s*none\s*!important/.test(css),
+  'P8 新增过程动画有 reduced-motion 兜底',
+);
+
+// --- W1/W2/W3：看全工作过程 + 文档直达 -------------------------------------
+check(
+  /ai-proc__step-toggle/.test(js)
+    && /ai-proc__step-detail/.test(js)
+    && /toggle\.textContent = open \? '收起详情' : '展开详情'/.test(js)
+    && /k\.textContent = '参数'/.test(js)
+    && /k\.textContent = '返回'/.test(js),
+  'W2 每步工具可展开看参数与结果正文',
+);
+check(
+  /展开全部思考/.test(js)
+    && /rec\.reasoning/.test(js)
+    && /full\.slice\(0, PREVIEW\)/.test(js)
+    && /ai-proc__reason-toggle/.test(css),
+  'W2 思考过程可展开看全文',
+);
+check(
+  /\.ai-proc__step-detail\[hidden\]\s*\{\s*display:\s*none/.test(css)
+    && /\.ai-proc__kv-v\s*\{/.test(css)
+    && /max-height:\s*220px/.test(css),
+  'W2 展开详情样式走 token 且有高度上限',
+);
+check(
+  /aiArtifactOpen:/.test(readFileSync(join(ROOT, 'electron', 'preload.cjs'), 'utf8'))
+    && /async function openArtifactFile/.test(js)
+    && /data-artifact-open/.test(js),
+  'W3 文档「打开」按钮接线齐全（preload + UI + 事件委托）',
+);
+check(
+  /async function revealExportedDocument/.test(js)
+    && /startsWith\('doc_export'\)/.test(js)
+    && /void revealExportedDocument\(ev\.artifactId\)/.test(js),
+  'W3 文档生成后自动送结果区并展开预览',
+);
+
+// --- 5g. L1 视觉语言底座契约 ------------------------------------------------
+const L1_DARK = [
+  '--ai-ink: var(--text)', '--ai-ink-2: var(--muted)',
+  '--ai-ink-3: color-mix(in srgb, var(--muted) 68%, transparent)',
+  '--ai-surface-0: var(--ai-card-2)', '--ai-surface-1: var(--ai-card)',
+  '--ai-surface-2: var(--elev)',
+  '--ai-shadow-1: 0 1px 6px color-mix(in srgb, var(--text) 6%, transparent)',
+  '--ai-measure: min(82%, 680px)',
+];
+for (const decl of L1_DARK) {
+  check(css.includes(decl), `L1 定义语义 token：${decl.split(':')[0]}`);
+}
+check(
+  (css.match(/--ai-ink:\s*var\(--text\)/g) || []).length >= 2
+    && (css.match(/--ai-measure:\s*min\(82%,\s*680px\)/g) || []).length >= 2,
+  'L1 语义 token 明暗两套同名同构',
+);
+check(
+  !/--ai-ink-2:\s*var\(--text-2\)/.test(css) && !/--ai-ink-3:\s*var\(--text-3\)/.test(css),
+  'L1 不映射到未定义的 --text-2/--text-3（历史悬空变量）',
+);
+
+// --- 5h. L2 空态归一契约 ----------------------------------------------------
+check(
+  /<p class="ai-empty__sub">本地优先 · 零上传<\/p>/.test(js),
+  'L2 空态副标改为定位语，去掉与起始页重复的主标语',
+);
+check(
+  /<p class="ai-hero__sub">一个问题，两种答案。<\/p>/.test(js),
+  'L2 起始页主标语保持原样（品牌资产不动）',
+);
+check(
+  /\/\* =+ L2 · 空态单一焦点[\s\S]*?\.ai-empty__sub\s*\{[^}]*color:\s*var\(--ai-ink-3\)/.test(css),
+  'L2 末尾统一覆盖块把空态副标降到弱文字级（--ai-ink-3）',
+);
+check(
+  !/一个问题，两种答案 — 本地优先，零上传/.test(js),
+  'L2 旧的重复副标文案已移除',
+);
+
+// --- 5i. L3 消息流排版节奏契约 ---------------------------------------------
+check(
+  /\/\* =+ L3 · 消息流排版节奏[\s\S]*?\.ai-log \.rt-bubble\s*\{[^}]*font-size:\s*var\(--fs-base\)/.test(css),
+  'L3 气泡正文从 12px 提到 --fs-base(14px)',
+);
+check(
+  /\/\* =+ L3 · 消息流排版节奏[\s\S]*?\.ai-log \.rt-bubble\s*\{[^}]*line-height:\s*1\.65/.test(css),
+  'L3 正文行高归一到 1.65',
+);
+check(
+  /\/\* =+ L3 · 消息流排版节奏[\s\S]*?\.ai-log\s*\{[^}]*row-gap:\s*var\(--sp-[34]\)/.test(css),
+  'L3 消息间距从 10px 提到 --sp-3/4（12/16px）',
+);
+check(
+  /\/\* =+ L3 · 消息流排版节奏[\s\S]*?@media \(prefers-reduced-motion: reduce\)/.test(css),
+  'L3 节奏块带降效兜底',
+);
+check(
+  /max-width:\s*var\(--ai-measure\)/.test(css) && !/--ai-measure:\s*min\(82%,\s*720px\)/.test(css),
+  'L3 行宽沿用既有 680px token，不引入 720px',
+);
+
+// --- 5j. L5 回答下方交付文档卡片契约 ---------------------------------------
+check(
+  /async function renderAiDeliverables/.test(js)
+    && /aiChatArtifactList/.test(js)
+    && /syncLastAiMark/.test(js),
+  'L5 交付卡片：异步拉产物列表并只挂最后一条 AI 回答',
+);
+check(
+  /ai-deliverable__act/.test(js) && /void openArtifactFile/.test(js) && /void revealExportedDocument/.test(js),
+  'L5 交付卡片：每条产物带「打开」与「预览」按钮',
+);
+check(
+  /\/\* =+ L5 · 回答下方交付文档卡片[\s\S]*?\.ai-deliverable\s*\{[^}]*border:\s*1px solid var\(--ai-line\)/.test(css),
+  'L5 交付卡片样式块存在且走 token（无硬编码色值）',
+);
+check(
+  /startsWith\('doc_save'\)/.test(js) && /isDocArtifact/.test(js),
+  'L5 doc_save 产物也自动送结果区预览（此前只认 doc_export）',
+);
+
+// --- 5k. L6 结果区富文本预览契约 -------------------------------------------
+check(
+  /\/\* =+ L6 · 结果区富文本预览[\s\S]*?\.ai-rich__doc\s*\{[^}]*color:\s*var\(--ai-ink\)/.test(css),
+  'L6 富预览样式块存在且正文走 token',
+);
+check(
+  /\.ai-rich__doc table/.test(css) && /\.ai-rich__doc pre/.test(css) && /\.ai-rich__doc blockquote/.test(css),
+  'L6 富预览覆盖表格/代码块/引用排版',
+);
+check(
+  /\/\* =+ L6 · 结果区富文本预览[\s\S]*?@media \(prefers-reduced-motion: reduce\)/.test(css),
+  'L6 富预览块带降效兜底',
+);
+
+// --- 5l. L7 产物预览浮层契约 -----------------------------------------------
+check(
+  /\/\* =+ L7 · 产物预览浮层[\s\S]*?\.ai-preview-win\s*\{[^}]*background:\s*var\(--chrome-2\)/.test(css),
+  'L7 浮层样式块存在且窗口底色走 token（无硬编码色值）',
+);
+check(
+  /\.ai-preview-win__bar/.test(css) && /\.ai-preview-win__resize/.test(css) &&
+  /cursor:\s*move/.test(css) && /cursor:\s*nwse-resize/.test(css),
+  'L7 浮层含标题栏拖拽 + 右下角缩放手柄',
+);
+check(
+  /\/\* =+ L7 · 产物预览浮层[\s\S]*?@media \(prefers-reduced-motion: reduce\)/.test(css),
+  'L7 浮层块带降效兜底',
+);
+const indexHtml = readFileSync(join(ROOT, 'index.html'), 'utf8');
+check(
+  /id="aiPreviewRoot"[\s\S]*?id="aiPreviewWin"[\s\S]*?id="aiPreviewBody"[\s\S]*?id="aiPreviewResize"/.test(indexHtml),
+  'L7 浮层 DOM 容器齐全（根/窗口/body/缩放手柄）',
+);
+
+// --- 5m. L8 浮层态产物面板可拖动 / 头部关闭契约 ----------------------------
+check(
+  /\/\* =+ L8 · 浮层态产物面板可拖动[\s\S]*?\.ai-artifact-float-close\s*\{[^}]*color:\s*var\(--text-3\)/.test(css),
+  'L8 样式块存在且 × 按钮走 token（无硬编码色值）',
+);
+check(
+  /\[data-dock='off'\][\s\S]*?\.ai-artifact-panel[\s\S]*?cursor:\s*move/.test(css) &&
+  /touch-action:\s*none/.test(css),
+  'L8 仅浮层态启用拖拽把手（cursor:move + touch-action:none）',
+);
+check(
+  /data-dock='on'[\s\S]*?\.ai-artifact-float-close[\s\S]*?display:\s*none/.test(css),
+  'L8 停靠态隐藏头部 × 并复位把手（停靠三列态不变）',
+);
+check(
+  /\/\* =+ L8 · 浮层态产物面板可拖动[\s\S]*?@media \(prefers-reduced-motion: reduce\)/.test(css),
+  'L8 样式块带降效兜底',
+);
+
+// --- 5n. K1–K3 配色世界级升级契约 -----------------------------------------
+const kBlock = css.slice(css.indexOf('K1–K3 · 配色世界级升级'));
+check(
+  /\/\* =+ K1–K3 · 配色世界级升级/.test(css) && kBlock.length > 2000,
+  'K 配色升级块存在且为末尾可整块回滚的独立块',
+);
+for (const s of ['dark', 'light']) {
+  const anchor = s === 'dark'
+    ? ":root,\nhtml[data-theme='dark'] {"
+    : "html[data-theme='light'] {";
+  const at = kBlock.indexOf(anchor);
+  const open = at < 0 ? -1 : kBlock.indexOf('{', at);
+  let depth = 0, end = open;
+  if (open >= 0) {
+    for (; end < kBlock.length; end++) {
+      if (kBlock[end] === '{') depth += 1;
+      if (kBlock[end] === '}') { depth -= 1; if (depth === 0) break; }
+    }
+  }
+  const body = open >= 0 ? kBlock.slice(open + 1, end) : '';
+  const count = (body.match(/--ng-\d+:/g) || []).length;
+  check(count === 12, `K1 ${s} 中性阶 --ng-1..12 恰好 12 级（实测 ${count}）`);
+  check(
+    ['--ok-success', '--ok-warning', '--ok-danger', '--ok-info'].every((v) => body.includes(v + ':')),
+    `K1 ${s} 语义状态色 success/warning/danger/info 齐全`,
+  );
+  check(/--brand-text:/.test(body) && /--accent:\s*var\(--brand\)/.test(body),
+    `K3 ${s} 正文链接 token 存在且 --accent 与 --brand 同源`);
+}
+check(
+  /--brand:\s*#3b9cf6/.test(kBlock) && /--brand:\s*#007cdf/.test(kBlock),
+  'K3 品牌蓝已迁移 hue250（深 #3b9cf6 / 浅 #007cdf）',
+);
+check(
+  /--warm:\s*#f2943c/.test(kBlock) && /--warm:\s*#cc6600/.test(kBlock),
+  'K3 能量橙已降饱和（深 #f2943c / 浅 #cc6600）',
+);
+check(
+  /--bg:\s*var\(--ng-2\)/.test(kBlock) && /#f4f7fb/.test(kBlock),
+  'K2 浅色背景拍板项 #f4f7fb 已落地',
+);
+check(
+  /--chrome:\s*var\(--ng-3\)/.test(kBlock) && /--chrome-2:\s*var\(--ng-1\)/.test(kBlock) && /--elev:\s*#ffffff/.test(kBlock),
+  'K2 浅色表面三档明度单调（chrome < bg < chrome-2 < elev）',
+);
+check(
+  !/#4da3ff|#0b6cf0|#ff8a3d|#d96819/i.test(kBlock),
+  'K 块无旧蓝/旧橙残留（只做追加覆盖，不回退到旧色）',
+);
+
+// --- 5o. Q1–Q2 质感世界级升级契约 -----------------------------------------
+const qBlock = css.slice(css.indexOf('Q1–Q2 · 质感世界级升级'));
+const qBlocks = [];
+{
+  const re = /([^{}]+)\{([^}]*)\}/g;
+  let m;
+  while ((m = re.exec(qBlock))) {
+    const sel = m[1].replace(/\/\*[\s\S]*?\*\//g, '').trim().replace(/\s+/g, ' ');
+    if (sel) qBlocks.push({ sel, body: m[2] });
+  }
+}
+check(
+  /\/\* =+ Q1–Q2 · 质感世界级升级/.test(css) && qBlock.length > 1500,
+  'Q 覆盖块存在且体量合理',
+);
+for (const s of ['dark', 'light']) {
+  // qBlock 从注释中间切入，dark 选择器前会粘半截注释，故按 body 特征定位而非选择器文本
+  const shadowVal = s === 'dark' ? /--shadow-rgb:\s*0,\s*0,\s*0/ : /--shadow-rgb:\s*30,\s*50,\s*80/;
+  const scoped = qBlocks.find((b) => shadowVal.test(b.body));
+  const body = scoped ? scoped.body : '';
+  const count = (name) => (body.match(new RegExp('--' + name + '\\s*:', 'g')) || []).length;
+  check(
+    ['shadow-rgb', 'el-1', 'el-2', 'el-3', 'specular', 'glass-bg', 'glass-blur'].every((n) => count(n) === 1),
+    `Q1 ${s} elevation 阶梯 7 token 各定义一次`,
+  );
+  check(
+    ['--el-1:', '--el-2:', '--el-3:'].every((n) => {
+      const mm = body.match(new RegExp(n + '[^;]+;'));
+      return mm && (mm[0].match(/rgba\(/g) || []).length === 2;
+    }),
+    `Q1 ${s} el-1/2/3 均为 ambient + direct 双层阴影`,
+  );
+}
+check(
+  /--shadow-rgb:\s*0,\s*0,\s*0/.test(qBlock) && /--shadow-rgb:\s*30,\s*50,\s*80/.test(qBlock),
+  'Q1 阴影基色明暗分流（深 #000 / 浅深蓝 30,50,80）',
+);
+check(
+  qBlocks.some((b) => /\.ai-log \.rt-bubble$/.test(b.sel) && /--specular/.test(b.body) && /--el-1/.test(b.body)),
+  'Q1 el-1 挂对话气泡 .ai-log .rt-bubble（specular + el-1）',
+);
+check(
+  qBlocks.some((b) => /\.ai-confirm$/.test(b.sel) && /--specular/.test(b.body) && /--el-2/.test(b.body)),
+  'Q1 el-2 挂确认卡 .ai-confirm',
+);
+check(
+  qBlocks.some((b) => /\.ai-ext-panel/.test(b.sel) && /--el-3/.test(b.body)),
+  'Q1 el-3 挂浮层面板 .ai-ext-panel',
+);
+const blurSelectors = qBlocks.filter((b) => /backdrop-filter/.test(b.body)).map((b) => b.sel);
+check(
+  blurSelectors.length > 0 && blurSelectors.every((s) => /ai-ext-panel|ai-preview-win/.test(s)),
+  'Q2 backdrop-filter 只挂浮层（对话流 0 处 blur）',
+);
+
+// --- Q3–Q4 编排与排版精度契约（追加块，与独立门禁 check-motion.mjs 双层护栏）---
+check(
+  qBlock.includes('Q3–Q4 · 质感世界级升级') && /@keyframes q-row-in/.test(qBlock),
+  'Q3–Q4 覆盖块与 q-row-in 关键帧存在',
+);
+check(
+  [1, 2, 3, 4, 5].every((i) => qBlocks.some((b) => b.sel === '.ai-log > .rt-bubble-row:nth-child(' + i + ')')) &&
+    qBlocks.some((b) => b.sel === '.ai-log > .rt-bubble-row:nth-child(n+6)'),
+  'Q3 消息行 stagger 1–5 显式 + 第 6 条起封顶',
+);
+check(
+  qBlocks.some((b) => b.sel === '.ai-log > .rt-bubble-row[data-fresh]' && /--dur-1/.test(b.body) && /animation-delay:\s*0ms\s*!important/.test(b.body)),
+  'Q3 流式追加短落位且零错峰',
+);
+check(
+  qBlocks.some((b) => b.sel === '.ai-log .ai-action, .ai-log .rt-bubble-sys' && /--dur-2/.test(b.body) && /animation-delay:\s*0ms\s*!important/.test(b.body)),
+  'Q3 事件卡收敛 --dur-2 且取消旧错峰',
+);
+check(
+  qBlocks.some((b) => /font-variant-numeric:\s*tabular-nums/.test(b.body) && /find-count/.test(b.sel)) &&
+    qBlocks.some((b) => /text-wrap:\s*balance/.test(b.body)) &&
+    qBlocks.some((b) => /text-wrap:\s*pretty/.test(b.body)),
+  'Q4 数字对齐 + 标题 balance + 正文 pretty',
+);
+check(
+  qBlocks.some((b) => /prefers-reduced-motion/.test(b.sel) && /animation:\s*none\s*!important/.test(b.body) && /transform:\s*none\s*!important/.test(b.body)),
+  'Q3 reduced-motion 兜底（animation/transform 均关闭）',
+);
+
+// --- P0–P1 回答渲染与信息层级契约（与 check-md-render / check-answer-ui 双层护栏）---
+const ansAt = css.indexOf('P0–P1 · 回答渲染与信息层级升级');
+let ansBlock = ansAt >= 0 ? css.slice(ansAt) : '';
+const ansEnd = ansBlock.indexOf('\n/* =');
+if (ansEnd > 0) ansBlock = ansBlock.slice(0, ansEnd);
+check(ansAt > 0, 'P0–P1 覆盖块存在');
+check(/\.ai-bubble\.ai-md \{ white-space: normal; \}/.test(ansBlock), 'P0 Markdown 覆盖 .rt-bubble 的 pre-wrap');
+check(/\.ai-md \.ai-md-table-wrap[\s\S]{0,220}?overflow-x: auto/.test(ansBlock), 'P0 长表格横向可滚动');
+check(/\.ai-md \.ai-md-code/.test(ansBlock), 'P0 行内码样式存在');
+check(/\.ai-msg-act\[data-tip\]:hover::after/.test(ansBlock), 'P1 操作栏即时 tooltip');
+check(/\.ai-more-menu/.test(ansBlock) && /\.ai-followups-hd/.test(ansBlock), 'P1 更多菜单与追问小标题样式存在');
 
 // --- 6. 收敛度统计（信息项，不参与判定）-----------------------------------
 const stat = (arr) => {

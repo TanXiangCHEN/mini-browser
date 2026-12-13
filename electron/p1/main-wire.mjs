@@ -32,6 +32,13 @@ export function registerProductivity({
     assertTrustedSender,
   });
   /**
+   * P2 图片属性提示开关：内容视图 document_start 用 sendSync 同步取，纯内存读、无 IO。
+   * 默认开（纯本地 DOM 属性注入、不外发数据）；OMNIBOX_IMAGE_HINTS=0 一键回退。
+   */
+  ipcMain?.on?.("image:hints-payload", (event) => {
+    event.returnValue = { enabled: proc.env?.OMNIBOX_IMAGE_HINTS !== "0" };
+  });
+  /**
    * 自动填充只绑网页内容视图：UI 窗口、devtools、file:// 页一律不注入。
    * 用 app 事件接线，main.mjs 零改动，不消耗主进程行数预算。
    */

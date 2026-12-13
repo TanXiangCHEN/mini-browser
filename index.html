@@ -157,6 +157,20 @@
                 /></svg
             ></span>
           </button>
+          <button
+            class="addr-star addr-private"
+            id="btnPrivate"
+            type="button"
+            title="私密收藏当前页面（独立密码，密文存储）"
+            aria-label="私密收藏"
+          >
+            <span class="glyph"
+              ><svg class="ic ic-lock" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="5.2" y="10.4" width="13.6" height="9.4" rx="2.2" />
+                <path d="M8.4 10.4V7.8a3.6 3.6 0 0 1 7.2 0v2.6" />
+              </svg></span
+            >
+          </button>
           <div class="suggest" id="suggest" hidden></div>
         </form>
 
@@ -411,6 +425,15 @@
                 <span>我的收藏</span>
                 <small class="acct-tile__sub" id="acctSubBookmarks">读取中…</small>
                 <span class="acct-tile__badge" id="acctTileBookmarks" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="private" title="私密收藏（独立密码，密文存储）">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="5.2" y="10.4" width="13.6" height="9.4" rx="2.2" />
+                  <path d="M8.4 10.4V7.8a3.6 3.6 0 0 1 7.2 0v2.6" />
+                </svg>
+                <span>私密收藏</span>
+                <small class="acct-tile__sub" id="acctSubPrivate">加密存储</small>
+                <span class="acct-tile__badge" id="acctTilePrivate" hidden></span>
               </button>
               <button class="acct-tile" type="button" data-acct-action="groups" title="标签分组">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -887,6 +910,21 @@
 
     <div class="toast" id="toast"></div>
     <div class="modal-root" id="modalRoot" hidden></div>
+    <!-- L7：产物预览浮层（可拖拽/缩放/记忆位置尺寸）。独立于 modalRoot，
+         避免与权限提示、通用弹窗共用容器时被互相清空；让位登记在 contentLayoutNow。 -->
+    <div class="ai-preview-root" id="aiPreviewRoot" hidden>
+      <div class="ai-preview-win" id="aiPreviewWin" role="dialog" aria-modal="true" aria-label="产物预览">
+        <div class="ai-preview-win__bar" id="aiPreviewBar">
+          <span class="ai-preview-win__grip" aria-hidden="true">⠿</span>
+          <b class="ai-preview-win__title" id="aiPreviewTitle">产物预览</b>
+          <span class="ai-foot-grow"></span>
+          <button type="button" class="ai-preview-win__ctl" id="aiPreviewReset" title="复位位置与大小" aria-label="复位预览窗口">复位</button>
+          <button type="button" class="ai-preview-win__ctl ai-preview-win__close" id="aiPreviewClose" title="关闭（Esc）" aria-label="关闭预览">×</button>
+        </div>
+        <div class="ai-preview-win__body" id="aiPreviewBody"></div>
+        <div class="ai-preview-win__resize" id="aiPreviewResize" title="拖动缩放" aria-hidden="true"></div>
+      </div>
+    </div>
 
     <!-- 纯函数先加载：app.js 顶部即取 window.MB_PURE / MB_ACCOUNTS（传统脚本，不能用 defer） -->
     <!-- 快捷键注册表 UMD：挂 window.MB_SHORTCUTS，与 Node 侧门禁 require() 共用同一份表 -->

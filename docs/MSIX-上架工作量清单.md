@@ -42,7 +42,7 @@
 - **助手侧准备已完成**：`docs/MSIX-W1-开发者账号与名称预留.md` 列出逐步操作、名称优先级与回填字段；实名注册/预留仍须用户本人执行（见第 5 节）。
 
 ### W2 · MSIX 图标与商店素材
-- 动作：新增 `build/appx/` 目录，提供 4 张**必需**图标：`StoreLogo.png` 50×50、`Square44x44Logo.png` 44×44、`Square150x150Logo.png` 150×150、`Wide310x150Logo.png` 310×150（可选 scale-200 变体）；项目当前无 `build/` 目录，只有 `.screenshots/`，必须从现有视觉体系导出。商店截图建议 1366×768（已有 `.screenshots/p3-hero-1366x768-veil.png` 可复用）。
+- 动作：新增 `build/appx/` 目录，提供 4 张**必需**图标：`StoreLogo.png` 50×50、`Square44x44Logo.png` 44×44、`Square150x150Logo.png` 150×150、`Wide310x150Logo.png` 310×150（可选 scale-200 变体）；项目当前无 `build/` 目录，只有 `.screenshots/`，必须从现有视觉体系导出。商店截图建议 1366×768（`.screenshots/` 已有 3 张真实素材：01-隐私面板-开启态.jpg、02-真实网页浏览.png、03-AI模式起始页.jpg，详见提交元数据第 7 节）。
 - 验收：不打图标时 electron-builder 会用示例占位图——**必须替换**，否则认证会判为占位素材。
 - 工作量：1–2 小时。
 

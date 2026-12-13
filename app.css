@@ -943,6 +943,16 @@ html[data-theme='light'] .lp-switch--sm .lp-switch__arrow {
 .addr-star.on .ic-star {
   fill: currentColor;
 }
+/* 私密收藏🔒：未解锁时弱化，解锁且当前页已收藏时点亮（不泄露是否已收藏，除非已解锁） */
+.addr-private.locked {
+  opacity: 0.5;
+}
+.addr-private.on {
+  color: var(--brand);
+}
+.addr-private.on .ic-lock {
+  fill: color-mix(in srgb, var(--brand) 26%, transparent);
+}
 .text-btn {
   flex: 0 0 auto;
   height: 34px;
@@ -5586,10 +5596,7 @@ body.ai-chat-fullscreen .chat-side {
   /* 窄侧栏入场动画会让面板右移 24px，露出底下的网页；全屏工作区不要位移。 */
   animation: none;
 }
-/* 全屏时历史栏常驻：隐藏收起按钮，避免上半区被误收起后看起来像被遮挡 */
-body.ai-chat-fullscreen .ai-history__fold {
-  display: none;
-}
+/* P6：全屏会话栏改为按需浮层抽屉，栏内 ‹ 保留收起入口，不再隐藏 */
 
 /* ---- 被 AI 读取/操作的网页标签特效 ---- */
 .tab[data-ai-linked='1'] {
@@ -7458,6 +7465,26 @@ body.incognito-active .addr-input {
   --ai-card-solid: #12161d;
   --ai-line: rgba(255, 255, 255, 0.08);
   --ai-muted: #8b97a8;
+  /* P4 语义 token：给消息流与空态一个稳定的语义层，避免散落引用通用变量。
+     值复用既有底层 token，明暗各一套——这里只「命名」，不改任何现有视觉。 */
+  --ai-surface: var(--ai-card-solid);
+  --ai-bubble-user: var(--chrome-2);
+  --ai-bubble-ai: var(--elev);
+  --ai-accent-soft: var(--warm-soft);
+  /* ===== L1 视觉语言底座（深色套）：只是给既有值一个稳定语义名，观感零变化 =====
+     文字三级：--ai-ink 主 / -2 次 / -3 弱。注意项目真实文字变量只有 --text 与 --muted，
+     --text-2/--text-3 从未定义（历史悬空引用），故第三级用 color-mix 从 --muted 再降一档，
+     明暗自适应，不引入不存在的变量。 */
+  --ai-ink: var(--text);
+  --ai-ink-2: var(--muted);
+  --ai-ink-3: color-mix(in srgb, var(--muted) 68%, transparent);
+  /* 表面三级：面板底 / 卡 / 抬升卡；阴影只给抬升层 */
+  --ai-surface-0: var(--ai-card-2);
+  --ai-surface-1: var(--ai-card);
+  --ai-surface-2: var(--elev);
+  --ai-shadow-1: 0 1px 6px color-mix(in srgb, var(--text) 6%, transparent);
+  /* 行宽：沿用真机既有 680px 封顶，只把硬编码收进 token，不改宽度 */
+  --ai-measure: min(82%, 680px);
   --font-art: 'Songti SC', 'STSong', 'Noto Serif SC', 'Source Han Serif SC', 'SimSun', serif;
 }
 html[data-theme='light'] {
@@ -7476,6 +7503,20 @@ html[data-theme='light'] {
   --ai-card-solid: #ffffff;
   --ai-line: rgba(27, 36, 48, 0.12);
   --ai-muted: #5f6b7c;
+  /* P4 语义 token：浅色套，与 :root 深色套同名同构 */
+  --ai-surface: var(--ai-card-solid);
+  --ai-bubble-user: var(--chrome-2);
+  --ai-bubble-ai: var(--elev);
+  --ai-accent-soft: var(--warm-soft);
+  /* L1 视觉语言底座（浅色套）：与深色套同名同构，值走同一批底层 token */
+  --ai-ink: var(--text);
+  --ai-ink-2: var(--muted);
+  --ai-ink-3: color-mix(in srgb, var(--muted) 68%, transparent);
+  --ai-surface-0: var(--ai-card-2);
+  --ai-surface-1: var(--ai-card);
+  --ai-surface-2: var(--elev);
+  --ai-shadow-1: 0 1px 6px color-mix(in srgb, var(--text) 6%, transparent);
+  --ai-measure: min(82%, 680px);
 }
 
 /* 工具栏 Chat 胶囊：窄窗口自动退回纯图标，不挤压地址栏 */
@@ -8531,6 +8572,8 @@ body.ai-chat-fullscreen .ai-history {
   flex: 1 1 auto;
   display: flex;
   min-height: 0;
+  /* P6：浮层抽屉的定位上下文，absolute 会话栏不会把对话区挤窄 */
+  position: relative;
 }
 .ai-history {
   display: none;
@@ -9754,6 +9797,35 @@ body.ai-chat-fullscreen .ai-history {
    全屏时左栏由 body.ai-chat-fullscreen .ai-history 显示；窄侧栏沿用同一 DOM。 */
 .ai-shell:has(.ai-history.collapsed) .ai-history {
   display: none;
+}
+/* P6：全屏会话栏抽屉——absolute 浮层覆盖，不占布局宽；对话区始终横向占满 */
+body.ai-chat-fullscreen .ai-history.drawer {
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 32;
+  display: flex;
+  flex: none;
+  width: 248px;
+  box-shadow: 10px 0 28px color-mix(in srgb, var(--bg) 42%, transparent);
+}
+body.ai-chat-fullscreen .ai-history.drawer .ai-history__fold {
+  display: inline-flex;
+}
+.ai-history-scrim {
+  display: none;
+}
+body.ai-chat-fullscreen .ai-shell:has(.ai-history.drawer) .ai-history-scrim {
+  display: block;
+  position: absolute;
+  inset: 0;
+  z-index: 31;
+  background: color-mix(in srgb, var(--bg) 46%, transparent);
+  animation: start-view-xfade var(--view-xfade) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  body.ai-chat-fullscreen .ai-shell:has(.ai-history.drawer) .ai-history-scrim {
+    animation: none !important;
+  }
 }
 .ai-history__head {
   gap: var(--sp-2);
@@ -11083,7 +11155,7 @@ body.ai-chat-fullscreen .ai-history {
 .ai-voice-mic.on .ai-voice-bars i {
   background: var(--brand);
 }
-/* P1-C：暂停 / 继续按钮（只在工作模式任务运行时出现） */
+/* P1-C/D：暂停 / 继续按钮（任意对话有任务运行时出现：工作模式与普通对话） */
 .ai-foot-btn.ai-pause-btn[hidden] {
   display: none;
 }
@@ -11091,6 +11163,46 @@ body.ai-chat-fullscreen .ai-history {
   color: var(--brand);
   border-color: var(--brand);
   background: var(--chrome-2);
+}
+/* P1-E：额度用尽 / 欠费醒目提醒条（对话区顶部，手动关闭，成功回答后自动收起） */
+.ai-quota-banner[hidden] {
+  display: none;
+}
+.ai-quota-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin: var(--sp-2) var(--sp-3) 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-md, 10px);
+  background: color-mix(in srgb, var(--danger) 10%, var(--chrome-2));
+  color: var(--text);
+  font-size: var(--fs-sm, 13px);
+  line-height: 1.5;
+}
+.ai-quota-banner__icon {
+  flex: 0 0 auto;
+  color: var(--danger);
+  font-size: var(--fs-lg);
+  line-height: 1.3;
+}
+.ai-quota-banner__body {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+.ai-quota-banner__close {
+  flex: 0 0 auto;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--fs-xl);
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+.ai-quota-banner__close:hover {
+  color: var(--text);
 }
 /* 1 秒一次呼吸、每轮换色相：橙 → 蓝 → 青绿 → 紫 */
 @keyframes ai-voice-breathe {
@@ -13463,4 +13575,1298 @@ body.workbench-home .findbar {
 .ce-view:hover { color: var(--brand-strong, var(--accent, var(--brand))); }
 @media (prefers-reduced-motion: reduce) {
   .vault-save-ask-body, .ce-view { transition: none; }
+}
+
+/* ==================== P5 · 栏目/浮层切换动效（克制方案） ====================
+   复用起始页 start-view-xfade 的时长/曲线（--view-xfade / --ease-out）与墨条
+   syncModeSwitchInk 的 width+translateX 算法，不引入任何新动效库。
+   只加过渡不改布局/配色；切换后清内联 opacity:0（防整块透明事故）；
+   降效用户一律 animation:none 且墨条无 transition。 */
+/* 栏目内容淡入：会话↔项目群 / 云端↔本地 / 搜索页签 / 产物页签共用一条 */
+@keyframes ai-pane-fade {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+.ai-pane-fade {
+  animation: ai-pane-fade var(--view-xfade) var(--ease-out) both;
+}
+/* 墨条：复用起始页 modeSwitch ink 定位法，JS 按选中项写 --ink-x/--ink-w */
+.ai-workspace-switch,
+.ai-history__tabs,
+.ai-search__tabs {
+  position: relative;
+}
+/* scope tab 原有 inset 下划线会和墨条重复，交给墨条统一承担 */
+.ai-history__tab.on { box-shadow: none; }
+.ai-seg-ink {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: var(--ink-w, 0px);
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  pointer-events: none;
+  transform: translateX(var(--ink-x, 0px));
+  transition:
+    transform var(--dur-2) var(--ease-out),
+    width var(--dur-2) var(--ease-out);
+}
+.ai-seg-ink.no-anim { transition: none; }
+/* 浮层：扩展面板从下方轻滑入，与栏目淡入共用一组时长/曲线 */
+.ai-ext-panel:not([hidden]) {
+  animation: ai-pane-fade var(--dur-2) var(--ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-pane-fade,
+  .ai-ext-panel:not([hidden]) { animation: none !important; }
+  .ai-seg-ink,
+  .ai-seg-ink.no-anim { transition: none !important; }
+}
+
+/* ==================== P1 · 输入栏收敛 ====================
+   常驻只留 @引用 / 模型 pill / 语音 / 发送，11 项低频能力收进「⋯ 更多」。
+   折叠的能力按钮 id/class 原样保留（事件绑定不丢），这里只做容器样式与角标；
+   展开行用 P5 的 ai-pane-fade 淡入，不引入新动效。 */
+.ai-more-toggle {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 var(--sp-2);
+  border: 1px solid transparent;
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--ai-muted);
+  font-size: var(--fs-lg);
+  line-height: 1;
+  cursor: pointer;
+}
+.ai-more-toggle:hover,
+.ai-more-toggle.on {
+  border-color: var(--border-strong);
+  background: var(--tab-hover);
+  color: var(--text);
+}
+.ai-more-badge {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  color: var(--elev);
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  line-height: 14px;
+  text-align: center;
+}
+.ai-more-badge[hidden] { display: none; }
+.ai-foot-more {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-1);
+  margin-top: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--chrome);
+}
+.ai-foot-more[hidden] { display: none; }
+.ai-foot-more:not([hidden]) {
+  animation: ai-pane-fade var(--dur-2) var(--ease-out) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-foot-more:not([hidden]) { animation: none !important; }
+}
+
+/* ==================== P2 · 消息流视觉统一 ====================
+   六类元素（用户气泡 / AI 气泡 / 思考 / 计划 / 确认 / 引用）共用一套基线：
+   圆角走 --r-sm/md/lg 同一阶梯、边框走 --border、微交互走 --dur-1 + --ease-out。
+   强调色收敛为单一通道：橙（--warm）只点亮"AI 正在发生"——思考三点与计划当前步；
+   用户气泡 / 引用角标归中性蓝，不再各点各的橙。纯覆盖，可整块回滚。 */
+/* 1) 用户气泡去橙：中性弱底 + 细边框（覆盖前文把用户消息染成暖色的那条） */
+.ai-log .rt-bubble-row.right .rt-bubble {
+  background: var(--chrome-2);
+  border-color: var(--border-strong);
+}
+/* 2) AI 气泡：白卡 + 细边框 + 极淡阴影；用 --text 混透明让明暗各自成立。
+      方向尾巴圆角（气泡的身份标识）保留，不强行抹平四角。 */
+.ai-log .rt-bubble.ai-bubble {
+  background: var(--elev);
+  border-color: var(--border);
+  box-shadow: 0 1px 6px color-mix(in srgb, var(--text) 6%, transparent);
+}
+/* 3) 引用角标去橙归蓝：引用是来源信息（结构），不是 AI 能量 */
+.ai-cite {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.ai-cite:hover,
+.ai-cite:focus-visible {
+  background: var(--brand);
+  color: var(--brand-ink);
+}
+/* 4) 强调通道归位：橙只点亮"AI 正在发生"——思考三点 + 计划当前步 */
+.ai-thinking-dot {
+  background: var(--warm);
+}
+.ai-plan__list li.is-current {
+  color: var(--warm);
+}
+/* 5) 微交互动效统一到 --dur-1 + --ease-out（thinking bounce 是呼吸循环，保留原节奏） */
+.ai-plan__list li {
+  transition: color var(--dur-1) var(--ease-out), opacity var(--dur-1) var(--ease-out);
+}
+.ai-log .ai-rollback-btn {
+  transition: opacity var(--dur-1) var(--ease-out), color var(--dur-1) var(--ease-out), border-color var(--dur-1) var(--ease-out);
+}
+
+/* ==================== P3 · 常驻结果区（可停靠右栏） ====================
+   宽屏全屏时 .ai-shell 变三列：历史栏 | 对话主区 | 结果区；主区 flex:1 自动让位。
+   窄屏/非全屏降级为浮层抽屉（面板自身 absolute，相对 .ai-inputbar 定位，沿用 .ai-ext-panel）。
+   全程复用现有产物管道与 token，零 IPC；纯覆盖 + 新增容器，可整块回滚。 */
+/* 定位上下文：浮层态的面板相对 shell 右下角摆放（shell 即整个 AI 面板区） */
+.ai-shell {
+  position: relative;
+}
+/* dock 容器：浮层态不占布局宽度、自身 UI 隐藏，仅承载 absolute 面板 */
+.ai-result-dock {
+  position: static;
+  flex: 0 0 0;
+  width: 0;
+  min-width: 0;
+  min-height: 0;
+}
+.ai-result-dock__head {
+  display: none;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-3);
+  border-bottom: 1px solid var(--ai-line);
+  font-size: var(--fs-sm);
+}
+.ai-result-dock__head b {
+  font-weight: 600;
+}
+.ai-result-dock__hint {
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: var(--fs-xs);
+}
+.ai-result-dock__close {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+  font-size: var(--fs-base);
+  line-height: 1;
+}
+.ai-result-dock__close:hover,
+.ai-result-dock__close:focus-visible {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+/* 浮层态：面板沿用 .ai-ext-panel 的浮层气质，但定位基准从 inputbar 改为 shell */
+.ai-result-dock .ai-artifact-panel:not([hidden]) {
+  position: absolute;
+  right: var(--sp-3);
+  bottom: var(--ai-dock-float-bottom, 128px);
+  z-index: 43;
+  width: min(440px, calc(100% - var(--sp-4)));
+  max-height: min(520px, 64vh);
+}
+/* 停靠态：仅全屏 + 主区够宽时由 syncAiResultDock 置 data-dock=on；dock 变第三列 */
+body.ai-chat-fullscreen .ai-shell:has(.ai-result-dock[data-dock='on']) .ai-result-dock {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  flex: 0 0 clamp(300px, 30%, 400px);
+  width: auto;
+  align-self: stretch;
+  border-left: 1px solid var(--ai-line);
+  background: var(--ai-card-2);
+}
+body.ai-chat-fullscreen .ai-shell:has(.ai-result-dock[data-dock='on']) .ai-result-dock__head {
+  display: flex;
+}
+/* 停靠态产物面板：脱离浮层定位，铺满 dock 高度；复用 .ai-artifact__* 内部渲染 */
+body.ai-chat-fullscreen .ai-shell:has(.ai-result-dock[data-dock='on']) .ai-artifact-panel:not([hidden]) {
+  position: static;
+  width: auto;
+  max-height: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-result-dock,
+  .ai-result-dock .ai-artifact-panel { animation: none !important; }
+}
+
+/* ==================== P4 · 空态收尾 + token 固化 ====================
+   目标：给消息流 / 空态一个稳定的 --ai-* 语义层，消除散落的通用变量直引；
+   头部把低频写操作（压缩 / 清空）收进「⋯」。全部落在既有 token 与 P5 淡入，
+   纯覆盖、可整块回滚，零 IPC、未动 main.mjs。 */
+
+/* 1) 语义 token 落地：把 P2/P3 已用的通用变量映射到 --ai-* 语义名。
+      值与 P2 保持一致（同变量别名），视觉零变化——只是给同一件事一个稳定的名字。 */
+.ai-log .rt-bubble-row.right .rt-bubble { background: var(--ai-bubble-user); }
+.ai-log .rt-bubble.ai-bubble { background: var(--ai-bubble-ai); }
+.ai-inputbar { background: linear-gradient(180deg, var(--ai-card-2), var(--ai-surface)); }
+
+/* 2) 空态收口：用 --ai-accent-soft / --ai-surface 替换硬编码暖色，
+      幽灵字与墨迹的对比度保持不变（token 值与原 --warm-soft / --warm 同族）。 */
+.ai-empty__title { color: var(--text); }
+.ai-empty__sub {
+  color: var(--ai-muted);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.02em;
+}
+
+/* 3) 头部「⋯」会话操作菜单：压缩 / 清空两个写操作入口收进浮层。
+      容器相对 head-actions 定位，右侧不越过 caption 安全区。 */
+.ai-head-actions {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+}
+.ai-head-more-toggle {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 var(--sp-1);
+  font-size: var(--fs-lg);
+}
+.ai-head-more {
+  position: absolute;
+  top: calc(100% + var(--sp-1));
+  right: 0;
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+  min-width: 132px;
+  padding: var(--sp-1);
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-md);
+  background: var(--ai-card-solid);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--text) 14%, transparent);
+}
+.ai-head-more[hidden] { display: none; }
+.ai-head-more:not([hidden]) {
+  animation: ai-pane-fade var(--dur-2) var(--ease-out) both;
+}
+/* 菜单项：覆盖通用 .btn.ghost 的居中/尺寸，改成整行左对齐的文字操作 */
+.ai-head-more .btn.ghost {
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  justify-content: flex-start;
+  padding: var(--sp-2) var(--sp-3);
+  border-color: transparent;
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-md);
+  text-align: left;
+  white-space: nowrap;
+}
+.ai-head-more .btn.ghost:hover,
+.ai-head-more .btn.ghost:focus-visible {
+  border-color: transparent;
+  background: var(--ai-surface);
+  color: var(--brand);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-head-more:not([hidden]) { animation: none !important; }
+}
+
+/* ==================== P7 · 结果区文件预览与编辑 ====================
+   复用 P3 结果区与 P5 淡入；本地文件正文来自独立全文本通道，
+   写回按钮只在编辑态出现，主进程负责白名单 / 冲突 / 备份 / 原子写。 */
+.ai-ref__view {
+  flex: 0 0 auto;
+  padding: 0 var(--sp-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: var(--ai-accent-soft);
+  color: var(--brand);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.ai-ref__view:hover { background: var(--brand-soft); }
+.ai-file-view {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-height: 0;
+  margin-top: var(--sp-2);
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--ai-line);
+}
+.ai-file-view[hidden] { display: none; }
+.ai-file-view__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.ai-file-view__name {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-file-view__meta {
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+}
+.ai-file-view__head button {
+  min-height: 26px;
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-sm);
+  background: var(--ai-surface);
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+}
+.ai-file-view__head button[hidden] { display: none; }
+.ai-file-view__head button:hover:not(:disabled) {
+  border-color: var(--brand-ring);
+  color: var(--brand);
+}
+.ai-file-view__head button:disabled { opacity: 0.5; cursor: default; }
+.ai-file-view__head [data-file-action='save'] {
+  border-color: var(--brand-ring);
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.ai-file-view__body { flex: 1 1 auto; min-height: 0; }
+.ai-file-view__read,
+.ai-file-view__edit {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 180px;
+  max-height: 320px;
+  overflow: auto;
+  margin: 0;
+  padding: var(--sp-3);
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-md);
+  background: var(--ai-surface);
+  color: var(--text);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ai-file-view__edit { resize: vertical; }
+.ai-file-view__read[hidden],
+.ai-file-view__edit[hidden] { display: none; }
+.ai-file-view__foot {
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+  word-break: break-all;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-file-view.ai-pane-fade { animation: none !important; }
+}
+
+/* ==================== P8 · 工作过程可查看 ====================
+   气泡「查看工作过程」就地展开 + 结果区「过程」页签。纯覆盖、
+   复用 --ai-* token 与 P5 墨条/淡入，未引新库、未动主进程行数。 */
+
+/* 1) 结果区「产物 / 过程」页签 */
+.ai-result-dock__tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: var(--sp-2);
+  padding: 2px;
+  border-radius: var(--r-sm);
+  background: var(--ai-card-2);
+  border: 1px solid var(--ai-line);
+}
+.ai-result-dock__tab {
+  border: 0;
+  border-radius: calc(var(--r-sm) - 1px);
+  padding: 3px 10px;
+  background: transparent;
+  color: var(--ai-muted);
+  font-family: inherit;
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+.ai-result-dock__tab:hover { color: var(--brand); }
+.ai-result-dock__tab.on {
+  background: var(--ai-card-solid);
+  color: var(--brand);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+.ai-result-dock__tab:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+
+/* 2) 过程面板定位：浮层态学产物面板，停靠态铺满 dock */
+.ai-result-dock .ai-process-panel:not([hidden]) {
+  position: absolute;
+  right: var(--sp-3);
+  bottom: var(--ai-dock-float-bottom, 128px);
+  z-index: 43;
+  width: min(440px, calc(100% - var(--sp-4)));
+  max-height: min(520px, 64vh);
+}
+body.ai-chat-fullscreen .ai-shell:has(.ai-result-dock[data-dock='on']) .ai-process-panel:not([hidden]) {
+  position: static;
+  width: auto;
+  max-height: none;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+/* 3) 气泡就地展开的面板 */
+.ai-proc-btn.on { background: var(--ai-accent-soft); }
+.ai-proc-inline {
+  margin-top: var(--sp-2);
+  padding: var(--sp-3);
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-md);
+  background: var(--ai-card-solid);
+  color: var(--text);
+}
+.ai-proc-inline .ai-proc__head b { font-size: var(--fs-sm); }
+
+/* 4) 时间线主体（气泡展开 / 结果区共用） */
+.ai-proc { font-size: var(--fs-sm); line-height: 1.6; }
+.ai-proc__head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-bottom: var(--sp-2);
+}
+.ai-proc__head b { color: var(--text); font-weight: 600; }
+.ai-proc__state {
+  padding: 1px 8px;
+  border-radius: var(--r-pill);
+  font-size: var(--fs-xs);
+}
+.ai-proc__state.ok { background: var(--ai-accent-soft); color: var(--brand); }
+.ai-proc__state.fail { background: var(--warm-soft); color: var(--warm); }
+.ai-proc__count,
+.ai-proc__time { color: var(--ai-muted); font-size: var(--fs-xs); }
+.ai-proc__time { margin-left: auto; }
+.ai-proc__sec { margin: var(--sp-2) 0; }
+.ai-proc__label {
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+  margin-bottom: 3px;
+}
+.ai-proc__plan,
+.ai-proc__steps {
+  margin: 0;
+  padding-left: 1.4em;
+}
+.ai-proc__plan li,
+.ai-proc__steps li { margin: 2px 0; word-break: break-word; }
+.ai-proc__steps li.is-ok::marker,
+.ai-proc__steps li.ai-proc__step.is-ok::marker { color: var(--brand); }
+.ai-proc__steps li.is-fail::marker,
+.ai-proc__steps li.ai-proc__step.is-fail::marker { color: var(--warm); }
+.ai-proc__step-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--sp-2); }
+.ai-proc__step-toggle,
+.ai-proc__reason-toggle {
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+  padding: 0 2px;
+}
+.ai-proc__step-toggle:hover,
+.ai-proc__reason-toggle:hover { text-decoration: underline; }
+.ai-proc__step-detail { margin: var(--sp-1) 0 var(--sp-2); }
+.ai-proc__step-detail[hidden] { display: none; }
+.ai-proc__kv { display: flex; flex-direction: column; gap: 2px; margin: var(--sp-1) 0; }
+.ai-proc__kv-k {
+  color: var(--ai-muted);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+}
+.ai-proc__kv-v {
+  margin: 0;
+  padding: var(--sp-2);
+  background: var(--ai-card-2);
+  border: 1px solid var(--ai-card-line);
+  border-radius: var(--r-sm);
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--fs-xs);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow: auto;
+}
+.ai-proc__reason {
+  padding: var(--sp-2) var(--sp-3);
+  border-left: 2px solid var(--ai-accent-soft);
+  border-radius: var(--r-sm);
+  background: var(--ai-card-2);
+  color: var(--text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ai-proc__reason-toggle { margin-top: 2px; }
+.ai-proc__arts { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+.ai-proc--compact .ai-proc__sec { margin: var(--sp-1) 0; }
+
+/* 5) 结果区过程列表：每轮一条卡片 */
+.ai-proc-item {
+  padding: var(--sp-3);
+  margin-bottom: var(--sp-2);
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-md);
+  background: var(--ai-card-2);
+}
+
+/* 6) 复用 P5 淡入 + reduced-motion 兜底 */
+.ai-proc-inline.ai-pane-fade,
+.ai-process-panel.ai-pane-fade { animation: ai-pane-fade 0.2s ease both; }
+@media (prefers-reduced-motion: reduce) {
+  .ai-result-dock__tab,
+  .ai-proc-inline.ai-pane-fade,
+  .ai-process-panel.ai-pane-fade { animation: none !important; transition: none !important; }
+}
+
+/* ==================== L2 · 空态单一焦点（视觉语言升级） ====================
+   回读实锤：起始页 heroSub「一个问题，两种答案。」与空态副标原为近似重复文案。
+   L2 把空态副标降为定位语，标题独占主标；只在末尾覆盖，旧 .ai-empty 块原样保留可回滚。
+   弱文字走 L1 的 --ai-ink-3，不新增硬编码色值。 */
+.ai-empty__sub {
+  color: var(--ai-ink-3);
+  font-size: var(--fs-sm);
+  letter-spacing: 0.02em;
+}
+/* 空态焦点：标题保持宋体主标，hint 进一步降权，避免与标题争视觉重量 */
+.ai-empty__hint {
+  color: var(--ai-ink-3);
+}
+
+/* ==================== L3 · 消息流排版节奏（视觉语言升级） ====================
+   回读事实：气泡正文实测 12px、行高 19.2px、消息 row-gap 10px，阅读区却宽达 680px。
+   L3 提正文到 14px、行高归一 1.65、间距提到 12px，行宽沿用 --ai-measure(680px) 不改。
+   只覆盖 .ai-log 内的气泡正文，不动方向尾巴 / P2 配色 / 消息语义结构。 */
+.ai-log .rt-bubble {
+  font-size: var(--fs-base);
+  line-height: 1.65;
+}
+.ai-log .rt-bubble-main {
+  max-width: var(--ai-measure);
+}
+.ai-log {
+  row-gap: var(--sp-3);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-log .rt-bubble,
+  .ai-log { transition: none !important; animation: none !important; }
+}
+
+/* ==================== L5 · 回答下方交付文档卡片 ====================
+   修复：doc_save 产物此前因 main 传参层级错位未登记，卡片无数据；根因已修。
+   本块只做呈现：在最后一条 AI 回答下方列出本任务产物（文件名 + 打开 + 预览）。
+   颜色/间距全部走既有 token，不新增硬编码色值；旧结构原样保留可整块回滚。 */
+.ai-deliverables {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.ai-deliverables__hd {
+  font-size: var(--fs-xs);
+  color: var(--ai-ink-3);
+  line-height: 1.4;
+}
+.ai-deliverables__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.ai-deliverable {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: 100%;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-pill);
+  background: var(--ai-surface-1);
+  color: var(--ai-ink);
+  font-size: var(--fs-sm);
+  line-height: 1.4;
+}
+.ai-deliverable__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 32ch;
+}
+.ai-deliverable__act {
+  border: 0;
+  background: transparent;
+  color: var(--warm);
+  cursor: pointer;
+  font-size: var(--fs-sm);
+  padding: 0 var(--sp-1);
+}
+.ai-deliverable__act:hover { text-decoration: underline; }
+.ai-deliverables__empty { color: var(--ai-ink-3); font-size: var(--fs-xs); }
+@media (prefers-reduced-motion: reduce) {
+  .ai-deliverable, .ai-deliverable__act { transition: none !important; animation: none !important; }
+}
+
+/* ==================== L6 · 结果区富文本预览（视觉语言升级） ====================
+   逻辑层：主进程 rich-preview.mjs 把产物 markdown 渲染成白名单安全 HTML，
+   artifacts.preview 回 html + full 全文（解除原 4000 字截断）。
+   本块只做阅读排版：标题/表格/代码块/列表/引用分层，颜色间距全走既有 token，
+   不硬编码色值、不引新库；旧 .ai-artifact__preview 原样保留可整块回滚。 */
+.ai-artifact__preview.ai-rich {
+  white-space: normal;
+  max-height: min(58vh, 620px);
+  padding: 0;
+}
+.ai-rich__head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--ai-line);
+  position: sticky;
+  top: 0;
+  background: var(--ai-surface-1);
+  z-index: 1;
+}
+.ai-rich__head b {
+  color: var(--ai-ink);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-rich__head button {
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--brand);
+  font-size: var(--fs-xs);
+  padding: 2px var(--sp-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ai-rich__head button:hover { border-color: var(--brand-ring); }
+.ai-rich__body {
+  padding: var(--sp-3);
+  overflow: auto;
+  max-height: min(52vh, 560px);
+}
+.ai-rich__doc { color: var(--ai-ink); font-size: var(--fs-sm); line-height: 1.7; }
+.ai-rich__doc > :first-child { margin-top: 0; }
+.ai-rich__doc h1, .ai-rich__doc h2, .ai-rich__doc h3,
+.ai-rich__doc h4, .ai-rich__doc h5, .ai-rich__doc h6 {
+  color: var(--ai-ink);
+  font-weight: 600;
+  line-height: 1.4;
+  margin: var(--sp-4) 0 var(--sp-2);
+}
+.ai-rich__doc h1 { font-size: var(--fs-lg); }
+.ai-rich__doc h2 { font-size: var(--fs-md); }
+.ai-rich__doc h3 { font-size: var(--fs-base); }
+.ai-rich__doc h4, .ai-rich__doc h5, .ai-rich__doc h6 { font-size: var(--fs-sm); }
+.ai-rich__doc p { margin: 0 0 var(--sp-3); }
+.ai-rich__doc ul, .ai-rich__doc ol {
+  margin: 0 0 var(--sp-3);
+  padding-left: var(--sp-5);
+}
+.ai-rich__doc li { margin: 0 0 var(--sp-1); }
+.ai-rich__doc strong { font-weight: 600; color: var(--ai-ink); }
+.ai-rich__doc em { font-style: italic; }
+.ai-rich__doc a { color: var(--brand); text-decoration: underline; }
+.ai-rich__doc blockquote {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-left: 3px solid var(--brand-ring);
+  background: var(--ai-surface-1);
+  color: var(--ai-ink-2);
+}
+.ai-rich__doc code {
+  font-family: var(--font-mono, monospace);
+  font-size: calc(var(--fs-sm) - 1px);
+  padding: 1px var(--sp-1);
+  border-radius: var(--r-sm);
+  background: var(--ai-surface-1);
+}
+.ai-rich__doc pre {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-3);
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-md);
+  background: var(--chrome-2);
+  overflow: auto;
+}
+.ai-rich__doc pre code { background: transparent; padding: 0; }
+.ai-rich__doc table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-xs);
+}
+.ai-rich__doc th, .ai-rich__doc td {
+  border: 1px solid var(--ai-line);
+  padding: var(--sp-1) var(--sp-2);
+  text-align: left;
+  vertical-align: top;
+}
+.ai-rich__doc th { background: var(--ai-surface-1); font-weight: 600; }
+.ai-rich__doc hr { border: 0; border-top: 1px solid var(--ai-line); margin: var(--sp-4) 0; }
+.ai-rich__doc .rich-truncated { color: var(--ai-ink-3); font-size: var(--fs-xs); }
+.ai-rich__tip {
+  color: var(--ai-ink-3);
+  font-size: var(--fs-xs);
+  margin-bottom: var(--sp-2);
+}
+.ai-rich__raw {
+  white-space: pre-wrap;
+  word-break: break-word;
+  margin: 0;
+  color: var(--ai-ink);
+  font-size: var(--fs-sm);
+  line-height: 1.6;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-rich__head button { transition: none !important; animation: none !important; }
+}
+
+/* ==================== L7 · 产物预览浮层（可拖拽 / 缩放 / 记忆） ====================
+   独立于 #modalRoot：权限提示 / 通用弹窗会清空 modalRoot，产物预览不能被它们顺手清掉。
+   让位登记在 app.js contentLayoutNow()（浮层打开 → 隐藏原生 WebContentsView）。
+   位置/尺寸由 JS 写入 style.left/top/width/height（CSS 像素），localStorage 记忆。
+   颜色/字号/圆角/间距全走既有 token，不硬编码色值、不引新库。 */
+.ai-preview-root {
+  position: fixed;
+  inset: 0;
+  z-index: 72;
+  background: rgba(4, 8, 14, 0.56);
+}
+.ai-preview-win {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 360px;
+  min-height: 260px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--chrome-2);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.ai-preview-win__bar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--ai-line);
+  background: var(--ai-surface-1);
+  cursor: move;
+  user-select: none;
+}
+.ai-preview-win__grip {
+  color: var(--ai-ink-3);
+  font-size: var(--fs-md);
+  line-height: 1;
+}
+.ai-preview-win__title {
+  color: var(--ai-ink);
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ai-preview-win__ctl {
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ai-ink-2);
+  font-size: var(--fs-xs);
+  padding: 2px var(--sp-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ai-preview-win__ctl:hover { border-color: var(--brand-ring); color: var(--brand); }
+.ai-preview-win__close {
+  font-size: var(--fs-md);
+  line-height: 1;
+  padding: 1px var(--sp-2);
+}
+.ai-preview-win__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+/* 复用的预览节点在浮层里撑满：抹掉结果区内嵌时的 margin / 边框 / 高度上限 */
+.ai-preview-win__body .ai-artifact__preview {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  max-height: none;
+  height: 100%;
+}
+.ai-preview-win__body .ai-rich__body { max-height: none; height: 100%; }
+.ai-preview-win__resize {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+  background: linear-gradient(135deg, transparent 50%, var(--ai-ink-3) 50%, var(--ai-ink-3) 60%, transparent 60%, transparent 72%, var(--ai-ink-3) 72%, var(--ai-ink-3) 82%, transparent 82%);
+  opacity: 0.6;
+}
+.ai-preview-win__resize:hover { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .ai-preview-win, .ai-preview-win__ctl { transition: none !important; animation: none !important; }
+}
+
+/* ==================== L8 · 浮层态产物面板可拖动 / 头部关闭 ====================
+   仅浮层态生效（停靠三列态由 P3 规则接管，data-dock=on 时全部复位为静态布局）。
+   拖拽把手 = 面板 .ai-ext-head（cursor:move），× 按钮停靠态隐藏。
+   全走既有 token，可整块回滚。 */
+.ai-result-dock[data-dock='off'] .ai-artifact-panel:not([hidden]) .ai-ext-head {
+  cursor: move;
+  touch-action: none; /* pointer 拖动时禁止浏览器手势接管 */
+  user-select: none;
+}
+.ai-artifact-float-close {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  margin-left: var(--sp-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-3);
+  font-size: var(--fs-lg);
+  line-height: 1;
+  cursor: pointer;
+}
+.ai-artifact-float-close:hover,
+.ai-artifact-float-close:focus-visible {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+/* 停靠态：头部 × 无意义（结果区已有独立 ×），隐藏；拖拽把手复位 */
+body.ai-chat-fullscreen .ai-shell:has(.ai-result-dock[data-dock='on']) .ai-artifact-float-close {
+  display: none;
+}
+body.ai-chat-fullscreen .ai-shell:has(.ai-result-dock[data-dock='on']) .ai-result-dock .ai-artifact-panel .ai-ext-head {
+  cursor: default;
+  touch-action: auto;
+  user-select: auto;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-artifact-float-close { transition: none !important; animation: none !important; }
+}
+
+/* ==================== K1–K3 · 配色世界级升级（感知均匀 OKLCH 色彩系统） ====================
+   设计依据见 docs/MiniBrowser-AI工作模式配色世界级升级规划-20261213.md。
+   K1 中性阶 --ng-1..12（深色递增 / 浅色递减，色相统一 255 冷灰，OKLCH 感知均匀，
+       HEX 由 OKLCH 精确转换而来，避免依赖浏览器 oklch() 支持度）；
+   K1 语义槽 --ok-success/-warning/-danger/-info；
+   K2 地基色（bg/chrome/elev/text/muted/accent/border）映射到中性阶，浅色 chrome-2/elev 拉开明度；
+   K3 品牌蓝 hue 210→250（更沉稳）、能量橙降饱和，--brand/-accent 同源去重，保留"蓝结构/橙点亮 AI"语义。
+   全部在末尾覆盖、旧块原样保留，可整块回滚；零硬编码色散落到组件，明暗同名同构。
+   对比度（WCAG 实算）：深色主文字/背景 16.18、次文字 7.73；浅色 14.92 / 6.11。
+   用途约束：浅色 --brand(#007cdf)=3.95、--warm(#cc6600)=3.57 只可做图形/实心背景，
+              正文链接一律用 --brand-text(#005db8)=6.00；由 color-contrast 门禁强制。 */
+:root,
+html[data-theme='dark'] {
+  /* ===== K1 中性阶（深色：ng-1 最暗 → ng-12 最亮） ===== */
+  --ng-1: #0b0f14;   /* oklch(.165 .012 255) 应用底 */
+  --ng-2: #13181e;   /* oklch(.205 .014 255) 次底 / chrome */
+  --ng-3: #1b2128;   /* oklch(.245 .016 255) 组件卡 */
+  --ng-4: #21272f;   /* oklch(.272 .017 255) */
+  --ng-5: #282e37;   /* oklch(.300 .018 255) 抬升卡 */
+  --ng-6: #343b45;   /* oklch(.350 .019 255) 结构线 */
+  --ng-7: #464e58;   /* oklch(.420 .020 255) 强结构线 */
+  --ng-8: #616a75;   /* oklch(.520 .020 255) */
+  --ng-9: #79818c;   /* oklch(.600 .019 255) */
+  --ng-10: #8b939e;  /* oklch(.660 .019 255) */
+  --ng-11: #9da5b0;  /* oklch(.720 .018 255) 次文字 */
+  --ng-12: #e7ecf2;  /* oklch(.940 .010 255) 主文字 */
+  /* ===== K1 语义状态色 ===== */
+  --ok-success: #4cb86a;  /* oklch(.70 .15 150) */
+  --ok-warning: #e6ac3d;  /* oklch(.78 .14 80) 确认卡暖色语义 */
+  --ok-danger: #ff6b6b;   /* 沿用既有 danger，统一命名 */
+  --ok-info: #7abdff;     /* 复用品牌文字色 */
+  /* ===== K2 地基映射（深色：引用中性阶，观感几乎不变） ===== */
+  --bg: var(--ng-1);
+  --page-bg: var(--ng-1);
+  --chrome: var(--ng-2);
+  --chrome-2: var(--ng-3);
+  --elev: var(--ng-5);
+  --text: var(--ng-12);
+  --muted: var(--ng-11);
+  --border: rgba(255, 255, 255, 0.09);
+  --border-strong: rgba(255, 255, 255, 0.18);
+  /* ===== K3 品牌与能量（hue 250 沉稳蓝 / 降饱和能量橙） ===== */
+  --brand: #3b9cf6;        /* oklch(.68 .16 250) 结构交互 */
+  --brand-text: #7abdff;   /* oklch(.78 .12 250) 正文链接（对比 9.66） */
+  --brand-strong: #0089ed; /* oklch(.62 .18 250) */
+  --brand-soft: rgba(59, 156, 246, 0.14);
+  --brand-ring: rgba(59, 156, 246, 0.34);
+  --accent: var(--brand);  /* 与 brand 同源，消除两种蓝 */
+  --warm: #f2943c;         /* oklch(.75 .15 60) AI 能量点（降饱和） */
+  --warm-strong: #ffa242;  /* oklch(.80 .16 60) */
+  --warm-soft: rgba(242, 148, 60, 0.14);
+  --warm-ring: rgba(242, 148, 60, 0.34);
+  /* AI 表面语义层跟随中性阶 */
+  --ai-card: rgba(27, 33, 40, 0.92);
+  --ai-card-2: rgba(33, 40, 49, 0.94);
+  --ai-card-solid: var(--ng-3);
+  --ai-line: rgba(255, 255, 255, 0.08);
+  --ai-muted: var(--ng-11);
+  --ai-accent-soft: var(--warm-soft);
+}
+html[data-theme='light'] {
+  /* ===== K1 中性阶（浅色：ng-1 最亮 → ng-12 最暗，严格单调递减） ===== */
+  --ng-1: #fafcfe;   /* oklch(.990 .004 255) 抬升卡 */
+  --ng-2: #f4f7fb;   /* oklch(.975 .006 255) 应用底（拍板项） */
+  --ng-3: #edf0f6;   /* oklch(.955 .008 255) chrome */
+  --ng-4: #dadee5;   /* oklch(.900 .010 255) */
+  --ng-5: #ccd1d9;   /* oklch(.860 .012 255) 抬升卡边线 */
+  --ng-6: #b2b8c0;   /* oklch(.780 .014 255) */
+  --ng-7: #9299a2;   /* oklch(.680 .016 255) */
+  --ng-8: #79818b;   /* oklch(.600 .018 255) */
+  --ng-9: #676f7a;   /* oklch(.540 .020 255) */
+  --ng-10: #565e69;  /* oklch(.480 .020 255) 次文字 */
+  --ng-11: #3b434d;  /* oklch(.380 .020 255) */
+  --ng-12: #1b222b;  /* oklch(.250 .020 255) 主文字 */
+  /* ===== K1 语义状态色 ===== */
+  --ok-success: #1d7d3e;  /* oklch(.52 .13 150) */
+  --ok-warning: #a66d00;  /* oklch(.58 .13 75) 确认卡暖色语义 */
+  --ok-danger: #d64545;   /* 沿用既有 danger */
+  --ok-info: #005db8;     /* 复用品牌文字色 */
+  /* ===== K2 地基映射（浅色：chrome-2/elev 拉开明度，表面分层立起来） ===== */
+  --bg: var(--ng-2);
+  --page-bg: var(--ng-2);
+  --chrome: var(--ng-3);   /* #edf0f6 侧栏/次底 */
+  --chrome-2: var(--ng-1); /* #fafcfe 普通卡近白 */
+  --elev: #ffffff;         /* 抬升卡纯白，表面三档最亮（chrome < bg < chrome-2 < elev） */
+  --text: var(--ng-12);
+  --muted: var(--ng-10);  /* 对比 6.11 */
+  --border: var(--ng-5);
+  --border-strong: var(--ng-6);
+  /* ===== K3 品牌与能量 ===== */
+  --brand: #007cdf;        /* oklch(.58 .18 250) 图形/实心背景专用（对比 3.95） */
+  --brand-text: #005db8;   /* oklch(.48 .17 250) 正文链接专用（对比 6.00） */
+  --brand-strong: #0068d0; /* oklch(.52 .19 250) */
+  --brand-soft: rgba(0, 124, 223, 0.10);
+  --brand-ring: rgba(0, 124, 223, 0.26);
+  --accent: var(--brand);
+  --warm: #cc6600;         /* oklch(.62 .16 55) 图形专用（对比 3.57） */
+  --warm-strong: #b14d00;  /* oklch(.54 .16 55) */
+  --warm-soft: rgba(204, 102, 0, 0.10);
+  --warm-ring: rgba(204, 102, 0, 0.26);
+  --ai-card: rgba(255, 255, 255, 0.96);
+  --ai-card-2: rgba(250, 252, 254, 0.96);
+  --ai-card-solid: #ffffff;
+  --ai-line: rgba(27, 36, 48, 0.12);
+  --ai-muted: var(--ng-10);
+  --ai-accent-soft: var(--warm-soft);
+}
+
+/* ==================== Q1–Q2 · 质感世界级升级（光影阶梯 + 表面精修） ====================
+   设计依据见 MiniBrowser-AI工作模式质感世界级升级规划-20261213.md。
+   Q1 全局 elevation 阶梯 --el-1/2/3（ambient + direct 双层，轻盈档 ambient 主导）：
+       阴影基色 --shadow-rgb 明暗分流（深色 #000 / 浅色 30,50,80 深蓝黑，避免死灰）；
+       --specular 顶边 1px 同向高光，抬升层才有；四级分配：
+       el-0 顶栏/侧栏结构面无阴影 · el-1 对话气泡 · el-2 确认卡/dock · el-3 浮层。
+   Q2 表面精修：hairline 边框走 color-mix/ng 阶（K2 已统一，本块核对不重复改）；
+       玻璃 backdrop-filter 只给浮层（ai-ext-panel / ai-preview-win）点状使用，
+       对话流 .ai-log 内 0 处 blur——保长文本可读性与性能。
+   全部末尾覆盖、旧块原样保留，可整块回滚；零硬编码色散落到组件，明暗同名同构；
+   零 IPC、零 main.mjs 加行。阴影为装饰层，无 WCAG 对比度约束，但保持文字对比不下滑。 */
+:root,
+html[data-theme='dark'] {
+  --shadow-rgb: 0, 0, 0;
+  --el-1: 0 1px 2px rgba(var(--shadow-rgb), 0.20), 0 2px 6px rgba(var(--shadow-rgb), 0.14);
+  --el-2: 0 2px 4px rgba(var(--shadow-rgb), 0.22), 0 8px 18px rgba(var(--shadow-rgb), 0.16);
+  --el-3: 0 4px 8px rgba(var(--shadow-rgb), 0.24), 0 16px 36px rgba(var(--shadow-rgb), 0.20);
+  --specular: inset 0 1px 0 color-mix(in srgb, var(--text) 12%, transparent);
+  --glass-bg: color-mix(in srgb, var(--elev) 88%, transparent);
+  --glass-blur: blur(12px) saturate(1.2);
+}
+html[data-theme='light'] {
+  --shadow-rgb: 30, 50, 80;
+  --el-1: 0 1px 2px rgba(var(--shadow-rgb), 0.07), 0 2px 6px rgba(var(--shadow-rgb), 0.05);
+  --el-2: 0 2px 4px rgba(var(--shadow-rgb), 0.09), 0 8px 18px rgba(var(--shadow-rgb), 0.07);
+  --el-3: 0 4px 8px rgba(var(--shadow-rgb), 0.11), 0 16px 36px rgba(var(--shadow-rgb), 0.10);
+  --specular: inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --glass-bg: color-mix(in srgb, var(--elev) 92%, transparent);
+  --glass-blur: blur(12px) saturate(1.2);
+}
+/* Q1 el-1：对话气泡（承载背景的是 .rt-bubble，不是布局容器 .rt-bubble-main） */
+.ai-log .rt-bubble {
+  box-shadow: var(--specular), var(--el-1);
+}
+/* Q1 el-2：确认卡（替换旧的单条 0 6px 22px 阴影） */
+.ai-confirm {
+  box-shadow: var(--specular), var(--el-2);
+}
+/* Q1 el-3：浮层面板（产物/变更面板 .ai-ext-panel + 预览浮层 .ai-preview-win） */
+.ai-ext-panel,
+.ai-preview-win {
+  box-shadow: var(--specular), var(--el-3);
+}
+/* Q2 玻璃：只给浮层面板点状使用（半透明底 + 轻磨砂），不在消息流加 */
+.ai-ext-panel,
+.ai-preview-win {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-log .rt-bubble,
+  .ai-confirm,
+  .ai-ext-panel,
+  .ai-preview-win { transition: none !important; }
+}
+
+/* ==================== Q3–Q4 · 质感世界级升级（动效编排 + 排版精度） ====================
+   设计依据见 MiniBrowser-AI工作模式质感世界级升级规划-20261213.md。
+   Q3 编排：全量重建（首次加载/模式切换）的消息行按序 stagger ≤6 条；流式追加
+       带 [data-fresh] 的单条短落位、不 stagger；事件卡由 420ms 收敛到 --dur-2；
+       按压微缩 .98（原 .9 过猛）；只动 transform/opacity，零 rAF，不碰 liquid-start.js。
+   Q4 精度：数字 tabular-nums、标题 text-wrap:balance、正文 text-wrap:pretty；
+       字号/行宽/字体栈一律不动（L 系列已定）。
+   末尾覆盖、旧块原样保留，可整块回滚；零 IPC、零 main.mjs 加行。 */
+@keyframes q-row-in {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+/* Q3 全量重建：消息行按渲染顺序错峰，上限 6 条（第 7 条起与第 6 条同时出现） */
+.ai-log > .rt-bubble-row {
+  animation: q-row-in var(--dur-2) var(--ease-out) both;
+}
+.ai-log > .rt-bubble-row:nth-child(1) { animation-delay: 0ms; }
+.ai-log > .rt-bubble-row:nth-child(2) { animation-delay: 30ms; }
+.ai-log > .rt-bubble-row:nth-child(3) { animation-delay: 60ms; }
+.ai-log > .rt-bubble-row:nth-child(4) { animation-delay: 90ms; }
+.ai-log > .rt-bubble-row:nth-child(5) { animation-delay: 120ms; }
+.ai-log > .rt-bubble-row:nth-child(n+6) { animation-delay: 150ms; }
+/* Q3 流式追加：app.js 只给新追加节点打 [data-fresh]，短落位、零 stagger */
+.ai-log > .rt-bubble-row[data-fresh] {
+  animation: q-row-in var(--dur-1) var(--ease-out) both;
+  animation-delay: 0ms !important;
+}
+.ai-log [data-fresh] {
+  animation: q-row-in var(--dur-2) var(--ease-out) both;
+}
+/* Q3 事件卡：收敛旧 420ms/90ms 错峰到 --dur-2、零 delay（避免刷屏变慢） */
+.ai-log .ai-action,
+.ai-log .rt-bubble-sys {
+  animation: q-row-in var(--dur-2) var(--ease-out) both;
+  animation-delay: 0ms !important;
+}
+/* Q3 按压：微缩 .98（克制，不做弹跳）；可点确认卡 hover 阴影升一级 */
+.ai-send:active,
+.ai-followups button:active {
+  transform: scale(0.98);
+}
+.ai-log .ai-confirm:not(.done):not(.pending):not(.running):hover {
+  transform: translateY(-1px);
+  box-shadow: var(--specular), var(--el-3);
+}
+/* Q4 数字对齐：计时/计数/百分比/文件序号等数字字形等宽，消除跳动 */
+.find-count,
+.ai-file-change,
+.ag-progress,
+.mgr-progress,
+[class*='count'],
+[class*='token'],
+[class*='timer'] {
+  font-variant-numeric: tabular-nums;
+}
+/* Q4 标题 balance / 正文 pretty：渐进增强，不支持的浏览器自动忽略 */
+.ai-preview-win__title,
+.ag-title,
+.as-title,
+.wb-companion-title,
+.ai-main h1,
+.ai-main h2,
+.ai-main h3,
+.ai-ext-panel h2,
+.ai-ext-panel h3 {
+  text-wrap: balance;
+}
+.ai-log .rt-bubble p,
+.ai-rich p,
+.ai-md p {
+  text-wrap: pretty;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-log > .rt-bubble-row,
+  .ai-log > .rt-bubble-row[data-fresh],
+  .ai-log [data-fresh],
+  .ai-log .ai-action,
+  .ai-log .rt-bubble-sys,
+  .ai-send:active,
+  .ai-followups button:active,
+  .ai-log .ai-confirm:hover {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* ==========================================================================
+   P0–P1 · 回答渲染与信息层级升级（可整块回滚）
+   范围：AI 回答 Markdown 安全渲染排版、操作栏收纳、交付卡与追问分组。
+   零 IPC / main.mjs 零加行；不作用于起始页视觉层。
+   ========================================================================== */
+
+/* P0 · Markdown：覆盖 .rt-bubble 的 pre-wrap，块级元素之间不留空文本节点 */
+.ai-bubble.ai-md { white-space: normal; }
+.ai-md .ai-md-p { margin: 0; white-space: pre-wrap; }
+.ai-md .ai-md-p + .ai-md-p { margin-top: 6px; }
+.ai-md .ai-md-h {
+  margin: 10px 0 4px;
+  color: var(--text);
+  font-size: 1.05em;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.ai-md .ai-md-h:first-child { margin-top: 0; }
+.ai-md .ai-md-list { margin: 6px 0; padding-left: 20px; }
+.ai-md .ai-md-list li { margin: 2px 0; }
+.ai-md .ai-md-b { color: var(--text); font-weight: 650; }
+.ai-md .ai-md-code {
+  padding: 1px 5px;
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-sm, 4px);
+  background: color-mix(in srgb, var(--ng-4) 55%, transparent);
+  font-size: 0.92em;
+}
+/* P0 · 表格：表头走中性阶，横向可滚动，长表格不撑破气泡 */
+.ai-md .ai-md-table-wrap {
+  max-width: 100%;
+  margin: 8px 0;
+  overflow-x: auto;
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-sm);
+}
+.ai-md table { width: 100%; border-collapse: collapse; font-size: 0.94em; }
+.ai-md th,
+.ai-md td {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ai-line);
+  text-align: left;
+  white-space: nowrap;
+}
+.ai-md th {
+  background: color-mix(in srgb, var(--ng-3) 70%, transparent);
+  color: var(--text);
+  font-weight: 650;
+}
+.ai-md tbody tr:last-child td { border-bottom: 0; }
+
+/* P1 · 操作栏：即时 tooltip + 低频动作收进「⋯」菜单 */
+.ai-msg-act[data-tip] { position: relative; }
+.ai-msg-act[data-tip]:hover::after,
+.ai-msg-act[data-tip]:focus-visible::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  z-index: 45;
+  transform: translateX(-50%);
+  padding: 4px 8px;
+  border: 1px solid var(--ai-line);
+  border-radius: var(--r-sm);
+  background: var(--elev);
+  box-shadow: var(--el-2);
+  color: var(--text);
+  font-size: var(--fs-xs);
+  line-height: 1.3;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.ai-more-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 40;
+  min-width: 172px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: var(--elev);
+  box-shadow: var(--el-3);
+}
+.ai-more-menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--fs-md);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ai-more-menu button:hover { background: var(--brand-soft); color: var(--brand); }
+
+/* P1 · 交付卡与追问分组：分隔线 + 小标题层级 */
+.ai-followups {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ai-line);
+}
+.ai-followups-hd {
+  margin-bottom: 8px;
+  color: var(--ai-ink-3);
+  font-size: var(--fs-xs);
+  letter-spacing: 0.04em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ai-md .ai-md-b, .ai-md .ai-md-code { transition: none !important; }
 }

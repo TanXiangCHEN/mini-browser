@@ -4831,7 +4831,7 @@ const aiChat = registerAiChat({
   agentEnabled: () => !!agent?.isEnabled?.(),
   dialog,
   getWin: () => win, BrowserWindow, // docgen：隐藏窗口 + Chromium printToPDF 生成 PDF
-  artifacts: () => wbArtifacts,
+  artifacts: () => wbArtifacts?.artifacts,
   delegateApi: () => managerApi,
 });
 

@@ -717,6 +717,27 @@ function clipText(s, n) {
   return s.length > n ? s.slice(0, n) + "…" : s;
 }
 
+/**
+ * W1：过程正文可用的脱敏 + 限长清洗。用户授权放开正文落盘后，
+ * 仍需拦住密钥 / token / 私钥样式，且每条正文有硬上限，避免日志膨胀。
+ * 与 process-log.mjs 的 SENSITIVE_PATTERNS 同口径（最终落盘还会再洗一次）。
+ */
+const PROCESS_SENSITIVE = [
+  /sk-[A-Za-z0-9_-]{12,}/i,
+  /AKIA[0-9A-Z]{12,}/i,
+  /gh[pousr]_[A-Za-z0-9_]{16,}/i,
+  /(?:api[_-]?key|token|secret|password|authorization|bearer)\s*[:=]\s*[^\s"']{8,}/i,
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----/i,
+];
+const MAX_ARG_TEXT = 2000;
+const MAX_RESULT_TEXT = 6000;
+function safeProcessText(value, limit) {
+  const s = String(value ?? "");
+  if (!s) return "";
+  if (PROCESS_SENSITIVE.some((re) => re.test(s))) return "[已脱敏]";
+  return s.length > limit ? s.slice(0, limit) + "…（已截断）" : s;
+}
+
 /** token 用量的空壳：端点不回 usage 时保持 0，不猜数字 */
 function emptyUsage() {
   return { prompt: 0, completion: 0, calls: 0 };
@@ -1116,6 +1137,7 @@ export function createAiChatSession(deps = {}) {
 
   let currentTurnId = ""; // S10b：本轮标识，随事件下发并在工具调用时带到文件台账
   let turnSeq = 0;
+  let traceSeq = 0; // W1：工具轨迹序号，用于 process_detail 旁路对齐（正文不进事件流）
   let messages = []; // OpenAI 消息数组（不含 system）
   /**
    * S7 对话历史：只镜像用户可见的 user / assistant 文字。
@@ -1139,8 +1161,20 @@ export function createAiChatSession(deps = {}) {
   const userTexts = []; // 用户原始输入（不含拼接的页面正文/@ 引用），仅供压缩前静默沉淀
   let running = false;
   let workEnabled = false; // 工作模式：默认关，只能 UI 开启
-  let paused = false; // P1-C：暂停只在轮次/工具之间生效，不中断在途 HTTP
+  let paused = false; // P1-C / P1-D：轮次间卡点 + 流式 delta 缓冲；不中断在途 HTTP
   let pauseWaiters = []; // resume 时逐个放行等待中的轮次
+  let pausedDeltaBuf = []; // P1-D：暂停期间暂存的流式片段，resume 时一次性补发；stop 丢弃
+  // 统一 delta 出口：暂停期间不向 UI 吐字，先暂存，避免普通对话一轮流式输出无法在轮次间拦截。
+  const emitDelta = (d) => {
+    if (paused) {
+      pausedDeltaBuf.push(String(d ?? ""));
+      return;
+    }
+    emit({ type: "delta", text: d });
+  };
+  const dropPausedDelta = () => {
+    pausedDeltaBuf = [];
+  };
   // P4-C：计划进度。plan 工具写入步骤后，每执行一个工具推进一格（启发式：工具与步骤无显式绑定），
   // 只给用户「走到第几步」的感知，不烧额外 token、不改变模型推理。
   let planState = { steps: [], index: 0 };
@@ -1480,12 +1514,18 @@ export function createAiChatSession(deps = {}) {
   }
 
   /**
-   * S9 结构化工具轨迹：每条只带轮次 / 名字 / 参数指纹 / 耗时 / 缓存命中 / 结果长度 / 成功码。
-   * 绝不携带文件正文、查询词、命令或 URL query——诊断需要的是行为模式，不是内容副本。
+   * 结构化工具轨迹：元数据事件（tool_trace）继续只带指纹 / 耗时 / 缓存 / 成功码 /
+   * 结果长度，绝不携带正文——S9 事件流隐私契约与 eval EVID 哨兵继续有效。
+   * W1 放开的正文改走独立的 process_detail 事件：带同一 seq，由主进程聚合成
+   * 过程日志落盘，且该事件不透传给渲染层（正文不进 UI 的 IPC 通道）。
+   * 两路正文都经 safeProcessText 脱敏 + 限长，绝不裸传密钥。
    */
   function emitTrace(round, budget, call, info) {
+    const seq = ++traceSeq;
     emit({
       type: "tool_trace",
+      seq,
+      turnId: currentTurnId, // P8：过程日志按轮聚合
       round: round + 1,
       budget,
       tool: String(call.name || "unknown"),
@@ -1500,6 +1540,23 @@ export function createAiChatSession(deps = {}) {
       code: String(info.code || "OK"),
       chars: Math.max(0, Number(info.chars) || 0),
     });
+    // 正文旁路：只落盘、不进 UI。无正文时（如纯指标场景）不发。
+    const argText = safeProcessText(
+      (() => { try { return JSON.stringify(call.args || {}); } catch { return ""; } })(),
+      MAX_ARG_TEXT,
+    );
+    const resultText = info.resultText !== undefined
+      ? safeProcessText(info.resultText, MAX_RESULT_TEXT)
+      : "";
+    if (argText || resultText) {
+      emit({
+        type: "process_detail",
+        seq,
+        turnId: currentTurnId,
+        argText,
+        ...(resultText ? { resultText } : {}),
+      });
+    }
   }
 
   /** 回合收尾指标：done / error 之前各发一次，供 UI 状态行与回归评测消费 */
@@ -1629,6 +1686,25 @@ export function createAiChatSession(deps = {}) {
       });
 
       // 2) 对话 + 工具循环
+      // W1：本轮推理缓冲。用户授权后放开到全文级上限，仍做敏感串筛查；
+      // 事件不进对话流（渲染层不消费 reasoning），只供主进程聚合落盘。
+      let reasoningBuf = "";
+      let reasoningSent = false;
+      const REASONING_EMIT_LIMIT = 8000;
+      const collectReasoning = (d) => {
+        if (reasoningSent || !d) return;
+        reasoningBuf += String(d);
+        // 命中密钥样式整段丢弃，只发一次脱敏标记
+        if (/(?:sk-[A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{12,}|(?:api[_-]?key|token|secret|password|bearer)\s*[:=]\s*[^\s"']{8,})/i.test(reasoningBuf)) {
+          emit({ type: "reasoning", text: "[已脱敏]", turnId: currentTurnId });
+          reasoningSent = true;
+          return;
+        }
+        if (reasoningBuf.length >= REASONING_EMIT_LIMIT) {
+          emit({ type: "reasoning", text: reasoningBuf.slice(0, REASONING_EMIT_LIMIT), turnId: currentTurnId });
+          reasoningSent = true;
+        }
+      };
       let finalText = "";
       let needSummary = false; // 工具轮次用尽后，必须再要一次纯文字结论
       let summaryReason = "cap"; // cap=预算用尽；duplicate=检测到重复读取，提前收尾
@@ -1712,7 +1788,8 @@ export function createAiChatSession(deps = {}) {
               temperature: useTools ? 0.2 : 0.7,
             },
             {
-              onDelta: (d) => emit({ type: "delta", text: d }),
+              onDelta: emitDelta,
+              onReasoning: collectReasoning, // P8-B
               onRetry: (info) => emit({ type: "retry", ...info }),
               onUsage: (u) => {
                 usage.prompt += u.prompt;
@@ -1803,6 +1880,7 @@ export function createAiChatSession(deps = {}) {
                 ok: true,
                 code: "CACHE_HIT",
                 chars: String(cachedPayload).length,
+                resultText: cachedPayload,
               });
               emit({ type: "notice", text: `已跳过重复读取：${title}` });
               continue;
@@ -1826,6 +1904,7 @@ export function createAiChatSession(deps = {}) {
               ok: false,
               code: "REPEATED_FAILURE",
               chars: hint.length,
+              resultText: hint,
             });
             emit({ type: "notice", text: `已跳过重复失败的动作：${title}` });
             continue;
@@ -1885,6 +1964,7 @@ export function createAiChatSession(deps = {}) {
               ok,
               code: ok ? "OK" : String(result.code || "FAILED"),
               chars: String(payload).length,
+              resultText: payload,
             });
             emit({ type: "action", phase: "ok", title });
             if (call.name !== "plan") advancePlan(ok); // plan 是规划步，不占执行进度
@@ -1906,6 +1986,7 @@ export function createAiChatSession(deps = {}) {
               ok: false,
               code: String(e?.code || "FAILED"),
               chars: payload.length,
+              resultText: payload,
             });
             emit({ type: "action", phase: "fail", title, detail: clipText(msg, 80) });
             if (call.name !== "plan") advancePlan(false);
@@ -1977,7 +2058,8 @@ export function createAiChatSession(deps = {}) {
               temperature: 0.4,
             },
             {
-              onDelta: (d) => emit({ type: "delta", text: d }),
+              onDelta: emitDelta,
+              onReasoning: collectReasoning, // P8-B
               onRetry: (info) => emit({ type: "retry", ...info }),
               onUsage: (u) => {
                 usage.prompt += u.prompt;
@@ -2031,6 +2113,18 @@ export function createAiChatSession(deps = {}) {
         }
       }
       if (signal.aborted) endReason = "abort";
+      // P8-B：不足上限的尾部推理在 done 前补发一次（敏感串已在 collectReasoning 拦掉）
+      if (!reasoningSent && reasoningBuf.trim()) {
+        emit({
+          type: "reasoning",
+          text: reasoningBuf.slice(0, REASONING_EMIT_LIMIT),
+          turnId: currentTurnId,
+        });
+        reasoningSent = true;
+      }
+      // P1-D：普通对话只有一轮，流式吐完后会跳过轮次间的暂停卡点。done 落地前必须再等一次，
+      // 否则暂停中会提前结束回合、把缓冲文字丢掉。stop 时 signal.aborted 会立即放行这里。
+      await waitWhilePaused(signal);
       turns.push({ role: "assistant", text: finalText, turnId: currentTurnId });
       trimTurns();
       const taskStats = finishTaskStats(stats, endReason, roundsRun);
@@ -2044,11 +2138,15 @@ export function createAiChatSession(deps = {}) {
     } catch (e) {
       const msg = signal.aborted ? "已停止" : String(e?.message || e);
       finishTaskStats(stats, signal.aborted ? "abort" : "error", roundsRun);
-      emit({ type: "error", text: msg });
-      return { ok: false, error: msg, stats: lastTaskStats };
+      // 超额醒目提醒：把结构化 code（如 QUOTA_EXHAUSTED）透传给 UI，
+      // 老 UI 只读 text，新增 code 不影响既有契约；text 原样保留。
+      const errCode = signal.aborted ? "" : String(e?.code || "");
+      emit({ type: "error", text: msg, code: errCode, turnId: currentTurnId }); // P8：过程日志按轮聚合
+      return { ok: false, error: msg, code: errCode, stats: lastTaskStats };
     } finally {
       running = false;
       paused = false;
+      dropPausedDelta();
       for (const w of pauseWaiters.splice(0)) w();
       abortCtrl = null;
     }
@@ -2082,13 +2180,20 @@ export function createAiChatSession(deps = {}) {
     if (paused) return { ok: true, paused: true };
     paused = true;
     emit({ type: "work", workEnabled, paused: true });
-    emit({ type: "notice", text: "已暂停：当前步骤完成后停下，点「继续」恢复" });
+    emit({
+      type: "notice",
+      text: "已暂停：正在生成的文字会暂存，点「继续」接着输出；也可点「停止」结束本次任务",
+    });
     return { ok: true, paused: true };
   }
 
   function resume() {
     if (!paused) return { ok: false, error: "当前没有暂停的任务" };
     paused = false;
+    // P1-D：先把暂停期间暂存的 delta 补发，再放行轮次等待者，保证文字顺序不乱。
+    const buffered = pausedDeltaBuf;
+    pausedDeltaBuf = [];
+    for (const d of buffered) emit({ type: "delta", text: d });
     const waiters = pauseWaiters.splice(0);
     for (const w of waiters) w();
     emit({ type: "work", workEnabled, paused: false });
@@ -2097,7 +2202,8 @@ export function createAiChatSession(deps = {}) {
 
   function stop() {
     if (abortCtrl) abortCtrl.abort();
-    // 暂停中也要能被停止：放行等待者，让循环靠 signal.aborted 正常收尾。
+    // 暂停中也要能被停止：暂存文字直接丢弃，放行等待者，让循环靠 signal.aborted 正常收尾。
+    dropPausedDelta();
     const waiters = pauseWaiters.splice(0);
     for (const w of waiters) w();
     // P2-A：级联终止尚未完成的子 run；pause 不级联（子任务在 manager 域独立验收）。
@@ -2112,6 +2218,7 @@ export function createAiChatSession(deps = {}) {
     if (running) stop();
     paused = false;
     pauseWaiters.length = 0;
+    dropPausedDelta();
     messages = [];
     turns.length = 0;
     userTexts.length = 0;

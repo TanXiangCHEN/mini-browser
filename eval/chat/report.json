@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-10T03:29:26.658Z",
+  "generatedAt": "2026-12-13T06:39:21.221Z",
   "casesSha256": "1ea3efbfb23a1bb6f745320b6fba013974afabee091002a6272790ab4bdbdcf1",
   "total": 100,
   "pass": 100,
@@ -110,12 +110,14 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42q0-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -168,6 +170,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42qq-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -226,6 +230,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42r0-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -284,6 +290,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42r9-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -342,6 +350,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42rf-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -405,6 +415,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42rm-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -463,6 +475,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42rs-1",
         "round": 1,
         "budget": 7,
         "tool": "workspace_read",
@@ -521,6 +535,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42rx-1",
         "round": 1,
         "budget": 8,
         "tool": "workspace_read",
@@ -579,6 +595,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42s3-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -637,6 +655,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42s8-1",
         "round": 1,
         "budget": 7,
         "tool": "workspace_read",
@@ -695,6 +715,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42sd-1",
         "round": 1,
         "budget": 8,
         "tool": "workspace_read",
@@ -753,6 +775,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42sh-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -816,6 +840,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42sm-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -878,6 +904,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42sr-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -940,6 +968,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42sw-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -997,6 +1027,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42t1-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1059,6 +1091,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42t6-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1121,6 +1155,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42ta-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1183,6 +1219,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42tg-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1240,11 +1278,13 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42tl-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
         "argHash": "workspace_search:0cf1bc63f3",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -1297,6 +1337,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42tq-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1355,6 +1397,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42tu-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1418,6 +1462,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42tz-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1476,6 +1522,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42u4-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1534,6 +1582,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42u9-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1597,6 +1647,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42ug-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1655,6 +1707,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42ul-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1713,6 +1767,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42ur-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1771,12 +1827,14 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42uw-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": false,
@@ -1829,6 +1887,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42v0-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1892,6 +1952,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42v4-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1950,6 +2012,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42v9-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2008,6 +2072,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42ve-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2066,6 +2132,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42vi-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2124,6 +2192,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42vm-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2182,6 +2252,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42vs-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2235,6 +2307,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42vw-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2283,6 +2357,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42w0-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2315,8 +2391,8 @@
         "modelIndexReads": 1,
         "planProgress": 0
       },
-      "requests": 3,
-      "lastEvidence": 2,
+      "requests": 2,
+      "lastEvidence": 1,
       "requestLog": [
         {
           "n": 1,
@@ -2325,11 +2401,6 @@
         },
         {
           "n": 2,
-          "kind": "calls",
-          "withTools": true
-        },
-        {
-          "n": 3,
           "kind": "calls",
           "withTools": true
         }
@@ -2341,6 +2412,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42w3-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2389,6 +2462,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42w8-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2421,8 +2496,8 @@
         "modelIndexReads": 1,
         "planProgress": 0
       },
-      "requests": 2,
-      "lastEvidence": 1,
+      "requests": 3,
+      "lastEvidence": 2,
       "requestLog": [
         {
           "n": 1,
@@ -2431,6 +2506,11 @@
         },
         {
           "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
           "kind": "calls",
           "withTools": true
         }
@@ -2442,6 +2522,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42wc-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2481,11 +2563,6 @@
           "n": 1,
           "kind": "calls",
           "withTools": true
-        },
-        {
-          "n": 2,
-          "kind": "calls",
-          "withTools": true
         }
       ],
       "answer": "",
@@ -2495,6 +2572,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42wg-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2758,6 +2837,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42x5-1",
         "round": 1,
         "budget": 1,
         "tool": "workspace_read",
@@ -2816,6 +2897,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42x9-1",
         "round": 1,
         "budget": 2,
         "tool": "workspace_read",
@@ -2879,6 +2962,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42xc-1",
         "round": 1,
         "budget": 3,
         "tool": "workspace_read",
@@ -2947,6 +3032,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42xh-1",
         "round": 1,
         "budget": 4,
         "tool": "workspace_read",
@@ -3020,6 +3107,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42xm-1",
         "round": 1,
         "budget": 5,
         "tool": "workspace_read",
@@ -3098,6 +3187,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42xt-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -3151,6 +3242,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42y0-1",
         "round": 1,
         "budget": 6,
         "tool": "web_search",
@@ -3203,6 +3296,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42y5-1",
         "round": 1,
         "budget": 6,
         "tool": "memory_search",
@@ -3255,6 +3350,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42y9-1",
         "round": 1,
         "budget": 6,
         "tool": "web_search",
@@ -3307,6 +3404,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42yc-1",
         "round": 1,
         "budget": 6,
         "tool": "memory_search",
@@ -3359,6 +3458,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42yf-1",
         "round": 1,
         "budget": 6,
         "tool": "web_search",
@@ -3411,6 +3512,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42yi-1",
         "round": 1,
         "budget": 6,
         "tool": "memory_search",
@@ -3468,6 +3571,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42yl-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3525,6 +3630,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42yq-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3582,6 +3689,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42yt-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3639,6 +3748,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42yx-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3696,6 +3807,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42z1-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3753,6 +3866,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42z5-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3810,6 +3925,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42za-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3867,6 +3984,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42ze-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3924,6 +4043,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42zk-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
@@ -3981,6 +4102,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42zp-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
@@ -4038,11 +4161,13 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42zs-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
         "argHash": "click:8e94fd9472",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -4095,11 +4220,13 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh42zx-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
         "argHash": "type_text:6017e16ab6",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -4152,6 +4279,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4301-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
@@ -4209,6 +4338,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4305-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
@@ -4266,6 +4397,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4308-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
@@ -4323,6 +4456,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh430c-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
@@ -4385,6 +4520,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh430h-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4448,6 +4585,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh431b-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4511,6 +4650,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh432a-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4574,6 +4715,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4335-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4637,6 +4780,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4342-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4700,6 +4845,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4350-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4763,6 +4910,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh435x-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4826,6 +4975,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh436w-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4879,6 +5030,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh437t-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4932,6 +5085,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh437y-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4985,6 +5140,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4381-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5038,6 +5195,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4384-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5091,6 +5250,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4387-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5144,6 +5305,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh438b-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5197,6 +5360,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh438e-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5250,6 +5415,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh438i-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5308,6 +5475,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh438l-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5365,6 +5534,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh438q-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5422,6 +5593,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh438t-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5479,6 +5652,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh438x-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5536,6 +5711,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4390-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5593,6 +5770,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4394-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5650,6 +5829,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh4399-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5707,6 +5888,8 @@
       },
       "traceSample": {
         "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxlh439d-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",

@@ -447,6 +447,107 @@ function inspectTransfer(dt, base, dpr) {
 }
 
 // ---------------------------------------------------------------------------
+// 二·五、图片属性提示（P2）：纯函数 + document_start 注入
+// ---------------------------------------------------------------------------
+
+/**
+ * P2 图片属性提示决策（纯函数，供自检直接调用）。
+ * 保守规则：
+ *   - 关闭（enabled=false）或非 http(s) 地址 → 什么都不加
+ *   - 站点已显式设过对应属性 → 不覆盖（尊重站点意图，降低兼容风险）
+ *   - decoding=async：只要没设就加（只影响解码调度，首屏也安全）
+ *   - loading=lazy：只在布局已定、且图在视口下方缓冲外才加；
+ *     首屏图绝不加（保护 LCP），布局未就绪时不猜、留待下次扫描重试。
+ * @returns {{ decoding: boolean, lazy: boolean }}
+ */
+function imageHintPlan({ enabled, src, hasLoading, hasDecoding, inViewport, layoutReady } = {}) {
+  const none = { decoding: false, lazy: false };
+  if (!enabled) return none;
+  if (typeof src !== 'string' || !(src.startsWith('http://') || src.startsWith('https://'))) {
+    return none;
+  }
+  return {
+    decoding: !hasDecoding,
+    lazy: !hasLoading && layoutReady === true && inViewport !== true,
+  };
+}
+
+function initImageHints() {
+  let payload;
+  try {
+    payload = ipcRenderer.sendSync('image:hints-payload');
+  } catch {
+    return; // 主进程未注册 handler 时完全不注入
+  }
+  if (!payload || !payload.enabled) return;
+
+  const MARK_D = 'data-omni-img-decoding';
+  const MARK_L = 'data-omni-img-lazy';
+  const VIEWPORT_BUFFER_PX = 300; // 视口下方 300px 内也算接近首屏，不加 lazy
+
+  function applyOne(img) {
+    try {
+      if (!img || img.tagName !== 'IMG') return;
+      const src = String(img.currentSrc || img.src || '');
+      const rect = img.getBoundingClientRect ? img.getBoundingClientRect() : null;
+      const layoutReady = !!rect && (rect.height > 0 || rect.width > 0 || img.complete === true);
+      const viewportH = (typeof window !== 'undefined' && window.innerHeight) || 0;
+      const inViewport = !!rect && rect.top < viewportH + VIEWPORT_BUFFER_PX;
+      const plan = imageHintPlan({
+        enabled: true,
+        src,
+        hasLoading: img.hasAttribute('loading'),
+        hasDecoding: img.hasAttribute('decoding'),
+        inViewport,
+        layoutReady,
+      });
+      // 两项独立打标：未加的那项下次扫描仍有机会补上（如布局从不稳定到稳定）
+      if (plan.decoding && !img.hasAttribute(MARK_D)) {
+        img.setAttribute('decoding', 'async');
+        img.setAttribute(MARK_D, '1');
+      }
+      if (plan.lazy && !img.hasAttribute(MARK_L)) {
+        img.setAttribute('loading', 'lazy');
+        img.setAttribute(MARK_L, '1');
+      }
+    } catch {
+      /* 第三方站点异常 DOM 一律静默跳过，绝不影响页面自身行为 */
+    }
+  }
+
+  function scan(root) {
+    try {
+      const imgs = root && root.querySelectorAll ? root.querySelectorAll('img') : [];
+      for (const img of imgs) applyOne(img);
+    } catch {
+      /* 忽略 */
+    }
+  }
+
+  scan(document);
+  try {
+    document.addEventListener('DOMContentLoaded', () => scan(document), { once: true });
+  } catch {
+    /* 忽略 */
+  }
+  try {
+    new MutationObserver((records) => {
+      for (const rec of records) {
+        if (!rec.addedNodes) continue;
+        for (const node of rec.addedNodes) {
+          if (node.nodeType !== 1) continue;
+          if (node.tagName === 'IMG') applyOne(node);
+          else scan(node);
+        }
+      }
+    }).observe(document, { childList: true, subtree: true });
+  } catch {
+    /* 旧环境不支持 MutationObserver 时，仅靠初始扫描 + DOMContentLoaded 兜底 */
+  }
+}
+// --- END initImageHints ---（自检据此从源码抠出函数体在 vm 里真实跑）
+
+// ---------------------------------------------------------------------------
 // 三、去广告（原 adblock/content-preload.cjs 逻辑，行为不变）
 // ---------------------------------------------------------------------------
 
@@ -2759,6 +2860,7 @@ const FRAME_BRIDGE_SOURCE = `(${frameBridgeMain.toString()})();`;
 
 if (typeof document !== 'undefined' && ipcRenderer && typeof ipcRenderer.invoke === 'function') {
   initAdblock();
+  initImageHints(); // P2 图片属性提示：首屏保护 + 可一键回退，失败静默
   initGrabber();
   initPrivacy();
   initVaultHint();
@@ -2782,6 +2884,7 @@ if (typeof module !== 'undefined' && module.exports) {
     isPlaylist,
     SCHOLAR_SELECTION_LIMIT,
     extractScholarIdentifier,
+    imageHintPlan,
     frameBridgeMain,
     FRAME_BRIDGE_SOURCE,
   };

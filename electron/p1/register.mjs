@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { writeFileSync as fsWriteFile, unlinkSync as fsUnlinkSync } from "node:fs";
 import { createVaultEngine } from "../vault/engine.mjs";
 import { createVaultAutofill } from "../vault/autofill.mjs";
+import { createPrivateBookmarks } from "../vault/private-bookmarks.mjs";
 import { renderPdf, pdfFileName } from "../print/engine.mjs";
 import { createTranslateEngine } from "../translate/engine.mjs";
 import { registerSuggest } from "../suggest/provider.mjs";
@@ -41,6 +42,8 @@ export function registerP1({
     },
   };
   const vault = createVaultEngine({ dir: join(userData, "vault"), reputation });
+  // 私密收藏：独立密码、独立密文文件，与 vault 物理隔离（互不解锁对方）
+  const privateBm = createPrivateBookmarks({ dir: join(userData, "private-bookmarks") });
   const autofill = createVaultAutofill({
     vault,
     reputation,
@@ -234,6 +237,62 @@ export function registerP1({
     });
   });
 
+  // --- 私密收藏（独立密码 + AES-256-GCM，密文落盘）---------------------------
+  // 与保险库同构的守卫：只有可信 UI 能建立 / 解锁 / 读取；锁定态 list 返回 null。
+  ipcMain.handle(
+    "private-bm:state",
+    wrap(() => privateBm.getState()),
+  );
+  ipcMain.handle(
+    "private-bm:setup",
+    wrap(({ password }) => privateBm.setup(password)),
+  );
+  ipcMain.handle(
+    "private-bm:unlock",
+    wrap(({ password }) => privateBm.unlock(password)),
+  );
+  ipcMain.handle(
+    "private-bm:lock",
+    wrap(() => {
+      privateBm.lock();
+      return { ok: true, state: privateBm.getState() };
+    }),
+  );
+  ipcMain.handle(
+    "private-bm:auto-lock",
+    wrap(({ ms }) => privateBm.setAutoLock(ms)),
+  );
+  ipcMain.handle(
+    "private-bm:list",
+    wrap(() => ({ ok: true, items: privateBm.list() })),
+  );
+  ipcMain.handle(
+    "private-bm:add",
+    // URL 以主进程当前标签为准，绝不信任渲染层传来的地址（避免收藏伪造 URL）
+    wrap(({ title } = {}) => {
+      const url = currentUrl();
+      if (!url || /^(about:|chrome:|file:)/i.test(url))
+        return { ok: false, error: "当前页面无法私密收藏" };
+      return privateBm.add({ url, title: title || currentTitle() });
+    }),
+  );
+  ipcMain.handle(
+    "private-bm:has",
+    wrap(() => ({ ok: true, has: privateBm.has(currentUrl()) })),
+  );
+  ipcMain.handle(
+    "private-bm:remove",
+    wrap(({ id }) => privateBm.remove(id)),
+  );
+  ipcMain.handle(
+    "private-bm:clear",
+    wrap(() => privateBm.clear()),
+  );
+  ipcMain.handle(
+    "private-bm:destroy",
+    wrap(() => privateBm.destroy()),
+  );
+
   // --- 打印 / 另存为 PDF ----------------------------------------------------
   ipcMain.handle(
     "print:info",
@@ -342,5 +401,5 @@ export function registerP1({
     wrap(() => readPageContext(getActiveWc())),
   );
 
-  return { vault, autofill, translate, suggest, currentUrl, currentTitle };
+  return { vault, privateBm, autofill, translate, suggest, currentUrl, currentTitle };
 }

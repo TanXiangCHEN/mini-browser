@@ -17,7 +17,7 @@
 | Publisher ID | `{{PUBLISHER_ID}}` | ✅ 已回填：**CN=FED36819-3501-4757-AC8F-4EA4991F60D4** |
 | 支持 URL | `https://github.com/TanXiangCHEN/mini-browser/issues` | ✅ 已回填；仓库公开后已匿名实测 |
 | 隐私政策 URL | `https://tanxiangchen.github.io/mini-browser/privacy/` | ✅ 已回填；Pages 发布后已匿名实测 28/28 |
-| 类别 | Productivity / Browsers（以 Partner Center 实际下拉为准） | 主类选浏览器/生产力，勿选游戏 |
+| 类别 | 主类 `Productivity`，副类 `Utilities + tools`（可选） | 当前微软类目表无 Browsers；浏览器归 Productivity，勿选游戏 |
 | 定价 | Free | 个人开发者账号免费 |
 
 > **身份已就绪**：`identityName` / `publisher` 已用真实身份回填（2026-12-10），可用 `npm run build:store` 重打 AppX 提交。`displayName`（Mini Browser Lite）/ `publisherDisplayName`（MiniBrowser）已对齐实际预留信息，无需再动。
@@ -136,10 +136,11 @@
 
 | 文件 | 尺寸 | 用途建议 |
 |---|---|---|
-| `p3-hero-1366x768-veil.png` | 1366×768 | 主图：浏览器主界面 + 隐私面板 |
-| `p3-panel-1440-light-after.png` | 1440×900 | 功能图：设置面板（确认无 CLI 入口） |
-| `p3-panel-1440-dark-after.png` | 1440×900 | 功能图：深色主题 |
-| `p2-after-1024.png` | 1024×? | 补充图：窄窗口布局 |
+| `01-隐私面板-开启态.jpg` | 1920×1198 | 主图：浏览器主界面 + 隐私面板 |
+| `02-真实网页浏览.png` | 3112×1968 | 功能图：真实网页浏览 |
+| `03-AI模式起始页.jpg` | 1920×1218 | 功能图：AI 模式起始页 |
+
+> 以上为 `.screenshots/` 中当前真实存在的 3 张素材（12-11 生成）。旧命名 p3-hero / p3-panel / p2-after 已废弃——它们从未入库（`.screenshots/` 被 gitignore），本地亦不存在。若商店需要补足第 4 张截图，须新增真实截图并同步本表，不要虚列文件名。
 
 提交前自查：
 - [ ] 截图**不含**「命令行智能体」配置入口与 6 个圆桌预设（W6 要求：商店版应为 5 个）。
