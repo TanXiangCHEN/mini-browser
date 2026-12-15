@@ -70,6 +70,9 @@ const STEPS = [
   { name: 'v3:ui:check', label: 'V3 隐私三栏与动效档位（零 fetch / 不进签名）', slow: false },
   // V4 Task 数据模型（方案 C：复用会话 + task_steps，零新域 / 零 main 接线）
   { name: 'task:model:check', label: 'V4 Task 数据模型（复用会话 + 步骤结构化）', slow: false },
+  // V5a 跨源搜索：渲染层直筛历史/书签，复用文献与 AI 搜索，笔记与主进程零改动
+  { name: 'v5a:search:check', label: 'V5a 跨源搜索合流（零新 IPC / 超时降级）', slow: false },
+  { name: 'v5a:ui:check', label: 'V5a 跨源搜索真机 UI（合流 / 页签 / 降级）', slow: false },
   { name: 'engine:check', label: '装机版引擎预编译产物', slow: false },
   { name: 'update:check', label: '自动更新闭环产物', slow: false },
   { name: 'update:channel:check', label: '更新通道去绝对路径', slow: false },

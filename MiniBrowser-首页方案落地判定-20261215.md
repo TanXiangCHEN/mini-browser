@@ -309,3 +309,98 @@ npm run verify:all:fast
 | 阶段划分 | S1–S5 按主题分 | 改为 V1–V4 按**风险与门禁耦合度**分，V1 一次交付可感变化 |
 | V1 粒度 | 单一阶段 | 拆成 **V1a**（config + 角标展示，已实施）与 **V1b**（提交分流），先把 config 回归钉死再动路由 |
 | 意图 config | 未提及 | 实测为必填：缺字段即导致网址直达失效；已加 `intent:preview:check` 门禁（14 项，纳入 `verify:all`） |
+
+---
+
+## 7. 下一步：V5 规划（基线 0.1.193，已打包安装）
+
+基线口径：0.1.193 已提交（`af325f8` / `96e158e`）、已安装、**未推送**（`main...origin/main [ahead 3]`）。V1b–V4（意图预填分流、最近工作卡、页面状态、自动分组、V3 隐私三栏/动效三档/双态、V4 Task 会话复用 + step 表）均已落地，`verify:all:fast` 81/81。
+
+### 7.1 剩余缺口（逐条对代码核过）
+
+| 方案条目 | 现状 | 证据 |
+|---|---|---|
+| §17.3 本地搜索优先（先本地、再联网） | **不存在**：首页输入框只做本地三分类，本地检索 `aichat:search` 仅在 AI 工作区内使用 | [preload.cjs#L280](file:///D:/hhhhhhhhh/electron/preload.cjs#L280)、[app.js#L22615](file:///D:/hhhhhhhhh/app.js#L22615) |
+| §3.1「研究 / 任务」一级入口 | **未升一级**：仍只有 `ai / browse / workbench` 三态 + 抽屉 | [app.js#L6512-L6519](file:///D:/hhhhhhhhh/app.js#L6512-L6519)、[#L6752-L6762](file:///D:/hhhhhhhhh/app.js#L6752-L6762) |
+| §2.5 最近工作带「所属任务 / 工作区」 | **缺失**：卡片字段只有 kind/url/title/meta/time/status | [app.js#L6249-L6326](file:///D:/hhhhhhhhh/app.js#L6249-L6326) |
+| §17.2 搜索引擎选择器 | **仅前缀**：`!alias` 切引擎 + 设置里改默认，首页无选择器 | [app.js#L119-L135](file:///D:/hhhhhhhhh/app.js#L119-L135) |
+| §14.2 AI 侧栏三态（收起/预览/工作） | **只有单状态位** `data-ai-state="idle"`，无三态 | [app.js#L24465](file:///D:/hhhhhhhhh/app.js#L24465) |
+| §8 隐私数据流向 | **已有**只读面板 | [app.js#L11450](file:///D:/hhhhhhhhh/app.js#L11450) |
+| §15 工作区聚合视图 | **不存在**：AI 工作区只有 chat / groups 两视图 | [app.js#L17973](file:///D:/hhhhhhhhh/app.js#L17973) |
+| §14.1「共分析 N 个结果 / 争议点」 | **不存在** | — |
+| §16.3 页面关系图、§17 多页面对比 | **不存在** | — |
+
+### 7.2 排期建议
+
+| 版本 | 内容 | 档位 | 为什么排这个位置 |
+|---|---|---|---|
+| **V5a** | 首页本地搜索优先：输入停顿后就地出本地结果（历史/书签/会话/文献），再给「联网搜索」出口 | B | 原方案「若只选一个改动」的闭环里唯一还缺的一环：统一入口已有、意图已有，就差「先本地」；且 `aichat:search` 现成 |
+| **V5b** | 一级入口与归属：顶栏加「研究 / 任务」两个抽屉型入口（**不加第四态**，绕开 R6）；最近工作卡补任务/工作区标签 | A+B | 零 `applyStartView` 改动即可拿到导航收益；归属标签是纯渲染层 |
+| **V5c** | 侧栏三态 + 多页面对比 | B | 把 `data-ai-state` 从单状态位扩成 collapsed/preview/work；对比复用页面提取 |
+| **V5d** | 工作区聚合视图（标签组+资料+笔记+任务+输出） | B（最大） | 只做只读聚合，沿用 V2a「就地 patch、不进骨架缓存」手法，不新建库 |
+
+### 7.3 V5a 的前置调查（动手前必须先确认）
+
+`aichat:search` 的 `scope` 语义未知：它当前服务于 AI 工作区，是否覆盖「浏览器历史 / 书签 / 文献库 / 笔记」四类，还是要另接检索通道。**这一条不定就不能开工**，否则会退化成「只能搜对话」。
+
+建议做法：先读 `electron/aichat/wire.mjs` 的 `aichat:search` 实现 + `eval/workspace-search/gate.mjs` 的覆盖面，确认索引范围，再决定是复用还是新增 `search:local`（新增则走域模块 + main 一行接线，余量 85 行内）。
+
+### 7.4 V5a 的验收口径（沿用 V1a/V2a 的规矩）
+
+- 就地产出：结果只 patch 独立容器，不进 `startPageSig`；输入 180ms 防抖，提交路径零改动
+- 失败降级：本地检索异常/超时 → 静默回退为纯联网搜索，不弹错
+- 新增门禁 `check-local-first`：断言防抖、容器隔离、降级分支、不新增裸 `ipcRenderer`、不阻塞提交
+- 真机探针：断网输入「创业政策」→ 出本地结果且不报错；点本地结果 → 走既有打开链路；空库 → 显示「本地暂无，联网搜索」出口
+
+### 7.5 顺手要清的两件事（不属于产品版本）
+
+1. **3 个提交未推送**（`65f4ae0` / `96e158e` / `af325f8`）——推不推、何时推需要你定
+2. `MiniBrowser-29Themes-0.1.180/` 与 `tmp/` 在 `git status` 里是 `??`，而 `.gitignore` 只覆盖了 `release/`、`.tmp/`（[.gitignore#L3-L10](file:///D:/hhhhhhhhh/.gitignore#L3-L10)）——报告里写的「已排除」与现状不符，需要补规则或删除
+
+### 7.6 V5a 前置调查结论（2026-12-15，只读核查完毕）
+
+**结论：`aichat:search` 覆盖 0/4，四类目标数据源一个都不在里面。**
+
+`aichat:search` 的真实索引范围（[search.mjs#L15-L22](file:///D:/hhhhhhhhh/electron/aichat/search.mjs#L15-L22)）：
+
+| scope | 内容 | 是否含目标四类 |
+|---|---|---|
+| `conv` | 任务/对话标题 + 可见正文 | 否 |
+| `group` | 分组名 | 否 |
+| `artifact` | 产物**仅元数据** | 否 |
+| `workspace` | 工作区**仅路径** | 否 |
+
+四类数据源的真实位置：
+
+| 目标源 | 客观现状 | 能否本地检索 | 证据 |
+|---|---|---|---|
+| 浏览器历史 | 只在渲染层 `state.history`，**主进程无 history 通道**（preload 里只有 `aiChatConvHistory` / `automation:history`） | 能，**零 IPC**，渲染层直接过滤 | [preload.cjs#L268](file:///D:/hhhhhhhhh/electron/preload.cjs#L268)、[app.js#L3185-L3190](file:///D:/hhhhhhhhh/app.js#L3185-L3190) |
+| 书签 | 只在渲染层 `state.bookmarks` | 能，**零 IPC** | [app.js#L208](file:///D:/hhhhhhhhh/app.js#L208) |
+| 文献库 | `library:list({query})` 可检索，但 SQL 只 `LIKE` **title / doi / identifier**，不含摘要与笔记 | 能（限标题级） | [store.mjs#L205](file:///D:/hhhhhhhhh/electron/scholar/store.mjs#L205)、[main-wire.mjs#L253-L256](file:///D:/hhhhhhhhh/electron/scholar/main-wire.mjs#L253-L256) |
+| 笔记 | 文献笔记存 `papers.note`，**不进 query 条件** | 不能（需改主进程 SQL） | 同上 |
+| AI 记忆（额外发现） | `aichat:memory-recall` 全表 tokenize + 打分，上限 20/默认 8 | 能，但属「偏好/事实」，不是网页 | [store.mjs#L495-L512](file:///D:/hhhhhhhhh/electron/memory/store.mjs#L495-L512) |
+
+**两个必须绕开的坑**：
+1. `aichat:search` 在无会话窗口下直接返回 `{ok:false, code:'NO_SESSION'}`（[wire.mjs#L1527](file:///D:/hhhhhhhhh/electron/aichat/wire.mjs#L1527)）——首页调用必须把这种情况当"空结果"降级，不能报错
+2. 检索质量门禁 `eval:search:gate`（top1Rate vs baseline）**刻意不在 `verify:all --fast` 里**，走夜测。V5a 只要**不碰** `queryParser` 的评分与排序，就不会惊动它；一旦动了排序逻辑，必须补跑 `npm run eval:search`
+
+**对 V5a 设计的影响（据此收窄范围）**：
+
+- **层 1 · 零 IPC（覆盖 2/4）**：渲染层直接过滤 `state.history` + `state.bookmarks`，毫秒级，无通道、无降级问题
+- **层 2 · 复用既有通道（覆盖 2/4）**：`aichat:search({scope:'all'})` 取会话/分组/产物 + `library:list({query})` 取文献标题；两者都做超时兜底
+- **不做**：笔记检索（需改 `papers` 表 SQL + 动 scholar 门禁），列入 V5a 明确不做项
+- **纪律照抄 `search.mjs`**：只回投影、snippet ≤200、敏感串 fail-closed 整条跳过、单源/总量硬上限、超限标 `truncated` 不静默丢
+
+**据此修正 V5a 的范围**：从「接一条本地检索通道」改为「渲染层两源 + 两条既有通道聚合」，工作量比预估小，且零主进程改动、零 `main.mjs` 行数占用。
+
+### 7.4 V5a 实施结论（2026-12-15）
+
+已按上述收窄范围实施，并把对外覆盖率口径修正为「历史/书签/文献 3/4 + AI 工作模式内部复用；笔记明确 deferred」，不宣称 4/4：
+
+- 渲染层 `app.js` 新增历史/书签直筛（零 IPC、书签优先、URL 去重）与网页/文献页签；
+- 文献走既有 `library:list({query})`，AI 内部走既有 `aichat:search({scope:'all'})`，两者 450ms 超时兜底、迟回由 `aiSearchSeq` 丢弃；
+- `NO_SESSION` / 拒绝 / 异常 / 超时统一空结果，不弹 toast；跨源固定顺序「网页 → 文献 → AI 内部」，不引入跨源评分；
+- `main.mjs` 零改动，保持 6075 行；`eval:search:gate` 仍在夜测档，未触碰 `queryParser` 与 scholar SQL；
+- 新增 `v5a:search:check`（13 项静态）与 `v5a:ui:check`（10 项真机 UI）并纳入 fast 档，`verify:all:fast` 83/83。
+
+详细见 `MiniBrowser-V5a-跨源搜索实施报告-20261215.md`。

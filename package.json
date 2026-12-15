@@ -144,6 +144,8 @@
     "page:status:check": "node scripts/check-page-status.mjs",
     "v3:ui:check": "node scripts/check-v3-ui.mjs",
     "task:model:check": "node scripts/check-task-model.mjs",
+    "v5a:search:check": "node scripts/check-v5a-search.mjs",
+    "v5a:ui:check": "node scripts/check-v5a-ui.mjs",
     "update:check": "node scripts/check-update.mjs",
     "update:publish": "node scripts/publish-update-channel.mjs",
     "update:channel:check": "node scripts/check-update-channel.mjs",

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-15T03:32:56.559Z",
+  "generatedAt": "2026-12-15T04:05:40.490Z",
   "casesSha256": "1ea3efbfb23a1bb6f745320b6fba013974afabee091002a6272790ab4bdbdcf1",
   "total": 100,
   "pass": 100,
@@ -61,8 +61,8 @@
     "duplicateRate": 0.007874015748031496,
     "budgetHitRate": 0,
     "accuracy": 1,
-    "totalTokens": 281406,
-    "avgRounds": 1.98
+    "totalTokens": 280011,
+    "avgRounds": 1.96
   },
   "rows": [
     {
@@ -111,13 +111,13 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1x1-1",
+        "turnId": "tmxo6i59e-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -171,13 +171,13 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1xs-1",
+        "turnId": "tmxo6i5a4-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -231,7 +231,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1y1-1",
+        "turnId": "tmxo6i5ae-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -291,7 +291,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1yb-1",
+        "turnId": "tmxo6i5am-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -351,7 +351,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1yg-1",
+        "turnId": "tmxo6i5av-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -416,7 +416,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1yo-1",
+        "turnId": "tmxo6i5b1-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -476,7 +476,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1yu-1",
+        "turnId": "tmxo6i5b8-1",
         "round": 1,
         "budget": 7,
         "tool": "workspace_read",
@@ -536,7 +536,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1yy-1",
+        "turnId": "tmxo6i5bc-1",
         "round": 1,
         "budget": 8,
         "tool": "workspace_read",
@@ -596,13 +596,13 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1z3-1",
+        "turnId": "tmxo6i5bh-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -656,7 +656,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1z9-1",
+        "turnId": "tmxo6i5bn-1",
         "round": 1,
         "budget": 7,
         "tool": "workspace_read",
@@ -716,7 +716,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1zc-1",
+        "turnId": "tmxo6i5bs-1",
         "round": 1,
         "budget": 8,
         "tool": "workspace_read",
@@ -776,7 +776,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1zg-1",
+        "turnId": "tmxo6i5bx-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -841,7 +841,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1zm-1",
+        "turnId": "tmxo6i5c2-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -905,7 +905,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1zs-1",
+        "turnId": "tmxo6i5c8-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -969,7 +969,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c1zx-1",
+        "turnId": "tmxo6i5cd-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1028,7 +1028,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c203-1",
+        "turnId": "tmxo6i5ck-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1092,7 +1092,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c207-1",
+        "turnId": "tmxo6i5cp-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1156,7 +1156,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c20c-1",
+        "turnId": "tmxo6i5cv-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1220,7 +1220,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c20i-1",
+        "turnId": "tmxo6i5d0-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1279,7 +1279,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c20m-1",
+        "turnId": "tmxo6i5d5-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1338,7 +1338,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c20r-1",
+        "turnId": "tmxo6i5db-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1398,7 +1398,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c20w-1",
+        "turnId": "tmxo6i5dg-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1463,7 +1463,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c210-1",
+        "turnId": "tmxo6i5dl-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1523,7 +1523,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c216-1",
+        "turnId": "tmxo6i5dr-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1583,13 +1583,13 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c21b-1",
+        "turnId": "tmxo6i5dw-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -1648,7 +1648,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c21i-1",
+        "turnId": "tmxo6i5e3-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1708,7 +1708,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c21n-1",
+        "turnId": "tmxo6i5e9-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1768,7 +1768,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c21t-1",
+        "turnId": "tmxo6i5eg-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1828,7 +1828,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c21y-1",
+        "turnId": "tmxo6i5ek-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1888,7 +1888,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c222-1",
+        "turnId": "tmxo6i5ep-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1953,7 +1953,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c226-1",
+        "turnId": "tmxo6i5ev-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2013,13 +2013,13 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c22b-1",
+        "turnId": "tmxo6i5f1-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": false,
@@ -2073,7 +2073,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c22g-1",
+        "turnId": "tmxo6i5f5-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2133,13 +2133,13 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c22k-1",
+        "turnId": "tmxo6i5fa-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": false,
@@ -2193,7 +2193,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c22o-1",
+        "turnId": "tmxo6i5ff-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2253,7 +2253,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c22t-1",
+        "turnId": "tmxo6i5fl-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2286,8 +2286,8 @@
         "modelIndexReads": 1,
         "planProgress": 0
       },
-      "requests": 3,
-      "lastEvidence": 2,
+      "requests": 2,
+      "lastEvidence": 1,
       "requestLog": [
         {
           "n": 1,
@@ -2296,11 +2296,6 @@
         },
         {
           "n": 2,
-          "kind": "calls",
-          "withTools": true
-        },
-        {
-          "n": 3,
           "kind": "calls",
           "withTools": true
         }
@@ -2313,7 +2308,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c22y-1",
+        "turnId": "tmxo6i5fp-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2408,13 +2403,13 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c235-1",
+        "turnId": "tmxo6i5fy-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -2428,15 +2423,15 @@
       "ok": true,
       "failures": [],
       "stats": {
-        "tools": 1,
-        "diskReads": 1,
+        "tools": 0,
+        "diskReads": 0,
         "cacheHits": 0,
         "repeatSkips": 0,
         "failed": 0,
-        "rounds": 1,
+        "rounds": 0,
         "budget": 6,
         "endReason": "abort",
-        "chars": 1535,
+        "chars": 0,
         "gates": 0,
         "modelIndexReads": 1,
         "planProgress": 0
@@ -2452,25 +2447,10 @@
       ],
       "answer": "",
       "tokens": {
-        "prompt": 346,
+        "prompt": 0,
         "completion": 0
       },
-      "traceSample": {
-        "type": "tool_trace",
-        "seq": 1,
-        "turnId": "tmxo5c23a-1",
-        "round": 1,
-        "budget": 6,
-        "tool": "workspace_read",
-        "argHash": "workspace_read:dd69097e6e",
-        "target": "doc.md",
-        "ms": 0,
-        "source": "call",
-        "cached": false,
-        "ok": true,
-        "code": "OK",
-        "chars": 1535
-      }
+      "traceSample": null
     },
     {
       "id": "UA-05",
@@ -2478,21 +2458,21 @@
       "ok": true,
       "failures": [],
       "stats": {
-        "tools": 3,
+        "tools": 2,
         "diskReads": 2,
-        "cacheHits": 1,
+        "cacheHits": 0,
         "repeatSkips": 0,
         "failed": 0,
-        "rounds": 3,
+        "rounds": 2,
         "budget": 6,
         "endReason": "abort",
-        "chars": 4730,
+        "chars": 3146,
         "gates": 0,
         "modelIndexReads": 1,
         "planProgress": 0
       },
-      "requests": 3,
-      "lastEvidence": 2,
+      "requests": 2,
+      "lastEvidence": 1,
       "requestLog": [
         {
           "n": 1,
@@ -2503,22 +2483,17 @@
           "n": 2,
           "kind": "calls",
           "withTools": true
-        },
-        {
-          "n": 3,
-          "kind": "calls",
-          "withTools": true
         }
       ],
-      "answer": "已完成 6 轮操作，但整理结论时模型请求失败，可再问我一次。",
+      "answer": "",
       "tokens": {
-        "prompt": 2201,
+        "prompt": 1152,
         "completion": 0
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c23d-1",
+        "turnId": "tmxo6i5g6-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2568,7 +2543,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c23i-1",
+        "turnId": "tmxo6i5gc-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2833,7 +2808,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c247-1",
+        "turnId": "tmxo6i5h1-1",
         "round": 1,
         "budget": 1,
         "tool": "workspace_read",
@@ -2893,7 +2868,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c24a-1",
+        "turnId": "tmxo6i5h6-1",
         "round": 1,
         "budget": 2,
         "tool": "workspace_read",
@@ -2958,7 +2933,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c24e-1",
+        "turnId": "tmxo6i5hb-1",
         "round": 1,
         "budget": 3,
         "tool": "workspace_read",
@@ -3028,7 +3003,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c24i-1",
+        "turnId": "tmxo6i5hf-1",
         "round": 1,
         "budget": 4,
         "tool": "workspace_read",
@@ -3103,7 +3078,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c24o-1",
+        "turnId": "tmxo6i5hm-1",
         "round": 1,
         "budget": 5,
         "tool": "workspace_read",
@@ -3183,7 +3158,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c24t-1",
+        "turnId": "tmxo6i5ht-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -3238,7 +3213,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c252-1",
+        "turnId": "tmxo6i5i0-1",
         "round": 1,
         "budget": 6,
         "tool": "web_search",
@@ -3292,7 +3267,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c256-1",
+        "turnId": "tmxo6i5i5-1",
         "round": 1,
         "budget": 6,
         "tool": "memory_search",
@@ -3346,7 +3321,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c259-1",
+        "turnId": "tmxo6i5i9-1",
         "round": 1,
         "budget": 6,
         "tool": "web_search",
@@ -3400,7 +3375,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c25c-1",
+        "turnId": "tmxo6i5ic-1",
         "round": 1,
         "budget": 6,
         "tool": "memory_search",
@@ -3454,7 +3429,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c25f-1",
+        "turnId": "tmxo6i5ig-1",
         "round": 1,
         "budget": 6,
         "tool": "web_search",
@@ -3508,7 +3483,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c25j-1",
+        "turnId": "tmxo6i5ik-1",
         "round": 1,
         "budget": 6,
         "tool": "memory_search",
@@ -3567,7 +3542,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c25n-1",
+        "turnId": "tmxo6i5io-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3626,7 +3601,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c25r-1",
+        "turnId": "tmxo6i5it-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3685,7 +3660,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c25v-1",
+        "turnId": "tmxo6i5ix-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3744,7 +3719,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c25z-1",
+        "turnId": "tmxo6i5j1-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3803,7 +3778,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c264-1",
+        "turnId": "tmxo6i5j5-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3862,7 +3837,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c268-1",
+        "turnId": "tmxo6i5j9-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3921,7 +3896,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c26d-1",
+        "turnId": "tmxo6i5je-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3980,7 +3955,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c26h-1",
+        "turnId": "tmxo6i5jk-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -4039,7 +4014,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c26m-1",
+        "turnId": "tmxo6i5jo-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
@@ -4098,7 +4073,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c26q-1",
+        "turnId": "tmxo6i5jt-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
@@ -4157,7 +4132,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c26v-1",
+        "turnId": "tmxo6i5jy-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
@@ -4216,7 +4191,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c26z-1",
+        "turnId": "tmxo6i5k2-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
@@ -4275,7 +4250,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c273-1",
+        "turnId": "tmxo6i5k7-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
@@ -4334,7 +4309,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c277-1",
+        "turnId": "tmxo6i5kb-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
@@ -4393,7 +4368,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c27b-1",
+        "turnId": "tmxo6i5kg-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
@@ -4452,7 +4427,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c27f-1",
+        "turnId": "tmxo6i5kk-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
@@ -4516,7 +4491,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c27j-1",
+        "turnId": "tmxo6i5ko-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4581,7 +4556,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c28n-1",
+        "turnId": "tmxo6i5lr-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4646,7 +4621,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c29k-1",
+        "turnId": "tmxo6i5mo-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4711,7 +4686,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2ae-1",
+        "turnId": "tmxo6i5no-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4776,7 +4751,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2b8-1",
+        "turnId": "tmxo6i5om-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4841,7 +4816,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2c3-1",
+        "turnId": "tmxo6i5pj-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4906,7 +4881,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2cz-1",
+        "turnId": "tmxo6i5qi-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4971,7 +4946,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2du-1",
+        "turnId": "tmxo6i5rf-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5026,7 +5001,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2ep-1",
+        "turnId": "tmxo6i5sa-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5081,7 +5056,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2ev-1",
+        "turnId": "tmxo6i5se-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5136,7 +5111,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2ey-1",
+        "turnId": "tmxo6i5si-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5191,7 +5166,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2f1-1",
+        "turnId": "tmxo6i5sm-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5246,7 +5221,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2f4-1",
+        "turnId": "tmxo6i5sp-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5301,7 +5276,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2f8-1",
+        "turnId": "tmxo6i5st-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5356,7 +5331,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2fb-1",
+        "turnId": "tmxo6i5sw-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5411,7 +5386,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2fe-1",
+        "turnId": "tmxo6i5sz-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5471,7 +5446,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2fi-1",
+        "turnId": "tmxo6i5t3-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5530,7 +5505,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2fn-1",
+        "turnId": "tmxo6i5t8-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5589,7 +5564,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2fr-1",
+        "turnId": "tmxo6i5tc-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5648,7 +5623,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2fv-1",
+        "turnId": "tmxo6i5tg-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5707,7 +5682,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2fz-1",
+        "turnId": "tmxo6i5tl-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5766,7 +5741,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2g3-1",
+        "turnId": "tmxo6i5tp-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5825,7 +5800,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2g8-1",
+        "turnId": "tmxo6i5tt-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5884,7 +5859,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxo5c2gc-1",
+        "turnId": "tmxo6i5tx-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",

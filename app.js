@@ -22495,6 +22495,162 @@ let aiSearchScope = 'all';
 let aiSearchItems = [];
 let aiSearchIndex = -1;
 let aiSearchTimer = 0;
+let aiSearchSeq = 0;
+
+/* V5a：跨源搜索合流。同源内排序，跨源固定分组顺序，不引入跨源评分。 */
+const V5A_SOURCE_LIMIT = 8;
+const V5A_TOTAL_LIMIT = 24;
+const V5A_IPC_TIMEOUT_MS = 450;
+const V5A_LOCAL_SCAN = { history: 400, bookmarks: 200 };
+
+/** IPC 超时统一降级为空：迟回结果由 seq 守卫丢弃，不弹错、不污染面板。 */
+function v5aWithTimeout(promise, ms) {
+  return new Promise((resolve) => {
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      resolve({ ok: false, code: 'TIMEOUT' });
+    }, ms);
+    Promise.resolve(promise).then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve({ ok: false, code: 'ERROR', error: String(error?.message || error).slice(0, 80) });
+      },
+    );
+  });
+}
+
+function v5aTerms(q) {
+  return String(q || '')
+    .toLowerCase()
+    .split(/\s+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+    .slice(0, 6);
+}
+
+function v5aScore(title, extra, terms) {
+  if (!terms.length) return 1;
+  const a = String(title || '').toLowerCase();
+  const b = (String(title || '') + ' ' + String(extra || '')).toLowerCase();
+  let score = 0;
+  for (const term of terms) {
+    const at = a.indexOf(term);
+    if (at >= 0) score += at === 0 ? 6 : 4;
+    else if (b.includes(term)) score += 1;
+    else return 0;
+  }
+  return score;
+}
+
+function v5aTitleHit(title, terms) {
+  const low = String(title || '').toLowerCase();
+  for (const term of terms) {
+    const at = low.indexOf(term);
+    if (at >= 0) return { start: at, end: at + term.length };
+  }
+  return null;
+}
+
+/** 层一：历史/书签直接在渲染层过滤，零 IPC；书签优先，URL 去重。 */
+function v5aLocalWebItems(query, terms, scope) {
+  if (scope !== 'all' && scope !== 'web') return { items: [], truncated: false };
+  const rows = [];
+  const seen = new Set();
+  const push = (entry, type) => {
+    const url = String(entry?.url || '');
+    if (!url || seen.has(url)) return;
+    seen.add(url);
+    const title = String(entry?.title || hostOf(url) || url);
+    const extra = url + ' ' + hostOf(url);
+    const score = v5aScore(title, extra, terms);
+    if (!score) return;
+    const hit = terms.length ? v5aTitleHit(title, terms) : null;
+    const time = Number(entry?.time) || 0;
+    rows.push({
+      type,
+      url,
+      title,
+      snippet: hostOf(url) + (time ? ' · ' + new Date(time).toLocaleDateString('zh-CN') : ''),
+      hitStart: hit ? hit.start : -1,
+      hitEnd: hit ? hit.end : -1,
+      score,
+      time,
+    });
+  };
+  (state.bookmarks || []).slice(0, V5A_LOCAL_SCAN.bookmarks).forEach((b) => push(b, 'bookmark'));
+  (state.history || []).slice(0, V5A_LOCAL_SCAN.history).forEach((h) => push(h, 'history'));
+  rows.sort((a, b) => (terms.length ? b.score - a.score : 0) || b.time - a.time);
+  return {
+    items: rows.slice(0, V5A_SOURCE_LIMIT),
+    truncated: rows.length > V5A_SOURCE_LIMIT,
+  };
+}
+
+/** 层二之一：复用 library:list，只按标题/DOI/标识符/作者/年份/会议过滤，笔记不进条件。 */
+async function v5aLibraryItems(query, terms, scope) {
+  if (scope !== 'all' && scope !== 'library') return { items: [], truncated: false };
+  const api = window.omnibox;
+  if (!api || typeof api.libraryList !== 'function') return { items: [], truncated: false };
+  const first = terms[0] ? terms[0].slice(0, 60) : '';
+  const r = await v5aWithTimeout(
+    api.libraryList({ query: first, limit: 100, sort: 'added' }),
+    V5A_IPC_TIMEOUT_MS,
+  );
+  if (!r || r.ok === false || !Array.isArray(r.items)) return { items: [], truncated: false };
+  const rows = [];
+  for (const paper of r.items) {
+    const title = String(paper?.title || paper?.identifier || '未命名文献');
+    const authors = Array.isArray(paper?.authors) ? paper.authors.join(' ') : '';
+    const extra = [paper?.doi, paper?.identifier, authors, paper?.year, paper?.venue]
+      .filter(Boolean)
+      .join(' ');
+    const score = v5aScore(title, extra, terms);
+    if (!score) continue;
+    const hit = terms.length ? v5aTitleHit(title, terms) : null;
+    rows.push({
+      type: 'library',
+      paperId: String(paper?.id || ''),
+      title,
+      snippet: extra.slice(0, 120),
+      hitStart: hit ? hit.start : -1,
+      hitEnd: hit ? hit.end : -1,
+      score,
+      time: Number(paper?.added_at) || 0,
+    });
+  }
+  rows.sort((a, b) => (terms.length ? b.score - a.score : 0) || b.time - a.time);
+  return {
+    items: rows.slice(0, V5A_SOURCE_LIMIT),
+    truncated: rows.length > V5A_SOURCE_LIMIT,
+  };
+}
+
+/** 层二之二：复用 aichat:search；NO_SESSION / 拒绝 / 异常一律空结果。 */
+async function v5aAiItems(query, terms, scope) {
+  const aiScopes = ['conv', 'group', 'artifact', 'workspace'];
+  if (scope !== 'all' && !aiScopes.includes(scope)) return { items: [], truncated: false };
+  const api = window.omnibox;
+  if (!api || typeof api.aiChatSearch !== 'function') return { items: [], truncated: false };
+  const r = await v5aWithTimeout(
+    api.aiChatSearch({ q: String(query || '').slice(0, 120), scope, limit: V5A_SOURCE_LIMIT }),
+    V5A_IPC_TIMEOUT_MS,
+  );
+  if (!r || r.ok === false || !Array.isArray(r.items)) return { items: [], truncated: false };
+  return {
+    items: r.items.slice(0, V5A_SOURCE_LIMIT),
+    truncated: !!r.truncated || r.items.length > V5A_SOURCE_LIMIT,
+  };
+}
 
 function openAiSearch() {
   const panel = $('aiSearchPanel');
@@ -22517,6 +22673,7 @@ function closeAiSearch() {
   if (!panel || panel.hidden) return;
   panel.hidden = true;
   $('aiSearchToggle')?.classList.remove('on');
+  aiSearchSeq += 1;
   aiSearchItems = [];
   aiSearchIndex = -1;
 }
@@ -22551,7 +22708,15 @@ function renderAiSearchResults(r) {
     list.appendChild(empty);
     return;
   }
-  const typeLabel = { conv: '任务', group: '分组', artifact: '产物', workspace: '工作区' };
+  const typeLabel = {
+    conv: '任务',
+    group: '分组',
+    artifact: '产物',
+    workspace: '工作区',
+    history: '历史',
+    bookmark: '书签',
+    library: '文献',
+  };
   items.forEach((it, i) => {
     const row = document.createElement('button');
     row.type = 'button';
@@ -22565,18 +22730,19 @@ function renderAiSearchResults(r) {
     title.appendChild(aiSearchHighlight(it.title || '', it.hitStart, it.hitEnd));
     const snippet = document.createElement('span');
     snippet.className = 'ai-search__snippet';
-    if (it.type === 'conv' || it.type === 'artifact' || it.type === 'group' || it.type === 'workspace') {
-      const both = (it.title || '') + ' ' + (it.snippet || '');
-      const off = String(it.title || '').length + 1;
-      if (both.trim()) {
+    const snippetText = String(it.snippet || '');
+    if (snippetText) {
+      if (['conv', 'group', 'artifact', 'workspace'].includes(it.type)) {
         snippet.appendChild(
           aiSearchHighlight(
-            it.snippet || '',
+            snippetText,
             Number.isInteger(it.hitStart) && it.hitStart >= 0 ? it.hitStart : -1,
             Number.isInteger(it.hitEnd) ? it.hitEnd : -1,
           ),
         );
-        void off;
+      } else {
+        // V5a：本地结果的高亮只落在标题上，snippet 是受控短文本，不二次猜测命中位置。
+        snippet.appendChild(document.createTextNode(snippetText));
       }
     }
     row.append(tag, title, snippet);
@@ -22600,31 +22766,65 @@ function aiSearchMove(delta) {
 }
 
 async function runAiSearch(q) {
-  if (!window.omnibox || typeof window.omnibox.aiChatSearch !== 'function') {
-    const list = $('aiSearchList');
-    if (list) {
+  const query = String(q || '');
+  const terms = v5aTerms(query);
+  const seq = ++aiSearchSeq;
+  const scope = aiSearchScope;
+
+  // 层一永远先出结果：无 IPC、毫秒级，且在桌面通道未就绪时也可用。
+  const web = v5aLocalWebItems(query, terms, scope);
+  let library = { items: [], truncated: false };
+  let ai = { items: [], truncated: false };
+
+  if (window.omnibox) {
+    const [libResult, aiResult] = await Promise.all([
+      v5aLibraryItems(query, terms, scope),
+      v5aAiItems(query, terms, scope),
+    ]);
+    library = libResult;
+    ai = aiResult;
+  } else {
+    const empty = (msg) => {
+      const list = $('aiSearchList');
+      if (!list || seq !== aiSearchSeq) return;
       list.replaceChildren();
       const e = document.createElement('div');
       e.className = 'ai-search__empty';
-      e.textContent = 'Web 演示：全局搜索仅在桌面端可用';
+      e.textContent = msg;
       list.appendChild(e);
-    }
+    };
+    if (web.items.length) renderAiSearchResults({ items: web.items, query });
+    else empty('Web 演示：仅本机历史/书签可用');
     return;
   }
-  try {
-    const r = await window.omnibox.aiChatSearch({ q: String(q || ''), scope: aiSearchScope, limit: 100 });
-    if (r && r.ok === false) {
-      renderAiSearchResults({ items: [], query: q });
-      return;
-    }
-    renderAiSearchResults(r);
-  } catch (e) {
-    toast('搜索失败：' + (e?.message || e));
-  }
+
+  // 迟回/已关闭/输入已变的请求全部丢弃，避免旧结果覆盖新结果。
+  if (seq !== aiSearchSeq) return;
+
+  // 同源内已排好序；跨源固定为「网页 → 文献 → AI 内部」，不做跨源分数比较。
+  const items = [...web.items, ...library.items, ...ai.items].slice(0, V5A_TOTAL_LIMIT);
+  renderAiSearchResults({
+    items,
+    query,
+    truncated: web.truncated || library.truncated || ai.truncated,
+  });
 }
 
 async function openAiSearchResult(it) {
-  if (!it || !it.convId) return;
+  if (!it) return;
+  if (it.type === 'history' || it.type === 'bookmark') {
+    if (!it.url) return;
+    closeAiSearch();
+    openUrl(it.url);
+    return;
+  }
+  if (it.type === 'library') {
+    if (!it.paperId) return;
+    closeAiSearch();
+    void openPaperView(it.paperId);
+    return;
+  }
+  if (!it.convId) return;
   closeAiSearch();
   if (it.convId !== aiChatActiveId) await switchAiConversation(it.convId);
   // 产物类结果：切到对应对话后打开产物区，便于逐条查看；任务正文只定位到对话。
@@ -24496,11 +24696,13 @@ function renderAiChatPanel(body) {
     // 新一轮 P0-A：全局搜索层（只展示主进程投影，命中高亮由 hitStart/hitEnd 绘制）
     '<div class="ai-search" id="aiSearchPanel" hidden>' +
     '<div class="ai-search__bar">' +
-    '<input class="ai-search__input" id="aiSearchInput" type="text" maxlength="120" placeholder="搜索任务 / 产物 / 工作区…" aria-label="全局搜索输入" autocomplete="off" />' +
+    '<input class="ai-search__input" id="aiSearchInput" type="text" maxlength="120" placeholder="搜索历史 / 书签 / 文献 / 任务 / 产物…" aria-label="全局搜索输入" autocomplete="off" />' +
     '<button class="icon-btn ai-search__close" id="aiSearchClose" type="button" title="关闭（Esc）" aria-label="关闭搜索">×</button>' +
     '</div>' +
     '<div class="ai-search__tabs" id="aiSearchTabs">' +
     '<button class="ai-search__tab on" type="button" data-ai-search-scope="all">全部</button>' +
+    '<button class="ai-search__tab" type="button" data-ai-search-scope="web">网页</button>' +
+    '<button class="ai-search__tab" type="button" data-ai-search-scope="library">文献</button>' +
     '<button class="ai-search__tab" type="button" data-ai-search-scope="conv">任务</button>' +
     '<button class="ai-search__tab" type="button" data-ai-search-scope="group">分组</button>' +
     '<button class="ai-search__tab" type="button" data-ai-search-scope="artifact">产物</button>' +
