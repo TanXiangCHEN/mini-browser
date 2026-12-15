@@ -43,6 +43,7 @@ footer { margin-top:56px; padding-top:16px; border-top:1px solid var(--bd); colo
 <tr><td>账号档案注册表与档案快照</td><td>本机 localStorage</td><td>默认档案即历史数据，零迁移</td><td><strong>否</strong>（除非主动配置云同步）</td><td>可新建/重命名/删除档案</td></tr>
 <tr><td>身份令牌</td><td>主进程加密存储（Windows DPAPI）</td><td>无令牌则无同步</td><td><strong>否</strong></td><td>可清除令牌</td></tr>
 <tr><td>匿名崩溃事件</td><td>本机 <code>crash-events.jsonl</code></td><td>本地留痕开启，<strong>外发关闭</strong></td><td><strong>仅显式同意 + 配置端点后</strong></td><td>可关闭、可清空、可改端点</td></tr>
+<tr><td>匿名使用统计（默认关闭）</td><td>本机 <code>userData/stats/usage.json</code>（0600）</td><td><strong>默认关闭</strong>；关闭态零采集、零写盘</td><td><strong>仅显式开启 + 填写端点后</strong>（只发聚合计数，不含内容）</td><td>设置 → 数据 可随时开启 / 关闭 / 清空；留空端点即零外发</td></tr>
 <tr><td>地址栏联网建议</td><td>仅内存</td><td><strong>默认离线，零请求</strong></td><td>仅配置建议服务后发送查询词</td><td>可关闭/改端点</td></tr>
 <tr><td>翻译文本</td><td>本机回环服务（127.0.0.1）</td><td><strong>默认完全离线</strong></td><td>仅你配置外部上游后发送页面文本</td><td>可切回离线、清除密钥</td></tr>
 <tr><td>AI 侧栏 / 圆桌上下文</td><td>会话内存 + 本地记录</td><td>只读当前页标题、网址与 ≤1200 字正文摘要</td><td>仅发往你自行配置的服务</td><td>可清空记录；商店版禁用 CLI</td></tr>
@@ -74,6 +75,8 @@ footer { margin-top:56px; padding-top:16px; border-top:1px solid var(--bd); colo
 <li><strong>不采集</strong>网址、标题、堆栈、错误消息正文、文件路径、Cookie、令牌、用户输入。</li>
 <li>本地最多保留 200 条，每小时最多 10 条，同原因 60 秒去重；你可以在设置中「清空记录」。</li>
 </ul>
+<p><strong>匿名使用统计（可选，默认关闭）</strong>：这是一项<strong>默认关闭</strong>的本机功能。开启后先在 <code>userData/stats/usage.json</code>（权限 0600）累计四类数字——打开次数、活跃日期、模块使用频次、首次与最近打开时间；<strong>不采集</strong>网址、标题、查询词、页面正文、文件路径、账号或设备指纹。关闭状态下不创建文件、不累计任何计数（零写盘），已记录的数字也不会增长。</p>
+<p>外发是<strong>第二道独立开关</strong>：只有你同时开启统计<strong>并</strong>填写上报端点，才会发送聚合数据；端点留空就是零外发。端点仅接受 <strong>https</strong> 或<strong>本机回路地址</strong>，开启后每 20 小时最多自动上报一次，也可手动「立即上报」。报文只含：schema、时间戳、版本、平台、打开次数、<strong>最近 14 天的活跃日期（只到日）</strong>、模块命中次数，以及一个由本机随机串派生的 <strong>12 位匿名哈希</strong>（用于去重计人，不含任何硬件或账号信息）。上报失败不会重试轰炸、不影响使用，也不会清空本机数据。你可以在「设置 → 数据」随时关闭、清空或清掉端点。</p>
 <h4>3.4 地址栏联网建议</h4>
 <p>默认<strong>离线</strong>：地址栏只从本机历史、书签和已开标签联想，不发任何网络请求。开启后需填写你自己的建议服务地址（https 或本机）；输入词由主进程代理查询，返回条数与响应体积都有上限。界面 CSP 不因此放宽。</p>
 <h4>3.5 翻译</h4>

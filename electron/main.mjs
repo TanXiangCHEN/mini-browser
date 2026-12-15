@@ -179,6 +179,8 @@ import { createUrlGuards } from "./net/url-guards.mjs";
 import { setupScholar } from "./scholar/main-wire.mjs";
 import { setupWorkbench } from "./workbench/main-wire.mjs";
 import { setupManager } from "./manager/wire.mjs";
+import { setupWindowControls } from "./window/controls.mjs";
+import { setupUsageStats } from "./stats/main-wire.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..");
@@ -3553,9 +3555,9 @@ function createWindow(opts = {}) {
     title: "Mini Browser",
     backgroundColor: "#0b0e13",
     show: process.env.OMNIBOX_HEADLESS === "1" ? false : true,
-    // 单层 chrome：内容从窗口左上角 (0,0) 开始，系统按钮以 overlay 形式叠在页面右上角
+    // 单层 chrome：内容从 (0,0) 开始；原生 caption 关闭，三键由标签栏自绘（最大化/拖拽仍由 Chromium 管）
     titleBarStyle: "hidden",
-    titleBarOverlay: { ...CHROME_COLORS.dark, height: TITLEBAR_H },
+    titleBarOverlay: false,
     webPreferences: {
       preload: join(HERE, "preload.cjs"),
       contextIsolation: true,
@@ -4473,11 +4475,17 @@ registerUiHandler(
  * UI 切换亮/暗主题时同步 caption buttons 的底色与符号色。
  * 必须逐窗口设置（多窗口时各窗口主题互相独立），所以用 sender 定位窗口。
  */
-ipcMain.on("window:chrome-theme", (event, { theme } = {}) => {
+ipcMain.on("window:chrome-theme", (event, { theme, color, symbolColor } = {}) => {
   if (!assertTrustedSender(event).ok) return;
   const target = BrowserWindow.fromWebContents(event.sender);
   if (!target || target.isDestroyed()) return;
-  const colors = CHROME_COLORS[theme === "light" ? "light" : "dark"];
+  // 配色主题会带来自定义底色：只认规范 hex，其余一律回退到内置双色，绝不把任意字符串交给系统 API
+  const hex = /^#[0-9a-f]{6}$/i;
+  const base = CHROME_COLORS[theme === "light" ? "light" : "dark"];
+  const colors = {
+    color: hex.test(color || "") ? color : base.color,
+    symbolColor: hex.test(symbolColor || "") ? symbolColor : base.symbolColor,
+  };
   try {
     target.setTitleBarOverlay({ ...colors, height: TITLEBAR_H });
   } catch (err) {
@@ -5036,10 +5044,13 @@ const product = registerProductivity({
   assertTrustedSender,
 });
 void product.p3.flushOnStart();
+// 匿名使用统计：默认关闭、只在本机累计；状态与 IPC 全在 stats 域模块里，主进程只留这一行。
+setupUsageStats({ ipcMain, app, assertTrustedSender });
 const scholar = setupScholar({ ipcMain, app, assertTrustedSender, aiChat, getActiveWc: () => tabViews.get(String(activeTabId))?.view?.webContents ?? null, getWcForTab: (id) => tabViews.get(String(id))?.view?.webContents ?? null });
 wbArtifacts = setupWorkbench({ ipcMain, app, assertTrustedSender, scholarService: () => scholar });
 // AI 项目群自动化任务管理者：send 走 aichat failover，派单走 roundtable 内核；两者闭包懒取。
 managerApi = setupManager({ ipcMain, app, assertTrustedSender, aiChat, roundtable, sendToUI, log: (m) => console.warn(m) });
+setupWindowControls({ ipcMain, assertTrustedSender, getWindow: (e) => BrowserWindow.fromWebContents(e.sender) });
 // 账号与档案：身份保险库 + 可插拔同步引擎，默认 offline（不发任何网络请求）。
 // 云同步只有在显式配置 mode=http + endpoint + token 后才会启用，避免破坏 local-first 承诺。
 const account = registerAccount({

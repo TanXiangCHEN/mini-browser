@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>memory fixture</title>
+    <style>
+      body { font: 12px/1.5 system-ui, sans-serif; margin: 0; padding: 8px; }
+      .row { padding: 2px 4px; border-bottom: 1px solid #eee; }
+      canvas { width: 320px; height: 180px; display: block; }
+    </style>
+  </head>
+  <body>
+    <!-- 内存探针的本地夹具：DOM 节点 + canvas 像素，模拟「普通内容页」的常驻成本 -->
+    <div id="list"></div>
+    <canvas id="cv" width="640" height="360"></canvas>
+    <script>
+      const list = document.getElementById('list');
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < 3000; i++) {
+        const d = document.createElement('div');
+        d.className = 'row';
+        d.textContent = 'row ' + i + ' · ' + 'x'.repeat(40);
+        frag.appendChild(d);
+      }
+      list.appendChild(frag);
+      const g = document.getElementById('cv').getContext('2d');
+      for (let i = 0; i < 200; i++) {
+        g.fillStyle = 'hsl(' + (i * 7) + ',70%,50%)';
+        g.fillRect((i * 37) % 640, (i * 53) % 360, 40, 24);
+      }
+    </script>
+  </body>
+</html>

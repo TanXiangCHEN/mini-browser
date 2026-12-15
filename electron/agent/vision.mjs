@@ -63,23 +63,59 @@ export const REMOVE_GRID_SCRIPT = `(() => {
   return true;
 })()`;
 
-/** 读当前视口 + 一个轻量页面指纹（用于发现导航/重排） */
-export const PROBE_SCRIPT = `(() => ({
-  w: innerWidth,
-  h: innerHeight,
-  dpr: devicePixelRatio,
-  scrollY: Math.round(scrollY || 0),
-  nodes: document.querySelectorAll('*').length,
-  url: location.href,
-  textLen: document.body ? (document.body.innerText || '').length : 0,
-  textTail: document.body ? (document.body.innerText || '').slice(-80) : ''
-}))()`;
+/** 读当前视口 + 一个轻量页面指纹（用于发现导航/重排）；含同源 iframe 内文本 */
+export const PROBE_SCRIPT = `(() => {
+  var t = document.body ? (document.body.innerText || '') : '';
+  var frames = 0, more = '';
+  try {
+    var fs = document.querySelectorAll('iframe');
+    for (var i = 0; i < fs.length; i++) {
+      var d = null;
+      try { d = fs[i].contentDocument || (fs[i].contentWindow && fs[i].contentWindow.document); } catch (e) {}
+      if (!d) continue;
+      frames++;
+      var s = d.body ? (d.body.innerText || '') : '';
+      more += s.slice(-80);
+    }
+  } catch (e) {}
+  return {
+    w: innerWidth,
+    h: innerHeight,
+    dpr: devicePixelRatio,
+    scrollY: Math.round(scrollY || 0),
+    nodes: document.querySelectorAll('*').length,
+    url: location.href,
+    textLen: t.length + more.length,
+    textTail: (t + more).slice(-80),
+    frames: frames
+  };
+})()`;
 
+/**
+ * P0：命中 iframe 时按坐标下钻到 contentDocument 再 elementFromPoint，
+ * 让视觉回读能验证帧内元素（截图本来就含 iframe，缺的只是回读这一步）。
+ * 跨域帧 contentDocument 不可读，返回 frameBlocked:true，不假装命中。
+ */
 export const HIT_SCRIPT = (x, y) =>
-  `(() => { const e = document.elementFromPoint(${x},${y}); ` +
-  `if (!e) return null; ` +
-  `return { tag: e.tagName, id: e.id || '', cls: String(e.className || '').slice(0, 80), ` +
-  `text: (e.textContent || '').trim().slice(0, 40) }; })()`;
+  `(() => {
+    var px = ${x}, py = ${y};
+    var e = document.elementFromPoint(px, py);
+    if (!e) return null;
+    var desc = function (el, frame) {
+      if (!el) return null;
+      return { tag: el.tagName, id: el.id || '', cls: String(el.className || '').slice(0, 80),
+        text: (el.textContent || '').trim().slice(0, 40), frame: frame || '' };
+    };
+    if (String(e.tagName || '').toUpperCase() === 'IFRAME') {
+      var d = null;
+      try { d = e.contentDocument || (e.contentWindow && e.contentWindow.document); } catch (err) {}
+      if (!d) return { tag: 'IFRAME', id: e.id || '', cls: '', text: '', frame: 'blocked', frameBlocked: true };
+      var r = e.getBoundingClientRect();
+      var inner = d.elementFromPoint ? d.elementFromPoint(px - r.left, py - r.top) : null;
+      return desc(inner, 'frame') || desc(e, '');
+    }
+    return desc(e, '');
+  })()`;
 
 /**
  * 缩略图坐标 → CDP(CSS) 坐标。纯函数，便于单测。

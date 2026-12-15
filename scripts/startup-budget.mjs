@@ -18,7 +18,7 @@
  *   3) 判定用「中位数」而非均值：启动偶发抖动（杀毒扫描、磁盘抖动）会拉高均值，
  *      中位数对这种离群更稳健。
  */
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,7 +26,6 @@ import { percentile } from '../electron/perf/stats.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '..');
-const BUDGET_FILE = join(ROOT, 'perf', 'startup-budget.json');
 
 const argv = process.argv.slice(2);
 const has = (f) => argv.includes(f);
@@ -41,8 +40,26 @@ const UPDATE = has('--update');
 /** 预热次数：第一次启动常因文件缓存为空而明显偏慢，默认丢弃 */
 const WARMUP = Math.max(0, Number(value('--warmup', '1')) || 0);
 const TOLERANCE = Number(value('--tolerance', '0.2')) || 0.2;
+/** --installed：测打包安装后的 exe（冷启动），而不是仓库里的 electron + 源码 */
+const INSTALLED = has('--installed');
+/** 绝对红线（毫秒）：安装版默认 2000ms，对应「双击到能用 ≤ 2 秒」的承诺 */
+const MAX_MS = Math.max(0, Number(value('--max', INSTALLED ? '2000' : '0')) || 0);
+const BUDGET_FILE = join(
+  ROOT,
+  'perf',
+  INSTALLED ? 'startup-budget.installed.json' : 'startup-budget.json',
+);
+
+function installedExe() {
+  const override = process.env.OMNIBOX_INSTALLED_EXE;
+  if (override && existsSync(override)) return override;
+  const base = process.env.LOCALAPPDATA || '';
+  const p = base ? join(base, 'Programs', 'omnibox-queryparser', 'omnibox-queryparser.exe') : '';
+  return p && existsSync(p) ? p : '';
+}
 
 function electronBin() {
+  if (INSTALLED) return installedExe();
   const p = join(ROOT, 'node_modules', 'electron', 'dist', 'electron.exe');
   if (existsSync(p)) return p;
   const alt = join(ROOT, 'node_modules', 'electron', 'dist', 'electron');
@@ -62,7 +79,7 @@ function runOnce(index) {
     }
     const perfDir = join(ROOT, 'perf', 'startup-runs', `${LABEL}-${index}`);
     mkdirSync(perfDir, { recursive: true });
-    const child = spawn(bin, [join(ROOT, 'electron', 'main.mjs')], {
+    const child = spawn(bin, INSTALLED ? [] : [join(ROOT, 'electron', 'main.mjs')], {
       env: {
         ...process.env,
         OMNIBOX_PERF: '1',
@@ -140,6 +157,12 @@ async function main() {
   const rows = [];
   const degraded = [];
   const total = RUNS + WARMUP;
+  if (INSTALLED) {
+    // 单实例锁：已有实例在跑时新进程会立刻退出，量不到任何东西
+    spawnSync('taskkill', ['/IM', 'omnibox-queryparser.exe'], { stdio: 'ignore' });
+    await new Promise((r) => setTimeout(r, 1500));
+    console.log('[startup] 安装版模式：已关闭现有实例，测的是打包后的 exe');
+  }
   console.log(`[startup] 连测 ${total} 次（前 ${WARMUP} 次作为预热丢弃）· label=${LABEL}`);
   for (let i = 1; i <= total; i++) {
     const t = Date.now();
@@ -213,32 +236,64 @@ async function main() {
     mkdirSync(dirname(BUDGET_FILE), { recursive: true });
     writeFileSync(BUDGET_FILE, JSON.stringify(budget, null, 2) + '\n', 'utf8');
     console.log('');
-    console.log(`[startup] 已写入预算基线：perf/startup-budget.json`);
+    console.log(`[startup] 已写入预算基线：${BUDGET_FILE.replace(ROOT, '').replace(/^[\\/]/, '')}`);
     console.log(
       `  基线 p50=${budget.baselineP50}ms · 红线 p50=${budget.redlineP50}ms（+${Math.round(TOLERANCE * 100)}%）`,
     );
     return;
   }
 
+  const artifact = join(ROOT, 'perf', INSTALLED ? 'startup.installed.json' : 'startup.json');
+  mkdirSync(dirname(artifact), { recursive: true });
+  writeFileSync(
+    artifact,
+    JSON.stringify(
+      {
+        generatedAt: new Date().toISOString(),
+        mode: INSTALLED ? 'installed' : 'source',
+        label: LABEL,
+        n: totals.length,
+        p50: Math.round(p50),
+        p95: Math.round(p95),
+        maxMs: MAX_MS || 0,
+        samples: totals.map((v) => Math.round(v)),
+      },
+      null,
+      2,
+    ) + '\n',
+    'utf8',
+  );
+
+  let failed = false;
   const budget = readBudget();
-  if (!budget) {
+  if (budget) {
+    const red = budget.redlineP50;
+    const over = p50 > red;
     console.log('');
     console.log(
-      '[startup] 尚无预算基线（先跑 npm run startup:baseline -- --update）。本次仅采集，不判定。',
+      `[startup] 预算判定：p50=${Math.round(p50)}ms vs 红线 ${red}ms（基线 ${budget.baselineP50}ms +${Math.round(budget.tolerance * 100)}%）→ ${over ? 'FAIL 超出预算' : 'PASS'}`,
     );
-    return;
+    if (over) {
+      console.error(
+        `[startup] 启动 p50 ${Math.round(p50)}ms 超出红线 ${red}ms（基线 ${budget.baselineP50}ms，n=${budget.runs}）`,
+      );
+      failed = true;
+    }
+  } else {
+    console.log('');
+    console.log(
+      '[startup] 尚无预算基线（先跑 npm run startup:baseline -- --update）。本次仅采集，不做相对判定。',
+    );
   }
-  const red = budget.redlineP50;
-  const over = p50 > red;
-  console.log('');
-  console.log(
-    `[startup] 判定：p50=${Math.round(p50)}ms vs 红线 ${red}ms（基线 ${budget.baselineP50}ms +${Math.round(budget.tolerance * 100)}%）→ ${over ? 'FAIL 超出预算' : 'PASS'}`,
-  );
-  if (over) {
-    const detail = `启动 p50 ${Math.round(p50)}ms 超出红线 ${red}ms（基线 ${budget.baselineP50}ms，n=${budget.runs}）`;
-    console.error(`[startup] ${detail}`);
-    process.exitCode = 1;
+
+  if (MAX_MS > 0) {
+    const overMax = p50 > MAX_MS;
+    console.log(
+      `[startup] 绝对红线：p50=${Math.round(p50)}ms vs ${MAX_MS}ms → ${overMax ? 'FAIL' : 'PASS'}`,
+    );
+    if (overMax) failed = true;
   }
+  if (failed) process.exitCode = 1;
 }
 
 main().catch((e) => {

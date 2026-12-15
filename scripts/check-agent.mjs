@@ -1061,6 +1061,94 @@ function scriptChecks() {
       sandbox.__mbAgentHud.highlight({ selector: '#missing' }) === false
     );
   });
+
+  // ── P0 递归同源 iframe ────────────────────────────────────────────────
+  check('助手升 v2：帧内元素带 fN ref，snapshot/read/probe 递归同源 iframe', () => {
+    const { sandbox, document } = makeDom();
+    // 造一个同源 iframe：严格 tagName=IFRAME + contentDocument 可读
+    const innerBtns = [
+      {
+        tagName: 'BUTTON', attrs: { 'aria-label': '帧内题目A' },
+        innerText: '第1题非常同意', getAttribute(k) { return this.attrs[k] || null; },
+        setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; },
+        hasAttribute(k) { return k in this.attrs; },
+        getBoundingClientRect: () => ({ left: 5, top: 210, width: 60, height: 20 }),
+        click() { this.clicked = (this.clicked || 0) + 1; }, focus() {}, scrollIntoView() {},
+        dispatchEvent() { return true; },
+      },
+    ];
+    const iframe = {
+      tagName: 'IFRAME',
+      contentDocument: {
+        body: { innerText: '帧内问卷正文：请评价教学质量' },
+        querySelectorAll(sel) {
+          if (String(sel).includes('data-mb-agent-ref')) return innerBtns.filter((e) => e.hasAttribute('data-mb-agent-ref'));
+          if (String(sel).includes('iframe')) return [];
+          return innerBtns;
+        },
+        querySelector(sel) {
+          if (String(sel).includes('data-mb-agent-ref')) return innerBtns[0];
+          return null;
+        },
+      },
+    };
+    document.querySelectorAll = (sel) => {
+      if (String(sel).includes('data-mb-agent-ref')) return [];
+      if (String(sel) === 'iframe') return [iframe];
+      if (String(sel).includes('[role=alert]')) return [];
+      return [];
+    };
+    // 主帧若无元素，快照全来自 iframe
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    const snap = sandbox.__mbAgent.snapshot(60);
+    const read = sandbox.__mbAgent.read(6000);
+    const probe = sandbox.__mbAgent.probe();
+    const clicked = sandbox.__mbAgent.click('f1:1');
+    return (
+      sandbox.__mbAgent.v === 2 &&
+      snap.frames === 2 &&
+      snap.items.some((it) => String(it.ref).startsWith('f1:')) &&
+      read.text.includes('帧内问卷正文') &&
+      probe.f === 2 &&
+      typeof probe.h === 'string' &&
+      clicked.ok === true &&
+      innerBtns[0].clicked === 1
+    );
+  });
+  check('跨域 iframe（contentDocument 不可读）明确跳过并计数，不静默当空页', () => {
+    const { sandbox, document } = makeDom();
+    const blocked = { tagName: 'IFRAME', contentDocument: null, contentWindow: null };
+    document.querySelectorAll = (sel) => (String(sel) === 'iframe' ? [blocked] : []);
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    const snap = sandbox.__mbAgent.snapshot(60);
+    return snap.frames === 1 && snap.crossOrigin === 1;
+  });
+  check('hasText 递归帧内正文；net 在途计数探针存在', () => {
+    const { sandbox, document } = makeDom();
+    document.querySelectorAll = (sel) => (String(sel) === 'iframe' ? [] : []);
+    vm.createContext(sandbox);
+    vm.runInContext(PAGE_HELPERS_SOURCE, sandbox);
+    return (
+      sandbox.__mbAgent.hasText('演示页面正文') === true &&
+      sandbox.__mbAgent.hasText('不存在的字') === false &&
+      sandbox.__mbAgent.net &&
+      typeof sandbox.__mbAgent.net.pending === 'number'
+    );
+  });
+
+  // ── P1 就绪判定纯函数 ────────────────────────────────────────────────
+  check('readyReason/isStable：条件 AND + 稳定性判定', async () => {
+    const { readyReason, isStable } = await import('../electron/agent/actions.mjs');
+    const ok = readyReason({ nodes: 10 }, { n: 12 }) === null;
+    const short = /nodes</.test(readyReason({ nodes: 10 }, { n: 3 }) || '');
+    const textHit = /text:/.test(readyReason({ text: '提交' }, { n: 12, textSeen: false }) || '');
+    const netBusy = /networkIdle/.test(readyReason({ networkIdle: true }, { pending: 2 }) || '');
+    const stableOk = isStable(['a', 'a'], 2) === true;
+    const stableNo = isStable(['a', 'b'], 2) === false;
+    return ok && short && textHit && netBusy && stableOk && stableNo;
+  });
 }
 
 // ---------------------------------------------------------------------------

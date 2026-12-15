@@ -104,10 +104,23 @@ export function createFileArtifactRegistry({
     };
   }
 
+  /** 阶段1 资产索引：全量只读投影。刻意不回 path，渲染层拿不到任何落盘位置。 */
+  function listPublic() {
+    return Object.values(records).map((r) => ({
+      artifactId: r.artifactId,
+      convId: r.convId,
+      name: r.name,
+      mime: r.mime,
+      bytes: r.bytes,
+      createdAt: r.createdAt,
+    }));
+  }
+
   return {
     register,
     resolve,
     publicMeta,
+    listPublic,
     file,
     size: () => Object.keys(records).length,
   };

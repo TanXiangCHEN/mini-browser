@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>评价问卷</title>
+<style>
+  body { margin: 0; padding: 20px 24px; font: 14px/1.7 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: #1f2430; }
+  h2 { margin: 0 0 4px; font-size: 17px; }
+  .hint { color: #8b93a6; font-size: 12px; margin-bottom: 16px; }
+  #loading { padding: 24px; text-align: center; color: #a0a7b8; border: 1px dashed #d8dce5; border-radius: 10px; }
+  fieldset { border: 1px solid #e3e6ec; border-radius: 8px; margin: 0 0 12px; padding: 12px 14px; }
+  legend { font-weight: 600; padding: 0 6px; }
+  label { display: inline-block; margin: 4px 16px 4px 0; cursor: pointer; }
+  button { margin-top: 12px; padding: 8px 18px; background: #3355a8; color: #fff; border: 0; border-radius: 8px; cursor: pointer; }
+</style>
+</head>
+<body>
+  <h2>课堂评价问卷</h2>
+  <div class="hint">共 5 题 · 题目由前端脚本延迟填充（模拟异步渲染）</div>
+  <div id="loading">题目加载中…</div>
+  <div id="qs"></div>
+  <script>
+    // 延迟 2500ms 异步填充，模拟评教系统那种"页面外壳先到、题目后渲染"的场景。
+    setTimeout(function () {
+      var qs = [
+        ['第 1 题', '老师讲解是否清晰易懂？'],
+        ['第 2 题', '课程内容的难度是否合适？'],
+        ['第 3 题', '课堂互动与答疑是否充分？'],
+        ['第 4 题', '作业批改与反馈是否及时？'],
+        ['第 5 题', '你对本课程的整体满意度是？'],
+      ];
+      var html = '';
+      qs.forEach(function (q, i) {
+        var n = i + 1;
+        html += '<fieldset id="q' + n + '"><legend>' + q[0] + '　' + q[1] + '</legend>' +
+          '<label><input type="radio" name="q' + n + '" value="a"> 非常认同</label>' +
+          '<label><input type="radio" name="q' + n + '" value="b"> 认同</label>' +
+          '<label><input type="radio" name="q' + n + '" value="c"> 一般</label>' +
+          '<label><input type="radio" name="q' + n + '" value="d"> 不认同</label>' +
+          '</fieldset>';
+      });
+      html += '<button id="submitSurvey" type="button">提交评价</button>';
+      document.getElementById('loading').style.display = 'none';
+      document.getElementById('qs').innerHTML = html;
+    }, 2500);
+  </script>
+</body>
+</html>

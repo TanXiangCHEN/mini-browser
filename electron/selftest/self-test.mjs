@@ -307,12 +307,26 @@ export async function selfTest(deps) {
       // 测内容实际右边界（em 是 LOCAL-FIRST SCHOLAR，曾被 caption buttons 盖住），
       // 容器盒子本身仍撑满 panel-body，不能拿盒子右边界判遮挡。
       const re = em.getBoundingClientRect(), rs = scale.getBoundingClientRect();
+      // 自绘窗口键（L10 起 titleBarOverlay:false）：抬头/刻度须避开键区，且三键必须可点。
+      // 旧 WCO 模式下无这些 DOM 节点，退化为只测让位后的右边界对齐。
+      const ctlIds = ['winMin', 'winMax', 'winClose'];
+      const ctls = ctlIds.map((id) => document.getElementById(id)).filter(Boolean);
+      const keyLeft = ctls.length ? Math.min(...ctls.map((b) => b.getBoundingClientRect().left)) : Infinity;
+      const keyHits = ctls.map((b) => {
+        const r = b.getBoundingClientRect();
+        const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+        return !!(hit && b.contains(hit));
+      });
       return {
         idxPadRight: parseFloat(ci.paddingRight) || 0,
         scaleRight: parseFloat(cs.right) || 0,
         emRight: Math.round(re.right),
         scaleRightEdge: Math.round(rs.right),
         winW: window.innerWidth,
+        keyLeft: Math.round(keyLeft),
+        keyCount: ctls.length,
+        keysReachable: keyHits.every(Boolean),
+        keyHits,
       };
     })()`);
     const swShot = process.env.OMNIBOX_SCHOLAR_SHOT;
@@ -325,7 +339,7 @@ export async function selfTest(deps) {
     // 就会被这里抓住，不再靠人肉「记得」写让位。用临时元素把 --wco-caption-w 解析成像素宽度。
     const captionProbe = await deps.win.webContents.executeJavaScript(`(() => {
       const probe = document.createElement('div');
-      probe.style.cssText = 'position:fixed;top:-9999px;left:0;width:var(--wco-caption-w);height:1px;pointer-events:none;';
+      probe.style.cssText = 'position:fixed;top:-9999px;left:0;width:calc(var(--wco-caption-w) + var(--winctl-safe-w));height:1px;pointer-events:none;';
       document.body.appendChild(probe);
       const captionW = probe.getBoundingClientRect().width;
       probe.remove();
@@ -353,19 +367,26 @@ export async function selfTest(deps) {
     await deps.win.webContents.executeJavaScript(`closeDrawer()`);
     if (swProbe.missing) log("学术面板抬头让位：FAIL · 抬头节点缺失");
     else {
-      const okPad = swProbe.idxPadRight > 0;
-      const okScale = swProbe.scaleRight > 0;
-      // 抬头文字与右侧刻度须同处一条让位后的右边界（对齐），且都落在窗口内。
+      // 不变量（兼容 WCO 系统键 / L10 自绘键双模）：
+      //  1) 抬头与刻度已让位（padding/right > 0）；
+      //  2) 二者右边界对齐且都落在窗口内；
+      //  3) 自绘键存在时，右边界必须止于键区左侧，且三键中心命中自身（可点）。
+      const okPad = swProbe.idxPadRight > 0 && swProbe.scaleRight > 0;
       const okAligned =
         Math.abs(swProbe.emRight - swProbe.scaleRightEdge) <= 4 &&
         swProbe.emRight < swProbe.winW &&
         swProbe.scaleRightEdge < swProbe.winW;
+      const okKeys =
+        !swProbe.keyCount ||
+        (swProbe.emRight <= swProbe.keyLeft && swProbe.scaleRightEdge <= swProbe.keyLeft && swProbe.keysReachable);
+      const ok = okPad && okAligned && okKeys;
       log(
-        `学术面板抬头让位：${okPad && okScale && okAligned ? "OK" : "FAIL"} · ` +
+        `学术面板抬头让位：${ok ? "OK" : "FAIL"} · ` +
           `idxPad=${swProbe.idxPadRight} scaleRight=${swProbe.scaleRight} ` +
-          `emRight=${swProbe.emRight}/${swProbe.winW} scaleEdge=${swProbe.scaleRightEdge}/${swProbe.winW}`,
+          `emRight=${swProbe.emRight}/${swProbe.winW} scaleEdge=${swProbe.scaleRightEdge}/${swProbe.winW} ` +
+          `keyLeft=${swProbe.keyLeft} keysReachable=${swProbe.keysReachable}`,
       );
-      if (!okPad || !okScale || !okAligned) throw new Error("学术面板抬头未避开系统按钮区");
+      if (!ok) throw new Error("学术面板抬头未避开窗口控制键区");
     }
     log(
       `caption 安全区通用探针：captionW=${captionProbe.captionW} safeLeft=${captionProbe.safeLeft} ` +
@@ -2291,7 +2312,7 @@ export async function selfTest(deps) {
       if (!a.reduceMQ) throw new Error("prefers-reduced-motion 无法检测");
 
       // 标签组与垂直布局：自检结束立即还原，避免污染后面的多窗口断言
-      const groupLayout = await deps.win.webContents.executeJavaScript(`(() => {
+      const groupLayout = await deps.win.webContents.executeJavaScript(`(async () => {
         const out = {};
         try {
           const beforeLayout = state.settings.tabLayout;
@@ -2322,6 +2343,9 @@ export async function selfTest(deps) {
           out.restored = state.settings.tabLayout === beforeLayout &&
             !!document.querySelector('.app.vertical-tabs') === (beforeLayout === 'vertical');
           removeTabGroup(g.id);
+          // applyTabLayout/removeTabGroup 的 renderTabs 经 rAF 落地；等一帧再读 DOM，
+          // 否则同步读到旧组头会让 clean 时真时假（selftest 随机红灯）。
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           out.clean = state.groups.length === beforeGroups &&
             !document.querySelector('#tabStrip .tab-group');
           return JSON.stringify(out);

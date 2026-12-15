@@ -482,6 +482,8 @@
     },
     pulse: { x: -9999, y: -9999, t: 0, life: 0, power: 0, seed: 0 },
     afterglow: { x: -9999, y: -9999, t: 0, life: 0, power: 0 },
+    /* GS1 进入搜索：粒子 home 朝搜索方向（画布下缘）短暂偏移；画布内坐标，stop 清零 */
+    attract: { x: 0, y: 0, strength: 0, since: 0, until: 0 },
     hoverGlow: 0, // 指针速度驱动的局部亮度（帧间平滑）
     preset: 'climax',
     sparks: [], // 双相涟漪的临时火花（不参与 silk/dust 常驻粒子场）
@@ -1217,7 +1219,20 @@
   }
 
   /* ---------------- 主循环 ---------------- */
+  // V3 动效三档：关闭档直接停帧，且不自行重排（不引入逐帧循环之外的 rAF）。
+  // html[data-motion='off'] 由 app.js 的 applyUIPrefs() 落盘，默认 full 时此闸门恒为 false。
+  function motionOff() {
+    try {
+      return document.documentElement && document.documentElement.dataset.motion === 'off';
+    } catch (_) {
+      return false;
+    }
+  }
   function frame(now, once) {
+    if (!once && motionOff()) {
+      stop();
+      return;
+    }
     if (!once) S.raf = requestAnimationFrame(frame);
     var ctx = S.ctx;
     if (!ctx) return;
@@ -1340,6 +1355,17 @@
 
       var h = homeOf(p, ts);
       var k = p.kind === 'silk' ? CFG.spring : CFG.springLoose;
+
+      /* GS1 进入搜索：把 home 目标朝搜索方向（画布下缘）轻微牵引，随时间衰减。
+         只作用于丝粒子与右侧飞尘；不新增粒子、不改常驻 CFG；attract 未启用时零开销。 */
+      var at = S.attract;
+      if (at.strength > 0 && now < at.until && (p.kind === 'silk' || p.kind === 'dustR')) {
+        var decay = (at.until - now) / (at.until - at.since || 1);
+        if (decay > 1) decay = 1;
+        var pull = at.strength * decay;
+        h.y += (at.y - h.y) * pull;
+        h.x += (at.x - h.x) * pull * 0.45;
+      }
 
       /* 鼠标撕扯：斥力 + 局部弹簧松弛（被打散的粒子不会立刻归位） */
       if (mouseGain > 0.002) {
@@ -2000,7 +2026,7 @@
   function start() {
     if (S.raf) cancelAnimationFrame(S.raf);
     S.last = 0;
-    S.raf = hiddenNow() ? 0 : requestAnimationFrame(frame);
+    S.raf = hiddenNow() || motionOff() ? 0 : requestAnimationFrame(frame);
   }
   function stop() {
     if (S.raf) cancelAnimationFrame(S.raf);
@@ -2014,10 +2040,12 @@
     S.mouse.speed = 0;
     S.mouse.speedNorm = 0;
     S.sparks.length = 0;
+    S.attract.strength = 0;
+    S.attract.until = 0;
   }
   /** 起始页重新可见时恢复循环（不重建粒子场） */
   function resume() {
-    if (S.raf || !S.ctx || hiddenNow()) return;
+    if (S.raf || !S.ctx || hiddenNow() || motionOff()) return;
     S.last = 0;
     S.raf = requestAnimationFrame(frame);
   }
@@ -2166,6 +2194,67 @@
   window.__liquid = {
     initialized: function () {
       return !!S.ctx;
+    },
+    /* GS1 进入搜索：把粒子 home 朝画布内一点短暂牵引。
+       nx/ny 为 0–1 归一化画布坐标（ny=1 即下缘＝功能区方向）；ttl 毫秒。
+       仅浏览模式且非 reduced-motion 时生效；返回是否真的启动。 */
+    attractTo: function (nx, ny, strength, ttl) {
+      if (!S.ctx || !S.w || !S.h) return false;
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+      var x = Math.max(0, Math.min(1, Number(nx) || 0)) * S.w;
+      var y = Math.max(0, Math.min(1, Number(ny) || 0)) * S.h;
+      var st = Math.max(0, Math.min(0.5, Number(strength) || 0));
+      var life = Math.max(0, Math.min(3000, Number(ttl) || 0));
+      if (!st || !life) return false;
+      var now = performance.now();
+      S.attract.x = x;
+      S.attract.y = y;
+      S.attract.strength = st;
+      S.attract.since = now;
+      S.attract.until = now + life;
+      return true;
+    },
+    attractState: function () {
+      return {
+        x: Math.round(S.attract.x),
+        y: Math.round(S.attract.y),
+        strength: S.attract.strength,
+        remaining: Math.max(0, Math.round(S.attract.until - performance.now())),
+      };
+    },
+    /** GS1b 数学轨迹：沿弧长等分取样真实丝粒子，供跨图层飞行使用。
+     *  返回 count 枚有序采样 {x,y,tx,ty,tone,u}：
+     *   x/y 为粒子实时画布坐标（含 home 偏移与 attract 牵引后的实际位置），
+     *   tx/ty 为骨架在该弧长处的单位切线（脱离方向），
+     *   tone 为当前主题下该粒子经 toneOf 算出的真实色值，size 为粒子原始粒径。
+     *  只读取、不修改粒子状态；未初始化 / reduced-motion / 无可见丝粒子时返回空数组。 */
+    ribbonEmit: function (count) {
+      if (!S.ctx || !S.silks || !S.tones) return [];
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return [];
+      var n = Math.max(1, Math.min(120, Math.round(Number(count) || 0)));
+      var cand = [];
+      for (var i = 0; i < S.silks.length; i++) {
+        var ps = S.silks[i].parts;
+        for (var j = 0; j < ps.length; j++) {
+          var p = ps[j];
+          if (p.hidden) continue;
+          var sp = spineAt(p.sBase);
+          cand.push({ x: p.x, y: p.y, tx: sp.tx, ty: sp.ty, u: p.sBase, p: p });
+        }
+      }
+      if (!cand.length) return [];
+      cand.sort(function (a, b) { return a.u - b.u; }); // 弧长单调：波次沿丝带推进
+      var out = [];
+      for (var k = 0; k < n; k++) {
+        var idx = Math.round((k / (n - 1 || 1)) * (cand.length - 1));
+        var c = cand[idx];
+        out.push({
+          x: c.x, y: c.y, tx: c.tx, ty: c.ty, u: c.u,
+          tone: S.tones[toneOf(c.p, 0)] || S.tones[0],
+          size: c.p.size,
+        });
+      }
+      return out;
     },
     particleCount: function () {
       return S.parts.length;

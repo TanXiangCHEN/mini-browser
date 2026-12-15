@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "mini-browser-desktop": {
+      "command": "node",
+      "args": [
+        "C:/Users/<你的用户名>/AppData/Local/Programs/omnibox-queryparser/resources/app/electron/agent/mcp-server.mjs"
+      ]
+    }
+  }
+}

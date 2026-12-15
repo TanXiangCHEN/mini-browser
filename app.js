@@ -155,6 +155,51 @@ const SUSPECT_FAST_LOAD = 650;
 // 浏览历史最多保留的条数
 // 浏览历史上限：300 条在天天使用下大约只覆盖一周，提到 5000（UI 已按天分组，量不再是问题）
 const HISTORY_LIMIT = 5000;
+/* V2b 页面状态：读取时补默认 unread（旧数据天然兼容），不写盘迁移。
+   写入统一走 markPageStatus，关联键是当前活动标签 URL（用户已确认接受多标签误标风险）。 */
+const PAGE_STATUSES = ['unread', 'reading', 'summarized', 'cited', 'archived'];
+const PAGE_STATUS_LABEL = {
+  unread: '未读',
+  reading: '阅读中',
+  summarized: '已总结',
+  cited: '已引用',
+  archived: '已归档',
+};
+const normalizePageStatus = (s) => (PAGE_STATUSES.includes(s) ? s : 'unread');
+
+/* 配色主题：只换色板，不改深浅模式；id 必须与 app.css 的 [data-skin='...'] 一致。
+   设置页与起始页的圆点预览直接读这里的 sw1/sw2，新增配色只改这一处 + CSS 一段。 */
+const SKINS = {
+  default: { name: '原版', sw1: '#4da3ff', sw2: '#2ee6b6' },
+  argentina: { name: '阿根廷', sw1: '#74acdf', sw2: '#f6b40e' },
+  aurora: { name: '极光', sw1: '#35e0c8', sw2: '#7cc8ff' },
+  dusk: { name: '暮紫', sw1: '#a78bfa', sw2: '#ff8ab0' },
+  'aurora-page': { name: 'AURORA', sw1: '#4fa8ff', sw2: '#79e3ff' },
+  swiss: { name: '网格宣言', sw1: '#E03C31', sw2: '#1A1A1A' },
+  glitch: { name: '故障频道', sw1: '#00E5FF', sw2: '#FF2BD6' },
+  ink: { name: '留白帖', sw1: '#A63A2B', sw2: '#2B2B26' },
+  pixel: { name: '像素驿站', sw1: '#39FF14', sw2: '#FFB000' },
+  jelly: { name: '果冻泳池', sw1: '#7B5CFF', sw2: '#FF4FA3' },
+  moss: { name: '苔原呼吸', sw1: '#7FB685', sw2: '#D9A441' },
+  air: { name: '空气层', sw1: '#4C7DFF', sw2: '#8FE3FF' },
+  brass: { name: '黄铜弥撒', sw1: '#D4A94E', sw2: '#6E1F24' },
+  star: { name: '星轨观测站', sw1: '#8FD3FF', sw2: '#6C5CE7' },
+  neonfox: { name: '霓虹神狐', sw1: '#FF3CAC', sw2: '#00E5FF' },
+  magiclib: { name: '魔法书库', sw1: '#C9A24B', sw2: '#1F3A32' },
+  deepsea: { name: '深海回声', sw1: '#3FA9C9', sw2: '#FF8E8E' },
+  sakura: { name: '樱花通学路', sw1: '#FFC2D4', sw2: '#A9D8F5' },
+  pixelpub: { name: '像素勇者酒馆', sw1: '#6FCF4A', sw2: '#E8893A' },
+  bento: { name: '便当盒', sw1: '#D94728', sw2: '#1F7A63' },
+  glass: { name: '玻璃拟态', sw1: '#7DE9FF', sw2: '#8D8CFF' },
+  ainative: { name: 'AI 原生', sw1: '#4F4FD8', sw2: '#6F6A58' },
+  brutal: { name: '新粗野', sw1: '#FFE14D', sw2: '#FF4D3D' },
+  clay: { name: '黏土拟态', sw1: '#F58A9B', sw2: '#A8D8C8' },
+  materialyou: { name: '动态色彩', sw1: '#6750A4', sw2: '#7BD0C8' },
+  spatial: { name: '空间感', sw1: '#C6A8FF', sw2: '#74E0FF' },
+  editorial: { name: '编辑极简', sw1: '#C84630', sw2: '#1A1918' },
+  neon: { name: '暗黑霓虹', sw1: '#00F0FF', sw2: '#FF2BD6' },
+  motion: { name: '动效叙事', sw1: '#D8411F', sw2: '#335CFF' },
+};
 
 /* ==================== 2. 状态与持久化 ==================== */
 const state = {
@@ -164,6 +209,7 @@ const state = {
     engine: 'bing', // 默认搜索引擎
     openInNew: false, // 是否在新标签页打开链接（影响起始页/书签）
     theme: 'dark', // 主题：dark / light
+    skin: 'default', // 配色主题：default / argentina / aurora / dusk（与深浅正交）
     tabLayout: 'horizontal', // 标签栏布局：horizontal（顶部）/ vertical（左侧）
     customEngines: [], // 自定义搜索引擎：[{key,name,query,alias,icon}]
     grabberEnabled: false, // 资源拷贝开关（UI 缓存；真实值以主进程 userData/grabber.json 为准）
@@ -1449,6 +1495,7 @@ function loadState() {
   if (SEARCH_ENGINES[s.engine]) state.settings.engine = s.engine;
   if (typeof s.openInNew === 'boolean') state.settings.openInNew = s.openInNew;
   if (s.theme === 'light' || s.theme === 'dark') state.settings.theme = s.theme;
+  if (SKINS[s.skin]) state.settings.skin = s.skin;
   if (s.tabLayout === 'vertical' || s.tabLayout === 'horizontal')
     state.settings.tabLayout = s.tabLayout;
   if (typeof s.grabberEnabled === 'boolean') state.settings.grabberEnabled = s.grabberEnabled;
@@ -1520,6 +1567,7 @@ function loadState() {
           url: h.url,
           title: typeof h.title === 'string' && h.title ? h.title : hostOf(h.url),
           time: Number(h.time) || Date.now(),
+          status: normalizePageStatus(h.status), // 旧条目无字段 → unread，不写盘迁移
         }))
         .slice(0, HISTORY_LIMIT)
     : [];
@@ -2646,6 +2694,9 @@ function syncStage() {
   // 离开起始页立即停转粒子循环：不必等下一帧 frame() 命中 hidden 判断，
   // 否则切标签后仍会多跑一帧，且测试里 running() 会短暂为 true（时序 flake）。
   if (!isStart && window.__liquid && window.__liquid.stop) window.__liquid.stop();
+  // GS5-P13：离开起始页（切标签/打开网页）时清掉搜索引导描边层——fixed + BODY，
+  // 不随 startPage.hidden 隐藏，残留会浮在其他页面文字之上。
+  if (!isStart && typeof gs2ClearAll === 'function') gs2ClearAll();
 
   if (IS_KERNEL) {
     $('startPage').hidden = !isStart;
@@ -3143,10 +3194,23 @@ function hideFallback() {
  * 只清 sessionStorage 但历史里留着 URL 是假无痕。
  * 调用方要把当前标签的 incognito 标记透传进来。
  */
+/** V2b：按当前活动标签 URL 关联历史条目写状态；未命中或无有效 URL 时静默跳过（不外发、不新建条目）。 */
+function markPageStatus(status, url) {
+  if (!PAGE_STATUSES.includes(status)) return false;
+  const target =
+    url || (IS_ELECTRON && activeTab() ? activeTab().url || '' : '');
+  if (!target || !/^https?:\/\//i.test(target)) return false;
+  const entry = state.history.find((h) => h.url === target);
+  if (!entry) return false;
+  entry.status = status;
+  saveState();
+  return true;
+}
+
 function recordHistory(url, title, incognito) {
   if (incognito) return;
   state.history = state.history.filter((h) => h.url !== url);
-  state.history.unshift({ url, title: title || hostOf(url), time: Date.now() });
+  state.history.unshift({ url, title: title || hostOf(url), time: Date.now(), status: 'reading' });
   if (state.history.length > HISTORY_LIMIT) state.history.length = HISTORY_LIMIT;
   saveState();
 }
@@ -3187,6 +3251,7 @@ function navigateActiveUrl(url, title) {
 function submitAddress() {
   const raw = $('addrInput').value;
   if (handleScholarCommand(raw)) return;
+  recordUsage('search');
   const url = normalizeInput(raw);
   if (url) navigateActiveUrl(url);
 }
@@ -3862,6 +3927,84 @@ function renderFlagList() {
       </div>`;
     })
     .join('');
+}
+
+/** 模块使用频次：统计关闭时主进程内部直接跳过，调用方不需要判断开关状态。 */
+function recordUsage(module) {
+  try {
+    void window.omnibox?.statsHit?.(module)?.catch?.(() => {});
+  } catch {
+    /* 统计失败绝不影响主流程 */
+  }
+}
+
+/** 匿名使用统计：默认关闭；开关、端点与计数都在主进程本机文件里，设置面板每次重渲染都要重新绑定。 */
+function wireUsageStatsSettings() {
+  const toggle = $('usageStatsEnabled');
+  const stateEl = $('usageStatsState');
+  const endpoint = $('usageStatsEndpoint');
+  const clearBtn = $('usageStatsClearBtn');
+  if (!toggle || !stateEl || !endpoint) return;
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.statsStatus) {
+    toggle.disabled = true;
+    endpoint.disabled = true;
+    if (clearBtn) clearBtn.disabled = true;
+    stateEl.textContent = '仅桌面版可用';
+    return;
+  }
+  const reflect = (s) => {
+    toggle.checked = !!(s && s.enabled);
+    if (s && typeof s.endpoint === 'string') endpoint.value = s.endpoint;
+    if (!s) stateEl.textContent = '状态读取失败';
+    else if (!s.enabled) stateEl.textContent = '已关闭 · 零采集、零写盘、零外发';
+    else if (!s.hasEndpoint)
+      stateEl.textContent = `已开启 · 打开 ${s.opens || 0} 次 / 活跃 ${s.activeDayCount || 0} 天 · 未配端点（零外发）`;
+    else
+      stateEl.textContent = `已开启 · 打开 ${s.opens || 0} 次 / 活跃 ${s.activeDayCount || 0} 天 · 已上报 ${s.sentCount || 0} 次`;
+  };
+  const refresh = () =>
+    window.omnibox
+      .statsStatus()
+      .then(reflect)
+      .catch(() => reflect(null));
+  void refresh();
+  const save = async () => {
+    const s = await window.omnibox.statsConfigure({
+      enabled: toggle.checked,
+      endpoint: endpoint.value.trim(),
+    });
+    reflect(s);
+    toast(s && s.ok ? '统计设置已保存' : '保存失败：' + (s?.error || '未知错误'));
+  };
+  toggle.addEventListener('change', save);
+  const saveBtn = $('usageStatsSave');
+  if (saveBtn) saveBtn.addEventListener('click', save);
+  const flushBtn = $('usageStatsFlush');
+  if (flushBtn)
+    flushBtn.addEventListener('click', async () => {
+      flushBtn.disabled = true;
+      try {
+        const r = await window.omnibox.statsFlush();
+        await refresh();
+        toast(
+          r?.ok
+            ? r.skipped === 'disabled'
+              ? '统计未开启，未发送'
+              : r.skipped === 'no-endpoint'
+                ? '未配置端点，未发送'
+                : '已上报聚合数据'
+            : '上报失败：' + (r?.error || '未知错误'),
+        );
+      } finally {
+        flushBtn.disabled = false;
+      }
+    });
+  if (clearBtn)
+    clearBtn.addEventListener('click', async () => {
+      await window.omnibox.statsClear();
+      await refresh();
+      toast('本机统计已清空');
+    });
 }
 
 /** 设置面板每次重渲染都会重新绑控件；只作用于当前 body 中的节点。 */
@@ -4784,6 +4927,11 @@ function syncStartHud() {
   const el = page.querySelector('[data-hud="tabs"]');
   const next = String(state.tabs.length);
   if (el && el.textContent !== next) el.textContent = next;
+  const auEl = page.querySelector('[data-au-hud="tabs"]');
+  if (auEl && auEl.textContent !== next) auEl.textContent = next;
+  for (const tsEl of page.querySelectorAll('[data-ts-hud="tabs"]')) {
+    if (tsEl.textContent !== next) tsEl.textContent = next;
+  }
 }
 
 /** 起始页视图模式：ai（默认，一屏）/ browse（液态首屏 + 功能区）/ workbench（工作台）。
@@ -4803,6 +4951,54 @@ function readStartView() {
   } catch (_) {
     return 'ai';
   }
+}
+
+/* ===== V3 设备级 UI 偏好：动效三档 + 品牌/效率双态 =====
+ * 与档案快照无关，照 START_VIEW_KEY 先例：都不进 startPageSig，
+ * 读写只走 localStorage，切换时就地改 html/page 的 data 属性、不重建 DOM。 */
+const MOTION_KEY = 'mini-browser.motion.v1';
+const MOTION_LEVELS = Object.freeze(['full', 'lite', 'off']);
+const VIBE_KEY = 'mini-browser.vibe.v1';
+const VIBES = Object.freeze(['brand', 'focus']);
+function readMotionLevel() {
+  try {
+    const saved = localStorage.getItem(MOTION_KEY);
+    return MOTION_LEVELS.includes(saved) ? saved : 'full';
+  } catch (_) {
+    return 'full';
+  }
+}
+function readVibe() {
+  try {
+    const saved = localStorage.getItem(VIBE_KEY);
+    return VIBES.includes(saved) ? saved : 'brand';
+  } catch (_) {
+    return 'brand';
+  }
+}
+/** 把三档/双态落到根元素与起始页；液态场读 html[data-motion='off'] 自行停帧。 */
+function applyUIPrefs() {
+  const motion = readMotionLevel();
+  const vibe = readVibe();
+  const root = document.documentElement;
+  root.dataset.motion = motion;
+  root.dataset.vibe = vibe;
+  const page = $('startPage');
+  if (page) page.dataset.vibe = vibe;
+}
+function setMotionLevel(next) {
+  if (!MOTION_LEVELS.includes(next)) return;
+  try { localStorage.setItem(MOTION_KEY, next); } catch (_) {}
+  applyUIPrefs();
+  // 关闭档立即停帧，不等下一帧的 frame() 闸门（切档当下就省电，也避免同步回读误判）
+  if (next === 'off' && window.__liquid && typeof window.__liquid.stop === 'function') {
+    window.__liquid.stop();
+  }
+}
+function setVibe(next) {
+  if (!VIBES.includes(next)) return;
+  try { localStorage.setItem(VIBE_KEY, next); } catch (_) {}
+  applyUIPrefs();
 }
 let viewSwitchTimer = 0;
 /** 三态胶囊：渐变滑块滑到当前按钮下方并同步选中态。点击瞬间即触发，不等内容区动画。 */
@@ -4930,6 +5126,9 @@ function applyStartView(view, animate) {
     viewSwitchTimer = 0;
     page.dataset.view = next;
     clearPaneInline();
+    // GS5-P13：离开浏览视图时清掉搜索引导的描边/粒子层。这些节点 fixed + append 到 body，
+    // 不随 [data-view-pane] 切换隐藏，不清理会浮在 AI/工作台内容上（切页文字跟随）。
+    if (next !== 'browse' && typeof gs2ClearAll === 'function') gs2ClearAll();
     try {
       localStorage.setItem(START_VIEW_KEY, next);
     } catch (_) {}
@@ -4980,6 +5179,1264 @@ function applyStartView(view, animate) {
   }
 }
 
+
+/* ==================== AURORA 整页主题（起始页） ==================== */
+/* 与配色皮肤不同，AURORA 是「整页」：选中时铺一层整页版面，
+   原来的 AI 首屏 / 液态雕塑 / 工作台全部保留但不可见（visibility:hidden），
+   所以切走主题不需要重建任何 DOM。 */
+let auroraClockTimer = 0;
+let auroraKeyBound = false;
+
+function auroraGreeting(hour) {
+  if (hour < 5) return '夜深了，早点休息。';
+  if (hour < 9) return '早上好，欢迎回来。';
+  if (hour < 12) return '上午好，慢慢来。';
+  if (hour < 14) return '中午好，歇一会儿。';
+  if (hour < 18) return '下午好，继续向前。';
+  if (hour < 23) return '晚上好，欢迎回来。';
+  return '夜深了，早点休息。';
+}
+
+/** AURORA 版面：全部数据来自 state（本机），不请求外部接口 */
+/** 整页主题头部统一导航胶囊：退出当前整页皮肤 → AI 模式 / 工作台 / 默认主页。
+ *  整页皮肤以独立 DOM 盖在常规起始页之上，模式切换条被 CSS 隐藏，
+ *  故每个整页主题都要有这三个入口；cls 传各自胶囊样式类以套用主题视觉。
+ *  data-ts-view 统一走 bindThemeStarts 的 page 级事件代理（含 AURORA）。 */
+function themeNavPills(cls = 'skin8-pill') {
+  return `<button class="${cls}" type="button" data-ts-view="ai" title="进入 AI 模式（退出当前整页主题）">AI 模式</button>` +
+    `<button class="${cls}" type="button" data-ts-view="workbench" title="进入工作台（退出当前整页主题）">工作台</button>` +
+    `<button class="${cls}" type="button" data-ts-view="home" title="返回默认主页（退出当前整页主题）">默认主页</button>`;
+}
+
+function auroraStartHtml() {
+  const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
+  const shortcuts = (Array.isArray(state.shortcuts) ? state.shortcuts : []).slice(0, 8);
+  const cards = shortcuts.map((s) => {
+    const host = hostOf(s.url);
+    const letter = letterFor(s.title || host || '?');
+    return `<button class="au__card" type="button" data-au-url="${escapeHtml(s.url)}" title="${escapeHtml(s.title)} · ${escapeHtml(s.url)}">
+      <span class="au__ico" aria-hidden="true">${escapeHtml(letter)}</span>
+      <span class="au__card-main">
+        <span class="au__card-t">${escapeHtml(s.title)}</span>
+        <span class="au__card-u">${escapeHtml(host)}</span>
+      </span>
+      <svg class="au__go" viewBox="0 0 20 20" aria-hidden="true"><path d="M6.2 13.8 13.8 6.2M7.4 6.2h6.4v6.4"/></svg>
+    </button>`;
+  }).join('');
+  const skinName = (SKINS[state.settings.skin] || SKINS.default).name;
+  const cardCount = String(shortcuts.length).padStart(2, '0');
+  return `
+  <div class="au" id="auroraStart">
+    <div class="au__bg" aria-hidden="true">
+      <i class="au__blob au__blob--a"></i>
+      <i class="au__blob au__blob--b"></i>
+      <i class="au__blob au__blob--c"></i>
+      <i class="au__grid"></i>
+    </div>
+    <header class="au__top">
+      <div class="au__brand">
+        <span class="au__mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c5 0 9 2.6 9 5.4 0 2.5-3.6 4.2-9 4.2S3 10.9 3 8.4C3 5.6 7 3 12 3Z"/><path d="M3.6 14.6c2.4 2.6 5.4 4 8.4 4s6-1.4 8.4-4"/></svg></span>
+        <span class="au__word">AURORA<small>START PAGE</small></span>
+      </div>
+      <div class="au__badge"><i></i>本地优先<span>｜</span>不上传 · 不追踪</div>
+      <div class="au__acts">
+        ${themeNavPills('au__ghost')}
+        <button class="au__ghost" id="auSkin" type="button">配色 · ${escapeHtml(skinName)}</button>
+        <button class="au__ghost" id="auSettings" type="button">设置</button>
+      </div>
+    </header>
+    <main class="au__main">
+      <div class="au__hero">
+        <section class="au__left">
+          <p class="au__date"><span id="auDate">—</span><b></b><span>本地 · UTC+8</span></p>
+          <div class="au__clock"><span id="auClock">--:--</span><em id="auSec">00</em></div>
+          <h1 class="au__hello" id="auGreet">晚上好，欢迎回来。</h1>
+          <p class="au__lede">把搜索、常用站点和一点灵感，收进同一个入口。<br>页面很安静，信息很准确，剩下的时间留给重要的事。</p>
+          <form class="au__search" id="auForm" autocomplete="off">
+            <span class="au__engine" aria-hidden="true"><i></i>${escapeHtml(engine.name)}<svg viewBox="0 0 12 12"><path d="m3 4.6 3 3 3-3"/></svg></span>
+            <i class="au__div" aria-hidden="true"></i>
+            <input id="auInput" type="text" spellcheck="false" placeholder="搜索，或输入网址…" aria-label="搜索或输入网址" />
+            <kbd class="au__kbd" aria-hidden="true">Enter</kbd>
+            <button class="au__submit" type="submit" aria-label="搜索">
+              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M6.6 5h8.4v8.4"/></svg>
+            </button>
+          </form>
+          <p class="au__hint"><kbd>/</kbd> 聚焦搜索 <b>·</b> 直接输入网址也能打开</p>
+        </section>
+        <aside class="au__today" aria-label="今日概览">
+          <div class="au__today-head"><span>TODAY / 今日</span><i><b></b>LIVE</i></div>
+          <div class="au__rows">
+            <div class="au__row"><span>标签</span><b data-au-hud="tabs">${state.tabs.length}</b></div>
+            <div class="au__row"><span>书签</span><b>${state.bookmarks.length}</b></div>
+            <div class="au__row"><span>历史</span><b>${state.history.length}</b></div>
+            <div class="au__row"><span>引擎</span><b>${escapeHtml(engine.name)}</b></div>
+          </div>
+          <p class="au__quote">“ 慢一点，也是在前进。 ”</p>
+        </aside>
+      </div>
+      <section class="au__quick">
+        <div class="au__quick-head">
+          <div><i>01 / QUICK ACCESS</i><h2>常用站点</h2></div>
+          <span>${cardCount} CARDS</span>
+        </div>
+        <div class="au__cards">${cards || '<p class="au__empty">还没有常用站点，在设置里加几个吧。</p>'}</div>
+      </section>
+    </main>
+    <footer class="au__foot"><span>AURORA · 本地优先</span><span>输入不上传 · 浏览不追踪</span></footer>
+  </div>`;
+}
+
+function auroraTick() {
+  const clock = document.getElementById('auClock');
+  if (!clock) return;
+  const d = new Date();
+  clock.textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+  const secEl = document.getElementById('auSec');
+  if (secEl) secEl.textContent = String(d.getSeconds()).padStart(2, '0');
+  const dateEl = document.getElementById('auDate');
+  if (dateEl) {
+    const wk = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
+    dateEl.textContent = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · ${wk}`;
+  }
+  const greetEl = document.getElementById('auGreet');
+  if (greetEl) greetEl.textContent = auroraGreeting(d.getHours());
+}
+
+function bindAuroraStart(page) {
+  const au = page.querySelector('#auroraStart');
+  if (!au) return;
+  const form = au.querySelector('#auForm');
+  const input = au.querySelector('#auInput');
+  if (form && input) {
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = input.value.trim();
+      if (!raw) return;
+      const url = normalizeInput(raw);
+      if (url) navigateActiveUrl(url);
+    });
+    if (!auroraKeyBound) {
+      auroraKeyBound = true;
+      // 「/」聚焦搜索，和多数起始页一致；输入框里不重复触发
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (document.documentElement.dataset.skin !== 'aurora-page') return;
+        const el = document.getElementById('auInput');
+        if (!el) return;
+        const tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
+        e.preventDefault();
+        el.focus();
+      });
+    }
+  }
+  au.querySelectorAll('[data-au-url]').forEach((btn) => {
+    btn.addEventListener('click', () => navigateActiveUrl(btn.dataset.auUrl));
+  });
+  au.querySelector('#auSkin')?.addEventListener('click', () => {
+    const keys = Object.keys(SKINS);
+    const idx = keys.indexOf(state.settings.skin);
+    applySkin(keys[(idx + 1) % keys.length], { save: true });
+  });
+  au.querySelector('#auSettings')?.addEventListener('click', () => openDrawer('settings'));
+  auroraTick();
+  if (auroraClockTimer) clearInterval(auroraClockTimer);
+  auroraClockTimer = setInterval(auroraTick, 1000);
+}
+
+
+/* SKIN8-JS-BEGIN */
+/* ==================== 8 套整页主题 · 页面与交互 ====================
+   与 AURORA 同一套「覆盖层」做法：8 个 .skin8-page 常驻 DOM，
+   只由 html[data-skin] 控制显示，切换不重建、不重跑粒子场。
+   每套版式独立，共用同一组 data-ts-* 事件代理。 */
+const TS_SKINS = ['swiss', 'glitch', 'ink', 'pixel', 'jelly', 'moss', 'air', 'brass'];
+let tsClockTimer = 0;
+let tsKeyBound = false;
+
+function tsSiteData(n = 6) {
+  return (Array.isArray(state.shortcuts) ? state.shortcuts : []).slice(0, n).map((s, i) => {
+    const host = hostOf(s.url);
+    return {
+      i: String(i + 1).padStart(2, '0'),
+      title: s.title || host || '未命名',
+      url: s.url,
+      host,
+      letter: letterFor(s.title || host || '?'),
+    };
+  });
+}
+
+function tsSitesSwiss(sites) {
+  return sites.map((s) => `<button class="sw8-row" type="button" data-ts-url="${escapeHtml(s.url)}">
+    <span class="sw8-idx">${s.i}</span><span class="sw8-name">${escapeHtml(s.title)}</span>
+    <span class="sw8-host">${escapeHtml(s.host)}</span><span class="sw8-arrow">↗</span></button>`).join('');
+}
+function tsSitesGlitch(sites) {
+  return sites.map((s) => `<button class="gl8-node" type="button" data-ts-url="${escapeHtml(s.url)}">
+    <span class="gl8-node-id">CH ${s.i}</span><b>${escapeHtml(s.title)}</b><small>${escapeHtml(s.host)}</small>
+    <i class="gl8-node-bar"></i></button>`).join('');
+}
+function tsSitesInk(sites) {
+  return sites.map((s) => `<button class="ik8-link" type="button" data-ts-url="${escapeHtml(s.url)}">
+    <span class="ik8-no">${s.i}</span><b>${escapeHtml(s.title)}</b><em>${escapeHtml(s.host)}</em></button>`).join('');
+}
+function tsSitesPixel(sites) {
+  return sites.map((s) => `<button class="px8-cart" type="button" data-ts-url="${escapeHtml(s.url)}">
+    <span class="px8-cart-top">${s.i}</span><b>${escapeHtml(s.title)}</b><small>${escapeHtml(s.host)}</small></button>`).join('');
+}
+function tsSitesJelly(sites) {
+  return sites.map((s, i) => `<button class="jl8-card jl8-c${(i % 3) + 1}" type="button" data-ts-url="${escapeHtml(s.url)}">
+    <span class="jl8-chip">${escapeHtml(s.letter)}</span><b>${escapeHtml(s.title)}</b>
+    <small>${escapeHtml(s.host)}</small><span class="jl8-arrow">→</span></button>`).join('');
+}
+function tsSitesMoss(sites) {
+  return sites.map((s) => `<button class="ms8-leaf" type="button" data-ts-url="${escapeHtml(s.url)}">
+    <span class="ms8-dot">${escapeHtml(s.letter)}</span><b>${escapeHtml(s.title)}</b>
+    <small>${escapeHtml(s.host)}</small></button>`).join('');
+}
+function tsSitesAir(sites) {
+  return sites.map((s) => `<button class="ar8-tile" type="button" data-ts-url="${escapeHtml(s.url)}">
+    <span class="ar8-fav">${escapeHtml(s.letter)}</span><b>${escapeHtml(s.title)}</b>
+    <small>${escapeHtml(s.host)}</small></button>`).join('');
+}
+function tsSitesBrass(sites) {
+  return sites.map((s) => `<button class="br8-coin" type="button" data-ts-url="${escapeHtml(s.url)}">
+    <span class="br8-ring"><i>${escapeHtml(s.letter)}</i></span><b>${escapeHtml(s.title)}</b>
+    <small>${escapeHtml(s.host)}</small></button>`).join('');
+}
+
+function tsPill(label, attr) {
+  return `<button class="skin8-pill" type="button" ${attr}>${label}</button>`;
+}
+
+function themeStartHtml() {
+  const sites = tsSiteData(6);
+  const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
+  const skinName = (SKINS[state.settings.skin] || SKINS.default).name;
+  const pillSkin = `<button class="skin8-pill" type="button" data-ts-skin>配色 · ${escapeHtml(skinName)}</button>`;
+  const pillNav = themeNavPills();
+  const pillSettings = `<button class="skin8-pill" type="button" data-ts-settings>设置</button>`;
+  const pillBookmarks = `<button class="skin8-pill" type="button" data-ts-bookmarks>书签</button>`;
+  const count = String(sites.length).padStart(2, '0');
+
+  return `
+  <!-- 01 · 网格宣言 -->
+  <div class="skin8-page sw8-page" data-ts="swiss">
+    <div class="sw8-grid" aria-hidden="true"></div>
+    <div class="sw8-rule" aria-hidden="true"></div>
+    <header class="sw8-top">
+      <div class="sw8-brand">MINI<span>BROWSER</span></div>
+      <div class="sw8-topmeta"><span>START PAGE</span><b>01</b><em>LOCAL ENGINE</em></div>
+      <div class="sw8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="sw8-main">
+      <aside class="sw8-index" aria-hidden="true"><span>01</span><i></i><span>08</span><em>INDEX</em></aside>
+      <section class="sw8-lead">
+        <p class="sw8-kicker">A BROWSER THAT GETS OUT OF THE WAY</p>
+        <h1>EVERYTHING<br><em>NEED,</em><br>ANSWERED.</h1>
+        <p class="sw8-sub">本地引擎先分流：直达、搜索、本地、命令、站内。答案再交到你手上。</p>
+        <div class="sw8-clock"><b data-ts-time>--:--</b><span data-ts-date>—</span></div>
+      </section>
+      <section class="sw8-searchbox">
+        <span class="sw8-no">01 / SEARCH</span>
+        <form class="sw8-form" data-ts-form autocomplete="off">
+          <input data-ts-input type="text" spellcheck="false" placeholder="输入网址，或搜索词" aria-label="搜索或输入网址">
+          <button type="submit">ENTER ↗</button>
+        </form>
+        <p class="sw8-hint">引擎 · ${escapeHtml(engine.name)} · 直接输入网址也可打开</p>
+      </section>
+      <section class="sw8-sites">
+        <header><span>02 / QUICK ACCESS</span><b>${count} ENTRIES</b></header>
+        <div class="sw8-list">${tsSitesSwiss(sites)}</div>
+      </section>
+      <div class="sw8-footnote"><span>MINI BROWSER / LOCAL FIRST</span><span>不上传 · 不追踪</span></div>
+    </main>
+  </div>
+
+  <!-- 02 · 故障频道 -->
+  <div class="skin8-page gl8-page" data-ts="glitch">
+    <div class="gl8-scan" aria-hidden="true"></div><div class="gl8-noise" aria-hidden="true"></div>
+    <header class="gl8-top">
+      <div class="gl8-logo">MINI<span>//OS</span></div>
+      <div class="gl8-live"><i></i>CH-08 · SIGNAL LOCKED</div>
+      <div class="gl8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="gl8-main">
+      <section class="gl8-left">
+        <p class="gl8-kicker">&gt; BOOT SEQUENCE COMPLETE</p>
+        <h1 class="gl8-title" data-text="CONNECT TO THE WEB">CONNECT<br>TO THE<br>WEB<span class="gl8-caret">_</span></h1>
+        <p class="gl8-sub">本地引擎 · 零上传 · 5 种分流。信号只在这台机器上解码。</p>
+        <form class="gl8-form" data-ts-form autocomplete="off">
+          <span class="gl8-prompt">$</span>
+          <input data-ts-input type="text" spellcheck="false" placeholder="输入命令 / 网址 / 关键词" aria-label="搜索或输入网址">
+          <button type="submit">EXEC</button>
+        </form>
+        <p class="gl8-hint">[ / ] FOCUS · [ENTER] EXECUTE · ENGINE: ${escapeHtml(engine.name).toUpperCase()}</p>
+      </section>
+      <aside class="gl8-side">
+        <div class="gl8-stat"><span>SIGNAL</span><b>98.2%</b><i><u></u></i></div>
+        <div class="gl8-readout">
+          <div><span>TABS</span><b data-ts-hud="tabs">${state.tabs.length}</b></div>
+          <div><span>BOOKMARKS</span><b>${state.bookmarks.length}</b></div>
+          <div><span>HISTORY</span><b>${state.history.length}</b></div>
+          <div><span>ENGINE</span><b>${escapeHtml(engine.name)}</b></div>
+        </div>
+        <div class="gl8-log"><p>&gt; local engine online</p><p>&gt; telemetry: none</p><p>&gt; awaiting input<span class="gl8-blink">_</span></p></div>
+      </aside>
+    </main>
+    <section class="gl8-nodes">
+      <header><span>CHANNEL INDEX</span><b>${count} NODES</b></header>
+      <div class="gl8-nodegrid">${tsSitesGlitch(sites)}</div>
+    </section>
+    <footer class="gl8-foot"><span>GLITCH CHANNEL · LOCAL FIRST</span><span>NO TRACKING / NO UPLOAD</span></footer>
+  </div>
+
+  <!-- 03 · 留白帖 -->
+  <div class="skin8-page ik8-page" data-ts="ink">
+    <div class="ik8-wash" aria-hidden="true"></div><div class="ik8-grain" aria-hidden="true"></div>
+    <header class="ik8-top">
+      <div class="ik8-brand">留白帖<small>BLANK SCROLL</small></div>
+      <div class="ik8-season">二〇二六 · 冬</div>
+      <div class="ik8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="ik8-main">
+      <div class="ik8-vertical" aria-hidden="true">留白</div>
+      <section class="ik8-lead">
+        <p class="ik8-kicker">MINI BROWSER · 本地优先</p>
+        <h1>留白，<br><em>才能看见。</em></h1>
+        <p class="ik8-sub">把噪音关在纸外。搜索、书签与历史，都只留在这台机器上。</p>
+      </section>
+      <div class="ik8-searchwrap">
+        <form class="ik8-form" data-ts-form autocomplete="off">
+          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或写下网址" aria-label="搜索或输入网址">
+          <button type="submit">搜</button>
+        </form>
+        <span class="ik8-seal" aria-hidden="true">印</span>
+      </div>
+      <div class="ik8-links">${tsSitesInk(sites)}</div>
+      <aside class="ik8-note">
+        <b data-ts-time>--:--</b><span data-ts-date>—</span>
+        <p>“ 少一点，反而更清楚。 ”</p>
+        <small>引擎 · ${escapeHtml(engine.name)}</small>
+      </aside>
+    </main>
+    <footer class="ik8-foot"><span>BLANK SCROLL · 只留白，不留痕</span><span>本机处理 · 零上传</span></footer>
+  </div>
+
+  <!-- 04 · 像素驿站 -->
+  <div class="skin8-page px8-page" data-ts="pixel">
+    <div class="px8-grid" aria-hidden="true"></div>
+    <header class="px8-top">
+      <div class="px8-logo">PIXEL DEPOT</div>
+      <div class="px8-live">&#9679; ONLINE</div>
+      <div class="px8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="px8-main">
+      <div class="px8-crt">
+        <div class="px8-bezel">
+          <div class="px8-screen">
+            <div class="px8-scan" aria-hidden="true"></div>
+            <p class="px8-kicker">MINI-OS / INSERT COIN</p>
+            <h1>PRESS START<br>TO BROWSE</h1>
+            <form class="px8-form" data-ts-form autocomplete="off">
+              <span>&gt;</span><input data-ts-input type="text" spellcheck="false" placeholder="TYPE URL OR QUERY" aria-label="搜索或输入网址"><button type="submit">GO</button>
+            </form>
+            <div class="px8-menu"><p>1 PLAYER · LOCAL ENGINE</p><p>2 PLAYER · PRIVATE WINDOW</p><p>HI-SCORE 000000</p></div>
+            <div class="px8-status"><span>TABS <b data-ts-hud="tabs">${state.tabs.length}</b></span><span>BOOKMARKS ${state.bookmarks.length}</span><span>HISTORY ${state.history.length}</span></div>
+          </div>
+        </div>
+        <p class="px8-crtcap">640 × 360 · CRT SAFE AREA</p>
+      </div>
+      <section class="px8-carts">
+        <header><span>SELECT CARTRIDGE</span><b>${count}</b></header>
+        <div class="px8-cartgrid">${tsSitesPixel(sites)}</div>
+      </section>
+    </main>
+    <footer class="px8-foot"><span>PIXEL DEPOT · 8-BIT LOCAL</span><span>NO CLOUD / NO SAVE STATE</span></footer>
+  </div>
+
+  <!-- 05 · 果冻泳池 -->
+  <div class="skin8-page jl8-page" data-ts="jelly">
+    <div class="jl8-shapes" aria-hidden="true">
+      <span class="jl8-shape jl8-s1"></span><span class="jl8-shape jl8-s2"></span>
+      <span class="jl8-shape jl8-s3"></span><span class="jl8-shape jl8-s4"></span>
+      <svg class="jl8-squiggle" viewBox="0 0 120 60"><path d="M4 40c12-34 22 18 34-8s22 26 34 0 22 14 34-14 14-2 10-12"/></svg>
+    </div>
+    <header class="jl8-top">
+      <div class="jl8-brand"><span>JELLY</span> POOL</div>
+      <div class="jl8-tag">MINI® / SOFT EDITION</div>
+      <div class="jl8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="jl8-main">
+      <section class="jl8-hero"><span class="jl8-sticker">MINI®</span><h1>JELLY<br>POOL</h1><p>搜索是甜的，颜色是亮的，数据是自己的。</p></section>
+      <form class="jl8-form" data-ts-form autocomplete="off">
+        <input data-ts-input type="text" spellcheck="false" placeholder="搜点什么，甜一点" aria-label="搜索或输入网址">
+        <button type="submit">GO</button>
+      </form>
+      <div class="jl8-note"><span data-ts-time>--:--</span><span data-ts-date>—</span><small>ENGINE · ${escapeHtml(engine.name)}</small></div>
+      <section class="jl8-cards">${tsSitesJelly(sites)}</section>
+    </main>
+    <footer class="jl8-foot"><span>JELLY POOL · LOCAL FIRST</span><span>SOFT / BRIGHT / YOURS</span></footer>
+  </div>
+
+  <!-- 06 · 苔原呼吸 -->
+  <div class="skin8-page ms8-page" data-ts="moss">
+    <div class="ms8-fog" aria-hidden="true"><i></i><i></i></div>
+    <header class="ms8-top">
+      <div class="ms8-brand"><span class="ms8-mark"></span>MOSS BREATH</div>
+      <div class="ms8-season">GROW SLOW / STAY LOCAL</div>
+      <div class="ms8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="ms8-main">
+      <section class="ms8-orbwrap"><div class="ms8-orb">
+        <span class="ms8-kicker">TAKE A DEEP BREATH</span>
+        <h1>苔原<br><em>呼吸</em></h1>
+        <p>让页面慢下来。搜索、站点与历史，像苔藓一样只长在本机。</p>
+        <form class="ms8-form" data-ts-form autocomplete="off">
+          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址"><button type="submit">→</button>
+        </form>
+        <div class="ms8-readout"><span>标签 <b data-ts-hud="tabs">${state.tabs.length}</b></span><span>书签 <b>${state.bookmarks.length}</b></span><span>历史 <b>${state.history.length}</b></span></div>
+      </div></section>
+      <aside class="ms8-side"><b data-ts-time>--:--</b><span data-ts-date>—</span><p>“ 慢一点，也是在前进。 ”</p><small>ENGINE · ${escapeHtml(engine.name)}</small></aside>
+      <section class="ms8-sites"><header><span>QUIET LINKS</span><b>${count}</b></header><div class="ms8-leaves">${tsSitesMoss(sites)}</div></section>
+    </main>
+    <footer class="ms8-foot"><span>MOSS BREATH · 本地优先</span><span>不采集 · 不外发</span></footer>
+  </div>
+
+  <!-- 07 · 空气层 -->
+  <div class="skin8-page ar8-page" data-ts="air">
+    <div class="ar8-bg" aria-hidden="true"><i class="ar8-sheet ar8-s1"></i><i class="ar8-sheet ar8-s2"></i><i class="ar8-sheet ar8-s3"></i><i class="ar8-orb"></i></div>
+    <header class="ar8-top">
+      <div class="ar8-brand">AIR LAYERS<small>SYSTEM ADAPTIVE</small></div>
+      <div class="ar8-topmeta">GLASS / LIGHT / LOCAL</div>
+      <div class="ar8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="ar8-main">
+      <section class="ar8-card">
+        <div class="ar8-clock"><b data-ts-time>--:--</b><span data-ts-date>—</span></div>
+        <p class="ar8-kicker">A CALMER SURFACE FOR THE WEB</p>
+        <h1>空气层</h1>
+        <p>把界面做成一层薄玻璃：背景透出来，内容浮上来，数据留在本机。</p>
+        <form class="ar8-form" data-ts-form autocomplete="off"><input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址"><button type="submit">→</button></form>
+        <div class="ar8-meta"><span>引擎 · ${escapeHtml(engine.name)}</span><span>标签 · <b data-ts-hud="tabs">${state.tabs.length}</b></span><span>跟随系统明暗</span></div>
+      </section>
+      <section class="ar8-tiles">${tsSitesAir(sites)}</section>
+      <aside class="ar8-note"><span>LOCAL FIRST</span><p>输入不上传，浏览不追踪。系统切换浅色 / 深色时，这一页会自己跟上。</p></aside>
+    </main>
+    <footer class="ar8-foot"><span>AIR LAYERS · 本地优先</span><span>GLASS / ADAPTIVE / PRIVATE</span></footer>
+  </div>
+
+  <!-- 08 · 黄铜弥撒 -->
+  <div class="skin8-page br8-page" data-ts="brass">
+    <div class="br8-vignette" aria-hidden="true"></div>
+    <i class="br8-gear br8-g1" aria-hidden="true"></i><i class="br8-gear br8-g2" aria-hidden="true"></i>
+    <i class="br8-gear br8-g3" aria-hidden="true"></i><i class="br8-gear br8-g4" aria-hidden="true"></i>
+    <header class="br8-top">
+      <div class="br8-brand">BRASS MASS<small>ORDO LOCALIS</small></div>
+      <div class="br8-topmeta">ANNO MMXXVI · CANDLELIGHT</div>
+      <div class="br8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="br8-main">
+      <section class="br8-altar"><div class="br8-arch">
+        <span class="br8-kicker">MINI BROWSER · 本机圣所</span>
+        <h1>BRASS<br><em>MASS</em></h1>
+        <p>在烛光与黄铜之间打开网页。所有输入只留在本机。</p>
+        <form class="br8-form" data-ts-form autocomplete="off"><input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址"><button type="submit">→</button></form>
+        <div class="br8-meta"><span>ENGINE · ${escapeHtml(engine.name)}</span><span>TABS · <b data-ts-hud="tabs">${state.tabs.length}</b></span></div>
+      </div></section>
+      <section class="br8-coins"><header><span>RELIQUARY</span><b>${count}</b></header><div class="br8-coingrid">${tsSitesBrass(sites)}</div></section>
+      <aside class="br8-side"><b data-ts-time>--:--</b><span data-ts-date>—</span><p>“ 光在铜上，路在本机。 ”</p></aside>
+    </main>
+    <footer class="br8-foot"><span>BRASS MASS · LOCAL FIRST</span><span>NO UPLOAD / NO TRACE</span></footer>
+  </div>`;
+}
+
+function tsGreeting(h) {
+  if (h < 5) return '夜深了，早点休息。';
+  if (h < 9) return '早上好，慢慢开始。';
+  if (h < 12) return '上午好，先做重要的事。';
+  if (h < 14) return '中午好，记得歇一会儿。';
+  if (h < 19) return '下午好，继续推进。';
+  if (h < 23) return '晚上好，收一收今天。';
+  return '夜深了，早点休息。';
+}
+
+function themeTick() {
+  const d = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const wk = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
+  const date = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · ${wk}`;
+  for (const el of document.querySelectorAll('[data-ts-time]')) {
+    if (el.textContent !== `${hh}:${mm}`) el.textContent = `${hh}:${mm}`;
+  }
+  for (const el of document.querySelectorAll('[data-ts-date]')) {
+    if (el.textContent !== date) el.textContent = date;
+  }
+  for (const el of document.querySelectorAll('[data-ts-greet]')) {
+    const next = tsGreeting(d.getHours());
+    if (el.textContent !== next) el.textContent = next;
+  }
+}
+
+function bindThemeStarts(page) {
+  if (!page.querySelector('.skin8-page')) return;
+  if (!page.dataset.tsBound) {
+    page.dataset.tsBound = '1';
+  page.addEventListener('submit', (e) => {
+    const form = e.target.closest('[data-ts-form]');
+    if (!form) return;
+    e.preventDefault();
+    const input = form.querySelector('[data-ts-input]');
+    const raw = (input && input.value || '').trim();
+    if (!raw) return;
+    const url = normalizeInput(raw);
+    if (url) navigateActiveUrl(url);
+  });
+  page.addEventListener('click', (e) => {
+    const card = e.target.closest('[data-ts-url]');
+    if (card) {
+      navigateActiveUrl(card.dataset.tsUrl);
+      return;
+    }
+    // 整页主题的「AI 模式 / 工作台 / 默认主页」：先退出整页皮肤露出常规起始页，再切视图。
+    // 不退出皮肤的话，这些 pane 整块被 CSS 隐藏，applyStartView 切了也看不见。
+    const viewNav = e.target.closest('[data-ts-view]');
+    if (viewNav) {
+      const dst = viewNav.dataset.tsView;
+      if (state.settings.skin !== 'default') applySkin('default', { save: true });
+      if (dst === 'ai' || dst === 'workbench') applyStartView(dst, true);
+      // home：只退出整页皮肤，保留当前视图（模式切换条与深浅开关随之恢复可见）
+      return;
+    }
+    const btn = e.target.closest('[data-ts-skin],[data-ts-settings],[data-ts-bookmarks],[data-ts-history]');
+    if (!btn) return;
+    if (btn.hasAttribute('data-ts-skin')) {
+      const keys = Object.keys(SKINS);
+      const idx = keys.indexOf(state.settings.skin);
+      applySkin(keys[(idx + 1) % keys.length], { save: true });
+    } else if (btn.hasAttribute('data-ts-settings')) {
+      openDrawer('settings');
+    } else if (btn.hasAttribute('data-ts-bookmarks')) {
+      openDrawer('bookmarks');
+    } else if (btn.hasAttribute('data-ts-history')) {
+      openDrawer('history');
+    }
+  });
+  }
+  if (!tsKeyBound) {
+    tsKeyBound = true;
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!TS_SKINS.includes(state.settings.skin)) return;
+      const pane = document.querySelector(`.skin8-page[data-ts="${state.settings.skin}"]`);
+      if (!pane) return;
+      const el = pane.querySelector('[data-ts-input]');
+      if (!el) return;
+      const tag = (e.target && e.target.tagName) || '';
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
+      e.preventDefault();
+      el.focus();
+    });
+  }
+  themeTick();
+  if (tsClockTimer) clearInterval(tsClockTimer);
+  tsClockTimer = setInterval(themeTick, 30000);
+}
+
+/* SKIN8-JS-END */
+
+/* SKIN6-JS-BEGIN */
+/* ==================== 6 套二次元主题 · SKIN6 ====================
+   与 SKIN8 同一套覆盖层机制：6 个 .skin8-page.an6-page 常驻 DOM，
+   由 html[data-skin] 控制显示；切换只改显示，不重建页面。
+   新增键追加到 TS_SKINS，复用已有的 data-ts-* 事件代理。 */
+for (const key of ['star', 'neonfox', 'magiclib', 'deepsea', 'sakura', 'pixelpub']) {
+  if (!TS_SKINS.includes(key)) TS_SKINS.push(key);
+}
+
+function an6Sites(sites, cls) {
+  return sites.map((s, i) => `<button class="an6-site ${cls}" type="button" data-ts-url="${escapeHtml(s.url)}">
+    <span class="an6-site-badge">${escapeHtml(s.letter)}</span>
+    <span class="an6-site-copy"><b>${escapeHtml(s.title)}</b><small>${escapeHtml(s.host)}</small></span>
+    <span class="an6-site-no">${s.i}</span></button>`).join('');
+}
+
+function bindAn6Pointer() {
+  if (window.__an6PointerBound) return;
+  window.__an6PointerBound = true;
+  document.addEventListener('pointermove', (ev) => {
+    const page = document.querySelector('.sk6-page');
+    if (!page || !page.offsetParent) return;
+    const r = page.getBoundingClientRect();
+    const nx = (ev.clientX - r.left) / Math.max(1, r.width);
+    const ny = (ev.clientY - r.top) / Math.max(1, r.height);
+    page.style.setProperty('--sk6-mx', `${(nx - 0.5) * 12}px`);
+    page.style.setProperty('--sk6-my', `${(ny - 0.5) * 8}px`);
+  }, { passive: true });
+}
+
+function themeStartHtml6() {
+  bindAn6Pointer();
+  const sites = tsSiteData(6);
+  const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
+  const skinName = (SKINS[state.settings.skin] || SKINS.default).name;
+  const pillSkin = `<button class="skin8-pill" type="button" data-ts-skin>配色 · ${escapeHtml(skinName)}</button>`;
+  const pillNav = themeNavPills();
+  const pillSettings = `<button class="skin8-pill" type="button" data-ts-settings>设置</button>`;
+  const pillBookmarks = `<button class="skin8-pill" type="button" data-ts-bookmarks>书签</button>`;
+  const count = String(sites.length).padStart(2, '0');
+  const sitesStar = an6Sites(sites, 'st6-site');
+  const sitesNeon = an6Sites(sites, 'nf6-site');
+  const sitesMagic = an6Sites(sites, 'mg6-site');
+  const sitesDeep = an6Sites(sites, 'ds6-site');
+  const sitesSakura = an6Sites(sites, 'sk6-site');
+  const sitesPixel = an6Sites(sites, 'pg6-site');
+
+  return `
+  <!-- 09 · 星轨观测站 -->
+  <div class="skin8-page an6-page st6-page" data-ts="star">
+    <div class="an6-bg st6-bg" aria-hidden="true"></div>
+    <div class="an6-veil st6-veil" aria-hidden="true"></div>
+    <div class="st6-stars" aria-hidden="true"></div>
+    <header class="an6-top">
+      <div class="an6-brand st6-brand"><i class="an6-mark st6-mark"></i><b>STAR ORBIT</b><small>星轨观测站</small></div>
+      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="an6-main st6-main">
+      <section class="an6-copy st6-copy">
+        <p class="an6-kicker">CONSTRUCTIVIST ORBIT / LOCAL FIRST</p>
+        <h1 class="an6-title st6-title">星轨<br><em>观测站</em></h1>
+        <p class="an6-sub">把噪音留在观测台外。搜索、书签与历史，只在这台机器上发光。</p>
+        <form class="an6-form st6-form" data-ts-form autocomplete="off">
+          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址">
+          <button type="submit">观测 →</button>
+        </form>
+        <div class="an6-meta st6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name).toUpperCase()}</span></div>
+        <section class="an6-siteblock">
+          <header class="an6-sitehead"><span>ORBIT INDEX</span><b>${count}</b></header>
+          <div class="an6-sites">${sitesStar}</div>
+        </section>
+      </section>
+    </main>
+    <footer class="an6-foot"><span>STAR ORBIT · 本地优先</span><span>NO TRACKING / NO UPLOAD</span></footer>
+  </div>
+
+  <!-- 10 · 霓虹神狐 -->
+  <div class="skin8-page an6-page nf6-page" data-ts="neonfox">
+    <div class="an6-bg nf6-bg" aria-hidden="true"></div>
+    <div class="an6-veil nf6-veil" aria-hidden="true"></div>
+    <div class="nf6-rain" aria-hidden="true"></div>
+    <header class="an6-top">
+      <div class="an6-brand nf6-brand"><i class="an6-mark nf6-mark"></i><b>NEON FOX</b><small>霓虹神狐</small></div>
+      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="an6-main nf6-main">
+      <section class="an6-copy nf6-copy">
+        <p class="an6-kicker">ART DECO NEON / SIGNAL OPEN</p>
+        <h1 class="an6-title nf6-title">霓虹<br><em>神狐</em></h1>
+        <p class="an6-sub">雨落在赛博鸟居上。输入只在本机解码，不留下香火以外的痕迹。</p>
+        <form class="an6-form nf6-form" data-ts-form autocomplete="off">
+          <span class="nf6-prompt">&gt;_</span>
+          <input data-ts-input type="text" spellcheck="false" placeholder="输入网址 / 关键词" aria-label="搜索或输入网址">
+          <button type="submit">ENTER</button>
+        </form>
+        <div class="an6-meta nf6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name).toUpperCase()}</span></div>
+        <section class="an6-siteblock">
+          <header class="an6-sitehead"><span>TORII NODES</span><b>${count}</b></header>
+          <div class="an6-sites">${sitesNeon}</div>
+        </section>
+      </section>
+    </main>
+    <footer class="an6-foot"><span>NEON FOX · LOCAL SHRINE</span><span>NO TRACE / NO UPLOAD</span></footer>
+  </div>
+
+  <!-- 11 · 魔法书库 -->
+  <div class="skin8-page an6-page mg6-page" data-ts="magiclib">
+    <div class="an6-bg mg6-bg" aria-hidden="true"></div>
+    <div class="an6-veil mg6-veil" aria-hidden="true"></div>
+    <div class="mg6-dust" aria-hidden="true"></div>
+    <header class="an6-top">
+      <div class="an6-brand mg6-brand"><i class="an6-mark mg6-mark"></i><b>ARCANE LIBRARY</b><small>魔法书库</small></div>
+      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="an6-main mg6-main">
+      <section class="mg6-card">
+        <p class="an6-kicker">ART NOUVEAU / OPEN ARCHIVE</p>
+        <h1 class="an6-title mg6-title">魔法<br><em>书库</em></h1>
+        <p class="an6-sub">每一页都是一本会漂浮的书。搜索、笔记与历史，只落在本机书桌上。</p>
+        <form class="an6-form mg6-form" data-ts-form autocomplete="off">
+          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或写下网址" aria-label="搜索或输入网址">
+          <button type="submit">翻阅 →</button>
+        </form>
+        <div class="an6-meta mg6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name).toUpperCase()}</span></div>
+        <section class="an6-siteblock">
+          <header class="an6-sitehead"><span>BOOK SPINES</span><b>${count}</b></header>
+          <div class="an6-sites">${sitesMagic}</div>
+        </section>
+      </section>
+    </main>
+    <footer class="an6-foot"><span>ARCANE LIBRARY · 本地优先</span><span>NO CLOUD / NO TRACE</span></footer>
+  </div>
+
+  <!-- 12 · 深海回声 -->
+  <div class="skin8-page an6-page ds6-page" data-ts="deepsea">
+    <div class="an6-bg ds6-bg" aria-hidden="true"></div>
+    <div class="an6-veil ds6-veil" aria-hidden="true"></div>
+    <div class="ds6-bubbles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <header class="an6-top">
+      <div class="an6-brand ds6-brand"><i class="an6-mark ds6-mark"></i><b>DEEP ECHO</b><small>深海回声</small></div>
+      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="an6-main ds6-main">
+      <section class="ds6-card">
+        <p class="an6-kicker">UKIYO-E TIDE / SLOW SIGNAL</p>
+        <h1 class="an6-title ds6-title">深海<br><em>回声</em></h1>
+        <p class="an6-sub">让页面沉进一层蓝。搜索像气泡上升，数据只留在本机水面之下。</p>
+        <form class="an6-form ds6-form" data-ts-form autocomplete="off">
+          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址">
+          <button type="submit">下潜 →</button>
+        </form>
+        <div class="an6-meta ds6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name).toUpperCase()}</span></div>
+        <section class="an6-siteblock">
+          <header class="an6-sitehead"><span>TIDE LINKS</span><b>${count}</b></header>
+          <div class="an6-sites">${sitesDeep}</div>
+        </section>
+      </section>
+    </main>
+    <footer class="an6-foot"><span>DEEP ECHO · 本地优先</span><span>NO TRACKING / NO UPLOAD</span></footer>
+  </div>
+
+  <!-- 13 · 樱花通学路 -->
+  <div class="skin8-page an6-page sk6-page" data-ts="sakura">
+    <div class="an6-bg sk6-bg" aria-hidden="true"></div>
+    <div class="an6-veil sk6-veil" aria-hidden="true"></div>
+    <div class="sk6-spot" aria-hidden="true"></div>
+    <div class="sk6-petals" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    <header class="an6-top">
+      <div class="an6-brand sk6-brand"><i class="an6-mark sk6-mark"></i><b>SAKURA WALK</b><small>樱花通学路</small></div>
+      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="an6-main sk6-main">
+      <section class="an6-copy sk6-copy">
+        <p class="an6-kicker">IMPRESSION / SPRING LIGHT</p>
+        <h1 class="an6-title sk6-title">樱花<br><em>通学路</em></h1>
+        <p class="an6-sub">清晨的第一班电车还没到。搜索与站点，像书包一样只背在自己身上。</p>
+        <form class="an6-form sk6-form" data-ts-form autocomplete="off">
+          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址">
+          <button type="submit">出发 →</button>
+        </form>
+        <div class="an6-meta sk6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name)}</span></div>
+        <section class="an6-siteblock">
+          <header class="an6-sitehead"><span>AFTER SCHOOL</span><b>${count}</b></header>
+          <div class="an6-sites">${sitesSakura}</div>
+        </section>
+      </section>
+    </main>
+    <footer class="an6-foot"><span>SAKURA WALK · 本地优先</span><span>NO TRACKING / NO UPLOAD</span></footer>
+  </div>
+
+  <!-- 14 · 像素勇者酒馆 -->
+  <div class="skin8-page an6-page pg6-page" data-ts="pixelpub">
+    <div class="an6-bg pg6-bg" aria-hidden="true"></div>
+    <div class="an6-veil pg6-veil" aria-hidden="true"></div>
+    <div class="pg6-scan" aria-hidden="true"></div>
+    <header class="an6-top">
+      <div class="an6-brand pg6-brand"><i class="an6-mark pg6-mark"></i><b>PIXEL GUILD</b><small>像素勇者酒馆</small></div>
+      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
+    </header>
+    <main class="an6-main pg6-main">
+      <section class="pg6-panel">
+        <p class="an6-kicker">PIXEL PRINT / LOCAL SAVE</p>
+        <h1 class="an6-title pg6-title">像素勇者<br><em>酒馆</em></h1>
+        <p class="an6-sub">接一个任务，打开一个页面。所有进度只写在这台机器的存档里。</p>
+        <form class="an6-form pg6-form" data-ts-form autocomplete="off">
+          <span class="pg6-prompt">&gt;</span>
+          <input data-ts-input type="text" spellcheck="false" placeholder="输入网址 / 关键词" aria-label="搜索或输入网址">
+          <button type="submit">START</button>
+        </form>
+        <div class="an6-meta pg6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name).toUpperCase()}</span></div>
+        <section class="an6-siteblock">
+          <header class="an6-sitehead"><span>QUEST LOG</span><b>${count}</b></header>
+          <div class="an6-sites">${sitesPixel}</div>
+        </section>
+      </section>
+    </main>
+    <footer class="an6-foot"><span>PIXEL GUILD · LOCAL SAVE</span><span>NO CLOUD / NO TRACE</span></footer>
+  </div>`;
+}
+/* SKIN6-JS-END */
+
+/* UI10-JS-BEGIN · 10 套设计语言主题 · 纯 CSS/矢量页面，零位图 */
+const UI10_SKINS = [
+  'bento', 'glass', 'ainative', 'brutal', 'clay',
+  'materialyou', 'spatial', 'editorial', 'neon', 'motion'
+];
+for (const key of UI10_SKINS) {
+  if (!TS_SKINS.includes(key)) TS_SKINS.push(key);
+}
+
+function u10SiteList(sites, cls = '') {
+  return sites.map((s) => `<button class="u10-site ${cls}" type="button" data-ts-url="${escapeHtml(s.url)}">
+    <span class="u10-site-no">${s.i}</span>
+    <span class="u10-site-letter">${escapeHtml(s.letter)}</span>
+    <span class="u10-site-copy"><b>${escapeHtml(s.title)}</b><small>${escapeHtml(s.host)}</small></span>
+    <span class="u10-site-go">→</span>
+  </button>`).join('');
+}
+
+function u10Form(action, placeholder, cls = '') {
+  return `<form class="u10-form ${cls}" data-ts-form autocomplete="off">
+    <input data-ts-input type="text" spellcheck="false" placeholder="${placeholder}" aria-label="搜索或输入网址">
+    <button type="submit">${action}</button>
+  </form>`;
+}
+
+function u10Head(brand, cn, pillBookmarks, pillSkin, pillSettings, extraClass = '') {
+  return `<header class="an6-top u10-top ${extraClass}">
+    <div class="an6-brand u10-brand"><i class="an6-mark u10-mark"></i><b>${brand}</b><small>${cn}</small></div>
+    <div class="an6-actions">${themeNavPills()}${pillBookmarks}${pillSkin}${pillSettings}</div>
+  </header>`;
+}
+
+function themeStartHtml10() {
+  const sites = tsSiteData(6);
+  const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
+  const skinName = (SKINS[state.settings.skin] || SKINS.default).name;
+  const pillSkin = `<button class="skin8-pill" type="button" data-ts-skin>配色 · ${escapeHtml(skinName)}</button>`;
+  const pillSettings = `<button class="skin8-pill" type="button" data-ts-settings>设置</button>`;
+  const pillBookmarks = `<button class="skin8-pill" type="button" data-ts-bookmarks>书签</button>`;
+  const count = String(sites.length).padStart(2, '0');
+  const clock = `<div class="u10-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name)}</span></div>`;
+  const siteClass = 'u10-generic-site';
+
+  const bento = `<div class="skin8-page an6-page u10-page u10-bento" data-ts="bento">
+    <div class="an6-bg u10-bg u10-bento-bg" aria-hidden="true"></div>
+    ${u10Head('BENTO / OS', '便当盒', pillBookmarks, pillSkin, pillSettings)}
+    <main class="an6-main u10-main u10-bento-main">
+      <div class="u10-bento-grid">
+        <article class="u10-bento-card u10-bento-hero">
+          <p class="u10-kicker">BENTO GRID / AREA = PRIORITY</p>
+          <h1 class="u10-title u10-bento-title">便当<br><em>工作台</em></h1>
+          <p class="u10-sub">卡片面积就是优先级。搜索占最大格，常用站点占次格，状态只留一条。</p>
+          ${u10Form('查找 →', '搜索，或输入网址', 'u10-bento-form')}
+          ${clock}
+        </article>
+        <article class="u10-bento-card u10-bento-stat"><span>THEMES</span><b>29</b><small>本地主题</small></article>
+        <article class="u10-bento-card u10-bento-stat u10-bento-stat-b"><span>NODES</span><b>${count}</b><small>快捷入口</small></article>
+        <article class="u10-bento-card u10-bento-sites">
+          <header class="u10-card-head"><span>QUICK TILES</span><b>${count}</b></header>
+          <div class="u10-bento-sitegrid">${u10SiteList(sites, 'u10-bento-site')}</div>
+        </article>
+        <article class="u10-bento-card u10-bento-note"><span>LOCAL FIRST</span><b>0 上传</b><small>历史与书签只留本机</small></article>
+        <article class="u10-bento-card u10-bento-note u10-bento-note-b"><span>GRID</span><b>12 COL</b><small>8px 间距 / 6px 圆角</small></article>
+      </div>
+    </main>
+    <footer class="an6-foot u10-foot"><span>BENTO / OS · 便当盒</span><span>LAYOUT BY AREA / NO CLOUD</span></footer>
+  </div>`;
+
+  const glass = `<div class="skin8-page an6-page u10-page u10-glass" data-ts="glass">
+    <div class="an6-bg u10-bg u10-glass-bg" aria-hidden="true"></div>
+    <div class="u10-glass-aura" aria-hidden="true"><i></i><i></i><i></i></div>
+    ${u10Head('GLASS / LAYER', '玻璃拟态', pillBookmarks, pillSkin, pillSettings)}
+    <main class="an6-main u10-main u10-glass-main">
+      <section class="u10-glass-panel">
+        <p class="u10-kicker">FROSTED LAYER / LIGHT DEPTH</p>
+        <h1 class="u10-title">玻璃<br><em>拟态</em></h1>
+        <p class="u10-sub">一层雾面、一层折射、一层细边。背景永远在动，前景永远可读。</p>
+        ${u10Form('穿透 →', '搜索，或输入网址', 'u10-glass-form')}
+        ${clock}
+      </section>
+      <aside class="u10-glass-dock">
+        <header class="u10-card-head"><span>LAYER / 02</span><b>${count}</b></header>
+        <div class="u10-glass-sites">${u10SiteList(sites, 'u10-glass-site')}</div>
+      </aside>
+    </main>
+    <footer class="an6-foot u10-foot"><span>GLASS / LAYER · 玻璃拟态</span><span>BLUR 22PX / BORDER 1PX</span></footer>
+  </div>`;
+
+  const ainative = `<div class="skin8-page an6-page u10-page u10-ai" data-ts="ainative">
+    <div class="an6-bg u10-bg u10-ai-bg" aria-hidden="true"></div>
+    ${u10Head('INTENT / LOCAL', 'AI 原生', pillBookmarks, pillSkin, pillSettings)}
+    <main class="an6-main u10-main u10-ai-main">
+      <section class="u10-ai-thread">
+        <article class="u10-ai-msg u10-ai-assistant"><span>INTENT</span><p>今天想找什么？直接说一句，界面会把结果排成卡片。</p></article>
+        <article class="u10-ai-msg u10-ai-user"><span>YOU</span><p>“把常用站点整理成一张工作台。”</p></article>
+        <article class="u10-ai-result">
+          <header><span>RESULT / 01</span><b>${count} CARDS</b></header>
+          <h1 class="u10-title u10-ai-title">意图<br><em>工作台</em></h1>
+          <p class="u10-sub">输入框就是主界面。下面的卡片是这次意图的可视结果，不是聊天气泡的堆叠。</p>
+          ${u10Form('发送 ↵', '说一句，或输入网址', 'u10-ai-form')}
+          <div class="u10-ai-chips"><button type="button">整理书签</button><button type="button">继续上次</button><button type="button">本地搜索</button></div>
+          ${clock}
+        </article>
+      </section>
+      <aside class="u10-ai-rail">
+        <header class="u10-card-head"><span>SUGGESTED</span><b>${count}</b></header>
+        <div class="u10-ai-sites">${u10SiteList(sites, 'u10-ai-site')}</div>
+      </aside>
+    </main>
+    <footer class="an6-foot u10-foot"><span>INTENT / LOCAL · AI 原生</span><span>PROMPT → CARD / NO CLOUD</span></footer>
+  </div>`;
+
+  const brutal = `<div class="skin8-page an6-page u10-page u10-brutal" data-ts="brutal">
+    <div class="an6-bg u10-bg u10-brutal-bg" aria-hidden="true"></div>
+    ${u10Head('RAW / UI', '新粗野', pillBookmarks, pillSkin, pillSettings)}
+    <main class="an6-main u10-main u10-brutal-main">
+      <section class="u10-brutal-left">
+        <p class="u10-kicker">NO GRADIENT / NO GLASS / NO EXCUSE</p>
+        <h1 class="u10-title u10-brutal-title">粗野<br><em>但好用</em></h1>
+        <p class="u10-brutal-note">3px 黑边、8px 硬阴影、直给排版。所有按钮都落在同一个 32px 栅格上。</p>
+        <div class="u10-brutal-stamp">UI<br>10</div>
+      </section>
+      <section class="u10-brutal-box">
+        <div class="u10-brutal-label">INPUT / TERMINAL</div>
+        ${u10Form('GO →', '输入网址 / 关键词', 'u10-brutal-form')}
+        ${clock}
+      </section>
+      <section class="u10-brutal-sites">
+        <header class="u10-card-head"><span>INDEX / ${count}</span><b>LOCAL</b></header>
+        <div class="u10-brutal-grid">${u10SiteList(sites, 'u10-brutal-site')}</div>
+      </section>
+    </main>
+    <footer class="an6-foot u10-foot"><span>RAW / UI · 新粗野</span><span>BORDER 3PX / SHADOW 8PX</span></footer>
+  </div>`;
+
+  const clay = `<div class="skin8-page an6-page u10-page u10-clay" data-ts="clay">
+    <div class="an6-bg u10-bg u10-clay-bg" aria-hidden="true"></div>
+    <div class="u10-clay-shapes" aria-hidden="true"><i></i><i></i><i></i></div>
+    ${u10Head('CLAY / SOFT', '黏土拟态', pillBookmarks, pillSkin, pillSettings)}
+    <main class="an6-main u10-main u10-clay-main">
+      <section class="u10-clay-hero">
+        <div class="u10-clay-pill">SOFT / 32PX RADIUS</div>
+        <h1 class="u10-title u10-clay-title">黏土<br><em>小站</em></h1>
+        <p class="u10-sub">像按进一块软泥：大圆角、内阴影、粉彩表面，但文字仍是硬边。</p>
+        ${u10Form('按一下 →', '搜索，或输入网址', 'u10-clay-form')}
+        ${clock}
+      </section>
+      <aside class="u10-clay-dock">
+        <header class="u10-card-head"><span>SOFT NODES</span><b>${count}</b></header>
+        <div class="u10-clay-sites">${u10SiteList(sites, 'u10-clay-site')}</div>
+      </aside>
+    </main>
+    <footer class="an6-foot u10-foot"><span>CLAY / SOFT · 黏土拟态</span><span>INSET 2PX / BLUR 0</span></footer>
+  </div>`;
+
+  const materialyou = `<div class="skin8-page an6-page u10-page u10-my" data-ts="materialyou">
+    <div class="an6-bg u10-bg u10-my-bg" aria-hidden="true"></div>
+    <div class="u10-my-wallpaper" aria-hidden="true"><i></i><i></i><i></i></div>
+    ${u10Head('TONAL / YOU', '动态色彩', pillBookmarks, pillSkin, pillSettings)}
+    <main class="an6-main u10-main u10-my-main">
+      <section class="u10-my-hero">
+        <div class="u10-my-swatch"><i></i><i></i><i></i><i></i></div>
+        <p class="u10-kicker">DYNAMIC COLOR / ROLE BASED</p>
+        <h1 class="u10-title u10-my-title">动态<br><em>色彩</em></h1>
+        <p class="u10-sub">从壁纸取一组色，再按 surface、primary、secondary 的角色分配到界面。</p>
+        ${u10Form('进入 →', '搜索，或输入网址', 'u10-my-form')}
+        <div class="u10-my-tones"><span>PRIMARY</span><span>CONTAINER</span><span>TONAL</span></div>
+        ${clock}
+      </section>
+      <aside class="u10-my-panel">
+        <header class="u10-card-head"><span>TONAL SURFACES</span><b>${count}</b></header>
+        <div class="u10-my-grid">${u10SiteList(sites, 'u10-my-site')}</div>
+        <div class="u10-my-banner"><b>28</b><small>spacing / 4dp baseline</small></div>
+      </aside>
+    </main>
+    <footer class="an6-foot u10-foot"><span>TONAL / YOU · 动态色彩</span><span>WALLPAPER → ROLES</span></footer>
+  </div>`;
+
+  const spatial = `<div class="skin8-page an6-page u10-page u10-spatial" data-ts="spatial">
+    <div class="an6-bg u10-bg u10-spatial-bg" aria-hidden="true"></div>
+    <div class="u10-spatial-stage" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+    ${u10Head('DEPTH / 07', '空间感', pillBookmarks, pillSkin, pillSettings)}
+    <main class="an6-main u10-main u10-spatial-main">
+      <section class="u10-spatial-panel">
+        <div class="u10-spatial-chip">visionOS / LAYER 01</div>
+        <p class="u10-kicker">FLOATING PANEL / PARALLAX DEPTH</p>
+        <h1 class="u10-title u10-spatial-title">空间<br><em>层级</em></h1>
+        <p class="u10-sub">前景是搜索，中景是站点，远景是环境。层级靠遮挡与阴影建立，不靠装饰线。</p>
+        ${u10Form('进入空间 →', '搜索，或输入网址', 'u10-spatial-form')}
+        ${clock}
+      </section>
+      <aside class="u10-spatial-rail">
+        <header class="u10-card-head"><span>FLOATING NODES</span><b>${count}</b></header>
+        <div class="u10-spatial-sites">${u10SiteList(sites, 'u10-spatial-site')}</div>
+      </aside>
+      <div class="u10-spatial-floor" aria-hidden="true"></div>
+    </main>
+    <footer class="an6-foot u10-foot"><span>DEPTH / 07 · 空间感</span><span>PARALLAX 3 LAYERS / 0 BLOOM</span></footer>
+  </div>`;
+
+  const editorial = `<div class="skin8-page an6-page u10-page u10-edit" data-ts="editorial">
+    <div class="an6-bg u10-bg u10-edit-bg" aria-hidden="true"></div>
+    ${u10Head('TYPE / 08', '编辑极简', pillBookmarks, pillSkin, pillSettings)}
+    <main class="an6-main u10-main u10-edit-main">
+      <header class="u10-edit-head">
+        <p class="u10-kicker">ISSUE 29 / LOCAL DESIGN / 2026</p>
+        <h1 class="u10-title u10-edit-title">阅读<br><em>是一种界面</em></h1>
+      </header>
+      <section class="u10-edit-body">
+        <p class="u10-edit-lead">大字号、强留白、细分割线。界面像一本杂志，搜索是目录，站点是索引。</p>
+        ${u10Form('翻阅 →', '搜索，或输入网址', 'u10-edit-form')}
+        ${clock}
+      </section>
+      <section class="u10-edit-index">
+        <header class="u10-card-head"><span>INDEX / ${count}</span><b>LOCAL</b></header>
+        <div class="u10-edit-list">${u10SiteList(sites, 'u10-edit-site')}</div>
+      </section>
+      <aside class="u10-edit-aside"><span>“</span><p>留白不是空的，是让文字有地方呼吸。</p></aside>
+    </main>
+    <footer class="an6-foot u10-foot"><span>TYPE / 08 · 编辑极简</span><span>GRID 12 / RULE 1PX</span></footer>
+  </div>`;
+
+  const neon = `<div class="skin8-page an6-page u10-page u10-neon" data-ts="neon">
+    <div class="an6-bg u10-bg u10-neon-bg" aria-hidden="true"></div>
+    <div class="u10-neon-scan" aria-hidden="true"></div>
+    ${u10Head('NIGHT / NEON', '暗黑霓虹', pillBookmarks, pillSkin, pillSettings)}
+    <main class="an6-main u10-main u10-neon-main">
+      <section class="u10-neon-term">
+        <div class="u10-neon-bar"><span>LOCAL://NIGHT</span><span class="u10-neon-dot">●</span></div>
+        <p class="u10-kicker">DARK BASE / ACCENT ONLY ON STATE</p>
+        <h1 class="u10-title u10-neon-title">暗黑<br><em>霓虹</em></h1>
+        <p class="u10-sub">深色底，霓虹只出现在输入焦点、选中态与状态点。长文本永远回到冷白。</p>
+        ${u10Form('EXEC →', '输入网址 / 关键词', 'u10-neon-form')}
+        ${clock}
+      </section>
+      <aside class="u10-neon-log">
+        <header class="u10-card-head"><span>PROCESS LOG</span><b>${count}</b></header>
+        <div class="u10-neon-rows">${u10SiteList(sites, 'u10-neon-site')}</div>
+      </aside>
+    </main>
+    <footer class="an6-foot u10-foot"><span>NIGHT / NEON · 暗黑霓虹</span><span>GLOW = STATE / NOT DECOR</span></footer>
+  </div>`;
+
+  const motion = `<div class="skin8-page an6-page u10-page u10-motion" data-ts="motion">
+    <div class="an6-bg u10-bg u10-motion-bg" aria-hidden="true"></div>
+    ${u10Head('MOTION / 10', '动效叙事', pillBookmarks, pillSkin, pillSettings)}
+    <main class="an6-main u10-main u10-motion-main">
+      <section class="u10-motion-hero">
+        <div class="u10-motion-index">01 / 03</div>
+        <p class="u10-kicker">SCROLL STORY / STATE CHANGE</p>
+        <h1 class="u10-title u10-motion-title">动效<br><em>叙事</em></h1>
+        <p class="u10-sub">滚动不是装饰。每过一屏，界面解释一次状态：输入、解析、落盘。</p>
+        ${u10Form('开始 →', '搜索，或输入网址', 'u10-motion-form')}
+        <div class="u10-motion-meter"><i></i></div>
+      </section>
+      <section class="u10-motion-chapters">
+        <article class="u10-motion-step"><b>01</b><span>INPUT</span><h2>把意图写进输入框</h2><p>光标先亮，按钮再亮。180ms 的先后差，让动作有因果。</p></article>
+        <article class="u10-motion-step"><b>02</b><span>PARSE</span><h2>让结果按层级展开</h2><p>卡片从下方 12px 浮起，错峰 40ms。不是一起弹，是依次到场。</p></article>
+        <article class="u10-motion-step"><b>03</b><span>LOCAL</span><h2>把痕迹留在本机</h2><p>进度条走到 100% 后静止，不循环。完成态要明确结束。</p></article>
+        <div class="u10-motion-cta">
+          <div class="u10-motion-sites">${u10SiteList(sites, 'u10-motion-site')}</div>
+          ${clock}
+        </div>
+      </section>
+    </main>
+    <footer class="an6-foot u10-foot"><span>MOTION / 10 · 动效叙事</span><span>180MS / 40MS STAGGER</span></footer>
+  </div>`;
+
+  return `${bento}${glass}${ainative}${brutal}${clay}${materialyou}${spatial}${editorial}${neon}${motion}`;
+}
+/* UI10-JS-END */
+
+/* ---------- V2a 最近工作：会话 / 定时任务 / 最近页面的只读聚合 ----------
+   三源数据都已在手（aichat:conv-list、automation:list、state.history），不新增任何 IPC。
+   拉取放到空闲后，落地只就地 patch #lbWorkBody，不进 startPageSig——否则每次数据到达都会整页重建。 */
+const RECENT_WORK_TTL = 60 * 1000;
+let recentWorkCache = { at: 0, convs: [], jobs: [] };
+
+/** 三源合流后按时间倒序取前 6 条 */
+function recentWorkRows() {
+  const rows = [];
+  for (const h of state.history.slice(0, 4)) {
+    const host = hostOf(h.url) || '';
+    const marked = state.bookmarks.some((b) => b.url === h.url) ? '已收藏 · ' : '';
+    rows.push({
+      kind: 'url',
+      url: h.url,
+      title: h.title || host,
+      meta: marked + (host || '网页'),
+      time: h.time,
+      status: normalizePageStatus(h.status),
+    });
+  }
+  for (const c of recentWorkCache.convs.slice(0, 4)) {
+    rows.push({
+      kind: 'conv',
+      id: String(c.id || ''),
+      title: c.title || '未命名对话',
+      meta: '对话',
+      time: Number(c.lastViewedAt || c.updatedAt || 0),
+    });
+  }
+  for (const j of recentWorkCache.jobs.slice(0, 4)) {
+    rows.push({
+      kind: 'job',
+      id: String(j.id || ''),
+      title: j.name || [j.plugin, j.cmd].filter(Boolean).join(':') || '定时任务',
+      meta: '定时任务',
+      time: Number(j.lastRunAt || j.createdAt || 0),
+    });
+  }
+  return rows
+    .filter((r) => r.title)
+    .sort((a, b) => (b.time || 0) - (a.time || 0))
+    .slice(0, 6);
+}
+
+function renderRecentWork(el) {
+  if (!el) return;
+  const rows = recentWorkRows();
+  if (!rows.length) {
+    el.innerHTML =
+      '<div class="lb__empty"><span class="lb__empty-mark" aria-hidden="true"></span>' +
+      '<span class="lb__empty-copy">还没有可继续的工作' +
+      '<span class="lb__empty-hint">对话、定时任务与最近页面会出现在这里</span></span></div>';
+    return;
+  }
+  el.innerHTML =
+    '<div class="lb__recent">' +
+    rows
+      .map(
+        (r) =>
+          '<button class="lb__rec" type="button" data-work="' +
+          r.kind +
+          '" data-id="' +
+          escapeHtml(r.id || '') +
+          '" data-work-url="' +
+          escapeHtml(r.url || '') +
+          '" title="' +
+          escapeHtml(r.url || r.title) +
+          '">' +
+          favChipHtml(r.title, r.url || '', 'rr-fav') +
+          (r.status
+            ? '<span class="rr-status" data-status="' + escapeHtml(r.status) + '" title="' + PAGE_STATUS_LABEL[r.status] + '"></span>'
+            : '') +
+          '<span class="rr-main"><span class="rr-t">' +
+          escapeHtml(r.title) +
+          '</span><span class="rr-u">' +
+          escapeHtml(r.meta) +
+          '</span></span>' +
+          '<span class="rr-time">' +
+          (r.time ? formatTime(r.time) : '') +
+          '</span></button>',
+      )
+      .join('') +
+    '</div>';
+}
+
+/* ---------- V2b 自动分组建议：同域名 ≥5 且都未分组时给一次建议 ----------
+   纯渲染层统计，不引入模型；「暂不处理」写 localStorage 抑制 24h。 */
+const GROUP_HINT_KEY = 'mini-browser.group-hint.v1';
+const GROUP_HINT_SUPPRESS_MS = 24 * 60 * 60 * 1000;
+
+function groupHintCandidates() {
+  const buckets = new Map();
+  for (const t of state.tabs) {
+    if (t.groupId || !t.url) continue; // 已分组的不算
+    const host = hostOf(t.url);
+    if (!host || /^localhost$/i.test(host) || /^\d+\.\d+\.\d+\.\d+$/.test(host)) continue;
+    if (!buckets.has(host)) buckets.set(host, []);
+    buckets.get(host).push(t.id);
+  }
+  const found = [...buckets.entries()].find(([, ids]) => ids.length >= 5);
+  return found ? { host: found[0], ids: found[1] } : null;
+}
+
+function renderGroupHint(el) {
+  if (!el) return;
+  let suppressedUntil = 0;
+  try {
+    suppressedUntil = Number(localStorage.getItem(GROUP_HINT_KEY)) || 0;
+  } catch (_) {
+    /* 隐私模式 localStorage 不可用时，按未抑制处理 */
+  }
+  const cand = Date.now() >= suppressedUntil ? groupHintCandidates() : null;
+  if (!cand) {
+    el.innerHTML = '';
+    return;
+  }
+  el.innerHTML =
+    '<div class="lb__group-hint">' +
+    '<span>发现 ' + cand.ids.length + ' 个「' + escapeHtml(cand.host) + '」标签，归到一组？</span>' +
+    '<button type="button" data-group-hint="apply">归到一组</button>' +
+    '<button type="button" data-group-hint="dismiss">暂不处理</button>' +
+    '</div>';
+}
+
+function bindGroupHint(el) {
+  if (!el || el.dataset.wired === '1') return;
+  el.dataset.wired = '1';
+  el.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-group-hint]');
+    if (!btn || !el.contains(btn)) return;
+    const action = btn.dataset.groupHint;
+    if (action === 'dismiss') {
+      try {
+        localStorage.setItem(GROUP_HINT_KEY, String(Date.now() + GROUP_HINT_SUPPRESS_MS));
+      } catch (_) {
+        /* 忽略写入失败 */
+      }
+      el.innerHTML = '';
+      return;
+    }
+    if (action === 'apply') {
+      // 重新取一次候选：点击时标签可能已变化，避免给已分组/已关闭的标签建组
+      const cand = groupHintCandidates();
+      if (!cand) {
+        el.innerHTML = '';
+        toast('标签已变化，暂不分组');
+        return;
+      }
+      const g = createTabGroup(cand.host.slice(0, 24));
+      if (!g) return;
+      for (const id of cand.ids) setTabGroup(id, g.id);
+      toast('已把 ' + cand.ids.length + ' 个标签归到「' + g.name + '」');
+      el.innerHTML = '';
+    }
+  });
+}
+
+/** 空闲后拉一次会话/任务；60s 内复用缓存，首屏不 await（守启动预算） */
+function scheduleRecentWork(el) {
+  const paint = () => renderRecentWork(el);
+  if (Date.now() - recentWorkCache.at < RECENT_WORK_TTL) {
+    paint();
+    return;
+  }
+  const omni = window.omnibox;
+  if (!omni || typeof omni.aiChatConvList !== 'function') {
+    paint();
+    return;
+  }
+  const idle = (fn) =>
+    typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 1200 }) : setTimeout(fn, 0);
+  idle(() => {
+    void (async () => {
+      try {
+        const [convRes, jobRes] = await Promise.all([
+          Promise.resolve()
+            .then(() => omni.aiChatConvList({}))
+            .catch(() => null),
+          typeof omni.automationList === 'function'
+            ? Promise.resolve()
+                .then(() => omni.automationList())
+                .catch(() => null)
+            : Promise.resolve(null),
+        ]);
+        const convs = Array.isArray(convRes?.conversations) ? convRes.conversations : [];
+        const jobs = Array.isArray(jobRes) ? jobRes : Array.isArray(jobRes?.items) ? jobRes.items : [];
+        recentWorkCache = { at: Date.now(), convs, jobs };
+      } catch (_) {
+        recentWorkCache = { at: Date.now(), convs: [], jobs: [] };
+      }
+      paint();
+    })();
+  });
+}
+
+/** 渲染新标签页：搜索框 + 快捷入口 + 最近访问 */
 function renderStartPage() {
   const page = $('startPage');
   // 首次构建时把持久化的视图模式落到 DOM 上，供模板生成初始选中态
@@ -5000,6 +6457,12 @@ function renderStartPage() {
     state.history.slice(0, 6).map((h) => h.url + '|' + h.title),
   ]);
   if (page.dataset.built === '1' && page.dataset.sig === startPageSig) {
+    // V2b：签名早退时仍就地刷新分组建议（标签变化不改签名，避免整页重建）
+    const hintEl = page.querySelector('#lbGroupHint');
+    if (hintEl) {
+      renderGroupHint(hintEl);
+      bindGroupHint(hintEl);
+    }
     if (typeof syncModeSwitchInk === 'function') syncModeSwitchInk(page, page.dataset.view, true);
     if (page.dataset.view === 'browse' && window.resumeLiquid) window.resumeLiquid();
     return;
@@ -5030,6 +6493,7 @@ function renderStartPage() {
           (h) => `
         <button class="lb__rec" type="button" data-url="${escapeHtml(h.url)}" title="${escapeHtml(h.url)}">
           ${favChipHtml(h.title, h.url, 'rr-fav')}
+          <span class="rr-status" data-status="${normalizePageStatus(h.status)}" title="${PAGE_STATUS_LABEL[normalizePageStatus(h.status)]}"></span>
           <span class="rr-main">
             <span class="rr-t">${escapeHtml(h.title)}</span>
             <span class="rr-u">${escapeHtml(h.url)}</span>
@@ -5131,17 +6595,13 @@ function renderStartPage() {
 
       <header class="lb__top">
         <button class="lb__logo" type="button" id="lbLogo" title="回到顶部"><img class="lb__logo-mark" src="app/brand.png" alt="" aria-hidden="true" /><span>Mini<sup>®</sup></span></button>
-        <nav class="lb__nav" aria-label="起始页导航">
-          <button type="button" data-lb="search">搜索</button>
-          <button type="button" data-lb="sites">常用</button>
-          <button type="button" data-lb="history">历史</button>
-          <button type="button" data-lb="bookmarks">书签</button>
-        </nav>
+        <!-- layout-v2: 顶栏导航下沉为功能区 01–05 目录 -->
         <div class="lb__acts">
           <button class="lp-switch" type="button" id="lbTheme" title="${isDark ? '切换到浅色主题' : '切换到深色主题'}" aria-label="${isDark ? '切换到浅色主题' : '切换到深色主题'}" aria-pressed="${isDark}">
             <span class="lp-switch__knob"><span class="lp-switch__glyph"></span></span>
             <span class="lp-switch__arrow"></span>
           </button>
+          <button class="lb__pill" type="button" id="lbSkin" title="当前配色：${SKINS[state.settings.skin].name}（点击切换下一套）">配色 · ${SKINS[state.settings.skin].name}</button>
           <button class="lb__pill" type="button" id="lbDownloads">下载</button>
         </div>
       </header>
@@ -5150,25 +6610,21 @@ function renderStartPage() {
         <div class="lb__lead">
           <div class="lb__eyebrow">Mini Browser · Local First</div>
           <h1 class="lb__title">Everything you<br><em>need, answered.</em></h1>
-        </div>
-        <div class="lb__aside">
-          <p class="lb__para">
-            你在这里输入的一切，都由这台设备上的引擎处理：直达、搜索、本地、命令、站内——分流、召回、排序。标签、书签与历史，全部只留在本机。
-          </p>
+          <p class="lb__sub">本地引擎先分流——直达、搜索、本地、命令、站内，答案再交到你手上。</p>
           <div class="lb__row">
             <button class="lb__solid" type="button" id="lbStart">开始浏览 <span class="arw">→</span></button>
             <button class="lb__link" type="button" id="lbJumpSites">常用站点 <span class="arw">→</span></button>
           </div>
-          <p class="lb__sign">by mini browser · local engine</p>
         </div>
+        <aside class="lb__aside">
+          <div class="lb__note">
+            <div class="lb__note-k">仅在这台设备</div>
+            <p class="lb__para">你输入的一切都由本机引擎处理：分流、召回、排序。标签、书签与历史，不上传、不出机。</p>
+            <p class="lb__sign">by mini browser · local engine</p>
+          </div>
+        </aside>
       </div>
-
-      <aside class="lb__rail" aria-label="观测参数">
-        <div class="rp"><span class="rp__k">搜索源</span><span class="rp__v">${escapeHtml(engine.name)}</span></div>
-        <div class="rp"><span class="rp__k">主题</span><span class="rp__v">${isDark ? '暗' : '亮'}</span></div>
-        <div class="rp"><span class="rp__k">载体</span><span class="rp__v">${IS_ELECTRON ? '桌面' : 'Web'}</span></div>
-        <div class="rp"><span class="rp__k">窗口</span><span class="rp__v">${winNo}</span></div>
-      </aside>
+      <!-- layout-v2: 参数轨并入底部状态栏 -->
 
       <div class="lb__hint" id="lbHint">移动指针拨动墨迹 · 按住中心拖拽，松手迸发暖点 / 冷点</div>
     </section>
@@ -5176,7 +6632,21 @@ function renderStartPage() {
     <!-- ==================== 功能区 ==================== -->
     <section class="lb__panel" data-view-pane="browse">
       <div class="lb__panel-in">
-        <div class="lb__sec">
+        <!-- layout-v2: 01–05 目录条；保留历史/书签入口为 06/07 -->
+        <div class="lb__index">
+          <span class="lb__index-k">Index / 本页目录</span>
+          <nav class="lb__nav" aria-label="起始页目录">
+            <button type="button" data-lb="search"><i>01</i>搜索</button>
+            <button type="button" data-lb="sites"><i>02</i>常用站点</button>
+            <button type="button" data-lb="recent"><i>03</i>最近访问</button>
+            <button type="button" data-lb="scholar"><i>04</i>学术研究</button>
+            <button type="button" data-lb="manager"><i>05</i>自动化任务</button>
+            <button type="button" data-lb="history"><i>06</i>历史</button>
+            <button type="button" data-lb="bookmarks"><i>07</i>书签</button>
+          </nav>
+        </div>
+
+        <div class="lb__sec lb__sec--primary">
           <div class="lb__sec-head">
             <h2>搜索</h2>
             <span class="cnt">${escapeHtml(engine.name)}</span>
@@ -5187,7 +6657,7 @@ function renderStartPage() {
                 <circle cx="8.6" cy="8.6" r="5.6"/><path d="M12.8 12.8 L17 17"/>
               </svg>
             </span>
-            <input id="startInput" type="text" placeholder="搜索，或输入网址" spellcheck="false" aria-label="搜索或输入网址">
+            <input id="startInput" type="text" placeholder="搜索网页、打开网址，或问我任何问题" spellcheck="false" aria-label="搜索或输入网址">
             <span class="lb__kind" id="startKind" data-kind="idle">等待输入</span>
             <button type="submit">搜索</button>
           </form>
@@ -5202,6 +6672,15 @@ function renderStartPage() {
             </div>
           </div>
           <div class="lb__sites">${shortcutsHtml}</div>
+        </div>
+
+        <div class="lb__sec" id="lbWork">
+          <div class="lb__sec-head">
+            <h2>最近工作</h2>
+            <span class="cnt">本机</span>
+          </div>
+          <div id="lbGroupHint"></div>
+          <div id="lbWorkBody"></div>
         </div>
 
         <div class="lb__sec" id="lbRecent">
@@ -5260,8 +6739,11 @@ function renderStartPage() {
       <span class="hd"><i>快捷</i><b>${state.shortcuts.length}</b></span>
       <span class="hd"><i>历史</i><b>${state.history.length}</b></span>
       <span class="hd"><i>模式</i><b>${IS_ELECTRON ? '桌面 · 本地' : 'Web · 本地'}</b></span>
+      <!-- layout-v2: 原参数轨「搜索源」并入状态栏 -->
+      <span class="hd"><i>引擎</i><b>${escapeHtml(engine.name)}</b></span>
       <span class="hd hd--right"><i>WINDOW</i><b>${winNo}</b></span>
-    </footer>`;
+    </footer>
+    ${auroraStartHtml()}${themeStartHtml()}${themeStartHtml6()}${themeStartHtml10()}`;
 
   // 粒子雕塑只在浏览模式排期初始化：AI 模式是一屏表单，粒子场既看不到也会空转。
   // 切到浏览模式时再调 scheduleLiquidInit()；停帧在同函数里的 applyStartView('ai') 完成。
@@ -5281,6 +6763,10 @@ function renderStartPage() {
   });
   // DOM 重建后若停在第三态，复用 commit 路径补渲染（未重建则不重复渲染）
   if (page.dataset.view === 'workbench') applyStartView(page.dataset.view, false);
+
+  // AURORA 整页主题：搜索 / 卡片 / 配色胶囊 / 时钟
+  bindAuroraStart(page);
+  bindThemeStarts(page);
 
   // 左右方向键在三态 tablist 内循环切换，符合 role=tablist 键盘约定
   const switcher = page.querySelector('.start__modeswitch');
@@ -5303,13 +6789,105 @@ function renderStartPage() {
   const input = page.querySelector('#startInput');
   // 类型角标：直接比对 normalizeInput 的结果，保证角标承诺的跳转方式与实际一致
   const kindEl = page.querySelector('#startKind');
+  /* V1a 意图预览：只做展示，不改提交路由。MiniQuery 由 electron/omni/engine.js 注入页面。
+     ParseConfig 三个字段全是必填——缺字段时 classifyForms 内部抛错被 catch 吞掉，信号全空，
+     www.baidu.com 会被判成 search（navigate=0），网址直达失效。这里按评测同口径构造。 */
+  let intentConfig = null;
+  let intentConfigSig = '';
+  const intentBrandOf = (value) => {
+    const host = String(value || '')
+      .replace(/^[a-z]+:\/\//i, '')
+      .split('/')[0]
+      .replace(/:\d+$/, '')
+      .replace(/^www\./i, '');
+    const name = host.split('.')[0];
+    return name ? name.toLowerCase() : '';
+  };
+  const intentParseConfig = () => {
+    // V1b：brandSet 从常用站点 + 最近访问派生，让网址直达判断更贴合用户习惯。
+    // 缓存签名纳入最近 40 条历史 host，历史变动即失效；只取近期避免 5000 条巨串。
+    const recent = (state.history || []).slice(0, 40).map((h) => h.url || '');
+    const sig = state.shortcuts.map((s) => s.url || '').join('|') + '#' + recent.join('|');
+    if (intentConfig && sig === intentConfigSig) return intentConfig;
+    const brands = new Set();
+    for (const s of state.shortcuts) {
+      const name = intentBrandOf(s.url);
+      if (name) brands.add(name);
+    }
+    for (const url of recent) {
+      const name = intentBrandOf(url);
+      if (name) brands.add(name);
+    }
+    intentConfig = { enableCalculator: true, intranetNames: new Set(), brandSet: brands };
+    intentConfigSig = sig;
+    return intentConfig;
+  };
+  /** 意图五键里的最高分。引擎缺失或异常一律返回 null，角标回退到原三分类。 */
+  const detectIntent = (raw) => {
+    const MQ = window.MiniQuery;
+    if (!MQ || typeof MQ.parseQuery !== 'function') return null;
+    try {
+      const r = MQ.parseQuery({ raw, now: 0, locale: 'zh-CN', config: intentParseConfig() });
+      const intents = r && r.intents;
+      if (!intents) return null;
+      let key = 'search';
+      for (const k of Object.keys(intents)) {
+        if (intents[k] > intents[key]) key = k;
+      }
+      return { key, score: intents[key] || 0 };
+    } catch (_) {
+      return null;
+    }
+  };
+  /* V1b 提交分流：五键意图分不出「问答/任务」（两者都是 search=1、directives 空），
+     故在渲染层做正向命中的保守启发式——只有明确像问句或任务才走 AI 预填，
+     其余（含网址/搜索/学术/命令）一律原路由，绝不因误判破坏搜索核心功能。
+     返回 'ai'（问答/任务）/ null（走原路由）。 */
+  const classifyHomeInput = (raw) => {
+    const s = String(raw || '').trim();
+    if (!s) return null;
+    // 网址/域名/IP/localhost 优先排除，避免「www.什么.com」被问号规则误捕
+    if (/^(https?:\/\/|file:|about:|data:|view-source:)/i.test(s)) return null;
+    if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/.*)?$/i.test(s)) return null;
+    if (/^localhost(:\d+)?(\/.*)?$/i.test(s) || /^(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/.*)?$/.test(s)) return null;
+    // 问句：中文疑问词 / 中英文问号结尾 / 英文疑问词开头
+    if (/[？?]\s*$/.test(s) || /(什么|为什么|怎么|如何|哪|谁|是否|多少|吗|呢)\s*[？?？。]?\s*$/.test(s)) return 'ai';
+    if (/^(what|why|how|who|when|where|which|can|is|are|does|do)\b/i.test(s)) return 'ai';
+    // 任务：动词开头 + 宾语，面向本机 AI 执行
+    if (/^(总结|生成|写|帮我|请|分析|对比|比较|翻译|整理|润色|改写|提炼|归纳|继续|检查|优化)/.test(s)) return 'ai';
+    return null;
+  };
+  /** 打开 AI 侧栏并把输入预填进去；只预填不发送，用户可改后再决定（不烧 token）。 */
+  const prefillAiChat = (raw) => {
+    openAiChat();
+    const box = $('aiChatInput');
+    if (!box) return false;
+    box.value = String(raw || '').trim();
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+    return true;
+  };
   const syncKind = () => {
     const raw = input.value.trim();
     let kind = 'idle';
     let label = '等待输入';
+    let hint = '';
     if (raw) {
       const pref = parseEnginePrefix(raw);
-      if (pref) {
+      const scholar = scholarDirective(raw);
+      const intent = detectIntent(raw);
+      if (scholar) {
+        // 提交时 handleScholarCommand 排在 normalizeInput 之前，角标必须先说「学术」
+        kind = 'scholar';
+        label = '学术研究';
+        hint = '回车进入学术工作台：' + scholar;
+      } else if (classifyHomeInput(raw) === 'ai') {
+        // V1b：角标与提交路由同源——显示 AI 别名，回车预填到 AI 侧栏（不自动发）
+        kind = 'ai';
+        label = 'AI 问答';
+        hint = '回车交给 AI（先预填，不自动发送）';
+      } else if (pref) {
         const eng = allEngines()[pref.key];
         kind = 'engine';
         label = '引擎 · ' + (eng ? eng.name : pref.key);
@@ -5320,15 +6898,48 @@ function renderStartPage() {
         kind = 'url';
         label = '直达地址';
       }
+      if (intent) {
+        kindEl.dataset.intent = intent.key;
+        hint += (hint ? ' · ' : '') + '意图 ' + intent.key + ' ' + Math.round(intent.score * 100) + '%';
+      } else {
+        delete kindEl.dataset.intent;
+      }
+    } else {
+      delete kindEl.dataset.intent;
     }
     kindEl.dataset.kind = kind;
     kindEl.textContent = label;
+    if (hint) kindEl.title = hint;
+    else kindEl.removeAttribute('title');
   };
-  input.addEventListener('input', syncKind);
+  // GS2 逐字字形描边：IME 组合期用拼音中间态跳过多字判定，compositionend 后统一处理落字。
+  input.addEventListener('compositionstart', () => { input.dataset.gs2Composing = '1'; });
+  input.addEventListener('compositionend', () => {
+    delete input.dataset.gs2Composing;
+    gs2OnInput({ target: input, isComposing: false });
+  });
+  input.addEventListener('input', (e) => {
+    syncKind();
+    if (!input.dataset.gs2Composing) gs2OnInput(e);
+  });
   syncKind();
+  /* GS1c 点搜索框准备输入：让彩色微粒浮到最外层展示，但不抢焦点、不滚动、不改输入。
+     焦点保留在输入框（用户可立即打字）；微粒是 fixed/BODY/z9999/pointer-events:none，
+     盖在功能区之上却不拦截点击或按键。reduced-motion 或未初始化时 launchSearchGuide 自行静默跳过。 */
+  input.addEventListener('focus', () => {
+    if (page.dataset.view !== 'browse') return;
+    // 粒子场朝搜索方向轻微牵引（与「开始浏览」一致），但不滚动、不改输入值、不 blur。
+    if (window.__liquid && typeof window.__liquid.attractTo === 'function') {
+      window.__liquid.attractTo(0.5, 0.94, 0.34, 1100);
+    }
+    launchSearchGuide();
+  });
   page.querySelector('#startForm').addEventListener('submit', (e) => {
     e.preventDefault();
+    gs2ClearAll(); // GS2：提交后清掉逐字描边粒子，不留残影
     if (handleScholarCommand(input.value)) return;
+    // V1b：问答/任务类走 AI 侧栏预填（不自动发、不烧 token）；网址/搜索仍走原导航。
+    if (classifyHomeInput(input.value) === 'ai' && prefillAiChat(input.value)) return;
     const url = normalizeInput(input.value);
     if (url) navigateActiveUrl(url);
   });
@@ -5579,12 +7190,38 @@ function renderStartPage() {
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
   const focusSearch = () => {
+    /* GS1 进入搜索：先让粒子场朝搜索方向偏移，再发一簇光点飞向搜索框，最后滚动+聚焦。
+       两段动效都不改滚动/焦点时序，reduced-motion 或未初始化时各自静默跳过。 */
+    if (page.dataset.view === 'browse' && window.__liquid && typeof window.__liquid.attractTo === 'function') {
+      window.__liquid.attractTo(0.5, 0.94, 0.34, 1100);
+    }
+    launchSearchGuide();
     scrollTo('.lb__search');
     if (input) input.focus({ preventScroll: true });
   };
 
   // 滚动发生在新加的滚动层上，不是 #startPage 本身
   const scroller = page.querySelector('.start__scroll');
+  // layout-v2: 模式切换是贴在舞台顶部的浮层；阅读功能区时淡出，避免压住目录标题
+  // GS5-P12：起始页滚动时同步 GS2 描边层偏移——描边用创建时的屏幕坐标 + offset-path，
+  // fixed 元素本身不随 .start__scroll 移动；把 (当前 scrollTop - baseScrollY) 写入 CSS 变量，
+  // 让粒子/线条整体反向平移，终点始终贴住文档流里的文字，不出现"描边飘在文字上方"。
+  let gs2ShiftRaf = 0;
+  const syncGs2Shift = () => {
+    if (gs2ShiftRaf) return;
+    gs2ShiftRaf = requestAnimationFrame(() => {
+      gs2ShiftRaf = 0;
+      const base = gs2.baseScrollY || 0;
+      const dy = (scroller.scrollTop || 0) - base;
+      document.documentElement.style.setProperty('--gs2-shift', (-dy) + 'px');
+    });
+  };
+  const syncStartScroll = () => {
+    page.classList.toggle('is-scrolled', scroller.scrollTop > 36);
+    syncGs2Shift();
+  };
+  scroller.addEventListener('scroll', syncStartScroll, { passive: true });
+  syncStartScroll();
   page
     .querySelector('#lbLogo')
     .addEventListener('click', () => scroller.scrollTo({ top: 0, behavior: 'smooth' }));
@@ -5592,6 +7229,12 @@ function renderStartPage() {
   page.querySelector('#lbJumpSites').addEventListener('click', () => scrollTo('#lbSites'));
   page.querySelector('#lbTheme').addEventListener('click', () => {
     setTheme(document.documentElement.dataset.theme === 'light' ? 'dark' : 'light');
+  });
+  page.querySelector('#lbSkin')?.addEventListener('click', () => {
+    const order = Object.keys(SKINS);
+    const next = order[(order.indexOf(state.settings.skin) + 1) % order.length];
+    applySkin(next);
+    toast('配色已切换：' + SKINS[next].name);
   });
   page.querySelector('#lbDownloads').addEventListener('click', () => openDrawer('downloads'));
   page.querySelector('#lbScholarLib').addEventListener('click', () => {
@@ -5614,6 +7257,10 @@ function renderStartPage() {
       const kind = btn.dataset.lb;
       if (kind === 'search') focusSearch();
       else if (kind === 'sites') scrollTo('#lbSites');
+      // layout-v2: 目录条新增跳转
+      else if (kind === 'recent') scrollTo('#lbRecent');
+      else if (kind === 'scholar') scrollTo('#lbScholar');
+      else if (kind === 'manager') scrollTo('#lbManager');
       else if (kind === 'history') openDrawer('history');
       else if (kind === 'bookmarks') openDrawer('bookmarks');
     });
@@ -5640,6 +7287,29 @@ function renderStartPage() {
   });
 
   page.querySelector('#viewHistoryBtn').addEventListener('click', () => openDrawer('history'));
+
+  /* ---------- 最近工作（V2a）：按钮异步渲染，用事件委托，不逐条绑 ---------- */
+  const workBody = page.querySelector('#lbWorkBody');
+  if (workBody) {
+    workBody.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-work]');
+      if (!btn || !workBody.contains(btn)) return;
+      const kind = btn.dataset.work;
+      if (kind === 'url' && btn.dataset.workUrl) openUrl(btn.dataset.workUrl);
+      else if (kind === 'conv' && btn.dataset.id) {
+        openAiChat();
+        void switchAiConversation(btn.dataset.id);
+      } else if (kind === 'job') openDrawer('manager');
+    });
+    scheduleRecentWork(workBody);
+  }
+
+  // V2b 自动分组建议：就地渲染 + 一次性事件委托（骨架重建后重绑）
+  const groupHintEl = page.querySelector('#lbGroupHint');
+  if (groupHintEl) {
+    renderGroupHint(groupHintEl);
+    bindGroupHint(groupHintEl);
+  }
 
   // 三态胶囊滑块：DOM 重建后按当前视图定位一次，并绑定 resize 重算
   if (typeof syncModeSwitchInk === 'function') {
@@ -7481,7 +9151,12 @@ function renderPaperPanel(body) {
   };
   body
     .querySelectorAll('[data-cite]')
-    .forEach((btn) => btn.addEventListener('click', () => jumpToAnchor(btn.dataset.cite)));
+    .forEach((btn) =>
+      btn.addEventListener('click', () => {
+        markPageStatus('cited'); // V2b：学术引用登记 → 当前页标 cited
+        jumpToAnchor(btn.dataset.cite);
+      }),
+    );
   body
     .querySelectorAll('[data-paper-jump]')
     .forEach((btn) => btn.addEventListener('click', () => jumpToAnchor(btn.dataset.paperJump)));
@@ -7608,9 +9283,8 @@ function closeDrawer() {
 function setTheme(theme) {
   state.settings.theme = theme === 'light' ? 'light' : 'dark';
   document.documentElement.dataset.theme = state.settings.theme;
-  // 单层 chrome：系统 caption buttons 的底色/符号色跟随主题
-  if (IS_ELECTRON && window.omnibox.setChromeTheme)
-    window.omnibox.setChromeTheme(state.settings.theme);
+  // 单层 chrome：系统 caption buttons 的底色/符号色跟随「深浅 + 配色」
+  syncChromeTheme();
   /* 开关的视觉状态完全由 data-theme 驱动，这里只同步无障碍语义 */
   const label = state.settings.theme === 'dark' ? '切换到浅色主题' : '切换到深色主题';
   for (const el of [$('btnTheme'), $('lbTheme')]) {
@@ -7621,6 +9295,77 @@ function setTheme(theme) {
   }
   saveState();
 }
+
+/** 标题栏 caption 按钮跟随「深浅 + 配色」：直接取当前 CSS 变量，避免两处色值各写一遍而漂移 */
+function syncChromeTheme() {
+  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.setChromeTheme) return;
+  const cs = getComputedStyle(document.documentElement);
+  window.omnibox.setChromeTheme(
+    state.settings.theme,
+    cs.getPropertyValue('--chrome').trim(),
+    cs.getPropertyValue('--text').trim(),
+  );
+}
+
+/** L10 自绘窗口控制：三键点击走 window:control IPC；关闭键危险色三态纯 CSS。
+    原生 caption overlay 已关；这里只发命令，不碰主进程 before-quit 清理链路。 */
+let _winCtlWired = false;
+function syncWinMaxIcon() {
+  const btn = $('winMax');
+  if (!btn || !IS_ELECTRON || !window.omnibox?.windowState) return;
+  window.omnibox.windowState().then((r) => {
+    btn.classList.toggle('is-max', !!(r && r.ok && r.maximized));
+    btn.title = btn.classList.contains('is-max') ? '还原' : '最大化';
+    btn.setAttribute('aria-label', btn.title);
+  }).catch(() => {});
+}
+function wireWindowControls() {
+  if (_winCtlWired) return;
+  if (!IS_ELECTRON || !window.omnibox?.windowControl) return;
+  const bind = (id, action) => {
+    const btn = $(id);
+    if (!btn) return;
+    btn.addEventListener('click', () => {
+      window.omnibox.windowControl(action).catch(() => {});
+      if (action === 'maximize') setTimeout(syncWinMaxIcon, 120);
+    });
+  };
+  bind('winMin', 'minimize');
+  bind('winMax', 'maximize');
+  bind('winClose', 'close');
+  _winCtlWired = true;
+  syncWinMaxIcon();
+  window.addEventListener('resize', syncWinMaxIcon);
+}
+
+/** 切换配色主题：只改 html[data-skin]，深浅模式与所有既有规则原样保留 */
+function applySkin(skin, opts = {}) {
+  const id = SKINS[skin] ? skin : 'default';
+  state.settings.skin = id;
+  const root = document.documentElement;
+  if (id === 'default') root.removeAttribute('data-skin');
+  else root.dataset.skin = id;
+  for (const p of document.querySelectorAll('.an6-page, .u10-page')) p.scrollTop = 0;
+  syncChromeTheme();
+  updateSkinLabels();
+  if (opts.save !== false) saveState();
+}
+
+/** 起始页「配色」胶囊随设置页切换同步文案 */
+function updateSkinLabels() {
+  const name = SKINS[state.settings.skin].name;
+  for (const id of ['lbSkin', 'auSkin']) {
+    const pill = $(id);
+    if (!pill) continue;
+    pill.textContent = '配色 · ' + name;
+    pill.title = '当前配色：' + name + '（点击切换下一套）';
+  }
+  for (const pill of document.querySelectorAll('[data-ts-skin]')) {
+    pill.textContent = '配色 · ' + name;
+    pill.title = '当前配色：' + name + '（点击切换下一套）';
+  }
+}
+
 
 /** 垂直标签只切 UI class；原生视图按 #stage 实测矩形定位，会自动让出左侧栏 */
 function applyTabLayout() {
@@ -8719,6 +10464,7 @@ function renderPanel(kind) {
     const search = (item.title + ' ' + item.url).toLowerCase();
     return `<div class="data-row" data-url="${escapeHtml(item.url)}" data-search="${escapeHtml(search)}">
       ${favChipHtml(item.title, item.url, 'dr-fav')}
+      ${isHistory ? `<button class="dr-status" type="button" data-status-cycle="${escapeHtml(item.url)}" data-status="${normalizePageStatus(item.status)}" title="${PAGE_STATUS_LABEL[normalizePageStatus(item.status)]} · 点击切换" aria-label="切换页面状态"></button>` : ''}
       <span class="dr-main" data-open>
         <span class="dr-t">${escapeHtml(item.title)}</span>
         <span class="dr-u">${escapeHtml(item.url)}</span>
@@ -8766,6 +10512,7 @@ function renderPanel(kind) {
     <div class="panel-search">
       <span>🔍</span>
       <input id="panelFilter" type="text" placeholder="${isHistory ? '搜索历史记录' : '搜索书签'}" autocomplete="off">
+      ${isHistory ? `<select id="panelStatusFilter" aria-label="按状态筛选"><option value="">全部状态</option>${PAGE_STATUSES.map((s) => `<option value="${s}">${PAGE_STATUS_LABEL[s]}</option>`).join('')}</select>` : ''}
     </div>
     <div class="panel-tools">
       <span>${isHistory ? '记录仅保存在本机浏览器' : '点击任意一项即可打开'}</span>
@@ -8782,6 +10529,23 @@ function renderPanel(kind) {
   $('panelClose').addEventListener('click', closeDrawer);
 
   $('panelFilter').addEventListener('input', filterPanelList);
+  const statusSel = $('panelStatusFilter');
+  if (statusSel) statusSel.addEventListener('change', filterPanelList);
+  // V2b：点击状态点循环切换五态（archived 由此写入），就地更新 DOM 不整表重建
+  body.querySelectorAll('[data-status-cycle]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const url = btn.dataset.statusCycle;
+      const entry = state.history.find((h) => h.url === url);
+      if (!entry) return;
+      const next = PAGE_STATUSES[(PAGE_STATUSES.indexOf(normalizePageStatus(entry.status)) + 1) % PAGE_STATUSES.length];
+      entry.status = next;
+      saveState();
+      btn.dataset.status = next;
+      btn.title = PAGE_STATUS_LABEL[next] + ' · 点击切换';
+      filterPanelList();
+    });
+  });
 
   // 书签导入（Chrome / Edge 导出的 NETSCAPE 书签 HTML）
   const importBtn = $('importBookmarks');
@@ -9496,9 +11260,13 @@ function filterPanelList() {
   const empty = $('panelEmpty');
   if (!input || !list) return;
   const q = input.value.trim().toLowerCase();
+  const statusSel = $('panelStatusFilter');
+  const wantStatus = statusSel ? statusSel.value : '';
   let visible = 0;
   list.querySelectorAll('.data-row').forEach((row) => {
-    const hit = !q || row.dataset.search.includes(q);
+    const stBtn = row.querySelector('[data-status]');
+    const rowStatus = stBtn ? stBtn.dataset.status : 'unread';
+    const hit = (!q || row.dataset.search.includes(q)) && (!wantStatus || rowStatus === wantStatus);
     row.hidden = !hit;
     if (hit) visible++;
   });
@@ -9660,6 +11428,33 @@ function renderPrivacyPanel(body) {
         <div class="lbl">清空 Cookie / 本地存储<small>会退出所有网站登录，需要重新登录</small></div>
         <button class="btn" id="privacyClearData" type="button">立即清空</button>
       </div>
+    </div>
+
+    <div class="set-group">
+      <h3>数据都去哪了（静态说明，不联网）</h3>
+      <div class="privacy-flow-cols">
+        <div class="privacy-flow-col">
+          <b>本地处理</b>
+          <small>历史、书签、会话、密码保险库、检索索引与学术文献库全部留在本机；默认离线、零外发请求。</small>
+        </div>
+        <div class="privacy-flow-col">
+          <b>联网仅搜索词</b>
+          <small>只有你主动发起的搜索会把关键词发给所选搜索引擎；无痕与隔离档不携带 Cookie、Referer 与归因参数。</small>
+        </div>
+        <div class="privacy-flow-col">
+          <b>未处理（密码支付私密页）</b>
+          <small>你在网页里亲手输入的账号、密码与支付内容由该网站自身处理，浏览器不读取、不上传、不代填，除非你确认保存。</small>
+        </div>
+      </div>
+      <details class="privacy-flow-detail">
+        <summary>数据流向说明（只读）</summary>
+        <div class="privacy-flow-text">
+          本机内：地址栏解析、意图预览、最近工作聚合、页面状态与自动分组，均只读写本地存储，不经过网络。<br>
+          出网时：搜索仅发送你输入的检索词；学术检索在你显式开启联网后发送查询词，结果只做本地引用登记。<br>
+          不出网：拦截统计只记归因不记正文；同步默认 offline；崩溃只落本地。任何外发都遵守域名与载荷双白名单。<br>
+          控制权：本页开关实时生效，设置存于本机 userData，重装与回滚都不丢；「站点数据」可一键清空 Cookie 与本地存储。
+        </div>
+      </details>
     </div>
 
     <div class="set-group">
@@ -10958,11 +12753,37 @@ function renderSettingsPanel(body) {
           <button type="button" data-theme-set="dark" class="${state.settings.theme === 'dark' ? 'on' : ''}">深色</button>
         </div>
       </div>
+      <div class="set-row col">
+        <div class="lbl">配色主题<small id="skinCur">换一套主色，深色 / 浅色各自保留。当前：${SKINS[state.settings.skin].name}</small></div>
+        <div class="skin-seg" role="group" aria-label="配色主题">
+          ${Object.entries(SKINS)
+            .map(
+              ([id, s]) =>
+                `<button type="button" data-skin-set="${id}" class="${state.settings.skin === id ? 'on' : ''}" aria-pressed="${state.settings.skin === id}"><span class="skin-dots"><i style="background:${s.sw1}"></i><i style="background:${s.sw2}"></i></span>${s.name}</button>`,
+            )
+            .join('')}
+        </div>
+      </div>
       <div class="set-row">
         <div class="lbl">标签栏布局<small>左侧布局适合宽屏和大量标签；组头与拖拽在两种布局下都可用</small></div>
         <div class="seg">
           <button type="button" data-tab-layout="horizontal" class="${state.settings.tabLayout === 'horizontal' ? 'on' : ''}">顶部</button>
           <button type="button" data-tab-layout="vertical" class="${state.settings.tabLayout === 'vertical' ? 'on' : ''}">左侧</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">动效强度<small>完整＝现状；精简＝去掉装饰动画；关闭＝停掉起始页粒子循环（最省电，不影响功能）</small></div>
+        <div class="seg" id="motionSeg">
+          <button type="button" data-motion-set="full" class="${readMotionLevel() === 'full' ? 'on' : ''}">完整</button>
+          <button type="button" data-motion-set="lite" class="${readMotionLevel() === 'lite' ? 'on' : ''}">精简</button>
+          <button type="button" data-motion-set="off" class="${readMotionLevel() === 'off' ? 'on' : ''}">关闭</button>
+        </div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">起始页风格<small>品牌态＝完整装饰；效率态＝收敛装饰、突出输入与工作区，随时可切回</small></div>
+        <div class="seg" id="vibeSeg">
+          <button type="button" data-vibe-set="brand" class="${readVibe() === 'brand' ? 'on' : ''}">品牌态</button>
+          <button type="button" data-vibe-set="focus" class="${readVibe() === 'focus' ? 'on' : ''}">效率态</button>
         </div>
       </div>
     </div>
@@ -11088,6 +12909,23 @@ function renderSettingsPanel(body) {
       <h3>数据</h3>
       <div class="set-row">
         <div class="lbl">本地存储<small>标签页、书签、历史、设置与快捷入口全部保存在本机 localStorage，不会上传到服务器。</small></div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">匿名使用统计<small id="usageStatsHint">默认关闭。开启后只在本机累计打开次数、活跃天数与模块使用频次，不含网址、标题、正文或任何内容数据。</small></div>
+        <label class="switch"><input type="checkbox" id="usageStatsEnabled" aria-label="开启匿名使用统计"><span></span></label>
+      </div>
+      <div class="set-row">
+        <div class="lbl">统计上报端点<small>可留空。留空 = 只在本机累计，一个字节都不外发；只能填 https 或本机地址，开启后每 20 小时最多自动上报一次。</small></div>
+        <div class="set-actions">
+          <input id="usageStatsEndpoint" type="url" placeholder="https://your-domain.example/api/usage" spellcheck="false" aria-label="统计上报端点">
+          <button class="btn" id="usageStatsSave" type="button">保存</button>
+          <button class="btn ghost" id="usageStatsFlush" type="button">立即上报</button>
+        </div>
+        <div class="sub" id="usageStatsState">读取中…</div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">本机统计<small>清空后计数归零，开关与端点保持不变。</small></div>
+        <button class="btn ghost" id="usageStatsClearBtn" type="button">清空统计</button>
       </div>
       <button class="full-btn danger" id="resetShortcuts" type="button">恢复默认快捷入口</button>
     </div>
@@ -11461,6 +13299,7 @@ function renderSettingsPanel(body) {
   // 先重组分组（只移动 DOM，不删除任何控件），再绑定下方所有控件事件
   setupSettingsNav(body);
   wireP3Settings();
+  wireUsageStatsSettings();
 
   $('panelClose').addEventListener('click', closeDrawer);
 
@@ -11473,6 +13312,19 @@ function renderSettingsPanel(body) {
     });
   });
 
+  body.querySelectorAll('[data-skin-set]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      applySkin(btn.dataset.skinSet);
+      body.querySelectorAll('[data-skin-set]').forEach((b) => {
+        b.classList.toggle('on', b.dataset.skinSet === state.settings.skin);
+        b.setAttribute('aria-pressed', String(b.dataset.skinSet === state.settings.skin));
+      });
+      toast('配色已切换：' + SKINS[state.settings.skin].name);
+      const cur = body.querySelector('#skinCur');
+      if (cur) cur.textContent = '换一套主色，深色 / 浅色各自保留。当前：' + SKINS[state.settings.skin].name;
+    });
+  });
+
   body.querySelectorAll('[data-tab-layout]').forEach((btn) => {
     btn.addEventListener('click', () => {
       state.settings.tabLayout = btn.dataset.tabLayout === 'vertical' ? 'vertical' : 'horizontal';
@@ -11482,6 +13334,26 @@ function renderSettingsPanel(body) {
       });
       // 布局是"切了就该记住"的偏好：立即落盘，避免防抖窗口内退出导致回退
       persistNow();
+    });
+  });
+
+  // V3：动效三档 + 双态——设备级偏好，只写 localStorage / 就地改 data 属性，不进档案快照
+  body.querySelectorAll('[data-motion-set]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setMotionLevel(btn.dataset.motionSet);
+      body.querySelectorAll('[data-motion-set]').forEach((b) => {
+        b.classList.toggle('on', b.dataset.motionSet === readMotionLevel());
+      });
+      toast('动效已切换到' + ({ full: '完整', lite: '精简', off: '关闭' }[readMotionLevel()] || ''));
+    });
+  });
+  body.querySelectorAll('[data-vibe-set]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      setVibe(btn.dataset.vibeSet);
+      body.querySelectorAll('[data-vibe-set]').forEach((b) => {
+        b.classList.toggle('on', b.dataset.vibeSet === readVibe());
+      });
+      toast('已切换到' + (readVibe() === 'focus' ? '效率态' : '品牌态'));
     });
   });
 
@@ -14322,10 +16194,276 @@ async function importProfileFile(file) {
 }
 
 /** 用户中心磁贴：只连到已有能力，未做的绝不伪装成已开通 */
+/**
+ * 我的内容：跨对话 AI 资产总览（阶段1 · 只读）
+ * 数据来自 aichat:asset-list 投影；二维筛选（来源 × 类型）与搜索都在渲染层做，
+ * 不改任何数据层契约。正文 / 路径仍走原有逐对话门面，这里只列索引。
+ */
+const ASSET_FILTERS = {
+  source: [
+    ['all', '全部来源'],
+    ['aichat', '对话'],
+    ['workbench', '产物'],
+    ['doc', '文档导出'],
+    ['file', '本地文件'],
+  ],
+  kind: [
+    ['all', '全部类型'],
+    ['conversation', '对话'],
+    ['report', '文档'],
+    ['csv', '数据'],
+    ['json', '数据'],
+    ['text', '文本'],
+    ['note', '笔记'],
+    ['binary', '文件'],
+  ],
+  pin: [
+    ['all', '全部内容'],
+    ['favorite', '收藏'],
+    ['pinned', '置顶'],
+  ],
+};
+
+/** 阶段3：收藏 / 置顶只存这台设备的 localStorage，不回主进程、不联网、不改索引投影。 */
+const ASSET_PIN_KEY = 'mini-browser.asset-pin.v1';
+const ASSET_PIN_MAX = 300;
+
+function loadAssetPins() {
+  const empty = () => ({ favorites: new Set(), pinned: new Set() });
+  try {
+    const raw = JSON.parse(localStorage.getItem(ASSET_PIN_KEY) || '{}');
+    const clean = (v) =>
+      Array.isArray(v)
+        ? v.filter((x) => typeof x === 'string' && /^(conv|art|file):[^\s]{1,160}$/.test(x)).slice(0, ASSET_PIN_MAX)
+        : [];
+    const out = empty();
+    out.favorites = new Set(clean(raw.favorites));
+    out.pinned = new Set(clean(raw.pinned));
+    return out;
+  } catch (_) {
+    return empty();
+  }
+}
+let assetPins = loadAssetPins();
+
+function saveAssetPins() {
+  try {
+    localStorage.setItem(ASSET_PIN_KEY, JSON.stringify({
+      favorites: [...assetPins.favorites].slice(0, ASSET_PIN_MAX),
+      pinned: [...assetPins.pinned].slice(0, ASSET_PIN_MAX),
+    }));
+  } catch (_) { /* 本机存储不可用时只保留本次会话的内存状态 */ }
+}
+
+function assetPinToggle(kind, id) {
+  if (kind !== 'favorites' && kind !== 'pinned') return;
+  const key = String(id || '');
+  if (!/^(conv|art|file):[^\s]{1,160}$/.test(key)) return;
+  const set = assetPins[kind];
+  if (set.has(key)) set.delete(key);
+  else if (set.size < ASSET_PIN_MAX) set.add(key);
+  saveAssetPins();
+}
+
+let assetLibItems = [];
+let assetLibFilter = { source: 'all', kind: 'all', pin: 'all', q: '' };
+
+function assetLibVisible() {
+  const f = assetLibFilter;
+  const q = f.q.trim().toLowerCase();
+  return assetLibItems
+    .filter((it) => {
+      if (f.source !== 'all' && it.source !== f.source) return false;
+      if (f.kind !== 'all' && it.kind !== f.kind) return false;
+      if (f.pin === 'favorite' && !assetPins.favorites.has(it.id)) return false;
+      if (f.pin === 'pinned' && !assetPins.pinned.has(it.id)) return false;
+      if (!q) return true;
+      return [it.title, it.label, it.sourceLabel, it.convId]
+        .some((v) => String(v || '').toLowerCase().includes(q));
+    })
+    // 置顶项永远排前；同组内保持主进程给的时间倒序，不自行重排时间
+    .sort((a, b) => Number(assetPins.pinned.has(b.id)) - Number(assetPins.pinned.has(a.id)));
+}
+
+function assetLibTime(ts) {
+  const n = Number(ts) || 0;
+  if (!n) return '';
+  const d = new Date(n);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('zh-CN');
+}
+
+async function openAssetLibrary() {
+  const api = window.omnibox?.aiChatAssetList;
+  if (typeof api !== 'function') {
+    toast('当前环境不支持内容总览（Web 演示）');
+    return;
+  }
+  openModal({
+    title: '我的内容',
+    bodyHTML:
+      '<div class="assetlib" id="assetLib">' +
+      '<div class="assetlib-tools" id="assetLibTools"></div>' +
+      '<div class="assetlib-list" id="assetLibList"><div class="assetlib-state">读取本机内容…</div></div>' +
+      '<div class="assetlib-foot">只列本机索引 · 收藏与置顶只存这台设备 · 正文与文件请打开原对话查看</div>' +
+      '</div>',
+    okText: '关闭',
+    onOpen(card) {
+      card.classList.add('modal--wide');
+      const foot = card.querySelector('.modal-foot');
+      if (foot) {
+        const ok = foot.querySelector('[data-ok]');
+        if (ok) ok.textContent = '关闭';
+        const cancel = foot.querySelector('[data-cancel]');
+        if (cancel) cancel.hidden = true;
+      }
+      const tools = card.querySelector('#assetLibTools');
+      const list = card.querySelector('#assetLibList');
+
+      const draw = () => {
+        tools.textContent = '';
+        for (const group of ['source', 'kind', 'pin']) {
+          const row = document.createElement('div');
+          row.className = 'assetlib-row';
+          for (const [value, label] of ASSET_FILTERS[group]) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'assetlib-chip' + (assetLibFilter[group] === value ? ' on' : '');
+            b.textContent = label;
+            b.dataset.assetFilter = group;
+            b.dataset.assetValue = value;
+            row.appendChild(b);
+          }
+          tools.appendChild(row);
+        }
+        const search = document.createElement('input');
+        search.type = 'search';
+        search.className = 'assetlib-search';
+        search.placeholder = '搜索标题 / 类型 / 对话';
+        search.value = assetLibFilter.q;
+        search.setAttribute('aria-label', '搜索我的内容');
+        search.addEventListener('input', () => {
+          assetLibFilter.q = search.value || '';
+          renderList();
+        });
+        tools.appendChild(search);
+
+        renderList();
+      };
+
+      const renderList = () => {
+        const shown = assetLibVisible();
+        list.textContent = '';
+        if (!shown.length) {
+          const empty = document.createElement('div');
+          empty.className = 'assetlib-state';
+          if (!assetLibItems.length) {
+            empty.innerHTML = '<b>还没有创作内容</b><span>先在对话里产出内容，这里会自动汇总。</span>';
+            const cta = document.createElement('button');
+            cta.type = 'button';
+            cta.className = 'btn primary';
+            cta.textContent = '立即开始对话';
+            cta.addEventListener('click', () => {
+              closeModal();
+              openAiChat();
+              if (!aiChatFullscreen) toggleAiChatFullscreen();
+            });
+            empty.appendChild(cta);
+          } else if (assetLibFilter.pin === 'favorite') {
+            empty.textContent = '还没有收藏内容，点条目右侧的 ☆ 收藏。';
+          } else if (assetLibFilter.pin === 'pinned') {
+            empty.textContent = '还没有置顶内容，点条目右侧的 ↑ 置顶。';
+          } else {
+            empty.textContent = '没有匹配的内容，换个筛选或关键词试试。';
+          }
+          list.appendChild(empty);
+          return;
+        }
+        for (const it of shown) {
+          const row = document.createElement('div');
+          row.className = 'assetlib-item-row';
+          const open = document.createElement('button');
+          open.type = 'button';
+          open.className = 'assetlib-item';
+          open.dataset.assetConv = it.convId || '';
+          const title = document.createElement('span');
+          title.className = 'assetlib-item__title';
+          title.textContent = String(it.title || '未命名');
+          const meta = document.createElement('small');
+          meta.className = 'assetlib-item__meta';
+          const bits = [it.label, it.sourceLabel, assetLibTime(it.updatedAt)].filter(Boolean);
+          if (assetPins.favorites.has(it.id)) bits.unshift('收藏');
+          if (assetPins.pinned.has(it.id)) bits.unshift('置顶');
+          meta.textContent = bits.join(' · ');
+          open.append(title, meta);
+          open.addEventListener('click', () => {
+            if (!it.convId) return;
+            closeModal();
+            openAiChat();
+            if (typeof window.omnibox?.aiChatConvSwitch === 'function')
+              void window.omnibox.aiChatConvSwitch(it.convId);
+            if (!aiChatFullscreen) toggleAiChatFullscreen();
+          });
+
+          const acts = document.createElement('span');
+          acts.className = 'assetlib-acts';
+          for (const [kind, off, on, label] of [
+            ['favorites', '☆', '★', '收藏'],
+            ['pinned', '↑', '⇧', '置顶'],
+          ]) {
+            const isOn = assetPins[kind].has(it.id);
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'assetlib-act' + (isOn ? ' on' : '');
+            b.dataset.assetAct = kind;
+            b.dataset.assetId = it.id;
+            b.title = (isOn ? '取消' : '') + label + '（只存本机）';
+            b.setAttribute('aria-label', b.title);
+            b.setAttribute('aria-pressed', String(isOn));
+            b.textContent = isOn ? on : off;
+            acts.appendChild(b);
+          }
+          row.append(open, acts);
+          list.appendChild(row);
+        }
+      };
+
+      list.addEventListener('click', (e) => {
+        const act = e.target.closest('[data-asset-act]');
+        if (!act) return;
+        assetPinToggle(act.dataset.assetAct, act.dataset.assetId);
+        renderList();
+      });
+
+      tools.addEventListener('click', (e) => {
+        const chip = e.target.closest('[data-asset-filter]');
+        if (!chip) return;
+        const group = chip.dataset.assetFilter;
+        assetLibFilter[group] = chip.dataset.assetValue;
+        draw();
+      });
+
+      void api()
+        .then((r) => {
+          if (!r || r.ok === false) {
+            list.textContent = '内容读取失败：' + String(r?.code || r?.error || '未知错误');
+            return;
+          }
+          assetLibItems = Array.isArray(r.items) ? r.items : [];
+          draw();
+        })
+        .catch((e) => {
+          list.textContent = '内容读取失败：' + (e?.message || e);
+        });
+    },
+  });
+}
+
 function handleAccountAction(action) {
   if (action === 'chat') {
     openAiChat();
     if (!aiChatFullscreen) toggleAiChatFullscreen();
+  } else if (action === 'assets') {
+    void openAssetLibrary();
   } else if (action === 'prompts') {
     openAiChat();
     toggleAiPalette(true);
@@ -15751,6 +17889,7 @@ async function toggleAgentMode() {
     const s = await window.omnibox.agentSetEnabled(!on);
     agentStateCache = s;
     renderAgentBar(s);
+    if (!on) recordUsage('drive');
     if (!on) {
       // 外部驾驶与内置工作模式共用同一对话：打开对话而不是另起一个驾驶面板
       agentStepEntries.clear();
@@ -16536,6 +18675,169 @@ function launchAiSpark() {
   setTimeout(clear, 900);
 }
 
+/**
+ * GS1c 点搜索框：真实丝微粒两段飞行——先飞到搜索框外框聚拢，再飞到「打出的文字」上。
+ * 数学规律（不是机械抖动）：
+ *   阶段①  起点 P0 = __liquid.ribbonEmit() 的真实丝粒子实时坐标/配色/粒径；
+ *           沿二次贝塞尔（切线脱离 P1 → 外框锚点 R）飞抵搜索框外框；
+ *           外框锚点 R = 外框椭圆上按弧长 u 等角分布（cos/sin），整条丝带聚成一圈。
+ *   阶段②  短暂停留后统一切换 path：起点 R，终点 T = gs2TextOutline(target) 给出的
+ *           整段文字轮廓点（与 GS2 同源，按弧长 u 分配；空框则取文字起点），控制点再弯一次。
+ *   时序 = 按弧长单调递增的 delay（波次沿丝带推进），非 i%n 循环。
+ * 两段都不改滚动/焦点/输入值；微粒 fixed/BODY/z9999/pointer-events:none，
+ * 盖在所有图层之上却不拦点击与按键（用户可立即打字）。全程 createElement，零 innerHTML。
+ */
+function launchSearchGuide() {
+  // 在飞守卫：focusSearch 里 input.focus() 会经 focus 监听二次触发；连点也不叠加刷屏。
+  if (document.querySelector('.lb-guide-spark')) return;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (typeof window.__liquid?.ribbonEmit !== 'function' || !window.__liquid.initialized?.()) return;
+  const canvas = document.getElementById('lbCanvas');
+  const target = document.getElementById('startInput');
+  if (!canvas || !target) return;
+  const a = canvas.getBoundingClientRect();
+  const b = target.getBoundingClientRect();
+  const frame = document.querySelector('.lb__search') || target;
+  const f = frame.getBoundingClientRect();
+  if (!a.width || !a.height || !b.width || !b.height || b.bottom < 0) return;
+
+  // 外框椭圆：中心 + 半轴（整框在视口外下方时中心钳到下缘）
+  const rimCx = f.left + f.width / 2;
+  const rimCyRaw = f.top < window.innerHeight ? f.top + f.height / 2 : window.innerHeight - 48;
+  const rimRx = Math.max(1, f.width / 2 - 6);
+  const rimRy = Math.max(1, f.height / 2 - 5);
+
+  const COUNT = 96; // GS5：组成丝带的微粒数量上界（原 40 → 96，更密但仍受 ribbonEmit 120 上界约束）
+  let samples = [];
+  try { samples = window.__liquid.ribbonEmit(COUNT) || []; } catch (_) { return; }
+  if (!samples.length) return;
+
+  const frag = document.createDocumentFragment();
+  const sparks = [];
+  const trails = []; // B 组拖影：每枚主粒子配一枚，同路径落后 95ms，更小更淡
+  const TRAIL_LAG = 95;
+  for (let i = 0; i < samples.length; i++) {
+    const s = samples[i];
+    if (!s || !isFinite(s.x) || !isFinite(s.y)) continue;
+    // P0：真实丝粒子的屏幕位置（画布坐标 + canvas 视口偏移）
+    const sx = a.left + s.x;
+    const sy = a.top + s.y;
+    // R：外框锚点。弧长 u 归一化 → 椭圆相位；从上方（−π/2）起顺时针聚成一圈。
+    const t = Math.max(0, Math.min(1, (s.u - 0.11) / 0.875));
+    const ang = -Math.PI / 2 + t * Math.PI * 2;
+    const rx = rimCx + Math.cos(ang) * rimRx;
+    const ry = rimCyRaw + Math.sin(ang) * rimRy;
+    // P1：控制点。骨架切线主导脱离方向，混入指向外框的单位向量，臂长取弦长 0.34。
+    const dx = rx - sx;
+    const dy = ry - sy;
+    const chord = Math.hypot(dx, dy) || 1;
+    const ux = dx / chord;
+    const uy = dy / chord;
+    const mixX = (isFinite(s.tx) ? s.tx : 0) * 0.55 + ux * 0.45;
+    const mixY = (isFinite(s.ty) ? s.ty : 0) * 0.55 + uy * 0.45;
+    const ml = Math.hypot(mixX, mixY) || 1;
+    const arm = chord * 0.34;
+    const cx = sx + (mixX / ml) * arm;
+    const cy = sy + (mixY / ml) * arm;
+
+    // 阶段①path：M P0 Q P1 R（丝带 → 外框聚拢）
+    const path1 = "path('M " + sx.toFixed(1) + " " + sy.toFixed(1) +
+      " Q " + cx.toFixed(1) + " " + cy.toFixed(1) + " " + rx.toFixed(1) + " " + ry.toFixed(1) + "')";
+    // GS5-P6：粒径取真实丝粒子 0.55×（比条带更细），不再 ×1.25 / 钳到 1.7–3.2px
+    const size = (s.size * 0.55).toFixed(2) + 'px';
+    const dur = (880 + (i % 5) * 50) + 'ms';
+    const spark = document.createElement('i');
+    spark.className = 'lb-guide-spark lb-guide-rim';
+    spark.setAttribute('aria-hidden', 'true');
+    spark.style.left = '0px';
+    spark.style.top = '0px';
+    spark.style.offsetPath = path1;
+    spark.style.setProperty('--size', size);
+    spark.style.setProperty('--tone', s.tone); // 真实色带配色，非循环色表
+    spark.style.setProperty('--dur', dur);
+    spark.style.setProperty('--delay', (i * 18) + 'ms'); // 弧长单调波次
+    // 取证锚点：起点/外框聚拢点/控制点/弧长（真机回读用，非视觉）
+    spark.dataset.gsFrom = sy.toFixed(1);
+    spark.dataset.gsRim = rx.toFixed(1) + ',' + ry.toFixed(1);
+    spark.dataset.gsCurve = cx.toFixed(1) + ',' + cy.toFixed(1);
+    spark.dataset.gsU = s.u.toFixed(4);
+    frag.appendChild(spark);
+    sparks.push(spark);
+
+    // 拖影：同色同路径、更小更淡，沿同一贝塞尔落后 TRAIL_LAG 出发（纯视觉，不进取证）
+    const trail = document.createElement('i');
+    trail.className = 'lb-guide-trail lb-guide-rim';
+    trail.setAttribute('aria-hidden', 'true');
+    trail.style.left = '0px';
+    trail.style.top = '0px';
+    trail.style.offsetPath = path1;
+    trail.style.setProperty('--size', size);
+    trail.style.setProperty('--tone', s.tone);
+    trail.style.setProperty('--dur', dur);
+    trail.style.setProperty('--delay', (i * 18 + TRAIL_LAG) + 'ms');
+    frag.appendChild(trail);
+    trails.push(trail);
+  }
+  document.body.appendChild(frag);
+
+  // 阶段②：等全部微粒在外框聚拢（末枚 ≈ 39*18+1080≈1782ms），读实时文字再切 path。
+  const RIM_HOLD = 1830;
+  setTimeout(() => {
+    // GS5-P3：落点改为「整段文字轮廓点」，与 GS2 同源；不再全部堆在文字末端。
+    const bb = target.getBoundingClientRect();
+    const cs = window.getComputedStyle ? getComputedStyle(target) : null;
+    const pad = (cs && parseFloat(cs.paddingLeft)) || 20;
+    const ty = bb.top < window.innerHeight ? bb.top + bb.height / 2 : window.innerHeight - 48;
+    const outline = gs2TextOutline(target);
+    const textPts = outline && outline.length ? outline : [{ x: bb.left + pad + 14, y: ty }];
+    for (let i = 0; i < sparks.length; i++) {
+      const spark = sparks[i];
+      // 起点取粒子当前实际位置（阶段①停在外框点的渲染位置）：即使期间发生滚动也无跳变。
+      const cr = spark.getBoundingClientRect();
+      const rx = cr.left + cr.width / 2;
+      const ry = cr.top + cr.height / 2;
+      if (!isFinite(rx) || !isFinite(ry)) continue;
+      // 落点按弧长 u 映射到全文字轮廓点，微散 1.2px；控制点让轨迹从外框再弯一次。
+      const anchor = textPts[i % textPts.length];
+      const ex = anchor.x + Math.sin(i * 2.399963) * 1.2;
+      const ey = anchor.y + Math.cos(i * 2.399963) * 1.2;
+      const mx = (rx + ex) / 2;
+      const my = Math.min(ry, ey) - Math.max(18, Math.abs(ey - ry) * 0.22);
+      const path2 = "path('M " + rx.toFixed(1) + " " + ry.toFixed(1) +
+        " Q " + mx.toFixed(1) + " " + my.toFixed(1) + " " + ex.toFixed(1) + " " + ey.toFixed(1) + "')";
+      spark.style.offsetPath = path2;
+      spark.classList.remove('lb-guide-rim');
+      spark.classList.add('lb-guide-text');
+      spark.dataset.gsTo = ey.toFixed(1); // 取证：第二段终点（文字）
+      spark.dataset.gsTextX = ex.toFixed(1);
+      // 拖影同步切段：起点取自身当前渲染位置（落后主粒子 95ms，位置连续）
+      const trail = trails[i];
+      if (trail) {
+        const tr = trail.getBoundingClientRect();
+        const trx = tr.left + tr.width / 2;
+        const try_ = tr.top + tr.height / 2;
+        trail.style.offsetPath = "path('M " + (isFinite(trx) ? trx : rx).toFixed(1) + " " +
+          (isFinite(try_) ? try_ : ry).toFixed(1) +
+          " Q " + mx.toFixed(1) + " " + my.toFixed(1) + " " + ex.toFixed(1) + " " + ey.toFixed(1) + "')";
+        trail.classList.remove('lb-guide-rim');
+        trail.classList.add('lb-guide-text');
+      }
+    }
+  }, RIM_HOLD);
+
+  const clear = () => {
+    sparks.forEach((s) => s.remove());
+    trails.forEach((t) => t.remove());
+  };
+  // 第二段末枚 ≈ 1830+700+60≈2590ms，点亮搜索框边框一次
+  setTimeout(() => {
+    if (!target.isConnected) return;
+    target.dataset.guideHit = '';
+    setTimeout(() => { delete target.dataset.guideHit; clear(); }, 420);
+  }, 2620);
+  setTimeout(clear, 3400);
+}
+
 /** 起始页 AI 输入框：直接把问题送进右侧对话面板 */
 async function submitAiHero(text, withPage) {
   const q = String(text || '').trim();
@@ -16551,6 +18853,376 @@ async function submitAiHero(text, withPage) {
   const input = $('aiChatInput');
   if (input) input.value = q;
   await aiChatSendCurrent();
+}
+
+/* ============================================================
+   GS2 逐字字形描边（可回滚块；只作用于浏览模式起始页搜索框）
+   交互：每打出一个字，从搜索框外框聚拢处抽一批真实丝带色微粒，
+         沿二次贝塞尔飞到该字在输入框中的屏幕位置，按字形笔画轮廓采样点
+         聚成描边即「融入」彩色外框（飞抵帧原地淡出微缩，线条同步生长承接），退格删字时按索引清理。
+   数学规律：
+     · 字形点：离屏 canvas 以输入框同字体放大 3× 绘制该字，getImageData
+       边缘检测（笔画像素邻域有透明）取轮廓，扫描序等距采样 COUNT 个；
+     · 字位置：同字体 measureText 累加前缀宽度 + padding − scrollLeft 得字心 x，
+       输入框垂直中心为 y；
+     · 起点：外框椭圆按角度 j/COUNT 均匀分布（复用 GS1 的外框几何）；
+     · 轨迹：P0=外框点，P2=字形笔画点，P1 外扩上拱的二次贝塞尔；
+     · 配色/粒径取 __liquid.ribbonEmit 的真实丝粒子（与外框那圈同源）。
+   纯视觉层：fixed/BODY/z9999/pointer-events:none，不改 value/焦点/滚动；
+   reduced-motion 与未初始化守卫；全程 createElement，零 innerHTML。
+   ============================================================ */
+const gs2 = {
+  groups: new Map(),   // charIndex -> { sparks, trails, timer }
+  word: null,          // GS5-P8 整词彩色外层环 { sparks, timer }
+  canvas: null,
+  lastLen: 0,
+  baseScrollY: 0, // GS5-P12 描边创建时 .start__scroll 的滚动基准
+};
+
+function gs2Canvas() {
+  if (gs2.canvas) return gs2.canvas;
+  const c = document.createElement('canvas');
+  c.width = 180;
+  c.height = 180;
+  gs2.canvas = c;
+  return c;
+}
+
+/** 字形笔画轮廓采样：返回相对字心的 CSS px 偏移数组（放大 3× 绘制后缩回） */
+function gs2StrokePoints(ch, font, count) {
+  const SCALE = 3;
+  const c = gs2Canvas();
+  const g = c.getContext('2d', { willReadFrequently: true });
+  const W = c.width;
+  const H = c.height;
+  g.clearRect(0, 0, W, H);
+  g.font = font;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillStyle = '#fff';
+  g.fillText(ch, W / 2, H / 2);
+  let data;
+  try { data = g.getImageData(0, 0, W, H).data; } catch (_) { return []; }
+  const alpha = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? 0 : data[(y * W + x) * 4 + 3];
+  const edge = [];
+  for (let y = 2; y < H - 2; y += 1) {
+    for (let x = 2; x < W - 2; x += 1) {
+      if (alpha(x, y) < 128) continue;
+      // 边缘检测：四邻有透明像素即为笔画轮廓，粒子只落轮廓 → 描边而非填充
+      if (alpha(x - 2, y) < 128 || alpha(x + 2, y) < 128 ||
+          alpha(x, y - 2) < 128 || alpha(x, y + 2) < 128) {
+        edge.push({ x: (x - W / 2) / SCALE, y: (y - H / 2) / SCALE });
+      }
+    }
+  }
+  if (!edge.length) return [];
+  // GS5-P2：按字心角度排序成环形轮廓（原行扫描顺序会把点堆在左上），再沿法向外扩，形成字边框带。
+  edge.sort((a, b) => Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x));
+  let cx = 0, cy = 0;
+  for (const p of edge) { cx += p.x; cy += p.y; }
+  cx /= edge.length; cy /= edge.length;
+  const OUTSET = 0; // GS5-P6：最终落点完全贴合字形笔画外框，不再向外推
+  for (let k = 0; k < edge.length; k++) {
+    const p = edge[k];
+    const prev = edge[(k - 1 + edge.length) % edge.length];
+    const next = edge[(k + 1) % edge.length];
+    const tx = next.x - prev.x, ty = next.y - prev.y;
+    const tl = Math.hypot(tx, ty) || 1;
+    let nx = -ty / tl, ny = tx / tl;
+    if ((p.x - cx) * nx + (p.y - cy) * ny < 0) { nx = -nx; ny = -ny; }
+    p.x += nx * OUTSET;
+    p.y += ny * OUTSET;
+  }
+  const out = [];
+  for (let i = 0; i < count; i++) out.push(edge[Math.floor(i * edge.length / count)]);
+  return out;
+}
+
+/** 第 index 个字符在输入框中的中心屏幕坐标 + 字号 */
+function gs2CharPoint(input, index, font) {
+  const c = gs2Canvas();
+  const g = c.getContext('2d');
+  g.font = font;
+  const chars = Array.from(String(input.value || ''));
+  const before = chars.slice(0, index).join('');
+  const wBefore = g.measureText(before).width;
+  const wCh = g.measureText(chars[index] || '').width;
+  const cs = window.getComputedStyle ? getComputedStyle(input) : null;
+  const pad = (cs && parseFloat(cs.paddingLeft)) || 0;
+  const bb = input.getBoundingClientRect();
+  return {
+    x: bb.left + pad + wBefore + wCh / 2 - (input.scrollLeft || 0),
+    y: bb.top < window.innerHeight ? bb.top + bb.height / 2 : window.innerHeight - 48,
+    fontSize: (cs && parseFloat(cs.fontSize)) || 16,
+  };
+}
+
+/** GS5-P3：整段文字的轮廓点集（GS1 阶段②与 GS2 共用），按字符索引 + 环形轮廓顺序排列 */
+function gs2TextOutline(input) {
+  const cs = window.getComputedStyle ? getComputedStyle(input) : null;
+  const fontSize = (cs && parseFloat(cs.fontSize)) || 16;
+  const weight = (cs && cs.fontWeight) || '600';
+  const family = (cs && cs.fontFamily) || 'sans-serif';
+  const font = weight + ' ' + fontSize + 'px ' + family;
+  const chars = Array.from(String(input.value || ''));
+  const limit = Math.min(chars.length, 24);
+  if (!limit) {
+    const bb = input.getBoundingClientRect();
+    const pad = (cs && parseFloat(cs.paddingLeft)) || 0;
+    return [{ x: bb.left + pad + 14, y: bb.top < window.innerHeight ? bb.top + bb.height / 2 : window.innerHeight - 48 }];
+  }
+  const per = Math.max(14, Math.min(32, Math.round(240 / limit)));
+  const out = [];
+  for (let i = 0; i < limit; i++) {
+    const pts = gs2StrokePoints(chars[i], weight + ' ' + Math.round(fontSize * 3) + 'px ' + family, per);
+    if (!pts.length) continue;
+    const cp = gs2CharPoint(input, i, font);
+    for (let j = 0; j < pts.length; j++) out.push({ x: cp.x + pts[j].x, y: cp.y + pts[j].y });
+  }
+  return out;
+}
+
+function gs2ClearWord() {
+  const w = gs2.word;
+  if (!w) return;
+  if (w.timer) clearTimeout(w.timer);
+  if (w.svg) w.svg.remove();
+  if (w.sparks) w.sparks.forEach((n) => n.remove());
+  gs2.word = null;
+}
+
+/** GS5-P10：整词彩色线条外层——SVG 文字描边，定格时形成完整彩色第二层文字，随后退回清场。 */
+function launchWordHalo(input) {
+  gs2ClearWord();
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (typeof window.__liquid?.ribbonEmit !== 'function' || !window.__liquid.initialized?.()) return;
+  if (!input || input.id !== 'startInput') return;
+  const startPage = document.getElementById('startPage');
+  if (startPage && startPage.dataset.view && startPage.dataset.view !== 'browse') return;
+  const text = String(input.value || '');
+  if (!Array.from(text).length) return;
+  const frame = document.querySelector('.lb__search');
+  if (!frame || !input.getClientRects().length) return;
+  // GS5-P12：线条坐标取自创建时屏幕位置，记录滚动基准供 CSS 平移跟随。
+  if (!gs2.groups.size && !gs2.word) {
+    const sc = document.querySelector('.start__scroll');
+    gs2.baseScrollY = sc ? (sc.scrollTop || 0) : 0;
+  }
+
+  const cs = window.getComputedStyle ? getComputedStyle(input) : null;
+  const fontSize = (cs && parseFloat(cs.fontSize)) || 16;
+  const weight = (cs && cs.fontWeight) || '600';
+  const family = (cs && cs.fontFamily) || 'sans-serif';
+  const font = weight + ' ' + fontSize + 'px ' + family;
+  const bb = input.getBoundingClientRect();
+  const pad = (cs && parseFloat(cs.paddingLeft)) || 0;
+  const textX = bb.left + pad - (input.scrollLeft || 0);
+  const textY = bb.top < window.innerHeight ? bb.top + bb.height / 2 : window.innerHeight - 48;
+
+  // GS5-P10：外层用真实丝带色做多色渐变 stop（非循环色表），线条颜色与彩色条带同源。
+  let samples = [];
+  try { samples = window.__liquid.ribbonEmit(8) || []; } catch (_) { return; }
+  if (!samples.length) return;
+
+  // GS5-P10：完整彩色线条外层 —— SVG text 只描边不填充，覆盖在真实文字之上形成第二层字形轮廓。
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('class', 'lb-word-line');
+  svg.setAttribute('aria-hidden', 'true');
+  const gid = 'lb-word-grad-' + (gs2.wordSeq = (gs2.wordSeq || 0) + 1);
+  const defs = document.createElementNS(NS, 'defs');
+  const grad = document.createElementNS(NS, 'linearGradient');
+  grad.setAttribute('id', gid);
+  grad.setAttribute('x1', '0%'); grad.setAttribute('y1', '0%');
+  grad.setAttribute('x2', '100%'); grad.setAttribute('y2', '0%');
+  const tones = samples.map((s) => (s && s.tone) || '#F7F5EF');
+  tones.forEach((tone, i) => {
+    const stop = document.createElementNS(NS, 'stop');
+    stop.setAttribute('offset', (tones.length === 1 ? 0 : (i / (tones.length - 1)) * 100) + '%');
+    stop.setAttribute('stop-color', tone);
+    grad.appendChild(stop);
+  });
+  defs.appendChild(grad);
+  svg.appendChild(defs);
+
+  const t = document.createElementNS(NS, 'text');
+  t.setAttribute('x', textX.toFixed(1));
+  t.setAttribute('y', textY.toFixed(1));
+  t.setAttribute('fill', 'none');
+  t.setAttribute('stroke', 'url(#' + gid + ')');
+  t.setAttribute('font-family', family);
+  t.setAttribute('font-size', fontSize + 'px');
+  t.setAttribute('font-weight', weight);
+  // GS5-P14：基线统一为 middle —— 与 gs2StrokePoints（canvas textBaseline='middle'）
+  // 及 gs2CharPoint 的字心算法同源。原 central 是字母 x-height 中线，与 canvas 的
+  // em 方框中线差约 2px，粒子终点与 SVG 描边会系统性错位（看着没贴合）。
+  t.setAttribute('dominant-baseline', 'middle');
+  t.textContent = text;
+  svg.appendChild(t);
+  document.body.appendChild(svg);
+  const word = { svg, text: t, timer: null };
+  gs2.word = word;
+  // GS5-P12：彩色外框定格常驻，不再自动清场；仅在输入变化/清空/提交时重建或清理。
+}
+
+function gs2ClearGroup(idx) {
+  const g = gs2.groups.get(idx);
+  if (!g) return;
+  if (g.timer) clearTimeout(g.timer);
+  g.sparks.forEach((n) => n.remove());
+  g.trails.forEach((n) => n.remove());
+  gs2.groups.delete(idx);
+}
+
+function gs2ClearAll() {
+  Array.from(gs2.groups.keys()).forEach(gs2ClearGroup);
+  gs2ClearWord();
+  gs2.lastLen = 0;
+  gs2.baseScrollY = 0;
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.style.setProperty('--gs2-shift', '0px');
+  }
+}
+
+/** 每打出一个字：从外框抽一批微粒，沿贝塞尔飞到该字笔画轮廓并附着 */
+function launchCharGlyph(input, charIndex, ch) {
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (typeof window.__liquid?.ribbonEmit !== 'function' || !window.__liquid.initialized?.()) return;
+  if (!input || input.id !== 'startInput') return;
+  const startPage = document.getElementById('startPage');
+  if (startPage && startPage.dataset.view && startPage.dataset.view !== 'browse') return;
+  const frame = document.querySelector('.lb__search');
+  if (!frame || !input.getClientRects().length) return;
+
+  const cs = window.getComputedStyle ? getComputedStyle(input) : null;
+  const fontSize = (cs && parseFloat(cs.fontSize)) || 16;
+  const weight = (cs && cs.fontWeight) || '600';
+  const family = (cs && cs.fontFamily) || 'sans-serif';
+  // GS5-P1：每字 14 → 32（短文本），长文本按 240 总量自适应降到 14，防刷屏。
+  const len = Math.max(1, Array.from(String(input.value || '')).length);
+  const COUNT = Math.max(14, Math.min(32, Math.round(240 / len)));
+  const pts = gs2StrokePoints(ch, weight + ' ' + Math.round(fontSize * 3) + 'px ' + family, COUNT);
+  if (!pts.length) return;
+  let samples = [];
+  try { samples = window.__liquid.ribbonEmit(COUNT) || []; } catch (_) { return; }
+  if (!samples.length) return;
+
+  const cp = gs2CharPoint(input, charIndex, weight + ' ' + fontSize + 'px ' + family);
+  if (!isFinite(cp.x) || !isFinite(cp.y)) return;
+
+  // GS5-P12：起点取彩色丝带上真实粒子的屏幕坐标（与 GS1 阶段①同源），不再从外框椭圆凭空出现。
+  const canvas = document.getElementById('lbCanvas');
+  const ca = canvas ? canvas.getBoundingClientRect() : null;
+  if (!ca || !ca.width || !ca.height) return;
+  // 记录本轮描边创建时起始页滚动容器的 scrollTop：描边层随滚动整体偏移，始终贴住文字。
+  const scroller = document.querySelector('.start__scroll');
+  if (!gs2.groups.size && !gs2.word) gs2.baseScrollY = scroller ? (scroller.scrollTop || 0) : 0;
+
+  gs2ClearGroup(charIndex);
+  const frag = document.createDocumentFragment();
+  const sparks = [];
+  const trails = [];
+  for (let j = 0; j < pts.length; j++) {
+    const sm = samples[j % samples.length];
+    const tone = sm && sm.tone || 'var(--tone, #F7F5EF)';
+    // 起点 P0：彩色丝带上该真实粒子的屏幕坐标；终点 T：字形笔画轮廓点。
+    const sx = ca.left + (isFinite(sm && sm.x) ? sm.x : ca.width / 2);
+    const sy = ca.top + (isFinite(sm && sm.y) ? sm.y : ca.height / 2);
+    const ex = cp.x + pts[j].x;
+    const ey = cp.y + pts[j].y;
+    const dx = ex - sx;
+    const dy = ey - sy;
+    const chord = Math.hypot(dx, dy) || 1;
+    // 控制点：切线脱离丝带（真实 s.tx/s.ty）+ 指向文字方向混合，臂长取弦长 0.34（数学规律，非机械抖动）
+    const ux = dx / chord;
+    const uy = dy / chord;
+    const mixX = (isFinite(sm && sm.tx) ? sm.tx : 0) * 0.55 + ux * 0.45;
+    const mixY = (isFinite(sm && sm.ty) ? sm.ty : 0) * 0.55 + uy * 0.45;
+    const ml = Math.hypot(mixX, mixY) || 1;
+    const arm = chord * 0.34;
+    const mx = sx + (mixX / ml) * arm;
+    const my = sy + (mixY / ml) * arm;
+    const path = "path('M " + sx.toFixed(1) + " " + sy.toFixed(1) +
+      " Q " + mx.toFixed(1) + " " + my.toFixed(1) + " " +
+      ex.toFixed(1) + " " + ey.toFixed(1) + "')";
+    // GS5-P6：与 GS1 同源但再缩到 0.55×；orbit 仅亚像素呼吸，末帧仍贴在字形外框。
+    const sizeNum = sm && sm.size ? sm.size : 2;
+    const size = (sizeNum * 0.55).toFixed(2) + 'px';
+    const orbit = Math.max(0.3, sizeNum * 0.35).toFixed(2) + 'px';
+    const durNum = 620 + (j % 4) * 45;
+    const dur = durNum + 'ms';
+    // GS5-P11：融入时刻 = 该粒子飞抵字形轮廓的时刻（delay + dur），抵达帧立即融入线条。
+    const delayNum = j * 12;
+    const meltAt = delayNum + durNum;
+
+    const spark = document.createElement('i');
+    spark.className = 'lb-char-spark lb-glyph';
+    spark.setAttribute('aria-hidden', 'true');
+    spark.style.left = '0px';
+    spark.style.top = '0px';
+    spark.style.offsetPath = path;
+    spark.style.setProperty('--size', size);
+    spark.style.setProperty('--orbit', orbit);
+    spark.style.setProperty('--tone', tone);
+    spark.style.setProperty('--dur', dur);
+    spark.style.setProperty('--delay', delayNum + 'ms');
+    spark.style.setProperty('--melt-at', meltAt + 'ms');
+    spark.dataset.gsMelt = meltAt + 'ms';
+    // 取证锚点（真机回读用，非视觉）
+    spark.dataset.gsChar = ch;
+    spark.dataset.gsCharIdx = String(charIndex);
+    spark.dataset.gsGlyph = ex.toFixed(1) + ',' + ey.toFixed(1);
+    spark.dataset.gsFrom = sx.toFixed(1) + ',' + sy.toFixed(1); // GS5-P12 起点=彩色丝带真实粒子
+    spark.dataset.gsCurve = mx.toFixed(1) + ',' + my.toFixed(1);
+    frag.appendChild(spark);
+    sparks.push(spark);
+
+    const trail = document.createElement('i');
+    trail.className = 'lb-char-trail lb-glyph';
+    trail.setAttribute('aria-hidden', 'true');
+    trail.style.left = '0px';
+    trail.style.top = '0px';
+    trail.style.offsetPath = path;
+    trail.style.setProperty('--size', size);
+    trail.style.setProperty('--tone', tone);
+    trail.style.setProperty('--dur', dur);
+    trail.style.setProperty('--delay', (j * 12 + 80) + 'ms');
+    frag.appendChild(trail);
+    trails.push(trail);
+  }
+  document.body.appendChild(frag);
+  // GS5-P12：飞抵字形轮廓后定格常驻（配合 .gs2-anchor 随滚动偏移，始终贴住文字），
+  // 不再自动清场；仅在退格/清空/提交时由 gs2ClearGroup / gs2ClearAll 清理。
+  const group = { sparks, trails, timer: null };
+  gs2.groups.set(charIndex, group);
+}
+
+/** input 事件：检测新增/删除/替换字符，驱动字形描边（IME 组合期跳过，compositionend 兜底） */
+function gs2OnInput(e) {
+  const input = e && e.target;
+  if (!input || input.id !== 'startInput') return;
+  if (e.isComposing) return;
+  const chars = Array.from(String(input.value || ''));
+  gs2.lastLen = chars.length;
+  // GS5-P12：滚动后继续打字时，旧描边基准与新节点屏幕坐标不一致会双重偏移。
+  // 检测到滚动基准变化则先全清（含 shift 归零），随后全量重建统一基准。
+  const sc = document.querySelector('.start__scroll');
+  const nowTop = sc ? (sc.scrollTop || 0) : 0;
+  if ((gs2.groups.size || gs2.word) && Math.abs(nowTop - (gs2.baseScrollY || 0)) > 1) {
+    gs2ClearAll();
+  }
+  // 全量对账（不是仅按长度差）：中间插入/删除/替换都会位移后续字符，
+  // 只补尾部会让插入点的字失去描边、旧字残留。逐索引比对现有组的字符，变了即重建。
+  const limit = Math.min(chars.length, 24); // 上限 24 字，防刷屏
+  for (let i = 0; i < limit; i++) {
+    const group = gs2.groups.get(i);
+    const first = group && group.sparks && group.sparks[0];
+    if (!first || first.dataset.gsChar !== chars[i]) launchCharGlyph(input, i, chars[i]);
+  }
+  // 清掉越界索引（退格/清空/超上限）：确保不留残影、不超 24 组
+  Array.from(gs2.groups.keys()).forEach((k) => { if (k >= limit) gs2ClearGroup(k); });
+  // GS5-P8：整词彩色外层环随文本重建（清空时由 launchWordHalo 内部清场并返回）
+  launchWordHalo(input);
 }
 
 /** 对话条：可切换 / 新建 / 重命名 / 删除；执行中的对话锁住切换 */
@@ -19703,6 +22375,117 @@ async function renderAiUsagePanel() {
   }
 }
 
+/** S2 常驻工具架：只把已有能力显式露出，不新增 IPC、不碰数据契约。 */
+const AI_TOOLRAIL_KEY = 'mini-browser.ai-toolrail.v1';
+
+function aiToolrailFolded() {
+  try { return localStorage.getItem(AI_TOOLRAIL_KEY) === 'fold'; } catch (_) { return false; }
+}
+
+function renderAiToolrail() {
+  const rail = $('aiToolRail');
+  if (!rail) return;
+  const body = $('aiToolRailBody');
+  const toggle = $('aiToolRailToggle');
+  const folded = aiToolrailFolded();
+  if (body) body.hidden = folded;
+  if (toggle) toggle.setAttribute('aria-expanded', String(!folded));
+  rail.classList.toggle('folded', folded);
+  const grid = $('aiToolrailPrompts');
+  if (grid && !grid.dataset.built) {
+    AI_PROMPT_PRESETS.slice(0, 4).forEach((p, i) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'ai-toolrail__btn';
+      btn.dataset.promptIndex = String(i);
+      btn.title = p.text;
+      btn.textContent = p.title;
+      grid.appendChild(btn);
+    });
+    grid.dataset.built = '1';
+  }
+  void renderAiToolrailUsage();
+}
+
+/** 用量条是 prompt/completion 组成占比，不是额度进度；端点未上报时如实说明。 */
+async function renderAiToolrailUsage() {
+  const total = $('aiToolrailUsageTotal');
+  const bar = $('aiToolrailUsageBar');
+  const note = $('aiToolrailUsageNote');
+  if (!total || !bar || !note) return;
+  if (!window.omnibox || typeof window.omnibox.aiChatUsageSummary !== 'function') {
+    total.textContent = '不可用';
+    bar.hidden = true;
+    note.textContent = '网页演示：无本机用量统计';
+    return;
+  }
+  try {
+    const s = await window.omnibox.aiChatUsageSummary();
+    if (!s || !s.reported) {
+      total.textContent = '未上报';
+      bar.hidden = true;
+      note.textContent = '模型端点未返回 token 用量，这不是 0';
+      return;
+    }
+    const prompt = Math.max(0, Number(s.prompt) || 0);
+    const completion = Math.max(0, Number(s.completion) || 0);
+    const sum = prompt + completion;
+    total.textContent = sum.toLocaleString('zh-CN');
+    bar.hidden = sum <= 0;
+    if (sum > 0) {
+      const p = $('aiToolrailUsagePrompt');
+      const c = $('aiToolrailUsageCompletion');
+      if (p) p.style.width = ((prompt / sum) * 100).toFixed(1) + '%';
+      if (c) c.style.width = ((completion / sum) * 100).toFixed(1) + '%';
+    }
+    note.textContent =
+      '提示 ' + prompt.toLocaleString('zh-CN') + ' · 生成 ' + completion.toLocaleString('zh-CN') +
+      ' · 请求 ' + (Number(s.calls) || 0) + ' · 占比非额度';
+  } catch (e) {
+    total.textContent = '读取失败';
+    bar.hidden = true;
+    note.textContent = String(e?.message || e).slice(0, 60);
+  }
+}
+
+function bindAiToolrail() {
+  $('aiToolRailToggle')?.addEventListener('click', () => {
+    const body = $('aiToolRailBody');
+    const toggle = $('aiToolRailToggle');
+    if (!body || !toggle) return;
+    const folded = !body.hidden;
+    body.hidden = folded;
+    toggle.setAttribute('aria-expanded', String(!folded));
+    $('aiToolRail')?.classList.toggle('folded', folded);
+    try { localStorage.setItem(AI_TOOLRAIL_KEY, folded ? 'fold' : 'open'); } catch (_) { /* 隐私模式下静默 */ }
+  });
+  $('aiToolrailPrompts')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-prompt-index]');
+    if (!btn) return;
+    const preset = AI_PROMPT_PRESETS[Number(btn.dataset.promptIndex)];
+    const input = $('aiChatInput');
+    if (preset && input) { input.value = preset.text; input.focus(); }
+  });
+  $('aiToolRailBody')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tool]');
+    if (!btn) return;
+    const tool = btn.dataset.tool;
+    if (tool === 'skill') {
+      $('aiSkillToggle')?.click();
+    } else if (tool === 'packs') {
+      openDrawer('settings');
+      requestAnimationFrame(() => {
+        const section = $('cliSkillPackList')?.closest('.set-group');
+        if (section && typeof section.scrollIntoView === 'function') section.scrollIntoView({ block: 'start' });
+      });
+    } else if (tool === 'persona') {
+      $('aiPersonaToggle')?.click();
+    } else if (tool === 'assets') {
+      void openAssetLibrary();
+    }
+  });
+}
+
 /** 三个浮层互斥：打开一个新面板时收起其余两个，并清掉未完成的二次确认状态。 */
 /* ===== 新一轮 P0-A：全局搜索层 =====
  * 只渲染主进程返回的投影：命中高亮由 hitStart/hitEnd 绘制，snippet 已是受控短文本；
@@ -21647,6 +24430,30 @@ function renderAiChatPanel(body) {
     '<div class="ai-history__list ai-task-sections" id="aiTaskSections" hidden></div>' +
     '<div class="ai-history__list" id="aiHistoryList"></div>' +
     '<div class="ai-history__foot" id="aiHistoryFoot">本地会话 · 不上传</div>' +
+    // S2 常驻工具架：把藏在「⋯ 更多」里的妙招 / 技能 / 用量显式露出（只读复用，不新增能力）
+    '<div class="ai-toolrail" id="aiToolRail">' +
+    '<button class="ai-toolrail__head" id="aiToolRailToggle" type="button" aria-expanded="true" title="展开或收起工具架">' +
+    '<b>工具</b><span class="ai-toolrail__hint">妙招 · 技能 · 用量</span>' +
+    '<span class="ai-toolrail__chev" aria-hidden="true">⌄</span>' +
+    '</button>' +
+    '<div class="ai-toolrail__body" id="aiToolRailBody">' +
+    '<div class="ai-toolrail__sec"><span class="ai-toolrail__label">常用妙招</span>' +
+    '<div class="ai-toolrail__grid" id="aiToolrailPrompts"></div></div>' +
+    '<div class="ai-toolrail__sec"><span class="ai-toolrail__label">本机能力</span>' +
+    '<div class="ai-toolrail__grid">' +
+    '<button class="ai-toolrail__btn" type="button" data-tool="skill" title="本地提示词技能：新建 / 启停">✎ 技能</button>' +
+    '<button class="ai-toolrail__btn" type="button" data-tool="packs" title="CLI 受控技能包：本机开关">⊞ 技能包</button>' +
+    '<button class="ai-toolrail__btn" type="button" data-tool="persona" title="专家人设：选一个本地角色文件">◎ 专家</button>' +
+    '<button class="ai-toolrail__btn" type="button" data-tool="assets" title="我的内容：跨对话产物只读总览">▤ 我的内容</button>' +
+    '</div></div>' +
+    '<div class="ai-toolrail__usage" id="aiToolrailUsage">' +
+    '<div class="ai-toolrail__usage-head"><span>本机用量</span><b id="aiToolrailUsageTotal">读取中…</b></div>' +
+    '<div class="ai-toolrail__bar" id="aiToolrailUsageBar" hidden>' +
+    '<i id="aiToolrailUsagePrompt"></i><i id="aiToolrailUsageCompletion"></i></div>' +
+    '<div class="ai-toolrail__usage-note" id="aiToolrailUsageNote">本次运行累计 · 只在这台设备</div>' +
+    '</div>' +
+    '</div>' +
+    '</div>' +
     // 项目群视图：复用会话列表的视觉，列出所有已创建的项目群
     '<div class="ai-history__list ai-group-list" id="aiGroupList" hidden></div>' +
     '<div class="ai-history__foot ai-group-foot" id="aiGroupFoot" hidden>' +
@@ -21813,6 +24620,8 @@ function renderAiChatPanel(body) {
     renderAiGroupsWorkspace();
   }
   void renderAiCliPanel();
+  renderAiToolrail();
+  bindAiToolrail();
   bindAiSearch();
   // 独立 id：不能复用抽屉的 panelClose，否则抽屉渲染时会拿到隐藏聊天栏里的按钮
   $('aiChatClose').addEventListener('click', closeAiChat);
@@ -22774,6 +25583,7 @@ async function aiChatSendCurrent() {
   }
   input.value = '';
   aiChatRunning = true;
+  recordUsage('ai');
   syncAiChatComposer();
   syncAiChatButton();
   try {
@@ -23161,6 +25971,19 @@ function handleAiChatEvent(ev) {
         steps,
         progress: steps.map(() => 'pending'),
       });
+      // V4：计划落库（步骤结构化 + 会话自动标 task）。失败静默，绝不影响可见计划卡。
+      // new Function 沙箱单测会抠出本函数，必须 typeof 守卫。
+      const taskConvId = String(ev.convId || aiChatActiveId || '');
+      if (taskConvId && typeof window !== 'undefined' && window.omnibox?.aiTaskStepsSave) {
+        try {
+          Promise.resolve(
+            window.omnibox.aiTaskStepsSave(
+              taskConvId,
+              steps.map((s) => ({ type: 'plan', description: String(s).slice(0, 120) })),
+            ),
+          ).catch(() => {});
+        } catch (_) {}
+      }
     }
     return;
   }
@@ -23173,6 +25996,15 @@ function handleAiChatEvent(ev) {
     if (!Number.isInteger(i) || i < 0 || i >= card.progress.length) return;
     card.progress[i] = ev.status === 'fail' ? 'fail' : 'done';
     if (isAiChatOpen()) renderAiChatLog();
+    // V4：同步推进库里的步骤状态；同样要过沙箱 typeof 守卫。
+    const taskConvId = String(ev.convId || aiChatActiveId || '');
+    if (taskConvId && typeof window !== 'undefined' && window.omnibox?.aiTaskStepUpdate) {
+      try {
+        Promise.resolve(
+          window.omnibox.aiTaskStepUpdate(taskConvId, i, { status: card.progress[i] }),
+        ).catch(() => {});
+      } catch (_) {}
+    }
     return;
   }
   if (ev.type === 'delivery') {
@@ -23267,6 +26099,36 @@ function handleAiChatEvent(ev) {
     return;
   }
   if (ev.type === 'done') {
+    // V2b：AI 有产出 → 当前页标 summarized（活动对话才标；markPageStatus 未命中静默跳过）
+    // typeof 守卫：单测用 new Function 抠出本函数时沙箱无 markPageStatus，不能让它抛错
+    if ((!ev.convId || ev.convId === aiChatActiveId) && typeof markPageStatus === 'function') {
+      markPageStatus('summarized');
+    }
+    // V4：任务收尾——剩余未终态步骤统一置终态；末步写入时数据层会自动推进 conv.status。
+    // 同样要过沙箱 typeof 守卫；任何 IPC 失败都静默，不影响回答渲染。
+    const taskConvId = String(ev.convId || aiChatActiveId || '');
+    if (
+      taskConvId &&
+      typeof window !== 'undefined' &&
+      window.omnibox?.aiTaskStepsList &&
+      window.omnibox?.aiTaskStepUpdate
+    ) {
+      try {
+        const finalStatus = ev.error ? 'fail' : 'done';
+        Promise.resolve(window.omnibox.aiTaskStepsList(taskConvId))
+          .then((r) => {
+            const rest = (r?.steps || []).filter(
+              (s) => s.status === 'pending' || s.status === 'running',
+            );
+            return Promise.all(
+              rest.map((s) =>
+                window.omnibox.aiTaskStepUpdate(taskConvId, s.seq, { status: finalStatus }),
+              ),
+            );
+          })
+          .catch(() => {});
+      } catch (_) {}
+    }
     // P8：把本轮 turnId 挂到最后一条 AI 气泡，「查看工作过程」据此精确取本轮记录
     if (ev.turnId) {
       for (let i = aiChatLog.length - 1; i >= 0; i--) {
@@ -25406,9 +28268,12 @@ function init() {
     }
   } catch (_) {}
 
+  applySkin(state.settings.skin, { save: false });
   setTheme(state.settings.theme);
+  applyUIPrefs(); // V3：动效三档 + 双态，落 html/page 的 data 属性，不进 startPageSig
   applyTabLayout();
   bindEvents();
+  wireWindowControls();
   bindAccountBar();
   bindZoomMenu();
   bindToolMoreMenu();

@@ -116,10 +116,15 @@ export const ACTION_SPECS = [
   },
   {
     action: "wait",
-    label: "等一下",
+    label: "等一下 / 等到页面就绪",
     icon: "⏳",
-    params: { ms: "等待毫秒（默认 800，上限 10000）", selector: "或等某个 CSS 选择器出现" },
+    params: {
+      ms: "等待上限毫秒（默认：无 until 时 800，有 until 时 5000，上限 10000）",
+      selector: "或等某个 CSS 选择器出现",
+      until: "条件对象（可组合，AND）：{nodes:N} 可点元素数达标 / {text:'关键字'} 正文出现 / {selector:'..'} / {stable:K} 指纹连续 K 次不变 / {networkIdle:true} 无在途请求",
+    },
     example: { action: "wait", ms: 1000 },
+    note: "异步渲染用 until 而不是盲目 sleep；返回看 ready 字段（不是 ok），超时也带回当前 n/blocked 供判断。",
   },
   {
     action: "say",
@@ -290,7 +295,7 @@ export const ACTION_SIGS = {
   screenshot: "screenshot()",
   see: "see([maxEdge])",
   clickAt: "clickAt(ref,x,y[,source])",
-  wait: "wait([ms|selector])",
+  wait: "wait([ms|selector|until])",
   say: "say(text)",
   plan: "plan(steps[])",
   highlight: "highlight(target)",
@@ -446,12 +451,24 @@ export function describe(name, p = {}) {
           ")" +
           (p.ref ? " · 会话 " + clip(p.ref, 8) : ""),
       };
-    case "wait":
+    case "wait": {
+      const u = p.until && typeof p.until === "object" ? p.until : null;
+      const parts = [];
+      if (u?.nodes !== undefined) parts.push("至少 " + u.nodes + " 个可点元素");
+      if (u?.text) parts.push("出现「" + clip(u.text, 18) + "」");
+      if (u?.selector) parts.push("出现页面元素");
+      if (u?.networkIdle) parts.push("网络静默");
+      if (u?.stable) parts.push("内容稳定 " + u.stable + " 次");
       return {
         icon,
-        title: p.selector ? "等待页面上的内容出现" : "稍等一下，让页面加载完",
-        detail: p.selector ? clip(p.selector, 80) : (Number(p.ms) || 800) + " 毫秒",
+        title: u ? "等到页面就绪" : p.selector ? "等待页面上的内容出现" : "稍等一下，让页面加载完",
+        detail: u
+          ? parts.join("、") + "（最多 " + (Number(p.ms) || 5000) + " 毫秒）"
+          : p.selector
+            ? clip(p.selector, 80)
+            : (Number(p.ms) || 800) + " 毫秒",
       };
+    }
     case "say":
       return {
         icon,

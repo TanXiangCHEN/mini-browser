@@ -59,10 +59,17 @@ contextBridge.exposeInMainWorld('omnibox', {
   close: (tabId) => ipcRenderer.send('tab:close', { tabId }),
   mute: (tabId, muted) => ipcRenderer.invoke('tab:mute', { tabId, muted: !!muted }),
   toggleFullScreen: () => ipcRenderer.invoke('window:toggle-fullscreen'),
-  // 单层 chrome：主题切换时同步系统 caption buttons 的配色
-  setChromeTheme: (theme) =>
-    ipcRenderer.send('window:chrome-theme', { theme: theme === 'light' ? 'light' : 'dark' }),
+  // 单层 chrome：主题 / 配色切换时同步系统 caption buttons 的配色（颜色由渲染层从 CSS 变量读出）
+  setChromeTheme: (theme, color, symbolColor) =>
+    ipcRenderer.send('window:chrome-theme', {
+      theme: theme === 'light' ? 'light' : 'dark',
+      color: typeof color === 'string' ? color : undefined,
+      symbolColor: typeof symbolColor === 'string' ? symbolColor : undefined,
+    }),
   newWindow: () => ipcRenderer.invoke('window:new', {}),
+  // 自绘窗口控制：最小化 / 最大化还原 / 关闭（原生 caption overlay 已关闭）
+  windowControl: (action) => ipcRenderer.invoke('window:control', action),
+  windowState: () => ipcRenderer.invoke('window:state'),
   reload: (tabId) => ipcRenderer.send('tab:reload', { tabId }),
   stop: (tabId) => ipcRenderer.send('tab:stop', { tabId }),
   back: (tabId) => ipcRenderer.send('tab:back', { tabId }),
@@ -251,6 +258,9 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatConvList: (filters) => ipcRenderer.invoke('aichat:conv-list', filters || {}),
   aiChatConvPatch: (convId, patch) =>
     ipcRenderer.invoke('aichat:conv-patch', { convId, patch: patch || {} }),
+  aiTaskStepsSave: (convId, steps) => ipcRenderer.invoke('task:steps-save', { convId, steps: steps || [] }),
+  aiTaskStepsList: (convId) => ipcRenderer.invoke('task:steps-list', { convId }),
+  aiTaskStepUpdate: (convId, seq, patch) => ipcRenderer.invoke('task:step-update', { convId, seq, patch: patch || {} }),
   aiChatConvCreate: (title) => ipcRenderer.invoke('aichat:conv-create', { title }),
   aiChatConvSwitch: (convId) => ipcRenderer.invoke('aichat:conv-switch', { convId }),
   aiChatConvRename: (convId, title) => ipcRenderer.invoke('aichat:conv-rename', { convId, title }),
@@ -264,6 +274,7 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiConvGroup: (convId, groupId) => ipcRenderer.invoke('aichat:conv-group', { convId, groupId }),
   aiConvRead: (convId) => ipcRenderer.invoke('aichat:conv-read', { convId }),
   aiChatArtifactList: (convId) => ipcRenderer.invoke('aichat:artifact-list', { convId }),
+  aiChatAssetList: () => ipcRenderer.invoke('aichat:asset-list'),
   aiChatProcessList: (convId) => ipcRenderer.invoke('aichat:process-list', { convId }),
   // 新一轮 P0-A：全局搜索（只回投影，渲染层不能指定落盘路径）
   aiChatSearch: (payload) => ipcRenderer.invoke('aichat:search', payload || {}),
@@ -523,6 +534,13 @@ contextBridge.exposeInMainWorld('omnibox', {
   crashList: (limit) => ipcRenderer.invoke('crash:list', { limit: Number(limit) || 20 }),
   crashFlush: () => ipcRenderer.invoke('crash:flush'),
   crashClear: () => ipcRenderer.invoke('crash:clear'),
+
+  // --- 匿名使用统计：默认关闭，只在本机累计次数与活跃天数，不含任何页面内容 ---
+  statsStatus: () => ipcRenderer.invoke('stats:status'),
+  statsConfigure: (patch) => ipcRenderer.invoke('stats:configure', patch || {}),
+  statsHit: (module) => ipcRenderer.invoke('stats:hit', { module: String(module || '') }),
+  statsFlush: () => ipcRenderer.invoke('stats:flush'),
+  statsClear: () => ipcRenderer.invoke('stats:clear'),
 
   // --- P3 灰度开关：只读状态 + 用户覆盖，均经主进程守卫 ---
   flagsStatus: () => ipcRenderer.invoke('flags:status'),

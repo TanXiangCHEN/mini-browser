@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mini-browser-desktop": {
+      "command": "node",
+      "args": ["<仓库绝对路径>/packages/mcp-control-bridge/index.mjs"]
+    }
+  }
+}

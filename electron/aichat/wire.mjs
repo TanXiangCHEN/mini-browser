@@ -37,6 +37,7 @@ import { registerWorkspace } from "./workspace.mjs";
 import { registerDocgen } from "./docgen-wire.mjs";
 import { buildXlsxDigest, buildPptxDigest } from "./docgen/index.mjs";
 import { createFileArtifactRegistry } from "./file-artifacts.mjs";
+import { createAssetIndex } from "./assets.mjs";
 import { createChatSearch } from "./search.mjs";
 import { createProbe } from "../cli/probe.mjs";
 import { createRegistry } from "../cli/registry.mjs";
@@ -1336,6 +1337,29 @@ export function registerAiChat({
       return { ...s, conversations };
     }),
   );
+  // ---- V4 任务步骤（复用会话载体；零新域、零 main 接线）----
+  // 步骤落库时顺带把会话标成 task，避免「先建任务再标类型」造成两处状态不同步。
+  registerUiHandler(
+    "task:steps-save",
+    uiHandler(async ({ convId, steps } = {}, windowId) => {
+      const h = openConvHistory();
+      return h ? h.saveSteps(String(convId || ""), steps) : { ok: false, error: "对话历史不可用" };
+    }),
+  );
+  registerUiHandler(
+    "task:steps-list",
+    uiHandler(async ({ convId } = {}, windowId) => {
+      const h = openConvHistory();
+      return { ok: true, steps: h ? h.listSteps(String(convId || "")) : [] };
+    }),
+  );
+  registerUiHandler(
+    "task:step-update",
+    uiHandler(async ({ convId, seq, patch } = {}, windowId) => {
+      const h = openConvHistory();
+      return h ? h.updateStep(String(convId || ""), Number(seq), patch) : { ok: false, error: "对话历史不可用" };
+    }),
+  );
   registerUiHandler(
     "aichat:conv-create",
     uiHandler(async ({ title } = {}, windowId) => convSetFor(windowId)?.create(title) || null),
@@ -1433,6 +1457,20 @@ export function registerAiChat({
         return { ok: set.markViewed(String(convId || "")) };
       },
     ),
+  );
+
+  // ---- 阶段1：AI 内容资产索引（跨对话只读投影，供「我的内容」面板）----
+  // 聚合设备级会话 + 各会话产物 + 二进制登记；只回 id/title/kind/来源/时间，
+  // 正文与路径仍走 artifact-preview / artifact-open 的逐对话门面，不走这里。
+  const assetIndex = createAssetIndex({
+    listConversations: () => convHistory?.list() || [],
+    listArtifacts: (convId) => artifactBridge.list({ convId }),
+    listBinaryMeta: () => fileArtifacts?.listPublic?.() || [],
+    log,
+  });
+  registerUiHandler(
+    "aichat:asset-list",
+    uiHandler(async () => assetIndex.list()),
   );
 
   // ---- P0-B：产物 / 变更只读门面，跨对话一律 NOT_FOUND ----

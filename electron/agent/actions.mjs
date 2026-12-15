@@ -6,7 +6,7 @@
  * 记账（人话 / 时间线 / 状态）全部由 bridge 负责，这里通过 ctx.refine / ctx.hud
  * 把「实际点到了什么」回传给播报层，让围观的人看到的是准确的人话。
  */
-import { PAGE_HELPERS_SOURCE, pageCall } from "./page.mjs";
+import { PAGE_HELPERS_SOURCE, PAGE_HELPERS_VERSION, pageCall } from "./page.mjs";
 import { ACTION_NAMES, clip, hostLabel } from "./language.mjs";
 import { fail } from "./failure.mjs";
 import { createAxFromWc, isAxRef } from "./ax.mjs";
@@ -33,6 +33,33 @@ function sleep(ms) {
   return new Promise((r) => setTimeout(r, Math.max(0, Number(ms) || 0)));
 }
 
+/**
+ * P1 就绪判定（纯函数，便于单测）：给定条件与当前观测事实，判断是否就绪。
+ * 条件 AND 关系；任一不满足返回卡住的原因串，全部满足返回 null。
+ *
+ * facts 形态：
+ *   { n: 可见可点元素数, textSeen: hasText 结果, selectorSeen: find 结果,
+ *     pending: 在途请求数, fingerprint: probe.h, err: 可见错误文案 }
+ * until 支持：nodes / text / selector / stable / networkIdle；不含 err（错误单独作 blocked 返回）。
+ */
+export function readyReason(until = {}, facts = {}) {
+  const cond = until && typeof until === "object" ? until : {};
+  const n = Number(facts?.n) || 0;
+  if (cond.nodes !== undefined && n < Number(cond.nodes)) return `nodes<${cond.nodes}(${n})`;
+  if (cond.text && facts?.textSeen === false) return `text:${cond.text}`;
+  if (cond.selector && facts?.selectorSeen === false) return `selector:${cond.selector}`;
+  if (cond.networkIdle && (Number(facts?.pending) || 0) > 0)
+    return `networkIdle(${facts.pending})`;
+  return null;
+}
+
+/** 指纹是否连续 stable 轮一致（纯函数） */
+export function isStable(history, stable) {
+  const need = Math.max(1, Number(stable) || 1);
+  const h = Array.isArray(history) ? history.slice(-need) : [];
+  return h.length === need && h.every((v) => v === h[0]);
+}
+
 /** 网址 / 搜索词 → 可导航 URL；协议白名单仍由主进程 canNavigate 最终把关 */
 export function normalizeAgentUrl(input) {
   const s = String(input ?? "").trim();
@@ -42,12 +69,19 @@ export function normalizeAgentUrl(input) {
   return "https://www.bing.com/search?q=" + encodeURIComponent(s);
 }
 
+/** 帧内数字 ref（f1:2）同样必须保留字符串形态，不能被 Number() 吃掉 */
+function isFrameRef(v) {
+  return typeof v === "string" && /^f\d+(\.f\d+)*:\d+$/.test(v);
+}
+
 export function targetOf(p = {}) {
-  // 角色 ref（e1/e2…）必须保留字符串形态，不能 Number() 成 NaN；
+  // 角色 ref（e1/e2…）与帧内 ref（f1:2…）都必须保留字符串形态，不能 Number() 成 NaN；
   // 纯数字 ref 仍转数字，保持旧调用方完全兼容。
-  if (isAxRef(p.ref)) return p.ref;
-  if (isAxRef(p.target)) return p.target;
-  if (p.ref !== undefined && p.ref !== null) return Number(p.ref);
+  if (isAxRef(p.ref) || isFrameRef(p.ref)) return p.ref;
+  if (isAxRef(p.target) || isFrameRef(p.target)) return p.target;
+  if (p.ref !== undefined && p.ref !== null) {
+    return isFrameRef(p.ref) ? p.ref : Number(p.ref);
+  }
   if (p.text !== undefined && p.text !== null) return { text: String(p.text) };
   if (p.selector !== undefined && p.selector !== null) return { selector: String(p.selector) };
   if (typeof p.target === "number" || typeof p.target === "string") return p.target;
@@ -115,7 +149,7 @@ export function createAgentActions(deps = {}) {
 
   async function inject(wc) {
     const has = await wc
-      .executeJavaScript("!!(window.__mbAgent && window.__mbAgent.v === 1)")
+      .executeJavaScript("!!(window.__mbAgent && window.__mbAgent.v === " + PAGE_HELPERS_VERSION + ")")
       .catch(() => false);
     if (!has) await wc.executeJavaScript(PAGE_HELPERS_SOURCE);
   }
@@ -372,17 +406,85 @@ export function createAgentActions(deps = {}) {
 
       case "wait": {
         const wc = activeWc();
-        if (p.selector && wc) {
-          const limit = Date.now() + Math.min(Number(p.ms) || 10000, 10000);
-          while (Date.now() < limit) {
-            const r = await call(wc, "find", String(p.selector));
-            if (r?.ok) return { ok: true, found: true, selector: p.selector };
-            await sleep(200);
+        const until = p.until && typeof p.until === "object" ? p.until : null;
+        // ── 旧行为逐字保留：固定 sleep / 只给 selector 的轮询 ──────────────
+        if (!until) {
+          if (p.selector && wc) {
+            const limit = Date.now() + Math.min(Number(p.ms) || 10000, 10000);
+            while (Date.now() < limit) {
+              const r = await call(wc, "find", String(p.selector));
+              if (r?.ok) return { ok: true, found: true, selector: p.selector };
+              await sleep(200);
+            }
+            return { ok: false, found: false, selector: p.selector };
           }
-          return { ok: false, found: false, selector: p.selector };
+          const ms = Math.min(Number(p.ms) || 800, 10000);
+          await sleep(ms);
+          return { ok: true, waited: ms };
         }
-        await sleep(Math.min(Number(p.ms) || 800, 10000));
-        return { ok: true, waited: Math.min(Number(p.ms) || 800, 10000) };
+
+        // ── P1 条件式等待：等条件，不等毫秒 ────────────────────────────────
+        if (!wc) throw fail("NO_PAGE", "当前没有打开网页，无法等待页面就绪", { action: "goto" });
+        const ms = Math.min(Number(p.ms) || 5000, 10000);
+        const deadline = Date.now() + ms;
+        const interval = Math.max(80, Math.min(Number(p.interval) || 200, 2000));
+        const needStable = Math.max(1, Number(until.stable) || 1);
+        const history = [];
+        let lastReason = "starting";
+        let found = false;
+        let waited = 0;
+        let facts = {};
+        let probe = {};
+        // 先给 DOM 一次更新机会，避免首帧骨架屏被当成稳定态
+        await sleep(Math.min(interval, 200));
+        while (Date.now() < deadline) {
+          probe = {};
+          try { probe = (await call(wc, "probe")) || {}; } catch { probe = {}; }
+          facts = { n: Number(probe.n) || 0, pending: 0, fingerprint: probe.h || "" };
+          if (until.text) {
+            try {
+              facts.textSeen = !!(await wc.executeJavaScript(
+                pageCall("hasText", String(until.text)),
+                true,
+              ));
+            } catch { facts.textSeen = false; }
+          }
+          if (until.selector) {
+            try {
+              const r = await call(wc, "find", String(until.selector));
+              facts.selectorSeen = !!(r?.ok);
+            } catch { facts.selectorSeen = false; }
+          }
+          if (until.networkIdle) {
+            try {
+              const net = await wc.executeJavaScript("window.__mbAgent && window.__mbAgent.net", true);
+              facts.pending = Number(net?.pending) || 0;
+            } catch { facts.pending = 0; }
+          }
+          lastReason = readyReason(until, facts);
+          history.push(String(facts.fingerprint || ""));
+          if (!lastReason && isStable(history, needStable)) { found = true; break; }
+          // 条件满足但还没稳定 → 原因改写为稳定进度，便于 AI 诊断
+          if (!lastReason) lastReason = `stable(${history.length}/${needStable})`;
+          await sleep(interval);
+        }
+        waited = Math.min(ms, Date.now() - (deadline - ms));
+        ctx.refine?.({
+          detail: found
+            ? "等到页面就绪（" + lastReason + "），用时 " + waited + "ms"
+            : "等了 " + waited + "ms 仍未就绪：" + lastReason,
+        });
+        return {
+          ok: true,
+          ready: found,
+          n: Number(facts?.n) || 0,
+          waited,
+          why: found ? "ready" : "timeout:" + lastReason,
+          probe: { u: probe?.u || "", t: probe?.t || "", n: Number(probe?.n) || 0 },
+          blocked: probe?.err || "",
+          frames: Number(probe?.f) || 0,
+          crossOrigin: Number(probe?.x) || 0,
+        };
       }
 
       case "screenshot": {

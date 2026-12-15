@@ -295,6 +295,7 @@ function computeMetrics(
   if (positives.length === 0) {
     return {
       mrr: 0,
+      ndcgAt10: 0,
       recallAt10: 0,
       top1: 0,
       zeroResultRate: 0,
@@ -303,6 +304,7 @@ function computeMetrics(
     };
   }
   let mrrSum = 0;
+  let ndcgSum = 0;
   let recallSum = 0;
   let top1Sum = 0;
   let zero = 0;
@@ -310,7 +312,11 @@ function computeMetrics(
     const rank = mode === 'acceptable' ? o.rankAcceptable : o.rank;
     if (rank > 0) {
       mrrSum += 1 / rank;
-      if (rank <= TOP_K) recallSum += 1;
+      if (rank <= TOP_K) {
+        recallSum += 1;
+        // 单金标口径：IDCG=1，DCG=1/log2(rank+1)，即「命中越靠前分越高」
+        ndcgSum += 1 / Math.log2(rank + 1);
+      }
     }
     if (rank === 1) top1Sum += 1;
     if (o.ranked.length === 0) zero += 1;
@@ -319,6 +325,7 @@ function computeMetrics(
   const falseHits = negatives.filter((o) => o.ranked.length > 0).length;
   return {
     mrr: mrrSum / n,
+    ndcgAt10: ndcgSum / n,
     recallAt10: recallSum / n,
     top1: top1Sum / n,
     zeroResultRate: zero / n,
@@ -612,6 +619,7 @@ interface SubsetStats {
   /** 期望页出现在前 10 名的条数 */
   hits: number;
   mrr: number;
+  ndcgAt10: number;
   top1: number;
   recallAt10: number;
 }
@@ -1300,6 +1308,7 @@ async function runEval(opts: {
         zeroResult: groupPositives.filter((o) => o.ranked.length === 0).length,
         hits: groupPositives.filter((o) => o.rank > 0).length,
         mrr: m.mrr,
+        ndcgAt10: m.ndcgAt10 ?? 0,
         top1: m.top1,
         recallAt10: m.recallAt10,
       };

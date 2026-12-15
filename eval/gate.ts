@@ -12,6 +12,8 @@
 
 export interface Metrics {
   mrr: number;
+  /** nDCG@10（单金标口径：命中越靠前分越高）；旧基线文件没有这个字段 */
+  ndcgAt10?: number;
   recallAt10: number;
   top1: number;
   zeroResultRate: number;

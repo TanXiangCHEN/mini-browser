@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-10T07:33:15.013Z",
+  "generatedAt": "2026-12-14T15:44:40.847Z",
   "mode": "ranker (min-max 归一化 + 多特征融合)",
   "synthetic": false,
   "corpusVersion": "corpus-v5-real-2026-11-10",
@@ -37,76 +37,83 @@
   },
   "configNote": "ranker=on；源归一化=perListMinMax（权重×1）；match 权重=默认 3.0；匹配质量=coverage；vec 源权重=默认 0.05；延迟口径=整遍预热 1 次（结果丢弃）+ 5 次采样取 p95 中位数；热表特征=visits 按 URL 哈希合成；lastVisit 来自抓取页 updatedAt；语料=真实网页抓取（corpus.real.jsonl），查询=从真实页面文本派生（非用户日志）",
   "runtime": {
-    "node": "v22.22.2",
+    "node": "v24.21.0",
     "tsx": "4.23.15",
     "platform": "win32",
     "arch": "x64",
-    "implementationSha256": "f68c27649fca8b56d381e9b7d62ed844133e07b8c85f4771806ef84fd5686c43"
+    "implementationSha256": "99a1d4734f81ace52eaa8bcb89eedd6bf7cbc9afcfdf5a8021bc77165458a73b"
   },
   "queryCount": 554,
   "positiveCount": 524,
   "negativeCount": 30,
   "metrics": {
-    "mrr": 1,
-    "recallAt10": 1,
-    "top1": 1,
+    "mrr": 0.9980916030534351,
+    "ndcgAt10": 0.9980916030534351,
+    "recallAt10": 0.9980916030534351,
+    "top1": 0.9980916030534351,
     "zeroResultRate": 0,
     "falseRecallRate": 0,
-    "p95LatencyMs": 16.47599999999875
+    "p95LatencyMs": 27.146099999998114
   },
   "latencySamplesMs": [
-    16.321100000001024,
-    16.11670000000231,
-    16.47599999999875,
-    17.434399999998277,
-    17.4603000000061
+    26.779999999998836,
+    27.898300000000745,
+    27.146099999998114,
+    26.584600000001956,
+    29.033399999985704
   ],
   "warmupSamplesMs": [
-    16.562999999998283
+    26.796900000001187
   ],
   "metricsAcceptable": {
-    "mrr": 1,
-    "recallAt10": 1,
-    "top1": 1,
+    "mrr": 0.9980916030534351,
+    "ndcgAt10": 0.9980916030534351,
+    "recallAt10": 0.9980916030534351,
+    "top1": 0.9980916030534351,
     "zeroResultRate": 0,
     "falseRecallRate": 0,
-    "p95LatencyMs": 16.321100000001024
+    "p95LatencyMs": 26.779999999998836
   },
   "byVariantAcceptable": {
     "urlPrefix": {
       "mrr": 1,
+      "ndcgAt10": 1,
       "recallAt10": 1,
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 17.01050000000032
+      "p95LatencyMs": 34.36750000000757
     },
     "shortKeyword": {
       "mrr": 1,
+      "ndcgAt10": 1,
       "recallAt10": 1,
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 13.11160000000018
+      "p95LatencyMs": 19.42050000000745
     },
     "mixedLang": {
       "mrr": 1,
+      "ndcgAt10": 1,
       "recallAt10": 1,
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 12.482800000001589
+      "p95LatencyMs": 15.848299999997835
     },
     "shortNL": {
-      "mrr": 1,
-      "recallAt10": 1,
-      "top1": 1,
+      "mrr": 0.9880952380952381,
+      "ndcgAt10": 0.9880952380952381,
+      "recallAt10": 0.9880952380952381,
+      "top1": 0.9880952380952381,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 13.215700000000652
+      "p95LatencyMs": 16.656000000002678
     },
     "negative": {
       "mrr": 0,
+      "ndcgAt10": 0,
       "recallAt10": 0,
       "top1": 0,
       "zeroResultRate": 0,
@@ -118,38 +125,43 @@
   "byVariant": {
     "urlPrefix": {
       "mrr": 1,
+      "ndcgAt10": 1,
       "recallAt10": 1,
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 17.01050000000032
+      "p95LatencyMs": 34.36750000000757
     },
     "shortKeyword": {
       "mrr": 1,
+      "ndcgAt10": 1,
       "recallAt10": 1,
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 13.11160000000018
+      "p95LatencyMs": 19.42050000000745
     },
     "mixedLang": {
       "mrr": 1,
+      "ndcgAt10": 1,
       "recallAt10": 1,
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 12.482800000001589
+      "p95LatencyMs": 15.848299999997835
     },
     "shortNL": {
-      "mrr": 1,
-      "recallAt10": 1,
-      "top1": 1,
+      "mrr": 0.9880952380952381,
+      "ndcgAt10": 0.9880952380952381,
+      "recallAt10": 0.9880952380952381,
+      "top1": 0.9880952380952381,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 13.215700000000652
+      "p95LatencyMs": 16.656000000002678
     },
     "negative": {
       "mrr": 0,
+      "ndcgAt10": 0,
       "recallAt10": 0,
       "top1": 0,
       "zeroResultRate": 0,
@@ -165,6 +177,7 @@
       "zeroResult": 0,
       "hits": 32,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -175,6 +188,7 @@
       "zeroResult": 0,
       "hits": 11,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -185,6 +199,7 @@
       "zeroResult": 0,
       "hits": 9,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -195,6 +210,7 @@
       "zeroResult": 0,
       "hits": 100,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -205,6 +221,7 @@
       "zeroResult": 0,
       "hits": 12,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -215,6 +232,7 @@
       "zeroResult": 0,
       "hits": 11,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -225,6 +243,7 @@
       "zeroResult": 0,
       "hits": 12,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -235,6 +254,7 @@
       "zeroResult": 0,
       "hits": 8,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -245,6 +265,7 @@
       "zeroResult": 0,
       "hits": 9,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -255,6 +276,7 @@
       "zeroResult": 0,
       "hits": 136,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -265,6 +287,7 @@
       "zeroResult": 0,
       "hits": 6,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -275,6 +298,7 @@
       "zeroResult": 0,
       "hits": 19,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -285,6 +309,7 @@
       "zeroResult": 0,
       "hits": 4,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -295,6 +320,7 @@
       "zeroResult": 0,
       "hits": 29,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -305,6 +331,7 @@
       "zeroResult": 0,
       "hits": 2,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -315,6 +342,7 @@
       "zeroResult": 0,
       "hits": 5,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -325,6 +353,7 @@
       "zeroResult": 0,
       "hits": 3,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -335,6 +364,7 @@
       "zeroResult": 0,
       "hits": 32,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -345,6 +375,7 @@
       "zeroResult": 0,
       "hits": 9,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -355,6 +386,7 @@
       "zeroResult": 0,
       "hits": 3,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -365,6 +397,7 @@
       "zeroResult": 0,
       "hits": 2,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -375,6 +408,7 @@
       "zeroResult": 0,
       "hits": 7,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -385,6 +419,7 @@
       "zeroResult": 0,
       "hits": 5,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -393,10 +428,11 @@
       "positives": 51,
       "literalUnreachable": 51,
       "zeroResult": 0,
-      "hits": 51,
-      "mrr": 1,
-      "top1": 1,
-      "recallAt10": 1
+      "hits": 50,
+      "mrr": 0.9803921568627451,
+      "ndcgAt10": 0.9803921568627451,
+      "top1": 0.9803921568627451,
+      "recallAt10": 0.9803921568627451
     },
     "shortNL.ja": {
       "n": 3,
@@ -405,6 +441,7 @@
       "zeroResult": 0,
       "hits": 3,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -415,6 +452,7 @@
       "zeroResult": 0,
       "hits": 1,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     },
@@ -425,21 +463,24 @@
       "zeroResult": 0,
       "hits": 3,
       "mrr": 1,
+      "ndcgAt10": 1,
       "top1": 1,
       "recallAt10": 1
     }
   },
   "byAmbiguous": {
     "false": {
-      "mrr": 1,
-      "recallAt10": 1,
-      "top1": 1,
+      "mrr": 0.9980916030534351,
+      "ndcgAt10": 0.9980916030534351,
+      "recallAt10": 0.9980916030534351,
+      "top1": 0.9980916030534351,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 16.321100000001024
+      "p95LatencyMs": 26.779999999998836
     },
     "true": {
       "mrr": 0,
+      "ndcgAt10": 0,
       "recallAt10": 0,
       "top1": 0,
       "zeroResultRate": 0,
@@ -447,5 +488,15 @@
       "p95LatencyMs": 0
     }
   },
-  "failures": []
+  "failures": [
+    {
+      "query": "CSS - Web 用法",
+      "expectedUrl": "https://developer.mozilla.org/zh-CN/docs/Web/API/CSS",
+      "top": [
+        "https://developer.mozilla.org/pt-BR/docs/Web/CSS/Reference",
+        "https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Animations/Animatable_properties",
+        "https://developer.mozilla.org/fr/docs/Web/CSS/Reference/At-rules/@page"
+      ]
+    }
+  ]
 }

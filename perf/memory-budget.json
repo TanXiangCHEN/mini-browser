@@ -1,0 +1,19 @@
+{
+  "generatedAt": "2026-12-14T14:57:27.047Z",
+  "tolerance": 0.2,
+  "note": "红线 = 基线 p50 × (1+容差)；只升不降会造成「越改越慢也没人发现」",
+  "tiers": {
+    "10": {
+      "baselineMB": 1225,
+      "redlineMB": 1470
+    },
+    "50": {
+      "baselineMB": 4916,
+      "redlineMB": 5899
+    },
+    "100": {
+      "baselineMB": 9514,
+      "redlineMB": 11417
+    }
+  }
+}

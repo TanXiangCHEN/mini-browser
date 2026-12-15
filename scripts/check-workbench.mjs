@@ -122,7 +122,7 @@ check(
 // 学术抬头挂基类复用，不再各写一遍 WCO padding / × 按钮样式。
 check(
   has(cssSrc, '.float-head {') &&
-    has(cssSrc, 'padding-right: var(--wco-caption-w)') &&
+    has(cssSrc, 'padding-right: calc(var(--wco-caption-w) + var(--winctl-safe-w))') &&
     has(cssSrc, '.float-close {') &&
     has(uiSrc, 'class="sw-index float-head"') &&
     has(uiSrc, 'class="sw-close float-close"'),

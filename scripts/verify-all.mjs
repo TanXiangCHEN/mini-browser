@@ -41,6 +41,9 @@ const STEPS = [
   { name: 'eval:holdout5:gate', label: '第五留出集未劣化（块覆盖标定）', slow: true },
   // 第六留出集：短查询精确排序卷。Recall@10 天然饱和，故用 Top1 / MRR 判读。
   { name: 'eval:holdout6:gate', label: '第六留出集未劣化（短查询排序）', slow: true },
+  { name: 'eval:sanitize:check', label: '公开语料脱敏（零真实域名/邮箱/路径）', slow: false },
+  { name: 'open:check', label: '开源目录自洽（零依赖桥 + 数据一致）', slow: false },
+  { name: 'eval:public', label: '公开评测（JSON + Markdown）', slow: true },
   { name: 'verify:kernel', label: 'Web 内核验证', slow: true },
   { name: 'adblock:test', label: '去广告引擎', slow: false },
   { name: 'adblock:check', label: '去广告接线', slow: false },
@@ -53,6 +56,20 @@ const STEPS = [
   // 请求头 vs 页内的自相矛盾门禁（Cloudflare Turnstile 判定伪装客户端的主要手段）
   { name: 'clienthints:check', label: 'UA-CH 头与页内一致性', slow: true },
   { name: 'omni:test', label: '地址栏本地引擎', slow: false },
+  // 起始页意图预览：ParseConfig 三字段缺一个，网址直达就会退化成搜索（V1a 回归点）
+  {
+    name: 'intent:preview:check',
+    label: '起始页意图预览（config 完整性 + 提交路由零改动）',
+    slow: false,
+  },
+  // 最近工作卡：只读聚合三源、就地 patch、不进骨架缓存（V2a 契约）
+  { name: 'recent:work:check', label: '起始页最近工作卡（只读聚合 + 不重建）', slow: false },
+  // 页面状态标签 + 自动分组建议（V2b 契约）
+  { name: 'page:status:check', label: '页面状态与自动分组建议（不迁移 + 确认后建组）', slow: false },
+  // V3 隐私三栏 + 动效三档 + 双态（零 fetch / 零新 rAF / 不进签名）
+  { name: 'v3:ui:check', label: 'V3 隐私三栏与动效档位（零 fetch / 不进签名）', slow: false },
+  // V4 Task 数据模型（方案 C：复用会话 + task_steps，零新域 / 零 main 接线）
+  { name: 'task:model:check', label: 'V4 Task 数据模型（复用会话 + 步骤结构化）', slow: false },
   { name: 'engine:check', label: '装机版引擎预编译产物', slow: false },
   { name: 'update:check', label: '自动更新闭环产物', slow: false },
   { name: 'update:channel:check', label: '更新通道去绝对路径', slow: false },
@@ -66,10 +83,32 @@ const STEPS = [
   { name: 'color:contrast:check', label: 'K1–K3 配色对比度护栏（WCAG + 用途约束）', slow: false },
   { name: 'quality:check', label: 'Q1–Q2 质感护栏（elevation 阶梯 + 玻璃范围）', slow: false },
   { name: 'motion:check', label: 'Q3–Q4 编排与排版护栏（stagger + 数字/标题精度）', slow: false },
-  { name: 'image:hints:check', label: 'P2 图片属性提示（首屏保护 + 回退开关 + 不改站点属性）', slow: false },
-  { name: 'md:render:check', label: '回答 Markdown 安全渲染护栏（零 innerHTML + 恶意样本）', slow: false },
+  {
+    name: 'image:hints:check',
+    label: 'P2 图片属性提示（首屏保护 + 回退开关 + 不改站点属性）',
+    slow: false,
+  },
+  {
+    name: 'md:render:check',
+    label: '回答 Markdown 安全渲染护栏（零 innerHTML + 恶意样本）',
+    slow: false,
+  },
+  {
+    name: 'search:guide:check',
+    label: 'GS1 进入搜索粒子引导护栏（attractTo 契约 + 零 innerHTML + 块边界）',
+    slow: false,
+  },
+  {
+    name: 'char:glyph:check',
+    label: 'GS2 逐字字形描边护栏（字形轮廓采样 + 贝塞尔 + 退格清理 + 零 innerHTML）',
+    slow: false,
+  },
   { name: 'account:check', label: '账号与档案（离线优先 + 令牌边界）', slow: false },
   { name: 'crash:check', label: '崩溃上报（白名单 + 默认零外发）', slow: false },
+  // 匿名使用统计：默认关闭、关闭态零写盘、开启后只落白名单字段（次数 / 活跃天数 / 模块频次）
+  { name: 'stats:check', label: '匿名使用统计（默认关闭 + 零外发）', slow: false },
+  // 反馈闭环：清单结构合规 + P0 清零 + 每条已修复 P0 必须有真实存在的门禁断言
+  { name: 'feedback:check', label: '反馈闭环（P0 清零 + 门禁断言）', slow: false },
   { name: 'flags:check', label: '灰度开关（确定性分桶 + 优先级）', slow: false },
   { name: 'proxy:check', label: '代理与分流', slow: false },
   { name: 'grabber:test', label: '资源拷贝', slow: false },
@@ -96,6 +135,10 @@ const STEPS = [
   { name: 'creed:hardgate:check', label: '准则硬闸与终检不谎报', slow: false },
   // 内置 AI 对话：端点校验 / SSE 与工具循环 / 密钥不落盘 / 接线与 CSP
   { name: 'aichat:check', label: '内置 AI 对话与工作模式', slow: false },
+  // 阶段1 资产索引：跨对话只读投影，正文/路径/令牌不外泄（纯函数，零模型零网络）
+  { name: 'assets:check', label: '我的内容 · 资产索引投影边界', slow: false },
+  // 阶段2 常驻工具架：妙招 / 技能 / 用量的露出层，只复用既有能力，不新增通道
+  { name: 'toolrail:check', label: '侧栏常驻工具架与用量卡', slow: false },
   // P2-C 对话行为回归卷：92 个确定性场景（零模型 / 零网络），锁住去重、预算、
   // 计划、风险闸、暂停续跑与档位持久化的工程链路；约 2 秒，纳入 fast 门禁。
   { name: 'eval:chat:gate', label: '对话行为评测（P2-C）', slow: false },
@@ -140,6 +183,11 @@ const STEPS = [
   // 启动预算：连测 5 次真实启动，与 perf/startup-budget.json 的红线比对。
   // 放 slow 档：要拉起 Electron N 次（约 6–10s），不该在每次 fast 门禁都占这么久。
   { name: 'startup:check', label: '启动耗时未超预算', slow: true },
+  // 安装版冷启动单独一项：测的是打包后的 exe，会先关掉正在运行的实例
+  { name: 'startup:check:installed', label: '安装版冷启动 ≤ 2s', slow: true },
+  { name: 'startup:real:installed', label: '安装版真实启动（外部 CDP 计时）', slow: true },
+  { name: 'perf:memory', label: '内存预算（10/50/100 标签）', slow: true },
+  { name: 'perf:speedometer', label: 'Speedometer 3（需联网，缺网即 SKIP）', slow: true },
   { name: 'perf:e2e', label: '性能链路真实浏览器', slow: true },
   { name: 'translate:check', label: '自建翻译端点接线与安全', slow: false },
   { name: 'translate:e2e', label: '自建翻译端点真实浏览器', slow: true },

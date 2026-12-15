@@ -65,6 +65,17 @@
             <span class="lp-switch__knob"><span class="lp-switch__glyph"></span></span>
             <span class="lp-switch__arrow"></span>
           </button>
+          <div class="win-controls" role="group" aria-label="窗口控制">
+            <button class="win-ctl win-ctl--min" id="winMin" type="button" title="最小化" aria-label="最小化窗口">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8H12.5" /></svg>
+            </button>
+            <button class="win-ctl win-ctl--max" id="winMax" type="button" title="最大化" aria-label="最大化窗口">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1" class="wc-rect-max" /><path class="wc-restore" d="M5 6V4.5h6.5V11H10" /></svg>
+            </button>
+            <button class="win-ctl win-ctl--close" id="winClose" type="button" title="关闭" aria-label="关闭窗口">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5" /></svg>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -398,6 +409,17 @@
                 <span>全部对话</span>
                 <small class="acct-tile__sub" id="acctSubChat">读取中…</small>
                 <span class="acct-tile__badge" id="acctTileChat" hidden></span>
+              </button>
+              <button class="acct-tile" type="button" data-acct-action="assets" title="我的内容 · 跨对话资产总览">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <rect x="4.5" y="4.5" width="6" height="6" rx="1.2" />
+                  <rect x="13.5" y="4.5" width="6" height="6" rx="1.2" />
+                  <rect x="4.5" y="13.5" width="6" height="6" rx="1.2" />
+                  <rect x="13.5" y="13.5" width="6" height="6" rx="1.2" />
+                </svg>
+                <span>我的内容</span>
+                <small class="acct-tile__sub" id="acctSubAssets">跨对话资产 · 只读</small>
+                <span class="acct-tile__badge" id="acctTileAssets" hidden></span>
               </button>
               <button
                 class="acct-tile"

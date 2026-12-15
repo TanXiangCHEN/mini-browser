@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-13T06:39:21.221Z",
+  "generatedAt": "2026-12-15T03:32:56.559Z",
   "casesSha256": "1ea3efbfb23a1bb6f745320b6fba013974afabee091002a6272790ab4bdbdcf1",
   "total": 100,
   "pass": 100,
@@ -61,7 +61,7 @@
     "duplicateRate": 0.007874015748031496,
     "budgetHitRate": 0,
     "accuracy": 1,
-    "totalTokens": 280794,
+    "totalTokens": 281406,
     "avgRounds": 1.98
   },
   "rows": [
@@ -105,13 +105,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1946,
+        "prompt": 1945,
         "completion": 1753
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42q0-1",
+        "turnId": "tmxo5c1x1-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -165,13 +165,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1946,
+        "prompt": 1945,
         "completion": 1753
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42qq-1",
+        "turnId": "tmxo5c1xs-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -231,7 +231,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42r0-1",
+        "turnId": "tmxo5c1y1-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -285,13 +285,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1884,
+        "prompt": 1881,
         "completion": 1832
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42r9-1",
+        "turnId": "tmxo5c1yb-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -345,13 +345,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1954,
+        "prompt": 1953,
         "completion": 1753
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42rf-1",
+        "turnId": "tmxo5c1yg-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -410,13 +410,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
       "tokens": {
-        "prompt": 2567,
+        "prompt": 2565,
         "completion": 1471
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42rm-1",
+        "turnId": "tmxo5c1yo-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -470,13 +470,13 @@
       ],
       "answer": "答案:doc.md@600·······································································································································································",
       "tokens": {
-        "prompt": 1647,
+        "prompt": 1646,
         "completion": 1153
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42rs-1",
+        "turnId": "tmxo5c1yu-1",
         "round": 1,
         "budget": 7,
         "tool": "workspace_read",
@@ -530,13 +530,13 @@
       ],
       "answer": "答案:notes.md@1200····································································································································································",
       "tokens": {
-        "prompt": 1321,
+        "prompt": 1320,
         "completion": 602
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42rx-1",
+        "turnId": "tmxo5c1yy-1",
         "round": 1,
         "budget": 8,
         "tool": "workspace_read",
@@ -590,13 +590,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1945,
+        "prompt": 1944,
         "completion": 1753
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42s3-1",
+        "turnId": "tmxo5c1z3-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -650,13 +650,13 @@
       ],
       "answer": "答案:notes.md@600·····································································································································································",
       "tokens": {
-        "prompt": 1690,
+        "prompt": 1689,
         "completion": 1227
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42s8-1",
+        "turnId": "tmxo5c1z9-1",
         "round": 1,
         "budget": 7,
         "tool": "workspace_read",
@@ -716,7 +716,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42sd-1",
+        "turnId": "tmxo5c1zc-1",
         "round": 1,
         "budget": 8,
         "tool": "workspace_read",
@@ -770,13 +770,13 @@
       ],
       "answer": "答案:notes.md@0·······································································································································································",
       "tokens": {
-        "prompt": 1988,
+        "prompt": 1987,
         "completion": 1827
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42sh-1",
+        "turnId": "tmxo5c1zg-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -835,13 +835,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2243,
+        "prompt": 2241,
         "completion": 1420
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42sm-1",
+        "turnId": "tmxo5c1zm-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -905,7 +905,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42sr-1",
+        "turnId": "tmxo5c1zs-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -969,7 +969,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42sw-1",
+        "turnId": "tmxo5c1zx-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1028,7 +1028,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42t1-1",
+        "turnId": "tmxo5c203-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1092,7 +1092,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42t6-1",
+        "turnId": "tmxo5c207-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1156,7 +1156,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42ta-1",
+        "turnId": "tmxo5c20c-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1214,13 +1214,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2243,
+        "prompt": 2241,
         "completion": 1420
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42tg-1",
+        "turnId": "tmxo5c20i-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
@@ -1279,12 +1279,12 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42tl-1",
+        "turnId": "tmxo5c20m-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_search",
         "argHash": "workspace_search:0cf1bc63f3",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -1332,13 +1332,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2203,
+        "prompt": 2201,
         "completion": 1827
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42tq-1",
+        "turnId": "tmxo5c20r-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1392,13 +1392,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2203,
+        "prompt": 2201,
         "completion": 1827
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42tu-1",
+        "turnId": "tmxo5c20w-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1457,13 +1457,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, notes.md@0····················································································································",
       "tokens": {
-        "prompt": 3415,
+        "prompt": 3413,
         "completion": 2137
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42tz-1",
+        "turnId": "tmxo5c210-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1517,13 +1517,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2203,
+        "prompt": 2201,
         "completion": 1827
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42u4-1",
+        "turnId": "tmxo5c216-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1577,19 +1577,19 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2203,
+        "prompt": 2201,
         "completion": 1827
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42u9-1",
+        "turnId": "tmxo5c21b-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -1642,13 +1642,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, notes.md@0····················································································································",
       "tokens": {
-        "prompt": 3415,
+        "prompt": 3413,
         "completion": 2137
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42ug-1",
+        "turnId": "tmxo5c21i-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1702,13 +1702,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2203,
+        "prompt": 2201,
         "completion": 1827
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42ul-1",
+        "turnId": "tmxo5c21n-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1762,13 +1762,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2203,
+        "prompt": 2201,
         "completion": 1827
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42ur-1",
+        "turnId": "tmxo5c21t-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1822,19 +1822,19 @@
       ],
       "answer": "答案:notes.md@0·······································································································································································",
       "tokens": {
-        "prompt": 1671,
+        "prompt": 1670,
         "completion": 1494
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42uw-1",
+        "turnId": "tmxo5c21y-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": false,
@@ -1888,7 +1888,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42v0-1",
+        "turnId": "tmxo5c222-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -1947,13 +1947,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 2521,
+        "prompt": 2520,
         "completion": 1753
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42v4-1",
+        "turnId": "tmxo5c226-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2007,19 +2007,19 @@
       ],
       "answer": "答案:notes.md@0·······································································································································································",
       "tokens": {
-        "prompt": 1671,
+        "prompt": 1670,
         "completion": 1494
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42v9-1",
+        "turnId": "tmxo5c22b-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": false,
@@ -2067,13 +2067,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1804,
+        "prompt": 1803,
         "completion": 334
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42ve-1",
+        "turnId": "tmxo5c22g-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2133,13 +2133,13 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42vi-1",
+        "turnId": "tmxo5c22k-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
         "argHash": "workspace_read:dd69097e6e",
         "target": "doc.md",
-        "ms": 0,
+        "ms": 1,
         "source": "call",
         "cached": false,
         "ok": false,
@@ -2187,13 +2187,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1804,
+        "prompt": 1803,
         "completion": 334
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42vm-1",
+        "turnId": "tmxo5c22o-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2247,13 +2247,13 @@
       ],
       "answer": "答案:notes.md@0·······································································································································································",
       "tokens": {
-        "prompt": 1671,
+        "prompt": 1670,
         "completion": 1494
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42vs-1",
+        "turnId": "tmxo5c22t-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2269,216 +2269,6 @@
     },
     {
       "id": "UA-01",
-      "group": "user-abort",
-      "ok": true,
-      "failures": [],
-      "stats": {
-        "tools": 2,
-        "diskReads": 2,
-        "cacheHits": 0,
-        "repeatSkips": 0,
-        "failed": 0,
-        "rounds": 2,
-        "budget": 6,
-        "endReason": "abort",
-        "chars": 3146,
-        "gates": 0,
-        "modelIndexReads": 1,
-        "planProgress": 0
-      },
-      "requests": 2,
-      "lastEvidence": 1,
-      "requestLog": [
-        {
-          "n": 1,
-          "kind": "calls",
-          "withTools": true
-        },
-        {
-          "n": 2,
-          "kind": "calls",
-          "withTools": true
-        }
-      ],
-      "answer": "",
-      "tokens": {
-        "prompt": 1153,
-        "completion": 0
-      },
-      "traceSample": {
-        "type": "tool_trace",
-        "seq": 1,
-        "turnId": "tmxlh42vw-1",
-        "round": 1,
-        "budget": 6,
-        "tool": "workspace_read",
-        "argHash": "workspace_read:dd69097e6e",
-        "target": "doc.md",
-        "ms": 0,
-        "source": "call",
-        "cached": false,
-        "ok": true,
-        "code": "OK",
-        "chars": 1535
-      }
-    },
-    {
-      "id": "UA-02",
-      "group": "user-abort",
-      "ok": true,
-      "failures": [],
-      "stats": {
-        "tools": 1,
-        "diskReads": 1,
-        "cacheHits": 0,
-        "repeatSkips": 0,
-        "failed": 0,
-        "rounds": 1,
-        "budget": 6,
-        "endReason": "abort",
-        "chars": 1535,
-        "gates": 0,
-        "modelIndexReads": 1,
-        "planProgress": 0
-      },
-      "requests": 1,
-      "lastEvidence": 0,
-      "requestLog": [
-        {
-          "n": 1,
-          "kind": "calls",
-          "withTools": true
-        }
-      ],
-      "answer": "",
-      "tokens": {
-        "prompt": 347,
-        "completion": 0
-      },
-      "traceSample": {
-        "type": "tool_trace",
-        "seq": 1,
-        "turnId": "tmxlh42w0-1",
-        "round": 1,
-        "budget": 6,
-        "tool": "workspace_read",
-        "argHash": "workspace_read:dd69097e6e",
-        "target": "doc.md",
-        "ms": 0,
-        "source": "call",
-        "cached": false,
-        "ok": true,
-        "code": "OK",
-        "chars": 1535
-      }
-    },
-    {
-      "id": "UA-03",
-      "group": "user-abort",
-      "ok": true,
-      "failures": [],
-      "stats": {
-        "tools": 2,
-        "diskReads": 2,
-        "cacheHits": 0,
-        "repeatSkips": 0,
-        "failed": 0,
-        "rounds": 2,
-        "budget": 6,
-        "endReason": "abort",
-        "chars": 3146,
-        "gates": 0,
-        "modelIndexReads": 1,
-        "planProgress": 0
-      },
-      "requests": 2,
-      "lastEvidence": 1,
-      "requestLog": [
-        {
-          "n": 1,
-          "kind": "calls",
-          "withTools": true
-        },
-        {
-          "n": 2,
-          "kind": "calls",
-          "withTools": true
-        }
-      ],
-      "answer": "",
-      "tokens": {
-        "prompt": 1153,
-        "completion": 0
-      },
-      "traceSample": {
-        "type": "tool_trace",
-        "seq": 1,
-        "turnId": "tmxlh42w3-1",
-        "round": 1,
-        "budget": 6,
-        "tool": "workspace_read",
-        "argHash": "workspace_read:dd69097e6e",
-        "target": "doc.md",
-        "ms": 0,
-        "source": "call",
-        "cached": false,
-        "ok": true,
-        "code": "OK",
-        "chars": 1535
-      }
-    },
-    {
-      "id": "UA-04",
-      "group": "user-abort",
-      "ok": true,
-      "failures": [],
-      "stats": {
-        "tools": 1,
-        "diskReads": 1,
-        "cacheHits": 0,
-        "repeatSkips": 0,
-        "failed": 0,
-        "rounds": 1,
-        "budget": 6,
-        "endReason": "abort",
-        "chars": 1535,
-        "gates": 0,
-        "modelIndexReads": 1,
-        "planProgress": 0
-      },
-      "requests": 1,
-      "lastEvidence": 0,
-      "requestLog": [
-        {
-          "n": 1,
-          "kind": "calls",
-          "withTools": true
-        }
-      ],
-      "answer": "",
-      "tokens": {
-        "prompt": 347,
-        "completion": 0
-      },
-      "traceSample": {
-        "type": "tool_trace",
-        "seq": 1,
-        "turnId": "tmxlh42w8-1",
-        "round": 1,
-        "budget": 6,
-        "tool": "workspace_read",
-        "argHash": "workspace_read:dd69097e6e",
-        "target": "doc.md",
-        "ms": 0,
-        "source": "call",
-        "cached": false,
-        "ok": true,
-        "code": "OK",
-        "chars": 1535
-      }
-    },
-    {
-      "id": "UA-05",
       "group": "user-abort",
       "ok": true,
       "failures": [],
@@ -2517,13 +2307,218 @@
       ],
       "answer": "",
       "tokens": {
-        "prompt": 1153,
+        "prompt": 1152,
         "completion": 0
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42wc-1",
+        "turnId": "tmxo5c22y-1",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "UA-02",
+      "group": "user-abort",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 0,
+        "diskReads": 0,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 0,
+        "budget": 6,
+        "endReason": "abort",
+        "chars": 0,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 0
+      },
+      "requests": 1,
+      "lastEvidence": 0,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        }
+      ],
+      "answer": "",
+      "tokens": {
+        "prompt": 0,
+        "completion": 0
+      },
+      "traceSample": null
+    },
+    {
+      "id": "UA-03",
+      "group": "user-abort",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 2,
+        "diskReads": 2,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 2,
+        "budget": 6,
+        "endReason": "abort",
+        "chars": 3146,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 0
+      },
+      "requests": 3,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "calls",
+          "withTools": true
+        }
+      ],
+      "answer": "",
+      "tokens": {
+        "prompt": 1152,
+        "completion": 0
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxo5c235-1",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 1,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "UA-04",
+      "group": "user-abort",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 1,
+        "diskReads": 1,
+        "cacheHits": 0,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 1,
+        "budget": 6,
+        "endReason": "abort",
+        "chars": 1535,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 0
+      },
+      "requests": 1,
+      "lastEvidence": 0,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        }
+      ],
+      "answer": "",
+      "tokens": {
+        "prompt": 346,
+        "completion": 0
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxo5c23a-1",
+        "round": 1,
+        "budget": 6,
+        "tool": "workspace_read",
+        "argHash": "workspace_read:dd69097e6e",
+        "target": "doc.md",
+        "ms": 0,
+        "source": "call",
+        "cached": false,
+        "ok": true,
+        "code": "OK",
+        "chars": 1535
+      }
+    },
+    {
+      "id": "UA-05",
+      "group": "user-abort",
+      "ok": true,
+      "failures": [],
+      "stats": {
+        "tools": 3,
+        "diskReads": 2,
+        "cacheHits": 1,
+        "repeatSkips": 0,
+        "failed": 0,
+        "rounds": 3,
+        "budget": 6,
+        "endReason": "abort",
+        "chars": 4730,
+        "gates": 0,
+        "modelIndexReads": 1,
+        "planProgress": 0
+      },
+      "requests": 3,
+      "lastEvidence": 2,
+      "requestLog": [
+        {
+          "n": 1,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 2,
+          "kind": "calls",
+          "withTools": true
+        },
+        {
+          "n": 3,
+          "kind": "calls",
+          "withTools": true
+        }
+      ],
+      "answer": "已完成 6 轮操作，但整理结论时模型请求失败，可再问我一次。",
+      "tokens": {
+        "prompt": 2201,
+        "completion": 0
+      },
+      "traceSample": {
+        "type": "tool_trace",
+        "seq": 1,
+        "turnId": "tmxo5c23d-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2567,13 +2562,13 @@
       ],
       "answer": "",
       "tokens": {
-        "prompt": 347,
+        "prompt": 346,
         "completion": 0
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42wg-1",
+        "turnId": "tmxo5c23i-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -2838,7 +2833,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42x5-1",
+        "turnId": "tmxo5c247-1",
         "round": 1,
         "budget": 1,
         "tool": "workspace_read",
@@ -2898,7 +2893,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42x9-1",
+        "turnId": "tmxo5c24a-1",
         "round": 1,
         "budget": 2,
         "tool": "workspace_read",
@@ -2963,7 +2958,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42xc-1",
+        "turnId": "tmxo5c24e-1",
         "round": 1,
         "budget": 3,
         "tool": "workspace_read",
@@ -3027,13 +3022,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, notes.md@0····························（历史结果已折叠）, config/app.json@0····························································",
       "tokens": {
-        "prompt": 4063,
+        "prompt": 4062,
         "completion": 434
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42xh-1",
+        "turnId": "tmxo5c24i-1",
         "round": 1,
         "budget": 4,
         "tool": "workspace_read",
@@ -3102,13 +3097,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, notes.md@0····························（历史结果已折叠）, config/app.json@0··············（历史结果已折叠）",
       "tokens": {
-        "prompt": 4871,
+        "prompt": 4869,
         "completion": 143
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42xm-1",
+        "turnId": "tmxo5c24o-1",
         "round": 1,
         "budget": 5,
         "tool": "workspace_read",
@@ -3182,13 +3177,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, notes.md@0····························（历史结果已折叠）, config/app.json@0··············（历史结果已折叠）, doc.md@1200························",
       "tokens": {
-        "prompt": 5787,
+        "prompt": 5784,
         "completion": 362
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42xt-1",
+        "turnId": "tmxo5c24t-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -3243,7 +3238,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42y0-1",
+        "turnId": "tmxo5c252-1",
         "round": 1,
         "budget": 6,
         "tool": "web_search",
@@ -3297,7 +3292,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42y5-1",
+        "turnId": "tmxo5c256-1",
         "round": 1,
         "budget": 6,
         "tool": "memory_search",
@@ -3351,7 +3346,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42y9-1",
+        "turnId": "tmxo5c259-1",
         "round": 1,
         "budget": 6,
         "tool": "web_search",
@@ -3405,7 +3400,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42yc-1",
+        "turnId": "tmxo5c25c-1",
         "round": 1,
         "budget": 6,
         "tool": "memory_search",
@@ -3459,7 +3454,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42yf-1",
+        "turnId": "tmxo5c25f-1",
         "round": 1,
         "budget": 6,
         "tool": "web_search",
@@ -3513,7 +3508,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42yi-1",
+        "turnId": "tmxo5c25j-1",
         "round": 1,
         "budget": 6,
         "tool": "memory_search",
@@ -3566,13 +3561,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1639,
+        "prompt": 1638,
         "completion": 1420
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42yl-1",
+        "turnId": "tmxo5c25n-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3625,13 +3620,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1653,
+        "prompt": 1652,
         "completion": 1420
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42yq-1",
+        "turnId": "tmxo5c25r-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3684,13 +3679,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1667,
+        "prompt": 1666,
         "completion": 1420
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42yt-1",
+        "turnId": "tmxo5c25v-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3743,13 +3738,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1681,
+        "prompt": 1680,
         "completion": 1420
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42yx-1",
+        "turnId": "tmxo5c25z-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3802,13 +3797,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1695,
+        "prompt": 1694,
         "completion": 1420
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42z1-1",
+        "turnId": "tmxo5c264-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3861,13 +3856,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1709,
+        "prompt": 1708,
         "completion": 1420
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42z5-1",
+        "turnId": "tmxo5c268-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3920,13 +3915,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1681,
+        "prompt": 1680,
         "completion": 1420
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42za-1",
+        "turnId": "tmxo5c26d-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -3979,13 +3974,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1681,
+        "prompt": 1680,
         "completion": 1420
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42ze-1",
+        "turnId": "tmxo5c26h-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -4044,7 +4039,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42zk-1",
+        "turnId": "tmxo5c26m-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
@@ -4103,7 +4098,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42zp-1",
+        "turnId": "tmxo5c26q-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
@@ -4162,7 +4157,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42zs-1",
+        "turnId": "tmxo5c26v-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
@@ -4221,12 +4216,12 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh42zx-1",
+        "turnId": "tmxo5c26z-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
         "argHash": "type_text:6017e16ab6",
-        "ms": 1,
+        "ms": 0,
         "source": "call",
         "cached": false,
         "ok": true,
@@ -4280,7 +4275,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4301-1",
+        "turnId": "tmxo5c273-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
@@ -4339,7 +4334,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4305-1",
+        "turnId": "tmxo5c277-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
@@ -4398,7 +4393,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4308-1",
+        "turnId": "tmxo5c27b-1",
         "round": 1,
         "budget": 6,
         "tool": "click",
@@ -4457,7 +4452,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh430c-1",
+        "turnId": "tmxo5c27f-1",
         "round": 1,
         "budget": 6,
         "tool": "type_text",
@@ -4515,13 +4510,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
       "tokens": {
-        "prompt": 2559,
+        "prompt": 2557,
         "completion": 1471
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh430h-1",
+        "turnId": "tmxo5c27j-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4580,13 +4575,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
       "tokens": {
-        "prompt": 2559,
+        "prompt": 2557,
         "completion": 1471
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh431b-1",
+        "turnId": "tmxo5c28n-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4645,13 +4640,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
       "tokens": {
-        "prompt": 2559,
+        "prompt": 2557,
         "completion": 1471
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh432a-1",
+        "turnId": "tmxo5c29k-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4710,13 +4705,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
       "tokens": {
-        "prompt": 2559,
+        "prompt": 2557,
         "completion": 1471
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4335-1",
+        "turnId": "tmxo5c2ae-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4775,13 +4770,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
       "tokens": {
-        "prompt": 2559,
+        "prompt": 2557,
         "completion": 1471
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4342-1",
+        "turnId": "tmxo5c2b8-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4840,13 +4835,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
       "tokens": {
-        "prompt": 2559,
+        "prompt": 2557,
         "completion": 1471
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4350-1",
+        "turnId": "tmxo5c2c3-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4905,13 +4900,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
       "tokens": {
-        "prompt": 2559,
+        "prompt": 2557,
         "completion": 1471
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh435x-1",
+        "turnId": "tmxo5c2cz-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -4970,13 +4965,13 @@
       ],
       "answer": "答案:doc.md@0································（历史结果已折叠）, doc.md@0······················································································································",
       "tokens": {
-        "prompt": 2559,
+        "prompt": 2557,
         "completion": 1471
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh436w-1",
+        "turnId": "tmxo5c2du-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5031,7 +5026,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh437t-1",
+        "turnId": "tmxo5c2ep-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5086,7 +5081,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh437y-1",
+        "turnId": "tmxo5c2ev-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5141,7 +5136,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4381-1",
+        "turnId": "tmxo5c2ey-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5196,7 +5191,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4384-1",
+        "turnId": "tmxo5c2f1-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5251,7 +5246,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4387-1",
+        "turnId": "tmxo5c2f4-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5306,7 +5301,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh438b-1",
+        "turnId": "tmxo5c2f8-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5361,7 +5356,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh438e-1",
+        "turnId": "tmxo5c2fb-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5416,7 +5411,7 @@
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh438i-1",
+        "turnId": "tmxo5c2fe-1",
         "round": 1,
         "budget": 6,
         "tool": "workspace_read",
@@ -5470,13 +5465,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1497,
+        "prompt": 1495,
         "completion": 395
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh438l-1",
+        "turnId": "tmxo5c2fi-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5529,13 +5524,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1497,
+        "prompt": 1495,
         "completion": 395
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh438q-1",
+        "turnId": "tmxo5c2fn-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5588,13 +5583,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1497,
+        "prompt": 1495,
         "completion": 395
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh438t-1",
+        "turnId": "tmxo5c2fr-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5647,13 +5642,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1497,
+        "prompt": 1495,
         "completion": 395
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh438x-1",
+        "turnId": "tmxo5c2fv-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5706,13 +5701,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1497,
+        "prompt": 1495,
         "completion": 395
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4390-1",
+        "turnId": "tmxo5c2fz-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5765,13 +5760,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1497,
+        "prompt": 1495,
         "completion": 395
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4394-1",
+        "turnId": "tmxo5c2g3-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5824,13 +5819,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1497,
+        "prompt": 1495,
         "completion": 395
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh4399-1",
+        "turnId": "tmxo5c2g8-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",
@@ -5883,13 +5878,13 @@
       ],
       "answer": "答案:doc.md@0·········································································································································································",
       "tokens": {
-        "prompt": 1497,
+        "prompt": 1495,
         "completion": 395
       },
       "traceSample": {
         "type": "tool_trace",
         "seq": 1,
-        "turnId": "tmxlh439d-1",
+        "turnId": "tmxo5c2gc-1",
         "round": 1,
         "budget": 6,
         "tool": "plan",

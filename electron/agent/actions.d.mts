@@ -5,6 +5,14 @@ export declare function targetOf(
   p?: Record<string, unknown>,
 ): number | string | { text: string } | { selector: string };
 
+/** P1 就绪判定（纯函数）：全部条件满足返回 null，否则返回卡住原因串 */
+export declare function readyReason(
+  until?: Record<string, unknown>,
+  facts?: Record<string, unknown>,
+): string | null;
+/** P1 指纹稳定性：连续 need 次一致才为 true */
+export declare function isStable(history: unknown[], need?: number): boolean;
+
 export interface AgentActionsResult {
   ok?: boolean;
   [key: string]: unknown;

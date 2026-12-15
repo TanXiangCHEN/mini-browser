@@ -32,15 +32,15 @@ curl -H "X-MB-Agent-Token: $TOKEN" -H "Content-Type: application/json" \
 goto(url|text)             打开网址或直接写搜索词
 observe([limit,from,delta,mode]) 看页面有什么（紧凑，推荐；mode=ax 走语义树）
 snapshot([limit,mode])     看页面有什么（完整 JSON，费 token；mode=ax 返回 e1/e2）
-click(ref|text|selector)   点击（ref 可以是数字，也可以是 AX 的 eN）
+click(ref|text|selector)   点击（ref 可以是数字、AX 的 eN，或帧内 f1:2）
 see([maxEdge])             视觉兜底：给一张带坐标网格的缩略图 + 会话 ref
 clickAt(ref,x,y[,source])  按图上的图像像素坐标点击（附注：不需人工确认，会回读验证）
 type(target,value)         输入文字
 press(key[,modifiers])     按键（Enter / Tab / Escape / 字母）
 scroll([dir,amount])       滚动
-read([limit])              读页面正文
+read([limit])              读正文（含同源 iframe 内文本，帧内容带 [f1] 前缀）
 screenshot()               截图
-wait([ms|selector])        等待
+wait([ms|selector|until])  等待；until={nodes,text,selector,stable,networkIdle} 等到条件而非固定毫秒
 plan(steps[])              列任务清单（人会在浏览器里看到进度）
 say(text)                  播报一句话（解释思路用）
 highlight(target)          把某个元素圈出来给人看
@@ -83,15 +83,19 @@ scholar.save(card[,confirm]) 存入本地文献库（写操作，需人确认）
 
 ```
 1. goto 打开页面
-2. observe 取编号（一次拿够，别反复看）
-3. click / type 按编号操作
-4. 看响应里的 ch（页面变了什么）判断成没成
-5. 失败 → 直接执行 hint（它已是可提交的 action JSON）
-6. 结束前 say 一句结论，人会在浏览器里看到
+2. 若内容由脚本异步填充 → wait({until:{nodes:N,text:'关键字'},ms:5000})，确认 ready:true
+3. observe 取编号（一次拿够，别反复看；iframe 内元素编号形如 f1:2）
+4. click / type 按编号操作
+5. 看响应里的 ch（页面变了什么）判断成没成
+6. 失败 → 直接执行 hint（它已是可提交的 action JSON）
+7. 结束前 say 一句结论，人会在浏览器里看到
 ```
 
 **判断“成没成”看 `ch`，不要只看 `ok`。**
 `ok:true` 只代表代码没抛错；`ch` 才告诉你页面真的变了（地址 / 标题 / 元素数 / 出现错误提示）。
+
+**判断"等没等到"看 `ready`，不要只看 `wait` 的 `ok`。**
+`wait` 超时时 `ok` 仍是 true，但 `ready:false`；此时 `why` 告诉你卡在哪个条件，`n`/`blocked` 告诉你现状——按这个决定继续等、scroll 找懒加载，还是 say 停手。
 
 ---
 
@@ -100,9 +104,10 @@ scholar.save(card[,confirm]) 存入本地文献库（写操作，需人确认）
 | 现象 | 识别信号 | 正确动作 |
 |---|---|---|
 | **懒加载**：列表只有前几条 | `observe` 的 `n` 远小于页面可见条目 | `scroll` 到底 → 再 `observe`（不要重试 click） |
-| **iframe 内元素** | `click` 返回 `err:IN_FRAME` | 停手，`say` 说明「iframe 内不支持」，别反复试 |
+| **异步渲染**：读到空壳/只有 2 项 | 内容由脚本稍后填入，`read` 正文很短 | `wait({until:{nodes:N,text:'关键字'},ms:5000})`，**看返回 `ready`**；`ready:false` 时按 `n`/`blocked` 决定 scroll 还是停手 |
+| **iframe 内元素** | `observe` 的 `n` 不含题目；ref 形如 `f1:2` | 同源 iframe 已被递归读取与点击，`click('f1:2')` 直接操作；跨域帧读不到才 `say` 停手 |
 | **需要登录** | `err:NEED_LOGIN` | 停手，`say` 让用户登录；AI 无法也不应该代为登录 |
-| **页面正在跳转** | `err:NOT_READY` | 执行 `wait`，**不要**立刻重试同一动作 |
+| **页面正在跳转** | `err:NOT_READY` | 执行响应里的 `hint`（已是带 until 的 wait），**不要**立刻重试同一动作 |
 | **找不到元素** | `err:NO_TARGET` | 先 `observe` 看编号有没有偏移，再用 `text`/`selector` 兜底 |
 | **SPA 路由**：点了但地址没变 | `ch` 为空但 DOM 变了 | 再 `observe` 确认，别当失败 |
 | **多标签** | 动作打到错页面 | 先 `activate` 切到目标 tabId（见 `/state` 的 tabs） |
@@ -114,10 +119,10 @@ scholar.save(card[,confirm]) 存入本地文献库（写操作，需人确认）
 | code | 含义 | 可自动重试 | 自带 hint |
 |---|---|---|---|
 | `NO_TARGET` | 没找到元素 | 是 | `observe` |
-| `NOT_READY` | 页面没准备好 | 是 | `wait 1200ms` |
+| `NOT_READY` | 页面没准备好 | 是 | `wait until nodes/stable` |
 | `TIMEOUT` | 30 秒超时 | 是 | `observe` |
 | `NEED_LOGIN` | 需要登录 | **否** | `say` 停下 |
-| `IN_FRAME` | 元素在 iframe 内 | **否** | `say` 停下 |
+| `IN_FRAME` | 元素在跨域 iframe 内 | **否** | `observe` 重取（同源）/ `say`（跨域） |
 | `NO_PAGE` | 当前没有网页 | 否 | `goto` |
 | `BAD_URL` | 地址不支持 | 否 | `say` 换一个 |
 | `AX_UNAVAILABLE` | 语义树读不到 | 否 | 退回数字 `observe` |

@@ -1,0 +1,25 @@
+name: open-retrieval-kernel
+
+# 只校验「开放材料本身」是否自洽：数据脱敏、文件齐全。
+# 完整评测需要主仓库的检索实现，不在此流水线内（避免把内核源码带进开放目录）。
+on:
+  push:
+    paths:
+      - 'open/retrieval-kernel/**'
+      - 'eval/sanitizeCorpus.mjs'
+  pull_request:
+    paths:
+      - 'open/retrieval-kernel/**'
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 脱敏校验（零真实域名 / 零邮箱 / 零个人路径，两次生成一致）
+        run: npm ci && npm run eval:sanitize:check
+      - name: 开放目录自检（三工具可加载 / 无依赖 / 数据在场）
+        run: npm run open:check

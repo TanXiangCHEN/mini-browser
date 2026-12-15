@@ -1,0 +1,73 @@
+{
+  "generatedAt": "2026-12-14T14:57:27.047Z",
+  "electron": "45.3.2",
+  "fixture": "perf/memory-fixture.html",
+  "runsPerTier": 1,
+  "tiers": {
+    "10": {
+      "p50MB": 1225,
+      "samples": [
+        1225
+      ],
+      "n": 1
+    },
+    "50": {
+      "p50MB": 4916,
+      "samples": [
+        4916
+      ],
+      "n": 1
+    },
+    "100": {
+      "p50MB": 9514,
+      "samples": [
+        9514
+      ],
+      "n": 1
+    }
+  },
+  "raw": [
+    {
+      "tabs": 10,
+      "processes": 14,
+      "totalMB": 1225,
+      "peakProcessMB": 120,
+      "byTypeMB": {
+        "Browser": 104,
+        "GPU": 108,
+        "Utility": 48,
+        "Tab": 965
+      },
+      "at": "2026-12-14T14:57:06.176Z",
+      "electron": "45.3.2"
+    },
+    {
+      "tabs": 50,
+      "processes": 54,
+      "totalMB": 4916,
+      "peakProcessMB": 141,
+      "byTypeMB": {
+        "Browser": 141,
+        "GPU": 111,
+        "Utility": 50,
+        "Tab": 4613
+      },
+      "at": "2026-12-14T14:57:13.595Z",
+      "electron": "45.3.2"
+    },
+    {
+      "tabs": 100,
+      "processes": 104,
+      "totalMB": 9514,
+      "peakProcessMB": 189,
+      "byTypeMB": {
+        "Browser": 189,
+        "GPU": 115,
+        "Utility": 52,
+        "Tab": 9157
+      },
+      "at": "2026-12-14T14:57:26.877Z",
+      "electron": "45.3.2"
+    }
+  ]
+}

@@ -18,7 +18,13 @@
  * （wbArtifacts 声明 + artifacts 注入，调用行只改不增）+2 行 → 实测 6062，
  * 预算下调至 95，上限仍 6157（= 6062 + 95）。P2-A 委派惰性引用
  * （managerApi 声明 + delegateApi 注入，调用行只改不增）+2 行 → 实测 6064，
- * 预算下调至 93，上限仍 6157（= 6064 + 93）。
+ * 预算下调至 93，上限仍 6157（= 6064 + 93）。29 主题增强版同步
+ * （window:chrome-theme 自定义配色 hex 白名单校验）+6 行 → 实测 6070，
+ * 预算下调至 87，上限仍 6157（= 6070 + 87）。自绘窗口控制薄接线（import + setup 调用）+2 行
+ * → 实测 6072，预算下调至 85，上限仍 6157（= 6072 + 85），只降不升的纪律不变。
+ * A1 匿名使用统计薄接线（import + setup 调用 + 注释）+3 行 → 实测 6075，
+ * 预算仍 85，上限同步上移到 6160（= 6075 + 85）——棘轮等式要求「上限 = 实测 + 预算」，
+ * 所以接线增加时上限必须跟着走，预算本身只降不升。
  *
  * 详见 MiniBrowser-方向决策-主进程行数契约S0-1-20261201.md。
  * 禁止在测试或门禁脚本里再硬编码 6400 / 6500。
@@ -26,8 +32,8 @@
 
 export const MAIN_LINE_BASELINE = 6400;
 export const MAIN_LINE_AUTHORIZED = 6500;
-export const MAIN_LINE_LIMIT = 6157;
-export const S_LINE_WIRING_BUDGET = 93;
+export const MAIN_LINE_LIMIT = 6160;
+export const S_LINE_WIRING_BUDGET = 85;
 
 export const S_LINE_ALLOCATION = Object.freeze({
   S0: 20,

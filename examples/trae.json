@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "mini-browser-desktop": {
+      "command": "node",
+      "args": ["<仓库绝对路径>/electron/agent/mcp-server.mjs"],
+      "env": {
+        "MB_AGENT_URL": "http://127.0.0.1:17860"
+      }
+    }
+  }
+}

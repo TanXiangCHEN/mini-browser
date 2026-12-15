@@ -25,10 +25,10 @@ const SIGS = BROWSER_ACTIONS.filter((a) => !CLI_BLOCKED.has(a))
   .filter(Boolean);
 
 const RULES = [
-  "cli_help(topic) 取签名",
-  "cli_run(cmd) 执行 browser 命令",
-  "cli_batch(steps[]) 顺序执行，from 引用上一步",
-  "cli_result(id/moreId) 分页长结果",
+  "cli_help(topic) 签名",
+  "cli_run(cmd) 执行 browser",
+  "cli_batch(steps[]) 依序执行，from 上一步",
+  "cli_result(id/moreId) 分页结果",
 ];
 
 export const CLI_TOOL_NAMES = new Set(["cli_help", "cli_run", "cli_batch", "cli_result"]);

@@ -1,0 +1,21 @@
+{
+  "generatedAt": "2026-12-14T15:22:42.455Z",
+  "mode": "installed-external-cdp",
+  "runs": 3,
+  "shellReadyP50": 2062,
+  "firstPaintP50": 2086,
+  "samples": [
+    {
+      "shellReady": 2132,
+      "firstPaint": 2272
+    },
+    {
+      "shellReady": 432,
+      "firstPaint": 2054
+    },
+    {
+      "shellReady": 2062,
+      "firstPaint": 2086
+    }
+  ]
+}

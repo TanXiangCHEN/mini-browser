@@ -1,0 +1,20 @@
+{
+  "name": "@omnibox/mcp-control-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Mini Browser 桌面控制桥的 MCP（stdio）适配层：零依赖、不 import electron，可被任意 Node 20+ 客户端直接拉起",
+  "bin": {
+    "minibrowser-mcp-control-bridge": "./index.mjs"
+  },
+  "main": "./index.mjs",
+  "exports": {
+    ".": "./index.mjs",
+    "./transport": "./transport.mjs",
+    "./discovery": "./discovery.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {}
+}

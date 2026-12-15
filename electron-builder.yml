@@ -23,6 +23,9 @@ files:
   # 渲染层纯函数（app.js 顶部取 window.MB_PURE）；缺它 UI 会直接抛错白屏
   - app/**/*
   - electron/**/*
+  # 控制桥 MCP 适配层：electron/agent/mcp-server.mjs 只是薄壳，实现在这里，
+  # 缺了它安装版 `installed:mcp` 会直接起不来
+  - packages/mcp-control-bridge/**/*
   # 主进程只 import electron / node:* 与 electron/ 下相对模块（由
   # scripts/check-security.mjs 硬断言）。electron-builder 默认仍会把 package.json
   # 的 production dependencies 全量收进 resources/app/node_modules（约 256 MB），
@@ -41,6 +44,9 @@ files:
   # 装机版本地检索引擎（build-engine.mjs 产物）：预编译 JS + 精简依赖 + 模型。
   # 必须在所有 ! 规则之后，electron-builder 按出现顺序求值，后写的 include 才能覆盖排除。
   - engine/**/*
+  # 29 主题去 AI 化：6 套艺术主题引用的手绘 SVG（app.css 里 url("assets/deai/*.svg")）。
+  # 必须在所有 ! 规则之后；缺它艺术主题背景空白。
+  - assets/**/*
 
 # 不打 asar：content preload 与 UI preload 都是 .cjs，散文件可避开
 # asar 内 preload + sandbox 的兼容差异，也让文件级回滚成为可能。

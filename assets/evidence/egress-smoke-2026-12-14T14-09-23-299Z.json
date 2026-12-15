@@ -1,0 +1,82 @@
+{
+  "schema": "minibrowser.egress.v1",
+  "label": "smoke",
+  "generatedAt": "2026-12-14T14:09:23.299Z",
+  "startedAt": "2026-12-14T14:09:19.267Z",
+  "durationMs": 4032,
+  "intervalMs": 500,
+  "samples": 8,
+  "platform": "win32",
+  "images": [
+    "omnibox-queryparser.exe"
+  ],
+  "processes": [
+    {
+      "pid": 22732,
+      "image": "omnibox-queryparser.exe"
+    },
+    {
+      "pid": 11712,
+      "image": "omnibox-queryparser.exe"
+    },
+    {
+      "pid": 3084,
+      "image": "omnibox-queryparser.exe"
+    },
+    {
+      "pid": 31108,
+      "image": "omnibox-queryparser.exe"
+    }
+  ],
+  "connections": [
+    {
+      "proto": "TCP",
+      "local": "127.0.0.1:4321",
+      "remote": "0.0.0.0:0",
+      "state": "LISTENING",
+      "pid": 3084,
+      "class": "listen",
+      "hits": 8,
+      "firstSeenAt": "2026-12-14T14:09:19.288Z",
+      "lastSeenAt": "2026-12-14T14:09:22.810Z"
+    },
+    {
+      "proto": "TCP",
+      "local": "127.0.0.1:49710",
+      "remote": "0.0.0.0:0",
+      "state": "LISTENING",
+      "pid": 22732,
+      "class": "listen",
+      "hits": 8,
+      "firstSeenAt": "2026-12-14T14:09:19.288Z",
+      "lastSeenAt": "2026-12-14T14:09:22.810Z"
+    },
+    {
+      "proto": "TCP",
+      "local": "127.0.0.1:49711",
+      "remote": "0.0.0.0:0",
+      "state": "LISTENING",
+      "pid": 22732,
+      "class": "listen",
+      "hits": 8,
+      "firstSeenAt": "2026-12-14T14:09:19.288Z",
+      "lastSeenAt": "2026-12-14T14:09:22.810Z"
+    }
+  ],
+  "summary": {
+    "loopback": 0,
+    "lan": 0,
+    "public": 0,
+    "listen": 3,
+    "unknown": 0,
+    "external": 0,
+    "verdict": "EGRESS_ZERO",
+    "processCount": 4,
+    "publicPeers": []
+  },
+  "limitations": [
+    "只覆盖 TCP；UDP 无对端地址，需配合抓包看 DNS。",
+    "netstat 是快照采样，极短连接可能落在两次采样之间，因此走查要求配合 Wireshark 双证据。",
+    "局域网与公网分开计数：局域网单独告警，不计入 external。"
+  ]
+}

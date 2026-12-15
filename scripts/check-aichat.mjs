@@ -6986,6 +6986,56 @@ check('L8 浮层态产物面板可拖动 / 头部关闭接线', () => {
   if (/rich-preview/.test(read('electron/main.mjs'))) throw new Error('L8 不得进 main.mjs');
 });
 
+check('L9 配色主题按钮位置恒定（切换只改色不改位）', () => {
+  const css = read('app.css');
+  const app = read('app.js');
+  const pkg = JSON.parse(read('package.json'));
+  // 固定 2 列必须对全部主题统一生效，不能再有按 skin 的布局特例
+  if (!/\.skin-seg\s*\{[^}]*grid-template-columns:\s*1fr 1fr/.test(css))
+    throw new Error('.skin-seg 未统一 2 列 grid');
+  if (/html\[data-skin='[^']+'\] \.skin-seg/.test(css))
+    throw new Error('仍有按 skin 区分的按钮布局特例');
+  // 主题不得改尺寸（滚动条宽 / 抽屉边框宽），否则按钮随主题位移
+  if (/html\[data-skin='[^']+'\] ::-webkit-scrollbar \{[^}]*width:\s*(?!9px)\d+px/.test(css))
+    throw new Error('主题改了滚动条宽度');
+  if (/html\[data-skin='[^']+'\] \.drawer \{[^}]*border-left:\s*(?!1px)\d+px/.test(css))
+    throw new Error('主题改了抽屉边框宽度');
+  // 29 套来自同一 SKINS 真相源，顺序固定
+  if (!/const SKINS = \{/.test(app) || !/Object\.entries\(SKINS\)/.test(app))
+    throw new Error('按钮未统一从 SKINS 渲染');
+  if (!pkg.scripts['l9:ui:check']) throw new Error('L9 真机探针未注册');
+});
+
+check('L10 自绘窗口控制三键接线（原生 overlay 关闭 / IPC 白名单 / main 薄接线）', () => {
+  const main = read('electron/main.mjs');
+  const pre = read('electron/preload.cjs');
+  const app = read('app.js');
+  const html = read('index.html');
+  const ctrl = read('electron/window/controls.mjs');
+  // 原生 caption overlay 必须关闭，否则自绘键与系统键重叠
+  if (!/titleBarOverlay:\s*false/.test(main)) throw new Error('原生 caption overlay 未关闭');
+  // 域模块必须存在且经白名单 + sender 定位，且只认三种动作
+  if (!/setupWindowControls/.test(ctrl) || !/assertTrustedSender\(event\)\.ok/.test(ctrl))
+    throw new Error('窗口控制域模块缺信任校验');
+  if (!/new Set\(\["minimize", "maximize", "close"\]\)/.test(ctrl))
+    throw new Error('窗口控制动作未白名单');
+  if (!/BrowserWindow\.fromWebContents\(e\.sender\)/.test(main))
+    throw new Error('main 未按 sender 定位窗口');
+  // main 只加 import + 一行 setup，不内联实现
+  if (/window:control/.test(main)) throw new Error('IPC 实现不应进 main.mjs');
+  // preload 白名单暴露
+  if (!/windowControl:\s*\(action\)/.test(pre) || !/windowState:/.test(pre))
+    throw new Error('preload 未暴露窗口控制');
+  // UI 三键 + 三态 + 接线
+  if (!/id="winMin"[\s\S]*?id="winMax"[\s\S]*?id="winClose"/.test(html))
+    throw new Error('三键 DOM 不齐');
+  if (!/wireWindowControls/.test(app) || !/windowControl\(action\)/.test(app))
+    throw new Error('UI 未接线窗口控制');
+  if (!/win-ctl--close:hover/.test(read('app.css'))) throw new Error('关闭键 hover 危险态缺失');
+  const pkg = JSON.parse(read('package.json'));
+  if (!pkg.scripts['l10:ui:check']) throw new Error('L10 真机探针未注册');
+});
+
 console.log(`\n${failures.length ? 'FAIL' : 'PASS'} · ${pass} 项通过，${failures.length} 项失败`);
 if (failures.length) {
   console.log('失败项：' + failures.join('；'));

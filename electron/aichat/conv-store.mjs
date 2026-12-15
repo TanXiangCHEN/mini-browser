@@ -35,6 +35,16 @@ export const MAX_TASK_GROUP_CHARS = 40;
 export const MAX_TASK_TAGS = 6;
 export const MAX_TASK_TAG_CHARS = 20;
 
+/** V4：会话即任务载体。kind 只区分「闲聊 / 任务」，不参与权限判定。 */
+export const TASK_KINDS = ["chat", "task"];
+export const STEP_TYPES = ["plan", "action", "observe", "artifact"];
+export const STEP_STATUSES = ["pending", "running", "done", "fail", "skipped"];
+export const MAX_STEPS = 40;
+export const MAX_STEP_CHARS = 500;
+const KIND_SET = new Set(TASK_KINDS);
+const STEP_TYPE_SET = new Set(STEP_TYPES);
+const STEP_STATUS_SET = new Set(STEP_STATUSES);
+
 /** 高置信敏感串：命中即跳过整条，不半存半遮 */
 const SENSITIVE_PATTERNS = [
   /\bsk-[A-Za-z0-9_-]{8,}/i,
@@ -92,6 +102,8 @@ export function createConversationStore({
   // 新一轮 P0-B：置顶 / 最近查看，加法列；旧库默认 0，不改历史数据。
   if (!columns.has("pinned")) db.exec("ALTER TABLE convs ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0");
   if (!columns.has("lastViewedAt")) db.exec("ALTER TABLE convs ADD COLUMN lastViewedAt INTEGER NOT NULL DEFAULT 0");
+  // V4：会话即任务载体。只 ADD COLUMN，旧库一律 chat，不改历史数据。
+  if (!columns.has("kind")) db.exec("ALTER TABLE convs ADD COLUMN kind TEXT NOT NULL DEFAULT 'chat'");
   // 只在迁移那一次回填旧库：有可见轮次视为已完成，空对话视为待规划。
   db.exec(
     "UPDATE convs SET status = CASE WHEN turnCount > 0 THEN 'done' ELSE 'planning' END " +
@@ -105,6 +117,14 @@ export function createConversationStore({
       "id TEXT PRIMARY KEY, name TEXT, sortOrder INTEGER DEFAULT 0, " +
       "pinned INTEGER DEFAULT 0, workspaceRef TEXT DEFAULT '')",
   );
+  // V4：结构化任务步骤。与 turns 同库、同事务边界；不存原始 prompt / 命令正文 / 模型正文 / 绝对路径。
+  db.exec(
+    "CREATE TABLE IF NOT EXISTS task_steps (" +
+      "convId TEXT NOT NULL, seq INTEGER NOT NULL, type TEXT NOT NULL, description TEXT NOT NULL, " +
+      "status TEXT NOT NULL, input TEXT NOT NULL DEFAULT '', output TEXT NOT NULL DEFAULT '', " +
+      "error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL, PRIMARY KEY(convId, seq))",
+  );
+  db.exec("CREATE INDEX IF NOT EXISTS idx_task_steps_conv ON task_steps(convId, seq)");
   // 旧 taskGroup 按同名建 groups 行：保留原分组名，不丢数据。
   txMigrateGroups();
 
@@ -316,6 +336,142 @@ export function createConversationStore({
   }
 
   /** 单条可见消息追加；整条敏感 / 超长即跳过，不写残缺内容 */
+  /** V4：步骤字段只存短摘要；敏感串与绝对路径整条拒绝，不做「先存再脱敏」 */
+  function cleanStepField(value) {
+    const s = String(value ?? "").slice(0, MAX_STEP_CHARS);
+    if (!s) return "";
+    if (/^(?:[A-Za-z]:[\\/]|\/[^\s])/.test(s)) return "";
+    const r = screenTurnText(s, { maxChars: MAX_STEP_CHARS });
+    return r.ok ? r.text : "";
+  }
+
+  function cleanStep(raw, seq) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    const description = cleanStepField(raw.description);
+    if (!description) return null;
+    return {
+      seq,
+      type: STEP_TYPE_SET.has(String(raw.type)) ? String(raw.type) : "action",
+      description,
+      status: STEP_STATUS_SET.has(String(raw.status)) ? String(raw.status) : "pending",
+      input: cleanStepField(raw.input),
+      output: cleanStepField(raw.output),
+      error: cleanStepField(raw.error),
+      at: Number(raw.at) || now(),
+    };
+  }
+
+  /** 标记会话是任务还是闲聊；旧库一律 chat */
+  function setKind(convId, kind) {
+    const key = String(convId || "");
+    const value = String(kind || "");
+    if (!key || !KIND_SET.has(value)) return { ok: false, code: "BAD_KIND" };
+    if (!db.prepare("SELECT 1 FROM convs WHERE id=?").get(key)) return { ok: false, code: "NOT_FOUND" };
+    db.prepare("UPDATE convs SET kind=?, updatedAt=? WHERE id=?").run(value, now(), key);
+    return { ok: true, id: key, kind: value };
+  }
+
+  /** 新建任务载体：首轮用户话即 prompt；kind 直接落 task，不经过二次标记 */
+  function createTask({ id, title, prompt, createdAt } = {}) {
+    const key = String(id || "");
+    if (!key) return { ok: false, code: "NO_ID" };
+    const t = screenTurnText(title, { maxChars: 80 });
+    if (!t.ok) return { ok: false, code: "BAD_TITLE" };
+    if (db.prepare("SELECT 1 FROM convs WHERE id=?").get(key)) return { ok: false, code: "DUPLICATE" };
+    const at = Number(createdAt) || now();
+    tx(() => {
+      db.prepare(
+        "INSERT INTO convs (id,title,createdAt,updatedAt,workEnabled,turnCount,status,kind) " +
+          "VALUES (?,?,?,?,0,0,'planning','task')",
+      ).run(key, t.text, at, at);
+      if (prompt != null && String(prompt).trim()) {
+        const p = screenTurnText(prompt);
+        if (p.ok) db.prepare("INSERT INTO turns (convId,seq,role,text) VALUES (?,?,?,?)").run(key, 0, "user", p.text);
+      }
+    });
+    return { ok: true, id: key };
+  }
+
+  /** 替换整段步骤；同一事务把会话标成 task 并推进 running（空计划回 planning） */
+  function saveSteps(convId, steps) {
+    const key = String(convId || "");
+    if (!key || !db.prepare("SELECT 1 FROM convs WHERE id=?").get(key)) return { ok: false, code: "NOT_FOUND" };
+    if (!Array.isArray(steps) || steps.length > MAX_STEPS) return { ok: false, code: "BAD_STEPS" };
+    const clean = [];
+    for (let i = 0; i < steps.length; i++) {
+      const s = cleanStep(steps[i], i);
+      if (!s) return { ok: false, code: "BAD_STEP" };
+      clean.push(s);
+    }
+    tx(() => {
+      db.prepare("DELETE FROM task_steps WHERE convId=?").run(key);
+      const ins = db.prepare(
+        "INSERT INTO task_steps (convId,seq,type,description,status,input,output,error,at) VALUES (?,?,?,?,?,?,?,?,?)",
+      );
+      for (const s of clean) ins.run(key, s.seq, s.type, s.description, s.status, s.input, s.output, s.error, s.at);
+      db.prepare("UPDATE convs SET kind='task', status=?, updatedAt=? WHERE id=?").run(
+        clean.length ? "running" : "planning", now(), key,
+      );
+    });
+    return { ok: true, count: clean.length };
+  }
+
+  /** 深拷贝返回，防止调用方绕过状态机直接改内部 */
+  function listSteps(convId) {
+    return db
+      .prepare("SELECT seq,type,description,status,input,output,error,at FROM task_steps WHERE convId=? ORDER BY seq ASC")
+      .all(String(convId || ""))
+      .map((r) => ({
+        seq: Number(r.seq) || 0,
+        type: STEP_TYPE_SET.has(r.type) ? r.type : "action",
+        description: String(r.description || ""),
+        status: STEP_STATUS_SET.has(r.status) ? r.status : "pending",
+        input: String(r.input || ""),
+        output: String(r.output || ""),
+        error: String(r.error || ""),
+        at: Number(r.at) || 0,
+      }));
+  }
+
+  /** 状态推进：只允许改 status / output / error；全步终态时推进 conv.status */
+  function updateStep(convId, seq, patch = {}) {
+    const key = String(convId || "");
+    const i = Number(seq);
+    if (!key || !Number.isInteger(i) || i < 0) return { ok: false, code: "BAD_SEQ" };
+    const row = db.prepare("SELECT * FROM task_steps WHERE convId=? AND seq=?").get(key, i);
+    if (!row) return { ok: false, code: "NOT_FOUND" };
+    if (!patch || typeof patch !== "object" || Array.isArray(patch)) return { ok: false, code: "BAD_PATCH" };
+    const next = {
+      status: row.status,
+      output: String(row.output || ""),
+      error: String(row.error || ""),
+    };
+    if (Object.prototype.hasOwnProperty.call(patch, "status")) {
+      if (!STEP_STATUS_SET.has(String(patch.status))) return { ok: false, code: "BAD_STATUS" };
+      next.status = String(patch.status);
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, "output")) {
+      const v = cleanStepField(patch.output);
+      if (v) next.output = v;
+    }
+    if (Object.prototype.hasOwnProperty.call(patch, "error")) {
+      const v = cleanStepField(patch.error);
+      if (v) next.error = v;
+    }
+    let convStatus = null;
+    tx(() => {
+      db.prepare("UPDATE task_steps SET status=?, output=?, error=? WHERE convId=? AND seq=?").run(
+        next.status, next.output, next.error, key, i,
+      );
+      const rest = db.prepare("SELECT status FROM task_steps WHERE convId=?").all(key);
+      if (rest.length && rest.every((r) => ["done", "fail", "skipped"].includes(r.status))) {
+        convStatus = rest.some((r) => r.status === "fail") ? "failed" : "done";
+        db.prepare("UPDATE convs SET status=?, updatedAt=? WHERE id=?").run(convStatus, now(), key);
+      }
+    });
+    return { ok: true, seq: i, ...next, convStatus };
+  }
+
   function appendTurn(convId, role, text) {
     const key = String(convId || "");
     if (!db.prepare("SELECT 1 FROM convs WHERE id=?").get(key))
@@ -395,7 +551,7 @@ export function createConversationStore({
   function list({ status, group, q } = {}) {
     const rows = db
       .prepare(
-        "SELECT id,title,createdAt,updatedAt,workEnabled,turnCount,status,taskGroup,tags,workspaceRef,pinned,lastViewedAt " +
+        "SELECT id,title,createdAt,updatedAt,workEnabled,turnCount,status,taskGroup,tags,workspaceRef,pinned,lastViewedAt,kind " +
           "FROM convs ORDER BY updatedAt DESC",
       )
       .all();
@@ -420,6 +576,7 @@ export function createConversationStore({
           workEnabled: !!r.workEnabled,
           messageCount: Number(r.turnCount) || 0,
           status: STATUS_SET.has(r.status) ? r.status : "planning",
+          kind: KIND_SET.has(r.kind) ? r.kind : "chat",
           taskGroup: String(r.taskGroup || ""),
           tags,
           // 完整路径不出主进程；渲染层只拿得到目录名
@@ -448,6 +605,7 @@ export function createConversationStore({
       updatedAt: Number(conv.updatedAt) || 0,
       workEnabled: !!conv.workEnabled,
       status: STATUS_SET.has(conv.status) ? conv.status : "planning",
+      kind: KIND_SET.has(conv.kind) ? conv.kind : "chat",
       taskGroup: String(conv.taskGroup || ""),
       pinned: !!conv.pinned,
       lastViewedAt: Number(conv.lastViewedAt) || 0,
@@ -559,6 +717,11 @@ export function createConversationStore({
     setWorkspaceRef,
     setPinned,
     setLastViewedAt,
+    setKind,
+    createTask,
+    saveSteps,
+    listSteps,
+    updateStep,
     moveToGroup,
     listGroups,
     createGroup,

@@ -7,7 +7,8 @@
  * 设计原则（不要放宽）：
  * 1. 每个错误带 code（机器判别）+ hint（**可直接作为下一步 action 提交的 JSON**）；
  * 2. hint 只建议浏览器内动作，绝不建议打开/关闭模式、绝不建议绕过确认；
- * 3. 不可恢复的类别（NEED_LOGIN / IN_FRAME）明确让 AI 停下来，而不是硬试；
+ * 3. 不可恢复的类别（NEED_LOGIN / 跨域 IN_FRAME）明确让 AI 停下来，而不是硬试；
+ *    同源 iframe 已由 v2 助手递归（ref 带 fN 前缀），不再属于这一类；
  * 4. 「重新取快照即可恢复」是一个显式语义族（见 RESNAPSHOT_CODES），P1 与 P2
  *    共用同一套恢复口径，避免在两层里各写一套 retry/提示而逐渐漂移。
  *
@@ -23,7 +24,8 @@ export const FAIL_CODES = {
   },
   NOT_READY: {
     retry: true,
-    hint: { action: "wait", ms: 1200 },
+    // P1：不再盲目 sleep，直接给带条件的下一步（可提交 action JSON）。
+    hint: { action: "wait", ms: 5000, until: { nodes: 5, stable: 2 } },
     text: "页面还没准备好",
   },
   NEED_LOGIN: {
@@ -31,10 +33,13 @@ export const FAIL_CODES = {
     hint: { action: "say", text: "需要人工登录后才能继续" },
     text: "需要先登录",
   },
+  // P0：页面助手已递归同源 iframe，正常不再产生 IN_FRAME；
+  // 保留给「跨域帧」或旧会话未升级到 v2 的兜底。retry 仍为 false（门禁硬断言），
+  // 但 hint 从「停手」改为「重取快照」——同源帧重取后 ref 带 fN 前缀，可直接操作。
   IN_FRAME: {
     retry: false,
-    hint: { action: "say", text: "目标在 iframe 内，当前不支持直接操作" },
-    text: "目标在 iframe 内",
+    hint: { action: "observe" },
+    text: "目标在 iframe 内（同源可重取快照，跨域需人工处理）",
   },
   TIMEOUT: {
     retry: true,

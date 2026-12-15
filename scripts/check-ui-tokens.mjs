@@ -120,6 +120,17 @@ const ROOT_BLOCK_END = (() => {
   return -1;
 })();
 
+// 整页主题域（皮肤层 / AURORA / SKIN8 / DE-AI / UI10）是「主题无关 token」之上的
+// 独立视觉表达：每套主题自带字号与圆角辞典，刻意不走基础 UI 的 --fs-*/--r-* 阶梯。
+// 设计 token 块头部即声明「主题无关」，故收敛性断言只约束基础 UI 层；主题域整段豁免。
+// 守卫：起点标记必须存在且其后确有硬编码，避免标记漂移导致「豁免空转」或基础 UI 被误豁免。
+const THEME_ZONE_MARK = '配色主题 · 皮肤层';
+const THEME_ZONE_START = (() => {
+  const i = css.indexOf(THEME_ZONE_MARK);
+  return i < 0 ? Infinity : css.slice(0, i).split('\n').length;
+})();
+check(css.includes(THEME_ZONE_MARK) && Number.isFinite(THEME_ZONE_START), '主题域起点标记存在（皮肤层注释）');
+
 const collect = (re) => {
   const hits = [];
   // 记录每行所属选择器（向上找最近的选择器行），用于按选择器匹配豁免
@@ -127,6 +138,7 @@ const collect = (re) => {
   lines.forEach((raw, idx) => {
     const lineNo = idx + 1;
     if (lineNo <= ROOT_BLOCK_END) return; // token 定义块本身
+    if (lineNo >= THEME_ZONE_START) return; // 整页主题域：独立视觉体系，不走基础 UI 阶梯
     const trimmed = raw.trim();
     if (!trimmed) return;
     if (trimmed.startsWith('*') || trimmed.startsWith('/*') || trimmed.startsWith('//')) return;
@@ -640,6 +652,43 @@ check(
   'L8 样式块带降效兜底',
 );
 
+// --- 5m2. L9 配色主题按钮位置恒定契约 --------------------------------------
+check(
+  /\/\* 29 套配色按钮固定 2 列排布/.test(css) &&
+  /\.skin-seg\s*\{[^}]*display:\s*grid[^}]*grid-template-columns:\s*1fr 1fr/.test(css),
+  'L9 配色按钮对全部主题统一固定 2 列 grid（不再按 skin 特例切换布局）',
+);
+check(
+  !/html\[data-skin='[^']+'\] \.skin-seg/.test(css),
+  'L9 无按 skin 区分的 .skin-seg 布局特例（位置不会随配色跳变）',
+);
+check(
+  !/html\[data-skin='[^']+'\] ::-webkit-scrollbar \{[^}]*width:\s*(?!9px)\d+px/.test(css) &&
+  !/html\[data-skin='[^']+'\] \.drawer \{[^}]*border-left:\s*(?!1px)\d+px/.test(css),
+  'L9 主题不改滚动条宽度 / 抽屉边框宽度（只改颜色，不改尺寸）',
+);
+
+// --- 5m3. L10 自绘窗口控制三键样式契约 ------------------------------------
+const l10Block = css.slice(css.indexOf('L10 · 自绘窗口控制三键'));
+check(
+  /\/\* =+ L10 · 自绘窗口控制三键/.test(css) && l10Block.includes('.win-controls'),
+  'L10 自绘窗口控制样式块存在且可整块回滚',
+);
+check(
+  /\.win-ctl--close:hover\s*\{[^}]*background:\s*var\(--danger\)/.test(l10Block),
+  'L10 关闭键 hover 走 --danger 危险色（默认/危险三态）',
+);
+check(
+  /\.win-controls[^}]*-webkit-app-region:\s*no-drag/.test(l10Block) &&
+  /\.win-ctl[^}]*-webkit-app-region:\s*no-drag/.test(l10Block),
+  'L10 三键声明 no-drag（不抢标题栏拖拽）',
+);
+check(
+  /\.win-ctl--max\.is-max \.wc-restore\s*\{[^}]*display:\s*block/.test(l10Block) &&
+  /@media \(prefers-reduced-motion: reduce\)/.test(l10Block),
+  'L10 最大化/还原图标切换 + reduced-motion 兜底',
+);
+
 // --- 5n. K1–K3 配色世界级升级契约 -----------------------------------------
 const kBlock = css.slice(css.indexOf('K1–K3 · 配色世界级升级'));
 check(
@@ -691,7 +740,12 @@ check(
 );
 
 // --- 5o. Q1–Q2 质感世界级升级契约 -----------------------------------------
-const qBlock = css.slice(css.indexOf('Q1–Q2 · 质感世界级升级'));
+// qBlock 只取 Q1–Q2 与紧随其后的 Q3–Q4 两块。旧版切到文件末尾，把后面几十套
+// 整页主题（moss/air/ar8…）的地址栏/标签栏 blur 也吞进来，导致「对话流 0 处 blur」
+// 误报——那些是主题 chrome，不是对话流。以 Q3–Q4 之后的下一个顶级注释为边界。
+const qBlockRaw = css.slice(css.indexOf('Q1–Q2 · 质感世界级升级'));
+const qNextTop = qBlockRaw.indexOf('\n/* =====', qBlockRaw.indexOf('Q3–Q4 · 质感世界级升级'));
+const qBlock = qNextTop > 0 ? qBlockRaw.slice(0, qNextTop) : qBlockRaw;
 const qBlocks = [];
 {
   const re = /([^{}]+)\{([^}]*)\}/g;
@@ -785,6 +839,38 @@ check(/\.ai-md \.ai-md-table-wrap[\s\S]{0,220}?overflow-x: auto/.test(ansBlock),
 check(/\.ai-md \.ai-md-code/.test(ansBlock), 'P0 行内码样式存在');
 check(/\.ai-msg-act\[data-tip\]:hover::after/.test(ansBlock), 'P1 操作栏即时 tooltip');
 check(/\.ai-more-menu/.test(ansBlock) && /\.ai-followups-hd/.test(ansBlock), 'P1 更多菜单与追问小标题样式存在');
+
+// --- 整页主题顶部导航胶囊：按语义定宽，禁止回到 nth-child 错位锁宽 ---
+// 6 枚按钮：AI 模式 / 工作台 / 默认主页 / 书签 / 配色 / 设置。
+// 曾按 nth-child(1/2/3) 写死 45/133/45px，插入 3 枚导航后错位导致文字溢出。
+const an6At = css.indexOf('.app .an6-actions { gap: 6px !important; }');
+let an6Block = an6At >= 0 ? css.slice(an6At) : '';
+const an6End = an6Block.indexOf('\n/* =');
+if (an6End > 0) an6Block = an6Block.slice(0, an6End);
+check(an6At >= 0, '整页主题动作按钮定宽块存在');
+check(!/\.an6-actions button:nth-child\(/.test(an6Block), '导航按钮宽度不按 nth-child 锁（防插入后错位溢出）');
+for (const attr of ["[data-ts-view='ai']", "[data-ts-view='workbench']", "[data-ts-view='home']", '[data-ts-bookmarks]', '[data-ts-skin]', '[data-ts-settings]']) {
+  check(
+    an6Block.includes(attr) && new RegExp('\\.app \\.an6-actions button' + attr.replace(/[[\]]/g, '\\$&') + '[\\s\\S]{0,140}?width:\\s*\\d+px\\s*!important').test(an6Block),
+    '定宽按语义属性 ' + attr,
+  );
+}
+check(/white-space:\s*nowrap\s*!important/.test(an6Block) && /text-overflow:\s*ellipsis\s*!important/.test(an6Block), '按钮 nowrap + 超长省略号兜底');
+check(/themeNavPills\(\)/.test(js) && /data-ts-view="home"/.test(js), '整页主题仍渲染三导航胶囊（含默认主页）');
+
+// --- 自绘窗口键让位契约（L10）：titleBarOverlay:false 后 WCO 变量恒 0 ---
+// 学术抬头/刻度若只靠 --wco-caption-w 会退化为 0，被抽屉(z-index:40)盖住自绘键、
+// 三键点不到；必须叠加 --winctl-safe-w，且自绘键须抬层高于浮层。
+check(/--winctl-safe-w:\s*\d+px/.test(css), '自绘键让位宽度变量已定义');
+check(/\.float-head\s*\{[^}]*padding-right:\s*calc\(var\(--wco-caption-w\)\s*\+\s*var\(--winctl-safe-w\)\)/.test(css), '浮层头部让位叠加自绘键宽度');
+check(/\[data-workbench\] \.sw-scale\s*\{[^}]*right:\s*calc\(var\(--wco-caption-w\)\s*\+\s*var\(--winctl-safe-w\)\)/.test(css), '学术刻度让位叠加自绘键宽度');
+check(/\.win-controls\s*\{[^}]*position:\s*relative;[^}]*z-index:\s*60/.test(css), '自绘键抬层高于浮层(z-index 40-45)');
+check(/--winctl-safe-w\)\);/.test(css) && css.includes('.panel-head'), '抽屉头部让位同步叠加自绘键宽度');
+
+// --- 固定标签宽度锁契约：主题几何锁不得把 .tab.pinned 压回整行 ---
+// 29 主题的 .app .tab{width:186px!important} 曾压过 .tab.pinned{width:40px}，
+// 标题/关闭按钮隐藏但宽度不变，selftest 实测 186→186 判红。
+check(/\.app \.tab\.pinned\s*\{[^}]*width:\s*40px\s*!important/.test(css), '几何锁内固定标签宽度 40px !important 兜底');
 
 // --- 6. 收敛度统计（信息项，不参与判定）-----------------------------------
 const stat = (arr) => {

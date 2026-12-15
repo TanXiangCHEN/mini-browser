@@ -5,10 +5,15 @@
  * snapshot() 把按钮/链接/输入框列成 [1][2][3] 的中文清单，
  * click(3) / type(3, "文字") 直接按编号操作。
  *
+ * v2（P0 + P1）：一次递归**同源** iframe。主帧元素仍是纯数字 ref（完全兼容旧调用），
+ * 帧内元素用 fN:M（帧号:帧内编号），snapshot/observe/read/probe/find/click/type/highlight
+ * 全部走帧路由；跨域帧 contentDocument 不可读，跳过并计数，绝不静默当空页。
+ * 同时提供就绪探针：hasText / probe.h（正文指纹） / net（fetch+XHR 在途计数）。
+ *
  * 与 hud.mjs 一样是自包含脚本字符串：无外部依赖、幂等、可在 Node vm 里测。
  * 所有返回值都是可序列化的普通对象（主进程 executeJavaScript 要结构化克隆）。
  */
-export const PAGE_HELPERS_VERSION = 1;
+export const PAGE_HELPERS_VERSION = 2;
 
 const SEL = [
   "a[href]",
@@ -28,14 +33,24 @@ const SEL = [
 
 export const PAGE_HELPERS_SOURCE = String.raw`
 (function () {
-  if (window.__mbAgent && window.__mbAgent.v === 1) return;
+  if (window.__mbAgent && window.__mbAgent.v === 2) return;
   var doc = document;
+  var V = 2;
+  var MAX_DEPTH = 6;
+  var MAX_FRAMES = 24;
+  var MAX_NODES = 3000;
   var map = {};
-  var V = 1;
+  var frames = [];
+  var skippedCrossOrigin = 0;
 
   function clip(s, n) {
     s = String(s == null ? "" : s).replace(/\s+/g, " ").trim();
     return s.length > n ? s.slice(0, n) + "…" : s;
+  }
+  function hash(s) {
+    var h = 2166136261;
+    for (var i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = (h * 16777619) >>> 0; }
+    return h.toString(36).slice(0, 8);
   }
   function tagName(el) {
     var t = String(el.tagName || "").toUpperCase();
@@ -89,27 +104,89 @@ export const PAGE_HELPERS_SOURCE = String.raw`
     try { el.setAttribute("data-mb-agent-ref", String(ref)); } catch (e) {}
   }
 
+  /* ---------- 递归同源 iframe ---------- */
+  function collectFrames() {
+    frames = [];
+    skippedCrossOrigin = 0;
+    (function walk(d, key, depth, host, parent) {
+      if (!d || depth > MAX_DEPTH || frames.length >= MAX_FRAMES) return;
+      var fr = { key: key, doc: d, host: host || null, parent: parent || null };
+      try { fr.win = d.defaultView || null; } catch (e) { fr.win = null; }
+      frames.push(fr);
+      if (depth >= MAX_DEPTH) return;
+      var cand;
+      try { cand = d.querySelectorAll("iframe"); } catch (e) { return; }
+      for (var i = 0; i < cand.length && frames.length < MAX_FRAMES; i++) {
+        var el = cand[i];
+        // mock DOM 里 querySelectorAll 对任何选择器都返回全部元素——必须按 tagName 严格过滤
+        if (String(el && el.tagName || "").toUpperCase() !== "IFRAME") continue;
+        var inner = null;
+        try { inner = el.contentDocument || (el.contentWindow && el.contentWindow.document); }
+        catch (e) { inner = null; }
+        if (!inner) { skippedCrossOrigin += 1; continue; } // 跨域：读不到，明确计数，不静默
+        walk(inner, key ? key + ".f" + (i + 1) : "f" + (i + 1), depth + 1, el, fr);
+      }
+    })(doc, "", 0, null, null);
+    return frames;
+  }
+
+  function nodesOf(fr) {
+    try { return Array.prototype.slice.call(fr.doc.querySelectorAll(${JSON.stringify(SEL)})); }
+    catch (e) { return []; }
+  }
+  function bodyText(fr) {
+    try { return String(fr.doc.body && (fr.doc.body.innerText || fr.doc.body.textContent) || ""); }
+    catch (e) { return ""; }
+  }
+  function rectOf(el, fr) {
+    var r = { left: 0, top: 0, width: 0, height: 0 };
+    try { r = el.getBoundingClientRect(); } catch (e) {}
+    var cur = fr;
+    while (cur && cur.host) {
+      var hr = null;
+      try { hr = cur.host.getBoundingClientRect(); } catch (e) {}
+      if (hr) { r.left += hr.left; r.top += hr.top; }
+      cur = cur.parent;
+    }
+    return r;
+  }
+
   function snapshot(limit) {
     limit = Math.max(1, Math.min(150, Number(limit) || 60));
     map = {};
     var items = [];
-    var nodes = [];
-    try { nodes = Array.prototype.slice.call(doc.querySelectorAll(${JSON.stringify(SEL)})); } catch (e) { nodes = []; }
-    var n = 0;
-    for (var i = 0; i < nodes.length && n < limit; i++) {
-      var el = nodes[i];
-      if (!el || !visible(el)) continue;
-      n += 1;
-      map[String(n)] = el;
-      mark(el, n);
-      items.push({ ref: n, tag: tagName(el), name: label(el), sensitive: sensitive(el) });
+    var total = 0;
+    collectFrames();
+    for (var fi = 0; fi < frames.length && items.length < limit && total < MAX_NODES; fi++) {
+      var fr = frames[fi];
+      var nodes = nodesOf(fr);
+      var inFrame = 0;
+      for (var i = 0; i < nodes.length && total < MAX_NODES; i++) {
+        var el = nodes[i];
+        if (!el || !visible(el)) continue;
+        total += 1;
+        inFrame += 1;
+        var ref = fr.key ? fr.key + ":" + inFrame : String(inFrame);
+        map[ref] = { el: el, fr: fr };
+        mark(el, ref);
+        if (items.length < limit)
+          items.push({
+            ref: fr.key ? ref : Number(ref),
+            tag: tagName(el),
+            name: label(el),
+            sensitive: sensitive(el),
+          });
+      }
     }
     return {
       title: clip(doc.title || "", 120),
       url: String(location && location.href || ""),
       items: items,
       count: items.length,
-      hint: "用编号调用 click / type；例如 click(3) 或 type(3, \"文字\")"
+      total: total,
+      frames: frames.length,
+      crossOrigin: skippedCrossOrigin,
+      hint: "用编号调用 click / type；帧内编号形如 f1:2，例如 click('f1:2')",
     };
   }
 
@@ -117,15 +194,18 @@ export const PAGE_HELPERS_SOURCE = String.raw`
     var q = String(text || "").trim().toLowerCase();
     if (!q) return null;
     for (var k in map) {
-      if (String(label(map[k])).toLowerCase().indexOf(q) >= 0) return map[k];
+      if (String(label(map[k].el)).toLowerCase().indexOf(q) >= 0) return map[k].el;
     }
-    try {
-      var all = Array.prototype.slice.call(doc.querySelectorAll("a,button,input,span,div,[role=button]")).slice(0, 1200);
+    collectFrames();
+    for (var fi = 0; fi < frames.length; fi++) {
+      var all = [];
+      try { all = Array.prototype.slice.call(frames[fi].doc.querySelectorAll("a,button,input,span,div,[role=button]")).slice(0, 1200); }
+      catch (e) { all = []; }
       for (var i = 0; i < all.length; i++) {
         var t = String(all[i].innerText || all[i].textContent || "").trim().toLowerCase();
         if (t && t.length < 80 && t.indexOf(q) >= 0) return all[i];
       }
-    } catch (e) {}
+    }
     return null;
   }
 
@@ -133,17 +213,39 @@ export const PAGE_HELPERS_SOURCE = String.raw`
     if (t === null || t === undefined) return null;
     if (typeof t === "object") {
       if (t.ref !== undefined && t.ref !== null) return resolve(t.ref);
-      if (t.selector) { try { return doc.querySelector(t.selector); } catch (e) { return null; } }
+      if (t.selector) {
+        collectFrames();
+        for (var fi = 0; fi < frames.length; fi++) {
+          try { var hit = frames[fi].doc.querySelector(t.selector); if (hit) return hit; }
+          catch (e) {}
+        }
+        return null;
+      }
       if (t.text) return byText(t.text);
       return null;
     }
     if (typeof t === "number" || (typeof t === "string" && /^\d+$/.test(t))) {
       var hit = map[String(t)];
-      if (hit && hit.isConnected !== false) return hit;
-      try { return doc.querySelector("[data-mb-agent-ref=\"" + t + "\"]"); } catch (e) { return null; }
+      if (hit && hit.el.isConnected !== false) return hit.el;
+      collectFrames();
+      for (var fi = 0; fi < frames.length; fi++) {
+        try {
+          var byMark = frames[fi].doc.querySelector('[data-mb-agent-ref="' + t + '"]');
+          if (byMark) return byMark;
+        } catch (e) {}
+      }
+      return null;
     }
     if (typeof t === "string") {
-      if (/^[.#\[]/.test(t)) { try { return doc.querySelector(t); } catch (e) { return null; } }
+      if (/^f\d+/.test(t)) { var fh = map[t]; return fh ? fh.el : null; }
+      if (/^[.#\[]/.test(t)) {
+        collectFrames();
+        for (var fi = 0; fi < frames.length; fi++) {
+          try { var sh = frames[fi].doc.querySelector(t); if (sh) return sh; }
+          catch (e) {}
+        }
+        return null;
+      }
       return byText(t);
     }
     return null;
@@ -163,7 +265,9 @@ export const PAGE_HELPERS_SOURCE = String.raw`
     try { if (typeof el.focus === "function") el.focus(); } catch (e) {}
     try { if (typeof el.click === "function") el.click(); }
     catch (e) { try { el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })); } catch (e2) {} }
-    return { ok: true, ref: t, tag: tagName(el), name: label(el), sensitive: sensitive(el) };
+    var fk = "";
+    for (var k in map) if (map[k].el === el) { fk = k.indexOf(":") >= 0 ? k.split(":")[0] : ""; break; }
+    return { ok: true, ref: t, tag: tagName(el), name: label(el), sensitive: sensitive(el), frame: fk };
   }
 
   function type(t, value) {
@@ -183,12 +287,7 @@ export const PAGE_HELPERS_SOURCE = String.raw`
     return { ok: true, ref: t, name: label(el), length: v.length, value: sec ? "••••••" : clip(v, 60), sensitive: sec };
   }
 
-  /* ---------- observe：snapshot 的紧凑版（给 AI 读，省 token） ----------
-     为什么另外造一个而不是改 snapshot：
-       snapshot 每项 {ref, tag, name, sensitive} + 顶层 hint，60 项约 3774 字节；
-       observe 把它压成一行 "1 按钮 登录|2 输入框 搜索"，同 60 项约 1030 字节。
-     语义完全一致（编号同一套 map），只是输出形态不同。
-     增量：只回上次之后新增的项，放在 new 里——AI 连续操作时不必重读整页。 */
+  /* ---------- observe：snapshot 的紧凑版（给 AI 读，省 token） ---------- */
   var lastSet = null;
 
   function observe(limit, from, delta) {
@@ -196,34 +295,36 @@ export const PAGE_HELPERS_SOURCE = String.raw`
     from = Math.max(1, Number(from) || 1);
     map = {};
     var items = [];
-    var nodes = [];
-    try { nodes = Array.prototype.slice.call(doc.querySelectorAll(${JSON.stringify(SEL)})); } catch (e) { nodes = []; }
-    // 视口优先：AI 通常只关心眼前能点的东西，屏幕外的排到后面
-    var vh = 0;
-    try { vh = window.innerHeight || 800; } catch (e) {}
-    var vis = [];
-    for (var i = 0; i < nodes.length; i++) {
-      var el = nodes[i];
-      if (!el || !visible(el)) continue;
-      var top = 0;
-      try { top = el.getBoundingClientRect().top; } catch (e) {}
-      vis.push({ el: el, inView: top >= -vh && top <= vh });
+    var total = 0;
+    collectFrames();
+    for (var fi = 0; fi < frames.length && total < MAX_NODES; fi++) {
+      var fr = frames[fi];
+      var nodes = nodesOf(fr);
+      var vh = 0;
+      try { vh = fr.win ? fr.win.innerHeight || 800 : 800; } catch (e) { vh = 800; }
+      var vis = [];
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        if (!el || !visible(el)) continue;
+        var top = 0;
+        try { top = el.getBoundingClientRect().top; } catch (e) {}
+        vis.push({ el: el, inView: top >= -vh && top <= vh });
+      }
+      vis.sort(function (a, b) { return (b.inView ? 1 : 0) - (a.inView ? 1 : 0); });
+      var inFrame = 0;
+      for (var j = 0; j < vis.length && total < MAX_NODES; j++) {
+        var node = vis[j].el;
+        total += 1;
+        inFrame += 1;
+        var ref = fr.key ? fr.key + ":" + inFrame : String(inFrame);
+        map[ref] = { el: node, fr: fr };
+        mark(node, ref);
+        var seq = Number(ref.split(":").pop());
+        if (seq < from || items.length >= limit) continue;
+        var sec = sensitive(node);
+        items.push(ref + " " + tagName(node) + " " + label(node) + (sec ? " !" : ""));
+      }
     }
-    vis.sort(function (a, b) { return (b.inView ? 1 : 0) - (a.inView ? 1 : 0); });
-
-    var n = 0, total = 0;
-    for (var j = 0; j < vis.length; j++) {
-      var node = vis[j].el;
-      total += 1;
-      n += 1;
-      map[String(n)] = node;
-      mark(node, n);
-      if (n < from || items.length >= limit) continue;
-      var sec = sensitive(node);
-      // 用 | 分隔、省略字段名：省掉的就是「ref/tag/name」这些重复的键
-      items.push(n + " " + tagName(node) + " " + label(node) + (sec ? " !" : ""));
-    }
-
     var sig = [];
     for (var k = 0; k < items.length; k++) sig.push(items[k]);
     var added = [];
@@ -232,42 +333,57 @@ export const PAGE_HELPERS_SOURCE = String.raw`
         if (lastSet.indexOf(items[m]) === -1) added.push(items[m]);
       }
     }
-    var setNow = sig.slice();
-
     var out = {
       p: clip((doc.title || "") + " · " + hostOf(), 70),
       n: total,
-      i: items.join("|")
+      i: items.join("|"),
+      frames: frames.length,
     };
+    if (skippedCrossOrigin) out.x = skippedCrossOrigin;
     if (lastSet && (delta || added.length)) out.new = added.join("|");
     if (items.length < total) out.more = total - items.length;
     if (total === 0) out.i = "（没有可点的元素，可能是纯文页或还没加载完）";
-    lastSet = setNow;
+    lastSet = sig.slice();
     return out;
   }
 
-  /* ---------- probe：只取 4 个数的轻量页面指纹 ----------
-     用来判断「这一步到底成没成」：ok:true 只代表代码没抛错，
-     真正该看的是 URL/标题/元素数/有没有报错文案变了。
-     刻意不遍历可点元素（那是 snapshot 的活），长页面上也只要几毫秒。 */
+  /* ---------- probe：轻量页面指纹（含帧内正文 fn 指纹） ---------- */
   function probe() {
-    var url = "", title = "", n = 0, err = "";
+    var url = "", title = "", n = 0, err = "", textForHash = "";
     try { url = String(location.pathname || "") + String(location.search || ""); } catch (e) {}
     try { title = clip(doc.title || "", 60); } catch (e) {}
-    try {
-      var nodes = doc.querySelectorAll(${JSON.stringify(SEL)});
-      for (var i = 0; i < nodes.length; i++) if (visible(nodes[i])) n += 1;
-    } catch (e) {}
-    try {
-      // 只认「当前可见的」错误提示，避免命中模板里的隐藏节点
-      var errs = doc.querySelectorAll("[role=alert], .error, .error-message, [aria-live=assertive]");
-      for (var j = 0; j < errs.length && j < 3; j++) {
-        if (!visible(errs[j])) continue;
-        var t = String(errs[j].innerText || errs[j].textContent || "").trim();
-        if (t) { err = clip(t, 60); break; }
+    collectFrames();
+    for (var fi = 0; fi < frames.length; fi++) {
+      var fr = frames[fi];
+      try {
+        var nodes = fr.doc.querySelectorAll(${JSON.stringify(SEL)});
+        for (var i = 0; i < nodes.length; i++) if (visible(nodes[i])) n += 1;
+      } catch (e) {}
+      if (!err) {
+        try {
+          var errs = fr.doc.querySelectorAll("[role=alert], .error, .error-message, [aria-live=assertive]");
+          for (var j = 0; j < errs.length && j < 3; j++) {
+            if (!visible(errs[j])) continue;
+            var t = String(errs[j].innerText || errs[j].textContent || "").trim();
+            if (t) { err = clip(t, 60); break; }
+          }
+        } catch (e) {}
       }
-    } catch (e) {}
-    return { u: url, t: title, n: n, err: err };
+      textForHash += fr.key + ":" + bodyText(fr).slice(0, 200);
+    }
+    return {
+      u: url, t: title, n: n, err: err,
+      h: hash(url + "|" + title + "|" + n + "|" + textForHash),
+      f: frames.length, x: skippedCrossOrigin,
+    };
+  }
+
+  function hasText(text) {
+    var q = String(text || "");
+    if (!q) return false;
+    collectFrames();
+    for (var fi = 0; fi < frames.length; fi++) if (bodyText(frames[fi]).indexOf(q) >= 0) return true;
+    return false;
   }
 
   function hostOf() {
@@ -276,10 +392,22 @@ export const PAGE_HELPERS_SOURCE = String.raw`
 
   function read(limit) {
     limit = Math.max(200, Math.min(30000, Number(limit) || 6000));
-    var t = "";
-    try { t = String(doc.body && doc.body.innerText || doc.body && doc.body.textContent || ""); } catch (e) {}
-    t = t.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
-    return { title: clip(doc.title || "", 120), url: String(location && location.href || ""), text: t.slice(0, limit), length: t.length, truncated: t.length > limit };
+    collectFrames();
+    var parts = [];
+    for (var fi = 0; fi < frames.length; fi++) {
+      var t = bodyText(frames[fi]).replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+      if (t) parts.push(frames[fi].key ? "[" + frames[fi].key + "] " + t : t);
+    }
+    var full = parts.join("\n\n");
+    return {
+      title: clip(doc.title || "", 120),
+      url: String(location && location.href || ""),
+      text: full.slice(0, limit),
+      length: full.length,
+      truncated: full.length > limit,
+      frames: frames.length,
+      crossOrigin: skippedCrossOrigin,
+    };
   }
 
   function scroll(direction, amount) {
@@ -290,34 +418,76 @@ export const PAGE_HELPERS_SOURCE = String.raw`
   }
 
   function find(selector) {
-    try { return { ok: !!doc.querySelector(selector), selector: String(selector) }; }
-    catch (e) { return { ok: false, selector: String(selector) }; }
+    collectFrames();
+    for (var fi = 0; fi < frames.length; fi++) {
+      try {
+        if (frames[fi].doc.querySelector(selector))
+          return { ok: true, selector: String(selector), frame: frames[fi].key || "" };
+      } catch (e) {}
+    }
+    return { ok: false, selector: String(selector) };
   }
 
   function highlight(t) {
     ensureMap();
     var el = resolve(t);
     if (!el) return { ok: false };
-    var r = { left: 0, top: 0, width: 0, height: 0 };
-    try { r = el.getBoundingClientRect(); } catch (e) {}
+    var fr = { key: "", host: null, parent: null };
+    for (var k in map) if (map[k].el === el) { fr = map[k].fr; break; }
+    var r = rectOf(el, fr);
     var vw = 0, vh = 0;
     try { vw = window.innerWidth || 0; vh = window.innerHeight || 0; } catch (e) {}
-    return { ok: true, name: label(el), tag: tagName(el), rect: r, vw: vw, vh: vh };
+    return { ok: true, name: label(el), tag: tagName(el), rect: r, vw: vw, vh: vh, frame: fr.key || "" };
   }
 
   function clearMarks() {
-    try {
-      var all = doc.querySelectorAll("[data-mb-agent-ref]");
-      for (var i = 0; i < all.length; i++) all[i].removeAttribute("data-mb-agent-ref");
-    } catch (e) {}
+    collectFrames();
+    for (var fi = 0; fi < frames.length; fi++) {
+      try {
+        var all = frames[fi].doc.querySelectorAll("[data-mb-agent-ref]");
+        for (var i = 0; i < all.length; i++) all[i].removeAttribute("data-mb-agent-ref");
+      } catch (e) {}
+    }
     map = {};
     return { ok: true };
   }
 
+  /* ---------- 网络在途计数（就绪探针，不占 CDP 通道） ---------- */
+  var net = { pending: 0, lastAt: 0 };
+  try {
+    if (typeof window.fetch === "function") {
+      var origFetch = window.fetch;
+      window.fetch = function () {
+        net.pending += 1;
+        return origFetch.apply(this, arguments).then(
+          function (r) { net.pending -= 1; net.lastAt = Date.now(); return r; },
+          function (e) { net.pending -= 1; net.lastAt = Date.now(); throw e; },
+        );
+      };
+    }
+  } catch (e) {}
+  try {
+    if (typeof XMLHttpRequest !== "undefined" && XMLHttpRequest.prototype) {
+      var origOpen = XMLHttpRequest.prototype.open;
+      var origSend = XMLHttpRequest.prototype.send;
+      if (origOpen) XMLHttpRequest.prototype.open = function () { this.__mbNetTracked = true; return origOpen.apply(this, arguments); };
+      if (origSend) XMLHttpRequest.prototype.send = function () {
+        var self = this;
+        if (!self.__mbNetTracked) return origSend.apply(self, arguments);
+        net.pending += 1;
+        self.addEventListener("loadend", function () { net.pending -= 1; net.lastAt = Date.now(); });
+        return origSend.apply(self, arguments);
+      };
+    }
+  } catch (e) {}
+
   window.__mbAgent = {
-    v: V, snapshot: snapshot, observe: observe, probe: probe, click: click, type: type, read: read,
-    scroll: scroll, find: find, highlight: highlight, resolve: resolve,
-    clearMarks: clearMarks, count: function () { return Object.keys(map).length; }
+    v: V,
+    snapshot: snapshot, observe: observe, probe: probe, click: click, type: type,
+    read: read, scroll: scroll, find: find, highlight: highlight, resolve: resolve,
+    hasText: hasText, net: net,
+    clearMarks: clearMarks, count: function () { return Object.keys(map).length; },
+    frameCount: function () { collectFrames(); return frames.length; },
   };
 })();
 `;
