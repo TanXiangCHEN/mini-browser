@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-14T15:44:40.847Z",
+  "generatedAt": "2026-12-16T03:47:48.966Z",
   "mode": "ranker (min-max 归一化 + 多特征融合)",
   "synthetic": false,
   "corpusVersion": "corpus-v5-real-2026-11-10",
@@ -37,7 +37,7 @@
   },
   "configNote": "ranker=on；源归一化=perListMinMax（权重×1）；match 权重=默认 3.0；匹配质量=coverage；vec 源权重=默认 0.05；延迟口径=整遍预热 1 次（结果丢弃）+ 5 次采样取 p95 中位数；热表特征=visits 按 URL 哈希合成；lastVisit 来自抓取页 updatedAt；语料=真实网页抓取（corpus.real.jsonl），查询=从真实页面文本派生（非用户日志）",
   "runtime": {
-    "node": "v24.21.0",
+    "node": "v22.23.4",
     "tsx": "4.23.15",
     "platform": "win32",
     "arch": "x64",
@@ -53,17 +53,17 @@
     "top1": 0.9980916030534351,
     "zeroResultRate": 0,
     "falseRecallRate": 0,
-    "p95LatencyMs": 27.146099999998114
+    "p95LatencyMs": 27.925499999997555
   },
   "latencySamplesMs": [
-    26.779999999998836,
-    27.898300000000745,
-    27.146099999998114,
-    26.584600000001956,
-    29.033399999985704
+    28.038799999994808,
+    27.925499999997555,
+    26.716199999995297,
+    30.058100000023842,
+    25.880200000014156
   ],
   "warmupSamplesMs": [
-    26.796900000001187
+    26.413500000009662
   ],
   "metricsAcceptable": {
     "mrr": 0.9980916030534351,
@@ -72,7 +72,7 @@
     "top1": 0.9980916030534351,
     "zeroResultRate": 0,
     "falseRecallRate": 0,
-    "p95LatencyMs": 26.779999999998836
+    "p95LatencyMs": 28.038799999994808
   },
   "byVariantAcceptable": {
     "urlPrefix": {
@@ -82,7 +82,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 34.36750000000757
+      "p95LatencyMs": 31.87949999999546
     },
     "shortKeyword": {
       "mrr": 1,
@@ -91,7 +91,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 19.42050000000745
+      "p95LatencyMs": 19.73080000000482
     },
     "mixedLang": {
       "mrr": 1,
@@ -100,7 +100,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 15.848299999997835
+      "p95LatencyMs": 15.723700000002282
     },
     "shortNL": {
       "mrr": 0.9880952380952381,
@@ -109,7 +109,7 @@
       "top1": 0.9880952380952381,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 16.656000000002678
+      "p95LatencyMs": 15.519599999999627
     },
     "negative": {
       "mrr": 0,
@@ -130,7 +130,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 34.36750000000757
+      "p95LatencyMs": 31.87949999999546
     },
     "shortKeyword": {
       "mrr": 1,
@@ -139,7 +139,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 19.42050000000745
+      "p95LatencyMs": 19.73080000000482
     },
     "mixedLang": {
       "mrr": 1,
@@ -148,7 +148,7 @@
       "top1": 1,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 15.848299999997835
+      "p95LatencyMs": 15.723700000002282
     },
     "shortNL": {
       "mrr": 0.9880952380952381,
@@ -157,7 +157,7 @@
       "top1": 0.9880952380952381,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 16.656000000002678
+      "p95LatencyMs": 15.519599999999627
     },
     "negative": {
       "mrr": 0,
@@ -476,7 +476,7 @@
       "top1": 0.9980916030534351,
       "zeroResultRate": 0,
       "falseRecallRate": 0,
-      "p95LatencyMs": 26.779999999998836
+      "p95LatencyMs": 28.038799999994808
     },
     "true": {
       "mrr": 0,

@@ -1,0 +1,88 @@
+{
+  "generatedAt": "2026-12-16T03:45:18.129Z",
+  "corpus": "eval/corpus.real.jsonl",
+  "datasets": [
+    {
+      "key": "addressbar",
+      "label": "地址栏查询集",
+      "question": "常见地址栏输入（含中文短查询）能不能一次命中",
+      "queries": "eval/queries.addressbar.jsonl",
+      "queryCount": 554,
+      "positives": 524,
+      "metrics": {
+        "ndcgAt10": 0.9981,
+        "mrr": 0.9981,
+        "top1": 0.9981,
+        "recallAt10": 0.9981,
+        "zeroResultRate": 0,
+        "falseRecallRate": 0,
+        "p95LatencyMs": 27.93
+      },
+      "config": {
+        "useRanker": true,
+        "sourceNormalization": "perListMinMax",
+        "sourceScale": 1,
+        "matchWeight": null,
+        "matchQuality": "coverage",
+        "constantHot": false,
+        "minFtsScore": null,
+        "minVecScore": null,
+        "vecWeight": null,
+        "warmupPasses": 1,
+        "latencySamples": 5
+      },
+      "runtime": {
+        "node": "v22.23.4",
+        "tsx": "4.23.15",
+        "platform": "win32",
+        "arch": "x64",
+        "implementationSha256": "99a1d4734f81ace52eaa8bcb89eedd6bf7cbc9afcfdf5a8021bc77165458a73b"
+      }
+    },
+    {
+      "key": "holdout6",
+      "label": "第六留出集（短查询排序）",
+      "question": "短查询、歧义查询的排序是否稳",
+      "queries": "eval/queries.holdout6.jsonl",
+      "queryCount": 160,
+      "positives": 128,
+      "metrics": {
+        "ndcgAt10": 0.9971,
+        "mrr": 0.9961,
+        "top1": 0.9922,
+        "recallAt10": 1,
+        "zeroResultRate": 0,
+        "falseRecallRate": 0.125,
+        "p95LatencyMs": 19.52
+      },
+      "config": {
+        "useRanker": true,
+        "sourceNormalization": "perListMinMax",
+        "sourceScale": 1,
+        "matchWeight": null,
+        "matchQuality": "coverage",
+        "constantHot": false,
+        "minFtsScore": null,
+        "minVecScore": null,
+        "vecWeight": null,
+        "warmupPasses": 1,
+        "latencySamples": 5
+      },
+      "runtime": {
+        "node": "v22.23.4",
+        "tsx": "4.23.15",
+        "platform": "win32",
+        "arch": "x64",
+        "implementationSha256": "99a1d4734f81ace52eaa8bcb89eedd6bf7cbc9afcfdf5a8021bc77165458a73b"
+      }
+    }
+  ],
+  "combined": {
+    "positives": 652,
+    "ndcgAt10": 0.9979,
+    "mrr": 0.9977,
+    "top1": 0.9969,
+    "recallAt10": 0.9985
+  },
+  "howToRun": "npm run eval:public"
+}

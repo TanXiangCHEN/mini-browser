@@ -18,7 +18,16 @@
  * 与 p1/register.mjs 同款依赖注入：模块可被纯 Node 导入自检，不直接 require electron。
  */
 import { basename, join } from "node:path";
-import { mkdirSync, writeFileSync, readFileSync, copyFileSync, unlinkSync, existsSync, readdirSync, statSync } from "node:fs";
+import {
+  mkdirSync,
+  writeFileSync,
+  readFileSync,
+  copyFileSync,
+  unlinkSync,
+  existsSync,
+  readdirSync,
+  statSync,
+} from "node:fs";
 import { execFile, spawn } from "node:child_process";
 import { TRANSCRIBE_CODE } from "../cli/deps.mjs";
 import { createVoiceWorker } from "./voice-worker.mjs";
@@ -38,6 +47,11 @@ import { registerDocgen } from "./docgen-wire.mjs";
 import { buildXlsxDigest, buildPptxDigest } from "./docgen/index.mjs";
 import { createFileArtifactRegistry } from "./file-artifacts.mjs";
 import { createAssetIndex } from "./assets.mjs";
+import { createModel3DService } from "../model3d/index.mjs";
+import { createModel3DRegistry } from "../model3d/registry.mjs";
+import { createModelCapture } from "../model3d/capture.mjs";
+import * as nodeFs from "node:fs";
+import * as nodePath from "node:path";
 import { createChatSearch } from "./search.mjs";
 import { createProbe } from "../cli/probe.mjs";
 import { createRegistry } from "../cli/registry.mjs";
@@ -69,6 +83,20 @@ import { createSecurity, gateAuditSink } from "../cli/security.mjs";
 import { createLocalRunner } from "../cli/runner.mjs";
 import { createCliExecutor } from "../cli/executor.mjs";
 import { installCliHub } from "../cli/hub.mjs";
+import { createWorkApproval } from "../work/approval.mjs";
+import { createWorkControl } from "../work/control.mjs";
+import { createDelegation } from "../work/delegation.mjs";
+import { effectiveNetworkMode } from "../work/contracts.mjs";
+import { createWorkRuntimeProvider, registerWorkHandlers } from "../work/wire.mjs";
+import { createWorkspaceService } from "../work/workspace/service.mjs";
+import { createWorkspaceReadDescriptors } from "../work/workspace/tool-descriptors.mjs";
+import { createPatchTransactionStore } from "../work/patch/transaction.mjs";
+import { createPatchToolDescriptors } from "../work/patch/tool-descriptors.mjs";
+import { createProcessRegistry } from "../work/process/registry.mjs";
+import { createProcessToolDescriptors } from "../work/process/tools.mjs";
+import { createWinHost } from "../work/sandbox/win-host.mjs";
+import { createDesktopSemanticService } from "../desktop/semantic.mjs";
+import { createDesktopSemanticToolDescriptors } from "../desktop/semantic-tool-descriptors.mjs";
 export { cliConnectText } from "../cli/connect-text.mjs";
 
 /**
@@ -107,6 +135,11 @@ export function registerAiChat({
   artifacts = null,
   // P2-A：manager 在 registerAiChat 之后才 setup，用惰性回调取受控委派 API。
   delegateApi = null,
+  // Task 14：工作模式委派协调器（可选注入）；不注入时会话内惰性创建，行为兼容。
+  workDelegation = null,
+  desktopApi = null,
+  modelCapture = null,
+  isFeatureEnabled = null,
   denyObj = { ok: false, error: "untrusted sender" },
   onLog = (m) => console.warn(m),
 } = {}) {
@@ -149,9 +182,10 @@ export function registerAiChat({
     const f = String(format || "");
     if (f !== "xlsx" && f !== "pptx") return { content, source };
     return {
-      content: f === "xlsx"
-        ? buildXlsxDigest({ markdown: content })
-        : buildPptxDigest({ markdown: content, title }),
+      content:
+        f === "xlsx"
+          ? buildXlsxDigest({ markdown: content })
+          : buildPptxDigest({ markdown: content, title }),
       source: source + ":" + f,
     };
   }
@@ -200,13 +234,22 @@ export function registerAiChat({
   // 所有窗口共用一份记忆库，才谈得上「跨会话」；创建失败（无 SQLite 后端）时降级为空，
   // 不抛错、不阻塞对话启动，与压缩失败的兜底纪律一致。
   let memory = null;
-  try {
-    memory = createMemoryStore({
-      file: join(userDataDir(), "memory", "memories.db"),
-      log,
-    });
-  } catch (e) {
-    log("长期记忆不可用，已降级为不注入：" + (e?.message || e));
+  let memoryReady = false;
+  // 首次真正用到记忆库时才打开 SQLite（启动路径只注册句柄，不做同步建库）。
+  function getMemory() {
+    if (!memoryReady) {
+      memoryReady = true;
+      try {
+        memory = createMemoryStore({
+          file: join(userDataDir(), "memory", "memories.db"),
+          log,
+        });
+      } catch (e) {
+        memory = null;
+        log("长期记忆不可用，已降级为不注入：" + (e?.message || e));
+      }
+    }
+    return memory;
   }
 
   // ---- S7：本地对话历史（设备级单例，与记忆库同纪律）----
@@ -353,7 +396,8 @@ export function registerAiChat({
     allowedTargets: cliRunner.templates,
     log,
   });
-  void cliPlugins.refresh();
+  // 启动后稍后再后台探测：探测会拉起一批子进程，和首帧抢 CPU/磁盘；cli:apps 查询时会按需 refresh。
+  setTimeout(() => void cliPlugins.refresh(), 1200);
   // 阶段2/6：受控技能绑定表——target 必须命中 runner 已注册模板，其余命令构造期丢弃。
   // 绑定表决定「能不能执行」，SKILL.md 只读扫描决定「本机装了什么」，两者不可混同。
   // 阶段6：本地清单只按 id 开关已审核的代码常量模板；文件不能写 target / preset / mutating。
@@ -379,7 +423,11 @@ export function registerAiChat({
     join(process.env.USERPROFILE || process.env.HOME || "", ".workbuddy", "skills"),
   ];
   // P1-A1：let + 重扫，写入 / 开关后立刻生效；失败保留旧清单，不清空。
-  let cliLocalSkills = discoverLocalSkills({ dirs: localSkillRoots, log });
+  let cliLocalSkills = null;
+  function getLocalSkills() {
+    if (!cliLocalSkills) cliLocalSkills = discoverLocalSkills({ dirs: localSkillRoots, log });
+    return cliLocalSkills;
+  }
   const localSkillStore = createLocalSkillStore({ dir: localSkillDir, log });
   const localSkillState = createLocalSkillState({
     file: join(userDataDir(), "skills", "local-state.json"),
@@ -474,8 +522,22 @@ export function registerAiChat({
     mcp: cliMcpClient,
     security: cliSecurity,
   });
+  // P2 patch approvals register opaque one-shot runners here. This map is
+  // intentionally process-local and is never exposed through IPC or MCP.
+  const workGateRunners = new Map();
+  // Task 13：工作控制面在下方创建；cliGate 事件出口先以闭包引用，事件到达时必已赋值。
+  let workControl = null;
   const cliGate = createCliGate({
     run: async (task) => {
+      if (task?.workGateId) {
+        const gateId = String(task.workGateId);
+        const runner = workGateRunners.get(gateId);
+        if (!runner) return { ok: false, code: "WORK_GATE_UNKNOWN" };
+        if (runner.runId !== String(task.runId || "")) {
+          return { ok: false, code: "WORK_GATE_MISMATCH" };
+        }
+        return runner.run(task);
+      }
       // P1-B：浏览器写动作由统一闸放行后才真正执行（点击/输入走驾驶动作层）。
       if (task?.browserAction) {
         const { action, params } = task.browserAction;
@@ -541,13 +603,287 @@ export function registerAiChat({
     strictMismatch: true,
     requireToken: true,
     onEvent: (ev) => {
+      // Task 13：工作运行的待确认项同步转成审批卡事件（带 id/token/expiresAt/preview）。
+      try {
+        workControl?.onGateEvent?.(ev);
+      } catch (e) {
+        log("work 审批事件转发失败：" + (e?.message || e));
+      }
       // 设备级事件：广播给每个窗口的 AI 面板；渲染层按 cli-confirm 类型更新确认卡片
       for (const id of windows.allIds?.() || [])
         windows.send(id, "omnibox:aichat-event", { ...ev, windowId: id });
     },
   });
-  // 首次进入时后台探测一次（不阻塞启动）；后续按 registry TTL 刷新
-  void cliRegistry.refresh();
+  const workApproval = createWorkApproval({ cliGate });
+  function sandboxHostPath() {
+    const packaged = process.resourcesPath
+      ? join(process.resourcesPath, "sandbox-host", "mbx-sandbox-host.exe")
+      : "";
+    if (packaged && existsSync(packaged)) return packaged;
+    return join(process.cwd(), "dist", "sandbox-host", "mbx-sandbox-host.exe");
+  }
+  let workRuntimeProvider = null;
+  function getWorkRuntimeProvider() {
+    if (!workRuntimeProvider) {
+      const root = userDataDir();
+      workRuntimeProvider = createWorkRuntimeProvider({
+        dir: join(root, "work-runs"),
+        protectedRoots: [
+          join(root, "aichat"),
+          join(root, "roundtable"),
+          join(root, "account"),
+          join(root, "flags"),
+          join(root, "work-runs"),
+        ],
+        approval: workApproval,
+        turnFiles,
+        workGateRunners,
+        // Task 13：runtime / tool registry 事件统一经控制面去重、补 work-state 后广播给窗口。
+        events: {
+          emit: (ev) => {
+            try {
+              workControl?.onRuntimeEvent?.(ev);
+            } catch (e) {
+              log("work 事件转发失败：" + (e?.message || e));
+            }
+          },
+        },
+        extensionFactories: [
+          ({
+            config: workConfig,
+            pathPolicy,
+            turnFiles: ledger,
+            workGateRunners: gateRunners,
+            runStore,
+          }) => {
+            const descriptors = [];
+            const service = createWorkspaceService({
+              root: workConfig.workspaceRoot,
+              pathPolicy,
+              log,
+            });
+            if (isFeatureEnabled?.("agent.workspaceToolsV2") === true) {
+              descriptors.push(...createWorkspaceReadDescriptors({ service }));
+            }
+            let rollback = null;
+            if (isFeatureEnabled?.("agent.patchTransactionsV2") === true) {
+              const transaction = createPatchTransactionStore({
+                root: workConfig.workspaceRoot,
+                backupRoot: join(root, "work-runs", "backups"),
+                journalRoot: join(root, "work-runs", "patch-journal"),
+                pathPolicy,
+                turnFiles: ledger,
+                log,
+              });
+              descriptors.push(...createPatchToolDescriptors({ transaction, gateRunners }));
+              // Task 13：控制面的 workRollback 按 runId 回滚该运行的全部补丁事务。
+              rollback = (runId) => transaction.rollbackRun({ runId });
+            }
+            let processRegistry = null;
+            let desktopSemantic = null;
+            if (isFeatureEnabled?.("agent.processTools") === true) {
+              const nativeSandbox = isFeatureEnabled?.("agent.nativeSandbox") === true;
+              const sandboxHost = nativeSandbox
+                ? createWinHost({ exePath: sandboxHostPath(), log })
+                : null;
+              processRegistry = createProcessRegistry({
+                workspaceRoot: workConfig.workspaceRoot,
+                pathPolicy,
+                outputRoot: join(root, "work-runs", "processes"),
+                sandboxHost,
+                sandbox: nativeSandbox
+                  ? {
+                      enabled: true,
+                      scratchRoot: join(root, "work-runs", "sandbox-scratch"),
+                      readRoots: [workConfig.workspaceRoot],
+                      writeRoots: [workConfig.workspaceRoot],
+                      dependenciesRoot: join(root, "work-runs", "sandbox-deps"),
+                      // U7-①：声明值保留以便审计/回显；真正下发给宿主的能力用
+                      // effectiveNetworkMode() 归一化——allowlist 回落为 off。
+                      network: workConfig.network,
+                      networkEffective: effectiveNetworkMode(workConfig.network),
+                      memoryMb: 1024,
+                      cpuPercent: 50,
+                    }
+                  : null,
+                log,
+              });
+              descriptors.push(
+                ...createProcessToolDescriptors({
+                  processRegistry,
+                  workspaceRoot: workConfig.workspaceRoot,
+                  workspaceService: service,
+                  runStore,
+                  gateRunners,
+                }),
+              );
+            }
+            if (
+              isFeatureEnabled?.("agent.desktopSemanticTools") === true &&
+              workConfig.desktop !== "off"
+            ) {
+              const desktop = typeof desktopApi === "function" ? desktopApi() : null;
+              if (desktop) {
+                desktopSemantic = createDesktopSemanticService({ controller: desktop });
+                descriptors.push(
+                  ...createDesktopSemanticToolDescriptors({ service: desktopSemantic }),
+                );
+              }
+            }
+            return {
+              extensions: descriptors,
+              services: {
+                processRegistry,
+                runCleanup: (runId) => desktopSemantic?.releaseRun(runId),
+                rollback,
+              },
+            };
+          },
+        ],
+        log,
+      });
+    }
+    return workRuntimeProvider;
+  }
+
+  // ---- Task 13：工作模式控制面 ----
+  // 控制面只做编排：运行实例来自 provider，审批走同一 cliGate，会话由下面三个适配函数对接。
+  function workWorkspaceRoot(windowId, convId) {
+    try {
+      const info = workspace?.info?.()?.workspace;
+      const path = info && typeof info === "object" ? info.path : info;
+      if (path) return String(path);
+    } catch {
+      /* 无工作空间时退回每个对话的私有 scratch */
+    }
+    const set = convSetFor(windowId);
+    const cid = String(convId || set?.state?.().active || "default");
+    const safeConv = cid.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const scratch = join(userDataDir(), "work-scratch", String(windowId), safeConv);
+    try {
+      mkdirSync(scratch, { recursive: true });
+    } catch {
+      /* 建目录失败交给 normalizeWorkConfig 报错 */
+    }
+    return scratch;
+  }
+
+  /** 找到当前持有该运行的活动会话（暂停/恢复/停止要同时驱动会话的模型循环）。 */
+  function findWorkSession(runId) {
+    const rid = String(runId || "");
+    if (!rid) return null;
+    for (const set of convSets.values()) {
+      for (const item of set.brief()) {
+        const session = set.get(item.id)?.session;
+        if (!session) continue;
+        const st = session.state?.() || {};
+        if (st.workRuntime === true && st.workRunId === rid) return session;
+      }
+    }
+    return null;
+  }
+
+  /** 本轮受控文件变更（补丁台账），供控制面变更区展示。 */
+  function workChangedFiles(run) {
+    const turnId = String(run?.turnId || "");
+    if (!turnId) return [];
+    let list = [];
+    try {
+      list = turnFiles.list(turnId) || [];
+    } catch {
+      list = [];
+    }
+    const out = [];
+    for (const item of list) {
+      if (item?.kind !== "patch") continue;
+      const p = String(item.target || item.path || "");
+      if (p) out.push({ path: p, change: "modified" });
+    }
+    return out;
+  }
+
+  function startWorkRun({ windowId, runId, goal, config: workConfig, convId } = {}) {
+    const set = convSetFor(windowId);
+    const targetConvId = String(convId || set?.state?.().active || "");
+    const session = sessionIn(windowId, targetConvId || undefined);
+    if (!session) return { ok: false, code: "NO_SESSION", error: "找不到当前窗口的对话会话" };
+    const st = session.state?.() || {};
+    if (st.running)
+      return { ok: false, code: "RUN_BUSY", error: "当前对话正在执行中，先停止或等待结束" };
+    // 只用 publicState 判就绪（不含密钥）；secrets() 仅保留给会话 config 回调一处使用。
+    const pub = config.publicState?.() || {};
+    if (!pub.endpoint || !pub.model) {
+      return { ok: false, code: "NO_MODEL", error: "先在上方配置 API 地址与模型" };
+    }
+    // 显式启动工作运行：工作模式开关未开时同步打开（驾驶模式占用时会被会话拒绝）。
+    if (!st.workEnabled && typeof session.setWorkEnabled === "function") {
+      const enabled = session.setWorkEnabled(true);
+      if (enabled && enabled.ok === false) {
+        return {
+          ok: false,
+          code: "WORK_BLOCKED",
+          error: String(enabled.error || "无法开启工作模式"),
+        };
+      }
+    }
+    const reasoningLevel =
+      workConfig?.reasoning && workConfig.reasoning !== "auto" ? workConfig.reasoning : undefined;
+    let promise;
+    try {
+      promise = session.send({ text: goal, runId, workConfig, reasoningLevel });
+    } catch (error) {
+      return { ok: false, code: "START_FAILED", error: String(error?.message || error) };
+    }
+    Promise.resolve(promise)
+      .then((r) => {
+        if (r && r.ok === false)
+          log("work:start 会话结束于失败：" + String(r.error || r.code || "unknown"));
+      })
+      .catch((e) => log("work:start 会话异常：" + String(e?.message || e)));
+    return { ok: true, convId: targetConvId };
+  }
+
+  workControl = createWorkControl({
+    provider: () => getWorkRuntimeProvider(),
+    gate: cliGate,
+    isEnabled: () => {
+      try {
+        return isFeatureEnabled?.("agent.workRuntimeV2") === true;
+      } catch {
+        return false;
+      }
+    },
+    // 原生 AppContainer 沙箱开启且不是完整权限档时，运行才是真正隔离的。
+    isolation: () => {
+      try {
+        return isFeatureEnabled?.("agent.nativeSandbox") === true;
+      } catch {
+        return false;
+      }
+    },
+    workspaceRootFor: (windowId, convId) => workWorkspaceRoot(windowId, convId),
+    activeRun: (windowId) => {
+      const session = sessionIn(windowId);
+      const st = session?.state?.() || {};
+      if (!st.workRunId) return null;
+      return {
+        runId: String(st.workRunId),
+        convId: String(convSetFor(windowId)?.state?.().active || ""),
+      };
+    },
+    findSession: (runId) => findWorkSession(runId),
+    startRun: (input) => startWorkRun(input),
+    changedFiles: (run) => workChangedFiles(run),
+    emit: (event) => {
+      for (const id of windows.allIds?.() || []) {
+        windows.send(id, "omnibox:aichat-event", { ...event, windowId: id });
+      }
+    },
+    log,
+  });
+
+  // 首次进入时后台探测一次（不阻塞启动）；延后到首帧之后，避免探测子进程拖慢启动
+  setTimeout(() => void cliRegistry.refresh(), 1500);
 
   // ---- CLI-Anything P4：安装设备级执行器到进程枢纽 ----
   // 外部 AI（HTTP / MCP / CLI）经 hub 调用同一份 executor；gate 与 registry
@@ -585,11 +921,7 @@ export function registerAiChat({
     if (!notifier) return;
     const status = String(r?.status || "");
     const kind =
-      status === "pending"
-        ? "pending"
-        : r?.ok === false || status === "failed"
-          ? "failed"
-          : "done";
+      status === "pending" ? "pending" : r?.ok === false || status === "failed" ? "failed" : "done";
     notifier.maybeNotify({
       kind,
       jobId,
@@ -713,9 +1045,7 @@ export function registerAiChat({
       });
     } else if (t === "process_detail") {
       // W1：正文旁路事件，不进 UI。按 seq 找到刚 push 的 step 补正文。
-      const step = Number.isFinite(ev.seq)
-        ? cur.steps.find((s) => s?._seq === ev.seq)
-        : null;
+      const step = Number.isFinite(ev.seq) ? cur.steps.find((s) => s?._seq === ev.seq) : null;
       if (step) {
         if (ev.argText !== undefined) step.argText = ev.argText;
         if (ev.resultText !== undefined) step.resultText = ev.resultText;
@@ -762,7 +1092,13 @@ export function registerAiChat({
             attachBinaryFile({
               artifactId: r.artifactId,
               convId,
-              r: { ok: true, path: payload.filePath, name: payload.fileName, mime: payload.mime, bytes: payload.bytes },
+              r: {
+                ok: true,
+                path: payload.filePath,
+                name: payload.fileName,
+                mime: payload.mime,
+                bytes: payload.bytes,
+              },
             });
             onEvent({
               type: "artifact",
@@ -778,8 +1114,17 @@ export function registerAiChat({
         };
         // P2-A：委派状态按对话隔离；manager 受控 API 通过惰性回调取，启动闸复用同一 cliGate。
         let activeDelegateRunId = null;
-        const managerForDelegate = () =>
-          typeof delegateApi === "function" ? delegateApi() : null;
+        const managerForDelegate = () => (typeof delegateApi === "function" ? delegateApi() : null);
+        // Task 14：每个会话一个委派协调器（父 runId 用 convId），负责级联取消与审计；
+        // 外部可注入共享实例。纯逻辑层，不注入时也不改变 P2-A 既有行为。
+        const delegation =
+          workDelegation ||
+          createDelegation({
+            platform: process.platform === "win32" ? "win32" : "posix",
+            root: String(userDataDir || ""),
+            log: (m) => log(m),
+          });
+        const delegateParentId = "aichat:" + String(convId || id).slice(0, 60);
         const asDelegateResult = (r = {}) => ({
           ok: r.ok !== false,
           code: r.code,
@@ -788,9 +1133,7 @@ export function registerAiChat({
           summary: r.summary || r.state?.summary || r.state?.lastSummary,
           artifactIds:
             r.artifactIds ||
-            (Array.isArray(r.tasks)
-              ? r.tasks.map((t) => t?.artifact).filter(Boolean)
-              : []),
+            (Array.isArray(r.tasks) ? r.tasks.map((t) => t?.artifact).filter(Boolean) : []),
           reason: r.reason,
         });
         const pushDelegateEvent = (runId, status, summary, artifactIds = []) => {
@@ -803,7 +1146,7 @@ export function registerAiChat({
             artifactIds: artifactIds.slice(0, 20).map(String),
           });
         };
-        const delegateGate = async ({ goal, turnId, signal }) => {
+        const delegateGate = async ({ goal, turnId, signal, runId }) => {
           const submitted = cliGate.submit({
             browserAction: { action: "delegate-start", params: { goal } },
             mutating: true,
@@ -817,6 +1160,7 @@ export function registerAiChat({
             reason: "委派会启动项目群自动化并可能触发外部执行，需你确认",
             origin: "aichat:" + id,
             turnId,
+            runId,
             convId,
             argv: ["delegate-start"],
           });
@@ -831,8 +1175,7 @@ export function registerAiChat({
         };
         const delegateCall = async (args = {}) => {
           const api = managerForDelegate();
-          if (!api)
-            return { ok: false, code: "DELEGATE_UNAVAILABLE", error: "项目群委派不可用" };
+          if (!api) return { ok: false, code: "DELEGATE_UNAVAILABLE", error: "项目群委派不可用" };
           if (args.action === "start") {
             if (activeDelegateRunId) {
               // UI 侧也可能直接停掉子 run；先核对终态再决定是否真的 BUSY，避免残留占位。
@@ -855,6 +1198,20 @@ export function registerAiChat({
             const out = projectDelegateResult(asDelegateResult(r));
             if (r?.ok && r.runId) {
               activeDelegateRunId = String(r.runId);
+              // Task 14：登记子运行到协调器；写路径为空 = 仅审计/级联，不额外收窄既有权限。
+              try {
+                delegation.start({
+                  parentRunId: delegateParentId,
+                  runId: activeDelegateRunId,
+                  goal: args.goal,
+                  role: args.role,
+                  parentConfig: {},
+                  config: {},
+                  writePaths: [],
+                });
+              } catch {
+                /* 委派账本失败不得影响已批准的启动 */
+              }
               pushDelegateEvent(r.runId, out.status || "running", out.summary, out.artifactIds);
             }
             return out;
@@ -873,12 +1230,23 @@ export function registerAiChat({
             const r = await api.delegateStop(runId, "immediate");
             activeDelegateRunId = null;
             const out = projectDelegateResult(asDelegateResult(r));
-            pushDelegateEvent(runId, "interrupted", out.summary || "用户已停止委派", out.artifactIds);
+            pushDelegateEvent(
+              runId,
+              "interrupted",
+              out.summary || "用户已停止委派",
+              out.artifactIds,
+            );
             return out;
           }
           return { ok: false, code: "BAD_ACTION" };
         };
         const onStop = () => {
+          // Task 14：父停止先经协调器级联取消（含审计），再停 manager run。
+          try {
+            delegation.cancelParent(delegateParentId, "aichat-parent-stopped");
+          } catch {
+            /* best effort */
+          }
           const api = managerForDelegate();
           if (!activeDelegateRunId || !api) return;
           const runId = activeDelegateRunId;
@@ -887,6 +1255,8 @@ export function registerAiChat({
           pushDelegateEvent(runId, "interrupted", "主任务已停止，子委派同步终止", []);
         };
 
+        // 会话配置只在真正创建/发送会话时构造：此时再取记忆库句柄（懒打开）。
+        const memory = getMemory();
         return createAiChatSession({
           convId,
           // failover：会话拿有序候选链（主进程专用，含明文 key；绝不进 publicState）。
@@ -910,6 +1280,39 @@ export function registerAiChat({
             (typeof windows.activeWcFor === "function" && windows.activeWcFor(id)) || activeWc?.(),
           tabId: () =>
             typeof windows.activeTabIdFor === "function" ? windows.activeTabIdFor(id) : null,
+          workRuntimeEnabled: () => {
+            try {
+              return isFeatureEnabled?.("agent.workRuntimeV2") === true;
+            } catch {
+              return false;
+            }
+          },
+          desktopEnabled: () => {
+            try {
+              const desktop = typeof desktopApi === "function" ? desktopApi() : null;
+              return desktop?.isEnabled?.() === true && desktop?.isHalted?.() !== true;
+            } catch {
+              return false;
+            }
+          },
+          workFeatureEnabled: (key) => {
+            try {
+              return isFeatureEnabled?.(key) === true;
+            } catch {
+              return false;
+            }
+          },
+          workRuntimeFactory: ({ config: workConfig, dispatcher }) =>
+            getWorkRuntimeProvider().createRuntime({
+              config: workConfig,
+              dispatcher,
+            }),
+          workScratchRoot: () => {
+            const safeConv = String(convId || "default").replace(/[^a-zA-Z0-9_-]/g, "_");
+            const scratch = join(userDataDir(), "work-scratch", String(id), safeConv);
+            mkdirSync(scratch, { recursive: true });
+            return scratch;
+          },
           runAction,
           agentEnabled,
           cliGate,
@@ -924,7 +1327,7 @@ export function registerAiChat({
           // P4-A（A2）：投递后异步等待终态（确认执行/拒绝/过期/失败），把真实结果回灌模型，
           // 不再把 pending 当终态——模型能据结果继续下一步或如实总结。超时略大于闸过期时间，
           // 确保 EXPIRED 终态先到；abort/pause 与等待的联动见 P4-D。
-          browserActionGate: async ({ name, action, params, word, turnId, signal }) => {
+          browserActionGate: async ({ name, action, params, word, turnId, signal, runId }) => {
             const label = `浏览器${name === "type_text" ? "输入" : "点击"}（命中「${word}」）`;
             const submitted = cliGate.submit({
               browserAction: { action, params },
@@ -939,6 +1342,7 @@ export function registerAiChat({
               reason: "该操作命中高风险词（提交/支付/登录/删除等），需你确认后才执行",
               origin: "aichat:" + id,
               turnId,
+              runId,
               convId,
               argv: [name, action],
             });
@@ -948,7 +1352,8 @@ export function registerAiChat({
             const terminal = await cliGate.waitTerminal(submitted.id, 330000, signal || null);
             // P4-D：用户点「停止」时主动丢弃该 pending，避免之后点旧卡片触发幽灵执行；
             // reject 会 emit done(ok:false) 让 UI 卡片同步成「已拒绝/已停止」。
-            if (terminal.code === "ABORTED") cliGate.reject({ id: submitted.id, reason: "用户已停止任务" });
+            if (terminal.code === "ABORTED")
+              cliGate.reject({ id: submitted.id, reason: "用户已停止任务" });
             return {
               ok: terminal.ok !== false,
               id: submitted.id,
@@ -969,7 +1374,9 @@ export function registerAiChat({
           // S3a：本机提示词技能只作上下文注入，不挂载任何执行工具
           // P1-A1：用户级开关只过滤提示词注入，不改工具表、不碰执行面。
           localSkillsPrompt: () =>
-            localSkillsPrompt(cliLocalSkills.skills.filter((s) => localSkillState.isEnabled(s.id))),
+            localSkillsPrompt(
+              getLocalSkills().skills.filter((s) => localSkillState.isEnabled(s.id)),
+            ),
           // P1-A2：专家人设只叠加 system 文本，不授权任何工具。
           personaPrompt: () => personaStore.prompt(),
           // P1-B：项目级上下文（项目规则覆盖全局），切工作区即重载。
@@ -980,7 +1387,9 @@ export function registerAiChat({
           // P1：每回合一次的上下文摘要（hash / 计数，无正文 / 无路径）
           contextInfo: () => {
             const ps = personaStore.state();
-            const enabled = cliLocalSkills.skills.filter((s) => localSkillState.isEnabled(s.id)).length;
+            const enabled = getLocalSkills().skills.filter((s) =>
+              localSkillState.isEnabled(s.id),
+            ).length;
             const proj = typeof projectContextState === "function" ? projectContextState() : {};
             return {
               personaId: ps.activeId,
@@ -1043,7 +1452,7 @@ export function registerAiChat({
           webFetch: ({ url, maxChars } = {}) => webFetch({ url, maxChars }),
           // S3b 补丁：只生成预览并投递到同一确认闸；模型拿不到 approve 参数。
           // 闸拒绝时立刻丢弃预览，避免一次性 id 泄漏后被复用。
-          applyPatchPrepare: ({ patch, turnId } = {}) => {
+          applyPatchPrepare: ({ patch, turnId, runId } = {}) => {
             const prepared = applyPatchStore.prepare(patch, { turnId });
             if (!prepared.ok) return prepared;
             const p = prepared.preview;
@@ -1067,6 +1476,7 @@ export function registerAiChat({
               reason: "模型提交的文件补丁，必须由用户在面板确认",
               origin: "aichat:" + id,
               turnId,
+              runId,
               convId,
               preview: { file: p.file, added: p.added, removed: p.removed },
               argv: [prepared.id, p.file],
@@ -1127,8 +1537,11 @@ export function registerAiChat({
     }
   };
 
-  ipcMain.handle("aichat:config-get", (e) =>
-    assertTrustedSender(e).ok ? config.publicState() : null,
+  // Task 13：工作控制面 IPC（work:*）全部经 registerUiHandler 注册，只接受可信 UI 帧。
+  registerWorkHandlers({ registerUiHandler, uiHandler, control: workControl });
+
+  ipcMain.handle("aichat:config-get", async (e) =>
+    assertTrustedSender(e).ok ? await config.publicStateAsync() : null,
   );
   /**
    * P2-B：token 用量只读汇总（本次运行所有窗口 / 对话的累计）。
@@ -1169,6 +1582,7 @@ export function registerAiChat({
         activeId: patch.activeId,
         connection: patch.connection,
         removeConnectionId: patch.removeConnectionId,
+        reasoningLevel: patch.reasoningLevel,
       }),
     ),
   );
@@ -1182,7 +1596,7 @@ export function registerAiChat({
 
   registerUiHandler(
     "aichat:send",
-    uiHandler(async ({ text, withPage, convId, refs } = {}, windowId) => {
+    uiHandler(async ({ text, withPage, convId, refs, reasoningLevel } = {}, windowId) => {
       const set = convSetFor(windowId);
       // 发送时若指定了别的对话，先切过去（ send 前对话未在执行才允许）
       if (convId && set && !set.switchTo(String(convId)).ok)
@@ -1198,7 +1612,12 @@ export function registerAiChat({
         );
         if (t) set.rename(set.active().id, t);
       }
-      return s.send({ text: String(text || ""), withPage: !!withPage, refs });
+      return s.send({
+        text: String(text || ""),
+        withPage: !!withPage,
+        refs,
+        reasoningLevel,
+      });
     }),
   );
   registerUiHandler(
@@ -1246,11 +1665,12 @@ export function registerAiChat({
     "aichat:local-skill-list",
     uiHandler(async () => {
       rescanLocalSkills();
-      const skills = cliLocalSkills.skills.map((s) => ({
+      const ls = getLocalSkills();
+      const skills = ls.skills.map((s) => ({
         ...s,
         enabled: localSkillState.isEnabled(s.id),
       }));
-      return { skills, rejected: cliLocalSkills.rejected, state: localSkillState.snapshot() };
+      return { skills, rejected: ls.rejected, state: localSkillState.snapshot() };
     }),
   );
   registerUiHandler(
@@ -1306,7 +1726,7 @@ export function registerAiChat({
     "aichat:context-state",
     uiHandler(async () => {
       const ps = personaStore.state();
-      const enabled = cliLocalSkills.skills.filter((s) => localSkillState.isEnabled(s.id)).length;
+      const enabled = getLocalSkills().skills.filter((s) => localSkillState.isEnabled(s.id)).length;
       const proj = projectContextState();
       return {
         personaId: ps.activeId,
@@ -1327,12 +1747,17 @@ export function registerAiChat({
     uiHandler(async ({ status, group, q } = {}, windowId) => {
       const s = convSetFor(windowId)?.state();
       if (!s) return null;
-      const needle = String(q || "").trim().toLowerCase();
+      const needle = String(q || "")
+        .trim()
+        .toLowerCase();
       const conversations = s.conversations.filter(
         (c) =>
           (!status || c.status === String(status)) &&
           (!group || c.taskGroup === String(group)) &&
-          (!needle || String(c.title || "").toLowerCase().includes(needle)),
+          (!needle ||
+            String(c.title || "")
+              .toLowerCase()
+              .includes(needle)),
       );
       return { ...s, conversations };
     }),
@@ -1357,7 +1782,9 @@ export function registerAiChat({
     "task:step-update",
     uiHandler(async ({ convId, seq, patch } = {}, windowId) => {
       const h = openConvHistory();
-      return h ? h.updateStep(String(convId || ""), Number(seq), patch) : { ok: false, error: "对话历史不可用" };
+      return h
+        ? h.updateStep(String(convId || ""), Number(seq), patch)
+        : { ok: false, error: "对话历史不可用" };
     }),
   );
   registerUiHandler(
@@ -1396,8 +1823,10 @@ export function registerAiChat({
     "aichat:conv-patch",
     uiHandler(
       async ({ convId, patch } = {}, windowId) =>
-        convSetFor(windowId)?.patch(String(convId || ""), patch || {}) ||
-        { ok: false, error: "无会话" },
+        convSetFor(windowId)?.patch(String(convId || ""), patch || {}) || {
+          ok: false,
+          error: "无会话",
+        },
     ),
   );
   registerUiHandler(
@@ -1418,7 +1847,9 @@ export function registerAiChat({
   );
   registerUiHandler(
     "aichat:group-create",
-    uiHandler(async ({ name } = {}) => groupStore()?.createGroup(name) || { ok: false, code: "NO_STORE" }),
+    uiHandler(
+      async ({ name } = {}) => groupStore()?.createGroup(name) || { ok: false, code: "NO_STORE" },
+    ),
   );
   registerUiHandler(
     "aichat:group-action",
@@ -1436,41 +1867,137 @@ export function registerAiChat({
     "aichat:conv-pin",
     uiHandler(
       async ({ convId, pinned } = {}, windowId) =>
-        convSetFor(windowId)?.patch(String(convId || ""), { pinned: !!pinned }) ||
-        { ok: false, error: "无会话" },
+        convSetFor(windowId)?.patch(String(convId || ""), { pinned: !!pinned }) || {
+          ok: false,
+          error: "无会话",
+        },
     ),
   );
   registerUiHandler(
     "aichat:conv-group",
     uiHandler(
       async ({ convId, groupId } = {}, windowId) =>
-        convSetFor(windowId)?.patch(String(convId || ""), { groupId: String(groupId || "") }) ||
-        { ok: false, error: "无会话" },
+        convSetFor(windowId)?.patch(String(convId || ""), { groupId: String(groupId || "") }) || {
+          ok: false,
+          error: "无会话",
+        },
     ),
   );
   registerUiHandler(
     "aichat:conv-read",
-    uiHandler(
-      async ({ convId } = {}, windowId) => {
-        const set = convSetFor(windowId);
-        if (!set) return { ok: false, error: "无会话" };
-        return { ok: set.markViewed(String(convId || "")) };
-      },
-    ),
+    uiHandler(async ({ convId } = {}, windowId) => {
+      const set = convSetFor(windowId);
+      if (!set) return { ok: false, error: "无会话" };
+      return { ok: set.markViewed(String(convId || "")) };
+    }),
   );
 
   // ---- 阶段1：AI 内容资产索引（跨对话只读投影，供「我的内容」面板）----
   // 聚合设备级会话 + 各会话产物 + 二进制登记；只回 id/title/kind/来源/时间，
   // 正文与路径仍走 artifact-preview / artifact-open 的逐对话门面，不走这里。
+  // P1：3D 导出登记只记归因字段，落在 userData 下，供「我的内容」回溯。
+  let model3dRegistry = null;
+  try {
+    model3dRegistry = createModel3DRegistry({
+      file: join(userDataDir(), "model3d", "exports.jsonl"),
+      log,
+    });
+  } catch (e) {
+    log("3D 导出登记不可用：" + (e?.message || e));
+  }
+
   const assetIndex = createAssetIndex({
     listConversations: () => convHistory?.list() || [],
     listArtifacts: (convId) => artifactBridge.list({ convId }),
     listBinaryMeta: () => fileArtifacts?.listPublic?.() || [],
+    listModel3D: () => model3dRegistry?.listPublic?.() || [],
     log,
   });
   registerUiHandler(
     "aichat:asset-list",
     uiHandler(async () => assetIndex.list()),
+  );
+
+  // P0 网页截图 → 3D 面板：只走本地域模块，零出网、只写 AI 工作空间。
+  // 顶层 IPC 门面保持 12 键（通道落在 workspace 域，见 preload），main.mjs 零改动。
+  const model3dService = createModel3DService({
+    workspacePath: () => workspace?.info?.()?.workspace?.path || null,
+    log,
+    onExported: (entry) => model3dRegistry?.record?.(entry),
+  });
+  // 网页真实 3D 模型抓取：候选 URL 由主进程网络观察提供，下载复用页面会话。
+  // 只接受「当前页面实际加载过」的候选 URL，杜绝渲染层传任意地址。
+  let modelCaptureSvc = null;
+  if (modelCapture && typeof modelCapture.fetchBytes === "function") {
+    try {
+      modelCaptureSvc = createModelCapture({
+        fetchBytes: modelCapture.fetchBytes,
+        workspacePath: () => workspace?.info?.()?.workspace?.path || null,
+        // 复用 service 的路径安全校验：越界 / 同名都不放过
+        resolveTarget: ({ ext, filename }) =>
+          model3dService.resolveTargets({ filename, format: "glb", ext }),
+        fs: nodeFs,
+        path: nodePath,
+      });
+    } catch (e) {
+      log("网页 3D 抓取初始化失败：" + (e?.message || e));
+    }
+  }
+  const currentWcId = () => {
+    const wc = typeof activeWc === "function" ? activeWc() : null;
+    return wc && !wc.isDestroyed?.() ? wc.id : 0;
+  };
+
+  registerUiHandler("model3d:status", uiHandler(async () => {
+    const s = model3dService.status();
+    const candidates = modelCapture?.listSightings
+      ? modelCapture.listSightings(currentWcId())
+      : [];
+    return { ...s, captureReady: !!modelCaptureSvc, candidates };
+  }));
+  registerUiHandler(
+    "model3d:export",
+    uiHandler(async (args = {}) => {
+      // 抓取模式：从页面候选里取真实 GLB，原样落盘 + 可选转 OBJ，不经过本地几何生成
+      if (args.capture === true) {
+        if (!modelCaptureSvc) return { ok: false, error: "当前环境不支持网页 3D 抓取" };
+        const wcId = currentWcId();
+        const candidates = modelCapture?.listSightings ? modelCapture.listSightings(wcId) : [];
+        const allowed = candidates.some((c) => c.url === args.url);
+        if (!allowed)
+          return { ok: false, code: "NOT_A_CANDIDATE", error: "该地址不是当前页面加载过的模型" };
+        const res = await modelCaptureSvc.capture({
+          url: args.url,
+          filename: args.filename,
+          convertObj: args.convertObj === true,
+        });
+        if (res.ok) {
+          try {
+            model3dRegistry?.record?.({
+              name: res.files?.[0]?.name || "网页3D模型",
+              kind: "web-capture",
+              format: "glb",
+              bytes: res.files?.reduce((n, f) => n + (f.bytes || 0), 0) || 0,
+              files: (res.files || []).map((f) => f.name),
+              createdAt: new Date().toISOString(),
+            });
+          } catch {
+            /* 登记失败不影响结果 */
+          }
+        }
+        return res;
+      }
+      const input = {
+        dataUrl: args.dataUrl,
+        format: args.format,
+        filename: args.filename,
+        params: args.params,
+      };
+      // preview=true 只返回几何，不落盘：渲染层预览与最终导出共用同一几何函数
+      return args.preview === true
+        ? model3dService.previewGeometry(input)
+        : model3dService.exportModel(input);
+    }),
   );
 
   // ---- P0-B：产物 / 变更只读门面，跨对话一律 NOT_FOUND ----
@@ -1513,7 +2040,9 @@ export function registerAiChat({
       listArtifacts: (id) => artifactBridge.list({ convId: id }),
       filesForProject: () => {
         try {
-          return typeof workspace?.filesForProject === "function" ? workspace.filesForProject() : [];
+          return typeof workspace?.filesForProject === "function"
+            ? workspace.filesForProject()
+            : [];
         } catch {
           return [];
         }
@@ -1536,8 +2065,7 @@ export function registerAiChat({
     uiHandler(async ({ convId } = {}, windowId) => {
       const id = artifactConv(windowId, convId);
       if (!id) return { ok: false, code: "NOT_FOUND" };
-      if (!dialog?.showSaveDialog || !getWin)
-        return { ok: false, code: "DIALOG_UNAVAILABLE" };
+      if (!dialog?.showSaveDialog || !getWin) return { ok: false, code: "DIALOG_UNAVAILABLE" };
       const summary = convHistory?.exportSummary?.(id) || { id, title: "AI 对话" };
       const turns = convSetFor(windowId)?.historyFor(id)?.turns || [];
       const listed = artifactBridge.list({ convId: id });
@@ -1572,8 +2100,7 @@ export function registerAiChat({
     uiHandler(async (_arg, windowId) => {
       const set = convSetFor(windowId);
       if (!set) return { ok: false, code: "NO_SESSION" };
-      if (!dialog?.showOpenDialog || !getWin)
-        return { ok: false, code: "DIALOG_UNAVAILABLE" };
+      if (!dialog?.showOpenDialog || !getWin) return { ok: false, code: "DIALOG_UNAVAILABLE" };
       const res = await dialog.showOpenDialog(getWin() || undefined, {
         title: "导入 AI 任务包",
         filters: [{ name: "AI 任务包", extensions: ["aichatpack", "json"] }],
@@ -1622,7 +2149,11 @@ export function registerAiChat({
         shell.showItemInFolder(resolved.path);
         return { ok: true, name: resolved.name };
       } catch (e) {
-        return { ok: false, code: "SHELL_UNAVAILABLE", error: String(e?.message || e).slice(0, 200) };
+        return {
+          ok: false,
+          code: "SHELL_UNAVAILABLE",
+          error: String(e?.message || e).slice(0, 200),
+        };
       }
     }),
   );
@@ -1640,7 +2171,11 @@ export function registerAiChat({
         if (code) return { ok: false, code: "OPEN_FAILED", error: String(code).slice(0, 200) };
         return { ok: true, name: resolved.name };
       } catch (e) {
-        return { ok: false, code: "SHELL_UNAVAILABLE", error: String(e?.message || e).slice(0, 200) };
+        return {
+          ok: false,
+          code: "SHELL_UNAVAILABLE",
+          error: String(e?.message || e).slice(0, 200),
+        };
       }
     }),
   );
@@ -1652,7 +2187,10 @@ export function registerAiChat({
       const resolved = fileArtifacts?.resolve(id, taskId) || { ok: false, code: "NOT_FOUND" };
       if (!resolved.ok) return resolved;
       if (!dialog?.showSaveDialog || !getWin) return { ok: false, code: "DIALOG_UNAVAILABLE" };
-      const ext = String(resolved.name || "").split(".").pop().toLowerCase();
+      const ext = String(resolved.name || "")
+        .split(".")
+        .pop()
+        .toLowerCase();
       const res = await dialog.showSaveDialog(getWin() || undefined, {
         title: "另存产物文件",
         defaultPath: resolved.name,
@@ -1746,65 +2284,69 @@ export function registerAiChat({
   });
   registerUiHandler(
     "aichat:memory-list",
-    uiHandler(async ({ kind } = {}) => (memory ? memory.list({ kind }) : memoryUnavailable())),
+    uiHandler(async ({ kind } = {}) =>
+      getMemory() ? getMemory().list({ kind }) : memoryUnavailable(),
+    ),
   );
   registerUiHandler(
     "aichat:memory-search",
     uiHandler(async ({ query, kind, ranked, limit } = {}) =>
       memory
         ? ranked
-          ? memory.rankedSearch(query, { kind, limit })
-          : memory.search(query, { kind })
+          ? getMemory().rankedSearch(query, { kind, limit })
+          : getMemory().search(query, { kind })
         : memoryUnavailable(),
     ),
   );
   registerUiHandler(
     "aichat:memory-get",
-    uiHandler(async ({ id } = {}) => (memory ? memory.get(id) : memoryUnavailable())),
+    uiHandler(async ({ id } = {}) => (getMemory() ? getMemory().get(id) : memoryUnavailable())),
   );
   registerUiHandler(
     "aichat:memory-add",
     uiHandler(async ({ kind, text, ttlDays } = {}) =>
-      memory ? memory.add({ kind, text, source: "user", ttlDays }) : memoryUnavailable(),
+      getMemory() ? getMemory().add({ kind, text, source: "user", ttlDays }) : memoryUnavailable(),
     ),
   );
   registerUiHandler(
     "aichat:memory-recall",
     uiHandler(async ({ query, kind, limit } = {}) =>
-      memory ? memory.recall(query, { kind, limit }) : memoryUnavailable(),
+      getMemory() ? getMemory().recall(query, { kind, limit }) : memoryUnavailable(),
     ),
   );
   registerUiHandler(
     "aichat:memory-supersede",
     uiHandler(async ({ id, kind, text, ttlDays } = {}) =>
-      memory ? memory.supersede({ id, kind, text, source: "user", ttlDays }) : memoryUnavailable(),
+      getMemory()
+        ? getMemory().supersede({ id, kind, text, source: "user", ttlDays })
+        : memoryUnavailable(),
     ),
   );
   registerUiHandler(
     "aichat:memory-remove",
-    uiHandler(async ({ id } = {}) => (memory ? memory.remove(id) : memoryUnavailable())),
+    uiHandler(async ({ id } = {}) => (getMemory() ? getMemory().remove(id) : memoryUnavailable())),
   );
   registerUiHandler(
     "aichat:memory-clear",
-    uiHandler(async () => (memory ? memory.clear() : memoryUnavailable())),
+    uiHandler(async () => (getMemory() ? getMemory().clear() : memoryUnavailable())),
   );
   registerUiHandler(
     "aichat:memory-purge-expired",
-    uiHandler(async () => (memory ? memory.purgeExpired() : memoryUnavailable())),
+    uiHandler(async () => (getMemory() ? getMemory().purgeExpired() : memoryUnavailable())),
   );
   registerUiHandler(
     "aichat:memory-export",
-    uiHandler(async () => (memory ? memory.exportData() : memoryUnavailable())),
+    uiHandler(async () => (getMemory() ? getMemory().exportData() : memoryUnavailable())),
   );
   registerUiHandler(
     "aichat:memory-import",
     uiHandler(async ({ payload } = {}) =>
-      memory ? memory.importData(payload, { source: "import" }) : memoryUnavailable(),
+      getMemory() ? getMemory().importData(payload, { source: "import" }) : memoryUnavailable(),
     ),
   );
   registerUiHandler(
     "aichat:memory-stats",
-    uiHandler(async () => (memory ? memory.stats() : memoryUnavailable())),
+    uiHandler(async () => (getMemory() ? getMemory().stats() : memoryUnavailable())),
   );
 
   // ---- 阶段4：本地定时自动化 IPC（可信来源校验；只收结构化字段，不收原始命令串）----
@@ -1979,12 +2521,15 @@ export function registerAiChat({
   // 渲染层拿不到 target / preset，也无法绕过统一确认闸。
   registerUiHandler(
     "cli:local-skills-list",
-    uiHandler(async () => ({
-      skills: cliLocalSkills.skills,
-      rejected: cliLocalSkills.rejected,
-      roots: cliLocalSkills.roots,
-      truncated: cliLocalSkills.truncated,
-    })),
+    uiHandler(async () => {
+      const ls = getLocalSkills();
+      return {
+        skills: ls.skills,
+        rejected: ls.rejected,
+        roots: ls.roots,
+        truncated: ls.truncated,
+      };
+    }),
   );
   registerUiHandler(
     "cli:skillpacks-list",
@@ -2298,6 +2843,7 @@ export function registerAiChat({
     sessionFor,
     convSetFor,
     cliGate,
+    workControl,
     cliRegistry,
     cliPlugins,
     cliBundled,
@@ -2310,11 +2856,35 @@ export function registerAiChat({
     cliSources,
     cliExecutor,
     cliHub: hub,
-    memory,
+    get memory() {
+      return getMemory();
+    },
     automation,
     docgen,
     convHistory,
     sessionCount: () => convSets.size,
+    emergencyStop: (reason = "global emergency stop") => {
+      let stopped = 0;
+      for (const set of convSets.values()) {
+        for (const brief of set.brief()) {
+          const session = set.get(brief.id)?.session;
+          if (!session) continue;
+          try {
+            if (session.state?.().running) stopped += 1;
+            session.stop?.();
+          } catch {
+            /* continue stopping other sessions */
+          }
+        }
+      }
+      let cancelled = 0;
+      try {
+        cancelled = Number(cliGate.cancelAll(reason)?.cancelled) || 0;
+      } catch {
+        /* approval cancellation is best effort */
+      }
+      return { ok: true, reason, stopped, cancelled };
+    },
     disposeWindow: (windowId) => {
       const set = convSets.get(Number(windowId));
       set?.dispose();

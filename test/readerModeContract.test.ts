@@ -109,6 +109,28 @@ describe('按标签独立：引擎不持有当前页', () => {
   });
 });
 
+describe('Task 9：显式标签正文读取', () => {
+  it('上下文脚本只读 clone，不改原页面 DOM', () => {
+    expect(extract).toContain('buildTabContextScript');
+    expect(extract).toContain('cloneNode(true)');
+    expect(extract).not.toMatch(/buildTabContextScript[\s\S]*document\.body\.appendChild/);
+    expect(extract).toContain('TAB_CONTEXT_CHAR_LIMIT = 12000');
+  });
+
+  it('引擎对目标页做 URL 与销毁态二次校验', () => {
+    expect(engine).toContain('async function extractContext(');
+    expect(engine).toContain('expectedUrl');
+    expect(engine).toContain('url-mismatch');
+    expect(engine).toContain('isDestroyed');
+  });
+
+  it('读取通道经 registerUiHandler，preload 只收 tabId / url / 长度', () => {
+    expect(main).toMatch(/registerUiHandler\(\s*\n\s*"reader:tab-context"/);
+    expect(main).toContain('entry?.incognito');
+    expect(preload).toContain('extractTabContext:');
+  });
+});
+
 describe('接线：IPC 走可信来源守卫', () => {
   it('reader:toggle / reader:state 用 registerUiHandler', () => {
     expect(main).toMatch(/registerUiHandler\(\s*\n?\s*"reader:toggle"/);

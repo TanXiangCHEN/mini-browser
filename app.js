@@ -4,8 +4,19 @@
  * 渲染层纯函数（转义 / 域名 / 高亮 / 体积 / 下载筛选）已抽到 app/ui-pure.cjs。
  * 这里只保留同名包装：调用点、门禁断言、调试时的函数名都不变。
  */
+// Task 10：IPC 门面。旧平铺键由 window.omnibox.legacy 投影，调用点统一走 omni。
+// facade 缺失时退回原始 omnibox，保证 UI 与旧版 preload 仍可组合运行。
+const MB_OMNI = window.MB_OMNI;
+const omni = MB_OMNI ? MB_OMNI.create(window.omnibox) : window.omnibox || {};
+// 自检 / 真机脚本在 UI 页面里通过 window.omni 调用同一 facade（window.omnibox 顶层仍是 12 键）。
+window.omni = omni;
 const MB_PURE = window.MB_PURE;
 const MB_ACCOUNTS = window.MB_ACCOUNTS;
+const MB_SEARCH = window.MB_SEARCH;
+const MB_WORKSPACE = window.MB_WORKSPACE;
+const MB_AI_SIDE = window.MB_AI_SIDE;
+const MB_AI_UI = window.MB_AI_UI;
+const MB_SKINS = window.MB_SKINS;
 
 /* ==================== 1. 常量与配置 ==================== */
 /**
@@ -21,7 +32,7 @@ const MB_ACCOUNTS = window.MB_ACCOUNTS;
 const MB_WINDOW_ID = (() => {
   try {
     // 主窗口 windowId=1 → 用主键（0 表示"主键"）；其余窗口 2、3… → 带后缀
-    const v = Number(window.omnibox && window.omnibox.windowId);
+    const v = Number(window.omnibox && omni.windowId);
     if (!Number.isFinite(v) || v <= 1) return 0;
     return v;
   } catch (_) {
@@ -255,7 +266,7 @@ const claimedKernelTargets = new Set();
  * 网页由主进程的真 Chromium 渲染，登录/SPA/支付/WebSocket 全部原生可用。
  * Web 模式（浏览器直接打开 index.html）行为完全不变，两条路径互不干扰。
  */
-const IS_ELECTRON = !!(window.omnibox && window.omnibox.isElectron);
+const IS_ELECTRON = !!(window.omnibox && omni.isElectron);
 /**
  * Web 完整模式（默认）：/app 不再用 iframe 承载第三方页面，
  * 而是由服务端真实 Chromium 渲染（原始 origin 保留），这里只做投屏与输入转发。
@@ -461,6 +472,9 @@ let _lastSentLayout = null;
 function applyContentViewLayout() {
   if (!IS_ELECTRON) return;
   const { bounds, hidden } = contentLayoutNow();
+  // 置顶标签随布局一起下发：主进程据此豁免休眠，避免新增 IPC 通道。
+  const pinnedTabs = state.tabs.filter((t) => t.pinned).map((t) => String(t.id));
+  const pinnedKey = pinnedTabs.join(',');
   const last = _lastSentLayout;
   if (
     last &&
@@ -468,7 +482,8 @@ function applyContentViewLayout() {
     last.x === bounds.x &&
     last.y === bounds.y &&
     last.width === bounds.width &&
-    last.height === bounds.height
+    last.height === bounds.height &&
+    last.pinned === pinnedKey
   )
     return;
   _lastSentLayout = {
@@ -477,11 +492,12 @@ function applyContentViewLayout() {
     width: bounds.width,
     height: bounds.height,
     hidden,
+    pinned: pinnedKey,
   };
   // 布局同步是"尽力而为"：IPC/桥接异常不能中断调用方后续的状态保存
   // （典型场景：切换标签栏布局时抛错 → saveState 没跑 → 重启又回旧布局）。
   try {
-    window.omnibox.setLayout(bounds, hidden);
+    omni.setLayout(bounds, hidden, pinnedTabs);
   } catch (_) {}
 }
 
@@ -498,7 +514,7 @@ function syncStageBounds() {
 }
 
 /* ===== 知网伴随（P1）：本地 hostname 命中 → 浮层提示 → 用户点一下才开侧栏 =====
- * 只读用户已打开的那一页，不抓站、不外发；数据链路见 window.omnibox.scholarPageMeta。 */
+ * 只读用户已打开的那一页，不抓站、不外发；数据链路见 omni.scholarPageMeta。 */
 const SCHOLAR_PAGE_HOSTS = [
   'cnki.net',
   'wanfangdata.com.cn',
@@ -559,12 +575,12 @@ async function openWorkbenchCompanion(tabId) {
   el.hidden = false;
   syncStageBounds();
   renderWorkbenchCompanionLoading(body, foot);
-  if (!window.omnibox?.scholarPageMeta) {
+  if (!omni?.scholarPageMeta) {
     renderWorkbenchCompanionError(body, foot, '当前环境不支持页面元数据读取');
     return;
   }
   try {
-    const ctx = await window.omnibox.scholarPageMeta();
+    const ctx = await omni.scholarPageMeta();
     // 竞态：用户已关闭或切到别的标签，丢弃这次回写
     if (!wbCompanionOpen || wbCompanionTabId !== tabId) return;
     wbCompanionCtx = ctx || {};
@@ -657,7 +673,7 @@ function renderWorkbenchCompanionError(body, foot, message) {
  * 只读本机的标签 URL，不导航、不抓站、不外发；不在这里写库，入库仍走 libraryAdd。
  */
 async function openCompanionBatchImport() {
-  if (!window.omnibox?.scholarPageMetaBatch) return toast('当前环境不支持批量导入');
+  if (!omni?.scholarPageMetaBatch) return toast('当前环境不支持批量导入');
   const pages = (state.tabs || [])
     .filter((t) => t && t.kind === 'page' && isAcademicPageUrl(t.url || ''))
     .map((t) => ({ id: t.id, title: t.title || hostOf(t.url), url: t.url }));
@@ -717,7 +733,7 @@ async function quickImportActivePage() {
 async function importPickedAcademicPages(pages) {
   const ids = pages.map((p) => p.id);
   try {
-    const res = await window.omnibox.scholarPageMetaBatch(ids);
+    const res = await omni.scholarPageMetaBatch(ids);
     const items = Array.isArray(res?.items) ? res.items : [];
     const byId = new Map(items.map((it) => [String(it.tabId), it]));
     let added = 0;
@@ -741,16 +757,16 @@ async function importPickedAcademicPages(pages) {
       };
       let card = base;
       try {
-        if (window.omnibox?.scholarCardFromText) {
+        if (omni?.scholarCardFromText) {
           const text = [base.title, fields.doi, base.authors.join(' '), fields.description]
             .filter(Boolean)
             .join(' ');
-          const enriched = await window.omnibox.scholarCardFromText(text, false);
+          const enriched = await omni.scholarCardFromText(text, false);
           if (enriched?.ok) card = enriched;
         }
       } catch (_) {}
       try {
-        const r = await window.omnibox.libraryAdd(card, ['已打开页导入']);
+        const r = await omni.libraryAdd(card, ['已打开页导入']);
         if (r?.ok) {
           if (r.duplicate) duplicate += 1;
           else added += 1;
@@ -817,16 +833,16 @@ async function renderWorkbenchCompanion(body, foot, ctx) {
   // 构造本地卡片：优先页面标识符，enrich=false 保证零外发
   let paperCard = null;
   try {
-    if (window.omnibox?.scholarCardFromText) {
+    if (omni?.scholarCardFromText) {
       const text = [title, fields.doi, authors, fields.description].filter(Boolean).join(' ');
-      paperCard = await window.omnibox.scholarCardFromText(text, false);
+      paperCard = await omni.scholarCardFromText(text, false);
     }
   } catch (_) {
     paperCard = null;
   }
 
   foot.querySelector('#wbcSave')?.addEventListener('click', async () => {
-    if (!window.omnibox?.libraryAdd) return toast('当前环境不支持文献库');
+    if (!omni?.libraryAdd) return toast('当前环境不支持文献库');
     const fallback = {
       identifier: fields.doi ? { kind: 'doi', value: fields.doi } : { kind: 'url', value: url },
       title: title,
@@ -836,7 +852,7 @@ async function renderWorkbenchCompanion(body, foot, ctx) {
     };
     const card = paperCard?.ok ? paperCard : fallback;
     try {
-      const r = await window.omnibox.libraryAdd(card, ['知网伴随']);
+      const r = await omni.libraryAdd(card, ['知网伴随']);
       if (r?.ok) toast('已存入文献库');
       else toast('入库失败：' + String(r?.error || '未知错误'));
     } catch (e) {
@@ -845,7 +861,7 @@ async function renderWorkbenchCompanion(body, foot, ctx) {
   });
 
   foot.querySelector('#wbcEditSave')?.addEventListener('click', () => {
-    if (!window.omnibox?.libraryAdd) return toast('当前环境不支持文献库');
+    if (!omni?.libraryAdd) return toast('当前环境不支持文献库');
     const base = paperCard?.ok
       ? paperCard
       : {
@@ -897,7 +913,7 @@ async function renderWorkbenchCompanion(body, foot, ctx) {
         }
         void (async () => {
           try {
-            const r = await window.omnibox.libraryAdd(card, ['知网伴随', '已校对']);
+            const r = await omni.libraryAdd(card, ['知网伴随', '已校对']);
             toast(r?.ok ? '已存入文献库（已校对）' : '入库失败：' + String(r?.error || '未知'));
             if (r?.ok) closeWorkbenchCompanion();
           } catch (e) {
@@ -975,7 +991,7 @@ if (IS_ELECTRON) {
     mountObservers();
   }
   // 主进程 → UI 事件
-  window.omnibox.onTitle(({ tabId, title }) => {
+  omni.onTitle(({ tabId, title }) => {
     const tab = state.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     tab.title = title || tab.title;
@@ -989,7 +1005,7 @@ if (IS_ELECTRON) {
     renderTabs();
     saveState();
   });
-  window.omnibox.onUrl(({ tabId, url }) => {
+  omni.onUrl(({ tabId, url }) => {
     const tab = state.tabs.find((t) => t.id === tabId);
     if (!tab || !url) return;
     tab.url = url;
@@ -1011,8 +1027,8 @@ if (IS_ELECTRON) {
     saveState();
   });
   // 音频状态：哪个标签在出声 / 是否静音
-  if (window.omnibox.onAudio) {
-    window.omnibox.onAudio(({ tabId, audible, muted }) => {
+  if (omni.onAudio) {
+    omni.onAudio(({ tabId, audible, muted }) => {
       const tab = getTab(tabId);
       if (!tab) return;
       tab.audible = !!audible;
@@ -1021,8 +1037,8 @@ if (IS_ELECTRON) {
     });
   }
   // 后台标签被休眠：UI 侧只标记，等用户点回来时按 needsLoad 重建视图
-  if (window.omnibox.onHibernated) {
-    window.omnibox.onHibernated(({ tabId }) => {
+  if (omni.onHibernated) {
+    omni.onHibernated(({ tabId }) => {
       const tab = getTab(tabId);
       if (!tab) return;
       tab.audible = false;
@@ -1032,7 +1048,7 @@ if (IS_ELECTRON) {
       renderTabs();
     });
   }
-  window.omnibox.onLoading(({ tabId, loading }) => {
+  omni.onLoading(({ tabId, loading }) => {
     const tab = state.tabs.find((t) => t.id === tabId);
     if (!tab) return;
     tab.loading = !!loading;
@@ -1049,7 +1065,7 @@ if (IS_ELECTRON) {
     renderTabs();
   });
   window.__mbHandleTabFail = handleTabFail; // 自检探针入口
-  window.omnibox.onFail(({ tabId, desc, url, code, explain }) => {
+  omni.onFail(({ tabId, desc, url, code, explain }) => {
     handleTabFail(tabId, code, desc, url, explain);
   });
 
@@ -1115,8 +1131,8 @@ if (IS_ELECTRON) {
     if (tabId === state.activeId) showFallback(tab, 'fail');
   }
   // 渲染进程崩溃：与「被站点拒绝嵌入」分开处理，并自动重载一次
-  if (window.omnibox.onCrash) {
-    window.omnibox.onCrash(({ tabId, reason, url, retryable }) => {
+  if (omni.onCrash) {
+    omni.onCrash(({ tabId, reason, url, retryable }) => {
       const tab = state.tabs.find((t) => t.id === tabId);
       if (!tab) return;
       tab.loading = false;
@@ -1145,7 +1161,7 @@ if (IS_ELECTRON) {
     });
   }
   // 页面内 target=_blank / window.open → 新标签页
-  window.omnibox.onOpenTab((url) => {
+  omni.onOpenTab((url) => {
     if (/^view-source:/i.test(url)) {
       // 查看源码：用内部新标签打开（绕过 http(s) 判定）
       createTab({ url, kind: 'page', activate: true });
@@ -1156,7 +1172,7 @@ if (IS_ELECTRON) {
   });
 
   // 下载进度/完成/失败反馈（Electron 默认不下载，主进程接管后在这里反馈）
-  window.omnibox.onDownload((d) => {
+  omni.onDownload((d) => {
     if (!d || !d.id) return;
     if (d.phase === 'start') {
       liveDownloads.set(d.id, {
@@ -1250,7 +1266,7 @@ if (IS_ELECTRON) {
   });
 
   // 资源拷贝：主进程发来的记录 / 开关状态 / 右键菜单提示
-  window.omnibox.onGrabberItem((d) => {
+  omni.onGrabberItem((d) => {
     if (!d || !d.id) return;
     const idx = state.grabberItems.findIndex((x) => String(x.id) === String(d.id));
     const cur =
@@ -1289,7 +1305,7 @@ if (IS_ELECTRON) {
       );
     } else if (d.phase === 'retry') toast('原地址不可用，正在尝试下一个候选…');
   });
-  window.omnibox.onGrabberState((s) => {
+  omni.onGrabberState((s) => {
     if (!s) return;
     state.settings.grabberEnabled = !!s.enabled;
     grabberConfigCache.enabled = !!s.enabled;
@@ -1297,49 +1313,48 @@ if (IS_ELECTRON) {
     saveState();
     if (isDrawerOpen() && panelKind === 'grabber') renderGrabberPanel($('panelBody'));
   });
-  window.omnibox.onGrabberToast((s) => {
+  omni.onGrabberToast((s) => {
     if (s && s.message) toast(s.message);
   });
 
   // 隐私防护：拦截统计推送 + 危险下载提示（状态拉取放在 init()，避开 TDZ）
-  window.omnibox.onPrivacyUpdate((s) => {
+  omni.onPrivacyUpdate((s) => {
     if (!s) return;
     privacyState = s;
     updatePrivacyBadge();
     syncPrivacyPanelNumbers();
   });
-  window.omnibox.onPrivacyAlert((a) => {
+  omni.onPrivacyAlert((a) => {
     if (a && a.text) toast(a.text);
   });
   // 站点权限：网页请求摄像头 / 麦克风 / 通知 / 定位 / 剪贴板 / MIDI / 屏幕共享时弹提示
-  if (window.omnibox.onPermissionRequest) {
-    window.omnibox.onPermissionRequest((req) => enqueuePermissionPrompt(req));
+  if (omni.onPermissionRequest) {
+    omni.onPermissionRequest((req) => enqueuePermissionPrompt(req));
   }
   // 主进程超时/发送失败会让请求作废：同步收起对应提示，避免留下点不动的死弹窗
-  if (window.omnibox.onPermissionCancel) {
-    window.omnibox.onPermissionCancel((msg) => cancelPermissionPrompt(msg && msg.id));
+  if (omni.onPermissionCancel) {
+    omni.onPermissionCancel((msg) => cancelPermissionPrompt(msg && msg.id));
   }
   // 上次异常退出：标签已由 localStorage 恢复，这里只告知用户，避免误以为会话丢了
-  if (window.omnibox.onSessionRestored) {
-    window.omnibox.onSessionRestored((h) => {
+  if (omni.onSessionRestored) {
+    omni.onSessionRestored((h) => {
       const n = Number(h && h.count) || 0;
       if (n > 0) toast('上次有 ' + n + ' 个页面异常退出，标签已从上次会话恢复');
     });
   }
   // 页面内检测到密码框 → 地址栏钥匙角标（只提示，不读取任何输入）
-  if (window.omnibox.onVaultHint) {
-    window.omnibox.onVaultHint((h) => {
+  if (omni.onVaultHint) {
+    omni.onVaultHint((h) => {
       const b = $('vaultHintBadge');
       if (b) b.hidden = !(h && h.present);
       if (b && h && h.present) b.title = '密码保险库 · Alt+V 填充';
     });
   }
-  if (window.omnibox.onVaultSaveAsk) {
-    window.omnibox.onVaultSaveAsk((ask) => showVaultSaveAsk(ask));
+  if (omni.onVaultSaveAsk) {
+    omni.onVaultSaveAsk((ask) => showVaultSaveAsk(ask));
   }
   // 启动即以主进程配置为准（配置在 userData，重装 / 回滚都不丢）
-  window.omnibox
-    .grabberGetConfig()
+  omni.grabberGetConfig()
     .then((cfg) => {
       if (!cfg) return;
       state.settings.grabberEnabled = !!cfg.enabled;
@@ -1354,7 +1369,7 @@ if (IS_ELECTRON) {
     .catch(() => {});
 
   // 页面内快捷键（视图有焦点时由主进程转发到这里）
-  window.omnibox.onShortcut((action) => {
+  omni.onShortcut((action) => {
     if (action === 'new-tab') {
       createTab({ activate: true });
       return;
@@ -1571,6 +1586,7 @@ function loadState() {
         }))
         .slice(0, HISTORY_LIMIT)
     : [];
+  invalidateLocalSearchIndex();
 
   state.shortcuts = Array.isArray(data.shortcuts)
     ? data.shortcuts.filter((x) => x && typeof x.url === 'string' && typeof x.title === 'string')
@@ -1812,11 +1828,11 @@ function createTab(opts = {}) {
 
 /** 新建窗口（Ctrl+N）：每个窗口有独立的标签表与独立持久化键 */
 async function openNewWindow() {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.newWindow) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.newWindow) {
     toast('多窗口仅在桌面版可用');
     return;
   }
-  const r = await window.omnibox.newWindow().catch(() => null);
+  const r = await omni.newWindow().catch(() => null);
   if (!r || !r.ok) toast('新建窗口失败' + (r && r.error ? '：' + r.error : ''));
 }
 
@@ -1854,7 +1870,7 @@ function closeTab(id) {
   // 站点 Cookie / 登录态保留（由 Chromium session 管理），下一次打开仍登录。
   // 由内核 tabClosed 触发的关闭：真实 target 已被内核销毁，不要再发 close，避免回环
   if (!tab.__kernelClosing) {
-    if (IS_ELECTRON) window.omnibox.close(id);
+    if (IS_ELECTRON) omni.close(id);
     if (IS_KERNEL) window.remoteKernel.close(id);
   }
   const frame = frames.get(id);
@@ -2325,7 +2341,7 @@ function noteTabCount() {
  * 如果只说"失败"，用户会反复点同一个页面，以为坏了。
  */
 async function toggleReaderMode(tabId = state.activeId) {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.readerToggle) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.readerToggle) {
     toast('阅读模式仅在桌面版可用');
     return;
   }
@@ -2335,7 +2351,7 @@ async function toggleReaderMode(tabId = state.activeId) {
     return;
   }
   try {
-    const r = await window.omnibox.readerToggle(tabId);
+    const r = await omni.readerToggle(tabId);
     if (!r || !r.ok) {
       // 已是阅读模式时"退出"不会走这里；其余情况给出可执行的说明
       toast(r && r.message ? r.message : '这个页面暂时无法进入阅读模式');
@@ -2358,11 +2374,11 @@ async function syncReaderButton() {
   const btn = $('btnReader');
   if (!btn) return;
   btn.classList.remove('accent');
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.readerState) return;
+  if (!IS_ELECTRON || !window.omnibox || !omni.readerState) return;
   const tab = activeTab();
   if (!tab || tab.kind !== 'page') return;
   try {
-    const st = await window.omnibox.readerState(tab.id);
+    const st = await omni.readerState(tab.id);
     if (st && st.on) {
       btn.classList.add('accent');
       btn.title = '退出阅读模式';
@@ -2384,7 +2400,7 @@ async function toggleTabMute(id) {
   }
   const next = !tab.muted;
   try {
-    const r = await window.omnibox.mute(id, next);
+    const r = await omni.mute(id, next);
     if (r && r.ok) {
       tab.muted = !!r.muted;
       // 静音后声音停掉，audible 可能变 false；保留图标以便再次恢复
@@ -2529,6 +2545,7 @@ function mergeBookmarks(list) {
     have.add(b.url);
     added += 1;
   }
+  if (added) invalidateLocalSearchIndex();
   return added;
 }
 
@@ -2590,9 +2607,8 @@ function switchTabBy(delta) {
 
 /** F11 全屏：桌面版走窗口 API（隐藏窗口边框），Web 模式请求浏览器全屏 */
 function toggleFullScreen() {
-  if (IS_ELECTRON && window.omnibox && window.omnibox.toggleFullScreen) {
-    window.omnibox
-      .toggleFullScreen()
+  if (IS_ELECTRON && window.omnibox && omni.toggleFullScreen) {
+    omni.toggleFullScreen()
       .then((r) => {
         if (r && typeof r.fullscreen === 'boolean')
           toast(r.fullscreen ? '已进入全屏（F11 退出）' : '已退出全屏');
@@ -2726,7 +2742,7 @@ function syncStage() {
     applyContentViewLayout();
     const layout = contentLayoutNow();
     if (isStart) {
-      window.omnibox.activate(null, layout.bounds);
+      omni.activate(null, layout.bounds);
       if (tab) renderStartPage();
       if ($('startPage').dataset.view === 'browse' && window.resumeLiquid) window.resumeLiquid();
       return;
@@ -2736,7 +2752,7 @@ function syncStage() {
       loadTabUrl(tab, tab.url, { push: false });
       return;
     }
-    window.omnibox.activate(tab.id, layout.bounds);
+    omni.activate(tab.id, layout.bounds);
     return;
   }
 
@@ -2827,8 +2843,7 @@ function updateNavButtons() {
   $('btnForward').disabled = !isPage || tab.histIdx >= tab.hist.length - 1;
   if (IS_ELECTRON && isPage) {
     const tabId = tab.id;
-    window.omnibox
-      .state(tabId)
+    omni.state(tabId)
       .then((s) => {
         if (!s || state.activeId !== tabId) return;
         $('btnBack').disabled = !s.canGoBack;
@@ -3069,9 +3084,9 @@ function loadTabUrl(tab, url, opts = {}) {
     tab.loading = true;
     // 新导航：收起失败卡并恢复原生视图（若查找条还开着，保持让出那一条）
     hideFallback();
-    window.omnibox.ensure(tab.id, url, { incognito: !!tab.incognito });
-    window.omnibox.activate(tab.id, contentLayoutNow().bounds);
-    window.omnibox.navigate(tab.id, url, { incognito: !!tab.incognito });
+    omni.ensure(tab.id, url, { incognito: !!tab.incognito });
+    omni.activate(tab.id, contentLayoutNow().bounds);
+    omni.navigate(tab.id, url, { incognito: !!tab.incognito });
     renderTabs();
     return;
   }
@@ -3197,8 +3212,7 @@ function hideFallback() {
 /** V2b：按当前活动标签 URL 关联历史条目写状态；未命中或无有效 URL 时静默跳过（不外发、不新建条目）。 */
 function markPageStatus(status, url) {
   if (!PAGE_STATUSES.includes(status)) return false;
-  const target =
-    url || (IS_ELECTRON && activeTab() ? activeTab().url || '' : '');
+  const target = url || (IS_ELECTRON && activeTab() ? activeTab().url || '' : '');
   if (!target || !/^https?:\/\//i.test(target)) return false;
   const entry = state.history.find((h) => h.url === target);
   if (!entry) return false;
@@ -3212,6 +3226,7 @@ function recordHistory(url, title, incognito) {
   state.history = state.history.filter((h) => h.url !== url);
   state.history.unshift({ url, title: title || hostOf(url), time: Date.now(), status: 'reading' });
   if (state.history.length > HISTORY_LIMIT) state.history.length = HISTORY_LIMIT;
+  invalidateLocalSearchIndex();
   saveState();
 }
 
@@ -3267,8 +3282,8 @@ function histStep(dir) {
   if (IS_ELECTRON) {
     // 真浏览器语义：用 Chromium 自己的会话历史（含 302/站内跳转），
     // 而不是 UI 侧记录的那份简化栈
-    if (dir < 0) window.omnibox.back(tab.id);
-    else window.omnibox.forward(tab.id);
+    if (dir < 0) omni.back(tab.id);
+    else omni.forward(tab.id);
     return;
   }
   const next = tab.histIdx + dir;
@@ -3298,7 +3313,7 @@ function reloadTab(tab = activeTab()) {
     return;
   }
   if (IS_ELECTRON) {
-    window.omnibox.reload(tab.id);
+    omni.reload(tab.id);
     renderTabs();
     syncChrome();
     return;
@@ -3384,8 +3399,8 @@ const privateBmUrls = new Set(); // 当前已私密收藏的 URL，供🔒星标
 
 /** 查询主进程私密收藏状态；成功后刷新内存标记与 UI。 */
 async function refreshPrivateBmState() {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.privateBmState) return null;
-  const st = await window.omnibox.privateBmState().catch(() => null);
+  if (!IS_ELECTRON || !window.omnibox || !omni.privateBmState) return null;
+  const st = await omni.privateBmState().catch(() => null);
   if (!st) return null;
   privateBmLocked = !!st.locked;
   privateBmReady = true;
@@ -3393,7 +3408,7 @@ async function refreshPrivateBmState() {
     privateBmItems = [];
     privateBmUrls.clear();
   } else {
-    const r = await window.omnibox.privateBmList().catch(() => null);
+    const r = await omni.privateBmList().catch(() => null);
     privateBmItems = r && Array.isArray(r.items) ? r.items : [];
     privateBmUrls.clear();
     privateBmItems.forEach((b) => privateBmUrls.add(b.url));
@@ -3406,13 +3421,13 @@ async function refreshPrivateBmState() {
 
 /** 地址栏🔒：未建立→引导建库；锁定→引导解锁；已解锁→收藏/取消当前页。 */
 async function togglePrivateBookmark() {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.privateBmState) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.privateBmState) {
     toast('私密收藏仅桌面版可用');
     return;
   }
   const tab = activeTab();
   if (!tab || tab.kind !== 'page' || !tab.url) return;
-  const st = await window.omnibox.privateBmState().catch(() => null);
+  const st = await omni.privateBmState().catch(() => null);
   if (!st) {
     toast('私密收藏不可用');
     return;
@@ -3435,10 +3450,10 @@ async function togglePrivateBookmark() {
   const norm = normalizeUrlForPrivate(tab.url);
   if (privateBmUrls.has(tab.url) || privateBmUrls.has(norm)) {
     const hit = privateBmItems.find((b) => b.url === tab.url || b.url === norm);
-    if (hit) await window.omnibox.privateBmRemove(hit.id).catch(() => null);
+    if (hit) await omni.privateBmRemove(hit.id).catch(() => null);
     toast('已取消私密收藏');
   } else {
-    const r = await window.omnibox.privateBmAdd(tab.title || hostOf(tab.url)).catch(() => null);
+    const r = await omni.privateBmAdd(tab.title || hostOf(tab.url)).catch(() => null);
     toast(r && r.ok ? '已加入私密收藏' : '收藏失败：' + ((r && r.error) || '未知'));
   }
   await refreshPrivateBmState();
@@ -3476,8 +3491,7 @@ function openPrivateSetupModal(onDone) {
         toast('两次输入不一致');
         return false;
       }
-      window.omnibox
-        .privateBmSetup(v.p1)
+      omni.privateBmSetup(v.p1)
         .then(async (r) => {
           if (!r || !r.ok) {
             toast('建立失败：' + ((r && r.error) || '未知'));
@@ -3507,8 +3521,7 @@ function openPrivateUnlockModal(onDone) {
         toast('请输入密码');
         return false;
       }
-      window.omnibox
-        .privateBmUnlock(v.pw)
+      omni.privateBmUnlock(v.pw)
         .then(async (r) => {
           if (!r || !r.ok) {
             toast('解锁失败：' + ((r && r.error) || '密码不正确'));
@@ -3543,6 +3556,7 @@ function toggleBookmark() {
     });
     toast('已添加到书签');
   }
+  invalidateLocalSearchIndex();
   saveState();
   syncChrome();
   if (isDrawerOpen() && panelKind === 'bookmarks') renderPanel('bookmarks');
@@ -3735,14 +3749,14 @@ function remoteSuggestUrl(text, input) {
  * 三层防护：查询词缓存、序号防抖、响应回来时输入框仍匹配——任一不满足就丢弃。
  */
 async function pullRemoteSuggest(q) {
-  if (!suggestOnlineEnabled || !window.omnibox || !window.omnibox.suggestQuery) return;
+  if (!suggestOnlineEnabled || !window.omnibox || !omni.suggestQuery) return;
   const query = String(q || '').trim();
   if (query.length < 2) return;
   const seq = ++suggestSeq;
   let texts = suggestCache.get(query);
   if (!texts) {
     try {
-      const r = await window.omnibox.suggestQuery(query);
+      const r = await omni.suggestQuery(query);
       if (seq !== suggestSeq || !r || !r.ok || !Array.isArray(r.items)) return;
       texts = r.items.map((it) => it.text).filter(Boolean);
       suggestCache.set(query, texts);
@@ -3800,9 +3814,9 @@ function appendRemoteSuggestRows(input, texts) {
 
 /** 启动时同步联网建议开关状态（默认关闭，用户不配置就零请求） */
 async function initSuggestStatus() {
-  if (!window.omnibox || !window.omnibox.suggestStatus) return;
+  if (!window.omnibox || !omni.suggestStatus) return;
   try {
-    const s = await window.omnibox.suggestStatus();
+    const s = await omni.suggestStatus();
     suggestOnlineEnabled = !!(s && s.ok && s.enabled && s.hasEndpoint);
     reflectSuggestStatus(s);
   } catch {
@@ -3834,7 +3848,7 @@ function wireSuggestSettings() {
   const endpoint = $('suggestEndpoint');
   const status = $('suggestStatus');
   if (!toggle || !endpoint || !status) return;
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.suggestConfigure) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.suggestConfigure) {
     toggle.disabled = true;
     endpoint.disabled = true;
     status.textContent = '仅桌面版可用';
@@ -3843,7 +3857,7 @@ function wireSuggestSettings() {
   initSuggestStatus();
   const apply = async () => {
     try {
-      const s = await window.omnibox.suggestConfigure({
+      const s = await omni.suggestConfigure({
         enabled: toggle.checked,
         endpoint: endpoint.value.trim(),
       });
@@ -3859,11 +3873,11 @@ function wireSuggestSettings() {
 
 /** P3：启动时拉一次状态，不写 localStorage，避免把上报同意状态混进档案快照。 */
 async function initP3Status() {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.flagsStatus) return;
+  if (!IS_ELECTRON || !window.omnibox || !omni.flagsStatus) return;
   try {
     const [crash, flags] = await Promise.all([
-      typeof window.omnibox.crashStatus === 'function' ? window.omnibox.crashStatus() : null,
-      window.omnibox.flagsStatus(),
+      typeof omni.crashStatus === 'function' ? omni.crashStatus() : null,
+      omni.flagsStatus(),
     ]);
     p3State = {
       crash: crash && crash.ok ? crash : null,
@@ -3932,7 +3946,7 @@ function renderFlagList() {
 /** 模块使用频次：统计关闭时主进程内部直接跳过，调用方不需要判断开关状态。 */
 function recordUsage(module) {
   try {
-    void window.omnibox?.statsHit?.(module)?.catch?.(() => {});
+    void omni?.statsHit?.(module)?.catch?.(() => {});
   } catch {
     /* 统计失败绝不影响主流程 */
   }
@@ -3945,7 +3959,7 @@ function wireUsageStatsSettings() {
   const endpoint = $('usageStatsEndpoint');
   const clearBtn = $('usageStatsClearBtn');
   if (!toggle || !stateEl || !endpoint) return;
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.statsStatus) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.statsStatus) {
     toggle.disabled = true;
     endpoint.disabled = true;
     if (clearBtn) clearBtn.disabled = true;
@@ -3963,13 +3977,12 @@ function wireUsageStatsSettings() {
       stateEl.textContent = `已开启 · 打开 ${s.opens || 0} 次 / 活跃 ${s.activeDayCount || 0} 天 · 已上报 ${s.sentCount || 0} 次`;
   };
   const refresh = () =>
-    window.omnibox
-      .statsStatus()
+    omni.statsStatus()
       .then(reflect)
       .catch(() => reflect(null));
   void refresh();
   const save = async () => {
-    const s = await window.omnibox.statsConfigure({
+    const s = await omni.statsConfigure({
       enabled: toggle.checked,
       endpoint: endpoint.value.trim(),
     });
@@ -3984,7 +3997,7 @@ function wireUsageStatsSettings() {
     flushBtn.addEventListener('click', async () => {
       flushBtn.disabled = true;
       try {
-        const r = await window.omnibox.statsFlush();
+        const r = await omni.statsFlush();
         await refresh();
         toast(
           r?.ok
@@ -4001,7 +4014,7 @@ function wireUsageStatsSettings() {
     });
   if (clearBtn)
     clearBtn.addEventListener('click', async () => {
-      await window.omnibox.statsClear();
+      await omni.statsClear();
       await refresh();
       toast('本机统计已清空');
     });
@@ -4013,7 +4026,7 @@ function wireP3Settings() {
   const endpoint = $('crashEndpoint');
   const statusEl = $('crashStatus');
   if (!toggle || !endpoint || !statusEl) return;
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.crashConfigure) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.crashConfigure) {
     toggle.disabled = true;
     endpoint.disabled = true;
     statusEl.textContent = '仅桌面版可用';
@@ -4024,7 +4037,7 @@ function wireP3Settings() {
 
   const save = async () => {
     try {
-      const s = await window.omnibox.crashConfigure({
+      const s = await omni.crashConfigure({
         enabled: toggle.checked,
         endpoint: endpoint.value.trim(),
       });
@@ -4044,8 +4057,8 @@ function wireP3Settings() {
     flushBtn.addEventListener('click', async () => {
       flushBtn.disabled = true;
       try {
-        const r = await window.omnibox.crashFlush();
-        p3State.crash = await window.omnibox.crashStatus();
+        const r = await omni.crashFlush();
+        p3State.crash = await omni.crashStatus();
         reflectP3Status();
         toast(
           r?.ok
@@ -4063,7 +4076,7 @@ function wireP3Settings() {
   if (clearBtn)
     clearBtn.addEventListener('click', async () => {
       if (!confirm('清空本机全部崩溃记录？此操作不可恢复。')) return;
-      p3State.crash = await window.omnibox.crashClear();
+      p3State.crash = await omni.crashClear();
       const list = $('crashDetailList');
       if (list) {
         list.hidden = true;
@@ -4076,7 +4089,7 @@ function wireP3Settings() {
   const detailsBtn = $('crashDetailsBtn');
   if (detailsBtn)
     detailsBtn.addEventListener('click', async () => {
-      const r = await window.omnibox.crashList(50);
+      const r = await omni.crashList(50);
       const list = $('crashDetailList');
       if (!list) return;
       list.textContent =
@@ -4104,7 +4117,7 @@ function wireP3Settings() {
       const row = btn && btn.closest('[data-flag-key]');
       if (!btn || !row) return;
       const value = btn.dataset.flagValue;
-      await window.omnibox.flagsSetOverride(
+      await omni.flagsSetOverride(
         row.dataset.flagKey,
         value === 'auto' ? null : value === 'true',
       );
@@ -4113,7 +4126,7 @@ function wireP3Settings() {
   const resetBtn = $('flagResetBtn');
   if (resetBtn)
     resetBtn.addEventListener('click', async () => {
-      await window.omnibox.flagsResetOverrides();
+      await omni.flagsResetOverrides();
       void initP3Status();
       toast('灰度开关已恢复默认分桶');
     });
@@ -4410,7 +4423,7 @@ function ensureScholarEnabled(continueAction) {
       '<p style="margin:0;font-size:12.5px;line-height:1.7;opacity:.8">只要本机文献库与论文阅读，无需开启——顶栏「更多工具 → 学术工作台」可直接零外发打开。</p>',
     onSubmit: () => {
       void (async () => {
-        const r = await window.omnibox.scholarEnable(true);
+        const r = await omni.scholarEnable(true);
         if (!r?.ok) {
           toast('开启失败，未发出任何请求');
           return;
@@ -4438,9 +4451,9 @@ let librarySelected = new Set();
 const libraryFilter = { query: '', tag: '', sort: 'added', offset: 0, limit: 20 };
 
 async function refreshLibrary() {
-  if (!window.omnibox || typeof window.omnibox.libraryList !== 'function') return;
+  if (!window.omnibox || typeof omni.libraryList !== 'function') return;
   try {
-    const r = await window.omnibox.libraryList(libraryFilter);
+    const r = await omni.libraryList(libraryFilter);
     libraryItems = Array.isArray(r?.items) ? r.items : [];
     libraryStats = r?.stats || null;
     libraryTotal = Number(r?.total) || libraryItems.length;
@@ -4511,7 +4524,7 @@ async function storeSelectedScholar() {
       continue;
     }
     try {
-      const r = await window.omnibox.libraryAdd(scholarItemToCard(found, id));
+      const r = await omni.libraryAdd(scholarItemToCard(found, id));
       if (!r?.ok) failed += 1;
       else if (r.duplicate) duplicated += 1;
       else added += 1;
@@ -4528,9 +4541,9 @@ async function storeSelectedScholar() {
 /** C1：加载下一页并合并；跨页重复按标识符跳过，不重复渲染同一条。 */
 async function loadMoreScholar() {
   const r = scholarResults;
-  if (!r || !window.omnibox?.scholarSearch) return;
+  if (!r || !omni?.scholarSearch) return;
   try {
-    const next = await window.omnibox.scholarSearch(r.query, {
+    const next = await omni.scholarSearch(r.query, {
       limit: 15,
       offset: (r.items || []).length,
     });
@@ -4551,12 +4564,12 @@ async function loadMoreScholar() {
 
 /** 论文卡片一键入库：不额外外发，直接复用已取到的卡片字段。 */
 async function addCardToLibrary(card) {
-  if (!window.omnibox || typeof window.omnibox.libraryAdd !== 'function') {
+  if (!window.omnibox || typeof omni.libraryAdd !== 'function') {
     toast('Web 演示：文献库仅在桌面端可用');
     return;
   }
   try {
-    const r = await window.omnibox.libraryAdd(card);
+    const r = await omni.libraryAdd(card);
     toast(r?.duplicate ? '该文献已在库中' : '已存入本地文献库');
     void refreshLibrary();
   } catch (e) {
@@ -4565,19 +4578,19 @@ async function addCardToLibrary(card) {
 }
 
 async function runScholarSearch(query) {
-  if (!window.omnibox || typeof window.omnibox.scholarSearch !== 'function') {
+  if (!window.omnibox || typeof omni.scholarSearch !== 'function') {
     toast('Web 演示：学术检索仅在桌面端可用');
     return;
   }
   try {
-    const status = await window.omnibox.scholarStatus();
+    const status = await omni.scholarStatus();
     if (!status?.enabled) {
       ensureScholarEnabled(() => runScholarSearch(query));
       return;
     }
     toast('学术检索中：' + query);
     scholarView.selected.clear();
-    const r = await window.omnibox.scholarSearch(query, { limit: 15, offset: 0 });
+    const r = await omni.scholarSearch(query, { limit: 15, offset: 0 });
     scholarResults = r;
     hideSuggest();
     openDrawer('scholar');
@@ -4629,8 +4642,8 @@ function showScholarCardFloat(card, bodyHTML) {
 async function copyScholarCitation(card, root) {
   try {
     const style = root.querySelector('#scholarCiteStyle')?.value || 'gbt7714';
-    const r = await (window.omnibox.scholarFormatCitation
-      ? window.omnibox.scholarFormatCitation(card, style)
+    const r = await (omni.scholarFormatCitation
+      ? omni.scholarFormatCitation(card, style)
       : Promise.resolve(null));
     if (!r?.ok) {
       toast('引文格式化失败：' + String(r?.code || r?.error || '不可用'));
@@ -4645,17 +4658,17 @@ async function copyScholarCitation(card, root) {
 
 /** 论文卡片浮层：先确认开关（默认关），再由主进程过隐私门取数。 */
 async function openScholarCard(identifier, opts = {}) {
-  if (!window.omnibox || typeof window.omnibox.scholarCard !== 'function') {
+  if (!window.omnibox || typeof omni.scholarCard !== 'function') {
     toast('Web 演示：论文卡片仅在桌面端可用');
     return;
   }
   try {
-    const status = await window.omnibox.scholarStatus();
+    const status = await omni.scholarStatus();
     if (!status?.enabled) {
       ensureScholarEnabled(() => openScholarCard(identifier));
       return;
     }
-    const card = await window.omnibox.scholarCard(identifier, true);
+    const card = await omni.scholarCard(identifier, true);
     if (!card?.ok) {
       toast('卡片获取失败：' + String(card?.error || '未知错误'));
       return;
@@ -4720,8 +4733,8 @@ async function openScholarCard(identifier, opts = {}) {
         void (async () => {
           try {
             const style = $('scholarCiteStyle')?.value || 'gbt7714';
-            const r = await (window.omnibox.scholarFormatCitation
-              ? window.omnibox.scholarFormatCitation(card, style)
+            const r = await (omni.scholarFormatCitation
+              ? omni.scholarFormatCitation(card, style)
               : Promise.resolve(null));
             if (!r?.ok) {
               toast('引文格式化失败：' + String(r?.code || r?.error || '不可用'));
@@ -4883,6 +4896,24 @@ function favChipHtml(title, url, cls) {
 /** 渲染新标签页：液态雕塑首屏 + 搜索 / 快捷入口 / 最近访问 */
 /** 首屏粒子场的延迟初始化句柄（见 renderStartPage 里的说明） */
 let liquidInitHandle = 0;
+let liquidLoadPromise = null;
+
+function ensureLiquidLoaded() {
+  if (typeof window.initLiquid === 'function') return Promise.resolve(true);
+  if (liquidLoadPromise) return liquidLoadPromise;
+  liquidLoadPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'liquid-start.js';
+    script.onload = () => resolve(typeof window.initLiquid === 'function');
+    script.onerror = () => reject(new Error('粒子场脚本加载失败'));
+    document.head.appendChild(script);
+  }).catch((error) => {
+    liquidLoadPromise = null;
+    console.warn('[liquid]', error);
+    return false;
+  });
+  return liquidLoadPromise;
+}
 /**
  * 把粒子场初始化挪到首帧之后。
  *
@@ -4902,15 +4933,20 @@ function scheduleLiquidInit() {
       liquidInitHandle = setTimeout(run, 80);
       return;
     }
-    if (typeof window.initLiquid === 'function') window.initLiquid();
+    void ensureLiquidLoaded().then((ready) => {
+      if (!ready) return;
+      const current = $('startPage');
+      if (!current || current.dataset.view !== 'browse') return;
+      if (typeof window.initLiquid === 'function') window.initLiquid();
+    });
   };
   // 连续重渲染时取消上一次，避免同一个粒子场初始化两遍
   if (liquidInitHandle) {
     clearTimeout(liquidInitHandle);
     liquidInitHandle = 0;
   }
-  // 160ms ≈ 首帧稳定后的 4–5 帧；rIC 在本机会抢在首帧前执行，实测仍会拖慢 ~40ms
-  liquidInitHandle = setTimeout(run, 160);
+  // 320ms 让首帧和搜索框先完成；装饰粒子场不再参与启动关键路径。
+  liquidInitHandle = setTimeout(run, 320);
 }
 
 /**
@@ -4988,7 +5024,9 @@ function applyUIPrefs() {
 }
 function setMotionLevel(next) {
   if (!MOTION_LEVELS.includes(next)) return;
-  try { localStorage.setItem(MOTION_KEY, next); } catch (_) {}
+  try {
+    localStorage.setItem(MOTION_KEY, next);
+  } catch (_) {}
   applyUIPrefs();
   // 关闭档立即停帧，不等下一帧的 frame() 闸门（切档当下就省电，也避免同步回读误判）
   if (next === 'off' && window.__liquid && typeof window.__liquid.stop === 'function') {
@@ -4997,7 +5035,9 @@ function setMotionLevel(next) {
 }
 function setVibe(next) {
   if (!VIBES.includes(next)) return;
-  try { localStorage.setItem(VIBE_KEY, next); } catch (_) {}
+  try {
+    localStorage.setItem(VIBE_KEY, next);
+  } catch (_) {}
   applyUIPrefs();
 }
 let viewSwitchTimer = 0;
@@ -5060,7 +5100,11 @@ function bindAiMoreBadge() {
   if (aiMoreBadgeObserver) aiMoreBadgeObserver.disconnect();
   if (typeof MutationObserver === 'function') {
     aiMoreBadgeObserver = new MutationObserver(() => syncAiMoreBadge());
-    aiMoreBadgeObserver.observe(box, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    aiMoreBadgeObserver.observe(box, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    });
   }
   syncAiMoreBadge();
 }
@@ -5086,7 +5130,9 @@ function bindAiHeadMoreOutside() {
     if (box.contains(ev.target) || toggle?.contains(ev.target)) return;
     closeAiHeadMore();
   });
-  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeAiHeadMore(); });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') closeAiHeadMore();
+  });
 }
 
 let modeInkResizeBound = false;
@@ -5136,6 +5182,8 @@ function applyStartView(view, animate) {
       const on = btn.dataset.startView === next;
       btn.classList.toggle('on', on);
       btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      // roving tabindex：三态 tablist 只占一个 Tab 位，方向键在组内移动
+      btn.tabIndex = on ? 0 : -1;
     });
     if (typeof syncModeSwitchInk === 'function') syncModeSwitchInk(page, next, !animate);
     // 粒子场只在浏览模式跑：AI 与工作台模式都立即停帧，省电且不抢主线程
@@ -5179,1066 +5227,17 @@ function applyStartView(view, animate) {
   }
 }
 
-
 /* ==================== AURORA 整页主题（起始页） ==================== */
 /* 与配色皮肤不同，AURORA 是「整页」：选中时铺一层整页版面，
    原来的 AI 首屏 / 液态雕塑 / 工作台全部保留但不可见（visibility:hidden），
    所以切走主题不需要重建任何 DOM。 */
-let auroraClockTimer = 0;
-let auroraKeyBound = false;
-
-function auroraGreeting(hour) {
-  if (hour < 5) return '夜深了，早点休息。';
-  if (hour < 9) return '早上好，欢迎回来。';
-  if (hour < 12) return '上午好，慢慢来。';
-  if (hour < 14) return '中午好，歇一会儿。';
-  if (hour < 18) return '下午好，继续向前。';
-  if (hour < 23) return '晚上好，欢迎回来。';
-  return '夜深了，早点休息。';
-}
-
-/** AURORA 版面：全部数据来自 state（本机），不请求外部接口 */
-/** 整页主题头部统一导航胶囊：退出当前整页皮肤 → AI 模式 / 工作台 / 默认主页。
- *  整页皮肤以独立 DOM 盖在常规起始页之上，模式切换条被 CSS 隐藏，
- *  故每个整页主题都要有这三个入口；cls 传各自胶囊样式类以套用主题视觉。
- *  data-ts-view 统一走 bindThemeStarts 的 page 级事件代理（含 AURORA）。 */
 function themeNavPills(cls = 'skin8-pill') {
-  return `<button class="${cls}" type="button" data-ts-view="ai" title="进入 AI 模式（退出当前整页主题）">AI 模式</button>` +
+  return (
+    `<button class="${cls}" type="button" data-ts-view="ai" title="进入 AI 模式（退出当前整页主题）">AI 模式</button>` +
     `<button class="${cls}" type="button" data-ts-view="workbench" title="进入工作台（退出当前整页主题）">工作台</button>` +
-    `<button class="${cls}" type="button" data-ts-view="home" title="返回默认主页（退出当前整页主题）">默认主页</button>`;
+    `<button class="${cls}" type="button" data-ts-view="home" title="返回默认主页（退出当前整页主题）">默认主页</button>`
+  );
 }
-
-function auroraStartHtml() {
-  const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
-  const shortcuts = (Array.isArray(state.shortcuts) ? state.shortcuts : []).slice(0, 8);
-  const cards = shortcuts.map((s) => {
-    const host = hostOf(s.url);
-    const letter = letterFor(s.title || host || '?');
-    return `<button class="au__card" type="button" data-au-url="${escapeHtml(s.url)}" title="${escapeHtml(s.title)} · ${escapeHtml(s.url)}">
-      <span class="au__ico" aria-hidden="true">${escapeHtml(letter)}</span>
-      <span class="au__card-main">
-        <span class="au__card-t">${escapeHtml(s.title)}</span>
-        <span class="au__card-u">${escapeHtml(host)}</span>
-      </span>
-      <svg class="au__go" viewBox="0 0 20 20" aria-hidden="true"><path d="M6.2 13.8 13.8 6.2M7.4 6.2h6.4v6.4"/></svg>
-    </button>`;
-  }).join('');
-  const skinName = (SKINS[state.settings.skin] || SKINS.default).name;
-  const cardCount = String(shortcuts.length).padStart(2, '0');
-  return `
-  <div class="au" id="auroraStart">
-    <div class="au__bg" aria-hidden="true">
-      <i class="au__blob au__blob--a"></i>
-      <i class="au__blob au__blob--b"></i>
-      <i class="au__blob au__blob--c"></i>
-      <i class="au__grid"></i>
-    </div>
-    <header class="au__top">
-      <div class="au__brand">
-        <span class="au__mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c5 0 9 2.6 9 5.4 0 2.5-3.6 4.2-9 4.2S3 10.9 3 8.4C3 5.6 7 3 12 3Z"/><path d="M3.6 14.6c2.4 2.6 5.4 4 8.4 4s6-1.4 8.4-4"/></svg></span>
-        <span class="au__word">AURORA<small>START PAGE</small></span>
-      </div>
-      <div class="au__badge"><i></i>本地优先<span>｜</span>不上传 · 不追踪</div>
-      <div class="au__acts">
-        ${themeNavPills('au__ghost')}
-        <button class="au__ghost" id="auSkin" type="button">配色 · ${escapeHtml(skinName)}</button>
-        <button class="au__ghost" id="auSettings" type="button">设置</button>
-      </div>
-    </header>
-    <main class="au__main">
-      <div class="au__hero">
-        <section class="au__left">
-          <p class="au__date"><span id="auDate">—</span><b></b><span>本地 · UTC+8</span></p>
-          <div class="au__clock"><span id="auClock">--:--</span><em id="auSec">00</em></div>
-          <h1 class="au__hello" id="auGreet">晚上好，欢迎回来。</h1>
-          <p class="au__lede">把搜索、常用站点和一点灵感，收进同一个入口。<br>页面很安静，信息很准确，剩下的时间留给重要的事。</p>
-          <form class="au__search" id="auForm" autocomplete="off">
-            <span class="au__engine" aria-hidden="true"><i></i>${escapeHtml(engine.name)}<svg viewBox="0 0 12 12"><path d="m3 4.6 3 3 3-3"/></svg></span>
-            <i class="au__div" aria-hidden="true"></i>
-            <input id="auInput" type="text" spellcheck="false" placeholder="搜索，或输入网址…" aria-label="搜索或输入网址" />
-            <kbd class="au__kbd" aria-hidden="true">Enter</kbd>
-            <button class="au__submit" type="submit" aria-label="搜索">
-              <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 15 15 5M6.6 5h8.4v8.4"/></svg>
-            </button>
-          </form>
-          <p class="au__hint"><kbd>/</kbd> 聚焦搜索 <b>·</b> 直接输入网址也能打开</p>
-        </section>
-        <aside class="au__today" aria-label="今日概览">
-          <div class="au__today-head"><span>TODAY / 今日</span><i><b></b>LIVE</i></div>
-          <div class="au__rows">
-            <div class="au__row"><span>标签</span><b data-au-hud="tabs">${state.tabs.length}</b></div>
-            <div class="au__row"><span>书签</span><b>${state.bookmarks.length}</b></div>
-            <div class="au__row"><span>历史</span><b>${state.history.length}</b></div>
-            <div class="au__row"><span>引擎</span><b>${escapeHtml(engine.name)}</b></div>
-          </div>
-          <p class="au__quote">“ 慢一点，也是在前进。 ”</p>
-        </aside>
-      </div>
-      <section class="au__quick">
-        <div class="au__quick-head">
-          <div><i>01 / QUICK ACCESS</i><h2>常用站点</h2></div>
-          <span>${cardCount} CARDS</span>
-        </div>
-        <div class="au__cards">${cards || '<p class="au__empty">还没有常用站点，在设置里加几个吧。</p>'}</div>
-      </section>
-    </main>
-    <footer class="au__foot"><span>AURORA · 本地优先</span><span>输入不上传 · 浏览不追踪</span></footer>
-  </div>`;
-}
-
-function auroraTick() {
-  const clock = document.getElementById('auClock');
-  if (!clock) return;
-  const d = new Date();
-  clock.textContent = String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
-  const secEl = document.getElementById('auSec');
-  if (secEl) secEl.textContent = String(d.getSeconds()).padStart(2, '0');
-  const dateEl = document.getElementById('auDate');
-  if (dateEl) {
-    const wk = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
-    dateEl.textContent = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · ${wk}`;
-  }
-  const greetEl = document.getElementById('auGreet');
-  if (greetEl) greetEl.textContent = auroraGreeting(d.getHours());
-}
-
-function bindAuroraStart(page) {
-  const au = page.querySelector('#auroraStart');
-  if (!au) return;
-  const form = au.querySelector('#auForm');
-  const input = au.querySelector('#auInput');
-  if (form && input) {
-    form.addEventListener('submit', (e) => {
-      e.preventDefault();
-      const raw = input.value.trim();
-      if (!raw) return;
-      const url = normalizeInput(raw);
-      if (url) navigateActiveUrl(url);
-    });
-    if (!auroraKeyBound) {
-      auroraKeyBound = true;
-      // 「/」聚焦搜索，和多数起始页一致；输入框里不重复触发
-      document.addEventListener('keydown', (e) => {
-        if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
-        if (document.documentElement.dataset.skin !== 'aurora-page') return;
-        const el = document.getElementById('auInput');
-        if (!el) return;
-        const tag = (e.target && e.target.tagName) || '';
-        if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
-        e.preventDefault();
-        el.focus();
-      });
-    }
-  }
-  au.querySelectorAll('[data-au-url]').forEach((btn) => {
-    btn.addEventListener('click', () => navigateActiveUrl(btn.dataset.auUrl));
-  });
-  au.querySelector('#auSkin')?.addEventListener('click', () => {
-    const keys = Object.keys(SKINS);
-    const idx = keys.indexOf(state.settings.skin);
-    applySkin(keys[(idx + 1) % keys.length], { save: true });
-  });
-  au.querySelector('#auSettings')?.addEventListener('click', () => openDrawer('settings'));
-  auroraTick();
-  if (auroraClockTimer) clearInterval(auroraClockTimer);
-  auroraClockTimer = setInterval(auroraTick, 1000);
-}
-
-
-/* SKIN8-JS-BEGIN */
-/* ==================== 8 套整页主题 · 页面与交互 ====================
-   与 AURORA 同一套「覆盖层」做法：8 个 .skin8-page 常驻 DOM，
-   只由 html[data-skin] 控制显示，切换不重建、不重跑粒子场。
-   每套版式独立，共用同一组 data-ts-* 事件代理。 */
-const TS_SKINS = ['swiss', 'glitch', 'ink', 'pixel', 'jelly', 'moss', 'air', 'brass'];
-let tsClockTimer = 0;
-let tsKeyBound = false;
-
-function tsSiteData(n = 6) {
-  return (Array.isArray(state.shortcuts) ? state.shortcuts : []).slice(0, n).map((s, i) => {
-    const host = hostOf(s.url);
-    return {
-      i: String(i + 1).padStart(2, '0'),
-      title: s.title || host || '未命名',
-      url: s.url,
-      host,
-      letter: letterFor(s.title || host || '?'),
-    };
-  });
-}
-
-function tsSitesSwiss(sites) {
-  return sites.map((s) => `<button class="sw8-row" type="button" data-ts-url="${escapeHtml(s.url)}">
-    <span class="sw8-idx">${s.i}</span><span class="sw8-name">${escapeHtml(s.title)}</span>
-    <span class="sw8-host">${escapeHtml(s.host)}</span><span class="sw8-arrow">↗</span></button>`).join('');
-}
-function tsSitesGlitch(sites) {
-  return sites.map((s) => `<button class="gl8-node" type="button" data-ts-url="${escapeHtml(s.url)}">
-    <span class="gl8-node-id">CH ${s.i}</span><b>${escapeHtml(s.title)}</b><small>${escapeHtml(s.host)}</small>
-    <i class="gl8-node-bar"></i></button>`).join('');
-}
-function tsSitesInk(sites) {
-  return sites.map((s) => `<button class="ik8-link" type="button" data-ts-url="${escapeHtml(s.url)}">
-    <span class="ik8-no">${s.i}</span><b>${escapeHtml(s.title)}</b><em>${escapeHtml(s.host)}</em></button>`).join('');
-}
-function tsSitesPixel(sites) {
-  return sites.map((s) => `<button class="px8-cart" type="button" data-ts-url="${escapeHtml(s.url)}">
-    <span class="px8-cart-top">${s.i}</span><b>${escapeHtml(s.title)}</b><small>${escapeHtml(s.host)}</small></button>`).join('');
-}
-function tsSitesJelly(sites) {
-  return sites.map((s, i) => `<button class="jl8-card jl8-c${(i % 3) + 1}" type="button" data-ts-url="${escapeHtml(s.url)}">
-    <span class="jl8-chip">${escapeHtml(s.letter)}</span><b>${escapeHtml(s.title)}</b>
-    <small>${escapeHtml(s.host)}</small><span class="jl8-arrow">→</span></button>`).join('');
-}
-function tsSitesMoss(sites) {
-  return sites.map((s) => `<button class="ms8-leaf" type="button" data-ts-url="${escapeHtml(s.url)}">
-    <span class="ms8-dot">${escapeHtml(s.letter)}</span><b>${escapeHtml(s.title)}</b>
-    <small>${escapeHtml(s.host)}</small></button>`).join('');
-}
-function tsSitesAir(sites) {
-  return sites.map((s) => `<button class="ar8-tile" type="button" data-ts-url="${escapeHtml(s.url)}">
-    <span class="ar8-fav">${escapeHtml(s.letter)}</span><b>${escapeHtml(s.title)}</b>
-    <small>${escapeHtml(s.host)}</small></button>`).join('');
-}
-function tsSitesBrass(sites) {
-  return sites.map((s) => `<button class="br8-coin" type="button" data-ts-url="${escapeHtml(s.url)}">
-    <span class="br8-ring"><i>${escapeHtml(s.letter)}</i></span><b>${escapeHtml(s.title)}</b>
-    <small>${escapeHtml(s.host)}</small></button>`).join('');
-}
-
-function tsPill(label, attr) {
-  return `<button class="skin8-pill" type="button" ${attr}>${label}</button>`;
-}
-
-function themeStartHtml() {
-  const sites = tsSiteData(6);
-  const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
-  const skinName = (SKINS[state.settings.skin] || SKINS.default).name;
-  const pillSkin = `<button class="skin8-pill" type="button" data-ts-skin>配色 · ${escapeHtml(skinName)}</button>`;
-  const pillNav = themeNavPills();
-  const pillSettings = `<button class="skin8-pill" type="button" data-ts-settings>设置</button>`;
-  const pillBookmarks = `<button class="skin8-pill" type="button" data-ts-bookmarks>书签</button>`;
-  const count = String(sites.length).padStart(2, '0');
-
-  return `
-  <!-- 01 · 网格宣言 -->
-  <div class="skin8-page sw8-page" data-ts="swiss">
-    <div class="sw8-grid" aria-hidden="true"></div>
-    <div class="sw8-rule" aria-hidden="true"></div>
-    <header class="sw8-top">
-      <div class="sw8-brand">MINI<span>BROWSER</span></div>
-      <div class="sw8-topmeta"><span>START PAGE</span><b>01</b><em>LOCAL ENGINE</em></div>
-      <div class="sw8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="sw8-main">
-      <aside class="sw8-index" aria-hidden="true"><span>01</span><i></i><span>08</span><em>INDEX</em></aside>
-      <section class="sw8-lead">
-        <p class="sw8-kicker">A BROWSER THAT GETS OUT OF THE WAY</p>
-        <h1>EVERYTHING<br><em>NEED,</em><br>ANSWERED.</h1>
-        <p class="sw8-sub">本地引擎先分流：直达、搜索、本地、命令、站内。答案再交到你手上。</p>
-        <div class="sw8-clock"><b data-ts-time>--:--</b><span data-ts-date>—</span></div>
-      </section>
-      <section class="sw8-searchbox">
-        <span class="sw8-no">01 / SEARCH</span>
-        <form class="sw8-form" data-ts-form autocomplete="off">
-          <input data-ts-input type="text" spellcheck="false" placeholder="输入网址，或搜索词" aria-label="搜索或输入网址">
-          <button type="submit">ENTER ↗</button>
-        </form>
-        <p class="sw8-hint">引擎 · ${escapeHtml(engine.name)} · 直接输入网址也可打开</p>
-      </section>
-      <section class="sw8-sites">
-        <header><span>02 / QUICK ACCESS</span><b>${count} ENTRIES</b></header>
-        <div class="sw8-list">${tsSitesSwiss(sites)}</div>
-      </section>
-      <div class="sw8-footnote"><span>MINI BROWSER / LOCAL FIRST</span><span>不上传 · 不追踪</span></div>
-    </main>
-  </div>
-
-  <!-- 02 · 故障频道 -->
-  <div class="skin8-page gl8-page" data-ts="glitch">
-    <div class="gl8-scan" aria-hidden="true"></div><div class="gl8-noise" aria-hidden="true"></div>
-    <header class="gl8-top">
-      <div class="gl8-logo">MINI<span>//OS</span></div>
-      <div class="gl8-live"><i></i>CH-08 · SIGNAL LOCKED</div>
-      <div class="gl8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="gl8-main">
-      <section class="gl8-left">
-        <p class="gl8-kicker">&gt; BOOT SEQUENCE COMPLETE</p>
-        <h1 class="gl8-title" data-text="CONNECT TO THE WEB">CONNECT<br>TO THE<br>WEB<span class="gl8-caret">_</span></h1>
-        <p class="gl8-sub">本地引擎 · 零上传 · 5 种分流。信号只在这台机器上解码。</p>
-        <form class="gl8-form" data-ts-form autocomplete="off">
-          <span class="gl8-prompt">$</span>
-          <input data-ts-input type="text" spellcheck="false" placeholder="输入命令 / 网址 / 关键词" aria-label="搜索或输入网址">
-          <button type="submit">EXEC</button>
-        </form>
-        <p class="gl8-hint">[ / ] FOCUS · [ENTER] EXECUTE · ENGINE: ${escapeHtml(engine.name).toUpperCase()}</p>
-      </section>
-      <aside class="gl8-side">
-        <div class="gl8-stat"><span>SIGNAL</span><b>98.2%</b><i><u></u></i></div>
-        <div class="gl8-readout">
-          <div><span>TABS</span><b data-ts-hud="tabs">${state.tabs.length}</b></div>
-          <div><span>BOOKMARKS</span><b>${state.bookmarks.length}</b></div>
-          <div><span>HISTORY</span><b>${state.history.length}</b></div>
-          <div><span>ENGINE</span><b>${escapeHtml(engine.name)}</b></div>
-        </div>
-        <div class="gl8-log"><p>&gt; local engine online</p><p>&gt; telemetry: none</p><p>&gt; awaiting input<span class="gl8-blink">_</span></p></div>
-      </aside>
-    </main>
-    <section class="gl8-nodes">
-      <header><span>CHANNEL INDEX</span><b>${count} NODES</b></header>
-      <div class="gl8-nodegrid">${tsSitesGlitch(sites)}</div>
-    </section>
-    <footer class="gl8-foot"><span>GLITCH CHANNEL · LOCAL FIRST</span><span>NO TRACKING / NO UPLOAD</span></footer>
-  </div>
-
-  <!-- 03 · 留白帖 -->
-  <div class="skin8-page ik8-page" data-ts="ink">
-    <div class="ik8-wash" aria-hidden="true"></div><div class="ik8-grain" aria-hidden="true"></div>
-    <header class="ik8-top">
-      <div class="ik8-brand">留白帖<small>BLANK SCROLL</small></div>
-      <div class="ik8-season">二〇二六 · 冬</div>
-      <div class="ik8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="ik8-main">
-      <div class="ik8-vertical" aria-hidden="true">留白</div>
-      <section class="ik8-lead">
-        <p class="ik8-kicker">MINI BROWSER · 本地优先</p>
-        <h1>留白，<br><em>才能看见。</em></h1>
-        <p class="ik8-sub">把噪音关在纸外。搜索、书签与历史，都只留在这台机器上。</p>
-      </section>
-      <div class="ik8-searchwrap">
-        <form class="ik8-form" data-ts-form autocomplete="off">
-          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或写下网址" aria-label="搜索或输入网址">
-          <button type="submit">搜</button>
-        </form>
-        <span class="ik8-seal" aria-hidden="true">印</span>
-      </div>
-      <div class="ik8-links">${tsSitesInk(sites)}</div>
-      <aside class="ik8-note">
-        <b data-ts-time>--:--</b><span data-ts-date>—</span>
-        <p>“ 少一点，反而更清楚。 ”</p>
-        <small>引擎 · ${escapeHtml(engine.name)}</small>
-      </aside>
-    </main>
-    <footer class="ik8-foot"><span>BLANK SCROLL · 只留白，不留痕</span><span>本机处理 · 零上传</span></footer>
-  </div>
-
-  <!-- 04 · 像素驿站 -->
-  <div class="skin8-page px8-page" data-ts="pixel">
-    <div class="px8-grid" aria-hidden="true"></div>
-    <header class="px8-top">
-      <div class="px8-logo">PIXEL DEPOT</div>
-      <div class="px8-live">&#9679; ONLINE</div>
-      <div class="px8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="px8-main">
-      <div class="px8-crt">
-        <div class="px8-bezel">
-          <div class="px8-screen">
-            <div class="px8-scan" aria-hidden="true"></div>
-            <p class="px8-kicker">MINI-OS / INSERT COIN</p>
-            <h1>PRESS START<br>TO BROWSE</h1>
-            <form class="px8-form" data-ts-form autocomplete="off">
-              <span>&gt;</span><input data-ts-input type="text" spellcheck="false" placeholder="TYPE URL OR QUERY" aria-label="搜索或输入网址"><button type="submit">GO</button>
-            </form>
-            <div class="px8-menu"><p>1 PLAYER · LOCAL ENGINE</p><p>2 PLAYER · PRIVATE WINDOW</p><p>HI-SCORE 000000</p></div>
-            <div class="px8-status"><span>TABS <b data-ts-hud="tabs">${state.tabs.length}</b></span><span>BOOKMARKS ${state.bookmarks.length}</span><span>HISTORY ${state.history.length}</span></div>
-          </div>
-        </div>
-        <p class="px8-crtcap">640 × 360 · CRT SAFE AREA</p>
-      </div>
-      <section class="px8-carts">
-        <header><span>SELECT CARTRIDGE</span><b>${count}</b></header>
-        <div class="px8-cartgrid">${tsSitesPixel(sites)}</div>
-      </section>
-    </main>
-    <footer class="px8-foot"><span>PIXEL DEPOT · 8-BIT LOCAL</span><span>NO CLOUD / NO SAVE STATE</span></footer>
-  </div>
-
-  <!-- 05 · 果冻泳池 -->
-  <div class="skin8-page jl8-page" data-ts="jelly">
-    <div class="jl8-shapes" aria-hidden="true">
-      <span class="jl8-shape jl8-s1"></span><span class="jl8-shape jl8-s2"></span>
-      <span class="jl8-shape jl8-s3"></span><span class="jl8-shape jl8-s4"></span>
-      <svg class="jl8-squiggle" viewBox="0 0 120 60"><path d="M4 40c12-34 22 18 34-8s22 26 34 0 22 14 34-14 14-2 10-12"/></svg>
-    </div>
-    <header class="jl8-top">
-      <div class="jl8-brand"><span>JELLY</span> POOL</div>
-      <div class="jl8-tag">MINI® / SOFT EDITION</div>
-      <div class="jl8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="jl8-main">
-      <section class="jl8-hero"><span class="jl8-sticker">MINI®</span><h1>JELLY<br>POOL</h1><p>搜索是甜的，颜色是亮的，数据是自己的。</p></section>
-      <form class="jl8-form" data-ts-form autocomplete="off">
-        <input data-ts-input type="text" spellcheck="false" placeholder="搜点什么，甜一点" aria-label="搜索或输入网址">
-        <button type="submit">GO</button>
-      </form>
-      <div class="jl8-note"><span data-ts-time>--:--</span><span data-ts-date>—</span><small>ENGINE · ${escapeHtml(engine.name)}</small></div>
-      <section class="jl8-cards">${tsSitesJelly(sites)}</section>
-    </main>
-    <footer class="jl8-foot"><span>JELLY POOL · LOCAL FIRST</span><span>SOFT / BRIGHT / YOURS</span></footer>
-  </div>
-
-  <!-- 06 · 苔原呼吸 -->
-  <div class="skin8-page ms8-page" data-ts="moss">
-    <div class="ms8-fog" aria-hidden="true"><i></i><i></i></div>
-    <header class="ms8-top">
-      <div class="ms8-brand"><span class="ms8-mark"></span>MOSS BREATH</div>
-      <div class="ms8-season">GROW SLOW / STAY LOCAL</div>
-      <div class="ms8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="ms8-main">
-      <section class="ms8-orbwrap"><div class="ms8-orb">
-        <span class="ms8-kicker">TAKE A DEEP BREATH</span>
-        <h1>苔原<br><em>呼吸</em></h1>
-        <p>让页面慢下来。搜索、站点与历史，像苔藓一样只长在本机。</p>
-        <form class="ms8-form" data-ts-form autocomplete="off">
-          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址"><button type="submit">→</button>
-        </form>
-        <div class="ms8-readout"><span>标签 <b data-ts-hud="tabs">${state.tabs.length}</b></span><span>书签 <b>${state.bookmarks.length}</b></span><span>历史 <b>${state.history.length}</b></span></div>
-      </div></section>
-      <aside class="ms8-side"><b data-ts-time>--:--</b><span data-ts-date>—</span><p>“ 慢一点，也是在前进。 ”</p><small>ENGINE · ${escapeHtml(engine.name)}</small></aside>
-      <section class="ms8-sites"><header><span>QUIET LINKS</span><b>${count}</b></header><div class="ms8-leaves">${tsSitesMoss(sites)}</div></section>
-    </main>
-    <footer class="ms8-foot"><span>MOSS BREATH · 本地优先</span><span>不采集 · 不外发</span></footer>
-  </div>
-
-  <!-- 07 · 空气层 -->
-  <div class="skin8-page ar8-page" data-ts="air">
-    <div class="ar8-bg" aria-hidden="true"><i class="ar8-sheet ar8-s1"></i><i class="ar8-sheet ar8-s2"></i><i class="ar8-sheet ar8-s3"></i><i class="ar8-orb"></i></div>
-    <header class="ar8-top">
-      <div class="ar8-brand">AIR LAYERS<small>SYSTEM ADAPTIVE</small></div>
-      <div class="ar8-topmeta">GLASS / LIGHT / LOCAL</div>
-      <div class="ar8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="ar8-main">
-      <section class="ar8-card">
-        <div class="ar8-clock"><b data-ts-time>--:--</b><span data-ts-date>—</span></div>
-        <p class="ar8-kicker">A CALMER SURFACE FOR THE WEB</p>
-        <h1>空气层</h1>
-        <p>把界面做成一层薄玻璃：背景透出来，内容浮上来，数据留在本机。</p>
-        <form class="ar8-form" data-ts-form autocomplete="off"><input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址"><button type="submit">→</button></form>
-        <div class="ar8-meta"><span>引擎 · ${escapeHtml(engine.name)}</span><span>标签 · <b data-ts-hud="tabs">${state.tabs.length}</b></span><span>跟随系统明暗</span></div>
-      </section>
-      <section class="ar8-tiles">${tsSitesAir(sites)}</section>
-      <aside class="ar8-note"><span>LOCAL FIRST</span><p>输入不上传，浏览不追踪。系统切换浅色 / 深色时，这一页会自己跟上。</p></aside>
-    </main>
-    <footer class="ar8-foot"><span>AIR LAYERS · 本地优先</span><span>GLASS / ADAPTIVE / PRIVATE</span></footer>
-  </div>
-
-  <!-- 08 · 黄铜弥撒 -->
-  <div class="skin8-page br8-page" data-ts="brass">
-    <div class="br8-vignette" aria-hidden="true"></div>
-    <i class="br8-gear br8-g1" aria-hidden="true"></i><i class="br8-gear br8-g2" aria-hidden="true"></i>
-    <i class="br8-gear br8-g3" aria-hidden="true"></i><i class="br8-gear br8-g4" aria-hidden="true"></i>
-    <header class="br8-top">
-      <div class="br8-brand">BRASS MASS<small>ORDO LOCALIS</small></div>
-      <div class="br8-topmeta">ANNO MMXXVI · CANDLELIGHT</div>
-      <div class="br8-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="br8-main">
-      <section class="br8-altar"><div class="br8-arch">
-        <span class="br8-kicker">MINI BROWSER · 本机圣所</span>
-        <h1>BRASS<br><em>MASS</em></h1>
-        <p>在烛光与黄铜之间打开网页。所有输入只留在本机。</p>
-        <form class="br8-form" data-ts-form autocomplete="off"><input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址"><button type="submit">→</button></form>
-        <div class="br8-meta"><span>ENGINE · ${escapeHtml(engine.name)}</span><span>TABS · <b data-ts-hud="tabs">${state.tabs.length}</b></span></div>
-      </div></section>
-      <section class="br8-coins"><header><span>RELIQUARY</span><b>${count}</b></header><div class="br8-coingrid">${tsSitesBrass(sites)}</div></section>
-      <aside class="br8-side"><b data-ts-time>--:--</b><span data-ts-date>—</span><p>“ 光在铜上，路在本机。 ”</p></aside>
-    </main>
-    <footer class="br8-foot"><span>BRASS MASS · LOCAL FIRST</span><span>NO UPLOAD / NO TRACE</span></footer>
-  </div>`;
-}
-
-function tsGreeting(h) {
-  if (h < 5) return '夜深了，早点休息。';
-  if (h < 9) return '早上好，慢慢开始。';
-  if (h < 12) return '上午好，先做重要的事。';
-  if (h < 14) return '中午好，记得歇一会儿。';
-  if (h < 19) return '下午好，继续推进。';
-  if (h < 23) return '晚上好，收一收今天。';
-  return '夜深了，早点休息。';
-}
-
-function themeTick() {
-  const d = new Date();
-  const hh = String(d.getHours()).padStart(2, '0');
-  const mm = String(d.getMinutes()).padStart(2, '0');
-  const wk = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'][d.getDay()];
-  const date = `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · ${wk}`;
-  for (const el of document.querySelectorAll('[data-ts-time]')) {
-    if (el.textContent !== `${hh}:${mm}`) el.textContent = `${hh}:${mm}`;
-  }
-  for (const el of document.querySelectorAll('[data-ts-date]')) {
-    if (el.textContent !== date) el.textContent = date;
-  }
-  for (const el of document.querySelectorAll('[data-ts-greet]')) {
-    const next = tsGreeting(d.getHours());
-    if (el.textContent !== next) el.textContent = next;
-  }
-}
-
-function bindThemeStarts(page) {
-  if (!page.querySelector('.skin8-page')) return;
-  if (!page.dataset.tsBound) {
-    page.dataset.tsBound = '1';
-  page.addEventListener('submit', (e) => {
-    const form = e.target.closest('[data-ts-form]');
-    if (!form) return;
-    e.preventDefault();
-    const input = form.querySelector('[data-ts-input]');
-    const raw = (input && input.value || '').trim();
-    if (!raw) return;
-    const url = normalizeInput(raw);
-    if (url) navigateActiveUrl(url);
-  });
-  page.addEventListener('click', (e) => {
-    const card = e.target.closest('[data-ts-url]');
-    if (card) {
-      navigateActiveUrl(card.dataset.tsUrl);
-      return;
-    }
-    // 整页主题的「AI 模式 / 工作台 / 默认主页」：先退出整页皮肤露出常规起始页，再切视图。
-    // 不退出皮肤的话，这些 pane 整块被 CSS 隐藏，applyStartView 切了也看不见。
-    const viewNav = e.target.closest('[data-ts-view]');
-    if (viewNav) {
-      const dst = viewNav.dataset.tsView;
-      if (state.settings.skin !== 'default') applySkin('default', { save: true });
-      if (dst === 'ai' || dst === 'workbench') applyStartView(dst, true);
-      // home：只退出整页皮肤，保留当前视图（模式切换条与深浅开关随之恢复可见）
-      return;
-    }
-    const btn = e.target.closest('[data-ts-skin],[data-ts-settings],[data-ts-bookmarks],[data-ts-history]');
-    if (!btn) return;
-    if (btn.hasAttribute('data-ts-skin')) {
-      const keys = Object.keys(SKINS);
-      const idx = keys.indexOf(state.settings.skin);
-      applySkin(keys[(idx + 1) % keys.length], { save: true });
-    } else if (btn.hasAttribute('data-ts-settings')) {
-      openDrawer('settings');
-    } else if (btn.hasAttribute('data-ts-bookmarks')) {
-      openDrawer('bookmarks');
-    } else if (btn.hasAttribute('data-ts-history')) {
-      openDrawer('history');
-    }
-  });
-  }
-  if (!tsKeyBound) {
-    tsKeyBound = true;
-    document.addEventListener('keydown', (e) => {
-      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (!TS_SKINS.includes(state.settings.skin)) return;
-      const pane = document.querySelector(`.skin8-page[data-ts="${state.settings.skin}"]`);
-      if (!pane) return;
-      const el = pane.querySelector('[data-ts-input]');
-      if (!el) return;
-      const tag = (e.target && e.target.tagName) || '';
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || (e.target && e.target.isContentEditable)) return;
-      e.preventDefault();
-      el.focus();
-    });
-  }
-  themeTick();
-  if (tsClockTimer) clearInterval(tsClockTimer);
-  tsClockTimer = setInterval(themeTick, 30000);
-}
-
-/* SKIN8-JS-END */
-
-/* SKIN6-JS-BEGIN */
-/* ==================== 6 套二次元主题 · SKIN6 ====================
-   与 SKIN8 同一套覆盖层机制：6 个 .skin8-page.an6-page 常驻 DOM，
-   由 html[data-skin] 控制显示；切换只改显示，不重建页面。
-   新增键追加到 TS_SKINS，复用已有的 data-ts-* 事件代理。 */
-for (const key of ['star', 'neonfox', 'magiclib', 'deepsea', 'sakura', 'pixelpub']) {
-  if (!TS_SKINS.includes(key)) TS_SKINS.push(key);
-}
-
-function an6Sites(sites, cls) {
-  return sites.map((s, i) => `<button class="an6-site ${cls}" type="button" data-ts-url="${escapeHtml(s.url)}">
-    <span class="an6-site-badge">${escapeHtml(s.letter)}</span>
-    <span class="an6-site-copy"><b>${escapeHtml(s.title)}</b><small>${escapeHtml(s.host)}</small></span>
-    <span class="an6-site-no">${s.i}</span></button>`).join('');
-}
-
-function bindAn6Pointer() {
-  if (window.__an6PointerBound) return;
-  window.__an6PointerBound = true;
-  document.addEventListener('pointermove', (ev) => {
-    const page = document.querySelector('.sk6-page');
-    if (!page || !page.offsetParent) return;
-    const r = page.getBoundingClientRect();
-    const nx = (ev.clientX - r.left) / Math.max(1, r.width);
-    const ny = (ev.clientY - r.top) / Math.max(1, r.height);
-    page.style.setProperty('--sk6-mx', `${(nx - 0.5) * 12}px`);
-    page.style.setProperty('--sk6-my', `${(ny - 0.5) * 8}px`);
-  }, { passive: true });
-}
-
-function themeStartHtml6() {
-  bindAn6Pointer();
-  const sites = tsSiteData(6);
-  const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
-  const skinName = (SKINS[state.settings.skin] || SKINS.default).name;
-  const pillSkin = `<button class="skin8-pill" type="button" data-ts-skin>配色 · ${escapeHtml(skinName)}</button>`;
-  const pillNav = themeNavPills();
-  const pillSettings = `<button class="skin8-pill" type="button" data-ts-settings>设置</button>`;
-  const pillBookmarks = `<button class="skin8-pill" type="button" data-ts-bookmarks>书签</button>`;
-  const count = String(sites.length).padStart(2, '0');
-  const sitesStar = an6Sites(sites, 'st6-site');
-  const sitesNeon = an6Sites(sites, 'nf6-site');
-  const sitesMagic = an6Sites(sites, 'mg6-site');
-  const sitesDeep = an6Sites(sites, 'ds6-site');
-  const sitesSakura = an6Sites(sites, 'sk6-site');
-  const sitesPixel = an6Sites(sites, 'pg6-site');
-
-  return `
-  <!-- 09 · 星轨观测站 -->
-  <div class="skin8-page an6-page st6-page" data-ts="star">
-    <div class="an6-bg st6-bg" aria-hidden="true"></div>
-    <div class="an6-veil st6-veil" aria-hidden="true"></div>
-    <div class="st6-stars" aria-hidden="true"></div>
-    <header class="an6-top">
-      <div class="an6-brand st6-brand"><i class="an6-mark st6-mark"></i><b>STAR ORBIT</b><small>星轨观测站</small></div>
-      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="an6-main st6-main">
-      <section class="an6-copy st6-copy">
-        <p class="an6-kicker">CONSTRUCTIVIST ORBIT / LOCAL FIRST</p>
-        <h1 class="an6-title st6-title">星轨<br><em>观测站</em></h1>
-        <p class="an6-sub">把噪音留在观测台外。搜索、书签与历史，只在这台机器上发光。</p>
-        <form class="an6-form st6-form" data-ts-form autocomplete="off">
-          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址">
-          <button type="submit">观测 →</button>
-        </form>
-        <div class="an6-meta st6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name).toUpperCase()}</span></div>
-        <section class="an6-siteblock">
-          <header class="an6-sitehead"><span>ORBIT INDEX</span><b>${count}</b></header>
-          <div class="an6-sites">${sitesStar}</div>
-        </section>
-      </section>
-    </main>
-    <footer class="an6-foot"><span>STAR ORBIT · 本地优先</span><span>NO TRACKING / NO UPLOAD</span></footer>
-  </div>
-
-  <!-- 10 · 霓虹神狐 -->
-  <div class="skin8-page an6-page nf6-page" data-ts="neonfox">
-    <div class="an6-bg nf6-bg" aria-hidden="true"></div>
-    <div class="an6-veil nf6-veil" aria-hidden="true"></div>
-    <div class="nf6-rain" aria-hidden="true"></div>
-    <header class="an6-top">
-      <div class="an6-brand nf6-brand"><i class="an6-mark nf6-mark"></i><b>NEON FOX</b><small>霓虹神狐</small></div>
-      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="an6-main nf6-main">
-      <section class="an6-copy nf6-copy">
-        <p class="an6-kicker">ART DECO NEON / SIGNAL OPEN</p>
-        <h1 class="an6-title nf6-title">霓虹<br><em>神狐</em></h1>
-        <p class="an6-sub">雨落在赛博鸟居上。输入只在本机解码，不留下香火以外的痕迹。</p>
-        <form class="an6-form nf6-form" data-ts-form autocomplete="off">
-          <span class="nf6-prompt">&gt;_</span>
-          <input data-ts-input type="text" spellcheck="false" placeholder="输入网址 / 关键词" aria-label="搜索或输入网址">
-          <button type="submit">ENTER</button>
-        </form>
-        <div class="an6-meta nf6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name).toUpperCase()}</span></div>
-        <section class="an6-siteblock">
-          <header class="an6-sitehead"><span>TORII NODES</span><b>${count}</b></header>
-          <div class="an6-sites">${sitesNeon}</div>
-        </section>
-      </section>
-    </main>
-    <footer class="an6-foot"><span>NEON FOX · LOCAL SHRINE</span><span>NO TRACE / NO UPLOAD</span></footer>
-  </div>
-
-  <!-- 11 · 魔法书库 -->
-  <div class="skin8-page an6-page mg6-page" data-ts="magiclib">
-    <div class="an6-bg mg6-bg" aria-hidden="true"></div>
-    <div class="an6-veil mg6-veil" aria-hidden="true"></div>
-    <div class="mg6-dust" aria-hidden="true"></div>
-    <header class="an6-top">
-      <div class="an6-brand mg6-brand"><i class="an6-mark mg6-mark"></i><b>ARCANE LIBRARY</b><small>魔法书库</small></div>
-      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="an6-main mg6-main">
-      <section class="mg6-card">
-        <p class="an6-kicker">ART NOUVEAU / OPEN ARCHIVE</p>
-        <h1 class="an6-title mg6-title">魔法<br><em>书库</em></h1>
-        <p class="an6-sub">每一页都是一本会漂浮的书。搜索、笔记与历史，只落在本机书桌上。</p>
-        <form class="an6-form mg6-form" data-ts-form autocomplete="off">
-          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或写下网址" aria-label="搜索或输入网址">
-          <button type="submit">翻阅 →</button>
-        </form>
-        <div class="an6-meta mg6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name).toUpperCase()}</span></div>
-        <section class="an6-siteblock">
-          <header class="an6-sitehead"><span>BOOK SPINES</span><b>${count}</b></header>
-          <div class="an6-sites">${sitesMagic}</div>
-        </section>
-      </section>
-    </main>
-    <footer class="an6-foot"><span>ARCANE LIBRARY · 本地优先</span><span>NO CLOUD / NO TRACE</span></footer>
-  </div>
-
-  <!-- 12 · 深海回声 -->
-  <div class="skin8-page an6-page ds6-page" data-ts="deepsea">
-    <div class="an6-bg ds6-bg" aria-hidden="true"></div>
-    <div class="an6-veil ds6-veil" aria-hidden="true"></div>
-    <div class="ds6-bubbles" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <header class="an6-top">
-      <div class="an6-brand ds6-brand"><i class="an6-mark ds6-mark"></i><b>DEEP ECHO</b><small>深海回声</small></div>
-      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="an6-main ds6-main">
-      <section class="ds6-card">
-        <p class="an6-kicker">UKIYO-E TIDE / SLOW SIGNAL</p>
-        <h1 class="an6-title ds6-title">深海<br><em>回声</em></h1>
-        <p class="an6-sub">让页面沉进一层蓝。搜索像气泡上升，数据只留在本机水面之下。</p>
-        <form class="an6-form ds6-form" data-ts-form autocomplete="off">
-          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址">
-          <button type="submit">下潜 →</button>
-        </form>
-        <div class="an6-meta ds6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name).toUpperCase()}</span></div>
-        <section class="an6-siteblock">
-          <header class="an6-sitehead"><span>TIDE LINKS</span><b>${count}</b></header>
-          <div class="an6-sites">${sitesDeep}</div>
-        </section>
-      </section>
-    </main>
-    <footer class="an6-foot"><span>DEEP ECHO · 本地优先</span><span>NO TRACKING / NO UPLOAD</span></footer>
-  </div>
-
-  <!-- 13 · 樱花通学路 -->
-  <div class="skin8-page an6-page sk6-page" data-ts="sakura">
-    <div class="an6-bg sk6-bg" aria-hidden="true"></div>
-    <div class="an6-veil sk6-veil" aria-hidden="true"></div>
-    <div class="sk6-spot" aria-hidden="true"></div>
-    <div class="sk6-petals" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-    <header class="an6-top">
-      <div class="an6-brand sk6-brand"><i class="an6-mark sk6-mark"></i><b>SAKURA WALK</b><small>樱花通学路</small></div>
-      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="an6-main sk6-main">
-      <section class="an6-copy sk6-copy">
-        <p class="an6-kicker">IMPRESSION / SPRING LIGHT</p>
-        <h1 class="an6-title sk6-title">樱花<br><em>通学路</em></h1>
-        <p class="an6-sub">清晨的第一班电车还没到。搜索与站点，像书包一样只背在自己身上。</p>
-        <form class="an6-form sk6-form" data-ts-form autocomplete="off">
-          <input data-ts-input type="text" spellcheck="false" placeholder="搜索，或输入网址" aria-label="搜索或输入网址">
-          <button type="submit">出发 →</button>
-        </form>
-        <div class="an6-meta sk6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name)}</span></div>
-        <section class="an6-siteblock">
-          <header class="an6-sitehead"><span>AFTER SCHOOL</span><b>${count}</b></header>
-          <div class="an6-sites">${sitesSakura}</div>
-        </section>
-      </section>
-    </main>
-    <footer class="an6-foot"><span>SAKURA WALK · 本地优先</span><span>NO TRACKING / NO UPLOAD</span></footer>
-  </div>
-
-  <!-- 14 · 像素勇者酒馆 -->
-  <div class="skin8-page an6-page pg6-page" data-ts="pixelpub">
-    <div class="an6-bg pg6-bg" aria-hidden="true"></div>
-    <div class="an6-veil pg6-veil" aria-hidden="true"></div>
-    <div class="pg6-scan" aria-hidden="true"></div>
-    <header class="an6-top">
-      <div class="an6-brand pg6-brand"><i class="an6-mark pg6-mark"></i><b>PIXEL GUILD</b><small>像素勇者酒馆</small></div>
-      <div class="an6-actions">${pillNav}${pillBookmarks}${pillSkin}${pillSettings}</div>
-    </header>
-    <main class="an6-main pg6-main">
-      <section class="pg6-panel">
-        <p class="an6-kicker">PIXEL PRINT / LOCAL SAVE</p>
-        <h1 class="an6-title pg6-title">像素勇者<br><em>酒馆</em></h1>
-        <p class="an6-sub">接一个任务，打开一个页面。所有进度只写在这台机器的存档里。</p>
-        <form class="an6-form pg6-form" data-ts-form autocomplete="off">
-          <span class="pg6-prompt">&gt;</span>
-          <input data-ts-input type="text" spellcheck="false" placeholder="输入网址 / 关键词" aria-label="搜索或输入网址">
-          <button type="submit">START</button>
-        </form>
-        <div class="an6-meta pg6-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name).toUpperCase()}</span></div>
-        <section class="an6-siteblock">
-          <header class="an6-sitehead"><span>QUEST LOG</span><b>${count}</b></header>
-          <div class="an6-sites">${sitesPixel}</div>
-        </section>
-      </section>
-    </main>
-    <footer class="an6-foot"><span>PIXEL GUILD · LOCAL SAVE</span><span>NO CLOUD / NO TRACE</span></footer>
-  </div>`;
-}
-/* SKIN6-JS-END */
-
-/* UI10-JS-BEGIN · 10 套设计语言主题 · 纯 CSS/矢量页面，零位图 */
-const UI10_SKINS = [
-  'bento', 'glass', 'ainative', 'brutal', 'clay',
-  'materialyou', 'spatial', 'editorial', 'neon', 'motion'
-];
-for (const key of UI10_SKINS) {
-  if (!TS_SKINS.includes(key)) TS_SKINS.push(key);
-}
-
-function u10SiteList(sites, cls = '') {
-  return sites.map((s) => `<button class="u10-site ${cls}" type="button" data-ts-url="${escapeHtml(s.url)}">
-    <span class="u10-site-no">${s.i}</span>
-    <span class="u10-site-letter">${escapeHtml(s.letter)}</span>
-    <span class="u10-site-copy"><b>${escapeHtml(s.title)}</b><small>${escapeHtml(s.host)}</small></span>
-    <span class="u10-site-go">→</span>
-  </button>`).join('');
-}
-
-function u10Form(action, placeholder, cls = '') {
-  return `<form class="u10-form ${cls}" data-ts-form autocomplete="off">
-    <input data-ts-input type="text" spellcheck="false" placeholder="${placeholder}" aria-label="搜索或输入网址">
-    <button type="submit">${action}</button>
-  </form>`;
-}
-
-function u10Head(brand, cn, pillBookmarks, pillSkin, pillSettings, extraClass = '') {
-  return `<header class="an6-top u10-top ${extraClass}">
-    <div class="an6-brand u10-brand"><i class="an6-mark u10-mark"></i><b>${brand}</b><small>${cn}</small></div>
-    <div class="an6-actions">${themeNavPills()}${pillBookmarks}${pillSkin}${pillSettings}</div>
-  </header>`;
-}
-
-function themeStartHtml10() {
-  const sites = tsSiteData(6);
-  const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
-  const skinName = (SKINS[state.settings.skin] || SKINS.default).name;
-  const pillSkin = `<button class="skin8-pill" type="button" data-ts-skin>配色 · ${escapeHtml(skinName)}</button>`;
-  const pillSettings = `<button class="skin8-pill" type="button" data-ts-settings>设置</button>`;
-  const pillBookmarks = `<button class="skin8-pill" type="button" data-ts-bookmarks>书签</button>`;
-  const count = String(sites.length).padStart(2, '0');
-  const clock = `<div class="u10-meta"><span data-ts-time>--:--</span><span data-ts-date>—</span><span>ENGINE · ${escapeHtml(engine.name)}</span></div>`;
-  const siteClass = 'u10-generic-site';
-
-  const bento = `<div class="skin8-page an6-page u10-page u10-bento" data-ts="bento">
-    <div class="an6-bg u10-bg u10-bento-bg" aria-hidden="true"></div>
-    ${u10Head('BENTO / OS', '便当盒', pillBookmarks, pillSkin, pillSettings)}
-    <main class="an6-main u10-main u10-bento-main">
-      <div class="u10-bento-grid">
-        <article class="u10-bento-card u10-bento-hero">
-          <p class="u10-kicker">BENTO GRID / AREA = PRIORITY</p>
-          <h1 class="u10-title u10-bento-title">便当<br><em>工作台</em></h1>
-          <p class="u10-sub">卡片面积就是优先级。搜索占最大格，常用站点占次格，状态只留一条。</p>
-          ${u10Form('查找 →', '搜索，或输入网址', 'u10-bento-form')}
-          ${clock}
-        </article>
-        <article class="u10-bento-card u10-bento-stat"><span>THEMES</span><b>29</b><small>本地主题</small></article>
-        <article class="u10-bento-card u10-bento-stat u10-bento-stat-b"><span>NODES</span><b>${count}</b><small>快捷入口</small></article>
-        <article class="u10-bento-card u10-bento-sites">
-          <header class="u10-card-head"><span>QUICK TILES</span><b>${count}</b></header>
-          <div class="u10-bento-sitegrid">${u10SiteList(sites, 'u10-bento-site')}</div>
-        </article>
-        <article class="u10-bento-card u10-bento-note"><span>LOCAL FIRST</span><b>0 上传</b><small>历史与书签只留本机</small></article>
-        <article class="u10-bento-card u10-bento-note u10-bento-note-b"><span>GRID</span><b>12 COL</b><small>8px 间距 / 6px 圆角</small></article>
-      </div>
-    </main>
-    <footer class="an6-foot u10-foot"><span>BENTO / OS · 便当盒</span><span>LAYOUT BY AREA / NO CLOUD</span></footer>
-  </div>`;
-
-  const glass = `<div class="skin8-page an6-page u10-page u10-glass" data-ts="glass">
-    <div class="an6-bg u10-bg u10-glass-bg" aria-hidden="true"></div>
-    <div class="u10-glass-aura" aria-hidden="true"><i></i><i></i><i></i></div>
-    ${u10Head('GLASS / LAYER', '玻璃拟态', pillBookmarks, pillSkin, pillSettings)}
-    <main class="an6-main u10-main u10-glass-main">
-      <section class="u10-glass-panel">
-        <p class="u10-kicker">FROSTED LAYER / LIGHT DEPTH</p>
-        <h1 class="u10-title">玻璃<br><em>拟态</em></h1>
-        <p class="u10-sub">一层雾面、一层折射、一层细边。背景永远在动，前景永远可读。</p>
-        ${u10Form('穿透 →', '搜索，或输入网址', 'u10-glass-form')}
-        ${clock}
-      </section>
-      <aside class="u10-glass-dock">
-        <header class="u10-card-head"><span>LAYER / 02</span><b>${count}</b></header>
-        <div class="u10-glass-sites">${u10SiteList(sites, 'u10-glass-site')}</div>
-      </aside>
-    </main>
-    <footer class="an6-foot u10-foot"><span>GLASS / LAYER · 玻璃拟态</span><span>BLUR 22PX / BORDER 1PX</span></footer>
-  </div>`;
-
-  const ainative = `<div class="skin8-page an6-page u10-page u10-ai" data-ts="ainative">
-    <div class="an6-bg u10-bg u10-ai-bg" aria-hidden="true"></div>
-    ${u10Head('INTENT / LOCAL', 'AI 原生', pillBookmarks, pillSkin, pillSettings)}
-    <main class="an6-main u10-main u10-ai-main">
-      <section class="u10-ai-thread">
-        <article class="u10-ai-msg u10-ai-assistant"><span>INTENT</span><p>今天想找什么？直接说一句，界面会把结果排成卡片。</p></article>
-        <article class="u10-ai-msg u10-ai-user"><span>YOU</span><p>“把常用站点整理成一张工作台。”</p></article>
-        <article class="u10-ai-result">
-          <header><span>RESULT / 01</span><b>${count} CARDS</b></header>
-          <h1 class="u10-title u10-ai-title">意图<br><em>工作台</em></h1>
-          <p class="u10-sub">输入框就是主界面。下面的卡片是这次意图的可视结果，不是聊天气泡的堆叠。</p>
-          ${u10Form('发送 ↵', '说一句，或输入网址', 'u10-ai-form')}
-          <div class="u10-ai-chips"><button type="button">整理书签</button><button type="button">继续上次</button><button type="button">本地搜索</button></div>
-          ${clock}
-        </article>
-      </section>
-      <aside class="u10-ai-rail">
-        <header class="u10-card-head"><span>SUGGESTED</span><b>${count}</b></header>
-        <div class="u10-ai-sites">${u10SiteList(sites, 'u10-ai-site')}</div>
-      </aside>
-    </main>
-    <footer class="an6-foot u10-foot"><span>INTENT / LOCAL · AI 原生</span><span>PROMPT → CARD / NO CLOUD</span></footer>
-  </div>`;
-
-  const brutal = `<div class="skin8-page an6-page u10-page u10-brutal" data-ts="brutal">
-    <div class="an6-bg u10-bg u10-brutal-bg" aria-hidden="true"></div>
-    ${u10Head('RAW / UI', '新粗野', pillBookmarks, pillSkin, pillSettings)}
-    <main class="an6-main u10-main u10-brutal-main">
-      <section class="u10-brutal-left">
-        <p class="u10-kicker">NO GRADIENT / NO GLASS / NO EXCUSE</p>
-        <h1 class="u10-title u10-brutal-title">粗野<br><em>但好用</em></h1>
-        <p class="u10-brutal-note">3px 黑边、8px 硬阴影、直给排版。所有按钮都落在同一个 32px 栅格上。</p>
-        <div class="u10-brutal-stamp">UI<br>10</div>
-      </section>
-      <section class="u10-brutal-box">
-        <div class="u10-brutal-label">INPUT / TERMINAL</div>
-        ${u10Form('GO →', '输入网址 / 关键词', 'u10-brutal-form')}
-        ${clock}
-      </section>
-      <section class="u10-brutal-sites">
-        <header class="u10-card-head"><span>INDEX / ${count}</span><b>LOCAL</b></header>
-        <div class="u10-brutal-grid">${u10SiteList(sites, 'u10-brutal-site')}</div>
-      </section>
-    </main>
-    <footer class="an6-foot u10-foot"><span>RAW / UI · 新粗野</span><span>BORDER 3PX / SHADOW 8PX</span></footer>
-  </div>`;
-
-  const clay = `<div class="skin8-page an6-page u10-page u10-clay" data-ts="clay">
-    <div class="an6-bg u10-bg u10-clay-bg" aria-hidden="true"></div>
-    <div class="u10-clay-shapes" aria-hidden="true"><i></i><i></i><i></i></div>
-    ${u10Head('CLAY / SOFT', '黏土拟态', pillBookmarks, pillSkin, pillSettings)}
-    <main class="an6-main u10-main u10-clay-main">
-      <section class="u10-clay-hero">
-        <div class="u10-clay-pill">SOFT / 32PX RADIUS</div>
-        <h1 class="u10-title u10-clay-title">黏土<br><em>小站</em></h1>
-        <p class="u10-sub">像按进一块软泥：大圆角、内阴影、粉彩表面，但文字仍是硬边。</p>
-        ${u10Form('按一下 →', '搜索，或输入网址', 'u10-clay-form')}
-        ${clock}
-      </section>
-      <aside class="u10-clay-dock">
-        <header class="u10-card-head"><span>SOFT NODES</span><b>${count}</b></header>
-        <div class="u10-clay-sites">${u10SiteList(sites, 'u10-clay-site')}</div>
-      </aside>
-    </main>
-    <footer class="an6-foot u10-foot"><span>CLAY / SOFT · 黏土拟态</span><span>INSET 2PX / BLUR 0</span></footer>
-  </div>`;
-
-  const materialyou = `<div class="skin8-page an6-page u10-page u10-my" data-ts="materialyou">
-    <div class="an6-bg u10-bg u10-my-bg" aria-hidden="true"></div>
-    <div class="u10-my-wallpaper" aria-hidden="true"><i></i><i></i><i></i></div>
-    ${u10Head('TONAL / YOU', '动态色彩', pillBookmarks, pillSkin, pillSettings)}
-    <main class="an6-main u10-main u10-my-main">
-      <section class="u10-my-hero">
-        <div class="u10-my-swatch"><i></i><i></i><i></i><i></i></div>
-        <p class="u10-kicker">DYNAMIC COLOR / ROLE BASED</p>
-        <h1 class="u10-title u10-my-title">动态<br><em>色彩</em></h1>
-        <p class="u10-sub">从壁纸取一组色，再按 surface、primary、secondary 的角色分配到界面。</p>
-        ${u10Form('进入 →', '搜索，或输入网址', 'u10-my-form')}
-        <div class="u10-my-tones"><span>PRIMARY</span><span>CONTAINER</span><span>TONAL</span></div>
-        ${clock}
-      </section>
-      <aside class="u10-my-panel">
-        <header class="u10-card-head"><span>TONAL SURFACES</span><b>${count}</b></header>
-        <div class="u10-my-grid">${u10SiteList(sites, 'u10-my-site')}</div>
-        <div class="u10-my-banner"><b>28</b><small>spacing / 4dp baseline</small></div>
-      </aside>
-    </main>
-    <footer class="an6-foot u10-foot"><span>TONAL / YOU · 动态色彩</span><span>WALLPAPER → ROLES</span></footer>
-  </div>`;
-
-  const spatial = `<div class="skin8-page an6-page u10-page u10-spatial" data-ts="spatial">
-    <div class="an6-bg u10-bg u10-spatial-bg" aria-hidden="true"></div>
-    <div class="u10-spatial-stage" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
-    ${u10Head('DEPTH / 07', '空间感', pillBookmarks, pillSkin, pillSettings)}
-    <main class="an6-main u10-main u10-spatial-main">
-      <section class="u10-spatial-panel">
-        <div class="u10-spatial-chip">visionOS / LAYER 01</div>
-        <p class="u10-kicker">FLOATING PANEL / PARALLAX DEPTH</p>
-        <h1 class="u10-title u10-spatial-title">空间<br><em>层级</em></h1>
-        <p class="u10-sub">前景是搜索，中景是站点，远景是环境。层级靠遮挡与阴影建立，不靠装饰线。</p>
-        ${u10Form('进入空间 →', '搜索，或输入网址', 'u10-spatial-form')}
-        ${clock}
-      </section>
-      <aside class="u10-spatial-rail">
-        <header class="u10-card-head"><span>FLOATING NODES</span><b>${count}</b></header>
-        <div class="u10-spatial-sites">${u10SiteList(sites, 'u10-spatial-site')}</div>
-      </aside>
-      <div class="u10-spatial-floor" aria-hidden="true"></div>
-    </main>
-    <footer class="an6-foot u10-foot"><span>DEPTH / 07 · 空间感</span><span>PARALLAX 3 LAYERS / 0 BLOOM</span></footer>
-  </div>`;
-
-  const editorial = `<div class="skin8-page an6-page u10-page u10-edit" data-ts="editorial">
-    <div class="an6-bg u10-bg u10-edit-bg" aria-hidden="true"></div>
-    ${u10Head('TYPE / 08', '编辑极简', pillBookmarks, pillSkin, pillSettings)}
-    <main class="an6-main u10-main u10-edit-main">
-      <header class="u10-edit-head">
-        <p class="u10-kicker">ISSUE 29 / LOCAL DESIGN / 2026</p>
-        <h1 class="u10-title u10-edit-title">阅读<br><em>是一种界面</em></h1>
-      </header>
-      <section class="u10-edit-body">
-        <p class="u10-edit-lead">大字号、强留白、细分割线。界面像一本杂志，搜索是目录，站点是索引。</p>
-        ${u10Form('翻阅 →', '搜索，或输入网址', 'u10-edit-form')}
-        ${clock}
-      </section>
-      <section class="u10-edit-index">
-        <header class="u10-card-head"><span>INDEX / ${count}</span><b>LOCAL</b></header>
-        <div class="u10-edit-list">${u10SiteList(sites, 'u10-edit-site')}</div>
-      </section>
-      <aside class="u10-edit-aside"><span>“</span><p>留白不是空的，是让文字有地方呼吸。</p></aside>
-    </main>
-    <footer class="an6-foot u10-foot"><span>TYPE / 08 · 编辑极简</span><span>GRID 12 / RULE 1PX</span></footer>
-  </div>`;
-
-  const neon = `<div class="skin8-page an6-page u10-page u10-neon" data-ts="neon">
-    <div class="an6-bg u10-bg u10-neon-bg" aria-hidden="true"></div>
-    <div class="u10-neon-scan" aria-hidden="true"></div>
-    ${u10Head('NIGHT / NEON', '暗黑霓虹', pillBookmarks, pillSkin, pillSettings)}
-    <main class="an6-main u10-main u10-neon-main">
-      <section class="u10-neon-term">
-        <div class="u10-neon-bar"><span>LOCAL://NIGHT</span><span class="u10-neon-dot">●</span></div>
-        <p class="u10-kicker">DARK BASE / ACCENT ONLY ON STATE</p>
-        <h1 class="u10-title u10-neon-title">暗黑<br><em>霓虹</em></h1>
-        <p class="u10-sub">深色底，霓虹只出现在输入焦点、选中态与状态点。长文本永远回到冷白。</p>
-        ${u10Form('EXEC →', '输入网址 / 关键词', 'u10-neon-form')}
-        ${clock}
-      </section>
-      <aside class="u10-neon-log">
-        <header class="u10-card-head"><span>PROCESS LOG</span><b>${count}</b></header>
-        <div class="u10-neon-rows">${u10SiteList(sites, 'u10-neon-site')}</div>
-      </aside>
-    </main>
-    <footer class="an6-foot u10-foot"><span>NIGHT / NEON · 暗黑霓虹</span><span>GLOW = STATE / NOT DECOR</span></footer>
-  </div>`;
-
-  const motion = `<div class="skin8-page an6-page u10-page u10-motion" data-ts="motion">
-    <div class="an6-bg u10-bg u10-motion-bg" aria-hidden="true"></div>
-    ${u10Head('MOTION / 10', '动效叙事', pillBookmarks, pillSkin, pillSettings)}
-    <main class="an6-main u10-main u10-motion-main">
-      <section class="u10-motion-hero">
-        <div class="u10-motion-index">01 / 03</div>
-        <p class="u10-kicker">SCROLL STORY / STATE CHANGE</p>
-        <h1 class="u10-title u10-motion-title">动效<br><em>叙事</em></h1>
-        <p class="u10-sub">滚动不是装饰。每过一屏，界面解释一次状态：输入、解析、落盘。</p>
-        ${u10Form('开始 →', '搜索，或输入网址', 'u10-motion-form')}
-        <div class="u10-motion-meter"><i></i></div>
-      </section>
-      <section class="u10-motion-chapters">
-        <article class="u10-motion-step"><b>01</b><span>INPUT</span><h2>把意图写进输入框</h2><p>光标先亮，按钮再亮。180ms 的先后差，让动作有因果。</p></article>
-        <article class="u10-motion-step"><b>02</b><span>PARSE</span><h2>让结果按层级展开</h2><p>卡片从下方 12px 浮起，错峰 40ms。不是一起弹，是依次到场。</p></article>
-        <article class="u10-motion-step"><b>03</b><span>LOCAL</span><h2>把痕迹留在本机</h2><p>进度条走到 100% 后静止，不循环。完成态要明确结束。</p></article>
-        <div class="u10-motion-cta">
-          <div class="u10-motion-sites">${u10SiteList(sites, 'u10-motion-site')}</div>
-          ${clock}
-        </div>
-      </section>
-    </main>
-    <footer class="an6-foot u10-foot"><span>MOTION / 10 · 动效叙事</span><span>180MS / 40MS STAGGER</span></footer>
-  </div>`;
-
-  return `${bento}${glass}${ainative}${brutal}${clay}${materialyou}${spatial}${editorial}${neon}${motion}`;
-}
-/* UI10-JS-END */
 
 /* ---------- V2a 最近工作：会话 / 定时任务 / 最近页面的只读聚合 ----------
    三源数据都已在手（aichat:conv-list、automation:list、state.history），不新增任何 IPC。
@@ -6247,6 +5246,11 @@ const RECENT_WORK_TTL = 60 * 1000;
 let recentWorkCache = { at: 0, convs: [], jobs: [] };
 
 /** 三源合流后按时间倒序取前 6 条 */
+/** 归属标签拼接：去空 + 截断，避免 rr-u 单行溢出（沿用既有 meta 文本位，不新增 DOM） */
+function metaLine(parts, limit = 14) {
+  return MB_WORKSPACE.metaLine(parts, limit);
+}
+
 function recentWorkRows() {
   const rows = [];
   for (const h of state.history.slice(0, 4)) {
@@ -6266,7 +5270,8 @@ function recentWorkRows() {
       kind: 'conv',
       id: String(c.id || ''),
       title: c.title || '未命名对话',
-      meta: '对话',
+      // 归属标签：分组名来自 convs.taskGroup，工作区只出 basename（conv-store 不投影绝对路径）
+      meta: metaLine(['对话', c.taskGroup, c.workspaceName]),
       time: Number(c.lastViewedAt || c.updatedAt || 0),
     });
   }
@@ -6275,7 +5280,7 @@ function recentWorkRows() {
       kind: 'job',
       id: String(j.id || ''),
       title: j.name || [j.plugin, j.cmd].filter(Boolean).join(':') || '定时任务',
-      meta: '定时任务',
+      meta: metaLine(['定时任务', j.plugin]),
       time: Number(j.lastRunAt || j.createdAt || 0),
     });
   }
@@ -6311,7 +5316,11 @@ function renderRecentWork(el) {
           '">' +
           favChipHtml(r.title, r.url || '', 'rr-fav') +
           (r.status
-            ? '<span class="rr-status" data-status="' + escapeHtml(r.status) + '" title="' + PAGE_STATUS_LABEL[r.status] + '"></span>'
+            ? '<span class="rr-status" data-status="' +
+              escapeHtml(r.status) +
+              '" title="' +
+              PAGE_STATUS_LABEL[r.status] +
+              '"></span>'
             : '') +
           '<span class="rr-main"><span class="rr-t">' +
           escapeHtml(r.title) +
@@ -6359,7 +5368,11 @@ function renderGroupHint(el) {
   }
   el.innerHTML =
     '<div class="lb__group-hint">' +
-    '<span>发现 ' + cand.ids.length + ' 个「' + escapeHtml(cand.host) + '」标签，归到一组？</span>' +
+    '<span>发现 ' +
+    cand.ids.length +
+    ' 个「' +
+    escapeHtml(cand.host) +
+    '」标签，归到一组？</span>' +
     '<button type="button" data-group-hint="apply">归到一组</button>' +
     '<button type="button" data-group-hint="dismiss">暂不处理</button>' +
     '</div>';
@@ -6405,13 +5418,14 @@ function scheduleRecentWork(el) {
     paint();
     return;
   }
-  const omni = window.omnibox;
   if (!omni || typeof omni.aiChatConvList !== 'function') {
     paint();
     return;
   }
   const idle = (fn) =>
-    typeof requestIdleCallback === 'function' ? requestIdleCallback(fn, { timeout: 1200 }) : setTimeout(fn, 0);
+    typeof requestIdleCallback === 'function'
+      ? requestIdleCallback(fn, { timeout: 1200 })
+      : setTimeout(fn, 0);
   idle(() => {
     void (async () => {
       try {
@@ -6426,7 +5440,11 @@ function scheduleRecentWork(el) {
             : Promise.resolve(null),
         ]);
         const convs = Array.isArray(convRes?.conversations) ? convRes.conversations : [];
-        const jobs = Array.isArray(jobRes) ? jobRes : Array.isArray(jobRes?.items) ? jobRes.items : [];
+        const jobs = Array.isArray(jobRes)
+          ? jobRes
+          : Array.isArray(jobRes?.items)
+            ? jobRes.items
+            : [];
         recentWorkCache = { at: Date.now(), convs, jobs };
       } catch (_) {
         recentWorkCache = { at: Date.now(), convs: [], jobs: [] };
@@ -6437,6 +5455,149 @@ function scheduleRecentWork(el) {
 }
 
 /** 渲染新标签页：搜索框 + 快捷入口 + 最近访问 */
+/* ---------- V5a 本地优先：层 1 渲染层两源（零 IPC）+ 层 2 两条既有通道 ----------
+   纪律：先出本地两源（毫秒级），IPC 回来再补；任何通道异常都当空结果，不弹错。
+   笔记检索不在范围内（papers.note 不进 query 条件，要改主进程 SQL）。 */
+const LOCAL_MIN_CHARS = 2;
+const LOCAL_DEBOUNCE = 180;
+const LOCAL_MAX_ROWS = 9;
+let localSearchTimer = 0;
+let localSearchSeq = 0;
+let localSearchIndexCache = null;
+
+/** 历史 / 书签变化时显式失效；普通输入只查询预计算索引。 */
+function invalidateLocalSearchIndex() {
+  localSearchIndexCache = null;
+}
+
+function getLocalSearchIndex() {
+  if (!localSearchIndexCache) {
+    localSearchIndexCache = MB_SEARCH.buildLocalSearchIndex({
+      history: state.history,
+      bookmarks: state.bookmarks,
+    });
+  }
+  return localSearchIndexCache;
+}
+
+/** 层 1：历史 + 书签，纯渲染层过滤，去重后各取 3 条 */
+function localSearchRows(q) {
+  const index = getLocalSearchIndex();
+  const bookmarks = MB_SEARCH.searchLocalIndex(index, {
+    query: q,
+    scope: 'web',
+    kind: 'bookmark',
+    limit: 3,
+  }).items;
+  const history = MB_SEARCH.searchLocalIndex(index, {
+    query: q,
+    scope: 'web',
+    kind: 'history',
+    limit: 6,
+  }).items;
+  const rows = [];
+  const seen = new Set();
+  for (const row of bookmarks) {
+    seen.add(row.url);
+    rows.push({ loc: 'url', url: row.url, title: row.title || row.host || row.url, meta: '书签' });
+  }
+  let historyCount = 0;
+  for (const row of history) {
+    if (historyCount >= 3) break;
+    if (seen.has(row.url)) continue;
+    seen.add(row.url);
+    rows.push({ loc: 'url', url: row.url, title: row.title || row.host || row.url, meta: '历史' });
+    historyCount += 1;
+  }
+  return rows;
+}
+
+/** 层 2：会话（aichat:search scope=conv）+ 文献（library:list query），各自取 2 条 */
+async function localSearchRemote(q) {
+  if (!omni) return [];
+  const grab = (fn) =>
+    Promise.resolve()
+      .then(fn)
+      .catch(() => null);
+  const [conv, papers] = await Promise.all([
+    typeof omni.aiChatSearch === 'function'
+      ? grab(() => omni.aiChatSearch({ q, scope: 'conv', limit: 5 }))
+      : null,
+    typeof omni.libraryList === 'function'
+      ? grab(() => omni.libraryList({ query: q, limit: 5 }))
+      : null,
+  ]);
+  const rows = [];
+  const convItems = Array.isArray(conv?.items) ? conv.items : Array.isArray(conv) ? conv : [];
+  for (const it of convItems) {
+    if (rows.filter((r) => r.loc === 'conv').length >= 2) break;
+    if (!it || it.type !== 'conv' || !it.convId) continue;
+    rows.push({ loc: 'conv', id: String(it.convId), title: it.title || '对话', meta: '对话' });
+  }
+  const paperItems = Array.isArray(papers?.items) ? papers.items : [];
+  for (const p of paperItems.slice(0, 2)) {
+    if (!p || !p.id) continue;
+    rows.push({ loc: 'paper', id: String(p.id), title: p.title || '文献', meta: '文献' });
+  }
+  return rows;
+}
+
+function renderLocalResults(el, rows, q) {
+  if (!el) return;
+  el.hidden = false;
+  if (!rows.length) {
+    el.innerHTML =
+      '<div class="lb__local-empty">本地暂无「' + escapeHtml(q) + '」，回车联网搜索</div>';
+    return;
+  }
+  el.innerHTML =
+    '<div class="lb__recent">' +
+    rows
+      .map(
+        (r) =>
+          '<button class="lb__rec" type="button" data-loc="' +
+          r.loc +
+          '" data-id="' +
+          escapeHtml(r.id || '') +
+          '" data-loc-url="' +
+          escapeHtml(r.url || '') +
+          '" title="' +
+          escapeHtml(r.url || r.title) +
+          '">' +
+          favChipHtml(r.title, r.url || '', 'rr-fav') +
+          '<span class="rr-main"><span class="rr-t">' +
+          escapeHtml(r.title) +
+          '</span><span class="rr-u">' +
+          escapeHtml(r.meta) +
+          '</span></span>' +
+          '<span class="rr-time">本地</span></button>',
+      )
+      .join('') +
+    '</div>';
+}
+
+function scheduleLocalSearch(el, raw) {
+  clearTimeout(localSearchTimer);
+  const q = String(raw || '').trim();
+  if (!el) return;
+  if (q.length < LOCAL_MIN_CHARS) {
+    el.hidden = true;
+    el.innerHTML = '';
+    localSearchSeq += 1;
+    return;
+  }
+  localSearchTimer = setTimeout(() => {
+    void (async () => {
+      const seq = ++localSearchSeq;
+      renderLocalResults(el, localSearchRows(q), q);
+      const remote = await localSearchRemote(q);
+      if (seq !== localSearchSeq) return;
+      const merged = localSearchRows(q).concat(remote).slice(0, LOCAL_MAX_ROWS);
+      renderLocalResults(el, merged, q);
+    })();
+  }, LOCAL_DEBOUNCE);
+}
+
 function renderStartPage() {
   const page = $('startPage');
   // 首次构建时把持久化的视图模式落到 DOM 上，供模板生成初始选中态
@@ -6444,7 +5605,7 @@ function renderStartPage() {
   const engine = SEARCH_ENGINES[state.settings.engine] || SEARCH_ENGINES.bing;
   const isDark = document.documentElement.dataset.theme !== 'light';
   // 多窗口各有一份 UI；窗口号由 preload 注入，Web 模式下恒为 1
-  const winNo = String((window.omnibox && window.omnibox.windowId) || 1).padStart(2, '0');
+  const winNo = String((window.omnibox && omni.windowId) || 1).padStart(2, '0');
 
   // 骨架缓存：切回起始页时若内容没变，就不整页重建 DOM、也不重跑粒子场。
   // 之前每次 syncStage 都 innerHTML + initLiquid()，是前台掉帧的主要来源之一。
@@ -6514,10 +5675,11 @@ function renderStartPage() {
     <div class="start__modeswitch" role="tablist" aria-label="起始页模式">
       <span class="start__modeswitch-track" data-view="${page.dataset.view}">
         <span class="start__modeswitch-ink" aria-hidden="true"></span>
-        <button class="start__mode${page.dataset.view === 'ai' ? ' on' : ''}" type="button" role="tab" data-start-view="ai" aria-selected="${page.dataset.view === 'ai' ? 'true' : 'false'}"><i aria-hidden="true"></i>AI 模式</button>
-        <button class="start__mode${page.dataset.view === 'browse' ? ' on' : ''}" type="button" role="tab" data-start-view="browse" aria-selected="${page.dataset.view === 'browse' ? 'true' : 'false'}"><i aria-hidden="true"></i>浏览模式</button>
-        <button class="start__mode${page.dataset.view === 'workbench' ? ' on' : ''}" type="button" role="tab" data-start-view="workbench" aria-selected="${page.dataset.view === 'workbench' ? 'true' : 'false'}"><i aria-hidden="true"></i>工作台</button>
+        <button class="start__mode${page.dataset.view === 'ai' ? ' on' : ''}" type="button" role="tab" data-start-view="ai" tabindex="${page.dataset.view === 'ai' ? '0' : '-1'}" aria-selected="${page.dataset.view === 'ai' ? 'true' : 'false'}"><i aria-hidden="true"></i>AI 模式</button>
+        <button class="start__mode${page.dataset.view === 'browse' ? ' on' : ''}" type="button" role="tab" data-start-view="browse" tabindex="${page.dataset.view === 'browse' ? '0' : '-1'}" aria-selected="${page.dataset.view === 'browse' ? 'true' : 'false'}"><i aria-hidden="true"></i>浏览模式</button>
+        <button class="start__mode${page.dataset.view === 'workbench' ? ' on' : ''}" type="button" role="tab" data-start-view="workbench" tabindex="${page.dataset.view === 'workbench' ? '0' : '-1'}" aria-selected="${page.dataset.view === 'workbench' ? 'true' : 'false'}"><i aria-hidden="true"></i>工作台</button>
       </span>
+      <!-- 研究 / 任务已收进工作模式子入口，不再与三态并列（Task 8） -->
     </div>
     <!-- 滚动层：状态条是它的兄弟节点，不参与滚动，也就遮不住任何内容 -->
     <div class="start__scroll">
@@ -6661,6 +5823,8 @@ function renderStartPage() {
             <span class="lb__kind" id="startKind" data-kind="idle">等待输入</span>
             <button type="submit">搜索</button>
           </form>
+          <!-- 本地优先结果：先出历史/书签，再补会话/文献；只就地 patch，不进骨架缓存 -->
+          <div class="lb__local" id="lbLocal" hidden></div>
         </div>
 
         <div class="lb__sec" id="lbSites">
@@ -6729,6 +5893,10 @@ function renderStartPage() {
     </section>
     <!-- ==================== 工作台起始页：与全屏 overlay 共用四步面板渲染源 ==================== -->
     <section class="wb-start" id="wbStartPane" data-view-pane="workbench" aria-label="工作台起始页">
+      <nav class="start__jump wb-start__subnav" aria-label="工作台子入口">
+        <button type="button" data-start-jump="scholar">研究</button>
+        <button type="button" data-start-jump="manager">任务</button>
+      </nav>
       <main class="wb-start__main" id="wbStartMain"></main>
     </section>
     </div>
@@ -6743,7 +5911,7 @@ function renderStartPage() {
       <span class="hd"><i>引擎</i><b>${escapeHtml(engine.name)}</b></span>
       <span class="hd hd--right"><i>WINDOW</i><b>${winNo}</b></span>
     </footer>
-    ${auroraStartHtml()}${themeStartHtml()}${themeStartHtml6()}${themeStartHtml10()}`;
+    ${MB_SKINS.htmlForLoaded()}`;
 
   // 粒子雕塑只在浏览模式排期初始化：AI 模式是一屏表单，粒子场既看不到也会空转。
   // 切到浏览模式时再调 scheduleLiquidInit()；停帧在同函数里的 applyStartView('ai') 完成。
@@ -6764,9 +5932,13 @@ function renderStartPage() {
   // DOM 重建后若停在第三态，复用 commit 路径补渲染（未重建则不重复渲染）
   if (page.dataset.view === 'workbench') applyStartView(page.dataset.view, false);
 
+  // 一级入口：研究 / 任务 → 直接开抽屉。不参与三态切换，也不影响 start__modeswitch-ink 的度量
+  page.querySelectorAll('[data-start-jump]').forEach((btn) => {
+    btn.addEventListener('click', () => openDrawer(btn.dataset.startJump));
+  });
+
   // AURORA 整页主题：搜索 / 卡片 / 配色胶囊 / 时钟
-  bindAuroraStart(page);
-  bindThemeStarts(page);
+  MB_SKINS.bind(page);
 
   // 左右方向键在三态 tablist 内循环切换，符合 role=tablist 键盘约定
   const switcher = page.querySelector('.start__modeswitch');
@@ -6849,12 +6021,20 @@ function renderStartPage() {
     // 网址/域名/IP/localhost 优先排除，避免「www.什么.com」被问号规则误捕
     if (/^(https?:\/\/|file:|about:|data:|view-source:)/i.test(s)) return null;
     if (/^[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?(\/.*)?$/i.test(s)) return null;
-    if (/^localhost(:\d+)?(\/.*)?$/i.test(s) || /^(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/.*)?$/.test(s)) return null;
+    if (/^localhost(:\d+)?(\/.*)?$/i.test(s) || /^(\d{1,3}\.){3}\d{1,3}(:\d+)?(\/.*)?$/.test(s))
+      return null;
     // 问句：中文疑问词 / 中英文问号结尾 / 英文疑问词开头
-    if (/[？?]\s*$/.test(s) || /(什么|为什么|怎么|如何|哪|谁|是否|多少|吗|呢)\s*[？?？。]?\s*$/.test(s)) return 'ai';
+    if (
+      /[？?]\s*$/.test(s) ||
+      /(什么|为什么|怎么|如何|哪|谁|是否|多少|吗|呢)\s*[？?？。]?\s*$/.test(s)
+    )
+      return 'ai';
     if (/^(what|why|how|who|when|where|which|can|is|are|does|do)\b/i.test(s)) return 'ai';
     // 任务：动词开头 + 宾语，面向本机 AI 执行
-    if (/^(总结|生成|写|帮我|请|分析|对比|比较|翻译|整理|润色|改写|提炼|归纳|继续|检查|优化)/.test(s)) return 'ai';
+    if (
+      /^(总结|生成|写|帮我|请|分析|对比|比较|翻译|整理|润色|改写|提炼|归纳|继续|检查|优化)/.test(s)
+    )
+      return 'ai';
     return null;
   };
   /** 打开 AI 侧栏并把输入预填进去；只预填不发送，用户可改后再决定（不烧 token）。 */
@@ -6900,7 +6080,8 @@ function renderStartPage() {
       }
       if (intent) {
         kindEl.dataset.intent = intent.key;
-        hint += (hint ? ' · ' : '') + '意图 ' + intent.key + ' ' + Math.round(intent.score * 100) + '%';
+        hint +=
+          (hint ? ' · ' : '') + '意图 ' + intent.key + ' ' + Math.round(intent.score * 100) + '%';
       } else {
         delete kindEl.dataset.intent;
       }
@@ -6913,7 +6094,9 @@ function renderStartPage() {
     else kindEl.removeAttribute('title');
   };
   // GS2 逐字字形描边：IME 组合期用拼音中间态跳过多字判定，compositionend 后统一处理落字。
-  input.addEventListener('compositionstart', () => { input.dataset.gs2Composing = '1'; });
+  input.addEventListener('compositionstart', () => {
+    input.dataset.gs2Composing = '1';
+  });
   input.addEventListener('compositionend', () => {
     delete input.dataset.gs2Composing;
     gs2OnInput({ target: input, isComposing: false });
@@ -7192,7 +6375,11 @@ function renderStartPage() {
   const focusSearch = () => {
     /* GS1 进入搜索：先让粒子场朝搜索方向偏移，再发一簇光点飞向搜索框，最后滚动+聚焦。
        两段动效都不改滚动/焦点时序，reduced-motion 或未初始化时各自静默跳过。 */
-    if (page.dataset.view === 'browse' && window.__liquid && typeof window.__liquid.attractTo === 'function') {
+    if (
+      page.dataset.view === 'browse' &&
+      window.__liquid &&
+      typeof window.__liquid.attractTo === 'function'
+    ) {
       window.__liquid.attractTo(0.5, 0.94, 0.34, 1100);
     }
     launchSearchGuide();
@@ -7213,7 +6400,7 @@ function renderStartPage() {
       gs2ShiftRaf = 0;
       const base = gs2.baseScrollY || 0;
       const dy = (scroller.scrollTop || 0) - base;
-      document.documentElement.style.setProperty('--gs2-shift', (-dy) + 'px');
+      document.documentElement.style.setProperty('--gs2-shift', -dy + 'px');
     });
   };
   const syncStartScroll = () => {
@@ -7287,6 +6474,22 @@ function renderStartPage() {
   });
 
   page.querySelector('#viewHistoryBtn').addEventListener('click', () => openDrawer('history'));
+
+  /* ---------- 本地优先（V5a）：输入防抖出本地结果；提交分支零改动 ---------- */
+  const localBox = page.querySelector('#lbLocal');
+  if (localBox) {
+    localBox.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-loc]');
+      if (!btn || !localBox.contains(btn)) return;
+      const kind = btn.dataset.loc;
+      if (kind === 'url' && btn.dataset.locUrl) openUrl(btn.dataset.locUrl);
+      else if (kind === 'conv' && btn.dataset.id) {
+        openAiChat();
+        void switchAiConversation(btn.dataset.id);
+      } else if (kind === 'paper' && btn.dataset.id) void openPaperView(btn.dataset.id);
+    });
+    input.addEventListener('input', () => scheduleLocalSearch(localBox, input.value));
+  }
 
   /* ---------- 最近工作（V2a）：按钮异步渲染，用事件委托，不逐条绑 ---------- */
   const workBody = page.querySelector('#lbWorkBody');
@@ -7390,7 +6593,7 @@ function closeFindBar() {
   $('findCount').textContent = '0/0';
   if (IS_ELECTRON) {
     const tab = activeTab();
-    if (tab) window.omnibox.find(tab.id, '').catch(() => {});
+    if (tab) omni.find(tab.id, '').catch(() => {});
   } else {
     // Web 模式：清除原生页内查找的高亮
     try {
@@ -7421,11 +6624,11 @@ async function runFind(text, forward = true, findNext = false) {
   if (!tab || tab.kind !== 'page') return;
   if (!q) {
     $('findCount').textContent = '0/0';
-    window.omnibox.find(tab.id, '').catch(() => {});
+    omni.find(tab.id, '').catch(() => {});
     return;
   }
   try {
-    const r = await window.omnibox.find(tab.id, q, { forward, findNext });
+    const r = await omni.find(tab.id, q, { forward, findNext });
     findState.matches = r.matches || 0;
     findState.active = r.activeMatch || 0;
     $('findCount').textContent = (r.matches ? r.activeMatch : 0) + '/' + (r.matches || 0);
@@ -7439,7 +6642,7 @@ async function runFind(text, forward = true, findNext = false) {
  * PDF 解析全在主进程，渲染层只拿到句子锚点与文本；关掉侧栏不丢状态，切回即重绘。
  */
 async function openPaperView(id) {
-  if (!window.omnibox || typeof window.omnibox.scholarPaperOpen !== 'function') {
+  if (!window.omnibox || typeof omni.scholarPaperOpen !== 'function') {
     toast('当前环境不支持论文阅读');
     return;
   }
@@ -7447,7 +6650,7 @@ async function openPaperView(id) {
   paperView = { id: key, data: null, answers: [], loading: true, error: '' };
   openDrawer('paper');
   try {
-    const r = await window.omnibox.scholarPaperOpen(key);
+    const r = await omni.scholarPaperOpen(key);
     if (!paperView || paperView.id !== key) return;
     if (!r?.ok) {
       paperView.error = r?.message || r?.error || '论文读取失败';
@@ -7617,10 +6820,22 @@ function wbDownloadText(text, filename, mime) {
 
 /* ---------- M5 自动化任务管理者面板 ---------- */
 const managerUi = {
-  goal: '', durationMs: 30 * 60 * 1000, channels: { local: true, peer: true },
-  adminStyle: 'balanced', policy: 'cost', memberIds: [], members: [], styles: [], policies: [],
-  manualTasks: [], summary: null, lastReport: null,
-  rules: [], layers: [], scenes: [], rulesLoaded: false,
+  goal: '',
+  durationMs: 30 * 60 * 1000,
+  channels: { local: true, peer: true },
+  adminStyle: 'balanced',
+  policy: 'cost',
+  memberIds: [],
+  members: [],
+  styles: [],
+  policies: [],
+  manualTasks: [],
+  summary: null,
+  lastReport: null,
+  rules: [],
+  layers: [],
+  scenes: [],
+  rulesLoaded: false,
 };
 let managerTimer = null;
 
@@ -7632,7 +6847,7 @@ function managerDurationLabel(ms) {
 /** 渲染自动化任务面板；所有 omnibox 访问做 typeof / 可选链守卫，适配单测沙箱。 */
 async function renderManagerPanel(body) {
   const esc = (v) => escapeHtml(String(v ?? ''));
-  if (!window.omnibox?.managerStart) {
+  if (!omni?.managerStart) {
     body.innerHTML = '<div class="panel-empty">自动化任务需要桌面端内核支持。</div>';
     return;
   }
@@ -7640,19 +6855,21 @@ async function renderManagerPanel(body) {
   let remainingMs = 0;
   let tasks = [];
   try {
-    const r = await window.omnibox.managerStatus();
+    const r = await omni.managerStatus();
     if (r?.ok) {
       status = r.state || status;
       remainingMs = Number(r.remainingMs || 0);
       tasks = r.tasks || [];
     }
-  } catch (_) { /* 首屏未启动属正常 */ }
+  } catch (_) {
+    /* 首屏未启动属正常 */
+  }
 
   // 成员清单：两类来源（AI 连接 / 项目群嘉宾）由主进程脱敏后给到面板。
   // typeof 守卫：测试沙箱与 Web 模式只注入了部分 omnibox 方法。
-  if (typeof window.omnibox?.managerMembers === 'function') {
+  if (typeof omni?.managerMembers === 'function') {
     try {
-      const mr = await window.omnibox.managerMembers();
+      const mr = await omni.managerMembers();
       if (mr?.ok) {
         managerUi.members = mr.members || [];
         managerUi.styles = mr.styles || [];
@@ -7664,19 +6881,23 @@ async function renderManagerPanel(body) {
           managerUi.memberIdsInitialized = true;
         }
       }
-    } catch (_) { /* 成员拉取失败保留上次的清单 */ }
+    } catch (_) {
+      /* 成员拉取失败保留上次的清单 */
+    }
   }
   // C3：规则清单由主进程从 userData/creed/rules.json 读出；驳回后自动回写的规则也在这里显示。
-  if (typeof window.omnibox?.managerCreed === 'function') {
+  if (typeof omni?.managerCreed === 'function') {
     try {
-      const cr = await window.omnibox.managerCreed({ action: 'view' });
+      const cr = await omni.managerCreed({ action: 'view' });
       if (cr?.ok) {
         managerUi.rules = Array.isArray(cr.rules) ? cr.rules : [];
         if (Array.isArray(cr.layers)) managerUi.layers = cr.layers;
         if (Array.isArray(cr.scenes)) managerUi.scenes = cr.scenes;
         managerUi.rulesLoaded = true;
       }
-    } catch (_) { /* 规则文件不存在时 view 仍返回空数组，保留上次清单 */ }
+    } catch (_) {
+      /* 规则文件不存在时 view 仍返回空数组，保留上次清单 */
+    }
   }
   // 旧宿主（单测沙箱 / 老版本状态）可能没有新字段，统一在这里兜底，
   // 后续只读 local*，避免渲染中途因缺字段抛错。
@@ -7689,61 +6910,104 @@ async function renderManagerPanel(body) {
   const localPolicy = managerUi.policy || 'cost';
   const localRules = managerUi.rules || [];
   const kindOpts = (cur) =>
-    [['style-guide', '风格/拦网'], ['aesthetic', '审美']]
-      .map(([id, label]) => `<option value="${id}" ${cur === id ? 'selected' : ''}>${label}</option>`)
+    [
+      ['style-guide', '风格/拦网'],
+      ['aesthetic', '审美'],
+    ]
+      .map(
+        ([id, label]) => `<option value="${id}" ${cur === id ? 'selected' : ''}>${label}</option>`,
+      )
       .join('');
   const sceneOpts = (cur) =>
-    (managerUi.scenes || []).filter((s) => s.id !== 'general')
-      .map((s) => `<option value="${esc(s.id)}" ${cur === s.id ? 'selected' : ''}>${esc(s.label)}</option>`)
+    (managerUi.scenes || [])
+      .filter((s) => s.id !== 'general')
+      .map(
+        (s) =>
+          `<option value="${esc(s.id)}" ${cur === s.id ? 'selected' : ''}>${esc(s.label)}</option>`,
+      )
       .join('');
   const layerLabel = (id) =>
     (managerUi.layers || []).find((x) => x.id === id)?.label || (id ? String(id) : '未归类');
-  const ruleRows = localRules.map((r, i) =>
-    `<div class="mgr-rule-row" data-mgr-rule="${i}">` +
-    `<input type="text" data-mgr-rule-text="${i}" value="${esc(r.text || '')}" maxlength="240" title="规则文本">` +
-    `<select data-mgr-rule-kind="${i}" title="规则类别">${kindOpts(r.kind)}</select>` +
-    `<select data-mgr-rule-scene="${i}" title="适用场景"><option value="general" ${!r.scene || r.scene === 'general' ? 'selected' : ''}>通用</option>${sceneOpts(r.scene)}</select>` +
-    `<span class="mgr-meta">${esc(layerLabel(r.layer))} · ${esc(r.source || 'human')}</span>` +
-    `<button type="button" class="mgr-rule-remove" data-mgr-rule-remove="${i}" title="删除该规则">×</button></div>`).join('');
+  const ruleRows = localRules
+    .map(
+      (r, i) =>
+        `<div class="mgr-rule-row" data-mgr-rule="${i}">` +
+        `<input type="text" data-mgr-rule-text="${i}" value="${esc(r.text || '')}" maxlength="240" title="规则文本">` +
+        `<select data-mgr-rule-kind="${i}" title="规则类别">${kindOpts(r.kind)}</select>` +
+        `<select data-mgr-rule-scene="${i}" title="适用场景"><option value="general" ${!r.scene || r.scene === 'general' ? 'selected' : ''}>通用</option>${sceneOpts(r.scene)}</select>` +
+        `<span class="mgr-meta">${esc(layerLabel(r.layer))} · ${esc(r.source || 'human')}</span>` +
+        `<button type="button" class="mgr-rule-remove" data-mgr-rule-remove="${i}" title="删除该规则">×</button></div>`,
+    )
+    .join('');
 
   const running = ['planning', 'running', 'draining'].includes(status.status);
-  const durationMinutes = Math.max(5, Math.min(480, Math.round(managerUi.durationMs / 60000) || 30));
+  const durationMinutes = Math.max(
+    5,
+    Math.min(480, Math.round(managerUi.durationMs / 60000) || 30),
+  );
   const styleOpts = localStyles.length
     ? localStyles
-    : [{ id: 'balanced', label: '均衡' }, { id: 'rigorous', label: '严谨' }, { id: 'brisk', label: '高效' }];
+    : [
+        { id: 'balanced', label: '均衡' },
+        { id: 'rigorous', label: '严谨' },
+        { id: 'brisk', label: '高效' },
+      ];
   const styleHtml = styleOpts
-    .map((s) => `<option value="${esc(s.id)}" ${localAdminStyle === s.id ? 'selected' : ''}>${esc(s.label)}</option>`)
+    .map(
+      (s) =>
+        `<option value="${esc(s.id)}" ${localAdminStyle === s.id ? 'selected' : ''}>${esc(s.label)}</option>`,
+    )
     .join('');
   const policyOpts = localPolicies.length
     ? localPolicies
-    : [{ id: 'cost', label: '省钱优先' }, { id: 'speed', label: '效率优先' }];
+    : [
+        { id: 'cost', label: '省钱优先' },
+        { id: 'speed', label: '效率优先' },
+      ];
   const policyHtml = policyOpts
-    .map((p) => `<option value="${esc(p.id)}" ${localPolicy === p.id ? 'selected' : ''}>${esc(p.label)}</option>`)
+    .map(
+      (p) =>
+        `<option value="${esc(p.id)}" ${localPolicy === p.id ? 'selected' : ''}>${esc(p.label)}</option>`,
+    )
     .join('');
   const stat = (k) => Number((status.stats || {})[k] || 0);
   const originLabel = (o) => (o === 'user' ? '用户指定' : '管理员分配');
-  const taskRows = (tasks || []).map((t) =>
-    `<div class="mgr-row"><span class="mgr-t">${esc(t.title || t.id)}</span>` +
-    `<span class="mgr-meta">${esc(originLabel(t.origin))}${t.assigneeName ? ' → ' + esc(t.assigneeName) : ''} · ${esc(t.channel || 'local')} · ${esc(t.status || '')}${Number(t.attempts || 0) > 0 ? ' · 重试 ' + esc(t.attempts) : ''}</span>` +
-    (t.status === 'review'
-      ? `<button type="button" class="mgr-reject" data-mgr-reject="${esc(t.id)}" title="人工否决，回炉重做">驳回</button>`
-      : '') +
-    `</div>`).join('');
-  const memberRows = localMembers.map((m) => {
-    const on = localMemberIds.includes(m.id);
-    const badge = m.kind === 'local' ? '本地 AI' : (m.runner === 'cli' ? '桌面成员' : '项目群嘉宾');
-    const detail = m.kind === 'local' ? (m.model || '未设模型') : (m.role || m.capability || '嘉宾');
-    return `<label class="mgr-member" data-mgr-member="${esc(m.id)}">` +
-      `<input type="checkbox" data-mgr-member-check="${esc(m.id)}" ${on ? 'checked' : ''} ${m.ready === false ? 'disabled' : ''}>` +
-      `<span class="mgr-member-name">${esc(m.name)}</span>` +
-      `<span class="mgr-member-kind">${esc(badge)} · ${esc(detail)}</span>` +
-      (m.removable ? `<button type="button" class="mgr-member-remove" data-mgr-member-remove="${esc(m.id)}" title="移除成员">×</button>` : '') +
-      `</label>`;
-  }).join('');
-  const manualRows = localManualTasks.map((t, i) =>
-    `<div class="mgr-manual-row" data-mgr-manual="${i}"><span>${esc(t.title)}</span>` +
-    `<span class="mgr-meta">→ ${esc(t.assigneeName || '自动分配')} · ${esc(t.channel)}</span>` +
-    `<button type="button" class="mgr-manual-remove" data-mgr-manual-remove="${i}" title="删除该任务">×</button></div>`).join('');
+  const taskRows = (tasks || [])
+    .map(
+      (t) =>
+        `<div class="mgr-row"><span class="mgr-t">${esc(t.title || t.id)}</span>` +
+        `<span class="mgr-meta">${esc(originLabel(t.origin))}${t.assigneeName ? ' → ' + esc(t.assigneeName) : ''} · ${esc(t.channel || 'local')} · ${esc(t.status || '')}${Number(t.attempts || 0) > 0 ? ' · 重试 ' + esc(t.attempts) : ''}</span>` +
+        (t.status === 'review'
+          ? `<button type="button" class="mgr-reject" data-mgr-reject="${esc(t.id)}" title="人工否决，回炉重做">驳回</button>`
+          : '') +
+        `</div>`,
+    )
+    .join('');
+  const memberRows = localMembers
+    .map((m) => {
+      const on = localMemberIds.includes(m.id);
+      const badge = m.kind === 'local' ? '本地 AI' : m.runner === 'cli' ? '桌面成员' : '项目群嘉宾';
+      const detail = m.kind === 'local' ? m.model || '未设模型' : m.role || m.capability || '嘉宾';
+      return (
+        `<label class="mgr-member" data-mgr-member="${esc(m.id)}">` +
+        `<input type="checkbox" data-mgr-member-check="${esc(m.id)}" ${on ? 'checked' : ''} ${m.ready === false ? 'disabled' : ''}>` +
+        `<span class="mgr-member-name">${esc(m.name)}</span>` +
+        `<span class="mgr-member-kind">${esc(badge)} · ${esc(detail)}</span>` +
+        (m.removable
+          ? `<button type="button" class="mgr-member-remove" data-mgr-member-remove="${esc(m.id)}" title="移除成员">×</button>`
+          : '') +
+        `</label>`
+      );
+    })
+    .join('');
+  const manualRows = localManualTasks
+    .map(
+      (t, i) =>
+        `<div class="mgr-manual-row" data-mgr-manual="${i}"><span>${esc(t.title)}</span>` +
+        `<span class="mgr-meta">→ ${esc(t.assigneeName || '自动分配')} · ${esc(t.channel)}</span>` +
+        `<button type="button" class="mgr-manual-remove" data-mgr-manual-remove="${i}" title="删除该任务">×</button></div>`,
+    )
+    .join('');
 
   body.innerHTML =
     '<div class="mgr-panel">' +
@@ -7775,7 +7039,9 @@ async function renderManagerPanel(body) {
     `<div class="mgr-progress"><span>状态：<b>${esc(status.status)}</b></span>` +
     `<span>剩余：${running && status.status === 'running' ? esc(managerDurationLabel(remainingMs)) : '—'}</span>` +
     `<span>完成 ${stat('accepted')} / 驳回 ${stat('rejected')} / 派单 ${stat('dispatched')} / 规划 ${stat('planned')}</span></div>` +
-    (taskRows ? `<div class="mgr-tasks">${taskRows}</div>` : '<div class="mgr-hint">开始后这里显示任务进度；驳回的任务会带理由回炉重做。</div>') +
+    (taskRows
+      ? `<div class="mgr-tasks">${taskRows}</div>`
+      : '<div class="mgr-hint">开始后这里显示任务进度；驳回的任务会带理由回炉重做。</div>') +
     '<div class="mgr-label">准则与规则（驳回理由自动归类回写，这里可直接编辑）' +
     `<div class="mgr-rules">${ruleRows || '<span class="mgr-hint">还没有沉淀规则；每次驳回会自动归类回写，也可在下方手动添加。</span>'}</div>` +
     '<div class="mgr-rule-add"><input type="text" id="mgrNewRule" placeholder="规则文本，例如：交稿前必须核对引用" maxlength="240">' +
@@ -7789,21 +7055,29 @@ async function renderManagerPanel(body) {
     '</div>';
 
   const goal = body.querySelector('#mgrGoal');
-  if (goal) goal.addEventListener('input', (e) => {
-    managerUi.goal = e.target.value || '';
-    const startBtn = body.querySelector('#mgrStart');
-    if (startBtn && !running) startBtn.disabled = !managerUi.goal.trim();
-  });
+  if (goal)
+    goal.addEventListener('input', (e) => {
+      managerUi.goal = e.target.value || '';
+      const startBtn = body.querySelector('#mgrStart');
+      if (startBtn && !running) startBtn.disabled = !managerUi.goal.trim();
+    });
   const dur = body.querySelector('#mgrDuration');
-  if (dur) dur.addEventListener('change', (e) => {
-    const minutes = Math.max(5, Math.min(480, Math.round(Number(e.target.value)) || 30));
-    e.target.value = String(minutes);
-    managerUi.durationMs = minutes * 60000;
-  });
+  if (dur)
+    dur.addEventListener('change', (e) => {
+      const minutes = Math.max(5, Math.min(480, Math.round(Number(e.target.value)) || 30));
+      e.target.value = String(minutes);
+      managerUi.durationMs = minutes * 60000;
+    });
   const styleSel = body.querySelector('#mgrStyle');
-  if (styleSel) styleSel.addEventListener('change', (e) => { managerUi.adminStyle = e.target.value || 'balanced'; });
+  if (styleSel)
+    styleSel.addEventListener('change', (e) => {
+      managerUi.adminStyle = e.target.value || 'balanced';
+    });
   const policySel = body.querySelector('#mgrPolicy');
-  if (policySel) policySel.addEventListener('change', (e) => { managerUi.policy = e.target.value || 'cost'; });
+  if (policySel)
+    policySel.addEventListener('change', (e) => {
+      managerUi.policy = e.target.value || 'cost';
+    });
   body.querySelectorAll('[data-mgr-member-check]').forEach((chk) => {
     chk.addEventListener('change', (e) => {
       const id = chk.getAttribute('data-mgr-member-check');
@@ -7812,33 +7086,41 @@ async function renderManagerPanel(body) {
         ? [...new Set([...managerUi.memberIds, id])]
         : managerUi.memberIds.filter((x) => x !== id);
       managerUi.channels = {
-        local: managerUi.members.some((m) => managerUi.memberIds.includes(m.id) && m.kind === 'local'),
-        peer: managerUi.members.some((m) => managerUi.memberIds.includes(m.id) && m.kind === 'peer'),
+        local: managerUi.members.some(
+          (m) => managerUi.memberIds.includes(m.id) && m.kind === 'local',
+        ),
+        peer: managerUi.members.some(
+          (m) => managerUi.memberIds.includes(m.id) && m.kind === 'peer',
+        ),
       };
     });
   });
   body.querySelector('#mgrMemberAdd')?.addEventListener('click', async () => {
-    if (typeof window.omnibox?.managerMemberAdd !== 'function') return toast('桌面端才支持添加本地成员');
+    if (typeof omni?.managerMemberAdd !== 'function')
+      return toast('桌面端才支持添加本地成员');
     const model = (body.querySelector('#mgrNewMemberModel')?.value || '').trim();
     const endpoint = (body.querySelector('#mgrNewMemberEndpoint')?.value || '').trim();
     if (!model || !endpoint) return toast('请填写模型与接口地址');
     try {
-      const r = await window.omnibox.managerMemberAdd({
+      const r = await omni.managerMemberAdd({
         name: (body.querySelector('#mgrNewMemberName')?.value || '').trim(),
-        model, endpoint,
+        model,
+        endpoint,
         apiKey: (body.querySelector('#mgrNewMemberKey')?.value || '').trim(),
       });
       if (!r?.ok) return toast(r?.error || '添加失败');
       managerUi.members = r.members || managerUi.members;
       toast('本地成员已添加');
       void renderManagerPanel(body);
-    } catch (e) { toast('添加失败：' + (e?.message || e)); }
+    } catch (e) {
+      toast('添加失败：' + (e?.message || e));
+    }
   });
   body.querySelectorAll('[data-mgr-member-remove]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       const id = btn.getAttribute('data-mgr-member-remove');
-      if (typeof window.omnibox?.managerMemberRemove !== 'function') return;
-      const r = await window.omnibox.managerMemberRemove({ id });
+      if (typeof omni?.managerMemberRemove !== 'function') return;
+      const r = await omni.managerMemberRemove({ id });
       if (!r?.ok) return toast(r?.error || '移除失败');
       managerUi.members = r.members || managerUi.members;
       managerUi.memberIds = managerUi.memberIds.filter((x) => x !== id);
@@ -7852,7 +7134,8 @@ async function renderManagerPanel(body) {
     const member = managerUi.members.find((m) => m.id === assignee);
     if (managerUi.manualTasks.length >= 20) return toast('最多指定 20 个任务');
     managerUi.manualTasks.push({
-      title, assignee,
+      title,
+      assignee,
       assigneeName: member?.name || '',
       channel: member?.kind === 'peer' ? 'peer' : 'local',
     });
@@ -7867,11 +7150,15 @@ async function renderManagerPanel(body) {
 
   body.querySelector('#mgrStart')?.addEventListener('click', async () => {
     if (!managerUi.goal.trim()) return toast('先填写任务目标');
-    const channels = Object.entries(managerUi.channels).filter(([, on]) => on).map(([k]) => k);
+    const channels = Object.entries(managerUi.channels)
+      .filter(([, on]) => on)
+      .map(([k]) => k);
     if (!channels.length) return toast('至少勾选一个成员（本地 AI 或项目群嘉宾）');
     try {
-      const r = await window.omnibox.managerStart({
-        goal: managerUi.goal.trim(), durationMs: managerUi.durationMs, channels,
+      const r = await omni.managerStart({
+        goal: managerUi.goal.trim(),
+        durationMs: managerUi.durationMs,
+        channels,
         adminStyle: localAdminStyle,
         policy: localPolicy,
         memberIds: [...localMemberIds],
@@ -7881,24 +7168,30 @@ async function renderManagerPanel(body) {
       if (!r?.ok) return toast(r?.error || '启动失败');
       toast('自动化任务已启动');
       void renderManagerPanel(body);
-    } catch (e) { toast('启动失败：' + (e?.message || e)); }
+    } catch (e) {
+      toast('启动失败：' + (e?.message || e));
+    }
   });
   body.querySelector('#mgrStop')?.addEventListener('click', async () => {
     try {
-      const r = await window.omnibox.managerStop('human');
+      const r = await omni.managerStop('human');
       if (r?.ok) toast('已请求停止，等在途任务收尾');
       else toast(r?.error || '停止失败');
       void renderManagerPanel(body);
-    } catch (e) { toast('停止失败：' + (e?.message || e)); }
+    } catch (e) {
+      toast('停止失败：' + (e?.message || e));
+    }
   });
   body.querySelector('#mgrKill')?.addEventListener('click', async () => {
     if (!window.confirm?.('立即终止会把所有在途任务标记为中断，且不可恢复。确定继续？')) return;
     try {
-      const r = await window.omnibox.managerStop('human', 'immediate');
+      const r = await omni.managerStop('human', 'immediate');
       if (r?.ok) toast('已立即终止，在途任务标记为中断');
       else toast(r?.error || '终止失败');
       void renderManagerPanel(body);
-    } catch (e) { toast('终止失败：' + (e?.message || e)); }
+    } catch (e) {
+      toast('终止失败：' + (e?.message || e));
+    }
   });
   body.querySelectorAll('[data-mgr-reject]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -7906,10 +7199,18 @@ async function renderManagerPanel(body) {
       const reason = window.prompt ? window.prompt('驳回理由（会交给执行者修正）：', '') : '';
       if (reason === null) return;
       try {
-        const r = await window.omnibox.managerApprove({ taskId, verdict: 'reject', reason: reason || '人工否决', by: 'user' });
-        if (r?.ok) toast('已驳回回炉'); else toast(r?.error || '驳回失败');
+        const r = await omni.managerApprove({
+          taskId,
+          verdict: 'reject',
+          reason: reason || '人工否决',
+          by: 'user',
+        });
+        if (r?.ok) toast('已驳回回炉');
+        else toast(r?.error || '驳回失败');
         void renderManagerPanel(body);
-      } catch (e) { toast('驳回失败：' + (e?.message || e)); }
+      } catch (e) {
+        toast('驳回失败：' + (e?.message || e));
+      }
     });
   });
   // C3 规则编辑：输入即时写回 managerUi，只在增/删/保存后重渲染，避免打字时失焦。
@@ -7940,68 +7241,97 @@ async function renderManagerPanel(body) {
   body.querySelector('#mgrRuleAdd')?.addEventListener('click', () => {
     const input = body.querySelector('#mgrNewRule');
     const text = (input?.value || '').trim();
-    if (!text) { toast('先填写规则文本'); return; }
+    if (!text) {
+      toast('先填写规则文本');
+      return;
+    }
     managerUi.rules.push({
       id: '',
       kind: body.querySelector('#mgrNewRuleKind')?.value || 'style-guide',
       scene: body.querySelector('#mgrNewRuleScene')?.value || 'general',
-      text, source: 'human',
+      text,
+      source: 'human',
     });
     void renderManagerPanel(body);
   });
   body.querySelector('#mgrRuleSave')?.addEventListener('click', async () => {
-    if (typeof window.omnibox?.managerCreed !== 'function') { toast('当前环境不支持规则保存'); return; }
+    if (typeof omni?.managerCreed !== 'function') {
+      toast('当前环境不支持规则保存');
+      return;
+    }
     const rules = (managerUi.rules || []).filter((r) => String(r?.text || '').trim());
     try {
-      const r = await window.omnibox.managerCreed({ action: 'save', rules });
+      const r = await omni.managerCreed({ action: 'save', rules });
       if (r?.ok) {
         managerUi.rules = r.rules || [];
         toast('规则已保存，下次任务自动生效');
         void renderManagerPanel(body);
       } else toast(r?.error || '规则保存失败');
-    } catch (e) { toast('规则保存失败：' + (e?.message || e)); }
+    } catch (e) {
+      toast('规则保存失败：' + (e?.message || e));
+    }
   });
   body.querySelector('#mgrRuleDistill')?.addEventListener('click', async () => {
-    if (typeof window.omnibox?.managerDistill !== 'function') { toast('当前环境不支持经验蒸馏'); return; }
+    if (typeof omni?.managerDistill !== 'function') {
+      toast('当前环境不支持经验蒸馏');
+      return;
+    }
     try {
-      const r = await window.omnibox.managerDistill({});
-      if (!r?.ok) { toast(r?.error || '蒸馏失败'); return; }
-      if (r.skipped) { toast(r.reason || '本次没有可蒸馏的内容'); return; }
+      const r = await omni.managerDistill({});
+      if (!r?.ok) {
+        toast(r?.error || '蒸馏失败');
+        return;
+      }
+      if (r.skipped) {
+        toast(r.reason || '本次没有可蒸馏的内容');
+        return;
+      }
       managerUi.rules = r.rules || [];
       toast(`已蒸馏 ${(r.distilled || []).length} 条规则，下次任务自动生效`);
       void renderManagerPanel(body);
-    } catch (e) { toast('蒸馏失败：' + (e?.message || e)); }
+    } catch (e) {
+      toast('蒸馏失败：' + (e?.message || e));
+    }
   });
   void renderManagerSummary(body);
 
   if (managerTimer) clearInterval(managerTimer);
-  if (running) managerTimer = setInterval(() => {
-    // 兼容两处宿主：独立 manager 抽屉（panelKind==='manager'）与项目群「自动化任务」标签（rtActiveTab==='automation'）。
-    // rtActiveTab 在未注入的沙箱里不存在，用 typeof 守卫避免 ReferenceError。
-    const inDrawer = panelKind === 'manager';
-    const inGroupTab = typeof rtActiveTab !== 'undefined' && rtActiveTab === 'automation';
-    if (inDrawer || inGroupTab) void renderManagerPanel(body);
-  }, 3000);
+  if (running)
+    managerTimer = setInterval(() => {
+      // 兼容两处宿主：独立 manager 抽屉（panelKind==='manager'）与项目群「自动化任务」标签（rtActiveTab==='automation'）。
+      // rtActiveTab 在未注入的沙箱里不存在，用 typeof 守卫避免 ReferenceError。
+      const inDrawer = panelKind === 'manager';
+      const inGroupTab = typeof rtActiveTab !== 'undefined' && rtActiveTab === 'automation';
+      if (inDrawer || inGroupTab) void renderManagerPanel(body);
+    }, 3000);
 }
 
 async function renderManagerSummary(body) {
   const box = body.querySelector('#mgrSummary');
   // 沙箱注入 escapeHtml 作参数，真实页面是全局；typeof 守卫兼容两处。
-  const esc = (v) => (typeof escapeHtml === 'function' ? escapeHtml(String(v ?? '')) : String(v ?? ''));
+  const esc = (v) =>
+    typeof escapeHtml === 'function' ? escapeHtml(String(v ?? '')) : String(v ?? '');
   if (!box) return;
-  if (typeof window.omnibox?.managerSummary !== 'function') return;
+  if (typeof omni?.managerSummary !== 'function') return;
   try {
-    const r = await window.omnibox.managerSummary();
+    const r = await omni.managerSummary();
     const s = r?.summary;
-    if (!s) { box.innerHTML = ''; return; }
+    if (!s) {
+      box.innerHTML = '';
+      return;
+    }
     const stats = s.stats || {};
     const delivery = s.delivery || {};
     const pending = !!delivery.status && delivery.status !== 'ready';
     const deliveryLabel = pending
       ? '终检待确认（' + ((delivery.failed || []).join('、') || '未过') + '）'
-      : delivery.status === 'ready' ? '终检可交付' : '';
-    const failedItems = (delivery.items || []).filter((x) => !x.ok)
-      .map((x) => `<li>${esc(x.label)}：${esc(x.reason)}</li>`).join('');
+      : delivery.status === 'ready'
+        ? '终检可交付'
+        : '';
+    const failedItems = (delivery.items || [])
+      .filter((x) => !x.ok)
+      .map((x) => `<li>${esc(x.label)}：${esc(x.reason)}</li>`)
+      .join('');
     box.innerHTML =
       '<div class="mgr-summary-card"><b>最近一次总结</b>' +
       `<div class="mgr-meta">${esc(s.goal || '')} · 用时 ${managerDurationLabel(s.elapsedMs)} · ${esc(s.endReason || '')}</div>` +
@@ -8010,21 +7340,23 @@ async function renderManagerSummary(body) {
       (failedItems ? `<ul class="mgr-meta">${failedItems}</ul>` : '') +
       '<button type="button" id="mgrOpenReport">打开报告目录</button></div>';
     box.querySelector('#mgrOpenReport')?.addEventListener('click', async () => {
-      const rr = await window.omnibox.managerOpenReport();
+      const rr = await omni.managerOpenReport();
       if (!rr?.ok) toast(rr?.error || '打不开报告目录');
     });
-  } catch (_) { /* 无总结属正常 */ }
+  } catch (_) {
+    /* 无总结属正常 */
+  }
 }
 
 async function renderWorkbenchPanel(body, opts = {}) {
   const esc = (v) => escapeHtml(String(v ?? ''));
-  if (!window.omnibox?.wbTemplates) {
+  if (!omni?.wbTemplates) {
     body.innerHTML = '<div class="panel-empty">学生工作台需要桌面端内核支持。</div>';
     return;
   }
   if (!workbenchTemplates) {
     try {
-      const r = await window.omnibox.wbTemplates();
+      const r = await omni.wbTemplates();
       workbenchTemplates = r?.templates || [];
     } catch (e) {
       workbenchTemplates = [];
@@ -8032,7 +7364,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
     }
   }
   try {
-    const r = await window.omnibox.wbArtifactList({});
+    const r = await omni.wbArtifactList({});
     workbenchArtifacts = r?.items || [];
   } catch (e) {
     workbenchArtifacts = [];
@@ -8040,8 +7372,8 @@ async function renderWorkbenchPanel(body, opts = {}) {
   // 隐私状态贴在首屏，不让用户到设置页才知道「零外发」是什么意思
   let scholarOn = false;
   try {
-    if (window.omnibox?.scholarStatus) {
-      const s = await window.omnibox.scholarStatus();
+    if (omni?.scholarStatus) {
+      const s = await omni.scholarStatus();
       scholarOn = !!s?.enabled;
     }
   } catch (_) {
@@ -8289,7 +7621,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
     }
     void (async () => {
       try {
-        const r = await window.omnibox.scholarEnable(true);
+        const r = await omni.scholarEnable(true);
         if (!r?.ok) return toast('开启失败：' + String(r?.error || '请到设置页查看'));
         toast('已开启联网检索（仅白名单域名）；随时可在设置页关回零外发。');
         await renderWorkbenchPanel(body);
@@ -8342,7 +7674,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
       run.disabled = true;
       run.textContent = '生成中…';
       try {
-        const r = await window.omnibox.wbReviewRun({
+        const r = await omni.wbReviewRun({
           question: q,
           include: split('#wbInclude'),
           exclude: split('#wbExclude'),
@@ -8381,7 +7713,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
   body.querySelectorAll('[data-wb-artifact]').forEach((btn) =>
     btn.addEventListener('click', async () => {
       try {
-        const r = await window.omnibox.wbArtifactPreview(btn.dataset.wbArtifact, 4000);
+        const r = await omni.wbArtifactPreview(btn.dataset.wbArtifact, 4000);
         if (!r?.ok) return toast('预览失败：' + String(r?.error || ''));
         openModal({
           title: r.title || '交付物预览',
@@ -8396,7 +7728,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
   body.querySelectorAll('[data-wb-meta]').forEach((btn) =>
     btn.addEventListener('click', async () => {
       try {
-        const m = await window.omnibox.wbArtifactGet(btn.dataset.wbMeta);
+        const m = await omni.wbArtifactGet(btn.dataset.wbMeta);
         if (!m) return toast('读不到交付物元信息');
         const lines = [
           '标题：' + m.title,
@@ -8441,8 +7773,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
           toast('请填写标题');
           return false;
         }
-        window.omnibox
-          .wbArtifactAdd({
+        omni.wbArtifactAdd({
             title: v.title.trim(),
             kind: v.kind,
             content: v.content || '（手动创建的空白交付物）',
@@ -8460,7 +7791,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
   body.querySelectorAll('[data-wb-trace]').forEach((btn) =>
     btn.addEventListener('click', async () => {
       try {
-        const r = await window.omnibox.wbTraceQuery(btn.dataset.wbTrace, 30);
+        const r = await omni.wbTraceQuery(btn.dataset.wbTrace, 30);
         workbenchTrace = r;
         const host = body.querySelector('#wbTraceHost');
         const target = body.querySelector('#wbTraceBody');
@@ -8496,8 +7827,8 @@ async function renderWorkbenchPanel(body, opts = {}) {
   // C6：版本历史——列表只取元信息，查看/对比时按需取某一版全文
   const showVersionDiff = async (id, version, preview) => {
     const [cur, prev] = await Promise.all([
-      window.omnibox.wbArtifactVersion(id, version),
-      window.omnibox.wbArtifactVersion(id, version - 1),
+      omni.wbArtifactVersion(id, version),
+      omni.wbArtifactVersion(id, version - 1),
     ]);
     if (!cur?.ok || !prev?.ok) return toast('对比读取失败');
     const prevLines = String(prev.content || '').split('\n');
@@ -8523,7 +7854,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
   };
   const showArtifactVersions = async (id) => {
     try {
-      const r = await window.omnibox.wbArtifactVersions(id);
+      const r = await omni.wbArtifactVersions(id);
       if (!r?.ok) return toast('版本读取失败：' + String(r?.error || ''));
       const list = r.versions || [];
       openModal({
@@ -8563,7 +7894,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
         onOpen: (card) => {
           const preview = card.querySelector('#wbVerPreview');
           const load = async (version) => {
-            const res = await window.omnibox.wbArtifactVersion(id, version);
+            const res = await omni.wbArtifactVersion(id, version);
             if (!res?.ok) return toast('读取失败：' + String(res?.error || ''));
             if (preview) preview.textContent = res.content || '';
           };
@@ -8585,9 +7916,9 @@ async function renderWorkbenchPanel(body, opts = {}) {
               const version = Number(btn.dataset.verRollback);
               void (async () => {
                 try {
-                  const res = await window.omnibox.wbArtifactVersion(id, version);
+                  const res = await omni.wbArtifactVersion(id, version);
                   if (!res?.ok) return toast('读取失败：' + String(res?.error || ''));
-                  const attach = await window.omnibox.wbArtifactAttach(id, {
+                  const attach = await omni.wbArtifactAttach(id, {
                     content: res.content,
                     by: '用户',
                     source: '回滚到 v' + version,
@@ -8621,7 +7952,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
     const content = String(body.querySelector('#wbDraft')?.value || '');
     void (async () => {
       try {
-        const r = await window.omnibox.wbArtifactAttach(id, {
+        const r = await omni.wbArtifactAttach(id, {
           content,
           by: '用户',
           source: '工作台草稿编辑',
@@ -8646,9 +7977,9 @@ async function renderWorkbenchPanel(body, opts = {}) {
     if (!csvId) return toast('本次综述没有 CSV 交付物，无法保存');
     void (async () => {
       try {
-        const csvRes = await window.omnibox.wbReviewCsv(rows);
+        const csvRes = await omni.wbReviewCsv(rows);
         if (!csvRes?.ok) return toast('生成 CSV 失败');
-        const r = await window.omnibox.wbArtifactAttach(csvId, {
+        const r = await omni.wbArtifactAttach(csvId, {
           content: csvRes.csv,
           by: '用户',
           source: '工作台提取表编辑',
@@ -8667,7 +7998,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
   const exportArtifact = async (id) => {
     if (!id) return toast('没有可导出的交付物');
     try {
-      const r = await window.omnibox.wbArtifactExport(id);
+      const r = await omni.wbArtifactExport(id);
       if (!r?.ok) return toast('导出失败：' + String(r?.error || ''));
       if (!wbDownloadText(r.content || '', r.fileName || 'artifact.md', r.mime)) {
         toast('导出失败：浏览器不支持文件下载');
@@ -8739,7 +8070,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
                 venue: String(r.venue || ''),
                 source: String(r.source || '综述流水线'),
               };
-              const res = await window.omnibox.libraryAdd(card, ['综述入库']);
+              const res = await omni.libraryAdd(card, ['综述入库']);
               if (!res?.ok) failed += 1;
               else if (res.duplicate) duplicated += 1;
               else added += 1;
@@ -8771,7 +8102,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
       onSubmit: (values) => {
         void (async () => {
           try {
-            const r = await window.omnibox.wbArtifactReview(id, action, {
+            const r = await omni.wbArtifactReview(id, action, {
               by: String(values.by || '用户').trim() || '用户',
               note: String(values.note || ''),
             });
@@ -8815,7 +8146,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
           }
           void (async () => {
             try {
-              const r = await window.omnibox.wbArtifactRemove(id, id);
+              const r = await omni.wbArtifactRemove(id, id);
               if (!r?.ok) return toast('删除失败：' + String(r?.error || ''));
               if (workbenchReviewArtifact === id) {
                 workbenchReviewArtifact = '';
@@ -8835,7 +8166,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
   body.querySelector('#wbTraceVerify')?.addEventListener('click', () => {
     void (async () => {
       try {
-        const r = await window.omnibox.wbTraceVerify();
+        const r = await omni.wbTraceVerify();
         if (!r) return toast('轨迹核验失败');
         toast(
           r.ok
@@ -8850,7 +8181,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
   body.querySelector('#wbTraceAll')?.addEventListener('click', () => {
     void (async () => {
       try {
-        const r = await window.omnibox.wbTraceList();
+        const r = await omni.wbTraceList();
         const host = body.querySelector('#wbTraceAllBody');
         if (!r?.ok || !host) return toast('全部轨迹读取失败');
         const edges = Array.isArray(r.edges) ? r.edges : [];
@@ -8920,7 +8251,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
         onSubmit: (values) => {
           void (async () => {
             try {
-              const r = await window.omnibox.wbTraceCorrect(edgeId, {
+              const r = await omni.wbTraceCorrect(edgeId, {
                 basis: String(values.basis || '').trim(),
                 actor: String(values.actor || '用户').trim() || '用户',
                 reason: String(values.reason || ''),
@@ -8938,7 +8269,7 @@ async function renderWorkbenchPanel(body, opts = {}) {
 }
 
 async function applyWorkbenchTemplate(id, body) {
-  const api = window.omnibox;
+  const api = omni;
   try {
     const detail = await api.wbTemplate(id);
     if (!detail?.ok) return toast('模板读取失败：' + String(detail?.error || ''));
@@ -9133,7 +8464,7 @@ function renderPaperPanel(body) {
   $('paperReindex')?.addEventListener('click', () => {
     void (async () => {
       try {
-        const r = await window.omnibox.scholarPaperInvalidate(view.id);
+        const r = await omni.scholarPaperInvalidate(view.id);
         if (!r?.ok) return toast('重抽失败：' + String(r?.error || '未知'));
         await openPaperView(view.id);
         toast('正文与锚点已重抽');
@@ -9149,14 +8480,12 @@ function renderPaperPanel(body) {
     el.classList.add('sw-cited');
     el.scrollIntoView({ block: 'center', behavior: 'smooth' });
   };
-  body
-    .querySelectorAll('[data-cite]')
-    .forEach((btn) =>
-      btn.addEventListener('click', () => {
-        markPageStatus('cited'); // V2b：学术引用登记 → 当前页标 cited
-        jumpToAnchor(btn.dataset.cite);
-      }),
-    );
+  body.querySelectorAll('[data-cite]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      markPageStatus('cited'); // V2b：学术引用登记 → 当前页标 cited
+      jumpToAnchor(btn.dataset.cite);
+    }),
+  );
   body
     .querySelectorAll('[data-paper-jump]')
     .forEach((btn) => btn.addEventListener('click', () => jumpToAnchor(btn.dataset.paperJump)));
@@ -9203,7 +8532,7 @@ function renderPaperPanel(body) {
       if (!answer) return;
       void (async () => {
         try {
-          const r = await window.omnibox.scholarPaperCiteCheck(view.id, answer);
+          const r = await omni.scholarPaperCiteCheck(view.id, answer);
           if (!r?.ok) return toast('复核失败：' + String(r?.error || '未知'));
           const verdict = r.verdict || {};
           toast(
@@ -9238,7 +8567,7 @@ function renderPaperPanel(body) {
           '<div class="paper-q muted">问：' + escapeHtml(q) + ' …</div>',
         );
       try {
-        const r = await window.omnibox.scholarPaperAsk(
+        const r = await omni.scholarPaperAsk(
           view.id,
           q,
           (view.answers || []).slice(-3).flatMap((a) => [
@@ -9298,9 +8627,9 @@ function setTheme(theme) {
 
 /** 标题栏 caption 按钮跟随「深浅 + 配色」：直接取当前 CSS 变量，避免两处色值各写一遍而漂移 */
 function syncChromeTheme() {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.setChromeTheme) return;
+  if (!IS_ELECTRON || !window.omnibox || !omni.setChromeTheme) return;
   const cs = getComputedStyle(document.documentElement);
-  window.omnibox.setChromeTheme(
+  omni.setChromeTheme(
     state.settings.theme,
     cs.getPropertyValue('--chrome').trim(),
     cs.getPropertyValue('--text').trim(),
@@ -9312,21 +8641,23 @@ function syncChromeTheme() {
 let _winCtlWired = false;
 function syncWinMaxIcon() {
   const btn = $('winMax');
-  if (!btn || !IS_ELECTRON || !window.omnibox?.windowState) return;
-  window.omnibox.windowState().then((r) => {
-    btn.classList.toggle('is-max', !!(r && r.ok && r.maximized));
-    btn.title = btn.classList.contains('is-max') ? '还原' : '最大化';
-    btn.setAttribute('aria-label', btn.title);
-  }).catch(() => {});
+  if (!btn || !IS_ELECTRON || !omni?.windowState) return;
+  omni.windowState()
+    .then((r) => {
+      btn.classList.toggle('is-max', !!(r && r.ok && r.maximized));
+      btn.title = btn.classList.contains('is-max') ? '还原' : '最大化';
+      btn.setAttribute('aria-label', btn.title);
+    })
+    .catch(() => {});
 }
 function wireWindowControls() {
   if (_winCtlWired) return;
-  if (!IS_ELECTRON || !window.omnibox?.windowControl) return;
+  if (!IS_ELECTRON || !omni?.windowControl) return;
   const bind = (id, action) => {
     const btn = $(id);
     if (!btn) return;
     btn.addEventListener('click', () => {
-      window.omnibox.windowControl(action).catch(() => {});
+      omni.windowControl(action).catch(() => {});
       if (action === 'maximize') setTimeout(syncWinMaxIcon, 120);
     });
   };
@@ -9338,17 +8669,40 @@ function wireWindowControls() {
   window.addEventListener('resize', syncWinMaxIcon);
 }
 
-/** 切换配色主题：只改 html[data-skin]，深浅模式与所有既有规则原样保留 */
+/** 切换配色主题：先加载对应 CSS/DOM，再落 html[data-skin]。 */
+let skinSwitchSeq = 0;
 function applySkin(skin, opts = {}) {
   const id = SKINS[skin] ? skin : 'default';
+  const previous = state.settings.skin;
   state.settings.skin = id;
   const root = document.documentElement;
-  if (id === 'default') root.removeAttribute('data-skin');
-  else root.dataset.skin = id;
-  for (const p of document.querySelectorAll('.an6-page, .u10-page')) p.scrollTop = 0;
-  syncChromeTheme();
   updateSkinLabels();
   if (opts.save !== false) saveState();
+  const sequence = ++skinSwitchSeq;
+  if (id === 'default') {
+    root.removeAttribute('data-skin');
+    syncChromeTheme();
+    return Promise.resolve(true);
+  }
+  return MB_SKINS.ensureAndMount(id)
+    .then(() => {
+      if (sequence !== skinSwitchSeq) return false;
+      root.dataset.skin = id;
+      for (const pane of document.querySelectorAll('.an6-page, .u10-page')) pane.scrollTop = 0;
+      syncChromeTheme();
+      return true;
+    })
+    .catch((error) => {
+      if (sequence !== skinSwitchSeq) return false;
+      state.settings.skin = previous;
+      if (previous === 'default') root.removeAttribute('data-skin');
+      else root.dataset.skin = previous;
+      updateSkinLabels();
+      syncChromeTheme();
+      toast('主题加载失败，已保留原主题');
+      console.warn('[skin]', error);
+      return false;
+    });
 }
 
 /** 起始页「配色」胶囊随设置页切换同步文案 */
@@ -9365,7 +8719,6 @@ function updateSkinLabels() {
     pill.title = '当前配色：' + name + '（点击切换下一套）';
   }
 }
-
 
 /** 垂直标签只切 UI class；原生视图按 #stage 实测矩形定位，会自动让出左侧栏 */
 function applyTabLayout() {
@@ -9583,9 +8936,9 @@ function renderScholarPanel(body) {
 /** S4-3 个人术语表：纯本地读写，删除走确认卡（对齐写操作确认闸纪律） */
 async function refreshGlossary() {
   const host = $('glossaryList');
-  if (!host || !window.omnibox?.scholarGlossaryList) return;
+  if (!host || !omni?.scholarGlossaryList) return;
   try {
-    const r = await window.omnibox.scholarGlossaryList();
+    const r = await omni.scholarGlossaryList();
     const items = r?.items || [];
     host.innerHTML = items.length
       ? items
@@ -9610,7 +8963,7 @@ async function refreshGlossary() {
           okText: '确认删除',
           onSubmit: () => {
             void (async () => {
-              const res = await window.omnibox.scholarGlossaryRemove(term);
+              const res = await omni.scholarGlossaryRemove(term);
               toast(res?.ok ? '已删除' : '删除失败');
               void refreshGlossary();
             })();
@@ -9814,7 +9167,7 @@ function renderLibraryPanel(body) {
     const translation = String(f.querySelector('[name=translation]')?.value || '').trim();
     if (!term || !translation) return;
     void (async () => {
-      const r = await window.omnibox.scholarGlossaryAdd(term, translation);
+      const r = await omni.scholarGlossaryAdd(term, translation);
       toast(r?.ok ? '术语已保存' : '保存失败：' + String(r?.error || '未知错误'));
       if (r?.ok) {
         f.querySelector('[name=term]').value = '';
@@ -9851,12 +9204,12 @@ function renderLibraryPanel(body) {
     const ids = Array.from(librarySelected);
     if (!ids.length) return toast('先勾选要复制引文的文献');
     const picked = libraryItems.filter((p) => ids.includes(p.id));
-    if (!window.omnibox?.scholarFormatCitation) return toast('引文格式化不可用');
+    if (!omni?.scholarFormatCitation) return toast('引文格式化不可用');
     void (async () => {
       try {
         const parts = [];
         for (const p of picked) {
-          const r = await window.omnibox.scholarFormatCitation(p, 'gbt7714');
+          const r = await omni.scholarFormatCitation(p, 'gbt7714');
           if (r?.ok && r.text) parts.push(r.text);
         }
         if (!parts.length) return toast('没有可复制的引文');
@@ -9887,7 +9240,7 @@ function renderLibraryPanel(body) {
           for (const id of ids) {
             // preload 的 libraryRemove(id) 内部已按 confirmId=id 走严格确认闸
             try {
-              const r = await window.omnibox.libraryRemove(id);
+              const r = await omni.libraryRemove(id);
               if (r?.ok !== false) ok += 1;
             } catch (_) {
               /* 单条失败不影响其余 */
@@ -9942,7 +9295,7 @@ function renderLibraryPanel(body) {
         onSubmit: () => {
           void (async () => {
             try {
-              const r = await window.omnibox.libraryRemove(id);
+              const r = await omni.libraryRemove(id);
               toast(r?.ok ? '已移除' : '移除失败：' + String(r?.error || r?.code || '未知'));
               void refreshLibrary();
             } catch (e) {
@@ -9971,7 +9324,7 @@ function renderLibraryPanel(body) {
     btn.addEventListener('click', () => {
       const [id, tag] = btn.dataset.libUntag.split('|');
       void (async () => {
-        await window.omnibox.libraryTagRemove(id, tag);
+        await omni.libraryTagRemove(id, tag);
         void refreshLibrary();
       })();
     }),
@@ -9980,7 +9333,7 @@ function renderLibraryPanel(body) {
     btn.addEventListener('click', () => {
       const [id, noteId] = btn.dataset.libUnote.split('|');
       void (async () => {
-        await window.omnibox.libraryNoteRemove(id, noteId);
+        await omni.libraryNoteRemove(id, noteId);
         void refreshLibrary();
       })();
     }),
@@ -10024,7 +9377,7 @@ function openLibraryEdit(paper) {
             note: String(form.querySelector('[name=note]')?.value || '').trim(),
           };
           if (!patch.title) return toast('标题不能为空');
-          const r = await window.omnibox.libraryUpdate(paper.id, patch);
+          const r = await omni.libraryUpdate(paper.id, patch);
           if (!r?.ok) return toast('保存失败：' + String(r?.code || r?.error || '未知'));
           toast('元数据已保存到本机');
           void refreshLibrary();
@@ -10039,7 +9392,7 @@ function openLibraryEdit(paper) {
 
 async function exportLibrary(format, ids) {
   try {
-    const r = await window.omnibox.libraryExport(format, ids);
+    const r = await omni.libraryExport(format, ids);
     if (r?.ok) toast('已导出 ' + String(r.count ?? 0) + ' 条：' + r.path);
     else if (!r?.canceled) toast('导出失败：' + String(r?.error || r?.code || '未知'));
   } catch (e) {
@@ -10062,7 +9415,7 @@ function batchTagLibrary() {
         let ok = 0;
         for (const id of ids) {
           try {
-            await window.omnibox.libraryTagAdd(id, tag);
+            await omni.libraryTagAdd(id, tag);
             ok += 1;
           } catch (_) {
             /* 单条失败不影响其余 */
@@ -10078,7 +9431,7 @@ function batchTagLibrary() {
 /** C3：.bib 导入（系统对话框选文件，解析与入库全在主进程）。 */
 async function importLibraryBib() {
   try {
-    const r = await window.omnibox.libraryImportBib();
+    const r = await omni.libraryImportBib();
     if (r?.canceled) return;
     if (!r?.ok) return toast('导入失败：' + String(r?.error || '未知错误'));
     toast(
@@ -10098,7 +9451,7 @@ async function importLibraryBib() {
 /** C3：查重只读展示 + 显式确认后合并；不自动删任何条目。 */
 async function showLibraryDuplicates() {
   try {
-    const r = await window.omnibox.libraryDuplicates();
+    const r = await omni.libraryDuplicates();
     if (!r?.ok) return toast('查重失败：' + String(r?.error || ''));
     const groups = r.groups || [];
     if (!groups.length) return toast('没有发现重复条目');
@@ -10148,7 +9501,7 @@ async function showLibraryDuplicates() {
             const primary = items[0];
             if (!primary || items.length < 2) continue;
             try {
-              const res = await window.omnibox.libraryMerge(
+              const res = await omni.libraryMerge(
                 primary.id,
                 items.slice(1).map((x) => x.id),
               );
@@ -10171,7 +9524,7 @@ async function showLibraryDuplicates() {
 
 async function verifyLibraryFiles() {
   try {
-    const r = await window.omnibox.libraryVerifyFiles();
+    const r = await omni.libraryVerifyFiles();
     const bad = (r?.files || []).filter((f) => !f.ok).length;
     toast(bad ? '核验完成：' + bad + ' 个文件哈希不匹配' : '核验完成：全部一致');
   } catch (e) {
@@ -10188,7 +9541,7 @@ function promptLibraryTag(id) {
       const tag = String(values.tag || '').trim();
       if (!tag) return false;
       void (async () => {
-        await window.omnibox.libraryTagAdd(id, tag);
+        await omni.libraryTagAdd(id, tag);
         void refreshLibrary();
       })();
     },
@@ -10204,7 +9557,7 @@ function promptLibraryNote(id) {
       const text = String(values.text || '').trim();
       if (!text) return false;
       void (async () => {
-        await window.omnibox.libraryNoteAdd(id, text);
+        await omni.libraryNoteAdd(id, text);
         void refreshLibrary();
       })();
     },
@@ -10225,7 +9578,7 @@ function promptPaperNote(id, anchor) {
       if (!text) return false;
       void (async () => {
         try {
-          const r = await window.omnibox.libraryNoteAdd(id, text, anchor);
+          const r = await omni.libraryNoteAdd(id, text, anchor);
           if (!r?.ok) return toast('保存失败：' + String(r?.error || '未知错误'));
           toast('笔记已保存');
           if (paperView && paperView.id === id && paperView.data) {
@@ -10245,7 +9598,7 @@ function promptPaperNote(id, anchor) {
 
 async function attachLibraryPdf(id) {
   try {
-    const r = await window.omnibox.libraryAttachPdf(id);
+    const r = await omni.libraryAttachPdf(id);
     if (r?.ok) toast('已归档 PDF（sha256 记账）');
     else if (!r?.canceled) toast('归档失败：' + String(r?.error || r?.code || '未知'));
   } catch (e) {
@@ -10255,14 +9608,14 @@ async function attachLibraryPdf(id) {
 
 /** 渲染私密收藏抽屉：未建立 / 已锁定 / 已解锁三种形态。 */
 async function renderPrivatePanel(body) {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.privateBmState) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.privateBmState) {
     body.innerHTML =
       '<div class="panel-head"><b>私密收藏</b><button class="icon-btn" id="panelClose" type="button" title="关闭">×</button></div>' +
       '<div class="empty-state"><b>仅桌面版可用</b><span>私密收藏需要主进程的加密能力。</span></div>';
     $('panelClose')?.addEventListener('click', closeDrawer);
     return;
   }
-  const st = await window.omnibox.privateBmState().catch(() => null);
+  const st = await omni.privateBmState().catch(() => null);
   privateBmLocked = st ? !!st.locked : true;
   privateBmReady = true;
 
@@ -10279,7 +9632,9 @@ async function renderPrivatePanel(body) {
       '<span>用一个独立密码保护网址，密文只存在本机。不进历史、不进地址栏联想。</span>' +
       '<button class="link-btn" id="privSetup" type="button">建立私密收藏</button></div>';
     $('panelClose')?.addEventListener('click', closeDrawer);
-    $('privSetup')?.addEventListener('click', () => openPrivateSetupModal(() => renderPanel('private')));
+    $('privSetup')?.addEventListener('click', () =>
+      openPrivateSetupModal(() => renderPanel('private')),
+    );
     return;
   }
 
@@ -10293,12 +9648,14 @@ async function renderPrivatePanel(body) {
       ' 条网址。解锁后密钥只驻留内存。</span>' +
       '<button class="link-btn" id="privUnlock" type="button">解锁</button></div>';
     $('panelClose')?.addEventListener('click', closeDrawer);
-    $('privUnlock')?.addEventListener('click', () => openPrivateUnlockModal(() => renderPanel('private')));
+    $('privUnlock')?.addEventListener('click', () =>
+      openPrivateUnlockModal(() => renderPanel('private')),
+    );
     return;
   }
 
   // 已解锁：列出明文（只在内存），支持打开（无痕）/删除/锁定/清空
-  const r = await window.omnibox.privateBmList().catch(() => null);
+  const r = await omni.privateBmList().catch(() => null);
   privateBmItems = r && Array.isArray(r.items) ? r.items : [];
   privateBmUrls.clear();
   privateBmItems.forEach((b) => privateBmUrls.add(b.url));
@@ -10333,17 +9690,19 @@ async function renderPrivatePanel(body) {
   $('panelClose')?.addEventListener('click', closeDrawer);
   $('panelFilter')?.addEventListener('input', filterPanelList);
   $('privLock')?.addEventListener('click', async () => {
-    await window.omnibox.privateBmLock().catch(() => null);
+    await omni.privateBmLock().catch(() => null);
     await refreshPrivateBmState();
   });
   $('clearPanel')?.addEventListener('click', () => {
     openModal({
       title: '清空私密收藏',
       okText: '确认清空',
-      bodyHTML: '<p style="margin:0;font-size:13px;opacity:.85">将删除全部 ' + privateBmItems.length + ' 条私密收藏，此操作不可撤销。</p>',
+      bodyHTML:
+        '<p style="margin:0;font-size:13px;opacity:.85">将删除全部 ' +
+        privateBmItems.length +
+        ' 条私密收藏，此操作不可撤销。</p>',
       onSubmit: () => {
-        window.omnibox
-          .privateBmClear()
+        omni.privateBmClear()
           .then(async () => {
             await refreshPrivateBmState();
             toast('私密收藏已清空');
@@ -10364,8 +9723,7 @@ async function renderPrivatePanel(body) {
       e.stopPropagation();
       const row = btn.closest('.data-row');
       if (!row) return;
-      void window.omnibox
-        .privateBmRemove(row.dataset.id)
+      void omni.privateBmRemove(row.dataset.id)
         .then(async () => {
           await refreshPrivateBmState();
         })
@@ -10538,7 +9896,10 @@ function renderPanel(kind) {
       const url = btn.dataset.statusCycle;
       const entry = state.history.find((h) => h.url === url);
       if (!entry) return;
-      const next = PAGE_STATUSES[(PAGE_STATUSES.indexOf(normalizePageStatus(entry.status)) + 1) % PAGE_STATUSES.length];
+      const next =
+        PAGE_STATUSES[
+          (PAGE_STATUSES.indexOf(normalizePageStatus(entry.status)) + 1) % PAGE_STATUSES.length
+        ];
       entry.status = next;
       saveState();
       btn.dataset.status = next;
@@ -10560,9 +9921,11 @@ function renderPanel(kind) {
     if (!confirm(tip)) return;
     if (isHistory) {
       state.history = [];
+      invalidateLocalSearchIndex();
       toast('已清空浏览历史');
     } else {
       state.bookmarks = [];
+      invalidateLocalSearchIndex();
       toast('已清空书签');
     }
     saveState();
@@ -10587,11 +9950,13 @@ function renderPanel(kind) {
       if (!row) return;
       if (isHistory) {
         state.history = state.history.filter((h) => h.url !== row.dataset.url);
+        invalidateLocalSearchIndex();
         saveState();
         renderPanel('history');
         renderStartPage();
       } else {
         state.bookmarks = state.bookmarks.filter((b) => b.url !== row.dataset.url);
+        invalidateLocalSearchIndex();
         saveState();
         renderPanel('bookmarks');
         syncChrome();
@@ -11056,7 +10421,7 @@ function renderGrabberPanel(body) {
       btn.textContent = '正在提交…';
     }
     try {
-      const r = await window.omnibox.grabberSaveUrl({
+      const r = await omni.grabberSaveUrl({
         url: mediaRaw,
         pageUrl,
         pageTitle: hostOf(mediaRaw) || 'video',
@@ -11100,7 +10465,7 @@ function renderGrabberPanel(body) {
     grabberConfigCache.enabled = enabled;
     saveState();
     try {
-      await window.omnibox.grabberSetEnabled(enabled);
+      await omni.grabberSetEnabled(enabled);
     } catch {
       toast('开关保存失败');
       return;
@@ -11111,7 +10476,7 @@ function renderGrabberPanel(body) {
     const enabled = !!e.target.checked;
     grabberConfigCache.picker = enabled;
     try {
-      await window.omnibox.grabberSetPicker(enabled);
+      await omni.grabberSetPicker(enabled);
     } catch {
       toast('拾取模式保存失败');
       return;
@@ -11123,27 +10488,27 @@ function renderGrabberPanel(body) {
     );
   });
   $('grabberDirBtn').addEventListener('click', async () => {
-    const r = await window.omnibox.grabberChooseDir().catch(() => null);
+    const r = await omni.grabberChooseDir().catch(() => null);
     if (!r || !r.ok) return;
     grabberConfigCache.dir = r.dir;
     $('grabberDirText').textContent = r.dir;
     toast('保存目录已更新：' + r.dir);
   });
   $('grabberDirReset').addEventListener('click', async () => {
-    const r = await window.omnibox.grabberResetDir().catch(() => null);
+    const r = await omni.grabberResetDir().catch(() => null);
     if (!r) return;
     grabberConfigCache.dir = r.dir;
     $('grabberDirText').textContent = r.dir;
     toast('已恢复默认目录');
   });
   $('grabberDirOpen').addEventListener('click', () => {
-    window.omnibox.grabberOpenDir().catch(() => toast('打开目录失败'));
+    omni.grabberOpenDir().catch(() => toast('打开目录失败'));
   });
   body.querySelectorAll('[data-gb-act]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const act = btn.dataset.gbAct;
       if (act === 'open' || act === 'reveal') {
-        window.omnibox.downloadControl(act, null, { path: btn.dataset.path });
+        omni.downloadControl(act, null, { path: btn.dataset.path });
       } else if (act === 'clear') {
         state.grabberItems = state.grabberItems.filter(
           (d) => String(d.id) !== String(btn.dataset.id),
@@ -11163,8 +10528,7 @@ function renderGrabberPanel(body) {
 
   // 面板打开时刷新主进程配置；只改文本/开关，不整面板重绘，避免打断交互
   if (IS_ELECTRON) {
-    window.omnibox
-      .grabberGetConfig()
+    omni.grabberGetConfig()
       .then((cfg) => {
         if (!cfg) return;
         grabberConfigCache = {
@@ -11190,11 +10554,11 @@ function renderGrabberPanel(body) {
 /** 下载管理器的操作分发 */
 function dlAction(act, id, path) {
   if (act === 'open') {
-    window.omnibox.downloadControl('open', null, { path });
+    omni.downloadControl('open', null, { path });
     return;
   }
   if (act === 'reveal') {
-    window.omnibox.downloadControl('reveal', null, { path });
+    omni.downloadControl('reveal', null, { path });
     return;
   }
   if (act === 'clear') {
@@ -11205,7 +10569,7 @@ function dlAction(act, id, path) {
   }
   if (act === 'remove') {
     // 删除未下载完全的拷贝：主进程中止任务 + 清理磁盘不完整文件 + 移除记录
-    window.omnibox.downloadControl('remove', id, { path });
+    omni.downloadControl('remove', id, { path });
     const sid = String(id);
     const dlId = sid.startsWith('grab-') ? sid : Number(sid);
     liveDownloads.delete(dlId);
@@ -11223,12 +10587,12 @@ function dlAction(act, id, path) {
       .map((r) => r.id);
     for (const lid of liveIds) {
       const r = liveDownloads.get(lid);
-      window.omnibox.downloadControl('remove', lid, { path: r?.path });
+      omni.downloadControl('remove', lid, { path: r?.path });
       count += 1;
     }
     state.downloads.forEach((d) => {
       if (d.state !== 'completed') {
-        window.omnibox.downloadControl('remove', d.id, { path: d.path });
+        omni.downloadControl('remove', d.id, { path: d.path });
         count += 1;
       }
     });
@@ -11243,7 +10607,7 @@ function dlAction(act, id, path) {
     // synthetic 任务的 id 是 'grab-N' 字符串，不能 Number() 成 NaN
     const sid = String(id);
     const dlId = sid.startsWith('grab-') ? sid : Number(sid);
-    window.omnibox.downloadControl(act, dlId);
+    omni.downloadControl(act, dlId);
     if (act === 'cancel') {
       const r = liveDownloads.get(dlId);
       if (r) r.state = 'cancelled';
@@ -11285,9 +10649,9 @@ let privacyState = null;
 
 /** 启动 / 打开面板时以主进程配置为准（配置落在 userData，重装与回滚都不丢） */
 async function refreshPrivacyState() {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.privacyGet) return;
+  if (!IS_ELECTRON || !window.omnibox || !omni.privacyGet) return;
   try {
-    privacyState = await window.omnibox.privacyGet();
+    privacyState = await omni.privacyGet();
     updatePrivacyBadge();
     if (isDrawerOpen() && panelKind === 'privacy') renderPrivacyPanel($('panelBody'));
   } catch {
@@ -11469,14 +10833,14 @@ function renderPrivacyPanel(body) {
 
   $('panelClose').addEventListener('click', closeDrawer);
   $('privacyEnabled').addEventListener('change', async (e) => {
-    privacyState = await window.omnibox.privacySetEnabled(e.target.checked);
+    privacyState = await omni.privacySetEnabled(e.target.checked);
     updatePrivacyBadge();
     renderPrivacyPanel(body);
     toast(privacyState.enabled ? '信息防护已开启' : '信息防护已暂停');
   });
   body.querySelectorAll('[data-privacy-level]').forEach((btn) => {
     btn.addEventListener('click', async () => {
-      privacyState = await window.omnibox.privacySetLevel(btn.dataset.privacyLevel);
+      privacyState = await omni.privacySetLevel(btn.dataset.privacyLevel);
       updatePrivacyBadge();
       renderPrivacyPanel(body);
       toast('已切换到' + (privacyState.levelLabel || '') + '档，刷新页面后对已打开的站点完全生效');
@@ -11484,7 +10848,7 @@ function renderPrivacyPanel(body) {
   });
   body.querySelectorAll('[data-privacy-option]').forEach((input) => {
     input.addEventListener('change', async () => {
-      privacyState = await window.omnibox.privacySetOption(
+      privacyState = await omni.privacySetOption(
         input.dataset.privacyOption,
         input.checked,
       );
@@ -11493,14 +10857,14 @@ function renderPrivacyPanel(body) {
     });
   });
   $('privacyResetStats').addEventListener('click', async () => {
-    privacyState = await window.omnibox.privacyResetStats();
+    privacyState = await omni.privacyResetStats();
     updatePrivacyBadge();
     renderPrivacyPanel(body);
     toast('拦截统计已清零');
   });
   $('privacyClearData').addEventListener('click', async () => {
     if (!confirm('确定清空全部站点数据？所有网站登录态都会丢失。')) return;
-    const r = await window.omnibox.privacyClearData();
+    const r = await omni.privacyClearData();
     toast(r && r.ok ? '站点数据已清空' : '清空失败');
   });
 }
@@ -11901,12 +11265,12 @@ function syncUpdateDot(show) {
 async function renderCliBundledList() {
   const host = $('cliBundledList');
   if (!host) return;
-  if (!window.omnibox || typeof window.omnibox.cliBundledList !== 'function') {
+  if (!window.omnibox || typeof omni.cliBundledList !== 'function') {
     host.innerHTML = '<span class="muted">Web 演示：内置插件仅在桌面端可用</span>';
     return;
   }
   try {
-    const snap = await window.omnibox.cliBundledList();
+    const snap = await omni.cliBundledList();
     const installed = Array.isArray(snap?.plugins?.installed) ? snap.plugins.installed : [];
     const skills = Array.isArray(snap?.skills) ? snap.skills.length : 0;
     if (!installed.length) {
@@ -11953,12 +11317,12 @@ function cliSkillPackMsg(text) {
 async function renderCliLocalSkills() {
   const host = $('cliLocalSkillList');
   if (!host) return;
-  if (!window.omnibox || typeof window.omnibox.cliLocalSkillsList !== 'function') {
+  if (!window.omnibox || typeof omni.cliLocalSkillsList !== 'function') {
     host.innerHTML = '<span class="muted">Web 演示：本地技能发现仅在桌面端可用</span>';
     return;
   }
   try {
-    const snap = await window.omnibox.cliLocalSkillsList();
+    const snap = await omni.cliLocalSkillsList();
     const skills = Array.isArray(snap?.skills) ? snap.skills : [];
     const rejected = Array.isArray(snap?.rejected) ? snap.rejected : [];
     host.innerHTML =
@@ -11996,12 +11360,12 @@ async function renderCliSkillPacks() {
   void renderCliLocalSkills();
   const host = $('cliSkillPackList');
   if (!host) return;
-  if (!window.omnibox || typeof window.omnibox.cliSkillPacksList !== 'function') {
+  if (!window.omnibox || typeof omni.cliSkillPacksList !== 'function') {
     host.innerHTML = '<span class="muted">Web 演示：本机技能包仅在桌面端可用</span>';
     return;
   }
   try {
-    const snap = await window.omnibox.cliSkillPacksList();
+    const snap = await omni.cliSkillPacksList();
     const packs = Array.isArray(snap?.packs) ? snap.packs : [];
     const manifest = snap?.manifest || {};
     host.innerHTML = packs.length
@@ -12058,7 +11422,7 @@ function bindCliSkillPackEvents() {
       btn.disabled = true;
       try {
         const next = btn.getAttribute('data-on') !== '1';
-        const r = await window.omnibox.cliSkillPacksSet(btn.getAttribute('data-id'), next);
+        const r = await omni.cliSkillPacksSet(btn.getAttribute('data-id'), next);
         cliSkillPackMsg(
           r?.ok
             ? next
@@ -12079,7 +11443,7 @@ function bindCliSkillPackEvents() {
     exportBtn.dataset.s6Bound = '1';
     exportBtn.addEventListener('click', async () => {
       try {
-        const r = await window.omnibox.cliSkillPacksExport();
+        const r = await omni.cliSkillPacksExport();
         if (!r || r.ok === false) return cliSkillPackMsg(String(r?.msg || r?.error || '导出失败'));
         const blob = new Blob([JSON.stringify(r.payload, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -12109,7 +11473,7 @@ function bindCliSkillPackEvents() {
       if (!picked) return;
       try {
         const payload = JSON.parse(await picked.text());
-        const r = await window.omnibox.cliSkillPacksImport(payload);
+        const r = await omni.cliSkillPacksImport(payload);
         cliSkillPackMsg(r?.ok ? '已导入并生效' : String(r?.msg || r?.error || '导入失败'));
       } catch (e) {
         cliSkillPackMsg('导入失败：' + String(e?.message || e));
@@ -12126,12 +11490,12 @@ function bindCliSkillPackEvents() {
 async function renderCliDeps() {
   const host = $('cliDepsList');
   if (!host) return;
-  if (!window.omnibox || typeof window.omnibox.cliDepsState !== 'function') {
+  if (!window.omnibox || typeof omni.cliDepsState !== 'function') {
     host.innerHTML = '<span class="muted">Web 演示：依赖安装仅在桌面端可用</span>';
     return;
   }
   try {
-    const snap = await window.omnibox.cliDepsState();
+    const snap = await omni.cliDepsState();
     const entries = Array.isArray(snap?.entries) ? snap.entries : [];
     if (!entries.length) {
       host.innerHTML = '<span class="muted">依赖状态读取失败</span>';
@@ -12170,7 +11534,7 @@ async function renderCliDeps() {
         btn.disabled = true;
         btn.textContent = '安装中…';
         try {
-          const r = await window.omnibox.cliDepsInstall(id);
+          const r = await omni.cliDepsInstall(id);
           toast(r?.ok ? '依赖安装完成，已重新探测' : '安装失败：' + String(r?.msg || '未知错误'));
         } catch (e) {
           toast('安装失败：' + String(e?.message || e));
@@ -12192,12 +11556,12 @@ async function renderCliDeps() {
 async function renderCliPluginList() {
   const host = $('cliPluginList');
   if (!host) return;
-  if (!window.omnibox || typeof window.omnibox.cliPlugins !== 'function') {
+  if (!window.omnibox || typeof omni.cliPlugins !== 'function') {
     host.innerHTML = '<span class="muted">Web 演示：插件仅在桌面端可用</span>';
     return;
   }
   try {
-    const snap = await window.omnibox.cliPlugins();
+    const snap = await omni.cliPlugins();
     const installed = Array.isArray(snap?.installed) ? snap.installed : [];
     if (!installed.length) {
       host.innerHTML =
@@ -12226,7 +11590,7 @@ async function renderCliPluginList() {
       .join('');
     host.querySelectorAll('[data-plugin-toggle]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const r = await window.omnibox.cliPluginToggle(
+        const r = await omni.cliPluginToggle(
           btn.dataset.pluginToggle,
           btn.dataset.on !== '1',
         );
@@ -12257,12 +11621,12 @@ function syncMcpFormFields() {
 async function renderCliMcpList() {
   const host = $('cliMcpList');
   if (!host) return;
-  if (!window.omnibox || typeof window.omnibox.cliMcpList !== 'function') {
+  if (!window.omnibox || typeof omni.cliMcpList !== 'function') {
     host.innerHTML = '<span class="muted">Web 演示：MCP 连接仅在桌面端可用</span>';
     return;
   }
   try {
-    const snap = await window.omnibox.cliMcpList();
+    const snap = await omni.cliMcpList();
     const configured = Array.isArray(snap?.configured) ? snap.configured : [];
     host.innerHTML = configured.length
       ? configured
@@ -12306,8 +11670,8 @@ async function renderCliMcpList() {
       btn.addEventListener('click', async () => {
         const r =
           btn.dataset.on === '1'
-            ? await window.omnibox.cliMcpDisconnect(btn.dataset.mcpConnect)
-            : await window.omnibox.cliMcpConnect(btn.dataset.mcpConnect);
+            ? await omni.cliMcpDisconnect(btn.dataset.mcpConnect)
+            : await omni.cliMcpConnect(btn.dataset.mcpConnect);
         toast(
           r?.ok
             ? btn.dataset.on === '1'
@@ -12321,14 +11685,14 @@ async function renderCliMcpList() {
     host.querySelectorAll('[data-mcp-toggle]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const enabled = btn.dataset.on !== '1';
-        const r = await window.omnibox.cliMcpToggle(btn.dataset.mcpToggle, enabled);
+        const r = await omni.cliMcpToggle(btn.dataset.mcpToggle, enabled);
         toast(r?.ok ? (enabled ? '连接已启用' : '连接已停用') : '开关失败');
         void renderCliMcpList();
       });
     });
     host.querySelectorAll('[data-mcp-remove]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const r = await window.omnibox.cliMcpRemove(btn.dataset.mcpRemove);
+        const r = await omni.cliMcpRemove(btn.dataset.mcpRemove);
         toast(r?.ok ? '连接已删除' : '删除失败');
         void renderCliMcpList();
       });
@@ -12360,7 +11724,7 @@ async function renderCliMcpList() {
       } else {
         raw.url = ($('mcpNewUrl')?.value || '').trim();
       }
-      const r = await window.omnibox.cliMcpAdd(raw);
+      const r = await omni.cliMcpAdd(raw);
       toast(
         r?.ok ? '连接已添加，请点「连接」建立会话' : '添加失败：' + String(r?.msg || '请检查配置'),
       );
@@ -12382,12 +11746,12 @@ async function renderCliMcpList() {
 async function renderScholarSetting() {
   const stateEl = $('scholarState');
   if (!stateEl) return;
-  if (!window.omnibox || typeof window.omnibox.scholarStatus !== 'function') {
+  if (!window.omnibox || typeof omni.scholarStatus !== 'function') {
     stateEl.textContent = 'Web 演示：学术增强仅在桌面端可用';
     return;
   }
   try {
-    const s = await window.omnibox.scholarStatus();
+    const s = await omni.scholarStatus();
     stateEl.textContent = s?.enabled
       ? '已开启 · 仅查询词/DOI 外发，独立会话，审计只记归因'
       : '关闭（零外发）· 仅本机识别与缓存可用';
@@ -12398,7 +11762,7 @@ async function renderScholarSetting() {
     if (on && !on.dataset.bound) {
       on.dataset.bound = '1';
       on.addEventListener('click', async () => {
-        const r = await window.omnibox.scholarEnable(true);
+        const r = await omni.scholarEnable(true);
         toast(r?.ok ? '学术增强已开启（仅白名单域名）' : '开启失败');
         void renderScholarSetting();
       });
@@ -12406,7 +11770,7 @@ async function renderScholarSetting() {
     if (off && !off.dataset.bound) {
       off.dataset.bound = '1';
       off.addEventListener('click', async () => {
-        const r = await window.omnibox.scholarEnable(false);
+        const r = await omni.scholarEnable(false);
         toast(r?.ok ? '学术增强已关闭：零外发' : '关闭失败');
         void renderScholarSetting();
       });
@@ -12426,9 +11790,9 @@ async function renderScholarSetting() {
     }
     // C8：审计列表只展示归因字段，不展示查询词/DOI 原文
     const auditBox = $('scholarAuditList');
-    if (auditBox && typeof window.omnibox.scholarAudit === 'function') {
+    if (auditBox && typeof omni.scholarAudit === 'function') {
       try {
-        const a = await window.omnibox.scholarAudit(20);
+        const a = await omni.scholarAudit(20);
         const events = (a?.events || []).slice().reverse();
         auditBox.innerHTML = events.length
           ? events
@@ -12467,7 +11831,7 @@ async function renderScholarSetting() {
           onSubmit: () => {
             void (async () => {
               try {
-                const r = await window.omnibox.scholarRollback();
+                const r = await omni.scholarRollback();
                 toast(r?.ok ? '已回滚到纯本地态（零外发）' : '回滚失败');
                 void renderScholarSetting();
               } catch (e) {
@@ -12488,7 +11852,7 @@ async function renderCliSecurity() {
   const auditBox = $('cliAuditList');
   void renderScholarSetting();
   if (!stateBox && !auditBox) return;
-  if (!window.omnibox || typeof window.omnibox.cliSecurityState !== 'function') {
+  if (!window.omnibox || typeof omni.cliSecurityState !== 'function') {
     if (stateBox)
       stateBox.innerHTML = '<span class="muted">Web 演示：安全总闸仅在桌面端可用</span>';
     if (auditBox)
@@ -12497,15 +11861,15 @@ async function renderCliSecurity() {
   }
   try {
     const [sec, audit, verify, stats] = await Promise.all([
-      window.omnibox.cliSecurityState(),
-      typeof window.omnibox.cliAudit === 'function'
-        ? window.omnibox.cliAudit(30)
+      omni.cliSecurityState(),
+      typeof omni.cliAudit === 'function'
+        ? omni.cliAudit(30)
         : Promise.resolve({ entries: [] }),
-      typeof window.omnibox.cliAuditVerify === 'function'
-        ? window.omnibox.cliAuditVerify()
+      typeof omni.cliAuditVerify === 'function'
+        ? omni.cliAuditVerify()
         : Promise.resolve(null),
-      typeof window.omnibox.cliAuditStats === 'function'
-        ? window.omnibox.cliAuditStats()
+      typeof omni.cliAuditStats === 'function'
+        ? omni.cliAuditStats()
         : Promise.resolve(null),
     ]);
     if (stateBox) {
@@ -12624,22 +11988,22 @@ async function renderCliSecurity() {
     void refreshAiCliPanel();
   };
   bind('cliRollbackBtn', async () => {
-    const r = await window.omnibox.cliRollback();
+    const r = await omni.cliRollback();
     toast(r?.ok ? '已回滚到纯本地态：插件与外部 MCP 全部停用' : '回滚失败');
     afterSecurityChange();
   });
   bind('cliRollbackWriteBtn', async () => {
-    const r = await window.omnibox.cliRollback('no-user-write');
+    const r = await omni.cliRollback('no-user-write');
     toast(r?.ok ? '已限制到沙箱写入及以下' : '回滚失败');
     afterSecurityChange();
   });
   bind('cliRollbackReadBtn', async () => {
-    const r = await window.omnibox.cliRollback('read-only');
+    const r = await omni.cliRollback('read-only');
     toast(r?.ok ? '已仅保留只读命令' : '回滚失败');
     afterSecurityChange();
   });
   bind('cliRestoreBtn', async () => {
-    const req = await window.omnibox.cliRestoreRequest();
+    const req = await omni.cliRestoreRequest();
     if (!req?.ok) {
       toast('获取恢复凭据失败');
       return;
@@ -12654,7 +12018,7 @@ async function renderCliSecurity() {
       onSubmit: () => {
         // 异步 RPC 期间阻止弹窗自动关闭，成功后由这里统一收尾。
         void (async () => {
-          const r = await window.omnibox.cliRestore({
+          const r = await omni.cliRestore({
             token: req.token,
             confirm: true,
             scope: req.scope,
@@ -12672,7 +12036,7 @@ async function renderCliSecurity() {
     });
   });
   bind('cliAuditClearBtn', async () => {
-    const r = await window.omnibox.cliAuditClear();
+    const r = await omni.cliAuditClear();
     toast(r?.ok ? '本机审计已清空' : '清空失败');
     void renderCliSecurity();
   });
@@ -12680,11 +12044,11 @@ async function renderCliSecurity() {
     void renderCliSecurity();
   });
   bind('cliAuditExportBtn', async () => {
-    if (typeof window.omnibox.cliAuditExport !== 'function') {
+    if (typeof omni.cliAuditExport !== 'function') {
       toast('Web 演示：导出仅在桌面端可用');
       return;
     }
-    const r = await window.omnibox.cliAuditExport();
+    const r = await omni.cliAuditExport();
     if (!r?.ok || !r.text) {
       toast(r?.ok ? '暂无可导出的审计记录' : '导出失败');
       return;
@@ -12871,6 +12235,14 @@ function renderSettingsPanel(body) {
       </div>
       <div class="set-row">
         <div class="lbl">当前生效<small id="proxyState">读取中…</small></div>
+      </div>
+      <div class="set-row">
+        <div class="lbl">自动配置<small>只扫描 127.0.0.1 / ::1 的常见代理端口，并用目标域名验证是否真能连通；不会连接外部代理服务，也不会内置任何网络通道。</small></div>
+        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+          <input id="autoProxyTarget" type="text" placeholder="目标域名，如 tripo3d.ai" style="width:170px;padding:5px 8px;border:1px solid var(--border);border-radius:7px;background:var(--input);color:var(--text);font-size:12.5px">
+          <label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:var(--text)"><input type="checkbox" id="autoProxyOnStart"> 启动时自动配置</label>
+          <button class="btn" id="autoProxyBtn" type="button">自动配置</button>
+        </div>
       </div>
       <div class="set-row">
         <div class="lbl">智能分流<small>只让清单内的站点走代理，其余直连。关闭后所有站点都走代理（不需要逐个添加域名）。</small></div>
@@ -13321,7 +12693,9 @@ function renderSettingsPanel(body) {
       });
       toast('配色已切换：' + SKINS[state.settings.skin].name);
       const cur = body.querySelector('#skinCur');
-      if (cur) cur.textContent = '换一套主色，深色 / 浅色各自保留。当前：' + SKINS[state.settings.skin].name;
+      if (cur)
+        cur.textContent =
+          '换一套主色，深色 / 浅色各自保留。当前：' + SKINS[state.settings.skin].name;
     });
   });
 
@@ -13344,7 +12718,9 @@ function renderSettingsPanel(body) {
       body.querySelectorAll('[data-motion-set]').forEach((b) => {
         b.classList.toggle('on', b.dataset.motionSet === readMotionLevel());
       });
-      toast('动效已切换到' + ({ full: '完整', lite: '精简', off: '关闭' }[readMotionLevel()] || ''));
+      toast(
+        '动效已切换到' + ({ full: '完整', lite: '精简', off: '关闭' }[readMotionLevel()] || ''),
+      );
     });
   });
   body.querySelectorAll('[data-vibe-set]').forEach((btn) => {
@@ -13449,6 +12825,9 @@ function renderSettingsPanel(body) {
   const proxyState = $('proxyState');
   const proxyHosts = $('proxyHosts');
   const proxySplit = $('proxySplit');
+  const autoProxyTarget = $('autoProxyTarget');
+  const autoProxyOnStart = $('autoProxyOnStart');
+  const autoProxyBtn = $('autoProxyBtn');
   const parseHostsText = (text) =>
     String(text || '')
       .split(/[\s,;，；]+/)
@@ -13462,13 +12841,14 @@ function renderSettingsPanel(body) {
       : '系统代理') + (p.effective && p.hostCount ? ' · 分流 ' + p.hostCount + ' 域' : '');
 
   if (IS_ELECTRON && proxyInput) {
-    window.omnibox
-      .getProxy()
+    omni.getProxy()
       .then((p) => {
         proxyInput.value = p.proxyUrl || p.envProxy || '';
         if (proxyHosts) proxyHosts.value = (p.extraHosts || []).join('\n');
         if (proxySplit && typeof p.split === 'boolean') proxySplit.checked = p.split;
-        proxyState.textContent = proxyLabel(p);
+        if (autoProxyTarget) autoProxyTarget.value = p.auto?.target || (p.extraHosts || [])[0] || '';
+        if (autoProxyOnStart) autoProxyOnStart.checked = p.auto?.enabled === true;
+        proxyState.textContent = proxyLabel(p) + (p.auto?.enabled ? ' · 自动配置已开启' : '');
       })
       .catch(() => {
         proxyState.textContent = '读取失败';
@@ -13483,7 +12863,7 @@ function renderSettingsPanel(body) {
         toast('请先填写代理服务器地址，否则分流规则不会生效');
         return null;
       }
-      const r = await window.omnibox.setProxy(v, opts).catch(() => null);
+      const r = await omni.setProxy(v, opts).catch(() => null);
       proxyState.textContent =
         r && r.ok
           ? (v ? '已生效：' + v : '已切回系统代理') +
@@ -13503,11 +12883,37 @@ function renderSettingsPanel(body) {
     if ($('proxyHostsSave')) $('proxyHostsSave').addEventListener('click', () => saveProxy(true));
     $('proxyClear').addEventListener('click', async () => {
       proxyInput.value = '';
-      const r = await window.omnibox
-        .setProxy('', { split: proxySplit ? proxySplit.checked : true })
+      const r = await omni.setProxy('', { split: proxySplit ? proxySplit.checked : true })
         .catch(() => null);
       proxyState.textContent = r && r.ok ? '已切回系统代理' : '清除失败';
       toast('已切回系统代理');
+    });
+
+    if (autoProxyBtn) autoProxyBtn.addEventListener('click', async () => {
+      const target = autoProxyTarget ? autoProxyTarget.value.trim() : '';
+      if (!target) { toast('请先填写目标域名'); return; }
+      const oldText = autoProxyBtn.textContent;
+      autoProxyBtn.disabled = true;
+      autoProxyBtn.textContent = '检测中…';
+      try {
+        const r = await omni.setProxy('auto://detect', {
+          split: proxySplit ? proxySplit.checked : true,
+          extraHosts: proxyHosts ? parseHostsText(proxyHosts.value) : [],
+          auto: { enabled: autoProxyOnStart ? autoProxyOnStart.checked : false, target },
+        }).catch(() => null);
+        if (r && r.ok && r.proxyUrl) {
+          proxyInput.value = r.proxyUrl;
+          if (proxyHosts) proxyHosts.value = (r.extraHosts || []).join('\n');
+          proxyState.textContent = '已自动配置：' + r.proxyUrl + ' · ' + (r.latencyMs || 0) + 'ms · 分流 ' + (r.hostCount || 0) + ' 域';
+          toast('自动配置成功：' + r.proxyUrl);
+        } else {
+          proxyState.textContent = '自动配置失败' + (r && r.error ? '：' + r.error : '');
+          toast((r && r.error) || '未发现可用代理，请确认代理软件已启动且可访问目标站点');
+        }
+      } finally {
+        autoProxyBtn.disabled = false;
+        autoProxyBtn.textContent = oldText;
+      }
     });
   } else if (proxyInput) {
     proxyInput.disabled = true;
@@ -13516,6 +12922,9 @@ function renderSettingsPanel(body) {
     if (proxyHosts) proxyHosts.disabled = true;
     if ($('proxyHostsSave')) $('proxyHostsSave').disabled = true;
     if (proxySplit) proxySplit.disabled = true;
+    if (autoProxyTarget) autoProxyTarget.disabled = true;
+    if (autoProxyOnStart) autoProxyOnStart.disabled = true;
+    if (autoProxyBtn) autoProxyBtn.disabled = true;
     proxyState.textContent = '仅 Electron 模式可用';
   }
 
@@ -13529,9 +12938,9 @@ function renderSettingsPanel(body) {
       return '';
     }
   };
-  if (IS_ELECTRON && abToggle && window.omnibox.adblockGet) {
+  if (IS_ELECTRON && abToggle && omni.adblockGet) {
     const abRefresh = async () => {
-      const s = await window.omnibox.adblockGet().catch(() => null);
+      const s = await omni.adblockGet().catch(() => null);
       if (!s) {
         $('adblockState').textContent = '读取失败';
         return;
@@ -13561,7 +12970,7 @@ function renderSettingsPanel(body) {
     abRefresh();
 
     abToggle.addEventListener('change', async () => {
-      await window.omnibox.adblockSetEnabled(abToggle.checked).catch(() => null);
+      await omni.adblockSetEnabled(abToggle.checked).catch(() => null);
       toast(abToggle.checked ? '去广告已开启（重新加载页面生效）' : '去广告已全局关闭');
       abRefresh();
     });
@@ -13572,26 +12981,26 @@ function renderSettingsPanel(body) {
         return;
       }
       const off = $('adblockSiteBtn').dataset.off === '1';
-      await window.omnibox.adblockSetSite(host, off).catch(() => null);
+      await omni.adblockSetSite(host, off).catch(() => null);
       toast(
         off ? `已开启 ${host} 的过滤（重新加载生效）` : `已关闭 ${host} 的过滤（重新加载生效）`,
       );
       abRefresh();
     });
     $('adblockHitsBtn').addEventListener('click', async () => {
-      const hits = await window.omnibox.adblockHits(10).catch(() => []);
+      const hits = await omni.adblockHits(10).catch(() => []);
       console.log('[adblock] 最近拦截：', hits);
       toast(hits.length ? `最近 ${hits.length} 条拦截，详情见控制台` : '暂无拦截记录');
     });
     $('adblockRollbackBtn').addEventListener('click', async () => {
-      const r = await window.omnibox.adblockRollback().catch(() => null);
+      const r = await omni.adblockRollback().catch(() => null);
       toast(
         r && r.ok ? '已回退到上一版规则' : '回退失败：' + (r && r.error ? r.error : '无上一版'),
       );
       abRefresh();
     });
     $('adblockCustomSave').addEventListener('click', async () => {
-      const r = await window.omnibox.adblockSetCustom($('adblockCustom').value).catch(() => null);
+      const r = await omni.adblockSetCustom($('adblockCustom').value).catch(() => null);
       toast(
         r && r.ok
           ? '自定义规则已保存（重新加载页面生效）'
@@ -13600,14 +13009,14 @@ function renderSettingsPanel(body) {
       abRefresh();
     });
     $('adblockResetBtn').addEventListener('click', async () => {
-      const r = await window.omnibox.adblockReset().catch(() => null);
+      const r = await omni.adblockReset().catch(() => null);
       toast(r && r.ok ? '已恢复内置规则' : '恢复失败');
       abRefresh();
     });
     $('adblockUpdateBtn').addEventListener('click', async () => {
       const src = $('adblockSource').value.trim();
-      await window.omnibox.adblockSetSource(src).catch(() => null);
-      const r = await window.omnibox.adblockUpdate().catch(() => null);
+      await omni.adblockSetSource(src).catch(() => null);
+      const r = await omni.adblockUpdate().catch(() => null);
       toast(
         r && r.ok
           ? `规则已更新到 v${r.version}`
@@ -13665,7 +13074,7 @@ function renderSettingsPanel(body) {
           toast('当前没有可诊断的网页');
           return;
         }
-        const r = await window.omnibox.diagnose(url).catch(() => null);
+        const r = await omni.diagnose(url).catch(() => null);
         if (!r) {
           toast('诊断失败');
           return;
@@ -13698,7 +13107,7 @@ function renderSettingsPanel(body) {
           toast('当前没有可截图的网页');
           return;
         }
-        const dataUrl = await window.omnibox.screenshot(tab.id).catch(() => null);
+        const dataUrl = await omni.screenshot(tab.id).catch(() => null);
         if (!dataUrl) {
           toast('截图失败');
           return;
@@ -13731,7 +13140,7 @@ function renderSettingsPanel(body) {
   const repAddCustomBtn = $('reputationAddCustomBtn');
   const repResetBtn = $('reputationResetBtn');
 
-  if (!IS_ELECTRON || !window.omnibox.reputationGet) {
+  if (!IS_ELECTRON || !omni.reputationGet) {
     if (repState) repState.textContent = '仅 Electron 模式可用';
     if (repStats) repStats.textContent = 'Web 模式无会话级拦截能力';
     repLevelBtns.forEach((b) => {
@@ -13742,7 +13151,7 @@ function renderSettingsPanel(body) {
     });
   } else {
     const repRefresh = async () => {
-      const s = await window.omnibox.reputationGet().catch(() => null);
+      const s = await omni.reputationGet().catch(() => null);
       if (!s) {
         if (repState) repState.textContent = '读取失败';
         return;
@@ -13790,7 +13199,7 @@ function renderSettingsPanel(body) {
           : '<span class="ce-empty">暂无放行域名</span>';
         repAllowList.querySelectorAll('[data-del]').forEach((btn) => {
           btn.addEventListener('click', async () => {
-            await window.omnibox.reputationRemoveAllow(btn.dataset.del).catch(() => null);
+            await omni.reputationRemoveAllow(btn.dataset.del).catch(() => null);
             toast('已移除放行：' + btn.dataset.del);
             repRefresh();
           });
@@ -13816,7 +13225,7 @@ function renderSettingsPanel(body) {
           : '<span class="ce-empty">还没有自维护条目</span>';
         repCustomList.querySelectorAll('[data-del]').forEach((btn) => {
           btn.addEventListener('click', async () => {
-            await window.omnibox.reputationRemoveCustom(btn.dataset.del).catch(() => null);
+            await omni.reputationRemoveCustom(btn.dataset.del).catch(() => null);
             toast('已移除条目：' + btn.dataset.del);
             repRefresh();
           });
@@ -13827,7 +13236,7 @@ function renderSettingsPanel(body) {
 
     repLevelBtns.forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const r = await window.omnibox.reputationSetLevel(btn.dataset.repLevel).catch(() => null);
+        const r = await omni.reputationSetLevel(btn.dataset.repLevel).catch(() => null);
         if (!r) {
           toast('切换失败');
           return;
@@ -13846,7 +13255,7 @@ function renderSettingsPanel(body) {
           toast('当前没有可检测的网页');
           return;
         }
-        const r = await window.omnibox.reputationCheck(url).catch(() => null);
+        const r = await omni.reputationCheck(url).catch(() => null);
         if (!r) {
           toast('检测失败');
           return;
@@ -13881,7 +13290,7 @@ function renderSettingsPanel(body) {
           toast('请先填写要放行的域名');
           return;
         }
-        const r = await window.omnibox.reputationAllow(host).catch(() => null);
+        const r = await omni.reputationAllow(host).catch(() => null);
         if (!r) {
           toast('加入放行失败');
           return;
@@ -13909,7 +13318,7 @@ function renderSettingsPanel(body) {
           toast('域名无效：请填写完整域名（含点）');
           return;
         }
-        const r = await window.omnibox.reputationAddCustom(host, finalCat).catch(() => null);
+        const r = await omni.reputationAddCustom(host, finalCat).catch(() => null);
         if (!r) {
           toast('添加失败');
           return;
@@ -13926,7 +13335,7 @@ function renderSettingsPanel(body) {
           toast('请先填写要导入的域名');
           return;
         }
-        const r = await window.omnibox.reputationImport(text).catch(() => null);
+        const r = await omni.reputationImport(text).catch(() => null);
         if (!r) {
           toast('导入失败');
           return;
@@ -13939,7 +13348,7 @@ function renderSettingsPanel(body) {
     if (repResetBtn)
       repResetBtn.addEventListener('click', async () => {
         if (!confirm('恢复默认？放行名单与自维护条目将被清空，防护等级回到「标准」。')) return;
-        const r = await window.omnibox.reputationReset().catch(() => null);
+        const r = await omni.reputationReset().catch(() => null);
         toast(r ? '已恢复默认' : '恢复失败');
         repRefresh();
       });
@@ -14031,14 +13440,12 @@ function renderSettingsPanel(body) {
         const b = $('settingsBuild');
         if (b) b.textContent = 'build #' + (m.buildSeq || 0);
       }
-      window.omnibox
-        .getUpdateSource()
+      omni.getUpdateSource()
         .then((u) => {
           if (updateSource) updateSource.value = u;
         })
         .catch(() => {});
-      window.omnibox
-        .checkUpdate()
+      omni.checkUpdate()
         .then(refreshUpdateUI)
         .catch(() => {});
 
@@ -14053,8 +13460,7 @@ function renderSettingsPanel(body) {
         updateApplyBtn.addEventListener('click', async () => {
           if (!confirm('立即升级到最新构建？应用将关闭并静默重装，规则与设置会保留。')) return;
           updateStatus.textContent = '正在后台升级，应用即将重启…';
-          const r = await window.omnibox
-            .applyUpdate()
+          const r = await omni.applyUpdate()
             .catch((e) => ({ error: (e && e.message) || '升级失败' }));
           if (r && r.error) {
             updateStatus.textContent = '升级失败：' + r.error;
@@ -14065,12 +13471,11 @@ function renderSettingsPanel(body) {
       if (updateSourceSave)
         updateSourceSave.addEventListener('click', async () => {
           const u = ((updateSource && updateSource.value) || '').trim();
-          const saved = await window.omnibox.setUpdateSource(u).catch(() => null);
+          const saved = await omni.setUpdateSource(u).catch(() => null);
           toast(saved ? '更新源已保存' : '更新源保存失败');
           if (saved) {
             updateSource.value = saved;
-            window.omnibox
-              .checkUpdate()
+            omni.checkUpdate()
               .then(refreshUpdateUI)
               .catch(() => {});
           }
@@ -14086,8 +13491,7 @@ function renderSettingsPanel(body) {
           toast('已恢复更新提醒');
         });
     };
-    window.omnibox
-      .appMeta()
+    omni.appMeta()
       .then(initUpdater)
       .catch(() => initUpdater(null));
   }
@@ -14180,8 +13584,8 @@ function respondPermissionPrompt(decision) {
   root.innerHTML = '';
   applyContentViewLayout();
 
-  if (window.omnibox && window.omnibox.permissionRespond) {
-    window.omnibox.permissionRespond(active.id, decision, remember).catch(() => {});
+  if (window.omnibox && omni.permissionRespond) {
+    omni.permissionRespond(active.id, decision, remember).catch(() => {});
   }
   setTimeout(pumpPermissionPrompt, 0);
 }
@@ -14356,11 +13760,11 @@ function updateSizeLabel(bytes) {
 
 /** 统一的安全检查包装：任何异常都收敛成 { error }，调用方只处理一种形状 */
 async function checkUpdateSafely() {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.checkUpdate) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.checkUpdate) {
     return { error: '仅桌面版可用' };
   }
   try {
-    const info = await window.omnibox.checkUpdate();
+    const info = await omni.checkUpdate();
     return info || { error: '检查失败' };
   } catch (e) {
     return { error: (e && e.message) || '检查失败' };
@@ -14513,7 +13917,7 @@ function showUpdateDialog(info, opts = {}) {
         stateEl.textContent = '正在校验安装包并准备静默升级…';
       }
       try {
-        const r = await window.omnibox.applyUpdate();
+        const r = await omni.applyUpdate();
         if (r && r.error) throw new Error(r.error);
         if (stateEl) stateEl.textContent = '校验通过，应用即将关闭并完成安装…';
       } catch (e) {
@@ -14538,7 +13942,7 @@ function showUpdateDialog(info, opts = {}) {
 
 /** 手动自检：检查 + 无论结果如何都弹窗回执（设置面板按钮用） */
 async function runManualUpdateSelfCheck() {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.checkUpdate) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.checkUpdate) {
     toast('当前为网页模式，更新自检不可用');
     return null;
   }
@@ -14552,8 +13956,8 @@ async function runManualUpdateSelfCheck() {
  * 正在输入 / 有抽屉或弹窗时让位重试，最多 4 次；只有发现新构建且未跳过才弹窗。
  */
 function scheduleStartupUpdateCheck(delay = 3500) {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.checkUpdate) return;
-  if (window.omnibox.selftest) return; // 自检 / E2E 环境不打扰自动化流程
+  if (!IS_ELECTRON || !window.omnibox || !omni.checkUpdate) return;
+  if (omni.selftest) return; // 自检 / E2E 环境不打扰自动化流程
   setTimeout(async () => {
     startupUpdateTries += 1;
     const active = document.activeElement;
@@ -14599,12 +14003,12 @@ const p1InputStyle =
 
 /** Alt+V：站点匹配与注入都在主进程完成，UI 只拿到结果文案，不接触任何凭据。 */
 async function quickFillVault() {
-  if (!IS_ELECTRON || !window.omnibox.vaultQuickFill) {
+  if (!IS_ELECTRON || !omni.vaultQuickFill) {
     toast('密码保险库仅桌面版可用');
     return;
   }
   try {
-    const r = await window.omnibox.vaultQuickFill();
+    const r = await omni.vaultQuickFill();
     if (!r) {
       toast('填充失败');
       return;
@@ -14655,7 +14059,7 @@ function showVaultSaveAsk(ask) {
     if (decided) return;
     decided = true;
     clearTimeout(vaultAskTimer);
-    window.omnibox.vaultSaveConfirm(ask.token, !!accept).catch(() => {});
+    omni.vaultSaveConfirm(ask.token, !!accept).catch(() => {});
     const card = document.querySelector('#modalRoot .vault-save-ask-body');
     if (card) closeModal();
   }
@@ -14667,7 +14071,7 @@ async function openVaultModal() {
     toast('密码保险库仅桌面版可用');
     return;
   }
-  const st = await window.omnibox.vaultGet().catch(() => null);
+  const st = await omni.vaultGet().catch(() => null);
   if (!st) {
     toast('保险库不可用');
     return;
@@ -14694,8 +14098,7 @@ async function openVaultModal() {
           toast('两次输入不一致');
           return false;
         }
-        window.omnibox
-          .vaultSetup(v.m1)
+        omni.vaultSetup(v.m1)
           .then((r) => {
             toast(
               r && r.ok
@@ -14726,8 +14129,7 @@ async function openVaultModal() {
           toast('请输入主密码');
           return false;
         }
-        window.omnibox
-          .vaultUnlock(v.master)
+        omni.vaultUnlock(v.master)
           .then((r) => {
             if (!r || !r.ok) {
               toast('解锁失败：' + ((r && r.error) || '主密码不正确'));
@@ -14742,8 +14144,8 @@ async function openVaultModal() {
     return;
   }
 
-  const cur = await window.omnibox.vaultCurrent().catch(() => ({ site: '' }));
-  const list = await window.omnibox.vaultMatches().catch(() => []);
+  const cur = await omni.vaultCurrent().catch(() => ({ site: '' }));
+  const list = await omni.vaultMatches().catch(() => []);
   openModal({
     title: '密码保险库 · ' + (cur.site || '当前页面'),
     okText: '关闭',
@@ -14766,7 +14168,7 @@ async function openVaultModal() {
         b.style.cssText = 'display:block;width:100%;text-align:left;margin-bottom:6px';
         b.textContent = (e.username || '(无用户名)') + ' · ' + e.site;
         b.addEventListener('click', async () => {
-          const r = await window.omnibox.vaultFill(e.id).catch(() => null);
+          const r = await omni.vaultFill(e.id).catch(() => null);
           p1Toast(r, r && r.ok ? '已填充：' + (((r && r.filled) || []).join('+') || '密码') : '');
           if (r && r.ok) closeModal();
         });
@@ -14800,17 +14202,17 @@ async function openVaultModal() {
  * onSaved 在保存成功后回调（快捷入口用它重开列表，设置抽屉用它刷新列表）。
  */
 async function openVaultAddModal(onSaved) {
-  if (!IS_ELECTRON || !window.omnibox.vaultGet) {
+  if (!IS_ELECTRON || !omni.vaultGet) {
     toast('密码保险库仅桌面版可用');
     return;
   }
-  const st = await window.omnibox.vaultGet();
+  const st = await omni.vaultGet();
   if (!st.exists || st.locked) {
     toast('请先建立并解锁保险库');
     openVaultModal();
     return;
   }
-  const cur = await window.omnibox.vaultCurrent().catch(() => ({ url: '' }));
+  const cur = await omni.vaultCurrent().catch(() => ({ url: '' }));
   openModal({
     title: '新增登录',
     okText: '保存',
@@ -14834,8 +14236,7 @@ async function openVaultAddModal(onSaved) {
         toast('网址与密码不能为空');
         return false;
       }
-      window.omnibox
-        .vaultAdd(v)
+      omni.vaultAdd(v)
         .then((r) => {
           toast(r && r.ok ? '已加密保存' : '保存失败：' + ((r && r.error) || '未知'));
           if (r && r.ok) {
@@ -14853,7 +14254,7 @@ async function openVaultAddModal(onSaved) {
     gen.className = 'btn';
     gen.textContent = '生成强密码并填入';
     gen.addEventListener('click', async () => {
-      const r = await window.omnibox.vaultGenerate(20).catch(() => null);
+      const r = await omni.vaultGenerate(20).catch(() => null);
       const input = box.querySelector('[name="password"]');
       if (r && r.password && input) {
         input.value = r.password;
@@ -14916,8 +14317,7 @@ async function openPrintModal() {
         margin: 0.4,
       };
       setPrintPrefs(opts);
-      window.omnibox
-        .printPdf(opts)
+      omni.printPdf(opts)
         .then((r) => {
           if (!r) {
             toast('打印失败');
@@ -14960,7 +14360,7 @@ async function openPrintModal() {
     sys.textContent = '系统打印…';
     sys.addEventListener('click', () => {
       const cur = getPrintPrefs();
-      window.omnibox.printDialog({ background: cur.background }).catch(() => {});
+      omni.printDialog({ background: cur.background }).catch(() => {});
       closeModal();
     });
     foot.insertBefore(sys, foot.firstChild);
@@ -14970,14 +14370,13 @@ async function openPrintModal() {
     preview.className = 'btn';
     preview.textContent = '预览';
     preview.addEventListener('click', () => {
-      if (!window.omnibox.printPreview) {
+      if (!omni.printPreview) {
         toast('当前版本不支持预览');
         return;
       }
       const opts = readOpts();
       setPrintPrefs(opts);
-      window.omnibox
-        .printPreview(opts)
+      omni.printPreview(opts)
         .then((r) => {
           if (!r || !r.ok) {
             toast(r && r.error ? r.error : '预览失败');
@@ -14997,7 +14396,7 @@ async function openTranslateModal() {
     toast('页面翻译仅桌面版可用');
     return;
   }
-  const cfg = await window.omnibox.translateGet().catch(() => null);
+  const cfg = await omni.translateGet().catch(() => null);
   if (!cfg) {
     toast('翻译配置读取失败');
     return;
@@ -15036,8 +14435,7 @@ async function openTranslateModal() {
       '<p style="margin:0;font-size:12.5px;line-height:1.7;opacity:.8">会把本页可见文本发往上述地址。原文保存在页面内存里，点「还原原文」即可恢复；刷新页面也会自动丢失译文。</p>',
     onSubmit: () => {
       toast('正在翻译…');
-      window.omnibox
-        .translatePage({})
+      omni.translatePage({})
         .then((r) => {
           if (!r) {
             toast('翻译失败');
@@ -15059,8 +14457,7 @@ async function openTranslateModal() {
     restore.className = 'btn';
     restore.textContent = '还原原文';
     restore.addEventListener('click', () => {
-      window.omnibox
-        .translateRestore()
+      omni.translateRestore()
         .then((r) => toast(r && r.ok ? '已还原原文' : (r && r.error) || '无可还原译文'))
         .catch(() => {});
       closeModal();
@@ -15102,7 +14499,7 @@ function wireP1Settings(body) {
     'transUpstreamClearKey',
     'translateTestBtn',
   ];
-  if (!IS_ELECTRON || !window.omnibox.vaultGet) {
+  if (!IS_ELECTRON || !omni.vaultGet) {
     ids.forEach((id) => {
       const el = $(id);
       if (el) el.disabled = true;
@@ -15123,7 +14520,7 @@ function wireP1Settings(body) {
 
   // --- 保险库 ---
   const refreshVault = async () => {
-    const st = await window.omnibox.vaultGet().catch(() => null);
+    const st = await omni.vaultGet().catch(() => null);
     const stateEl = $('vaultState');
     const listEl = $('vaultList');
     const toggle = $('vaultToggle');
@@ -15138,11 +14535,12 @@ function wireP1Settings(body) {
     if (sel) sel.value = String(st.autoLockMs);
     const autoSaveSel = $('vaultAutoSave');
     if (autoSaveSel)
-      autoSaveSel.value = st.settings?.autoSave === false
-        ? 'off'
-        : st.settings?.saveMode === 'silent'
-          ? 'silent'
-          : 'ask';
+      autoSaveSel.value =
+        st.settings?.autoSave === false
+          ? 'off'
+          : st.settings?.saveMode === 'silent'
+            ? 'silent'
+            : 'ask';
     const autoFillSel = $('vaultAutoFill');
     if (autoFillSel) autoFillSel.value = st.settings?.autoFill === false ? 'off' : 'on';
     if (!listEl) return;
@@ -15150,7 +14548,7 @@ function wireP1Settings(body) {
       listEl.innerHTML = '<span class="ce-empty">解锁后可查看与管理</span>';
       return;
     }
-    const list = await window.omnibox.vaultList().catch(() => []);
+    const list = await omni.vaultList().catch(() => []);
     listEl.innerHTML = (list || []).length
       ? list
           .map(
@@ -15173,7 +14571,7 @@ function wireP1Settings(body) {
       : '<span class="ce-empty">还没有保存的登录</span>';
     listEl.querySelectorAll('[data-view]').forEach((btn) => {
       btn.addEventListener('click', async () => {
-        const r = await window.omnibox.vaultReveal(btn.dataset.view).catch(() => null);
+        const r = await omni.vaultReveal(btn.dataset.view).catch(() => null);
         if (!r || !r.ok) {
           toast('查看失败：' + ((r && r.error) || '保险库已锁定'));
           return;
@@ -15218,7 +14616,7 @@ function wireP1Settings(body) {
     listEl.querySelectorAll('[data-del]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         if (!confirm('删除这条登录凭据？')) return;
-        await window.omnibox.vaultRemove(btn.dataset.del);
+        await omni.vaultRemove(btn.dataset.del);
         refreshVault();
       });
     });
@@ -15255,8 +14653,7 @@ function wireP1Settings(body) {
             }
             // 空密码/备注不写入，沿用 update() 的「!== '' 才改」白名单语义
             const patch = { url: v.url, username: v.username, note: v.note, password: v.password };
-            window.omnibox
-              .vaultUpdate(entry.id, patch)
+            omni.vaultUpdate(entry.id, patch)
               .then((r) => {
                 toast(r && r.ok ? '已更新' : '更新失败：' + ((r && r.error) || '未知'));
                 if (r && r.ok) refreshVault();
@@ -15270,27 +14667,26 @@ function wireP1Settings(body) {
   const toggle = $('vaultToggle');
   if (toggle)
     toggle.addEventListener('click', async () => {
-      const st = await window.omnibox.vaultGet();
+      const st = await omni.vaultGet();
       if (!st.exists || st.locked) {
         openVaultModal();
         return;
       }
-      await window.omnibox.vaultLock();
+      await omni.vaultLock();
       toast('已锁定，内存密钥已丢弃');
       refreshVault();
     });
   const autoLock = $('vaultAutoLock');
   if (autoLock)
     autoLock.addEventListener('change', async () => {
-      await window.omnibox.vaultSetAutoLock(Number(autoLock.value));
+      await omni.vaultSetAutoLock(Number(autoLock.value));
       toast('自动锁定时间已保存');
     });
   const autoSaveSel = $('vaultAutoSave');
   if (autoSaveSel)
     autoSaveSel.addEventListener('change', async () => {
       const mode = autoSaveSel.value;
-      const r = await window.omnibox
-        .vaultSettings({ autoSave: mode !== 'off', saveMode: mode === 'silent' ? 'silent' : 'ask' })
+      const r = await omni.vaultSettings({ autoSave: mode !== 'off', saveMode: mode === 'silent' ? 'silent' : 'ask' })
         .catch(() => null);
       toast(r && r.ok ? '自动保存设置已生效' : '保存设置失败');
       refreshVault();
@@ -15298,8 +14694,7 @@ function wireP1Settings(body) {
   const autoFillSel = $('vaultAutoFill');
   if (autoFillSel)
     autoFillSel.addEventListener('change', async () => {
-      const r = await window.omnibox
-        .vaultSettings({ autoFill: autoFillSel.value === 'on' })
+      const r = await omni.vaultSettings({ autoFill: autoFillSel.value === 'on' })
         .catch(() => null);
       toast(r && r.ok ? '自动填充设置已生效' : '保存设置失败');
       refreshVault();
@@ -15310,7 +14705,7 @@ function wireP1Settings(body) {
   if (destroyBtn)
     destroyBtn.addEventListener('click', async () => {
       if (!confirm('删除整个密码保险库？所有已保存登录将不可恢复，此操作不可撤销。')) return;
-      await window.omnibox.vaultDestroy();
+      await omni.vaultDestroy();
       toast('保险库已删除');
       refreshVault();
     });
@@ -15433,14 +14828,12 @@ function wireP1Settings(body) {
     const testBtn = $('translateTestBtn');
     if (testBtn) testBtn.disabled = !cfg.pageTranslateEnabled;
   };
-  window.omnibox
-    .translateGet()
+  omni.translateGet()
     .then(syncTranslate)
     .catch(() => {});
   body.querySelectorAll('[data-translate-selection]').forEach((b) =>
     b.addEventListener('click', async () => {
-      const r = await window.omnibox
-        .translateSet({ selection: b.dataset.translateSelection === 'on' })
+      const r = await omni.translateSet({ selection: b.dataset.translateSelection === 'on' })
         .catch(() => null);
       syncTranslate(r && r.config);
       toast('划词翻译已' + (b.dataset.translateSelection === 'on' ? '开启' : '关闭'));
@@ -15449,7 +14842,7 @@ function wireP1Settings(body) {
   body.querySelectorAll('[data-translate-mode]').forEach((b) =>
     b.addEventListener('click', async () => {
       const m = b.dataset.translateMode;
-      const r = await window.omnibox.translateSet({ mode: m }).catch(() => null);
+      const r = await omni.translateSet({ mode: m }).catch(() => null);
       if (!r || !r.ok) {
         toast('切换失败：' + ((r && r.error) || '端点未就绪'));
         return;
@@ -15490,7 +14883,7 @@ function wireP1Settings(body) {
           return;
         }
       }
-      const r = await window.omnibox.translateSet({ upstream: patch }).catch(() => null);
+      const r = await omni.translateSet({ upstream: patch }).catch(() => null);
       if (!r || !r.ok) {
         toast('保存失败：' + ((r && r.error) || '上游地址不合法'));
         return;
@@ -15502,8 +14895,7 @@ function wireP1Settings(body) {
   const upSave = $('transUpstreamSave');
   if (upSave)
     upSave.addEventListener('click', async () => {
-      const r = await window.omnibox
-        .translateSet({ upstream: collectUpstreamForm() })
+      const r = await omni.translateSet({ upstream: collectUpstreamForm() })
         .catch(() => null);
       if (!r || !r.ok) {
         toast('保存失败：' + ((r && r.error) || '上游地址不合法'));
@@ -15515,8 +14907,7 @@ function wireP1Settings(body) {
   const upClear = $('transUpstreamClearKey');
   if (upClear)
     upClear.addEventListener('click', async () => {
-      const r = await window.omnibox
-        .translateSet({ upstream: { clearApiKey: true } })
+      const r = await omni.translateSet({ upstream: { clearApiKey: true } })
         .catch(() => null);
       syncTranslate(r && r.config);
       toast('已清除保存的密钥');
@@ -15525,8 +14916,7 @@ function wireP1Settings(body) {
   if (epSave)
     epSave.addEventListener('click', async () => {
       const ep = (($('translateEndpoint') && $('translateEndpoint').value) || '').trim();
-      const r = await window.omnibox
-        .translateSet({ endpoint: ep, mode: ep ? 'custom' : 'off' })
+      const r = await omni.translateSet({ endpoint: ep, mode: ep ? 'custom' : 'off' })
         .catch(() => null);
       if (!r || !r.ok) {
         toast('保存失败：' + ((r && r.error) || '端点不合法'));
@@ -15540,7 +14930,7 @@ function wireP1Settings(body) {
     testBtn.addEventListener('click', async () => {
       const ts = $('translateTestState');
       if (ts) ts.textContent = '测试中…（只发送固定短句）';
-      const r = await window.omnibox.translateTest().catch(() => null);
+      const r = await omni.translateTest().catch(() => null);
       if (ts)
         ts.textContent =
           r && r.ok
@@ -15558,7 +14948,7 @@ function wireP1Settings(body) {
     transPage.addEventListener('click', async () => {
       const st = $('translatePageState');
       if (st) st.textContent = '翻译中…';
-      const r = await window.omnibox.translatePage({}).catch(() => null);
+      const r = await omni.translatePage({}).catch(() => null);
       if (st)
         st.textContent =
           r && r.ok
@@ -15568,7 +14958,7 @@ function wireP1Settings(body) {
   const transRestore = $('translateRestoreBtn');
   if (transRestore)
     transRestore.addEventListener('click', async () => {
-      const r = await window.omnibox.translateRestore().catch(() => null);
+      const r = await omni.translateRestore().catch(() => null);
       const st = $('translatePageState');
       if (st) st.textContent = r && r.ok ? '已还原原文' : (r && r.error) || '还原失败';
     });
@@ -15841,9 +15231,9 @@ async function bindAccountSettings() {
   // 云同步状态由主进程驱动；未配置时明确显示离线，不做任何请求
   const hint = $('accountSyncHint');
   const syncBtn = $('accountSyncBtn');
-  if (window.omnibox && window.omnibox.accountStatus) {
+  if (window.omnibox && omni.accountStatus) {
     try {
-      const st = await window.omnibox.accountStatus();
+      const st = await omni.accountStatus();
       if (st && st.ok && hint && st.endpointConfigured) {
         hint.textContent = st.signedIn
           ? '已连接自建服务。同步只上传书签/设置/快捷入口，历史不同步。'
@@ -15856,7 +15246,7 @@ async function bindAccountSettings() {
 
 /** 执行云同步（设置面板与账号栏共用）；未配置服务时明确提示"只在本机"，不发请求 */
 async function runAccountSync(btn) {
-  if (!window.omnibox || !window.omnibox.accountSync) {
+  if (!window.omnibox || !omni.accountSync) {
     toast('当前为网页模式，云同步不可用');
     return;
   }
@@ -15864,7 +15254,7 @@ async function runAccountSync(btn) {
   let st = accountStatusCache;
   if (!st) {
     try {
-      st = await window.omnibox.accountStatus();
+      st = await omni.accountStatus();
     } catch (_) {}
   }
   if (!(st && st.ok && st.endpointConfigured && st.signedIn)) {
@@ -15873,7 +15263,7 @@ async function runAccountSync(btn) {
   }
   btn.disabled = true;
   try {
-    const r = await window.omnibox.accountSync(exportSyncSnapshot());
+    const r = await omni.accountSync(exportSyncSnapshot());
     if (r && r.skipped) toast('云同步未启用（数据只在本机）');
     else if (r && r.ok) toast('同步完成');
     else toast('同步失败：' + ((r && r.error) || '未知错误'));
@@ -15959,8 +15349,11 @@ function updateAccountStats() {
   // 私密收藏：锁定态不显示条数（避免泄露），解锁态显示内存中的条数
   const privSub = $('acctSubPrivate');
   const privBadge = $('acctTilePrivate');
-  if (privSub) privSub.textContent = privateBmReady && !privateBmLocked ? privateBmItems.length + ' 条私密' : '加密存储';
-  if (privBadge) privBadge.hidden = !(privateBmReady && !privateBmLocked && privateBmItems.length > 0);
+  if (privSub)
+    privSub.textContent =
+      privateBmReady && !privateBmLocked ? privateBmItems.length + ' 条私密' : '加密存储';
+  if (privBadge)
+    privBadge.hidden = !(privateBmReady && !privateBmLocked && privateBmItems.length > 0);
   void refreshVaultBadge();
 }
 
@@ -15975,12 +15368,12 @@ async function refreshVaultBadge() {
     tile.title = window.omnibox ? '密码保险库 · 尚未建立' : '密码保险库 · 桌面端可用';
     if (sub) sub.textContent = window.omnibox ? '尚未建立保险库' : '桌面端可用';
   };
-  if (!window.omnibox || !window.omnibox.vaultGet) {
+  if (!window.omnibox || !omni.vaultGet) {
     fallback();
     return;
   }
   try {
-    const st = await window.omnibox.vaultGet();
+    const st = await omni.vaultGet();
     if (!st || !st.exists) {
       fallback();
     } else if (st.locked) {
@@ -16045,9 +15438,9 @@ async function refreshAccountBar() {
 
   // 同步状态完全由主进程驱动；未配置时明确显示离线，不做任何请求
   let st = null;
-  if (window.omnibox && window.omnibox.accountStatus) {
+  if (window.omnibox && omni.accountStatus) {
     try {
-      st = await window.omnibox.accountStatus();
+      st = await omni.accountStatus();
     } catch (_) {}
   }
   applyAccountSyncState(st);
@@ -16206,6 +15599,7 @@ const ASSET_FILTERS = {
     ['workbench', '产物'],
     ['doc', '文档导出'],
     ['file', '本地文件'],
+    ['model3d', '3D 模型'],
   ],
   kind: [
     ['all', '全部类型'],
@@ -16234,7 +15628,9 @@ function loadAssetPins() {
     const raw = JSON.parse(localStorage.getItem(ASSET_PIN_KEY) || '{}');
     const clean = (v) =>
       Array.isArray(v)
-        ? v.filter((x) => typeof x === 'string' && /^(conv|art|file):[^\s]{1,160}$/.test(x)).slice(0, ASSET_PIN_MAX)
+        ? v
+            .filter((x) => typeof x === 'string' && /^(conv|art|file|m3d):[^\s]{1,160}$/.test(x))
+            .slice(0, ASSET_PIN_MAX)
         : [];
     const out = empty();
     out.favorites = new Set(clean(raw.favorites));
@@ -16248,17 +15644,22 @@ let assetPins = loadAssetPins();
 
 function saveAssetPins() {
   try {
-    localStorage.setItem(ASSET_PIN_KEY, JSON.stringify({
-      favorites: [...assetPins.favorites].slice(0, ASSET_PIN_MAX),
-      pinned: [...assetPins.pinned].slice(0, ASSET_PIN_MAX),
-    }));
-  } catch (_) { /* 本机存储不可用时只保留本次会话的内存状态 */ }
+    localStorage.setItem(
+      ASSET_PIN_KEY,
+      JSON.stringify({
+        favorites: [...assetPins.favorites].slice(0, ASSET_PIN_MAX),
+        pinned: [...assetPins.pinned].slice(0, ASSET_PIN_MAX),
+      }),
+    );
+  } catch (_) {
+    /* 本机存储不可用时只保留本次会话的内存状态 */
+  }
 }
 
 function assetPinToggle(kind, id) {
   if (kind !== 'favorites' && kind !== 'pinned') return;
   const key = String(id || '');
-  if (!/^(conv|art|file):[^\s]{1,160}$/.test(key)) return;
+  if (!/^(conv|art|file|m3d):[^\s]{1,160}$/.test(key)) return;
   const set = assetPins[kind];
   if (set.has(key)) set.delete(key);
   else if (set.size < ASSET_PIN_MAX) set.add(key);
@@ -16271,18 +15672,23 @@ let assetLibFilter = { source: 'all', kind: 'all', pin: 'all', q: '' };
 function assetLibVisible() {
   const f = assetLibFilter;
   const q = f.q.trim().toLowerCase();
-  return assetLibItems
-    .filter((it) => {
-      if (f.source !== 'all' && it.source !== f.source) return false;
-      if (f.kind !== 'all' && it.kind !== f.kind) return false;
-      if (f.pin === 'favorite' && !assetPins.favorites.has(it.id)) return false;
-      if (f.pin === 'pinned' && !assetPins.pinned.has(it.id)) return false;
-      if (!q) return true;
-      return [it.title, it.label, it.sourceLabel, it.convId]
-        .some((v) => String(v || '').toLowerCase().includes(q));
-    })
-    // 置顶项永远排前；同组内保持主进程给的时间倒序，不自行重排时间
-    .sort((a, b) => Number(assetPins.pinned.has(b.id)) - Number(assetPins.pinned.has(a.id)));
+  return (
+    assetLibItems
+      .filter((it) => {
+        if (f.source !== 'all' && it.source !== f.source) return false;
+        if (f.kind !== 'all' && it.kind !== f.kind) return false;
+        if (f.pin === 'favorite' && !assetPins.favorites.has(it.id)) return false;
+        if (f.pin === 'pinned' && !assetPins.pinned.has(it.id)) return false;
+        if (!q) return true;
+        return [it.title, it.label, it.sourceLabel, it.convId].some((v) =>
+          String(v || '')
+            .toLowerCase()
+            .includes(q),
+        );
+      })
+      // 置顶项永远排前；同组内保持主进程给的时间倒序，不自行重排时间
+      .sort((a, b) => Number(assetPins.pinned.has(b.id)) - Number(assetPins.pinned.has(a.id)))
+  );
 }
 
 function assetLibTime(ts) {
@@ -16293,7 +15699,7 @@ function assetLibTime(ts) {
 }
 
 async function openAssetLibrary() {
-  const api = window.omnibox?.aiChatAssetList;
+  const api = omni?.aiChatAssetList;
   if (typeof api !== 'function') {
     toast('当前环境不支持内容总览（Web 演示）');
     return;
@@ -16357,7 +15763,8 @@ async function openAssetLibrary() {
           const empty = document.createElement('div');
           empty.className = 'assetlib-state';
           if (!assetLibItems.length) {
-            empty.innerHTML = '<b>还没有创作内容</b><span>先在对话里产出内容，这里会自动汇总。</span>';
+            empty.innerHTML =
+              '<b>还没有创作内容</b><span>先在对话里产出内容，这里会自动汇总。</span>';
             const cta = document.createElement('button');
             cta.type = 'button';
             cta.className = 'btn primary';
@@ -16399,8 +15806,8 @@ async function openAssetLibrary() {
             if (!it.convId) return;
             closeModal();
             openAiChat();
-            if (typeof window.omnibox?.aiChatConvSwitch === 'function')
-              void window.omnibox.aiChatConvSwitch(it.convId);
+            if (typeof omni?.aiChatConvSwitch === 'function')
+              void omni.aiChatConvSwitch(it.convId);
             if (!aiChatFullscreen) toggleAiChatFullscreen();
           });
 
@@ -16458,12 +15865,26 @@ async function openAssetLibrary() {
   });
 }
 
+/**
+ * P0 网页截图 → 3D 面板：截图 → 参数/预览 → 导出 GLB / OBJ+MTL。
+ * 本地贴图到基础几何体，非 AI 图生 3D；全程零联网，只写 AI 工作空间。
+ */
+function openModel3D() {
+  const panel = window.MB_MODEL3D_PANEL;
+  if (!panel || typeof panel.open !== 'function') {
+    toast('3D 导出面板未加载');
+    return;
+  }
+  panel.open({ omni, toast, activeTab, openModal });
+}
 function handleAccountAction(action) {
   if (action === 'chat') {
     openAiChat();
     if (!aiChatFullscreen) toggleAiChatFullscreen();
   } else if (action === 'assets') {
     void openAssetLibrary();
+  } else if (action === 'model3d') {
+    void openModel3D();
   } else if (action === 'prompts') {
     openAiChat();
     toggleAiPalette(true);
@@ -16727,8 +16148,8 @@ function renderZoom(pct) {
 
 /** 从主进程拉取当前页档位（切标签 / 打开菜单时调用，Web 模式降级为本地值） */
 function refreshZoom() {
-  if (!IS_ELECTRON || typeof window.omnibox.zoomGet !== 'function') return;
-  Promise.resolve(window.omnibox.zoomGet())
+  if (!IS_ELECTRON || typeof omni.zoomGet !== 'function') return;
+  Promise.resolve(omni.zoomGet())
     .then((s) => {
       if (s && s.ok) renderZoom(s.percent);
     })
@@ -16737,7 +16158,7 @@ function refreshZoom() {
 
 /** 执行缩放动作并立即回显返回值，避免等事件往返造成按钮跳变 */
 async function applyZoom(action) {
-  const api = window.omnibox;
+  const api = omni;
   if (!IS_ELECTRON || !api || typeof api.zoomGet !== 'function') {
     // Web 模式：iframe 用 CSS zoom 降级，保证功能不空白
     if (action.type === 'reset') zoomPercentValue = 100;
@@ -16766,7 +16187,7 @@ async function applyZoom(action) {
 
 /** 打开/关闭当前标签的开发者工具。Web 模式没有原生视图，明确降级而不假装成功。 */
 async function toggleDevTools() {
-  const api = window.omnibox;
+  const api = omni;
   if (!IS_ELECTRON || !api || typeof api.toggleDevTools !== 'function') {
     toast('开发者工具仅桌面版可用');
     return;
@@ -16854,8 +16275,8 @@ function bindZoomMenu() {
   });
 
   // 主进程回推：网页视图有焦点时的 Ctrl+±/0、滚轮、切标签、导航都会走这里
-  if (IS_ELECTRON && typeof window.omnibox.onZoomChanged === 'function') {
-    window.omnibox.onZoomChanged((s) => {
+  if (IS_ELECTRON && typeof omni.onZoomChanged === 'function') {
+    omni.onZoomChanged((s) => {
       if (s && s.ok) renderZoom(s.percent);
     });
   }
@@ -17084,7 +16505,7 @@ function bindEvents() {
     // 点工具即进入拷贝模式，省掉「先开开关」这一步；面板里仍可随时关闭
     if (!state.settings.grabberEnabled) {
       try {
-        const r = await window.omnibox.grabberSetEnabled(true);
+        const r = await omni.grabberSetEnabled(true);
         state.settings.grabberEnabled = !!(r && r.enabled);
         grabberConfigCache.enabled = state.settings.grabberEnabled;
         saveState();
@@ -17114,8 +16535,8 @@ function bindEvents() {
   $('btnScholar').addEventListener('click', () => {
     void (async () => {
       try {
-        if (window.omnibox?.wbArtifactList) {
-          const r = await window.omnibox.wbArtifactList({});
+        if (omni?.wbArtifactList) {
+          const r = await omni.wbArtifactList({});
           if ((r?.items || []).length > 0) {
             openDrawer('workbench');
             return;
@@ -17467,9 +16888,9 @@ function renderAgentSide(ctx) {
 async function refreshAgentSide() {
   const side = $('agentSide');
   if (!side || side.hidden) return;
-  if (!window.omnibox || !window.omnibox.agentContext) return;
+  if (!window.omnibox || !omni.agentContext) return;
   try {
-    const ctx = await window.omnibox.agentContext();
+    const ctx = await omni.agentContext();
     renderAgentSide(ctx);
   } catch {
     renderAgentSide(null);
@@ -17831,7 +17252,7 @@ function renderAgentPanel(body) {
   if (copy)
     copy.addEventListener('click', async () => {
       try {
-        await window.omnibox.agentCopyConnect();
+        await omni.agentCopyConnect();
         toast('接入信息已复制，发给外部 AI 即可');
       } catch (e) {
         toast('复制失败：' + (e?.message || e));
@@ -17841,7 +17262,7 @@ function renderAgentPanel(body) {
   if (clearLog)
     clearLog.addEventListener('click', async () => {
       try {
-        agentStateCache = await window.omnibox.agentClear();
+        agentStateCache = await omni.agentClear();
         agentStepEntries.clear();
         renderAgentBar(agentStateCache);
         renderAgentPanel(body);
@@ -17863,7 +17284,7 @@ function renderAgentPanel(body) {
       }
       box.innerHTML = '<div class="ag-empty">正在读取动作字典…</div>';
       try {
-        const h = await window.omnibox.agentHelp();
+        const h = await omni.agentHelp();
         const rows = (h.actions || [])
           .map((a) => esc(a.icon + ' ' + a.action.padEnd(12, ' ') + ' ' + a.label))
           .join('\n');
@@ -17880,13 +17301,13 @@ function renderAgentPanel(body) {
 }
 
 async function toggleAgentMode() {
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.agentSetEnabled) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.agentSetEnabled) {
     toast('AI 驾驶模式只在桌面版可用');
     return;
   }
   const on = !!(agentStateCache && agentStateCache.enabled);
   try {
-    const s = await window.omnibox.agentSetEnabled(!on);
+    const s = await omni.agentSetEnabled(!on);
     agentStateCache = s;
     renderAgentBar(s);
     if (!on) recordUsage('drive');
@@ -17912,7 +17333,7 @@ async function toggleAgentMode() {
 
 function initAgentUI() {
   const btn = $('btnAgent');
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.agentState) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.agentState) {
     if (btn) btn.hidden = true; // Web 模式没有主进程控制桥，直接隐藏入口
     return;
   }
@@ -17930,7 +17351,7 @@ function initAgentUI() {
   $('agentPause').addEventListener('click', async () => {
     const paused = !(agentStateCache && agentStateCache.paused);
     try {
-      const s = await window.omnibox.agentSetPaused(paused);
+      const s = await omni.agentSetPaused(paused);
       agentStateCache = s;
       renderAgentBar(s);
       toast(paused ? '已暂停 AI，浏览器由你操作' : '已交还控制权，AI 可以继续');
@@ -17940,9 +17361,8 @@ function initAgentUI() {
   });
   $('agentOff').addEventListener('click', toggleAgentMode);
   // 只有实时状态事件才镜像进对话；初始化回放不写历史，避免重启后凭空多出旧动作
-  window.omnibox.onAgentState((s) => renderAgentBar(s, true));
-  window.omnibox
-    .agentState()
+  omni.onAgentState((s) => renderAgentBar(s, true));
+  omni.agentState()
     .then((s) => renderAgentBar(s))
     .catch(() => {});
 }
@@ -17960,6 +17380,10 @@ let aiChatRunning = false;
 let aiChatPaused = false; // P1-C：暂停态，当前步骤跑完即停，可点「继续」恢复
 let aiChatWithPage = true; // 默认引用当前页（Tabbit 同款：当前页即上下文）
 let aiChatWork = false;
+/* V5c 侧栏三态：collapsed=侧栏关闭（复用 hidden），preview=只留快捷条+输入框，
+   work=完整会话（默认）。注意不能用 .ai-main 的 data-ai-state——那个属性被
+   syncAiChatMotionState 占用（idle/thinking/streaming），混用会让动效错乱。 */
+let aiSideMode = 'work';
 let aiChatWebEnabled = false; // S12b：联网工具独立开关，默认关闭（零外发）
 let aiChatSources = []; // S12b：本轮 web_search 的 {ref,title,url}，供答案里的 [n] 渲染成引用
 let aiCliPanelShown = false; // P3：命令面板上次跟随的工作模式状态，避免重复拉取
@@ -17970,7 +17394,7 @@ let aiChatActiveId = null; // 当前查看的对话 id
 let aiChatTurnUsage = null; // 本回合 token 用量（端点支持 usage 时才有）
 let aiChatTaskStats = null; // S9 本回合工具轨迹摘要：{budget,rounds,tools,cacheHits,repeatSkips,failed}
 let aiChatFullscreen = false; // 全屏对话工作模式
-/** AI 工作区左侧栏视图：chat=会话列表，groups=AI 工作项目群 */
+/** AI 工作区左侧栏视图：chat=会话列表，groups=AI 工作项目群，workspace=工作区聚合 */
 let aiWorkspaceView = 'chat';
 /** 被 AI 读取/操作过的标签（tabId -> {title,url,reason}），用于标签特效 */
 const aiLinkedTabs = new Map();
@@ -17984,18 +17408,50 @@ const AI_PROMPT_PRESETS = [
   { title: '提取要点', text: '提取当前网页的关键信息（数据、结论、行动项），用清单整理。' },
   { title: '翻译本页', text: '把当前网页的主要内容翻译成中文，保留专有名词原词。' },
   { title: '帮我看看', text: '帮我检查当前网页上的表单/页面，告诉我下一步该做什么。' },
-  { title: '任务 · 调研', text: '请制定一份调研计划，列出信息源、核对口径和最终交付结构，然后按步骤执行。' },
-  { title: '任务 · 文档', text: '请把当前任务整理成一份可交付文档，包含结论、依据、待确认项和后续步骤。' },
-  { title: '任务 · 代码', text: '请先定位相关文件与调用关系，再给出最小改动方案；写文件前必须让我确认。' },
-  { title: '任务 · 数据整理', text: '请把当前数据按统一字段清洗、去重并汇总，输出表格和异常项说明。' },
+  {
+    title: '任务 · 调研',
+    text: '请制定一份调研计划，列出信息源、核对口径和最终交付结构，然后按步骤执行。',
+  },
+  {
+    title: '任务 · 文档',
+    text: '请把当前任务整理成一份可交付文档，包含结论、依据、待确认项和后续步骤。',
+  },
+  {
+    title: '任务 · 代码',
+    text: '请先定位相关文件与调用关系，再给出最小改动方案；写文件前必须让我确认。',
+  },
+  {
+    title: '任务 · 数据整理',
+    text: '请把当前数据按统一字段清洗、去重并汇总，输出表格和异常项说明。',
+  },
 ];
 /** P1-A2：斜杠命令表（与 electron/aichat/slash-commands.mjs 保持一致，自检校验） */
 const SLASH_COMMANDS = [
-  { name: '/调研', hint: '列信息源、核对口径与交付结构，再按步骤执行', expanded: '请制定一份调研计划，列出信息源、核对口径和最终交付结构，然后按步骤执行。' },
-  { name: '/日报', hint: '把当日改动整理成日报', expanded: '把当前工作区今天相关的改动整理成一份日报，含结论、依据、待确认项。' },
-  { name: '/周报', hint: '把本周改动整理成周报', expanded: '把当前工作区本周相关改动整理成周报，分主题列结论与风险。' },
-  { name: '/总结本页', hint: '总结当前网页核心内容', expanded: '总结当前网页核心内容，分点列出要点。' },
-  { name: '/项目规则', hint: '列出当前项目规则与已启用技能', expanded: '列出当前工作区的项目规则与已启用技能，说明本轮会注入哪些。' },
+  {
+    name: '/调研',
+    hint: '列信息源、核对口径与交付结构，再按步骤执行',
+    expanded: '请制定一份调研计划，列出信息源、核对口径和最终交付结构，然后按步骤执行。',
+  },
+  {
+    name: '/日报',
+    hint: '把当日改动整理成日报',
+    expanded: '把当前工作区今天相关的改动整理成一份日报，含结论、依据、待确认项。',
+  },
+  {
+    name: '/周报',
+    hint: '把本周改动整理成周报',
+    expanded: '把当前工作区本周相关改动整理成周报，分主题列结论与风险。',
+  },
+  {
+    name: '/总结本页',
+    hint: '总结当前网页核心内容',
+    expanded: '总结当前网页核心内容，分点列出要点。',
+  },
+  {
+    name: '/项目规则',
+    hint: '列出当前项目规则与已启用技能',
+    expanded: '列出当前工作区的项目规则与已启用技能，说明本轮会注入哪些。',
+  },
 ];
 
 /** 对话历史范围：本地是真实会话，云端仅保留占位说明（云同步默认关闭） */
@@ -18010,11 +17466,57 @@ const AI_TASK_STATUS_LABELS = {
   failed: '失败',
   archived: '已归档',
 };
+const aiUiController = MB_AI_UI.createAiUiController({
+  sideModel: MB_AI_SIDE,
+  workspaceModel: MB_WORKSPACE,
+  document,
+  getElement: $,
+  getState: () => state,
+  getOmnibox: () => omni,
+  getStoredSideMode: () => aiSideMode,
+  setStoredSideMode: (mode) => {
+    aiSideMode = mode;
+  },
+  isOpen: isAiChatOpen,
+  openChat: openAiChat,
+  closeChat: closeAiChat,
+  setWorkspaceView: (view) => {
+    aiWorkspaceView = view;
+  },
+  getTaskStatusLabels: () => AI_TASK_STATUS_LABELS,
+  escapeHtml,
+  formatTime,
+  toast,
+  hostOf: hostOfUrl,
+  isRunning: () => aiChatRunning,
+  sendCurrent: aiChatSendCurrent,
+  syncSegInk: syncAiSegInk,
+  replayFade: replayAiPaneFade,
+  renderGroupList: renderAiGroupList,
+  renderGroupsWorkspace: renderAiGroupsWorkspace,
+  renderConversationBar: renderAiConvBar,
+  renderCliPanel: renderAiCliPanel,
+  openGroup: (id) => {
+    const group = groupById(id);
+    const first = (state.tabs || []).find((tab) => tab && tab.groupId === id);
+    if (group && group.collapsed) toggleGroupCollapse(id);
+    if (first) activateTab(first.id);
+    aiUiController.setWorkspaceView('chat');
+  },
+  openPaper: (id) => void openPaperView(id),
+  openConversation: (id) => void switchAiConversation(id),
+  openAssets: () => void openAssetLibrary(),
+});
 let aiTaskStatusFilter = '';
 /** 新一轮 P0-B：任务分组实体列表（只含 id/name/状态，不含绝对路径） */
 let aiTaskGroups = [];
 const aiTaskGroupCollapsed = new Set(); // 收起的组 id；默认展开
-const aiTaskMarkLabels = { confirm: '待确认', unread: '已完成未读', failed: '有失败', running: '进行中' };
+const aiTaskMarkLabels = {
+  confirm: '待确认',
+  unread: '已完成未读',
+  failed: '有失败',
+  running: '进行中',
+};
 /** P0-B：未读 / 聚合判定（与 electron/aichat/group-view.mjs 同口径，渲染层内联） */
 function aiTaskUnread(c) {
   return !!c && c.status === 'done' && (Number(c.updatedAt) || 0) > (Number(c.lastViewedAt) || 0);
@@ -18054,11 +17556,14 @@ let aiResultDockPref = 'auto';
 let resultDockResizeBound = false;
 try {
   const _dockPref = localStorage.getItem(AI_RESULT_DOCK_KEY);
-  if (_dockPref === 'auto' || _dockPref === 'dock' || _dockPref === 'float') aiResultDockPref = _dockPref;
+  if (_dockPref === 'auto' || _dockPref === 'dock' || _dockPref === 'float')
+    aiResultDockPref = _dockPref;
 } catch (_) {}
 function saveAiResultDockPref(next) {
   aiResultDockPref = next;
-  try { localStorage.setItem(AI_RESULT_DOCK_KEY, next); } catch (_) {}
+  try {
+    localStorage.setItem(AI_RESULT_DOCK_KEY, next);
+  } catch (_) {}
 }
 /** 当前是否允许停靠：偏好非 float + 全屏 + 主区自身够宽 */
 function canDockAiResult() {
@@ -18102,9 +17607,9 @@ let aiMentionPathMode = 'ref';
 
 /** 从主进程拉取多对话状态并刷新对话条；activeId 以主进程为准 */
 async function refreshAiChatConvs() {
-  if (!window.omnibox?.aiChatConvList) return;
+  if (!omni?.aiChatConvList) return;
   try {
-    const s = await window.omnibox.aiChatConvList();
+    const s = await omni.aiChatConvList();
     if (!s || !Array.isArray(s.conversations)) return;
     aiChatConvs = s;
     aiChatActiveId = s.activeId;
@@ -18164,7 +17669,7 @@ function syncAiHeroModel() {
 /** 新一轮 P0-B：加载分组实体（只回 id/name，不含绝对路径） */
 async function loadAiTaskGroups() {
   try {
-    const rows = await window.omnibox?.aiGroupListApi?.();
+    const rows = await omni?.aiGroupListApi?.();
     aiTaskGroups = Array.isArray(rows) ? rows.filter((g) => g && g.id) : [];
   } catch {
     aiTaskGroups = [];
@@ -18173,7 +17678,9 @@ async function loadAiTaskGroups() {
 
 /** P0-B：分组新建 / 重命名 / 移除 / 置顶；名称在渲染层先校验，主进程再兜底 */
 async function createAiTaskGroup() {
-  const name = String(window.prompt?.('新建任务分组（≤40 字，不含 \\ / : * ? \" < > |）：', '') || '').trim();
+  const name = String(
+    window.prompt?.('新建任务分组（≤40 字，不含 \\ / : * ? \" < > |）：', '') || '',
+  ).trim();
   if (!name) return;
   const clean = name.replace(/\s+/g, ' ').trim();
   if (!clean || clean.length > 40 || /[\\/:*?"<>|]/.test(clean)) {
@@ -18184,7 +17691,7 @@ async function createAiTaskGroup() {
     toast('已有同名分组');
     return;
   }
-  const r = await window.omnibox?.aiGroupCreate?.(clean).catch(() => null);
+  const r = await omni?.aiGroupCreate?.(clean).catch(() => null);
   if (r && r.ok === false) toast('新建失败：' + String(r.error || r.code || '未知错误'));
   else {
     await loadAiTaskGroups();
@@ -18196,7 +17703,7 @@ async function handleAiGroupAction(action, id) {
   if (!id) return;
   if (action === 'pin') {
     const group = aiTaskGroups.find((g) => g.id === id);
-    const r = await window.omnibox?.aiGroupAction?.('pin', id, !group?.pinned).catch(() => null);
+    const r = await omni?.aiGroupAction?.('pin', id, !group?.pinned).catch(() => null);
     if (r && r.ok === false) toast('分组置顶失败');
     else {
       await loadAiTaskGroups();
@@ -18206,7 +17713,7 @@ async function handleAiGroupAction(action, id) {
   }
   if (action === 'remove') {
     if (!window.confirm?.('移除该分组？对话与正文会保留，仅解除归属。')) return;
-    const r = await window.omnibox?.aiGroupAction?.('remove', id).catch(() => null);
+    const r = await omni?.aiGroupAction?.('remove', id).catch(() => null);
     if (r && r.ok === false) toast('移除失败：' + String(r.error || '未知错误'));
     else {
       aiTaskGroupCollapsed.delete(id);
@@ -18228,7 +17735,7 @@ async function handleAiGroupAction(action, id) {
       toast('已有同名分组');
       return;
     }
-    const r = await window.omnibox?.aiGroupAction?.('rename', id, clean).catch(() => null);
+    const r = await omni?.aiGroupAction?.('rename', id, clean).catch(() => null);
     if (r && r.ok === false) toast('重命名失败：' + String(r.error || r.code || '未知错误'));
     else {
       await loadAiTaskGroups();
@@ -18241,12 +17748,13 @@ async function handleAiGroupAction(action, id) {
 async function markAiSectionRead(section) {
   const all = (aiChatConvs && aiChatConvs.conversations) || [];
   const known = new Set(aiTaskGroups.map((g) => String(g.id || '')));
-  const targets = section === 'pinned'
-    ? all.filter((c) => !!c.pinned)
-    : all.filter((c) => !c.pinned && (!c.taskGroup || !known.has(c.taskGroup)));
+  const targets =
+    section === 'pinned'
+      ? all.filter((c) => !!c.pinned)
+      : all.filter((c) => !c.pinned && (!c.taskGroup || !known.has(c.taskGroup)));
   for (const c of targets) {
     if (!aiTaskUnread(c)) continue;
-    await window.omnibox?.aiConvRead?.(c.id).catch(() => null);
+    await omni?.aiConvRead?.(c.id).catch(() => null);
   }
   void refreshAiChatConvs();
 }
@@ -18258,14 +17766,22 @@ function renderAiTaskSections(host, items) {
   const known = new Set(aiTaskGroups.map((g) => String(g.id || '')));
   const byRecent = (a, b) => (Number(b.updatedAt) || 0) - (Number(a.updatedAt) || 0);
   const pinned = items.filter((c) => !!c.pinned).sort(byRecent);
-  const recent = items.filter((c) => !c.pinned && (!c.taskGroup || !known.has(c.taskGroup))).sort(byRecent);
+  const recent = items
+    .filter((c) => !c.pinned && (!c.taskGroup || !known.has(c.taskGroup)))
+    .sort(byRecent);
   const groups = aiTaskGroups
     .map((g) => {
-      const rows = items.filter((c) => !c.pinned && c.taskGroup === String(g.id || '')).sort(byRecent);
+      const rows = items
+        .filter((c) => !c.pinned && c.taskGroup === String(g.id || ''))
+        .sort(byRecent);
       return { ...g, items: rows, aggregate: aiTaskAggregate(rows) };
     })
     .filter((g) => g.items.length > 0)
-    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+    .sort(
+      (a, b) =>
+        Number(!!b.pinned) - Number(!!a.pinned) ||
+        (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0),
+    );
 
   const makeRow = (c) => {
     const row = document.createElement('div');
@@ -18465,7 +17981,10 @@ function renderAiHistoryList() {
   const items = all.filter(
     (c) =>
       (!aiTaskStatusFilter || c.status === aiTaskStatusFilter) &&
-      (!q || String(c.title || '').toLowerCase().includes(q)),
+      (!q ||
+        String(c.title || '')
+          .toLowerCase()
+          .includes(q)),
   );
   if (!items.length) {
     const empty = document.createElement('div');
@@ -18566,20 +18085,26 @@ function toggleAiPalette(force) {
       SLASH_COMMANDS.map(
         (c) =>
           '<button class="ai-chip" type="button" data-slash="' +
-          escapeHtml(c.name) + '" title="' + escapeHtml(c.hint) + '">' +
-          escapeHtml(c.name) + '</button>',
+          escapeHtml(c.name) +
+          '" title="' +
+          escapeHtml(c.hint) +
+          '">' +
+          escapeHtml(c.name) +
+          '</button>',
       ).join('') +
       '</div>';
-    box.innerHTML = slashHint + AI_PROMPT_PRESETS.map(
-      (p, i) =>
-        '<button class="ai-palette__item" type="button" data-prompt-index="' +
-        i +
-        '"><b>' +
-        escapeHtml(p.title) +
-        '</b><span>' +
-        escapeHtml(p.text) +
-        '</span></button>',
-    ).join('');
+    box.innerHTML =
+      slashHint +
+      AI_PROMPT_PRESETS.map(
+        (p, i) =>
+          '<button class="ai-palette__item" type="button" data-prompt-index="' +
+          i +
+          '"><b>' +
+          escapeHtml(p.title) +
+          '</b><span>' +
+          escapeHtml(p.text) +
+          '</span></button>',
+      ).join('');
     box.dataset.built = '1';
   }
   const input = $('aiChatInput');
@@ -18592,7 +18117,8 @@ function toggleAiPalette(force) {
  * 纯视觉层，不改交互时序；reduced-motion / 元素缺失时返回 false 让调用方回退到原光点叙事。
  */
 function morphHeroToChat(text) {
-  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+  if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    return false;
   const form = $('aiHeroForm');
   const hero = document.querySelector('.ai-hero');
   if (!form || !hero || typeof form.animate !== 'function') return false;
@@ -18614,7 +18140,9 @@ function morphHeroToChat(text) {
     gInput.placeholder = '';
     gInput.readOnly = true;
   }
-  ghost.querySelectorAll('button').forEach((b) => { b.tabIndex = -1; });
+  ghost.querySelectorAll('button').forEach((b) => {
+    b.tabIndex = -1;
+  });
   document.body.appendChild(ghost);
   hero.dataset.morphOut = '';
   const cleanup = () => {
@@ -18624,25 +18152,45 @@ function morphHeroToChat(text) {
     if (side) delete side.dataset.morphIn;
   };
   // 两帧后工作区已完成全屏布局，再测量终点
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    const target = $('aiChatInput')?.closest('.ai-composer');
-    const to = target?.getBoundingClientRect();
-    const side = $('chatSide');
-    if (side) side.dataset.morphIn = '';
-    if (!to || !to.width || !to.height) { cleanup(); return; }
-    let anim;
-    try {
-      anim = ghost.animate(
-        [
-          { left: from.left + 'px', top: from.top + 'px', width: from.width + 'px', height: from.height + 'px', opacity: 1 },
-          { left: to.left + 'px', top: to.top + 'px', width: to.width + 'px', height: to.height + 'px', opacity: 0.2 },
-        ],
-        { duration: 620, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
-      );
-    } catch (_) { cleanup(); return; }
-    anim.onfinish = cleanup;
-    setTimeout(cleanup, 900);
-  }));
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const target = $('aiChatInput')?.closest('.ai-composer');
+      const to = target?.getBoundingClientRect();
+      const side = $('chatSide');
+      if (side) side.dataset.morphIn = '';
+      if (!to || !to.width || !to.height) {
+        cleanup();
+        return;
+      }
+      let anim;
+      try {
+        anim = ghost.animate(
+          [
+            {
+              left: from.left + 'px',
+              top: from.top + 'px',
+              width: from.width + 'px',
+              height: from.height + 'px',
+              opacity: 1,
+            },
+            {
+              left: to.left + 'px',
+              top: to.top + 'px',
+              width: to.width + 'px',
+              height: to.height + 'px',
+              opacity: 0.2,
+            },
+          ],
+          { duration: 620, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'forwards' },
+        );
+      } catch (_) {
+        cleanup();
+        return;
+      }
+      anim.onfinish = cleanup;
+      setTimeout(cleanup, 900);
+    }),
+  );
   return true;
 }
 
@@ -18709,7 +18257,11 @@ function launchSearchGuide() {
 
   const COUNT = 96; // GS5：组成丝带的微粒数量上界（原 40 → 96，更密但仍受 ribbonEmit 120 上界约束）
   let samples = [];
-  try { samples = window.__liquid.ribbonEmit(COUNT) || []; } catch (_) { return; }
+  try {
+    samples = window.__liquid.ribbonEmit(COUNT) || [];
+  } catch (_) {
+    return;
+  }
   if (!samples.length) return;
 
   const frag = document.createDocumentFragment();
@@ -18741,11 +18293,23 @@ function launchSearchGuide() {
     const cy = sy + (mixY / ml) * arm;
 
     // 阶段①path：M P0 Q P1 R（丝带 → 外框聚拢）
-    const path1 = "path('M " + sx.toFixed(1) + " " + sy.toFixed(1) +
-      " Q " + cx.toFixed(1) + " " + cy.toFixed(1) + " " + rx.toFixed(1) + " " + ry.toFixed(1) + "')";
+    const path1 =
+      "path('M " +
+      sx.toFixed(1) +
+      ' ' +
+      sy.toFixed(1) +
+      ' Q ' +
+      cx.toFixed(1) +
+      ' ' +
+      cy.toFixed(1) +
+      ' ' +
+      rx.toFixed(1) +
+      ' ' +
+      ry.toFixed(1) +
+      "')";
     // GS5-P6：粒径取真实丝粒子 0.55×（比条带更细），不再 ×1.25 / 钳到 1.7–3.2px
     const size = (s.size * 0.55).toFixed(2) + 'px';
-    const dur = (880 + (i % 5) * 50) + 'ms';
+    const dur = 880 + (i % 5) * 50 + 'ms';
     const spark = document.createElement('i');
     spark.className = 'lb-guide-spark lb-guide-rim';
     spark.setAttribute('aria-hidden', 'true');
@@ -18755,7 +18319,7 @@ function launchSearchGuide() {
     spark.style.setProperty('--size', size);
     spark.style.setProperty('--tone', s.tone); // 真实色带配色，非循环色表
     spark.style.setProperty('--dur', dur);
-    spark.style.setProperty('--delay', (i * 18) + 'ms'); // 弧长单调波次
+    spark.style.setProperty('--delay', i * 18 + 'ms'); // 弧长单调波次
     // 取证锚点：起点/外框聚拢点/控制点/弧长（真机回读用，非视觉）
     spark.dataset.gsFrom = sy.toFixed(1);
     spark.dataset.gsRim = rx.toFixed(1) + ',' + ry.toFixed(1);
@@ -18774,7 +18338,7 @@ function launchSearchGuide() {
     trail.style.setProperty('--size', size);
     trail.style.setProperty('--tone', s.tone);
     trail.style.setProperty('--dur', dur);
-    trail.style.setProperty('--delay', (i * 18 + TRAIL_LAG) + 'ms');
+    trail.style.setProperty('--delay', i * 18 + TRAIL_LAG + 'ms');
     frag.appendChild(trail);
     trails.push(trail);
   }
@@ -18803,8 +18367,20 @@ function launchSearchGuide() {
       const ey = anchor.y + Math.cos(i * 2.399963) * 1.2;
       const mx = (rx + ex) / 2;
       const my = Math.min(ry, ey) - Math.max(18, Math.abs(ey - ry) * 0.22);
-      const path2 = "path('M " + rx.toFixed(1) + " " + ry.toFixed(1) +
-        " Q " + mx.toFixed(1) + " " + my.toFixed(1) + " " + ex.toFixed(1) + " " + ey.toFixed(1) + "')";
+      const path2 =
+        "path('M " +
+        rx.toFixed(1) +
+        ' ' +
+        ry.toFixed(1) +
+        ' Q ' +
+        mx.toFixed(1) +
+        ' ' +
+        my.toFixed(1) +
+        ' ' +
+        ex.toFixed(1) +
+        ' ' +
+        ey.toFixed(1) +
+        "')";
       spark.style.offsetPath = path2;
       spark.classList.remove('lb-guide-rim');
       spark.classList.add('lb-guide-text');
@@ -18816,9 +18392,20 @@ function launchSearchGuide() {
         const tr = trail.getBoundingClientRect();
         const trx = tr.left + tr.width / 2;
         const try_ = tr.top + tr.height / 2;
-        trail.style.offsetPath = "path('M " + (isFinite(trx) ? trx : rx).toFixed(1) + " " +
+        trail.style.offsetPath =
+          "path('M " +
+          (isFinite(trx) ? trx : rx).toFixed(1) +
+          ' ' +
           (isFinite(try_) ? try_ : ry).toFixed(1) +
-          " Q " + mx.toFixed(1) + " " + my.toFixed(1) + " " + ex.toFixed(1) + " " + ey.toFixed(1) + "')";
+          ' Q ' +
+          mx.toFixed(1) +
+          ' ' +
+          my.toFixed(1) +
+          ' ' +
+          ex.toFixed(1) +
+          ' ' +
+          ey.toFixed(1) +
+          "')";
         trail.classList.remove('lb-guide-rim');
         trail.classList.add('lb-guide-text');
       }
@@ -18833,7 +18420,10 @@ function launchSearchGuide() {
   setTimeout(() => {
     if (!target.isConnected) return;
     target.dataset.guideHit = '';
-    setTimeout(() => { delete target.dataset.guideHit; clear(); }, 420);
+    setTimeout(() => {
+      delete target.dataset.guideHit;
+      clear();
+    }, 420);
   }, 2620);
   setTimeout(clear, 3400);
 }
@@ -18872,8 +18462,8 @@ async function submitAiHero(text, withPage) {
    reduced-motion 与未初始化守卫；全程 createElement，零 innerHTML。
    ============================================================ */
 const gs2 = {
-  groups: new Map(),   // charIndex -> { sparks, trails, timer }
-  word: null,          // GS5-P8 整词彩色外层环 { sparks, timer }
+  groups: new Map(), // charIndex -> { sparks, trails, timer }
+  word: null, // GS5-P8 整词彩色外层环 { sparks, timer }
   canvas: null,
   lastLen: 0,
   baseScrollY: 0, // GS5-P12 描边创建时 .start__scroll 的滚动基准
@@ -18902,15 +18492,23 @@ function gs2StrokePoints(ch, font, count) {
   g.fillStyle = '#fff';
   g.fillText(ch, W / 2, H / 2);
   let data;
-  try { data = g.getImageData(0, 0, W, H).data; } catch (_) { return []; }
-  const alpha = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? 0 : data[(y * W + x) * 4 + 3];
+  try {
+    data = g.getImageData(0, 0, W, H).data;
+  } catch (_) {
+    return [];
+  }
+  const alpha = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? 0 : data[(y * W + x) * 4 + 3]);
   const edge = [];
   for (let y = 2; y < H - 2; y += 1) {
     for (let x = 2; x < W - 2; x += 1) {
       if (alpha(x, y) < 128) continue;
       // 边缘检测：四邻有透明像素即为笔画轮廓，粒子只落轮廓 → 描边而非填充
-      if (alpha(x - 2, y) < 128 || alpha(x + 2, y) < 128 ||
-          alpha(x, y - 2) < 128 || alpha(x, y + 2) < 128) {
+      if (
+        alpha(x - 2, y) < 128 ||
+        alpha(x + 2, y) < 128 ||
+        alpha(x, y - 2) < 128 ||
+        alpha(x, y + 2) < 128
+      ) {
         edge.push({ x: (x - W / 2) / SCALE, y: (y - H / 2) / SCALE });
       }
     }
@@ -18918,23 +18516,33 @@ function gs2StrokePoints(ch, font, count) {
   if (!edge.length) return [];
   // GS5-P2：按字心角度排序成环形轮廓（原行扫描顺序会把点堆在左上），再沿法向外扩，形成字边框带。
   edge.sort((a, b) => Math.atan2(a.y, a.x) - Math.atan2(b.y, b.x));
-  let cx = 0, cy = 0;
-  for (const p of edge) { cx += p.x; cy += p.y; }
-  cx /= edge.length; cy /= edge.length;
+  let cx = 0,
+    cy = 0;
+  for (const p of edge) {
+    cx += p.x;
+    cy += p.y;
+  }
+  cx /= edge.length;
+  cy /= edge.length;
   const OUTSET = 0; // GS5-P6：最终落点完全贴合字形笔画外框，不再向外推
   for (let k = 0; k < edge.length; k++) {
     const p = edge[k];
     const prev = edge[(k - 1 + edge.length) % edge.length];
     const next = edge[(k + 1) % edge.length];
-    const tx = next.x - prev.x, ty = next.y - prev.y;
+    const tx = next.x - prev.x,
+      ty = next.y - prev.y;
     const tl = Math.hypot(tx, ty) || 1;
-    let nx = -ty / tl, ny = tx / tl;
-    if ((p.x - cx) * nx + (p.y - cy) * ny < 0) { nx = -nx; ny = -ny; }
+    let nx = -ty / tl,
+      ny = tx / tl;
+    if ((p.x - cx) * nx + (p.y - cy) * ny < 0) {
+      nx = -nx;
+      ny = -ny;
+    }
     p.x += nx * OUTSET;
     p.y += ny * OUTSET;
   }
   const out = [];
-  for (let i = 0; i < count; i++) out.push(edge[Math.floor(i * edge.length / count)]);
+  for (let i = 0; i < count; i++) out.push(edge[Math.floor((i * edge.length) / count)]);
   return out;
 }
 
@@ -18969,12 +18577,21 @@ function gs2TextOutline(input) {
   if (!limit) {
     const bb = input.getBoundingClientRect();
     const pad = (cs && parseFloat(cs.paddingLeft)) || 0;
-    return [{ x: bb.left + pad + 14, y: bb.top < window.innerHeight ? bb.top + bb.height / 2 : window.innerHeight - 48 }];
+    return [
+      {
+        x: bb.left + pad + 14,
+        y: bb.top < window.innerHeight ? bb.top + bb.height / 2 : window.innerHeight - 48,
+      },
+    ];
   }
   const per = Math.max(14, Math.min(32, Math.round(240 / limit)));
   const out = [];
   for (let i = 0; i < limit; i++) {
-    const pts = gs2StrokePoints(chars[i], weight + ' ' + Math.round(fontSize * 3) + 'px ' + family, per);
+    const pts = gs2StrokePoints(
+      chars[i],
+      weight + ' ' + Math.round(fontSize * 3) + 'px ' + family,
+      per,
+    );
     if (!pts.length) continue;
     const cp = gs2CharPoint(input, i, font);
     for (let j = 0; j < pts.length; j++) out.push({ x: cp.x + pts[j].x, y: cp.y + pts[j].y });
@@ -19006,7 +18623,7 @@ function launchWordHalo(input) {
   // GS5-P12：线条坐标取自创建时屏幕位置，记录滚动基准供 CSS 平移跟随。
   if (!gs2.groups.size && !gs2.word) {
     const sc = document.querySelector('.start__scroll');
-    gs2.baseScrollY = sc ? (sc.scrollTop || 0) : 0;
+    gs2.baseScrollY = sc ? sc.scrollTop || 0 : 0;
   }
 
   const cs = window.getComputedStyle ? getComputedStyle(input) : null;
@@ -19021,7 +18638,11 @@ function launchWordHalo(input) {
 
   // GS5-P10：外层用真实丝带色做多色渐变 stop（非循环色表），线条颜色与彩色条带同源。
   let samples = [];
-  try { samples = window.__liquid.ribbonEmit(8) || []; } catch (_) { return; }
+  try {
+    samples = window.__liquid.ribbonEmit(8) || [];
+  } catch (_) {
+    return;
+  }
   if (!samples.length) return;
 
   // GS5-P10：完整彩色线条外层 —— SVG text 只描边不填充，覆盖在真实文字之上形成第二层字形轮廓。
@@ -19033,8 +18654,10 @@ function launchWordHalo(input) {
   const defs = document.createElementNS(NS, 'defs');
   const grad = document.createElementNS(NS, 'linearGradient');
   grad.setAttribute('id', gid);
-  grad.setAttribute('x1', '0%'); grad.setAttribute('y1', '0%');
-  grad.setAttribute('x2', '100%'); grad.setAttribute('y2', '0%');
+  grad.setAttribute('x1', '0%');
+  grad.setAttribute('y1', '0%');
+  grad.setAttribute('x2', '100%');
+  grad.setAttribute('y2', '0%');
   const tones = samples.map((s) => (s && s.tone) || '#F7F5EF');
   tones.forEach((tone, i) => {
     const stop = document.createElementNS(NS, 'stop');
@@ -19104,7 +18727,11 @@ function launchCharGlyph(input, charIndex, ch) {
   const pts = gs2StrokePoints(ch, weight + ' ' + Math.round(fontSize * 3) + 'px ' + family, COUNT);
   if (!pts.length) return;
   let samples = [];
-  try { samples = window.__liquid.ribbonEmit(COUNT) || []; } catch (_) { return; }
+  try {
+    samples = window.__liquid.ribbonEmit(COUNT) || [];
+  } catch (_) {
+    return;
+  }
   if (!samples.length) return;
 
   const cp = gs2CharPoint(input, charIndex, weight + ' ' + fontSize + 'px ' + family);
@@ -19116,7 +18743,7 @@ function launchCharGlyph(input, charIndex, ch) {
   if (!ca || !ca.width || !ca.height) return;
   // 记录本轮描边创建时起始页滚动容器的 scrollTop：描边层随滚动整体偏移，始终贴住文字。
   const scroller = document.querySelector('.start__scroll');
-  if (!gs2.groups.size && !gs2.word) gs2.baseScrollY = scroller ? (scroller.scrollTop || 0) : 0;
+  if (!gs2.groups.size && !gs2.word) gs2.baseScrollY = scroller ? scroller.scrollTop || 0 : 0;
 
   gs2ClearGroup(charIndex);
   const frag = document.createDocumentFragment();
@@ -19124,7 +18751,7 @@ function launchCharGlyph(input, charIndex, ch) {
   const trails = [];
   for (let j = 0; j < pts.length; j++) {
     const sm = samples[j % samples.length];
-    const tone = sm && sm.tone || 'var(--tone, #F7F5EF)';
+    const tone = (sm && sm.tone) || 'var(--tone, #F7F5EF)';
     // 起点 P0：彩色丝带上该真实粒子的屏幕坐标；终点 T：字形笔画轮廓点。
     const sx = ca.left + (isFinite(sm && sm.x) ? sm.x : ca.width / 2);
     const sy = ca.top + (isFinite(sm && sm.y) ? sm.y : ca.height / 2);
@@ -19142,9 +18769,20 @@ function launchCharGlyph(input, charIndex, ch) {
     const arm = chord * 0.34;
     const mx = sx + (mixX / ml) * arm;
     const my = sy + (mixY / ml) * arm;
-    const path = "path('M " + sx.toFixed(1) + " " + sy.toFixed(1) +
-      " Q " + mx.toFixed(1) + " " + my.toFixed(1) + " " +
-      ex.toFixed(1) + " " + ey.toFixed(1) + "')";
+    const path =
+      "path('M " +
+      sx.toFixed(1) +
+      ' ' +
+      sy.toFixed(1) +
+      ' Q ' +
+      mx.toFixed(1) +
+      ' ' +
+      my.toFixed(1) +
+      ' ' +
+      ex.toFixed(1) +
+      ' ' +
+      ey.toFixed(1) +
+      "')";
     // GS5-P6：与 GS1 同源但再缩到 0.55×；orbit 仅亚像素呼吸，末帧仍贴在字形外框。
     const sizeNum = sm && sm.size ? sm.size : 2;
     const size = (sizeNum * 0.55).toFixed(2) + 'px';
@@ -19186,7 +18824,7 @@ function launchCharGlyph(input, charIndex, ch) {
     trail.style.setProperty('--size', size);
     trail.style.setProperty('--tone', tone);
     trail.style.setProperty('--dur', dur);
-    trail.style.setProperty('--delay', (j * 12 + 80) + 'ms');
+    trail.style.setProperty('--delay', j * 12 + 80 + 'ms');
     frag.appendChild(trail);
     trails.push(trail);
   }
@@ -19207,7 +18845,7 @@ function gs2OnInput(e) {
   // GS5-P12：滚动后继续打字时，旧描边基准与新节点屏幕坐标不一致会双重偏移。
   // 检测到滚动基准变化则先全清（含 shift 归零），随后全量重建统一基准。
   const sc = document.querySelector('.start__scroll');
-  const nowTop = sc ? (sc.scrollTop || 0) : 0;
+  const nowTop = sc ? sc.scrollTop || 0 : 0;
   if ((gs2.groups.size || gs2.word) && Math.abs(nowTop - (gs2.baseScrollY || 0)) > 1) {
     gs2ClearAll();
   }
@@ -19220,7 +18858,9 @@ function gs2OnInput(e) {
     if (!first || first.dataset.gsChar !== chars[i]) launchCharGlyph(input, i, chars[i]);
   }
   // 清掉越界索引（退格/清空/超上限）：确保不留残影、不超 24 组
-  Array.from(gs2.groups.keys()).forEach((k) => { if (k >= limit) gs2ClearGroup(k); });
+  Array.from(gs2.groups.keys()).forEach((k) => {
+    if (k >= limit) gs2ClearGroup(k);
+  });
   // GS5-P8：整词彩色外层环随文本重建（清空时由 launchWordHalo 内部清场并返回）
   launchWordHalo(input);
 }
@@ -19327,19 +18967,20 @@ function renderAiConvBar() {
   // 单测会把本函数抠到隔离沙箱里跑，缺失的历史栏渲染钩子要可降级
   if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
   // 新一轮 P0-B：面板首次渲染时拉取分组（沙箱缺 API 时静默降级）
-  if (typeof loadAiTaskGroups === 'function') void loadAiTaskGroups().then(() => {
-    if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
-  });
+  if (typeof loadAiTaskGroups === 'function')
+    void loadAiTaskGroups().then(() => {
+      if (typeof renderAiHistoryList === 'function') renderAiHistoryList();
+    });
 }
 
 async function switchAiConversation(convId) {
   if (!convId || convId === aiChatActiveId) return;
-  if (!window.omnibox || typeof window.omnibox.aiChatConvSwitch !== 'function') {
+  if (!window.omnibox || typeof omni.aiChatConvSwitch !== 'function') {
     toast('Web 演示：对话切换仅在桌面端可用');
     return;
   }
   try {
-    const r = await window.omnibox.aiChatConvSwitch(convId);
+    const r = await omni.aiChatConvSwitch(convId);
     if (r && r.ok === false) {
       toast(r.error || '无法切换对话');
       return;
@@ -19373,12 +19014,12 @@ function showAiHomeForNewConversation() {
 }
 
 async function createAiConversation(opts = {}) {
-  if (!window.omnibox || typeof window.omnibox.aiChatConvCreate !== 'function') {
+  if (!window.omnibox || typeof omni.aiChatConvCreate !== 'function') {
     toast('Web 演示：新建对话仅在桌面端可用');
     return;
   }
   try {
-    const r = await window.omnibox.aiChatConvCreate('新对话');
+    const r = await omni.aiChatConvCreate('新对话');
     if (r && r.ok === false) {
       toast(r.error || '无法新建对话');
       return;
@@ -19401,7 +19042,7 @@ async function createAiConversation(opts = {}) {
 
 /** P3-B：任务包导出 / 导入。路径与文件读写都在主进程，这里只传 convId。 */
 async function exportAiPack() {
-  const api = window.omnibox;
+  const api = omni;
   if (!api || typeof api.aiChatPackExport !== 'function') {
     toast('Web 演示：任务包导出仅在桌面端可用');
     return;
@@ -19422,7 +19063,7 @@ async function exportAiPack() {
 }
 
 async function importAiPack() {
-  const api = window.omnibox;
+  const api = omni;
   if (!api || typeof api.aiChatPackImport !== 'function') {
     toast('Web 演示：任务包导入仅在桌面端可用');
     return;
@@ -19449,7 +19090,7 @@ async function renameAiConversation(convId) {
   const name = window.prompt('重命名对话', c ? c.title : '');
   if (name == null) return;
   try {
-    await window.omnibox.aiChatConvRename(convId, name);
+    await omni.aiChatConvRename(convId, name);
     await refreshAiChatConvs();
   } catch (e) {}
 }
@@ -19458,7 +19099,7 @@ async function removeAiConversation(convId) {
   const c = (aiChatConvs?.conversations || []).find((x) => x.id === convId);
   if (!window.confirm('删除对话「' + (c ? c.title : '') + '」？此操作不可撤销。')) return;
   try {
-    const r = await window.omnibox.aiChatConvRemove(convId);
+    const r = await omni.aiChatConvRemove(convId);
     if (r && r.ok === false) {
       toast(r.error || '无法删除对话');
       return;
@@ -19491,9 +19132,9 @@ async function loadActiveConversation() {
   const sub = $('aiChatSub');
   if (sub) sub.textContent = (st?.title || '对话') + (aiChatWork ? ' · 工作模式' : '');
   // S7：主进程回放的只有 user / assistant 可见文字；工具动作条不重放，避免把旧操作当新动作
-  if (replayId && window.omnibox && typeof window.omnibox.aiChatConvHistory === 'function') {
+  if (replayId && window.omnibox && typeof omni.aiChatConvHistory === 'function') {
     try {
-      const r = await window.omnibox.aiChatConvHistory(replayId);
+      const r = await omni.aiChatConvHistory(replayId);
       if (r && r.ok && Array.isArray(r.turns)) {
         for (let i = 0; i < r.turns.length; i++) {
           const t = r.turns[i];
@@ -19609,6 +19250,8 @@ function openAiChat() {
   side.hidden = false;
   syncChatSideOffset();
   renderAiChatPanel($('chatSideBody'));
+  ensureAiSideControls();
+  applyAiSideMode();
   syncStageBounds();
   const input = $('aiChatInput');
   if (input) input.focus();
@@ -19620,6 +19263,16 @@ function closeAiChat() {
   exitAiChatFullscreen();
   syncStageBounds();
   syncAiChatButton();
+  applyAiSideMode();
+}
+
+/** 侧栏态 DOM 同步由 ai-ui-controller 统一处理。 */
+function applyAiSideMode() {
+  return aiUiController.applySideMode();
+}
+
+function ensureAiSideControls() {
+  aiUiController.bindSideControls();
 }
 
 /** 清掉「正在思考」三点气泡：首个 delta / 完成 / 出错 / 切换会话时调用 */
@@ -19663,7 +19316,7 @@ function pushAiChatEntry(entry) {
  * ------------------------------------------------------------------------- */
 function mdSourceMap(sources) {
   const map = new Map();
-  for (const x of (Array.isArray(sources) ? sources : [])) {
+  for (const x of Array.isArray(sources) ? sources : []) {
     const ref = Number(x?.ref);
     let u;
     try {
@@ -19672,7 +19325,8 @@ function mdSourceMap(sources) {
       continue;
     }
     if (!/^https?:$/.test(u.protocol)) continue;
-    if (ref > 0 && !map.has(ref)) map.set(ref, { url: u.toString(), title: String(x?.title || '') });
+    if (ref > 0 && !map.has(ref))
+      map.set(ref, { url: u.toString(), title: String(x?.title || '') });
   }
   return map;
 }
@@ -19681,7 +19335,9 @@ function mdAddInline(host, s, map) {
   const re = /(\*\*[^*\n]+\*\*|`[^`\n]+`|\[\d{1,2}\])/g;
   let last = 0;
   let m;
-  const put = (t) => { if (t) host.appendChild(document.createTextNode(t)); };
+  const put = (t) => {
+    if (t) host.appendChild(document.createTextNode(t));
+  };
   while ((m = re.exec(s)) !== null) {
     put(s.slice(last, m.index));
     const tok = m[0];
@@ -19724,11 +19380,20 @@ function renderAnswerMarkdown(node, text, sources) {
   const map = mdSourceMap(sources);
   node.textContent = '';
   node.classList.add('ai-md');
-  if (!s.trim()) { node.textContent = '…'; return; }
+  if (!s.trim()) {
+    node.textContent = '…';
+    return;
+  }
   const lines = s.replace(/\r\n?/g, '\n').split('\n');
   const isPipeRow = (l) => /^\s*\|.*\|\s*$/.test(l);
   const isSepRow = (l) => /^\s*\|[\s:|-]+\|\s*$/.test(l) && l.includes('-');
-  const cells = (l) => l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((x) => x.trim());
+  const cells = (l) =>
+    l
+      .trim()
+      .replace(/^\|/, '')
+      .replace(/\|$/, '')
+      .split('|')
+      .map((x) => x.trim());
   let i = 0;
   let para = [];
   const flush = () => {
@@ -19747,7 +19412,10 @@ function renderAnswerMarkdown(node, text, sources) {
       const head = cells(line);
       i += 2;
       const body = [];
-      while (i < lines.length && isPipeRow(lines[i])) { body.push(cells(lines[i])); i += 1; }
+      while (i < lines.length && isPipeRow(lines[i])) {
+        body.push(cells(lines[i]));
+        i += 1;
+      }
       const wrap = document.createElement('div');
       wrap.className = 'ai-md-table-wrap';
       const table = document.createElement('table');
@@ -19802,7 +19470,11 @@ function renderAnswerMarkdown(node, text, sources) {
       node.appendChild(list);
       continue;
     }
-    if (!line.trim()) { flush(); i += 1; continue; }
+    if (!line.trim()) {
+      flush();
+      i += 1;
+      continue;
+    }
     para.push(line);
     i += 1;
   }
@@ -19854,8 +19526,7 @@ function aiChatNode(entry) {
       back.type = 'button';
       back.className = 'ai-rollback-btn';
       back.textContent = '↶ 回退到此处';
-      back.title =
-        '删除这条及之后的所有对话，恢复本轮受控文件（含本机历史），之后可继续提问';
+      back.title = '删除这条及之后的所有对话，恢复本轮受控文件（含本机历史），之后可继续提问';
       back.addEventListener('click', (e) => {
         e.stopPropagation();
         if (typeof aiChatRollbackTo === 'function') void aiChatRollbackTo(entry.turnIndex);
@@ -19941,7 +19612,7 @@ function aiChatNode(entry) {
         e.stopPropagation();
         stop.disabled = true;
         try {
-          const r = await window.omnibox?.aiDelegateStop?.(entry.runId);
+          const r = await omni?.aiDelegateStop?.(entry.runId);
           if (r?.ok !== false) {
             entry.status = 'interrupted';
             if (isAiChatOpen()) renderAiChatLog();
@@ -19991,6 +19662,8 @@ function aiChatNode(entry) {
       system: '系统级操作',
     };
     if (entry.id) row.dataset.cid = String(entry.id);
+    // 确认卡状态变化必须对读屏可感知：pending → 批准/拒绝/过期都要播报
+    row.setAttribute('aria-live', 'polite');
     row.className =
       'ai-confirm ' +
       phase +
@@ -20026,9 +19699,7 @@ function aiChatNode(entry) {
     const level = document.createElement('span');
     level.className = 'ai-confirm__level';
     level.textContent =
-      (isBrowser
-        ? '高风险网页操作'
-        : capText[cap] || (write ? '写入' : '只读')) +
+      (isBrowser ? '高风险网页操作' : capText[cap] || (write ? '写入' : '只读')) +
       (entry.escalated ? ' · 已升级' : '');
     head.appendChild(level);
     if ((entry.source && entry.source !== 'local') || (entry.origin && entry.origin !== 'ui')) {
@@ -20087,11 +19758,11 @@ function aiChatNode(entry) {
       ok.className = 'ai-confirm__ok';
       ok.textContent = '确认执行';
       ok.addEventListener('click', async () => {
-        if (!window.omnibox || typeof window.omnibox.cliConfirm !== 'function') return;
+        if (!window.omnibox || typeof omni.cliConfirm !== 'function') return;
         ok.disabled = true;
         no.disabled = true;
         try {
-          await window.omnibox.cliConfirm(entry.id, true, undefined, entry.token);
+          await omni.cliConfirm(entry.id, true, undefined, entry.token);
         } catch (e) {
           toast('确认失败：' + (e?.message || e));
         }
@@ -20101,11 +19772,11 @@ function aiChatNode(entry) {
       no.className = 'ai-confirm__no';
       no.textContent = '拒绝';
       no.addEventListener('click', async () => {
-        if (!window.omnibox || typeof window.omnibox.cliReject !== 'function') return;
+        if (!window.omnibox || typeof omni.cliReject !== 'function') return;
         ok.disabled = true;
         no.disabled = true;
         try {
-          await window.omnibox.cliReject(entry.id, '面板拒绝');
+          await omni.cliReject(entry.id, '面板拒绝');
         } catch (e) {
           toast('拒绝失败：' + (e?.message || e));
         }
@@ -20118,12 +19789,12 @@ function aiChatNode(entry) {
         session.className = 'ai-confirm__session';
         session.textContent = '本次会话内不再询问';
         session.addEventListener('click', async () => {
-          if (!window.omnibox || typeof window.omnibox.cliConfirm !== 'function') return;
+          if (!window.omnibox || typeof omni.cliConfirm !== 'function') return;
           ok.disabled = true;
           no.disabled = true;
           session.disabled = true;
           try {
-            await window.omnibox.cliConfirm(entry.id, true, 'session', entry.token);
+            await omni.cliConfirm(entry.id, true, 'session', entry.token);
           } catch (e) {
             toast('授权失败：' + (e?.message || e));
           }
@@ -20200,10 +19871,9 @@ async function aiChatRollbackTo(turnIndex) {
     toast('对话进行中，先停止再回退');
     return;
   }
-  if (!window.confirm('回退到这条消息？这条及其之后的对话会从本机历史中删除，不可恢复。'))
-    return;
+  if (!window.confirm('回退到这条消息？这条及其之后的对话会从本机历史中删除，不可恢复。')) return;
   try {
-    const r = await window.omnibox?.aiChatRollback?.(Number(turnIndex), aiChatActiveId);
+    const r = await omni?.aiChatRollback?.(Number(turnIndex), aiChatActiveId);
     if (!r || r.ok === false) toast('回退失败：' + (r?.error || '未知错误'));
   } catch (e) {
     toast('回退失败：' + (e?.message || e));
@@ -20217,12 +19887,17 @@ function buildAiFollowUps(question, answer) {
     .replace(/[?？，。、！!：:；;]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
-  const stop = /^(怎么|如何|什么|为什么|帮我|请|给我|一个|一下|可以|能不能|是否|关于|这个|那个|吗|呢|吧|的|了)$/;
+  const stop =
+    /^(怎么|如何|什么|为什么|帮我|请|给我|一个|一下|可以|能不能|是否|关于|这个|那个|吗|呢|吧|的|了)$/;
   const parts = clean.split(' ').filter((w) => w.length > 1 && !stop.test(w));
-  let subject = parts.length ? parts[0].replace(/^(帮我|请|给我|能不能|可以|如何|怎么|什么是)/, '') : clean;
+  let subject = parts.length
+    ? parts[0].replace(/^(帮我|请|给我|能不能|可以|如何|怎么|什么是)/, '')
+    : clean;
   if (subject.length > 14) subject = subject.slice(0, 14) + '…';
   if (!subject) subject = '这个问题';
-  const hasList = /(^|\n)\s*(\d+[.、)]|[-*] |第[一二三四五六七八九十]步)/m.test(String(answer || ''));
+  const hasList = /(^|\n)\s*(\d+[.、)]|[-*] |第[一二三四五六七八九十]步)/m.test(
+    String(answer || ''),
+  );
   return [
     '能再深入讲讲「' + subject + '」吗？',
     hasList ? '把上面的内容整理成一份可执行的清单' : '能不能举一个「' + subject + '」的具体例子？',
@@ -20248,7 +19923,7 @@ async function loadAiProcess(convId, force) {
   const id = String(convId || aiChatActiveId || '');
   if (!id) return [];
   if (!force && aiProcessLoadedFor === id) return aiProcessTurns;
-  const api = window.omnibox?.aiChatProcessList;
+  const api = omni?.aiChatProcessList;
   if (typeof api !== 'function') return aiProcessTurns;
   try {
     const r = await api(id);
@@ -20277,10 +19952,16 @@ function buildAiProcessTimeline(rec, compact) {
   const stateText = state === 'error' ? '失败' : state === 'abort' ? '已停止' : '完成';
   head.innerHTML =
     '<b>工作过程</b>' +
-    '<span class="ai-proc__state ' + (state === 'done' ? 'ok' : 'fail') + '">' + stateText + '</span>' +
+    '<span class="ai-proc__state ' +
+    (state === 'done' ? 'ok' : 'fail') +
+    '">' +
+    stateText +
+    '</span>' +
     '<span class="ai-proc__count">' +
-    (Array.isArray(rec.steps) ? rec.steps.length : 0) + ' 步 · ' +
-    (Array.isArray(rec.artifactIds) ? rec.artifactIds.length : 0) + ' 产物</span>';
+    (Array.isArray(rec.steps) ? rec.steps.length : 0) +
+    ' 步 · ' +
+    (Array.isArray(rec.artifactIds) ? rec.artifactIds.length : 0) +
+    ' 产物</span>';
   wrap.appendChild(head);
 
   if (Array.isArray(rec.plan) && rec.plan.length) {
@@ -20314,7 +19995,12 @@ function buildAiProcessTimeline(rec, compact) {
       const line = document.createElement('div');
       line.className = 'ai-proc__step-line';
       line.textContent =
-        (ok ? '✓ ' : '✗ ') + tool + ' · ' + ms + 'ms · ' + code +
+        (ok ? '✓ ' : '✗ ') +
+        tool +
+        ' · ' +
+        ms +
+        'ms · ' +
+        code +
         (s?.cached ? ' · 缓存' : '') +
         (s?.target ? ' · ' + String(s.target).slice(0, 40) : '');
       li.appendChild(line);
@@ -20335,7 +20021,9 @@ function buildAiProcessTimeline(rec, compact) {
           const v = document.createElement('pre');
           v.className = 'ai-proc__kv-v';
           v.textContent = argText;
-          a.appendChild(k); a.appendChild(v); detail.appendChild(a);
+          a.appendChild(k);
+          a.appendChild(v);
+          detail.appendChild(a);
         }
         if (resultText) {
           const r = document.createElement('div');
@@ -20346,7 +20034,9 @@ function buildAiProcessTimeline(rec, compact) {
           const v = document.createElement('pre');
           v.className = 'ai-proc__kv-v';
           v.textContent = resultText;
-          r.appendChild(k); r.appendChild(v); detail.appendChild(r);
+          r.appendChild(k);
+          r.appendChild(v);
+          detail.appendChild(r);
         }
         const toggle = document.createElement('button');
         toggle.type = 'button';
@@ -20468,13 +20158,17 @@ async function renderAiProcessPanel() {
   box.textContent = '';
   const head = document.createElement('div');
   head.className = 'ai-ext-head';
-  head.innerHTML = '<b>工作过程</b><span class="ai-ext-badge">' + turns.length + '</span>' +
+  head.innerHTML =
+    '<b>工作过程</b><span class="ai-ext-badge">' +
+    turns.length +
+    '</span>' +
     '<span class="ai-foot-grow"></span><small>仅本任务 · 脱敏摘要</small>';
   box.appendChild(head);
   if (!turns.length) {
     const empty = document.createElement('div');
     empty.className = 'ai-ext-empty';
-    empty.textContent = '本任务还没有过程记录。从本次更新开始，工作模式下每轮都会记录计划、工具轨迹、推理摘要与产物。';
+    empty.textContent =
+      '本任务还没有过程记录。从本次更新开始，工作模式下每轮都会记录计划、工具轨迹、推理摘要与产物。';
     box.appendChild(empty);
     return;
   }
@@ -20510,16 +20204,25 @@ function buildAiDocExportBtn(text, entry) {
   btn.title = '存为文档（Markdown / Word / PDF）';
   btn.setAttribute('aria-label', btn.title);
   let menu = null;
-  const closeMenu = () => { if (menu) { menu.remove(); menu = null; } };
+  const closeMenu = () => {
+    if (menu) {
+      menu.remove();
+      menu = null;
+    }
+  };
   const exportIt = async (format, pick) => {
     closeMenu();
-    const api = window.omnibox;
+    const api = omni;
     if (!api || typeof api.aiChatDocExport !== 'function') {
       toast('当前环境不支持文档导出');
       return;
     }
     const q = entry.question || findAiQuestionBefore(entry);
-    const title = String(q || 'AI 回答').replace(/\s+/g, ' ').trim().slice(0, 48) || 'AI 回答';
+    const title =
+      String(q || 'AI 回答')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 48) || 'AI 回答';
     const tags = (Array.isArray(entry?.sources) ? entry.sources : [])
       .map((s) => String(s?.url || '').trim())
       .filter((u) => /^https?:\/\//i.test(u))
@@ -20528,15 +20231,25 @@ function buildAiDocExportBtn(text, entry) {
     try {
       if (pick && typeof api.aiChatDocPickSave === 'function') {
         const picked = await api.aiChatDocPickSave({ format, title });
-        if (!picked?.ok) { toast(picked?.error || '另存失败'); return; }
+        if (!picked?.ok) {
+          toast(picked?.error || '另存失败');
+          return;
+        }
         if (picked.canceled) return;
         payload.targetPath = picked.path;
-        const ext = String(picked.path || '').split('.').pop().toLowerCase();
+        const ext = String(picked.path || '')
+          .split('.')
+          .pop()
+          .toLowerCase();
         if (['docx', 'pdf', 'xlsx', 'pptx'].includes(ext)) payload.format = ext;
       }
       const r = await api.aiChatDocExport(payload);
       if (!r?.ok) {
-        toast(r?.code === 'NO_WORKSPACE' ? '请先在 AI 工作空间设置里选择文件夹' : (r?.error || '导出失败'));
+        toast(
+          r?.code === 'NO_WORKSPACE'
+            ? '请先在 AI 工作空间设置里选择文件夹'
+            : r?.error || '导出失败',
+        );
         return;
       }
       toast('已保存 ' + (r.name || '文档'));
@@ -20546,7 +20259,10 @@ function buildAiDocExportBtn(text, entry) {
   };
   btn.addEventListener('click', (e) => {
     e.stopPropagation();
-    if (menu) { closeMenu(); return; }
+    if (menu) {
+      closeMenu();
+      return;
+    }
     menu = document.createElement('div');
     menu.className = 'ai-doc-menu';
     for (const [label, format] of [
@@ -20559,7 +20275,10 @@ function buildAiDocExportBtn(text, entry) {
       const b = document.createElement('button');
       b.type = 'button';
       b.textContent = label;
-      b.addEventListener('click', (ev) => { ev.stopPropagation(); void exportIt(format, false); });
+      b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        void exportIt(format, false);
+      });
       menu.appendChild(b);
     }
     const sep = document.createElement('div');
@@ -20569,7 +20288,10 @@ function buildAiDocExportBtn(text, entry) {
     other.type = 'button';
     other.textContent = '另存为…';
     other.title = '在系统对话框里自选位置与文件名';
-    other.addEventListener('click', (ev) => { ev.stopPropagation(); void exportIt('md', true); });
+    other.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      void exportIt('md', true);
+    });
     menu.appendChild(other);
     (btn.parentElement || btn).appendChild(menu);
     setTimeout(() => document.addEventListener('click', closeMenu, { once: true }), 0);
@@ -20614,7 +20336,9 @@ function buildAiAnswerExtras(entry) {
         ta.remove();
       }
       copyBtn.textContent = '✓';
-      setTimeout(() => { copyBtn.textContent = '⧉'; }, 1200);
+      setTimeout(() => {
+        copyBtn.textContent = '⧉';
+      }, 1200);
     } catch (_) {
       toast('复制失败，请手动选择文本');
     }
@@ -20629,9 +20353,12 @@ function buildAiAnswerExtras(entry) {
     procBtn.setAttribute('aria-expanded', 'false');
   }
   const idx = aiChatLog.indexOf(entry);
-  const voteKey = 'mb-ai-vote:' + (aiChatActiveId || 'start') + ':' + (idx >= 0 ? idx : text.slice(0, 24));
+  const voteKey =
+    'mb-ai-vote:' + (aiChatActiveId || 'start') + ':' + (idx >= 0 ? idx : text.slice(0, 24));
   let vote = '';
-  try { vote = localStorage.getItem(voteKey) || ''; } catch (_) {}
+  try {
+    vote = localStorage.getItem(voteKey) || '';
+  } catch (_) {}
   const up = mkAct('👍', '赞', () => doVote('up'));
   const down = mkAct('👎', '踩', () => doVote('down'));
   const paintVote = () => {
@@ -20648,30 +20375,41 @@ function buildAiAnswerExtras(entry) {
   }
   paintVote();
   let speaking = false;
-  const readBtn = mkAct('🔊', '朗读回答', () => {
-    const synth = window.speechSynthesis;
-    if (!synth || typeof SpeechSynthesisUtterance !== 'function') {
-      toast('当前环境不支持朗读');
-      return;
-    }
-    if (speaking) {
+  const readBtn = mkAct(
+    '🔊',
+    '朗读回答',
+    () => {
+      const synth = window.speechSynthesis;
+      if (!synth || typeof SpeechSynthesisUtterance !== 'function') {
+        toast('当前环境不支持朗读');
+        return;
+      }
+      if (speaking) {
+        synth.cancel();
+        return;
+      }
+      const u = new SpeechSynthesisUtterance(text.replace(/[*`#]/g, ' ').slice(0, 3000));
+      u.lang = 'zh-CN';
+      u.rate = 1.05;
+      u.onend = u.onerror = () => {
+        speaking = false;
+        readBtn.textContent = '🔊';
+      };
       synth.cancel();
-      return;
-    }
-    const u = new SpeechSynthesisUtterance(text.replace(/[*`#]/g, ' ').slice(0, 3000));
-    u.lang = 'zh-CN';
-    u.rate = 1.05;
-    u.onend = u.onerror = () => { speaking = false; readBtn.textContent = '🔊'; };
-    synth.cancel();
-    synth.speak(u);
-    speaking = true;
-    readBtn.textContent = '🔇';
-  }, false);
+      synth.speak(u);
+      speaking = true;
+      readBtn.textContent = '🔇';
+    },
+    false,
+  );
 
   // P1：「⋯」二级菜单——菜单项点击即被移除，宿主定位靠 moreBtn 锚点传给过程展开
   let moreMenu = null;
   const closeMore = () => {
-    if (moreMenu) { moreMenu.remove(); moreMenu = null; }
+    if (moreMenu) {
+      moreMenu.remove();
+      moreMenu = null;
+    }
     moreBtn.setAttribute('aria-expanded', 'false');
   };
   const addMoreItem = (label, title, onClick) => {
@@ -20680,18 +20418,26 @@ function buildAiAnswerExtras(entry) {
     it.textContent = label + '  ' + title;
     it.title = title;
     it.setAttribute('aria-label', title);
-    it.addEventListener('click', (ev) => { ev.stopPropagation(); closeMore(); onClick(); });
+    it.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      closeMore();
+      onClick();
+    });
     moreMenu.appendChild(it);
     return it;
   };
   const moreBtn = mkAct('⋯', '更多操作', (ev) => {
     ev.stopPropagation();
-    if (moreMenu) { closeMore(); return; }
+    if (moreMenu) {
+      closeMore();
+      return;
+    }
     moreMenu = document.createElement('div');
     moreMenu.className = 'ai-more-menu';
     moreBtn.setAttribute('aria-expanded', 'true');
     acts.appendChild(moreMenu);
-    if (procBtn) addMoreItem('⌁', '查看工作过程', () => void toggleAiProcessInline(procBtn, entry, moreBtn));
+    if (procBtn)
+      addMoreItem('⌁', '查看工作过程', () => void toggleAiProcessInline(procBtn, entry, moreBtn));
     addMoreItem('🔊', speaking ? '停止朗读' : '朗读回答', () => readBtn.click());
   });
   box.appendChild(acts);
@@ -20701,7 +20447,8 @@ function buildAiAnswerExtras(entry) {
     const dl = document.createElement('div');
     dl.className = 'ai-deliverables';
     dl.dataset.deliverables = '1';
-    dl.innerHTML = '<div class="ai-deliverables__hd">本任务交付文档</div><div class="ai-deliverables__list">读取中…</div>';
+    dl.innerHTML =
+      '<div class="ai-deliverables__hd">本任务交付文档</div><div class="ai-deliverables__list">读取中…</div>';
     box.appendChild(dl);
   }
   const followHd = document.createElement('div');
@@ -20778,7 +20525,9 @@ function syncAiChatButton() {
 
 /** 清掉回答气泡的呼吸光晕标记，避免残留在历史气泡上 */
 function clearAiBreathe() {
-  document.querySelectorAll('.ai-breathe-host').forEach((el) => el.classList.remove('ai-breathe-host'));
+  document
+    .querySelectorAll('.ai-breathe-host')
+    .forEach((el) => el.classList.remove('ai-breathe-host'));
 }
 
 /** 把真实运行状态映射到工作区动效：idle / thinking / streaming */
@@ -20819,18 +20568,18 @@ async function renderAiCliPanel() {
   box.innerHTML =
     '<span class="ai-cli-panel__spin" aria-hidden="true">◌</span>' +
     '<span class="ai-cli-panel__load">正在读取本机命令清单…</span>';
-  if (!window.omnibox || typeof window.omnibox.cliApps !== 'function') {
+  if (!window.omnibox || typeof omni.cliApps !== 'function') {
     box.innerHTML = '<span class="ai-cli-panel__muted">Web 演示：命令面板仅在桌面端可用</span>';
     return;
   }
   try {
     const [apps, state, sec] = await Promise.all([
-      window.omnibox.cliApps(),
-      typeof window.omnibox.cliState === 'function'
-        ? window.omnibox.cliState()
+      omni.cliApps(),
+      typeof omni.cliState === 'function'
+        ? omni.cliState()
         : Promise.resolve(null),
-      typeof window.omnibox.cliSecurityState === 'function'
-        ? window.omnibox.cliSecurityState()
+      typeof omni.cliSecurityState === 'function'
+        ? omni.cliSecurityState()
         : Promise.resolve(null),
     ]);
     if (!aiChatWork || !$('aiCliPanel')) return;
@@ -20902,7 +20651,7 @@ let aiExtMcpDraft = {
 };
 let aiExtDocBound = false;
 
-/* 阶段3 长期记忆面板：纯调用 window.omnibox.aiChatMemory* 的本地审阅 / 写入 / 删除。
+/* 阶段3 长期记忆面板：纯调用 omni.aiChatMemory* 的本地审阅 / 写入 / 删除。
    不碰对话正文，不发网络；写入来源恒为 user（主进程强制）。 */
 const AI_MEMORY_KINDS = [
   ['preference', '偏好'],
@@ -20945,14 +20694,14 @@ async function renderAiMemoryPanel() {
   const box = $('aiMemoryPanel');
   if (!box || box.hidden) return;
   const empty = (msg) => '<div class="ai-ext-empty">' + escapeHtml(msg) + '</div>';
-  if (!window.omnibox || typeof window.omnibox.aiChatMemoryList !== 'function') {
+  if (!window.omnibox || typeof omni.aiChatMemoryList !== 'function') {
     box.innerHTML = empty('Web 演示：长期记忆仅在桌面端可用');
     return;
   }
   box.innerHTML = empty('正在读取本机记忆…');
   try {
-    const tasks = [window.omnibox.aiChatMemoryList(), window.omnibox.aiChatMemoryStats()];
-    if (aiMemoryQuery) tasks.push(window.omnibox.aiChatMemoryRecall(aiMemoryQuery, undefined, 8));
+    const tasks = [omni.aiChatMemoryList(), omni.aiChatMemoryStats()];
+    if (aiMemoryQuery) tasks.push(omni.aiChatMemoryRecall(aiMemoryQuery, undefined, 8));
     const [listRes, stats, recallRes] = await Promise.all(tasks);
     if (!box || box.hidden) return;
     if (!listRes || listRes.ok === false) {
@@ -21168,8 +20917,8 @@ function bindAiMemoryPanel() {
         if (!text) return aiMemoryMsg('先写点内容再记住');
         const wasEdit = !!aiMemoryEditId;
         const r = wasEdit
-          ? await window.omnibox.aiChatMemorySupersede(aiMemoryEditId, kind, text, ttlDays)
-          : await window.omnibox.aiChatMemoryAdd(kind, text, ttlDays);
+          ? await omni.aiChatMemorySupersede(aiMemoryEditId, kind, text, ttlDays)
+          : await omni.aiChatMemoryAdd(kind, text, ttlDays);
         if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '保存失败');
         aiMemoryEditId = null;
         aiMemoryNotice = wasEdit ? '已保存更正，旧值保留在归档历史' : '已记住';
@@ -21177,7 +20926,7 @@ function bindAiMemoryPanel() {
         return;
       }
       if (act === 'remove') {
-        const r = await window.omnibox.aiChatMemoryRemove(btn.getAttribute('data-id'));
+        const r = await omni.aiChatMemoryRemove(btn.getAttribute('data-id'));
         if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '删除失败');
         aiMemoryNotice = '已删除';
         void renderAiMemoryPanel();
@@ -21196,7 +20945,7 @@ function bindAiMemoryPanel() {
           void renderAiMemoryPanel();
           return;
         }
-        const r = await window.omnibox.aiChatMemoryClear();
+        const r = await omni.aiChatMemoryClear();
         if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '清空失败');
         aiMemoryNotice = '已清空全部记忆';
         resetAiMemoryTransient();
@@ -21209,7 +20958,7 @@ function bindAiMemoryPanel() {
           void renderAiMemoryPanel();
           return;
         }
-        const r = await window.omnibox.aiChatMemoryPurgeExpired();
+        const r = await omni.aiChatMemoryPurgeExpired();
         if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '清理失败');
         aiMemoryPurgeArmed = false;
         aiMemoryNotice = '已清理 ' + Number(r.removed || 0) + ' 条过期记忆';
@@ -21217,7 +20966,7 @@ function bindAiMemoryPanel() {
         return;
       }
       if (act === 'export') {
-        const r = await window.omnibox.aiChatMemoryExport();
+        const r = await omni.aiChatMemoryExport();
         if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '导出失败');
         const blob = new Blob([JSON.stringify(r.payload, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
@@ -21245,7 +20994,7 @@ function bindAiMemoryPanel() {
     if (!file) return;
     try {
       const payload = JSON.parse(await file.text());
-      const r = await window.omnibox.aiChatMemoryImport(payload);
+      const r = await omni.aiChatMemoryImport(payload);
       ev.target.value = '';
       if (!r || r.ok === false) return aiMemoryMsg((r && r.error) || '导入失败');
       aiMemoryNotice =
@@ -21258,7 +21007,7 @@ function bindAiMemoryPanel() {
   });
 }
 
-/* 阶段4 本地定时任务折叠区：纯调用 window.omnibox.automation* 的本地审阅 / 添加 / 启停 / 立即运行 / 删除。
+/* 阶段4 本地定时任务折叠区：纯调用 omni.automation* 的本地审阅 / 添加 / 启停 / 立即运行 / 删除。
    命令候选只作填写提示，最终一律由主进程技能绑定表校验；面板不拼原始命令、不碰确认闸。 */
 const AI_AUTOMATION_COMMANDS = [
   ['sys-check:system', '系统信息（只读）', false, false],
@@ -21372,12 +21121,18 @@ async function renderAiDeliverables() {
   if (!host) return;
   const listEl = host.querySelector('.ai-deliverables__list');
   if (!listEl) return;
-  const api = window.omnibox?.aiChatArtifactList;
-  if (typeof api !== 'function') { host.hidden = true; return; }
+  const api = omni?.aiChatArtifactList;
+  if (typeof api !== 'function') {
+    host.hidden = true;
+    return;
+  }
   try {
     const r = await api(aiChatActiveId);
     const items = Array.isArray(r?.items) ? r.items.filter((x) => x && x.id) : [];
-    if (!items.length) { host.hidden = true; return; }
+    if (!items.length) {
+      host.hidden = true;
+      return;
+    }
     host.hidden = false;
     listEl.textContent = '';
     for (const it of items) {
@@ -21392,13 +21147,19 @@ async function renderAiDeliverables() {
       open.className = 'ai-deliverable__act';
       open.textContent = '打开';
       open.title = '打开原文件';
-      open.addEventListener('click', (e) => { e.stopPropagation(); void openArtifactFile(String(it.id)); });
+      open.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void openArtifactFile(String(it.id));
+      });
       const prev = document.createElement('button');
       prev.type = 'button';
       prev.className = 'ai-deliverable__act';
       prev.textContent = '预览';
       prev.title = '在结果区预览';
-      prev.addEventListener('click', (e) => { e.stopPropagation(); void revealExportedDocument(String(it.id)); });
+      prev.addEventListener('click', (e) => {
+        e.stopPropagation();
+        void revealExportedDocument(String(it.id));
+      });
       card.append(name, open, prev);
       listEl.appendChild(card);
     }
@@ -21413,16 +21174,18 @@ function aiBinaryArtifact(it) {
   // 已在主进程 attachBinaryFile 登记本体，应提供「打开」按钮把文件直接给用户。
   // doc_save 的 md/docx/pdf 产物 source 为裸 "doc_save"（docArtifactProjection 只给
   // xlsx/pptx 加后缀），它们都在主进程 attachBinaryFile 登记了原文件，应一样提供「打开」。
-  return src === 'doc_save'
-    || /^doc_save:(xlsx|pptx)$/.test(src)
-    || /^doc_export:(md|docx|pdf|xlsx|pptx)$/.test(src);
+  return (
+    src === 'doc_save' ||
+    /^doc_save:(xlsx|pptx)$/.test(src) ||
+    /^doc_export:(md|docx|pdf|xlsx|pptx)$/.test(src)
+  );
 }
 
 async function renderAiArtifactPanel() {
   const box = $('aiArtifactPanel');
   if (!box) return;
   box.textContent = '读取本任务产物…';
-  const api = window.omnibox?.aiChatArtifactList;
+  const api = omni?.aiChatArtifactList;
   if (typeof api !== 'function') {
     box.textContent = '当前环境不支持产物区（Web 演示）。';
     return;
@@ -21446,7 +21209,9 @@ async function renderAiArtifactPanel() {
     const head = document.createElement('div');
     head.className = 'ai-ext-head';
     head.innerHTML =
-      '<b>产物与变更</b><span class="ai-ext-badge">' + shown.length + '</span>' +
+      '<b>产物与变更</b><span class="ai-ext-badge">' +
+      shown.length +
+      '</span>' +
       '<span class="ai-foot-grow"></span>' +
       '<small>仅本任务 · 不跨对话</small>' +
       '<button type="button" class="ai-artifact-float-close" data-ai-artifact-float-close title="关闭产物与变更" aria-label="关闭产物与变更">×</button>';
@@ -21456,7 +21221,10 @@ async function renderAiArtifactPanel() {
     if (typeof aiArtifactFloatApply === 'function') aiArtifactFloatApply();
     const tabs = document.createElement('div');
     tabs.className = 'ai-artifact__tabs';
-    for (const [key, label] of [['artifacts', '产物'], ['changes', '变更']]) {
+    for (const [key, label] of [
+      ['artifacts', '产物'],
+      ['changes', '变更'],
+    ]) {
       const b = document.createElement('button');
       b.type = 'button';
       b.className = 'ai-artifact__tab' + (aiArtifactTab === key ? ' on' : '');
@@ -21474,7 +21242,8 @@ async function renderAiArtifactPanel() {
     if (!shown.length) {
       const empty = document.createElement('div');
       empty.className = 'ai-ext-empty';
-      empty.textContent = aiArtifactTab === 'changes' ? '本任务还没有补丁变更。' : '本任务还没有产物。';
+      empty.textContent =
+        aiArtifactTab === 'changes' ? '本任务还没有补丁变更。' : '本任务还没有产物。';
       list.appendChild(empty);
     }
     for (const it of shown) {
@@ -21486,8 +21255,13 @@ async function renderAiArtifactPanel() {
       name.textContent = String(it.title || '未命名产物');
       const meta = document.createElement('small');
       meta.textContent =
-        String(it.kind || 'report') + ' · ' + String(it.status || 'pending') +
-        ' · v' + aiArtifactVersionCount(it) + ' · ' + aiArtifactSource(it).slice(0, 24);
+        String(it.kind || 'report') +
+        ' · ' +
+        String(it.status || 'pending') +
+        ' · v' +
+        aiArtifactVersionCount(it) +
+        ' · ' +
+        aiArtifactSource(it).slice(0, 24);
       row.append(name, meta);
       const actions = document.createElement('div');
       actions.className = 'ai-artifact__actions';
@@ -21518,7 +21292,10 @@ async function renderAiArtifactPanel() {
         actions.append(open, folder);
       }
       if (aiArtifactTab === 'changes') {
-        for (const [action, label] of [['accept', '接受'], ['reject', '拒绝']]) {
+        for (const [action, label] of [
+          ['accept', '接受'],
+          ['reject', '拒绝'],
+        ]) {
           const b = document.createElement('button');
           b.type = 'button';
           b.dataset.artifactReview = action;
@@ -21587,11 +21364,15 @@ function aiPreviewLoadFrame() {
     const f = JSON.parse(localStorage.getItem(AI_PREVIEW_FRAME_KEY) || 'null');
     if (f && ['x', 'y', 'w', 'h'].every((k) => typeof f[k] === 'number' && isFinite(f[k])))
       return aiPreviewClampFrame(f);
-  } catch (_) { /* 坏配置降级为默认 */ }
+  } catch (_) {
+    /* 坏配置降级为默认 */
+  }
   return aiPreviewDefaultFrame();
 }
 function aiPreviewSaveFrame(f) {
-  try { localStorage.setItem(AI_PREVIEW_FRAME_KEY, JSON.stringify(f)); } catch (_) {}
+  try {
+    localStorage.setItem(AI_PREVIEW_FRAME_KEY, JSON.stringify(f));
+  } catch (_) {}
 }
 let aiPreviewFrame = null;
 let aiPreviewReturnHost = null; // 预览节点被搬走前的父节点，关闭时归位
@@ -21665,13 +21446,16 @@ function aiPreviewWireDragResize() {
     const origin = { ...aiPreviewFrame };
     const px = ev.clientX;
     const py = ev.clientY;
-    try { (kind === 'move' ? bar : handle).setPointerCapture(ev.pointerId); } catch (_) {}
+    try {
+      (kind === 'move' ? bar : handle).setPointerCapture(ev.pointerId);
+    } catch (_) {}
     const onMove = (e) => {
       const dx = e.clientX - px;
       const dy = e.clientY - py;
-      aiPreviewFrame = kind === 'move'
-        ? aiPreviewClampFrame({ ...origin, x: origin.x + dx, y: origin.y + dy })
-        : aiPreviewClampFrame({ ...origin, w: origin.w + dx, h: origin.h + dy });
+      aiPreviewFrame =
+        kind === 'move'
+          ? aiPreviewClampFrame({ ...origin, x: origin.x + dx, y: origin.y + dy })
+          : aiPreviewClampFrame({ ...origin, w: origin.w + dx, h: origin.h + dy });
       aiPreviewApplyFrame();
     };
     const onUp = () => {
@@ -21693,11 +21477,15 @@ function aiPreviewWireDragResize() {
   };
   bar.addEventListener('pointerdown', (e) => start(e, 'move'));
   handle.addEventListener('pointerdown', (e) => start(e, 'resize'));
-  bar.addEventListener('dblclick', (e) => { if (!e.target.closest('button')) aiPreviewResetFrame(); });
+  bar.addEventListener('dblclick', (e) => {
+    if (!e.target.closest('button')) aiPreviewResetFrame();
+  });
 
   $('aiPreviewClose')?.addEventListener('click', closeAiPreviewFloat);
   $('aiPreviewReset')?.addEventListener('click', aiPreviewResetFrame);
-  root.addEventListener('click', (e) => { if (e.target === root) closeAiPreviewFloat(); });
+  root.addEventListener('click', (e) => {
+    if (e.target === root) closeAiPreviewFloat();
+  });
 }
 aiPreviewWireDragResize();
 
@@ -21799,20 +21587,31 @@ function aiArtifactWireFloat() {
   aiArtifactFloatWired = true;
   panel.addEventListener('pointerdown', (e) => {
     if (aiArtifactFloatDocked() || panel.hidden) return;
-    if (e.target.closest('button, a, input, [data-artifact-tab], [data-file-action], [data-artifact-action]')) return;
+    if (
+      e.target.closest(
+        'button, a, input, [data-artifact-tab], [data-file-action], [data-artifact-action]',
+      )
+    )
+      return;
     const head = e.target.closest('.ai-ext-head');
     if (!head || head.parentElement !== panel) return;
     e.preventDefault();
     // 起点用面板当前实际位置（浮层态 absolute 相对 .ai-shell），避免拖动第一帧跳位
-    const base = (typeof panel.offsetLeft === 'number' && panel.offsetLeft !== 0)
-      ? { left: panel.offsetLeft, top: panel.offsetTop }
-      : (aiArtifactFloatLoad() || aiArtifactFloatDefault());
+    const base =
+      typeof panel.offsetLeft === 'number' && panel.offsetLeft !== 0
+        ? { left: panel.offsetLeft, top: panel.offsetTop }
+        : aiArtifactFloatLoad() || aiArtifactFloatDefault();
     const px = e.clientX;
     const py = e.clientY;
     const origin = { ...base };
-    try { panel.setPointerCapture(e.pointerId); } catch (_) {}
+    try {
+      panel.setPointerCapture(e.pointerId);
+    } catch (_) {}
     const onMove = (ev) => {
-      const next = aiArtifactFloatClamp({ left: origin.left + ev.clientX - px, top: origin.top + ev.clientY - py });
+      const next = aiArtifactFloatClamp({
+        left: origin.left + ev.clientX - px,
+        top: origin.top + ev.clientY - py,
+      });
       panel.style.right = 'auto';
       panel.style.bottom = 'auto';
       panel.style.left = next.left + 'px';
@@ -21862,7 +21661,7 @@ async function previewAiArtifact(id) {
   try {
     // 富预览：主进程已对全文做白名单渲染，limit 传大值让 content 也尽量全；
     // html/full 字段由 artifacts.preview 直接给出，不再受 4000 字截断。
-    const r = await window.omnibox.aiChatArtifactPreview(aiChatActiveId, id, 200000);
+    const r = await omni.aiChatArtifactPreview(aiChatActiveId, id, 200000);
     if (!r || r.ok === false) {
       box.textContent = '预览不可用：' + String(r?.code || r?.error || '未知错误');
       return;
@@ -21902,7 +21701,9 @@ async function previewAiArtifact(id) {
       const open = document.createElement('button');
       open.type = 'button';
       open.textContent = '打开原文件';
-      open.addEventListener('click', () => { void openArtifactFile(String(id)); });
+      open.addEventListener('click', () => {
+        void openArtifactFile(String(id));
+      });
       head.appendChild(open);
     }
     box.appendChild(head);
@@ -21928,11 +21729,13 @@ async function previewAiArtifact(id) {
     } else {
       const pre = document.createElement('pre');
       pre.className = 'ai-rich__raw';
-      pre.textContent = fullText + (r.truncated ? '\n\n…（已截断，请用「另存为」查看完整内容）' : '');
+      pre.textContent =
+        fullText + (r.truncated ? '\n\n…（已截断，请用「另存为」查看完整内容）' : '');
       body.appendChild(pre);
     }
     box.appendChild(body);
-    if (item && typeof syncAiSegInk === 'function') syncAiSegInk($('aiArtifactPanel')?.querySelector('.ai-artifact__tabs'), true);
+    if (item && typeof syncAiSegInk === 'function')
+      syncAiSegInk($('aiArtifactPanel')?.querySelector('.ai-artifact__tabs'), true);
   } catch (e) {
     box.textContent = '预览失败：' + (e?.message || e);
   }
@@ -21942,7 +21745,11 @@ async function previewAiArtifact(id) {
    产物走原预览（内部记录无原文件路径）；已 @ 选中的本地文件走全文本通道，
    编辑后写回原文件由主进程校验白名单、冲突、备份与原子替换。 */
 function aiFileNameOf(path) {
-  return String(path || '').split(/[\\/]/).pop() || String(path || '');
+  return (
+    String(path || '')
+      .split(/[\\/]/)
+      .pop() || String(path || '')
+  );
 }
 
 function mountAiFileView(box) {
@@ -22022,7 +21829,7 @@ async function openAiFileView(path) {
     toast('文件夹暂不支持整夹编辑，请选择单个文件');
     return;
   }
-  if (typeof window.omnibox?.aiChatLocalReadFull !== 'function') {
+  if (typeof omni?.aiChatLocalReadFull !== 'function') {
     toast('当前环境不支持本地文件编辑');
     return;
   }
@@ -22040,7 +21847,7 @@ async function openAiFileView(path) {
   };
   void renderAiArtifactPanel();
   try {
-    const r = await window.omnibox.aiChatLocalReadFull(path);
+    const r = await omni.aiChatLocalReadFull(path);
     if (aiFileView?.path !== path) return;
     if (!r || r.ok === false) aiFileView.error = String(r?.error || r?.code || '读取失败');
     else {
@@ -22059,14 +21866,18 @@ async function openAiFileView(path) {
 
 async function saveAiFileView() {
   const st = aiFileView;
-  const api = window.omnibox?.aiChatLocalWrite;
+  const api = omni?.aiChatLocalWrite;
   if (!st || !st.editing || st.busy) return;
   if (typeof api !== 'function') {
     toast('当前环境不支持写回原文件');
     return;
   }
   const content = st.draft || '';
-  if (!window.confirm('写回原文件「' + (st.name || aiFileNameOf(st.path)) + '」？\n写前会自动备份，原路径不变。'))
+  if (
+    !window.confirm(
+      '写回原文件「' + (st.name || aiFileNameOf(st.path)) + '」？\n写前会自动备份，原路径不变。',
+    )
+  )
     return;
   st.busy = true;
   renderAiFileView();
@@ -22081,7 +21892,7 @@ async function saveAiFileView() {
       return;
     }
     // 写后重读，拿到新 digest，避免连续两次保存被误判为外部改动
-    const fresh = await window.omnibox.aiChatLocalReadFull(st.path);
+    const fresh = await omni.aiChatLocalReadFull(st.path);
     if (fresh?.ok) {
       st.text = String(fresh.text || '');
       st.digest = String(fresh.digest || '');
@@ -22125,7 +21936,7 @@ function handleAiFileAction(action) {
 
 async function reviewAiArtifact(id, action) {
   try {
-    const r = await window.omnibox.aiChatArtifactReview(aiChatActiveId, id, action, 'AI 面板标记');
+    const r = await omni.aiChatArtifactReview(aiChatActiveId, id, action, 'AI 面板标记');
     if (!r || r.ok === false) {
       toast('标记失败：' + String(r?.code || r?.error || '未知错误'));
       return;
@@ -22139,19 +21950,19 @@ async function reviewAiArtifact(id, action) {
 
 async function exportAiArtifact(id, title) {
   try {
-    const dest = await window.omnibox.aiChatDocPickSave({ format: 'md', title });
+    const dest = await omni.aiChatDocPickSave({ format: 'md', title });
     if (!dest || dest.canceled || !dest.path) return;
-    const data = await window.omnibox.wbArtifactExport(id);
+    const data = await omni.wbArtifactExport(id);
     if (!data || data.ok === false) {
       toast('导出失败：' + String(data?.error || '产物不可用'));
       return;
     }
-    const r = await window.omnibox.aiChatDocExport({
+    const r = await omni.aiChatDocExport({
       targetPath: dest.path,
       title,
       content: data.content,
       convId: aiChatActiveId,
-      windowId: window.omnibox.windowId,
+      windowId: omni.windowId,
     });
     toast(r && r.ok !== false ? '已另存为' : '另存失败：' + String(r?.error || '写入失败'));
   } catch (e) {
@@ -22162,7 +21973,7 @@ async function exportAiArtifact(id, title) {
 /** P3-A2：二进制产物文件动作，渲染层只传 artifactId，路径不落地到 JS */
 async function saveBinaryArtifact(id) {
   try {
-    const api = window.omnibox;
+    const api = omni;
     if (typeof api?.aiArtifactSaveFile !== 'function') {
       toast('当前环境不支持另存产物文件');
       return;
@@ -22181,7 +21992,7 @@ async function saveBinaryArtifact(id) {
 
 async function openArtifactFolder(id) {
   try {
-    const api = window.omnibox;
+    const api = omni;
     if (typeof api?.aiArtifactOpenFolder !== 'function') {
       toast('当前环境不支持打开文件夹');
       return;
@@ -22197,7 +22008,7 @@ async function openArtifactFolder(id) {
 /** 用系统默认程序打开产物原文件（文档生成后「直接发给我」的打开入口） */
 async function openArtifactFile(id) {
   try {
-    const api = window.omnibox;
+    const api = omni;
     if (typeof api?.aiArtifactOpen !== 'function') {
       toast('当前环境不支持打开文档');
       return;
@@ -22216,12 +22027,12 @@ let aiSkillEditing = '';
 async function renderAiSkillPanel() {
   const box = $('aiSkillPanel');
   if (!box) return;
-  if (!window.omnibox || typeof window.omnibox.aiLocalSkillList !== 'function') {
+  if (!window.omnibox || typeof omni.aiLocalSkillList !== 'function') {
     box.innerHTML = '<div class="ai-ext-panel__note">当前环境不支持本地技能（需桌面端）。</div>';
     return;
   }
   try {
-    const snap = await window.omnibox.aiLocalSkillList();
+    const snap = await omni.aiLocalSkillList();
     const skills = Array.isArray(snap?.skills) ? snap.skills : [];
     const error = snap?.state?.error ? String(snap.state.error) : '';
     box.innerHTML =
@@ -22233,20 +22044,26 @@ async function renderAiSkillPanel() {
                 '<div class="ai-ext-item">' +
                 '<span class="ai-ext-item__name">' +
                 escapeHtml(String(s.name || s.id)) +
-                ' <em>' + escapeHtml(String(s.id)) + '</em></span>' +
+                ' <em>' +
+                escapeHtml(String(s.id)) +
+                '</em></span>' +
                 '<span class="ai-ext-item__desc">' +
                 escapeHtml(String(s.description || '无描述')) +
                 '</span>' +
                 '<span class="ai-ext-item__row">' +
                 '<button class="ai-ext-item__btn" type="button" data-skill-toggle="' +
                 escapeHtml(String(s.id)) +
-                '" data-on="' + (s.enabled ? '1' : '0') + '">' +
+                '" data-on="' +
+                (s.enabled ? '1' : '0') +
+                '">' +
                 (s.enabled ? '停用' : '启用') +
                 '</button>' +
                 '<button class="ai-ext-item__btn" type="button" data-skill-edit="' +
-                escapeHtml(String(s.id)) + '">编辑</button>' +
+                escapeHtml(String(s.id)) +
+                '">编辑</button>' +
                 '<button class="ai-ext-item__btn" type="button" data-skill-remove="' +
-                escapeHtml(String(s.id)) + '">删除</button>' +
+                escapeHtml(String(s.id)) +
+                '">删除</button>' +
                 '</span></div>',
             )
             .join('')
@@ -22261,24 +22078,36 @@ async function renderAiSkillPanel() {
       '</div>' +
       '<div class="ai-ext-panel__note" id="aiSkillMsg"></div>' +
       '<div class="ai-project-context" id="aiProjectContextBlock"></div>';
-    if (window.omnibox?.aiProjectContext) {
-      void window.omnibox.aiProjectContext().then((p) => {
-        const el = $('aiProjectContextBlock');
-        if (!el || !p) return;
-        el.innerHTML =
-          '<div class="ai-ext-panel__head"><b>项目上下文</b><span class="ai-ext-panel__hint">' +
-          escapeHtml(String(p.workspace || '未选工作区')) + '</span></div>' +
-          '<div class="ai-ext-panel__note">项目规则 ' + (Number(p.rules) || 0) + ' 条 · 项目技能 ' +
-          (Array.isArray(p.skills) ? p.skills.length : 0) + ' 项 · 资产 ' + (Number(p.assets) || 0) + ' 条' +
-          (Array.isArray(p.rejected) && p.rejected.length
-            ? ' · 跳过 ' + escapeHtml(p.rejected.join('、'))
-            : '') + '</div>';
-      }).catch(() => {});
+    if (omni?.aiProjectContext) {
+      void omni.aiProjectContext()
+        .then((p) => {
+          const el = $('aiProjectContextBlock');
+          if (!el || !p) return;
+          el.innerHTML =
+            '<div class="ai-ext-panel__head"><b>项目上下文</b><span class="ai-ext-panel__hint">' +
+            escapeHtml(String(p.workspace || '未选工作区')) +
+            '</span></div>' +
+            '<div class="ai-ext-panel__note">项目规则 ' +
+            (Number(p.rules) || 0) +
+            ' 条 · 项目技能 ' +
+            (Array.isArray(p.skills) ? p.skills.length : 0) +
+            ' 项 · 资产 ' +
+            (Number(p.assets) || 0) +
+            ' 条' +
+            (Array.isArray(p.rejected) && p.rejected.length
+              ? ' · 跳过 ' + escapeHtml(p.rejected.join('、'))
+              : '') +
+            '</div>';
+        })
+        .catch(() => {});
     }
     if (aiSkillEditing) {
-      const r = await window.omnibox.aiLocalSkillRead(aiSkillEditing);
+      const r = await omni.aiLocalSkillRead(aiSkillEditing);
       if (r?.ok) {
-        const n = $('aiSkillName'), d = $('aiSkillDesc'), b = $('aiSkillBody'), s = $('aiSkillSave');
+        const n = $('aiSkillName'),
+          d = $('aiSkillDesc'),
+          b = $('aiSkillBody'),
+          s = $('aiSkillSave');
         if (n) n.value = String(r.name || '');
         if (d) d.value = String(r.description || '');
         if (b) b.value = String(r.body || '');
@@ -22286,7 +22115,10 @@ async function renderAiSkillPanel() {
       }
     }
   } catch (e) {
-    box.innerHTML = '<div class="ai-ext-panel__note">技能读取失败：' + escapeHtml(String(e?.message || e)) + '</div>';
+    box.innerHTML =
+      '<div class="ai-ext-panel__note">技能读取失败：' +
+      escapeHtml(String(e?.message || e)) +
+      '</div>';
   }
 }
 
@@ -22299,12 +22131,12 @@ function aiSkillMsg(text) {
 async function renderAiPersonaPanel() {
   const box = $('aiPersonaPanel');
   if (!box) return;
-  if (!window.omnibox || typeof window.omnibox.aiPersonaList !== 'function') {
+  if (!window.omnibox || typeof omni.aiPersonaList !== 'function') {
     box.innerHTML = '<div class="ai-ext-panel__note">当前环境不支持专家人设（需桌面端）。</div>';
     return;
   }
   try {
-    const snap = await window.omnibox.aiPersonaList();
+    const snap = await omni.aiPersonaList();
     const personas = Array.isArray(snap?.personas) ? snap.personas : [];
     box.innerHTML =
       '<div class="ai-ext-panel__head"><b>专家人设</b><span class="ai-ext-panel__hint">本地角色文件 · 一次一个</span></div>' +
@@ -22312,24 +22144,39 @@ async function renderAiPersonaPanel() {
         ? personas
             .map(
               (p) =>
-                '<button class="ai-ext-item ai-persona-item' + (p.active ? ' on' : '') +
-                '" type="button" data-persona="' + escapeHtml(String(p.id)) + '"' +
-                (aiChatRunning ? ' disabled' : '') + '>' +
-                '<span class="ai-ext-item__name">' + escapeHtml(String(p.name)) +
-                ' <em>' + escapeHtml(String(p.hash || '').slice(0, 8)) + '</em></span>' +
-                '<span class="ai-ext-item__desc">' + escapeHtml(String(p.description || p.scope || '无描述')) + '</span>' +
+                '<button class="ai-ext-item ai-persona-item' +
+                (p.active ? ' on' : '') +
+                '" type="button" data-persona="' +
+                escapeHtml(String(p.id)) +
+                '"' +
+                (aiChatRunning ? ' disabled' : '') +
+                '>' +
+                '<span class="ai-ext-item__name">' +
+                escapeHtml(String(p.name)) +
+                ' <em>' +
+                escapeHtml(String(p.hash || '').slice(0, 8)) +
+                '</em></span>' +
+                '<span class="ai-ext-item__desc">' +
+                escapeHtml(String(p.description || p.scope || '无描述')) +
+                '</span>' +
                 '</button>',
             )
             .join('')
         : '<div class="ai-ext-panel__note">没有发现专家。把 PERSONA.md 放到 userData/experts/<角色>/ 下。</div>') +
       (snap?.activeId
         ? '<button class="ai-ext-item__btn" type="button" data-persona=""' +
-          (aiChatRunning ? ' disabled' : '') + '>取消选择</button>'
+          (aiChatRunning ? ' disabled' : '') +
+          '>取消选择</button>'
         : '') +
-      (snap?.error ? '<div class="ai-ext-panel__note">' + escapeHtml(String(snap.error)) + '</div>' : '') +
+      (snap?.error
+        ? '<div class="ai-ext-panel__note">' + escapeHtml(String(snap.error)) + '</div>'
+        : '') +
       '<div class="ai-ext-panel__note" id="aiPersonaMsg"></div>';
   } catch (e) {
-    box.innerHTML = '<div class="ai-ext-panel__note">专家读取失败：' + escapeHtml(String(e?.message || e)) + '</div>';
+    box.innerHTML =
+      '<div class="ai-ext-panel__note">专家读取失败：' +
+      escapeHtml(String(e?.message || e)) +
+      '</div>';
   }
 }
 
@@ -22338,13 +22185,16 @@ async function renderAiUsagePanel() {
   const box = $('aiUsagePanel');
   if (!box) return;
   box.textContent = '读取本机用量…';
-  if (!window.omnibox || typeof window.omnibox.aiChatUsageSummary !== 'function') {
+  if (!window.omnibox || typeof omni.aiChatUsageSummary !== 'function') {
     box.textContent = '当前环境不支持 token 用量统计。';
     return;
   }
   try {
-    const s = await window.omnibox.aiChatUsageSummary();
-    if (!s) { box.textContent = '暂无用量数据。'; return; }
+    const s = await omni.aiChatUsageSummary();
+    if (!s) {
+      box.textContent = '暂无用量数据。';
+      return;
+    }
     if (!s.reported) {
       box.textContent = '模型端点未返回 token 用量（prompt / completion / calls），这不是 0。';
       return;
@@ -22379,7 +22229,11 @@ async function renderAiUsagePanel() {
 const AI_TOOLRAIL_KEY = 'mini-browser.ai-toolrail.v1';
 
 function aiToolrailFolded() {
-  try { return localStorage.getItem(AI_TOOLRAIL_KEY) === 'fold'; } catch (_) { return false; }
+  try {
+    return localStorage.getItem(AI_TOOLRAIL_KEY) === 'fold';
+  } catch (_) {
+    return false;
+  }
 }
 
 function renderAiToolrail() {
@@ -22413,14 +22267,14 @@ async function renderAiToolrailUsage() {
   const bar = $('aiToolrailUsageBar');
   const note = $('aiToolrailUsageNote');
   if (!total || !bar || !note) return;
-  if (!window.omnibox || typeof window.omnibox.aiChatUsageSummary !== 'function') {
+  if (!window.omnibox || typeof omni.aiChatUsageSummary !== 'function') {
     total.textContent = '不可用';
     bar.hidden = true;
     note.textContent = '网页演示：无本机用量统计';
     return;
   }
   try {
-    const s = await window.omnibox.aiChatUsageSummary();
+    const s = await omni.aiChatUsageSummary();
     if (!s || !s.reported) {
       total.textContent = '未上报';
       bar.hidden = true;
@@ -22439,8 +22293,13 @@ async function renderAiToolrailUsage() {
       if (c) c.style.width = ((completion / sum) * 100).toFixed(1) + '%';
     }
     note.textContent =
-      '提示 ' + prompt.toLocaleString('zh-CN') + ' · 生成 ' + completion.toLocaleString('zh-CN') +
-      ' · 请求 ' + (Number(s.calls) || 0) + ' · 占比非额度';
+      '提示 ' +
+      prompt.toLocaleString('zh-CN') +
+      ' · 生成 ' +
+      completion.toLocaleString('zh-CN') +
+      ' · 请求 ' +
+      (Number(s.calls) || 0) +
+      ' · 占比非额度';
   } catch (e) {
     total.textContent = '读取失败';
     bar.hidden = true;
@@ -22457,14 +22316,21 @@ function bindAiToolrail() {
     body.hidden = folded;
     toggle.setAttribute('aria-expanded', String(!folded));
     $('aiToolRail')?.classList.toggle('folded', folded);
-    try { localStorage.setItem(AI_TOOLRAIL_KEY, folded ? 'fold' : 'open'); } catch (_) { /* 隐私模式下静默 */ }
+    try {
+      localStorage.setItem(AI_TOOLRAIL_KEY, folded ? 'fold' : 'open');
+    } catch (_) {
+      /* 隐私模式下静默 */
+    }
   });
   $('aiToolrailPrompts')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-prompt-index]');
     if (!btn) return;
     const preset = AI_PROMPT_PRESETS[Number(btn.dataset.promptIndex)];
     const input = $('aiChatInput');
-    if (preset && input) { input.value = preset.text; input.focus(); }
+    if (preset && input) {
+      input.value = preset.text;
+      input.focus();
+    }
   });
   $('aiToolRailBody')?.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-tool]');
@@ -22476,7 +22342,8 @@ function bindAiToolrail() {
       openDrawer('settings');
       requestAnimationFrame(() => {
         const section = $('cliSkillPackList')?.closest('.set-group');
-        if (section && typeof section.scrollIntoView === 'function') section.scrollIntoView({ block: 'start' });
+        if (section && typeof section.scrollIntoView === 'function')
+          section.scrollIntoView({ block: 'start' });
       });
     } else if (tool === 'persona') {
       $('aiPersonaToggle')?.click();
@@ -22501,7 +22368,6 @@ let aiSearchSeq = 0;
 const V5A_SOURCE_LIMIT = 8;
 const V5A_TOTAL_LIMIT = 24;
 const V5A_IPC_TIMEOUT_MS = 450;
-const V5A_LOCAL_SCAN = { history: 400, bookmarks: 200 };
 
 /** IPC 超时统一降级为空：迟回结果由 seq 守卫丢弃，不弹错、不污染面板。 */
 function v5aWithTimeout(promise, ms) {
@@ -22563,52 +22429,62 @@ function v5aTitleHit(title, terms) {
 
 /** 层一：历史/书签直接在渲染层过滤，零 IPC；书签优先，URL 去重。 */
 function v5aLocalWebItems(query, terms, scope) {
-  if (scope !== 'all' && scope !== 'web') return { items: [], truncated: false };
-  const rows = [];
-  const seen = new Set();
-  const push = (entry, type) => {
-    const url = String(entry?.url || '');
-    if (!url || seen.has(url)) return;
-    seen.add(url);
-    const title = String(entry?.title || hostOf(url) || url);
-    const extra = url + ' ' + hostOf(url);
-    const score = v5aScore(title, extra, terms);
-    if (!score) return;
-    const hit = terms.length ? v5aTitleHit(title, terms) : null;
-    const time = Number(entry?.time) || 0;
-    rows.push({
-      type,
-      url,
-      title,
-      snippet: hostOf(url) + (time ? ' · ' + new Date(time).toLocaleDateString('zh-CN') : ''),
-      hitStart: hit ? hit.start : -1,
-      hitEnd: hit ? hit.end : -1,
-      score,
-      time,
-    });
-  };
-  (state.bookmarks || []).slice(0, V5A_LOCAL_SCAN.bookmarks).forEach((b) => push(b, 'bookmark'));
-  (state.history || []).slice(0, V5A_LOCAL_SCAN.history).forEach((h) => push(h, 'history'));
-  rows.sort((a, b) => (terms.length ? b.score - a.score : 0) || b.time - a.time);
+  void terms;
+  const result = MB_SEARCH.searchLocalIndex(getLocalSearchIndex(), {
+    query,
+    scope,
+    limit: V5A_SOURCE_LIMIT,
+  });
   return {
-    items: rows.slice(0, V5A_SOURCE_LIMIT),
-    truncated: rows.length > V5A_SOURCE_LIMIT,
+    items: result.items.map((row) => ({
+      type: row.kind,
+      url: row.url,
+      title: row.title,
+      snippet: row.host + (row.time ? ' · ' + new Date(row.time).toLocaleDateString('zh-CN') : ''),
+      hitStart: row.hitStart,
+      hitEnd: row.hitEnd,
+      score: row.score,
+      time: row.time,
+    })),
+    truncated: result.truncated,
   };
 }
 
-/** 层二之一：复用 library:list，只按标题/DOI/标识符/作者/年份/会议过滤，笔记不进条件。 */
+/**
+ * 层二之一：Task 9 走 library:search 一次拿到论文/笔记命中片段与原因；
+ * includeNotes 由这里显式打开，未选择任何本地资料时根本不调用。
+ * 旧版只有 library:list 的环境仍走原只读路径，不阻塞升级。
+ */
 async function v5aLibraryItems(query, terms, scope) {
   if (scope !== 'all' && scope !== 'library') return { items: [], truncated: false };
-  const api = window.omnibox;
-  if (!api || typeof api.libraryList !== 'function') return { items: [], truncated: false };
+  const api = omni;
+  if (!api) return { items: [], truncated: false };
+  if (typeof api.librarySearch === 'function') {
+    const r = await v5aWithTimeout(
+      api.librarySearch({
+        query: String(query || '').slice(0, 120),
+        includeNotes: true,
+        limit: V5A_SOURCE_LIMIT,
+      }),
+      V5A_IPC_TIMEOUT_MS,
+    );
+    const items = MB_SEARCH.mapLibrarySearchItems(r).slice(0, V5A_SOURCE_LIMIT);
+    return {
+      items,
+      truncated: Array.isArray(r?.items) && r.items.length > V5A_SOURCE_LIMIT,
+    };
+  }
+  if (typeof api.libraryList !== 'function') return { items: [], truncated: false };
   const first = terms[0] ? terms[0].slice(0, 60) : '';
-  const r = await v5aWithTimeout(
+  const legacy = await v5aWithTimeout(
     api.libraryList({ query: first, limit: 100, sort: 'added' }),
     V5A_IPC_TIMEOUT_MS,
   );
-  if (!r || r.ok === false || !Array.isArray(r.items)) return { items: [], truncated: false };
+  if (!legacy || legacy.ok === false || !Array.isArray(legacy.items)) {
+    return { items: [], truncated: false };
+  }
   const rows = [];
-  for (const paper of r.items) {
+  for (const paper of legacy.items) {
     const title = String(paper?.title || paper?.identifier || '未命名文献');
     const authors = Array.isArray(paper?.authors) ? paper.authors.join(' ') : '';
     const extra = [paper?.doi, paper?.identifier, authors, paper?.year, paper?.venue]
@@ -22639,7 +22515,7 @@ async function v5aLibraryItems(query, terms, scope) {
 async function v5aAiItems(query, terms, scope) {
   const aiScopes = ['conv', 'group', 'artifact', 'workspace'];
   if (scope !== 'all' && !aiScopes.includes(scope)) return { items: [], truncated: false };
-  const api = window.omnibox;
+  const api = omni;
   if (!api || typeof api.aiChatSearch !== 'function') return { items: [], truncated: false };
   const r = await v5aWithTimeout(
     api.aiChatSearch({ q: String(query || '').slice(0, 120), scope, limit: V5A_SOURCE_LIMIT }),
@@ -22681,7 +22557,13 @@ function closeAiSearch() {
 function aiSearchHighlight(text, start, end) {
   const frag = document.createDocumentFragment();
   const s = String(text || '');
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end > s.length) {
+  if (
+    !Number.isInteger(start) ||
+    !Number.isInteger(end) ||
+    start < 0 ||
+    end <= start ||
+    end > s.length
+  ) {
     frag.appendChild(document.createTextNode(s));
     return frag;
   }
@@ -22704,7 +22586,11 @@ function renderAiSearchResults(r) {
   if (!items.length) {
     const empty = document.createElement('div');
     empty.className = 'ai-search__empty';
-    empty.textContent = r?.query ? '没有找到相关结果' : '暂无最近浏览的任务';
+    empty.textContent = r?.pending
+      ? '正在搜索本机其他来源…'
+      : r?.query
+        ? '没有找到相关结果'
+        : '暂无最近浏览的任务';
     list.appendChild(empty);
     return;
   }
@@ -22716,6 +22602,7 @@ function renderAiSearchResults(r) {
     history: '历史',
     bookmark: '书签',
     library: '文献',
+    note: '笔记',
   };
   items.forEach((it, i) => {
     const row = document.createElement('button');
@@ -22730,7 +22617,8 @@ function renderAiSearchResults(r) {
     title.appendChild(aiSearchHighlight(it.title || '', it.hitStart, it.hitEnd));
     const snippet = document.createElement('span');
     snippet.className = 'ai-search__snippet';
-    const snippetText = String(it.snippet || '');
+    const whyText = Array.isArray(it.why) && it.why.length ? it.why.join(' / ') : '';
+    const snippetText = [whyText, String(it.snippet || '')].filter(Boolean).join(' · ');
     if (snippetText) {
       if (['conv', 'group', 'artifact', 'workspace'].includes(it.type)) {
         snippet.appendChild(
@@ -22773,16 +22661,31 @@ async function runAiSearch(q) {
 
   // 层一永远先出结果：无 IPC、毫秒级，且在桌面通道未就绪时也可用。
   const web = v5aLocalWebItems(query, terms, scope);
-  let library = { items: [], truncated: false };
-  let ai = { items: [], truncated: false };
+  const empty = { items: [], truncated: false };
+
+  const paint = (library = empty, ai = empty, pending = true) => {
+    if (seq !== aiSearchSeq) return;
+    // Task 9：保留来源标签，按可解释相关度混排；不再固定 web → library → AI 分组顺序。
+    const items = MB_SEARCH.rankCrossSource(
+      [...web.items, ...library.items, ...ai.items],
+      { query },
+    ).slice(0, V5A_TOTAL_LIMIT);
+    renderAiSearchResults({
+      items,
+      query,
+      pending: pending && items.length === 0,
+      truncated: web.truncated || library.truncated || ai.truncated,
+    });
+  };
+
+  paint();
 
   if (window.omnibox) {
     const [libResult, aiResult] = await Promise.all([
       v5aLibraryItems(query, terms, scope),
       v5aAiItems(query, terms, scope),
     ]);
-    library = libResult;
-    ai = aiResult;
+    paint(libResult, aiResult, false);
   } else {
     const empty = (msg) => {
       const list = $('aiSearchList');
@@ -22793,21 +22696,8 @@ async function runAiSearch(q) {
       e.textContent = msg;
       list.appendChild(e);
     };
-    if (web.items.length) renderAiSearchResults({ items: web.items, query });
-    else empty('Web 演示：仅本机历史/书签可用');
-    return;
+    if (!web.items.length) empty('Web 演示：仅本机历史/书签可用');
   }
-
-  // 迟回/已关闭/输入已变的请求全部丢弃，避免旧结果覆盖新结果。
-  if (seq !== aiSearchSeq) return;
-
-  // 同源内已排好序；跨源固定为「网页 → 文献 → AI 内部」，不做跨源分数比较。
-  const items = [...web.items, ...library.items, ...ai.items].slice(0, V5A_TOTAL_LIMIT);
-  renderAiSearchResults({
-    items,
-    query,
-    truncated: web.truncated || library.truncated || ai.truncated,
-  });
 }
 
 async function openAiSearchResult(it) {
@@ -22818,7 +22708,7 @@ async function openAiSearchResult(it) {
     openUrl(it.url);
     return;
   }
-  if (it.type === 'library') {
+  if (it.type === 'library' || it.type === 'note') {
     if (!it.paperId) return;
     closeAiSearch();
     void openPaperView(it.paperId);
@@ -22844,9 +22734,11 @@ function bindAiSearch() {
     const tab = e.target.closest('[data-ai-search-scope]');
     if (!tab) return;
     aiSearchScope = tab.dataset.aiSearchScope || 'all';
-    $('aiSearchTabs').querySelectorAll('[data-ai-search-scope]').forEach((t) => {
-      t.classList.toggle('on', t === tab);
-    });
+    $('aiSearchTabs')
+      .querySelectorAll('[data-ai-search-scope]')
+      .forEach((t) => {
+        t.classList.toggle('on', t === tab);
+      });
     syncAiSegInk(tab.parentElement);
     replayAiPaneFade($('aiSearchList'));
     void runAiSearch($('aiSearchInput')?.value || '');
@@ -22879,7 +22771,9 @@ function bindAiSearch() {
     if (!panel) return;
     // 仅当 AI 面板可见时接管；否则让地址栏的 Ctrl+K 正常工作
     const host = panel.closest('.ai-workspace, .ai-chat, #aiPanel, [data-ai-panel]');
-    const aiOpen = isAiChatOpen?.() || !!document.querySelector('.ai-chat:not([hidden]), .ai-workspace:not([hidden])');
+    const aiOpen =
+      isAiChatOpen?.() ||
+      !!document.querySelector('.ai-chat:not([hidden]), .ai-workspace:not([hidden])');
     if (!aiOpen && !host) return;
     e.preventDefault();
     if (panel.hidden) openAiSearch();
@@ -22934,17 +22828,17 @@ async function renderAiAutomationPanel() {
   const box = $('aiAutoPanel');
   if (!box || box.hidden) return;
   const empty = (msg) => '<div class="ai-ext-empty">' + escapeHtml(msg) + '</div>';
-  if (!window.omnibox || typeof window.omnibox.automationList !== 'function') {
+  if (!window.omnibox || typeof omni.automationList !== 'function') {
     box.innerHTML = empty('Web 演示：定时任务仅在桌面端可用');
     return;
   }
   box.innerHTML = empty('正在读取本机定时任务…');
   try {
     const [listRes, stats, notifyState] = await Promise.all([
-      window.omnibox.automationList(),
-      window.omnibox.automationStats(),
-      typeof window.omnibox.aiNotifyState === 'function'
-        ? window.omnibox.aiNotifyState()
+      omni.automationList(),
+      omni.automationStats(),
+      typeof omni.aiNotifyState === 'function'
+        ? omni.aiNotifyState()
         : Promise.resolve(null),
     ]);
     if (!box || box.hidden) return;
@@ -23143,7 +23037,9 @@ async function revealExportedDocument(id) {
   await renderAiArtifactPanel();
   if (id && typeof previewAiArtifact === 'function') {
     // 列表刚重建，等一帧让预览节点挂载
-    setTimeout(() => { void previewAiArtifact(id); }, 0);
+    setTimeout(() => {
+      void previewAiArtifact(id);
+    }, 0);
   }
 }
 
@@ -23235,7 +23131,7 @@ function bindAiAutomationPanel() {
             return aiAutoMsg('周期需在 1 分钟 ~ 30 天之间');
           schedule = { kind: 'every', everyMs: min * 60000 };
         }
-        const r = await window.omnibox.automationAdd({
+        const r = await omni.automationAdd({
           name: aiAutoDraft.name,
           plugin,
           cmd,
@@ -23254,7 +23150,7 @@ function bindAiAutomationPanel() {
         return;
       }
       if (act === 'toggle') {
-        const r = await window.omnibox.automationToggle(id, btn.getAttribute('data-on') !== '1');
+        const r = await omni.automationToggle(id, btn.getAttribute('data-on') !== '1');
         if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '启停失败'));
         aiAutoRemoveArmed = '';
         aiAutoMsgText = r.job?.enabled ? '任务已启用' : '任务已停用';
@@ -23262,7 +23158,7 @@ function bindAiAutomationPanel() {
         return;
       }
       if (act === 'run') {
-        const r = await window.omnibox.automationRun(id);
+        const r = await omni.automationRun(id);
         if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '执行失败'));
         aiAutoRemoveArmed = '';
         aiAutoMsgText =
@@ -23282,7 +23178,7 @@ function bindAiAutomationPanel() {
         return;
       }
       if (act === 'history') {
-        const r = await window.omnibox.automationHistory(id, 5);
+        const r = await omni.automationHistory(id, 5);
         if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '读取历史失败'));
         const rows = Array.isArray(r.items) ? r.items : [];
         aiAutoMsgText = rows.length
@@ -23306,7 +23202,7 @@ function bindAiAutomationPanel() {
           void renderAiAutomationPanel();
           return;
         }
-        const r = await window.omnibox.automationRemove(id);
+        const r = await omni.automationRemove(id);
         if (!r || r.ok === false) return aiAutoMsg(aiAutoErr(r, '删除失败'));
         aiAutoRemoveArmed = '';
         aiAutoMsgText = '任务已删除';
@@ -23325,7 +23221,7 @@ function bindAiAutomationPanel() {
     if (ev.target?.id === 'aiAutoNotify') {
       const on = !!ev.target.checked;
       try {
-        const r = await window.omnibox?.aiNotifySet?.(on);
+        const r = await omni?.aiNotifySet?.(on);
         aiAutoMsgText =
           r?.ok === false
             ? '通知开关写入失败：' + aiAutoErr(r, '未知原因')
@@ -23371,13 +23267,13 @@ async function renderAiExtPanel() {
   const box = $('aiExtPanel');
   if (!box || box.hidden) return;
   const empty = (msg) => '<div class="ai-ext-empty">' + escapeHtml(msg) + '</div>';
-  if (!window.omnibox || typeof window.omnibox.cliToolList !== 'function') {
+  if (!window.omnibox || typeof omni.cliToolList !== 'function') {
     box.innerHTML = empty('Web 演示：扩展面板仅在桌面端可用');
     return;
   }
   box.innerHTML = empty('正在读取本机扩展…');
   try {
-    const cat = await window.omnibox.cliToolList();
+    const cat = await omni.cliToolList();
     if (!box || box.hidden) return;
     const plugins = Array.isArray(cat?.plugins) ? cat.plugins : [];
     const mcp = Array.isArray(cat?.mcp) ? cat.mcp : [];
@@ -23606,12 +23502,12 @@ async function renderAiExtPanel() {
 
 /** 切换 AI 工作模式：首页会话与 AI 项目群共用同一个开关，避免两处状态不一致。 */
 async function toggleAiWorkMode() {
-  if (!window.omnibox || typeof window.omnibox.aiChatSetWork !== 'function') {
+  if (!window.omnibox || typeof omni.aiChatSetWork !== 'function') {
     toast('Web 演示：工作模式仅在桌面端可用');
     return;
   }
   try {
-    const r = await window.omnibox.aiChatSetWork(!aiChatWork);
+    const r = await omni.aiChatSetWork(!aiChatWork);
     if (r && r.ok === false) {
       toast(r.error || '无法开启工作模式');
       return;
@@ -23645,7 +23541,9 @@ function aiVoiceTitle() {
 function cycleAiVoiceLimit() {
   const i = AI_VOICE_LIMITS.indexOf(aiVoiceLimitSec());
   const next = AI_VOICE_LIMITS[(i + 1) % AI_VOICE_LIMITS.length];
-  try { localStorage.setItem(AI_VOICE_LIMIT_KEY, String(next)); } catch (_) {}
+  try {
+    localStorage.setItem(AI_VOICE_LIMIT_KEY, String(next));
+  } catch (_) {}
   for (const el of document.querySelectorAll('.ai-voice-mic')) el.title = aiVoiceTitle();
   toast('录音上限已设为 ' + next + ' 秒（右键可继续切换）');
 }
@@ -23684,7 +23582,10 @@ function aiVoiceReset() {
   s.raf = 0;
   s.timer = 0;
   if (s.recorder) {
-    try { s.recorder.onstop = null; if (s.recorder.state !== 'inactive') s.recorder.stop(); } catch (_) {}
+    try {
+      s.recorder.onstop = null;
+      if (s.recorder.state !== 'inactive') s.recorder.stop();
+    } catch (_) {}
     s.recorder = null;
   }
   s.chunks = [];
@@ -23693,14 +23594,17 @@ function aiVoiceReset() {
     s.stream = null;
   }
   if (s.ctx) {
-    try { void s.ctx.close(); } catch (_) {}
+    try {
+      void s.ctx.close();
+    } catch (_) {}
     s.ctx = null;
   }
   for (const el of document.querySelectorAll('.ai-voice-mic.on')) {
     el.classList.remove('on');
     el.setAttribute('aria-pressed', 'false');
     el.style.removeProperty('--ai-voice-level');
-    for (const bar of el.querySelectorAll('.ai-voice-bars i')) bar.style.removeProperty('transform');
+    for (const bar of el.querySelectorAll('.ai-voice-bars i'))
+      bar.style.removeProperty('transform');
   }
   s.btn = null;
   s.input = null;
@@ -23745,7 +23649,7 @@ function aiVoiceTick() {
 async function startAiVoice(which) {
   const { input, btn } = aiVoiceParts(which);
   if (!input || !btn || aiVoiceState.active || aiVoiceState.transcribing) return;
-  if (!window.omnibox || typeof window.omnibox.aiChatVoiceTranscribe !== 'function') {
+  if (!window.omnibox || typeof omni.aiChatVoiceTranscribe !== 'function') {
     toast('本机转写通道不可用，请在桌面端使用');
     return;
   }
@@ -23764,8 +23668,7 @@ async function startAiVoice(which) {
       toast('没有检测到麦克风设备，请接入后重试');
     else if (name === 'NotReadableError' || name === 'TrackStartError')
       toast('麦克风被其它程序占用，关闭后重试');
-    else
-      toast('麦克风无法使用：' + (e?.message || String(e)));
+    else toast('麦克风无法使用：' + (e?.message || String(e)));
     return;
   }
   const s = aiVoiceState;
@@ -23796,7 +23699,14 @@ async function startAiVoice(which) {
     // 拿不到频谱就只录音，波形退化为静态呼吸
   }
   const types = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
-  const mime = types.find((t) => { try { return MediaRecorder.isTypeSupported(t); } catch (_) { return false; } }) || '';
+  const mime =
+    types.find((t) => {
+      try {
+        return MediaRecorder.isTypeSupported(t);
+      } catch (_) {
+        return false;
+      }
+    }) || '';
   try {
     const rec = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
     rec.ondataavailable = (e) => {
@@ -23841,12 +23751,15 @@ async function stopAiVoice(auto = false) {
   s.raf = 0;
   s.timer = 0;
   if (rec) {
-    try { if (rec.state !== 'inactive') rec.stop(); } catch (_) {}
+    try {
+      if (rec.state !== 'inactive') rec.stop();
+    } catch (_) {}
   }
   for (const el of document.querySelectorAll('.ai-voice-mic.on')) {
     el.classList.remove('on');
     el.setAttribute('aria-pressed', 'false');
-    for (const bar of el.querySelectorAll('.ai-voice-bars i')) bar.style.removeProperty('transform');
+    for (const bar of el.querySelectorAll('.ai-voice-bars i'))
+      bar.style.removeProperty('transform');
   }
   if (rec && rec.state !== 'inactive') {
     await new Promise((resolve) => {
@@ -23865,7 +23778,7 @@ async function stopAiVoice(auto = false) {
   toast('正在本机转写，稍等…');
   try {
     const audio = await aiVoiceBlobToBase64(blob);
-    const r = await window.omnibox.aiChatVoiceTranscribe({ audio, mime: blob.type });
+    const r = await omni.aiChatVoiceTranscribe({ audio, mime: blob.type });
     if (!r || r.ok === false) {
       toast('本地转写失败：' + String(r?.error || '未知错误'));
       return;
@@ -23879,7 +23792,9 @@ async function stopAiVoice(auto = false) {
       const joined = (baseText ? baseText + ' ' : '') + text;
       input.value = joined;
       input.dispatchEvent(new Event('input', { bubbles: true }));
-      try { input.setSelectionRange(joined.length, joined.length); } catch (_) {}
+      try {
+        input.setSelectionRange(joined.length, joined.length);
+      } catch (_) {}
       input.focus({ preventScroll: true });
     }
     toast('已转写（本机完成，未联网）');
@@ -23892,7 +23807,10 @@ function toggleAiVoice(which) {
   if (aiVoiceState.transcribing) return;
   if (aiVoiceState.active) {
     if (aiVoiceState.which === which) void stopAiVoice();
-    else { aiVoiceReset(); void startAiVoice(which); }
+    else {
+      aiVoiceReset();
+      void startAiVoice(which);
+    }
   } else {
     void startAiVoice(which);
   }
@@ -23988,12 +23906,12 @@ function renderAiChatConfig(cfg) {
   };
   const apply = async (patch, collapse) => {
     setErr('');
-    if (!window.omnibox || typeof window.omnibox.aiChatConfigSet !== 'function') {
+    if (!window.omnibox || typeof omni.aiChatConfigSet !== 'function') {
       setErr('Web 演示：模型配置仅在桌面端可用');
       return false;
     }
     try {
-      const r = await window.omnibox.aiChatConfigSet(patch);
+      const r = await omni.aiChatConfigSet(patch);
       if (!r || r.ok === false) {
         setErr((r && r.error) || '保存失败');
         return false;
@@ -24354,9 +24272,9 @@ function renderAiChatRefs() {
     del.textContent = '×';
     del.addEventListener('click', async () => {
       // 同步主进程白名单：否则 @ 提及的「最近使用」仍列出这份已移除的资料。
-      if (window.omnibox && typeof window.omnibox.aiChatLocalRemove === 'function') {
+      if (window.omnibox && typeof omni.aiChatLocalRemove === 'function') {
         try {
-          await window.omnibox.aiChatLocalRemove(ref.path);
+          await omni.aiChatLocalRemove(ref.path);
         } catch (_) {
           // 主进程清理失败也要让渲染层移除，避免这张胶囊卡住删不掉。
         }
@@ -24395,15 +24313,19 @@ function renderAiWorkspaceBar() {
   if (meta) {
     const kb = Math.round((aiWorkspace.bytes || 0) / 1024);
     meta.textContent =
-      (aiWorkspace.files || 0) + ' 个文件 · ' + kb + ' KB' + (aiWorkspace.truncated ? ' · 索引未列全' : '');
+      (aiWorkspace.files || 0) +
+      ' 个文件 · ' +
+      kb +
+      ' KB' +
+      (aiWorkspace.truncated ? ' · 索引未列全' : '');
   }
   syncAiChatComposer();
 }
 
 async function refreshAiWorkspace() {
-  if (!window.omnibox || typeof window.omnibox.aiChatWorkspaceInfo !== 'function') return;
+  if (!window.omnibox || typeof omni.aiChatWorkspaceInfo !== 'function') return;
   try {
-    const r = await window.omnibox.aiChatWorkspaceInfo();
+    const r = await omni.aiChatWorkspaceInfo();
     applyAiWorkspace(r && r.workspace);
   } catch (_) {
     applyAiWorkspace(null);
@@ -24417,8 +24339,8 @@ async function chooseAiWorkspace(path) {
   }
   try {
     const r = path
-      ? await window.omnibox.aiChatWorkspaceSet(path)
-      : await window.omnibox.aiChatWorkspacePick();
+      ? await omni.aiChatWorkspaceSet(path)
+      : await omni.aiChatWorkspacePick();
     if (r && r.canceled) return;
     if (!r || r.ok === false) {
       toast('设置失败：' + String(r?.error || '路径不可用'));
@@ -24432,9 +24354,9 @@ async function chooseAiWorkspace(path) {
 }
 
 async function clearAiWorkspace() {
-  if (!window.omnibox || typeof window.omnibox.aiChatWorkspaceClear !== 'function') return;
+  if (!window.omnibox || typeof omni.aiChatWorkspaceClear !== 'function') return;
   try {
-    await window.omnibox.aiChatWorkspaceClear();
+    await omni.aiChatWorkspaceClear();
     applyAiWorkspace(null);
     toast('工作空间已清除');
   } catch (e) {
@@ -24472,9 +24394,9 @@ async function addAiChatRef(entry) {
   aiChatRefs.push(ref);
   renderAiChatRefs();
   closeAiMention();
-  if (!window.omnibox || typeof window.omnibox.aiChatLocalRead !== 'function') return;
+  if (!window.omnibox || typeof omni.aiChatLocalRead !== 'function') return;
   try {
-    const r = await window.omnibox.aiChatLocalRead(entry.path);
+    const r = await omni.aiChatLocalRead(entry.path);
     if (r && r.ok) Object.assign(ref, r);
     else ref.error = (r && r.error) || '读取失败';
   } catch (e) {
@@ -24498,9 +24420,9 @@ async function openAiMention() {
     search.value = '';
     search.focus({ preventScroll: true });
   }
-  if (window.omnibox && typeof window.omnibox.aiChatLocalList === 'function') {
+  if (window.omnibox && typeof omni.aiChatLocalList === 'function') {
     try {
-      const r = await window.omnibox.aiChatLocalList();
+      const r = await omni.aiChatLocalList();
       aiMentionListCache = (r && r.items) || [];
       renderAiMentionList();
     } catch (e) {
@@ -24535,7 +24457,12 @@ function renderAiMentionList() {
         ]
       : []),
     { key: 'workspace', icon: '◫', text: '设为工作空间…', note: 'AI 按文件名定位后只读相关文件' },
-    { key: 'workspace-path', icon: '⌁', text: '按路径设工作空间…', note: '对话框选不了时，粘贴完整目录' },
+    {
+      key: 'workspace-path',
+      icon: '⌁',
+      text: '按路径设工作空间…',
+      note: '对话框选不了时，粘贴完整目录',
+    },
     { key: 'path', icon: '⌁', text: '按路径引用…', note: '对话框选不了时，粘贴完整路径' },
   ];
   for (const a of actions) {
@@ -24604,6 +24531,8 @@ function renderAiChatPanel(body) {
     '<div class="ai-workspace-switch" role="tablist" aria-label="AI 工作区视图">' +
     '<button class="ai-workspace-tab on" type="button" data-ai-workspace="chat" role="tab" aria-selected="true">会话</button>' +
     '<button class="ai-workspace-tab" type="button" data-ai-workspace="groups" role="tab" aria-selected="false">AI 项目群</button>' +
+    // V5d：只读聚合视图（标签组 / 资料 / 笔记 / 任务 / 输出），数据全部来自既有通道
+    '<button class="ai-workspace-tab" type="button" data-ai-workspace="workspace" role="tab" aria-selected="false">工作区</button>' +
     '<i class="ai-seg-ink" aria-hidden="true"></i>' +
     '</div>' +
     '<div class="ai-history__tabs" id="aiHistoryTabs">' +
@@ -24670,6 +24599,8 @@ function renderAiChatPanel(body) {
     '<button class="icon-btn ai-search-toggle" id="aiSearchToggle" type="button" title="搜索任务 / 产物 / 工作区（Ctrl+K）" aria-label="全局搜索">⌕</button>' +
     // P4 头部收敛：压缩 / 清空是写操作、低频，收进「⋯」；id 原样保留，事件绑定不丢
     '<span class="ai-head-actions">' +
+    // V5c 侧栏三态切换：preview 只留快捷条 + 输入框，work 铺满消息流
+    '<button class="icon-btn ai-side-mode" id="aiSideMode" type="button" data-ai-side-act="toggle" aria-pressed="false" title="切到侧栏预览（收起消息流）" aria-label="侧栏预览与完整对话切换">◫</button>' +
     '<button class="ai-more-toggle ai-head-more-toggle" id="aiHeadMoreToggle" type="button" title="会话操作：压缩 / 清空" aria-label="会话操作" aria-expanded="false"><span aria-hidden="true">⋯</span></button>' +
     '<span class="ai-head-more" id="aiHeadMore" hidden>' +
     '<button class="btn ghost" id="aiChatCompact" type="button" title="把较早的对话压成摘要，释放上下文（自动也会触发）">压缩上下文</button>' +
@@ -24691,6 +24622,7 @@ function renderAiChatPanel(body) {
     '<button class="ai-chip" type="button" data-aiq="提取当前网页的关键信息（数据、结论、行动项），用表格或清单整理">提取要点</button>' +
     '<button class="ai-chip" type="button" data-aiq="把当前网页的主要内容翻译成中文，保留专有名词原词">翻译本页</button>' +
     '<button class="ai-chip" type="button" data-aiq="用通俗语言解释当前网页里最难懂的概念，并举例说明。">解释概念</button>' +
+    '<button class="ai-chip" type="button" id="aiCompare" data-ai-side-act="compare" title="显式勾选 2–4 个标签后再读取正文">对比多页</button>' +
     '</div>' +
     '<div class="ai-palette" id="aiPalette" hidden></div>' +
     // 新一轮 P0-A：全局搜索层（只展示主进程投影，命中高亮由 hitStart/hitEnd 绘制）
@@ -24794,43 +24726,33 @@ function renderAiChatPanel(body) {
     '</div>' +
     '<div class="ai-groups-host__body" id="aiGroupsBody"></div>' +
     '</section>' +
+    // V5d 工作区聚合视图：只读汇总标签组 / 资料 / 笔记 / 任务 / 输出，零新 IPC
+    '<section class="ai-ws-host" id="aiWsHost" hidden aria-label="工作区聚合">' +
+    '<div class="ai-ws-host__head">' +
+    '<b>工作区</b>' +
+    '<span class="ai-ws-host__sub">只读汇总 · 标签组 / 资料 / 笔记 / 任务 / 输出</span>' +
+    '<button class="icon-btn" id="aiWsRefresh" type="button" title="重新读取本机数据" aria-label="刷新工作区">↻</button>' +
+    '<button class="icon-btn" id="aiWsBack" type="button" title="返回会话" aria-label="返回会话">↩</button>' +
+    '</div>' +
+    '<div class="ai-ws-host__body" id="aiWsBody"></div>' +
+    '</section>' +
     '</div>';
   syncAiChatMotionState();
-  // 面板重建后恢复上次视图（默认会话）；项目群视图需要重新渲染挂载内容
-  if (aiWorkspaceView === 'groups') {
-    const chat = $('aiHistoryTabs'),
-      tools = $('aiHistoryTools'),
-      scope = $('aiHistoryScope'),
-      list = $('aiHistoryList'),
-      foot = $('aiHistoryFoot'),
-      groupList = $('aiGroupList'),
-      groupFoot = $('aiGroupFoot'),
-      heading = $('aiHistoryHeading');
-    for (const el of [chat, tools, scope, list, foot]) if (el) el.hidden = true;
-    for (const el of [groupList, groupFoot]) if (el) el.hidden = false;
-    if (heading) heading.textContent = 'AI 项目群';
-    if ($('aiGroupsHost')) $('aiGroupsHost').hidden = false;
-    body.querySelectorAll('.ai-shell').forEach((shell) => {
-      shell.dataset.aiWorkspace = 'groups';
-    });
-    body.querySelectorAll('[data-ai-workspace]').forEach((b) => {
-      const on = b.dataset.aiWorkspace === 'groups';
-      b.classList.toggle('on', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    renderAiGroupList();
-    renderAiGroupsWorkspace();
-  }
+  // 面板重建后恢复上次视图（默认会话）：统一走 setAiWorkspaceView，避免两处各写一套显隐
+  if (aiWorkspaceView !== 'chat') setAiWorkspaceView(aiWorkspaceView);
   void renderAiCliPanel();
   renderAiToolrail();
   bindAiToolrail();
   bindAiSearch();
   // 独立 id：不能复用抽屉的 panelClose，否则抽屉渲染时会拿到隐藏聊天栏里的按钮
   $('aiChatClose').addEventListener('click', closeAiChat);
-  body.querySelectorAll('[data-ai-workspace]').forEach((btn) => {
+  body.querySelectorAll('.ai-workspace-tab[data-ai-workspace]').forEach((btn) => {
     btn.addEventListener('click', () => setAiWorkspaceView(btn.dataset.aiWorkspace));
   });
   $('aiGroupsBack')?.addEventListener('click', () => setAiWorkspaceView('chat'));
+  // V5d：聚合视图的返回与刷新；行点击走 #aiWsHost 上的一次性委托
+  $('aiWsBack')?.addEventListener('click', () => setAiWorkspaceView('chat'));
+  $('aiWsRefresh')?.addEventListener('click', () => void renderWorkspaceAgg());
   $('aiHeadFull')?.addEventListener('click', () => toggleAiChatFullscreen());
   $('aiSideFold')?.addEventListener('click', () => setAiHistoryDrawer(false));
   $('aiSideToggle')?.addEventListener('click', () => setAiHistoryDrawer(true));
@@ -25070,7 +24992,7 @@ function renderAiChatPanel(body) {
     if (toggle) {
       toggle.disabled = true;
       try {
-        const r = await window.omnibox.aiLocalSkillSet(
+        const r = await omni.aiLocalSkillSet(
           toggle.dataset.skillToggle,
           toggle.getAttribute('data-on') !== '1',
         );
@@ -25092,7 +25014,7 @@ function renderAiChatPanel(body) {
     if (remove) {
       remove.disabled = true;
       try {
-        const r = await window.omnibox.aiLocalSkillRemove(remove.dataset.skillRemove);
+        const r = await omni.aiLocalSkillRemove(remove.dataset.skillRemove);
         aiSkillMsg(r?.ok ? '已删除' : String(r?.msg || r?.error || '删除失败'));
         if (r?.ok && aiSkillEditing === remove.dataset.skillRemove) aiSkillEditing = '';
       } catch (err) {
@@ -25111,11 +25033,13 @@ function renderAiChatPanel(body) {
       if (btn) btn.disabled = true;
       try {
         const r = aiSkillEditing
-          ? await window.omnibox.aiLocalSkillUpdate(aiSkillEditing, { name, description, body })
-          : await window.omnibox.aiLocalSkillCreate({ name, description, body });
+          ? await omni.aiLocalSkillUpdate(aiSkillEditing, { name, description, body })
+          : await omni.aiLocalSkillCreate({ name, description, body });
         aiSkillMsg(
           r?.ok
-            ? (aiSkillEditing ? '已保存' : '已新建（提示词技能，不可调用）')
+            ? aiSkillEditing
+              ? '已保存'
+              : '已新建（提示词技能，不可调用）'
             : String(r?.msg || r?.error || r?.code || '保存失败'),
         );
         if (r?.ok) aiSkillEditing = '';
@@ -25141,11 +25065,13 @@ function renderAiChatPanel(body) {
     if (!btn || !window.omnibox || btn.disabled) return;
     btn.disabled = true;
     try {
-      const r = await window.omnibox.aiPersonaSet(btn.getAttribute('data-persona'));
+      const r = await omni.aiPersonaSet(btn.getAttribute('data-persona'));
       const msg = $('aiPersonaMsg');
       if (msg)
         msg.textContent = r?.ok
-          ? (r.activeId ? '已选择专家' : '已取消专家')
+          ? r.activeId
+            ? '已选择专家'
+            : '已取消专家'
           : String(r?.msg || r?.code || '操作失败');
     } catch (err) {
       const msg = $('aiPersonaMsg');
@@ -25204,7 +25130,7 @@ function renderAiChatPanel(body) {
         btn.disabled = true;
         btn.textContent = '安装中…';
         try {
-          const r = await window.omnibox.cliDepsInstall(id);
+          const r = await omni.cliDepsInstall(id);
           toast(r?.ok ? '依赖安装完成，已重新探测' : '安装失败：' + String(r?.msg || '未知错误'));
         } catch (e) {
           toast('安装失败：' + String(e?.message || e));
@@ -25216,7 +25142,7 @@ function renderAiChatPanel(body) {
       }
       if (act === 'plugin-toggle') {
         const on = btn.getAttribute('data-on') !== '1';
-        const r = await window.omnibox.cliPluginToggle(id, on);
+        const r = await omni.cliPluginToggle(id, on);
         toast(r?.ok ? (on ? '插件已启用' : '插件已停用') : '插件开关失败');
         void renderAiExtPanel();
         void renderAiCliPanel();
@@ -25225,8 +25151,8 @@ function renderAiChatPanel(body) {
       if (act === 'mcp-connect') {
         const on = btn.getAttribute('data-on') !== '1';
         const r = on
-          ? await window.omnibox.cliMcpConnect(id)
-          : await window.omnibox.cliMcpDisconnect(id);
+          ? await omni.cliMcpConnect(id)
+          : await omni.cliMcpDisconnect(id);
         toast(
           r?.ok
             ? on
@@ -25240,7 +25166,7 @@ function renderAiChatPanel(body) {
       }
       if (act === 'mcp-toggle') {
         const on = btn.getAttribute('data-on') !== '1';
-        const r = await window.omnibox.cliMcpToggle(id, on);
+        const r = await omni.cliMcpToggle(id, on);
         toast(r?.ok ? (on ? '连接已启用' : '连接已停用') : '开关失败');
         void renderAiExtPanel();
         void renderAiCliPanel();
@@ -25259,7 +25185,7 @@ function renderAiChatPanel(body) {
         } else {
           raw.url = ($('extMcpUrl')?.value || '').trim();
         }
-        const r = await window.omnibox.cliMcpAdd(raw);
+        const r = await omni.cliMcpAdd(raw);
         toast(
           r?.ok
             ? '连接已添加，回到「连接」列表点「连接」建立会话'
@@ -25293,7 +25219,7 @@ function renderAiChatPanel(body) {
           toast('请先选择一个工具');
           return;
         }
-        const r = await window.omnibox.cliToolCall(aiExtTarget, $('aiExtArgs')?.value || '');
+        const r = await omni.cliToolCall(aiExtTarget, $('aiExtArgs')?.value || '');
         aiExtLastId = r?.id || '';
         aiExtResult = r?.pending
           ? '写操作已进入确认闸（' + r.id + '），请在上方确认卡批准；之后点「取结果」。'
@@ -25310,7 +25236,7 @@ function renderAiChatPanel(body) {
           toast('还没有调用记录');
           return;
         }
-        const r = await window.omnibox.cliToolResult(aiExtLastId);
+        const r = await omni.cliToolResult(aiExtLastId);
         aiExtResult =
           r?.ok === false
             ? '失败：' + String(r?.msg || r?.code || '未知原因')
@@ -25333,7 +25259,7 @@ function renderAiChatPanel(body) {
     if (!window.confirm('清空全部 ' + all.length + ' 段本地对话？此操作不可撤销。')) return;
     for (const id of all) {
       try {
-        await window.omnibox.aiChatConvRemove(id);
+        await omni.aiChatConvRemove(id);
       } catch (e) {}
     }
     aiConvUnread.clear();
@@ -25343,7 +25269,7 @@ function renderAiChatPanel(body) {
   });
   $('aiChatCompact').addEventListener('click', async () => {
     try {
-      const r = await window.omnibox.aiChatCompact(aiChatActiveId);
+      const r = await omni.aiChatCompact(aiChatActiveId);
       if (r && r.ok === false) {
         toast(r.error || '无法压缩');
         return;
@@ -25359,7 +25285,7 @@ function renderAiChatPanel(body) {
     aiChatStreamEntry = null;
     clearAiLinkedTabs();
     try {
-      await window.omnibox.aiChatClear({ convId: aiChatActiveId });
+      await omni.aiChatClear({ convId: aiChatActiveId });
     } catch (e) {}
     renderAiChatLog();
   });
@@ -25372,11 +25298,11 @@ function renderAiChatPanel(body) {
     if (!btn || !window.omnibox) return;
     const action = btn.getAttribute('data-cli-action');
     try {
-      if (action === 'halt' && typeof window.omnibox.cliHalt === 'function') {
-        await window.omnibox.cliHalt('用户在命令面板急停');
+      if (action === 'halt' && typeof omni.cliHalt === 'function') {
+        await omni.cliHalt('用户在命令面板急停');
         toast('已急停：所有本机命令暂停，点「恢复执行」继续');
-      } else if (action === 'resume' && typeof window.omnibox.cliResume === 'function') {
-        await window.omnibox.cliResume();
+      } else if (action === 'resume' && typeof omni.cliResume === 'function') {
+        await omni.cliResume();
         toast('已恢复执行');
       }
       void renderAiCliPanel();
@@ -25386,18 +25312,19 @@ function renderAiChatPanel(body) {
   });
   $('aiChatWorkToggle').addEventListener('click', () => toggleAiWorkMode());
   $('aiChatWebToggle')?.addEventListener('click', async () => {
-    if (!window.omnibox || typeof window.omnibox.aiChatConfigSet !== 'function') {
+    if (!window.omnibox || typeof omni.aiChatConfigSet !== 'function') {
       toast('联网开关仅在桌面端可用');
       return;
     }
     const next = !aiChatWebEnabled;
     try {
-      const r = await window.omnibox.aiChatConfigSet({ webSearchEnabled: next });
+      const r = await omni.aiChatConfigSet({ webSearchEnabled: next });
       if (r && r.ok === false) {
         toast(r.error || '保存失败');
         return;
       }
-      aiChatWebEnabled = r?.state?.webSearchEnabled === undefined ? next : !!r.state.webSearchEnabled;
+      aiChatWebEnabled =
+        r?.state?.webSearchEnabled === undefined ? next : !!r.state.webSearchEnabled;
       if (r?.state) aiChatCfgCache = r.state;
       syncAiChatComposer();
       toast(aiChatWebEnabled ? '联网已开启：仅白名单出站，只发查询词' : '联网已关闭：恢复零外发');
@@ -25425,12 +25352,12 @@ function renderAiChatPanel(body) {
   const pauseEl = $('aiChatPause');
   if (pauseEl)
     pauseEl.addEventListener('click', async () => {
-      if (!window.omnibox || typeof window.omnibox.aiChatPause !== 'function') return;
+      if (!window.omnibox || typeof omni.aiChatPause !== 'function') return;
       pauseEl.disabled = true;
       try {
         const r = aiChatPaused
-          ? await window.omnibox.aiChatResume({ convId: aiChatActiveId })
-          : await window.omnibox.aiChatPause({ convId: aiChatActiveId });
+          ? await omni.aiChatResume({ convId: aiChatActiveId })
+          : await omni.aiChatPause({ convId: aiChatActiveId });
         if (r && r.ok) aiChatPaused = !!r.paused;
       } catch (e) {
         toast((aiChatPaused ? '继续' : '暂停') + '失败：' + (e?.message || e));
@@ -25450,12 +25377,12 @@ function renderAiChatPanel(body) {
     if (!path) return;
     const asWorkspace = aiMentionPathMode === 'workspace';
     const api = asWorkspace ? 'aiChatWorkspaceSet' : 'aiChatLocalAdd';
-    if (!window.omnibox || typeof window.omnibox[api] !== 'function') {
+    if (!window.omnibox || typeof omni[api] !== 'function') {
       toast('Web 演示：按路径操作仅在桌面端可用');
       return;
     }
     try {
-      const r = await window.omnibox[api](path);
+      const r = await omni[api](path);
       if (!r || r.ok === false) {
         toast((asWorkspace ? '设置失败：' : '引用失败：') + String(r?.error || '路径不可用'));
         return;
@@ -25487,12 +25414,12 @@ function renderAiChatPanel(body) {
     const action = item.dataset.action;
     if (action === 'file' || action === 'folder') {
       closeAiMention();
-      if (!window.omnibox || typeof window.omnibox.aiChatLocalPick !== 'function') {
+      if (!window.omnibox || typeof omni.aiChatLocalPick !== 'function') {
         toast('Web 演示：引用本机文件仅在桌面端可用');
         return;
       }
       try {
-        const r = await window.omnibox.aiChatLocalPick(action);
+        const r = await omni.aiChatLocalPick(action);
         if (r && r.canceled) return;
         const items = (r && r.items) || [];
         for (const entry of items) await addAiChatRef(entry);
@@ -25581,7 +25508,10 @@ function renderAiChatPanel(body) {
     aiTaskStatusFilter = String(e.target?.value || '');
     renderAiHistoryList();
   });
-  $('aiHistoryAdd')?.addEventListener('click', () => void createAiConversation({ showHome: false }));
+  $('aiHistoryAdd')?.addEventListener(
+    'click',
+    () => void createAiConversation({ showHome: false }),
+  );
   // 新一轮 P0-B：三段任务视图的事件委托
   $('aiTaskSections')?.addEventListener('click', (e) => {
     const pin = e.target.closest('[data-ai-pin]');
@@ -25590,7 +25520,7 @@ function renderAiChatPanel(body) {
       if (pin.disabled) return;
       void (async () => {
         const next = !pin.classList.contains('on');
-        const r = await window.omnibox?.aiConvPin?.(pin.dataset.aiPin, next).catch(() => null);
+        const r = await omni?.aiConvPin?.(pin.dataset.aiPin, next).catch(() => null);
         if (r && r.ok === false) toast('置顶失败：' + String(r.error || '未知错误'));
         else void refreshAiChatConvs();
       })();
@@ -25634,7 +25564,9 @@ function renderAiChatPanel(body) {
     if (!sel) return;
     if (sel.disabled) return;
     void (async () => {
-      const r = await window.omnibox?.aiConvGroup?.(sel.dataset.aiGroup, sel.value).catch(() => null);
+      const r = await window.omnibox
+        ?.aiConvGroup?.(sel.dataset.aiGroup, sel.value)
+        .catch(() => null);
       if (r && r.ok === false) toast('移动分组失败：' + String(r.error || '未知错误'));
       else void refreshAiChatConvs();
     })();
@@ -25647,7 +25579,7 @@ function renderAiChatPanel(body) {
       if (archive.disabled) return;
       void (async () => {
         try {
-          const r = await window.omnibox?.aiChatConvPatch?.(archive.dataset.archive, {
+          const r = await omni?.aiChatConvPatch?.(archive.dataset.archive, {
             archive: true,
           });
           if (r && r.ok === false) toast('归档失败：' + String(r.error || '未知错误'));
@@ -25720,9 +25652,8 @@ function renderAiChatPanel(body) {
   renderAiChatLog();
   syncAiChatComposer();
   // 配置与运行态回填（Web 演示没有主进程通道，直接落到未配置文案）
-  if (window.omnibox && typeof window.omnibox.aiChatConfigGet === 'function') {
-    window.omnibox
-      .aiChatConfigGet()
+  if (window.omnibox && typeof omni.aiChatConfigGet === 'function') {
+    omni.aiChatConfigGet()
       .then((cfg) => renderAiChatConfig(cfg))
       .catch(() => renderAiChatConfig(null));
   } else {
@@ -25745,17 +25676,24 @@ function renderAiChatPanel(body) {
 
 /** C4：把当前会话的失败/纠正信号蒸馏成规则，只写拦网文本与归因，不保存对话正文。 */
 async function aiChatDistillCurrent() {
-  if (!window.omnibox || typeof window.omnibox.aiChatDistill !== 'function') {
+  if (!window.omnibox || typeof omni.aiChatDistill !== 'function') {
     toast('当前环境不支持经验蒸馏');
     return;
   }
   try {
-    const r = await window.omnibox.aiChatDistill({});
-    if (!r?.ok) { toast(r?.error || '蒸馏失败'); return; }
-    toast(r.skipped
-      ? (r.reason || '本次没有可蒸馏的内容')
-      : `已蒸馏 ${(r.distilled || []).length} 条规则，下次任务自动生效`);
-  } catch (e) { toast('蒸馏失败：' + (e?.message || e)); }
+    const r = await omni.aiChatDistill({});
+    if (!r?.ok) {
+      toast(r?.error || '蒸馏失败');
+      return;
+    }
+    toast(
+      r.skipped
+        ? r.reason || '本次没有可蒸馏的内容'
+        : `已蒸馏 ${(r.distilled || []).length} 条规则，下次任务自动生效`,
+    );
+  } catch (e) {
+    toast('蒸馏失败：' + (e?.message || e));
+  }
 }
 
 async function aiChatSendCurrent() {
@@ -25764,7 +25702,7 @@ async function aiChatSendCurrent() {
   if (aiChatRunning) {
     // 运行中点按钮 = 停止
     try {
-      await window.omnibox.aiChatStop({ convId: aiChatActiveId });
+      await omni.aiChatStop({ convId: aiChatActiveId });
     } catch (e) {}
     return;
   }
@@ -25776,7 +25714,7 @@ async function aiChatSendCurrent() {
     : null;
   const text = slash ? slash.expanded : rawText;
   if (aiVoiceState.active && aiVoiceState.which === 'chat') aiVoiceReset();
-  if (!window.omnibox || typeof window.omnibox.aiChatSend !== 'function') {
+  if (!window.omnibox || typeof omni.aiChatSend !== 'function') {
     pushAiChatEntry({
       kind: 'error',
       text: '当前是 Web 演示：AI 对话需要桌面端主进程通道，请在应用里使用。',
@@ -25799,7 +25737,7 @@ async function aiChatSendCurrent() {
       ...(x.error ? { error: x.error } : {}),
       ...(x.truncated ? { truncated: x.truncated } : {}),
     }));
-    const r = await window.omnibox.aiChatSend({
+    const r = await omni.aiChatSend({
       text,
       withPage: aiChatWithPage,
       convId: aiChatActiveId,
@@ -25909,8 +25847,8 @@ function handleAiChatEvent(ev) {
   if (
     ev.windowId != null &&
     window.omnibox &&
-    window.omnibox.windowId != null &&
-    Number(ev.windowId) !== Number(window.omnibox.windowId)
+    omni.windowId != null &&
+    Number(ev.windowId) !== Number(omni.windowId)
   )
     return;
   // 多对话事件分流：会话类事件只写活动对话；其它对话的消息只记未读
@@ -25961,7 +25899,9 @@ function handleAiChatEvent(ev) {
       const isDocArtifact = src.startsWith('doc_export') || src.startsWith('doc_save');
       pushAiChatEntry({
         kind: 'notice',
-        text: (isDocArtifact ? '已生成文档：' : '已生成产物：') + String(ev.title || ev.artifactId || '').slice(0, 80),
+        text:
+          (isDocArtifact ? '已生成文档：' : '已生成产物：') +
+          String(ev.title || ev.artifactId || '').slice(0, 80),
       });
       if (isDocArtifact) {
         // W3：文档直达结果区；L5 扩展到 AI 主动 doc_save（此前只在手动导出时生效）
@@ -26022,10 +25962,7 @@ function handleAiChatEvent(ev) {
     const restoredN = Array.isArray(f?.restored) ? f.restored.length : 0;
     const skippedN = Array.isArray(f?.skipped) ? f.skipped.length : 0;
     const fileTail = f
-      ? '，恢复受控文件 ' +
-        restoredN +
-        ' 项' +
-        (skippedN ? '（' + skippedN + ' 项已不存在）' : '')
+      ? '，恢复受控文件 ' + restoredN + ' 项' + (skippedN ? '（' + skippedN + ' 项已不存在）' : '')
       : '';
     pushAiChatEntry({
       kind: 'notice',
@@ -26176,10 +26113,10 @@ function handleAiChatEvent(ev) {
       // V4：计划落库（步骤结构化 + 会话自动标 task）。失败静默，绝不影响可见计划卡。
       // new Function 沙箱单测会抠出本函数，必须 typeof 守卫。
       const taskConvId = String(ev.convId || aiChatActiveId || '');
-      if (taskConvId && typeof window !== 'undefined' && window.omnibox?.aiTaskStepsSave) {
+      if (taskConvId && typeof window !== 'undefined' && omni?.aiTaskStepsSave) {
         try {
           Promise.resolve(
-            window.omnibox.aiTaskStepsSave(
+            omni.aiTaskStepsSave(
               taskConvId,
               steps.map((s) => ({ type: 'plan', description: String(s).slice(0, 120) })),
             ),
@@ -26200,10 +26137,10 @@ function handleAiChatEvent(ev) {
     if (isAiChatOpen()) renderAiChatLog();
     // V4：同步推进库里的步骤状态；同样要过沙箱 typeof 守卫。
     const taskConvId = String(ev.convId || aiChatActiveId || '');
-    if (taskConvId && typeof window !== 'undefined' && window.omnibox?.aiTaskStepUpdate) {
+    if (taskConvId && typeof window !== 'undefined' && omni?.aiTaskStepUpdate) {
       try {
         Promise.resolve(
-          window.omnibox.aiTaskStepUpdate(taskConvId, i, { status: card.progress[i] }),
+          omni.aiTaskStepUpdate(taskConvId, i, { status: card.progress[i] }),
         ).catch(() => {});
       } catch (_) {}
     }
@@ -26312,19 +26249,19 @@ function handleAiChatEvent(ev) {
     if (
       taskConvId &&
       typeof window !== 'undefined' &&
-      window.omnibox?.aiTaskStepsList &&
-      window.omnibox?.aiTaskStepUpdate
+      omni?.aiTaskStepsList &&
+      omni?.aiTaskStepUpdate
     ) {
       try {
         const finalStatus = ev.error ? 'fail' : 'done';
-        Promise.resolve(window.omnibox.aiTaskStepsList(taskConvId))
+        Promise.resolve(omni.aiTaskStepsList(taskConvId))
           .then((r) => {
             const rest = (r?.steps || []).filter(
               (s) => s.status === 'pending' || s.status === 'running',
             );
             return Promise.all(
               rest.map((s) =>
-                window.omnibox.aiTaskStepUpdate(taskConvId, s.seq, { status: finalStatus }),
+                omni.aiTaskStepUpdate(taskConvId, s.seq, { status: finalStatus }),
               ),
             );
           })
@@ -26376,7 +26313,11 @@ function handleAiChatEvent(ev) {
       if (bubble && typeof renderAnswerMarkdown === 'function') {
         renderAnswerMarkdown(bubble, finished.text, finished.sources);
       }
-      if (host && !host.querySelector('.ai-answer-extras') && typeof buildAiAnswerExtras === 'function') {
+      if (
+        host &&
+        !host.querySelector('.ai-answer-extras') &&
+        typeof buildAiAnswerExtras === 'function'
+      ) {
         const extras = buildAiAnswerExtras(finished);
         if (extras) host.appendChild(extras);
       }
@@ -26439,7 +26380,7 @@ function initAiChatUI() {
   // P1-E：额度提醒条的关闭按钮（面板渲染后才存在，guard 兜底）
   const quotaClose = $('aiQuotaBannerClose');
   if (quotaClose) quotaClose.addEventListener('click', hideAiQuotaBanner);
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.aiChatState) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.aiChatState) {
     if (btn) btn.hidden = true; // Web 演示模式没有主进程模型通道，隐藏入口
     return;
   }
@@ -26447,11 +26388,10 @@ function initAiChatUI() {
     if (isAiChatOpen()) closeAiChat();
     else openAiChat();
   });
-  window.omnibox.onAiChatEvent(handleAiChatEvent);
+  omni.onAiChatEvent(handleAiChatEvent);
   // 驾驶模式开关会同步到这里：开启时工作模式按钮禁用，关闭后自动恢复
-  if (window.omnibox.onAgentState) window.omnibox.onAgentState(() => syncAiChatComposer());
-  window.omnibox
-    .aiChatState()
+  if (omni.onAgentState) omni.onAgentState(() => syncAiChatComposer());
+  omni.aiChatState()
     .then((s) => {
       aiChatWork = !!(s && s.active && s.active.workEnabled);
       aiChatActiveId = s ? s.activeId : null;
@@ -26459,9 +26399,8 @@ function initAiChatUI() {
     })
     .catch(() => {});
   // 起始页的模型胶囊在面板未打开时也要显示真实状态（只读配置，不取密钥）
-  if (typeof window.omnibox.aiChatConfigGet === 'function') {
-    window.omnibox
-      .aiChatConfigGet()
+  if (typeof omni.aiChatConfigGet === 'function') {
+    omni.aiChatConfigGet()
       .then((cfg) => renderAiChatConfig(cfg))
       .catch(() => syncAiHeroModel());
   } else {
@@ -26574,12 +26513,12 @@ function rtActiveBody() {
 /** 左侧栏点群：切到该群并刷新列表与主面板（沿用主面板切群的内核调用） */
 async function rtSidebarSwitchGroup(id) {
   if (!id || id === rtGroupId()) return;
-  if (!window.omnibox || typeof window.omnibox.roundtableGroupSwitch !== 'function') {
+  if (!window.omnibox || typeof omni.roundtableGroupSwitch !== 'function') {
     toast('Web 演示：切换项目群仅在桌面端可用');
     return;
   }
   try {
-    const r = await window.omnibox.roundtableGroupSwitch({ groupId: id });
+    const r = await omni.roundtableGroupSwitch({ groupId: id });
     if (r && r.ok === false) {
       toast(r.error || '切换失败');
       return;
@@ -26588,7 +26527,7 @@ async function rtSidebarSwitchGroup(id) {
     rtFailedText = '';
     rtMembersOpen = false;
     rtEditingMemberId = '';
-    setRoundtableState(await window.omnibox.roundtableState());
+    setRoundtableState(await omni.roundtableState());
     renderAiGroupList();
     const body = rtActiveBody();
     if (body) renderRoundtablePanel(body);
@@ -26597,43 +26536,13 @@ async function rtSidebarSwitchGroup(id) {
   }
 }
 
-/** 切换 AI 工作区左右两视图：会话（对话列表 + 对话流）/ 项目群（复用项目群面板） */
+/**
+ * 切换 AI 工作区视图：会话（对话列表 + 对话流）/ 项目群（复用项目群面板）/
+ * 工作区（V5d 只读聚合：标签组 / 资料 / 笔记 / 任务 / 输出）。
+ * 三个视图共用同一套左侧栏控件，只有主区挂载点互相让位。
+ */
 function setAiWorkspaceView(view) {
-  const next = view === 'groups' ? 'groups' : 'chat';
-  aiWorkspaceView = next;
-  // 给 shell 打状态：项目群视图下对话主区让位，项目群挂载区占满内容区
-  document.querySelectorAll('.ai-shell').forEach((shell) => {
-    shell.dataset.aiWorkspace = next;
-  });
-  document.querySelectorAll('[data-ai-workspace]').forEach((b) => {
-    const on = b.dataset.aiWorkspace === next;
-    b.classList.toggle('on', on);
-    b.setAttribute('aria-selected', on ? 'true' : 'false');
-  });
-  const chat = $('aiHistoryTabs'),
-    tools = $('aiHistoryTools'),
-    scope = $('aiHistoryScope'),
-    list = $('aiHistoryList'),
-    foot = $('aiHistoryFoot'),
-    groupList = $('aiGroupList'),
-    groupFoot = $('aiGroupFoot'),
-    heading = $('aiHistoryHeading');
-  const showChat = next === 'chat';
-  for (const el of [chat, tools, scope, list, foot]) if (el) el.hidden = !showChat;
-  for (const el of [groupList, groupFoot]) if (el) el.hidden = showChat;
-  if (heading) heading.textContent = showChat ? '会话' : 'AI 项目群';
-  const host = $('aiGroupsHost');
-  if (host) host.hidden = showChat;
-  // P5：墨条跟随选中项 + 内容淡入（清内联防整块透明）
-  syncAiSegInk(document.querySelector('.ai-workspace-switch'));
-  replayAiPaneFade(showChat ? document.querySelector('.ai-main') : $('aiGroupsHost'));
-  if (!showChat) {
-    renderAiGroupList();
-    renderAiGroupsWorkspace();
-  } else {
-    renderAiConvBar();
-    void renderAiCliPanel();
-  }
+  return aiUiController.setWorkspaceView(view);
 }
 
 /** 把项目群面板渲染进 AI 工作区；事件沿用 bindRoundtableActions，避免两套逻辑 */
@@ -26641,7 +26550,7 @@ function renderAiGroupsWorkspace() {
   const body = $('aiGroupsBody');
   if (!body) return;
   const s = roundtableStateCache || {};
-  if (!window.omnibox || typeof window.omnibox.roundtableState !== 'function') {
+  if (!window.omnibox || typeof omni.roundtableState !== 'function') {
     body.innerHTML =
       '<div class="rt-empty"><div class="rt-empty-mark" aria-hidden="true"></div>' +
       '<b>Web 演示模式</b><span>项目群调度内核仅在桌面端可用。</span></div>';
@@ -26653,18 +26562,21 @@ function renderAiGroupsWorkspace() {
   const close = body.querySelector('#panelClose');
   if (close) close.remove();
   updateRoundtableLive();
-  void window.omnibox
-    .roundtableState()
+  void omni.roundtableState()
     .then((fresh) => {
       if (aiWorkspaceView === 'groups') setRoundtableState(fresh);
     })
     .catch(() => {});
 }
 
+/* V5d 工作区聚合：数据投影与 HTML 生成位于 workspace-model，app 只保留控制器接线。 */
+async function renderWorkspaceAgg() {
+  return aiUiController.renderWorkspace();
+}
+
 function rtGroupId() {
   return (roundtableStateCache && roundtableStateCache.activeGroupId) || rtGroups()[0].id;
-}
-/** 所有写操作都带 group：不传则由主进程落到当前群 */
+} /** 所有写操作都带 group：不传则由主进程落到当前群 */
 function rtWithGroup(extra) {
   return { ...(extra || {}), group: rtGroupId() };
 }
@@ -26712,7 +26624,7 @@ function renderRoundtableBar(s) {
 
 async function rtApply(patch) {
   try {
-    const s = await window.omnibox.roundtableConfig(rtWithGroup(patch));
+    const s = await omni.roundtableConfig(rtWithGroup(patch));
     if (s) setRoundtableState(s);
     return s;
   } catch (e) {
@@ -27617,12 +27529,12 @@ function rtChatBubble(m, idx) {
 /** 添加一个预设成员（群成员按钮与空状态快捷按钮共用） */
 async function addRtPreset(body, key) {
   try {
-    const r = await window.omnibox.roundtableAdd(rtWithGroup(RT_PRESETS[key] || {}));
+    const r = await omni.roundtableAdd(rtWithGroup(RT_PRESETS[key] || {}));
     if (r && r.error) {
       toast('添加失败：' + r.error);
       return;
     }
-    setRoundtableState(await window.omnibox.roundtableState());
+    setRoundtableState(await omni.roundtableState());
     renderRoundtablePanel(body);
     toast('成员已添加 · 记得在群成员里填好名称和职务');
   } catch (e) {
@@ -27648,7 +27560,7 @@ function bindRoundtableActions(body) {
         return;
       }
       try {
-        const r = await window.omnibox.roundtableTask(
+        const r = await omni.roundtableTask(
           rtWithGroup({ action: 'create', title, project, name: '本机用户' }),
         );
         if (r && r.error) {
@@ -27657,7 +27569,7 @@ function bindRoundtableActions(body) {
         }
         body.querySelector('#rtTaskTitle').value = '';
         toast(r && r.duplicate ? '已有相同任务' : '任务已创建');
-        setRoundtableState(await window.omnibox.roundtableState());
+        setRoundtableState(await omni.roundtableState());
       } catch (e) {
         toast('创建失败：' + (e?.message || e));
       }
@@ -27670,7 +27582,7 @@ function bindRoundtableActions(body) {
       const action = taskBtn.dataset.rtTaskAct;
       const taskId = taskBtn.dataset.rtTaskId;
       try {
-        const r = await window.omnibox.roundtableTask(
+        const r = await omni.roundtableTask(
           rtWithGroup({ action, taskId, name: '本机用户' }),
         );
         if (r && r.error) toast('操作失败：' + r.error);
@@ -27680,7 +27592,7 @@ function bindRoundtableActions(body) {
               ({ claim: '认领', complete: '标记完工', accept: '验收', reject: '驳回' }[action] ||
                 '更新'),
           );
-        setRoundtableState(await window.omnibox.roundtableState());
+        setRoundtableState(await omni.roundtableState());
       } catch (err) {
         toast('操作失败：' + (err?.message || err));
       }
@@ -27720,7 +27632,7 @@ function bindRoundtableActions(body) {
         return;
       }
       try {
-        const r = await window.omnibox.roundtableGroupNew({ name, topic: name });
+        const r = await omni.roundtableGroupNew({ name, topic: name });
         if (r && r.ok === false) {
           toast(r.error || '创建失败');
           return;
@@ -27730,7 +27642,7 @@ function bindRoundtableActions(body) {
         rtFailedText = '';
         rtMembersOpen = false;
         rtEditingMemberId = '';
-        setRoundtableState(await window.omnibox.roundtableState());
+        setRoundtableState(await omni.roundtableState());
         renderRoundtablePanel(body);
         toast('项目群已创建，可以邀请本地 Agent 入群了');
       } catch (err) {
@@ -27743,7 +27655,7 @@ function bindRoundtableActions(body) {
       const id = groupBtn.dataset.rtGroup;
       if (id === rtGroupId()) return;
       try {
-        const r = await window.omnibox.roundtableGroupSwitch({ groupId: id });
+        const r = await omni.roundtableGroupSwitch({ groupId: id });
         if (r && r.ok === false) {
           toast(r.error || '切换失败');
           return;
@@ -27752,7 +27664,7 @@ function bindRoundtableActions(body) {
         rtFailedText = '';
         rtMembersOpen = false;
         rtEditingMemberId = '';
-        setRoundtableState(await window.omnibox.roundtableState());
+        setRoundtableState(await omni.roundtableState());
         renderRoundtablePanel(body);
       } catch (err) {
         toast('切换失败：' + (err?.message || err));
@@ -27798,7 +27710,7 @@ function bindRoundtableActions(body) {
       );
       if (await rtApply({ participants: next })) {
         rtEditingMemberId = '';
-        setRoundtableState(await window.omnibox.roundtableState());
+        setRoundtableState(await omni.roundtableState());
         renderRoundtablePanel(body);
         toast('群名片已更新');
       }
@@ -27870,7 +27782,7 @@ function bindRoundtableActions(body) {
     const text = String(typeof retryText === 'string' ? retryText : compose.value).trim();
     if (!text) return;
     try {
-      const r = await window.omnibox.roundtableUserSay(rtWithGroup({ text }));
+      const r = await omni.roundtableUserSay(rtWithGroup({ text }));
       if (r && r.ok === false) {
         showFail(r.error || '发送失败', text);
         return;
@@ -27878,7 +27790,7 @@ function bindRoundtableActions(body) {
       compose.value = '';
       hideFail();
       rtChatStickBottom = true;
-      setRoundtableState(await window.omnibox.roundtableState());
+      setRoundtableState(await omni.roundtableState());
       updateRoundtableLive();
     } catch (e) {
       showFail(e?.message || String(e), text);
@@ -27954,12 +27866,12 @@ function bindRoundtableActions(body) {
         return;
       }
       try {
-        const r = await window.omnibox.roundtableGroupRename(
+        const r = await omni.roundtableGroupRename(
           rtWithGroup({ name: groupName.value }),
         );
         if (r && r.ok === false) toast(r.error || '改名失败');
         else {
-          setRoundtableState(await window.omnibox.roundtableState());
+          setRoundtableState(await omni.roundtableState());
           renderRoundtablePanel(body);
           toast('群名称已更新');
         }
@@ -27982,14 +27894,14 @@ function bindRoundtableActions(body) {
       )
         return;
       try {
-        const r = await window.omnibox.roundtableGroupRemove(rtWithGroup({}));
+        const r = await omni.roundtableGroupRemove(rtWithGroup({}));
         if (r && r.ok === false) toast(r.error || '删除失败');
         else {
           rtExpandedIds.clear();
           rtFailedText = '';
           rtEditingMemberId = '';
           rtMembersOpen = false;
-          setRoundtableState(await window.omnibox.roundtableState());
+          setRoundtableState(await omni.roundtableState());
           renderRoundtablePanel(body);
           toast('项目群已删除');
         }
@@ -28012,7 +27924,7 @@ function bindRoundtableActions(body) {
       const r = Number(body.querySelector('#rtRounds')?.value) || 2;
       await rtApply({ topic: t, rounds: r });
       try {
-        const out = await window.omnibox.roundtableStart(rtWithGroup({ topic: t, rounds: r }));
+        const out = await omni.roundtableStart(rtWithGroup({ topic: t, rounds: r }));
         if (out && out.ok === false) toast(out.error || '启动失败');
         else toast('汇报已开始');
       } catch (e) {
@@ -28023,7 +27935,7 @@ function bindRoundtableActions(body) {
   if (stop)
     stop.onclick = async () => {
       try {
-        await window.omnibox.roundtableStop(rtWithGroup({}));
+        await omni.roundtableStop(rtWithGroup({}));
         toast('已停止（正在进行的发言会被中断）');
       } catch (e) {
         toast('停止失败：' + (e?.message || e));
@@ -28033,7 +27945,7 @@ function bindRoundtableActions(body) {
   if (pause)
     pause.onclick = async () => {
       try {
-        const out = await window.omnibox.roundtablePause(rtWithGroup({}));
+        const out = await omni.roundtablePause(rtWithGroup({}));
         if (out && out.ok === false) toast(out.error || '暂停失败');
         else toast('已暂停，进度已保存');
       } catch (e) {
@@ -28044,7 +27956,7 @@ function bindRoundtableActions(body) {
   if (resume)
     resume.onclick = async () => {
       try {
-        const out = await window.omnibox.roundtableResume(rtWithGroup({}));
+        const out = await omni.roundtableResume(rtWithGroup({}));
         if (out && out.ok === false) toast(out.error || '恢复失败');
         else toast('已从断点继续');
       } catch (e) {
@@ -28055,7 +27967,7 @@ function bindRoundtableActions(body) {
   if (clear)
     clear.onclick = async () => {
       try {
-        setRoundtableState(await window.omnibox.roundtableClear(rtWithGroup({})));
+        setRoundtableState(await omni.roundtableClear(rtWithGroup({})));
         rtExpandedIds.clear();
         rtFailedText = '';
         renderRoundtablePanel(body);
@@ -28073,7 +27985,7 @@ function bindRoundtableActions(body) {
       const act = el.dataset.rtAct;
       if (act === 'toggle') {
         try {
-          const s = await window.omnibox.roundtableSetEnabled(!rtOn());
+          const s = await omni.roundtableSetEnabled(!rtOn());
           setRoundtableState(s);
           renderRoundtablePanel(body);
           toast(rtOn() ? '协作已开启 · 本机桥已启动' : '协作已关闭 · 本机桥已停止');
@@ -28082,7 +27994,7 @@ function bindRoundtableActions(body) {
         }
       } else if (act === 'copy') {
         try {
-          await window.omnibox.roundtableCopyConnect();
+          await omni.roundtableCopyConnect();
           toast('接入信息已复制，发给桌面 Agent 即可');
         } catch (err) {
           toast('复制失败：' + (err?.message || err));
@@ -28097,7 +28009,7 @@ function bindRoundtableActions(body) {
       if (!el) return;
       const text = wait.querySelector('#rtReply')?.value || '';
       try {
-        const r = await window.omnibox.roundtableAnswer(
+        const r = await omni.roundtableAnswer(
           roundtableStateCache?.host?.waitingFor,
           text,
           rtGroupId(),
@@ -28118,8 +28030,8 @@ function bindRoundtableActions(body) {
       const btn = e.target.closest('[data-rt-remove]');
       if (!btn) return;
       try {
-        await window.omnibox.roundtableRemove(rtWithGroup({ id: btn.dataset.rtRemove }));
-        setRoundtableState(await window.omnibox.roundtableState());
+        await omni.roundtableRemove(rtWithGroup({ id: btn.dataset.rtRemove }));
+        setRoundtableState(await omni.roundtableState());
         renderRoundtablePanel(body);
       } catch (err) {
         toast('移除失败：' + (err?.message || err));
@@ -28184,7 +28096,7 @@ function renderDesktopPanel(body) {
   const s = desktopState;
   const head = `<div class="panel-head"><h2>桌面操作 · 受控执行</h2><button class="icon-btn" id="panelClose" type="button">×</button></div>`;
   const notice = `<p class="ds-notice">默认关闭。仅下方允许清单中的动作可用；写操作需逐次确认，只读动作免确认但留审计。无任意命令执行，敏感正文不落盘。</p>`;
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.desktopState || !s) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.desktopState || !s) {
     body.innerHTML =
       head +
       notice +
@@ -28249,28 +28161,28 @@ function renderDesktopPanel(body) {
     `<div class="ds-audit" id="dsAuditList">加载中…</div>`;
   $('panelClose').addEventListener('click', closeDrawer);
   $('dsEnable').addEventListener('change', async (e) => {
-    setDesktopState(await window.omnibox.desktopEnable(e.target.checked));
+    setDesktopState(await omni.desktopEnable(e.target.checked));
   });
   const confirmBtn = $('dsConfirm');
   if (confirmBtn)
     confirmBtn.addEventListener('click', async () => {
-      setDesktopState(await window.omnibox.desktopConfirm(s.pending.id, true));
+      setDesktopState(await omni.desktopConfirm(s.pending.id, true));
     });
   const rejectBtn = $('dsReject');
   if (rejectBtn)
     rejectBtn.addEventListener('click', async () => {
-      setDesktopState(await window.omnibox.desktopReject('面板拒绝'));
+      setDesktopState(await omni.desktopReject('面板拒绝'));
     });
   // 约定：desktop:enable / run / confirm / reject / stop / resume 都回「状态快照」，所以一律 setDesktopState。
   // （此前 confirm / run / reject 回的是操作结果，会把面板状态覆盖成「未加载到允许清单」。）
   $('dsSnapshot').addEventListener('click', async () => {
-    setDesktopState(await window.omnibox.desktopRun({ action: 'windows.snapshot' }));
+    setDesktopState(await omni.desktopRun({ action: 'windows.snapshot' }));
   });
   $('dsStop').addEventListener('click', async () => {
-    setDesktopState(await window.omnibox.desktopStop('面板急停'));
+    setDesktopState(await omni.desktopStop('面板急停'));
   });
   $('dsResume').addEventListener('click', async () => {
-    setDesktopState(await window.omnibox.desktopResume());
+    setDesktopState(await omni.desktopResume());
   });
   $('dsRefresh').addEventListener('click', loadDesktopAudit);
   loadDesktopAudit();
@@ -28278,9 +28190,9 @@ function renderDesktopPanel(body) {
 
 async function loadDesktopAudit() {
   const el = $('dsAuditList');
-  if (!el || !window.omnibox?.desktopAudit) return;
+  if (!el || !omni?.desktopAudit) return;
   try {
-    const r = await window.omnibox.desktopAudit(50);
+    const r = await omni.desktopAudit(50);
     const entries = (r && r.entries) || [];
     if (!entries.length) {
       el.textContent = '（暂无审计记录）';
@@ -28307,28 +28219,26 @@ async function loadDesktopAudit() {
 
 function initDesktopUI() {
   const btn = $('btnDesktop');
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.desktopState) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.desktopState) {
     if (btn) btn.hidden = true;
     return;
   }
   btn.addEventListener('click', () => openDrawer('desktop'));
-  window.omnibox.onDesktopState((s) => setDesktopState(s));
-  window.omnibox
-    .desktopState()
+  omni.onDesktopState((s) => setDesktopState(s));
+  omni.desktopState()
     .then(setDesktopState)
     .catch(() => {});
 }
 
 function initRoundtableUI() {
   const btn = $('btnRoundtable');
-  if (!IS_ELECTRON || !window.omnibox || !window.omnibox.roundtableState) {
+  if (!IS_ELECTRON || !window.omnibox || !omni.roundtableState) {
     if (btn) btn.hidden = true; // Web 模式没有主进程调度内核，隐藏入口
     return;
   }
   btn.addEventListener('click', () => openDrawer('roundtable'));
-  window.omnibox.onRoundtableState((s) => setRoundtableState(s));
-  window.omnibox
-    .roundtableState()
+  omni.onRoundtableState((s) => setRoundtableState(s));
+  omni.roundtableState()
     .then(setRoundtableState)
     .catch(() => {});
 }
@@ -28367,6 +28277,7 @@ function seedDefaultBookmarks() {
     }
   }
   if (added) {
+    invalidateLocalSearchIndex();
     saveState();
     if (isDrawerOpen() && panelKind === 'bookmarks') renderPanel('bookmarks');
   }
@@ -28381,10 +28292,10 @@ function seedDefaultBookmarks() {
  * 每秒汇总一次 UI 帧间隔与长任务，交给主进程写 userData/perf/frames.jsonl。
  */
 async function initPerfProbe() {
-  if (!window.omnibox?.perfEnabled) return;
+  if (!omni?.perfEnabled) return;
   let on = false;
   try {
-    on = await window.omnibox.perfEnabled();
+    on = await omni.perfEnabled();
   } catch (_) {
     return;
   }
@@ -28415,7 +28326,7 @@ async function initPerfProbe() {
     last = t;
     if (t - since >= 1000) {
       try {
-        window.omnibox.perfFrame({
+        omni.perfFrame({
           count: frames.length,
           p50: Math.round(pct(frames, 0.5) * 10) / 10,
           p95: Math.round(pct(frames, 0.95) * 10) / 10,
@@ -28486,9 +28397,8 @@ function init() {
   initSuggestStatus();
   void initP3Status();
   // W6：商店版 UI 过滤外部 CLI 入口；失败按非商店版处理，不阻塞启动。
-  if (IS_ELECTRON && window.omnibox && window.omnibox.appMeta)
-    void window.omnibox
-      .appMeta()
+  if (IS_ELECTRON && window.omnibox && omni.appMeta)
+    void omni.appMeta()
       .then((m) => {
         storeManagedUi = !!(m && m.storeBuild);
       })
@@ -28522,7 +28432,7 @@ function renderSitePermissionRows(rows) {
     const empty = document.createElement('div');
     empty.className = 'ce-empty';
     empty.textContent =
-      window.omnibox && window.omnibox.permissionList
+      window.omnibox && omni.permissionList
         ? '还没有记住任何站点权限'
         : '仅桌面模式支持站点权限';
     list.appendChild(empty);
@@ -28543,7 +28453,7 @@ function renderSitePermissionRows(rows) {
     del.title = '撤销';
     del.textContent = '×';
     del.addEventListener('click', async () => {
-      const res = await window.omnibox.permissionRevoke(row.host, row.permission).catch(() => null);
+      const res = await omni.permissionRevoke(row.host, row.permission).catch(() => null);
       if (res && Array.isArray(res.rows)) renderSitePermissionRows(res.rows);
       toast(res && res.ok ? `已撤销：${row.host} · ${row.label || row.permission}` : '撤销失败');
     });
@@ -28553,11 +28463,11 @@ function renderSitePermissionRows(rows) {
 }
 
 async function refreshSitePermissionRows() {
-  if (!window.omnibox || !window.omnibox.permissionList) {
+  if (!window.omnibox || !omni.permissionList) {
     renderSitePermissionRows([]);
     return;
   }
-  const res = await window.omnibox.permissionList().catch(() => null);
+  const res = await omni.permissionList().catch(() => null);
   renderSitePermissionRows((res && res.rows) || []);
 }
 
@@ -28568,8 +28478,8 @@ function wireSitePermissions(body) {
   const clear = $('sitePermClear');
   if (clear)
     clear.addEventListener('click', async () => {
-      if (!window.omnibox || !window.omnibox.permissionClearAll) return;
-      const res = await window.omnibox.permissionClearAll().catch(() => null);
+      if (!window.omnibox || !omni.permissionClearAll) return;
+      const res = await omni.permissionClearAll().catch(() => null);
       renderSitePermissionRows((res && res.rows) || []);
       toast(res && res.ok ? '已清除全部站点权限' : '清除失败');
     });

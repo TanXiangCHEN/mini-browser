@@ -30,23 +30,64 @@ const registerUiHandler = (name, fn) => {
   );
 };
 
-const CONV = { id: 'c1', title: 'GS2 验收', status: 'done', messageCount: 0, taskGroup: '', tags: [], workspaceName: '' };
-const state = () => ({ ok: true, activeId: 'c1', active: { id: 'c1', title: 'GS2 验收', workEnabled: false }, conversations: [CONV] });
+const CONV = {
+  id: 'c1',
+  title: 'GS2 验收',
+  status: 'done',
+  messageCount: 0,
+  taskGroup: '',
+  tags: [],
+  workspaceName: '',
+};
+const state = () => ({
+  ok: true,
+  activeId: 'c1',
+  active: { id: 'c1', title: 'GS2 验收', workEnabled: false },
+  conversations: [CONV],
+});
 
 async function main() {
   const win = new BrowserWindow({
-    width: 1440, height: 900, show: true,
+    width: 1440,
+    height: 900,
+    show: true,
     webPreferences: {
-      sandbox: true, contextIsolation: true, nodeIntegration: false,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
       preload: path.join(ROOT, 'electron', 'preload.cjs'),
     },
   });
-  for (const name of ['aichat:config-get', 'aichat:usage-summary', 'cli:state', 'memory:list', 'skills:list',
-    'grabber:get-config', 'privacy:get', 'zoom:get', 'agent:state', 'suggest:status', 'crash:status',
-    'flags:status', 'app:meta', 'roundtable:state', 'desktop:state', 'perf:enabled', 'aichat:workspace-info',
-    'aichat:artifact-list', 'aichat:process-list', 'aichat:aichat-search', 'aichat:search', 'private-bm:state', 'bm:state',
-    'vault:get', 'account:status', 'private-bm:list']) {
-    if (!ipcMain.listenerCount(name)) registerUiHandler(name, () => ({ ok: true, connections: [], items: [], turns: [] }));
+  for (const name of [
+    'aichat:config-get',
+    'aichat:usage-summary',
+    'cli:state',
+    'memory:list',
+    'skills:list',
+    'grabber:get-config',
+    'privacy:get',
+    'zoom:get',
+    'agent:state',
+    'suggest:status',
+    'crash:status',
+    'flags:status',
+    'app:meta',
+    'roundtable:state',
+    'desktop:state',
+    'perf:enabled',
+    'aichat:workspace-info',
+    'aichat:artifact-list',
+    'aichat:process-list',
+    'aichat:aichat-search',
+    'aichat:search',
+    'private-bm:state',
+    'bm:state',
+    'vault:get',
+    'account:status',
+    'private-bm:list',
+  ]) {
+    if (!ipcMain.listenerCount(name))
+      registerUiHandler(name, () => ({ ok: true, connections: [], items: [], turns: [] }));
   }
   registerUiHandler('aichat:state', state);
   registerUiHandler('aichat:conv-list', state);
@@ -66,13 +107,30 @@ async function main() {
   );
   await win.webContents.reload();
   await Promise.race([
-    win.webContents.executeJavaScript('new Promise((r) => { if (document.readyState === "complete") r(true); else window.addEventListener("load", () => r(true), {once:true}); })'),
+    win.webContents.executeJavaScript(
+      'new Promise((r) => { if (document.readyState === "complete") r(true); else window.addEventListener("load", () => r(true), {once:true}); })',
+    ),
     sleep(5000),
   ]);
   win.show();
   win.focus();
   await sleep(200);
   const js = (code) => win.webContents.executeJavaScript(code);
+
+  // 粒子场现在按需加载；等待真实就绪，不再依赖旧的固定 200ms 假设。
+  await js(`new Promise((resolve) => {
+    let tries = 0;
+    const check = () => {
+      if (window.__liquid && window.__liquid.initialized && window.__liquid.initialized()) {
+        resolve(true);
+        return;
+      }
+      tries += 1;
+      if (tries >= 30) resolve(false);
+      else setTimeout(check, 80);
+    };
+    check();
+  })`);
 
   // ---- 0. 前置 ----
   const pre = await js(`(() => ({
@@ -294,25 +352,43 @@ async function main() {
   // ---- 判定 ----
   const c = evidence.checks;
   c['GS2_前置粒子场就绪'] = pre.liquidInit === true && pre.hasEmit === true;
-  c['GS2_新函数已挂载'] = pre.hasStroke === true && pre.hasGlyph === true && pre.hasOnInput === true;
-  c['GS2_离屏采样拿到笔画轮廓点'] = stroke.count === 14 && stroke.spreadX > 6 && stroke.spreadY > 6 && stroke.allFinite;
+  c['GS2_新函数已挂载'] =
+    pre.hasStroke === true && pre.hasGlyph === true && pre.hasOnInput === true;
+  c['GS2_离屏采样拿到笔画轮廓点'] =
+    stroke.count === 14 && stroke.spreadX > 6 && stroke.spreadY > 6 && stroke.allFinite;
   c['GS5-P1_逐字生成 64 枚描边粒子'] = typed.sparkCount === 64 && typed.idxSet.join(',') === '0,1';
   c['GS5-P1_拖影 1:1 配置'] = typed.trailCount === 64;
   c['GS2_两字两色族采样'] = typed.charSet.length === 2;
-  c['GS2_fixed_BODY_不挡输入'] = typed.position === 'fixed' && typed.parent === 'BODY' && typed.pointerEvents === 'none' && typed.inCanvas === false;
+  c['GS2_fixed_BODY_不挡输入'] =
+    typed.position === 'fixed' &&
+    typed.parent === 'BODY' &&
+    typed.pointerEvents === 'none' &&
+    typed.inCanvas === false;
   c['GS2_z9999_最外层'] = typed.z === 9999;
-  c['GS2_二次贝塞尔路径'] = typed.offsetPath.indexOf('M ') >= 0 && typed.offsetPath.indexOf(' Q ') > 0;
-  c['GS5-P12_飞入_定格常驻两段挂载'] = typed.animName.indexOf('lb-char-fly') >= 0 && typed.animName.indexOf('lb-char-hold') >= 0 && typed.animFill.indexOf('both') >= 0;
-  c['GS5-P12_粒子无融入退回'] = typed.animName.indexOf('lb-char-melt') < 0 && typed.animName.indexOf('lb-char-retreat') < 0;
+  c['GS2_二次贝塞尔路径'] =
+    typed.offsetPath.indexOf('M ') >= 0 && typed.offsetPath.indexOf(' Q ') > 0;
+  c['GS5-P12_飞入_定格常驻两段挂载'] =
+    typed.animName.indexOf('lb-char-fly') >= 0 &&
+    typed.animName.indexOf('lb-char-hold') >= 0 &&
+    typed.animFill.indexOf('both') >= 0;
+  c['GS5-P12_粒子无融入退回'] =
+    typed.animName.indexOf('lb-char-melt') < 0 && typed.animName.indexOf('lb-char-retreat') < 0;
   c['GS5-P12_定格时刻写入'] = parseFloat(typed.meltAt) > 0 && typed.gsMelt.length > 0;
   c['GS5-P12_起点来自彩色丝带'] = (() => {
-    const p = String(typed.gsFrom || '').split(',').map(Number);
+    const p = String(typed.gsFrom || '')
+      .split(',')
+      .map(Number);
     // 丝带画布铺满视口且在标题区，粒子真实坐标落在画布上半部（y 远小于搜索框文字 y≈403）
-    const fromRibbon = p.length === 2 && p.every(isFinite) && p[1] < 200 && p[1] < parseFloat(String(typed.gsGlyph || '0,9999').split(',')[1]) - 80;
+    const fromRibbon =
+      p.length === 2 &&
+      p.every(isFinite) &&
+      p[1] < 200 &&
+      p[1] < parseFloat(String(typed.gsGlyph || '0,9999').split(',')[1]) - 80;
     return fromRibbon;
   })();
   c['GS2_颜色取自真实丝粒子'] = /oklab|#|rgb/.test(typed.tone) && typed.tone.length > 0;
-  c['GS5-P0_字形粒径等于采样值'] = typed.sizeVar > 0 && Math.abs(typed.computedH - typed.sizeVar) < 0.2;
+  c['GS5-P0_字形粒径等于采样值'] =
+    typed.sizeVar > 0 && Math.abs(typed.computedH - typed.sizeVar) < 0.2;
   c['GS5-P0_字形柔晕 inset 收敛到 -60%'] = (() => {
     const v = parseFloat(String(typed.afterInset).split(/\s+/)[0]);
     const h = parseFloat(typed.computedH);
@@ -321,43 +397,72 @@ async function main() {
   c['GS5-P4_环绕半径已注入'] = parseFloat(typed.orbitVar) > 0;
   const wl = typed.wordLine || {};
   c['GS5-P10_整词彩色线条外层存在'] = typed.wordCount === 1 && wl.text === 'AI';
-  c['GS5-P10_线条只描边不填充'] = (wl.fill === 'none' || wl.fill === 'rgba(0, 0, 0, 0)') && wl.strokeW > 0;
+  c['GS5-P10_线条只描边不填充'] =
+    (wl.fill === 'none' || wl.fill === 'rgba(0, 0, 0, 0)') && wl.strokeW > 0;
   c['GS5-P10_描边用多色渐变'] = String(wl.stroke).indexOf('url(#lb-word-grad-') === 0 && !!wl.dash;
   c['GS2_落点在输入框附近'] = typed.glyphNearInput === true && typed.glyphYSane === true;
-  c['GS2_每字描边聚在字宽内'] = typed.perCharSpread.length === 2 && typed.perCharSpread.every((sp) => sp > 3 && sp < 40);
+  c['GS2_每字描边聚在字宽内'] =
+    typed.perCharSpread.length === 2 && typed.perCharSpread.every((sp) => sp > 3 && sp < 40);
   c['GS2_输入焦点与值不变'] = typed.focusKept === true && typed.valueKept === true;
   c['GS5-P1_退格清理被删字组'] = backspace.sparkCount === 32 && backspace.idxSet.join(',') === '0';
   c['GS2_清空全清'] = cleared.sparkCount === 0 && cleared.trailCount === 0;
   // GS5-P13：切到非浏览视图后描边必须清零，不再浮在其他页面文字上
-  c['GS5-P13_切页清理描边粒子'] = viewSwitch.ok === true && viewSwitch.view === 'ai'
-    && viewSwitch.sparkCount === 0 && viewSwitch.trailCount === 0 && viewSwitch.wordCount === 0;
+  c['GS5-P13_切页清理描边粒子'] =
+    viewSwitch.ok === true &&
+    viewSwitch.view === 'ai' &&
+    viewSwitch.sparkCount === 0 &&
+    viewSwitch.trailCount === 0 &&
+    viewSwitch.wordCount === 0;
   // GS5-P14：粒子终点中心贴合 SVG 文字包围盒中心（中文字心，误差 < 3px）
   c['GS5-P14_粒子贴合字形'] = (() => {
-    const f = typed.fit; if (!f || !f.ext || !f.centers) return false;
-    const ids = Object.keys(f.centers); if (!ids.length) return false;
+    const f = typed.fit;
+    if (!f || !f.ext || !f.centers) return false;
+    const ids = Object.keys(f.centers);
+    if (!ids.length) return false;
     return ids.every((k) => {
-      const i = parseInt(k, 10); const box = f.ext[i]; const ctr = f.centers[k];
+      const i = parseInt(k, 10);
+      const box = f.ext[i];
+      const ctr = f.centers[k];
       if (!box || !ctr) return false;
-      const bx = box.x + box.w / 2; const by = box.y + box.h / 2;
+      const bx = box.x + box.w / 2;
+      const by = box.y + box.h / 2;
       return Math.abs(ctr.x - bx) < 4 && Math.abs(ctr.y - by) < 4;
     });
   })();
   // GS5-P15：非浏览视图下 CSS 守卫强制隐藏描边层（覆盖 JS 清理漏掉的进入路径）
-  c['GS5-P15_CSS守卫_AI视图隐藏描边'] = cssGuard.ok === true && cssGuard.aiView === 'ai'
-    && cssGuard.disp.spark === 'none' && cssGuard.disp.trail === 'none' && cssGuard.disp.word === 'none';
-  c['GS5-P15_CSS守卫_起始页隐藏隐藏描边'] = cssGuard.dispHidden.spark === 'none' && cssGuard.dispHidden.word === 'none';
-  c['GS5-P15_CSS守卫_浏览视图恢复描边'] = cssGuard.dispBrowse.spark !== 'none' && cssGuard.dispBrowse.word !== 'none';
+  c['GS5-P15_CSS守卫_AI视图隐藏描边'] =
+    cssGuard.ok === true &&
+    cssGuard.aiView === 'ai' &&
+    cssGuard.disp.spark === 'none' &&
+    cssGuard.disp.trail === 'none' &&
+    cssGuard.disp.word === 'none';
+  c['GS5-P15_CSS守卫_起始页隐藏隐藏描边'] =
+    cssGuard.dispHidden.spark === 'none' && cssGuard.dispHidden.word === 'none';
+  c['GS5-P15_CSS守卫_浏览视图恢复描边'] =
+    cssGuard.dispBrowse.spark !== 'none' && cssGuard.dispBrowse.word !== 'none';
   c['GS2_reduced_motion_拒绝'] = reduced.sparkCount === 0 && reduced.trailCount === 0;
 
-  const bad = Object.entries(c).filter(([, v]) => !v).map(([k]) => k);
+  const bad = Object.entries(c)
+    .filter(([, v]) => !v)
+    .map(([k]) => k);
   if (bad.length) log('FAIL: ' + bad.join(', '));
-  fs.writeFileSync(path.join(UD, 'char-glyph-evidence.json'), JSON.stringify(evidence, null, 2), 'utf8');
+  fs.writeFileSync(
+    path.join(UD, 'char-glyph-evidence.json'),
+    JSON.stringify(evidence, null, 2),
+    'utf8',
+  );
   log('证据已写');
   app.quit();
 }
 
-app.whenReady().then(() => main().catch((e) => {
-  console.error('[char-glyph-ui] 失败：' + (e?.stack || e));
-  fs.writeFileSync(path.join(UD, 'char-glyph-evidence.json'), JSON.stringify(evidence, null, 2), 'utf8');
-  app.quit();
-}));
+app.whenReady().then(() =>
+  main().catch((e) => {
+    console.error('[char-glyph-ui] 失败：' + (e?.stack || e));
+    fs.writeFileSync(
+      path.join(UD, 'char-glyph-evidence.json'),
+      JSON.stringify(evidence, null, 2),
+      'utf8',
+    );
+    app.quit();
+  }),
+);

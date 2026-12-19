@@ -1362,9 +1362,9 @@
       if (at.strength > 0 && now < at.until && (p.kind === 'silk' || p.kind === 'dustR')) {
         var decay = (at.until - now) / (at.until - at.since || 1);
         if (decay > 1) decay = 1;
-        var pull = at.strength * decay;
-        h.y += (at.y - h.y) * pull;
-        h.x += (at.x - h.x) * pull * 0.45;
+        var attractPull = at.strength * decay;
+        h.y += (at.y - h.y) * attractPull;
+        h.x += (at.x - h.x) * attractPull * 0.45;
       }
 
       /* 鼠标撕扯：斥力 + 局部弹簧松弛（被打散的粒子不会立刻归位） */
@@ -1411,9 +1411,9 @@
           var gf = 1 - gd / CFG.grabRadius;
           gf = gf * gf * (3 - 2 * gf); // 平滑边缘，避免抓取边界硬切
           glow = gf;
-          var pull = gf * CFG.grabGain * 9;
-          ax -= (gx / gd) * pull;
-          ay -= (gy / gd) * pull;
+          var grabPull = gf * CFG.grabGain * 9;
+          ax -= (gx / gd) * grabPull;
+          ay -= (gy / gd) * grabPull;
           var swirl = gf * CFG.grabSwirl * (0.55 + g.power) * 3.2;
           ax -= (gy / gd) * swirl;
           ay += (gx / gd) * swirl;
@@ -1806,9 +1806,9 @@
       }
       if (ag.life > 0) {
         /* 松手余辉：短促的暖色余温，不与双相涟漪抢焦点 */
-        var at = 1 - ag.t / ag.life;
-        var af = at * at * ag.power * CFG.afterglowGain;
-        var arr = 16 + (1 - at) * 26;
+        var afterglowT = 1 - ag.t / ag.life;
+        var af = afterglowT * afterglowT * ag.power * CFG.afterglowGain;
+        var arr = 16 + (1 - afterglowT) * 26;
         var glowRad = ctx.createRadialGradient(ag.x, ag.y, 0, ag.x, ag.y, arr);
         glowRad.addColorStop(0, 'rgba(248,214,150,' + (af * 0.32).toFixed(3) + ')');
         glowRad.addColorStop(1, 'rgba(248,214,150,0)');
@@ -2200,7 +2200,8 @@
        仅浏览模式且非 reduced-motion 时生效；返回是否真的启动。 */
     attractTo: function (nx, ny, strength, ttl) {
       if (!S.ctx || !S.w || !S.h) return false;
-      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        return false;
       var x = Math.max(0, Math.min(1, Number(nx) || 0)) * S.w;
       var y = Math.max(0, Math.min(1, Number(ny) || 0)) * S.h;
       var st = Math.max(0, Math.min(0.5, Number(strength) || 0));
@@ -2230,7 +2231,8 @@
      *  只读取、不修改粒子状态；未初始化 / reduced-motion / 无可见丝粒子时返回空数组。 */
     ribbonEmit: function (count) {
       if (!S.ctx || !S.silks || !S.tones) return [];
-      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return [];
+      if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+        return [];
       var n = Math.max(1, Math.min(120, Math.round(Number(count) || 0)));
       var cand = [];
       for (var i = 0; i < S.silks.length; i++) {
@@ -2243,13 +2245,19 @@
         }
       }
       if (!cand.length) return [];
-      cand.sort(function (a, b) { return a.u - b.u; }); // 弧长单调：波次沿丝带推进
+      cand.sort(function (a, b) {
+        return a.u - b.u;
+      }); // 弧长单调：波次沿丝带推进
       var out = [];
       for (var k = 0; k < n; k++) {
         var idx = Math.round((k / (n - 1 || 1)) * (cand.length - 1));
         var c = cand[idx];
         out.push({
-          x: c.x, y: c.y, tx: c.tx, ty: c.ty, u: c.u,
+          x: c.x,
+          y: c.y,
+          tx: c.tx,
+          ty: c.ty,
+          u: c.u,
           tone: S.tones[toneOf(c.p, 0)] || S.tones[0],
           size: c.p.size,
         });

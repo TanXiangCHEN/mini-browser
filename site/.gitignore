@@ -1,0 +1,3 @@
+# 安装包为构建产物，由 `npm run site:build` 从 `release/` 硬链接进来，不进 git。
+# 部署到静态托管时，把当前版本的 .exe 放进本目录（或改下载链接指向对象存储）。
+downloads/*.exe

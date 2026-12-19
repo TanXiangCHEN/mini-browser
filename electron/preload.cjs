@@ -5,6 +5,113 @@
  * UI 通过 window.omnibox 是否存在判断当前是 Electron 模式还是 Web 模式。
  */
 const { contextBridge, ipcRenderer } = require('electron');
+// Task 10：域映射表内联在 preload 中。
+// sandbox preload 的 require 只允许 electron 与 node:*，不能加载本地 .cjs；
+// 所以这里不拆文件。新增 API 必须在下表显式落到一个域，不得回到平铺层。
+const META_KEYS = ["isElectron","platform","windowId","selftest"];
+
+const TABS_KEYS = [
+  "ensure", "navigate", "activate", "close", "mute", "toggleFullScreen", "setChromeTheme", "newWindow",
+  "windowControl", "windowState", "reload", "stop", "back", "forward", "setLayout", "state",
+  "screenshot", "find", "extractTabContext",
+];
+
+const SEARCH_KEYS = [
+  "aiChatSearch", "aiChatMemorySearch", "suggestQuery", "suggestStatus", "suggestConfigure", "scholarSearch",
+];
+
+const LIBRARY_KEYS = [
+  "scholarPageMeta", "scholarPageMetaBatch", "scholarStatus", "scholarFormatCitation", "scholarEnable", "scholarRollback", "scholarAudit", "scholarCard",
+  "scholarCardFromText", "scholarCardFromSelection", "libraryList", "librarySearch", "libraryAdd", "libraryUpdate", "libraryTagAdd", "libraryTagRemove",
+  "libraryNoteAdd", "libraryNoteRemove", "libraryRemove", "libraryVerifyFiles", "libraryAttachPdf", "libraryExport", "libraryImportBib", "libraryDuplicates",
+  "libraryMerge", "scholarPaperOpen", "scholarPaperAsk", "scholarPaperCiteCheck", "scholarPaperInvalidate", "scholarGlossaryList", "scholarGlossaryAdd", "scholarGlossaryRemove",
+];
+
+const AI_KEYS = [
+  "agentState", "agentSetEnabled", "agentSetPaused", "agentClear", "agentHelp", "agentConnectText", "agentCopyConnect", "onAgentState",
+  "aiChatConfigGet", "aiChatConfigSet", "aiChatSend", "aiChatStop", "aiChatPause", "aiChatResume", "aiChatClear", "aiChatSetWork",
+  "aiChatState", "aiChatUsageSummary", "aiChatProcessList", "aiChatPackExport", "aiChatPackImport", "aiArtifactOpen", "aiArtifactOpenFolder", "aiArtifactSaveFile",
+  "aiChatRollback", "aiChatCompact", "aiChatDistill", "aiChatVoiceTranscribe", "aiChatMemoryList", "aiChatMemoryGet", "aiChatMemoryAdd", "aiChatMemoryRecall",
+  "aiChatMemorySupersede", "aiChatMemoryRemove", "aiChatMemoryClear", "aiChatMemoryPurgeExpired", "aiChatMemoryExport", "aiChatMemoryImport", "aiChatMemoryStats", "automationList",
+  "automationAdd", "automationRemove", "automationToggle", "automationStats", "automationRun", "automationHistory", "aiNotifyState", "aiNotifySet",
+  "aiDelegateStop", "aiChatLocalList", "aiChatLocalPick", "aiChatLocalAdd", "aiChatLocalRead", "aiChatLocalRemove", "aiChatLocalReadFull", "aiChatLocalWrite",
+  "cliState", "cliApps", "cliToolList", "cliBundledList", "cliLocalSkillsList", "cliSkillPacksList", "cliSkillPacksSet", "cliSkillPacksExport",
+  "cliSkillPacksImport", "cliDepsState", "cliDepsInstall", "cliToolCall", "cliToolResult", "cliPlugins", "cliPluginToggle", "cliMcpList",
+  "cliMcpAdd", "cliMcpRemove", "cliMcpToggle", "cliMcpConnect", "cliMcpDisconnect", "cliConfirm", "cliReject", "cliHalt",
+  "cliResume", "cliSecurityState", "cliSecurityFlag", "cliAudit", "cliAuditClear", "cliAuditVerify", "cliAuditStats", "cliAuditExport",
+  "cliRollback", "cliRestoreRequest", "cliRestore", "roundtableState", "roundtableSetEnabled", "roundtableGroups", "roundtableGroupNew", "roundtableGroupSwitch",
+  "roundtableGroupRename", "roundtableGroupRemove", "roundtableConfig", "roundtableAdd", "roundtableRemove", "roundtableProfile", "roundtableStart", "roundtableStop",
+  "roundtablePause", "roundtableResume", "roundtableTasks", "roundtableTask", "roundtableClear", "roundtableAnswer", "roundtableUserSay", "roundtableConnectText",
+  "roundtableCopyConnect", "desktopState", "desktopEnable", "desktopRun", "desktopConfirm", "desktopReject", "desktopStop", "desktopResume",
+  "desktopAudit", "onDesktopState", "managerStart", "managerMembers", "managerCreed", "managerDistill", "managerMemberAdd", "managerMemberRemove",
+  "managerStatus", "managerSummary", "managerStop", "managerApprove", "managerOpenReport", "onManagerEvent", "agentContext",
+  // Task 13：工作模式控制面（只落在 ai 域，顶层仍 12 键）
+  "workStart", "workState", "workPause", "workResume", "workStop", "workApprove", "workReject", "workRollback", "onWorkEvent",
+];
+
+const WORKSPACE_KEYS = [
+  "aiChatConvList", "aiChatConvPatch", "aiTaskStepsSave", "aiTaskStepsList", "aiTaskStepUpdate", "aiChatConvCreate", "aiChatConvSwitch", "aiChatConvRename",
+  "aiChatConvRemove", "aiChatConvHistory", "aiGroupListApi", "aiGroupCreate", "aiGroupAction", "aiConvPin", "aiConvGroup", "aiConvRead",
+  "aiChatArtifactList", "aiChatAssetList", "aiChatArtifactPreview", "aiLocalSkillList", "aiLocalSkillCreate", "aiLocalSkillUpdate", "aiLocalSkillRemove", "aiLocalSkillRead",
+  "aiLocalSkillSet", "aiPersonaList", "aiPersonaSet", "aiContextState", "aiProjectContext", "aiChatArtifactReview", "aiChatWorkspaceInfo", "aiChatWorkspacePick",
+  "aiChatWorkspaceSet", "aiChatWorkspaceClear", "aiChatDocExport", "aiChatDocPickSave", "model3dStatus", "model3dExport", "onAiChatEvent", "wbTemplates", "wbTemplate", "wbTemplateApply",
+  "wbArtifactAdd", "wbArtifactAttach", "wbArtifactList", "wbArtifactGet", "wbArtifactVersions", "wbArtifactVersion", "wbArtifactPreview", "wbArtifactExport",
+  "wbArtifactReview", "wbArtifactRemove", "wbTraceQuery", "wbTraceList", "wbTraceVerify", "wbTraceCorrect", "wbReviewRun", "wbReviewCsv",
+];
+
+const SETTINGS_KEYS = [
+  "diagnose", "getProxy", "setProxy", "adblockGet", "adblockSetEnabled", "adblockSetSite", "adblockHits", "adblockSetCustom",
+  "adblockSetSource", "adblockUpdate", "adblockRollback", "adblockReset", "privacyGet", "privacySetEnabled", "privacySetLevel", "privacySetOption",
+  "privacyResetStats", "privacyClearData", "appMeta", "checkUpdate", "applyUpdate", "getUpdateSource", "setUpdateSource", "reputationGet",
+  "reputationSetLevel", "reputationAllow", "reputationRemoveAllow", "reputationBypass", "reputationImport", "reputationAddCustom", "reputationRemoveCustom", "reputationReset",
+  "reputationCheck", "vaultGet", "vaultCurrent", "vaultSetup", "vaultUnlock", "vaultLock", "vaultSetAutoLock", "vaultList",
+  "vaultMatches", "vaultAdd", "vaultUpdate", "vaultRemove", "vaultDestroy", "vaultGenerate", "vaultFill", "vaultQuickFill",
+  "vaultSettings", "vaultReveal", "vaultSaveConfirm", "vaultAutofill", "privateBmState", "privateBmSetup", "privateBmUnlock", "privateBmLock",
+  "privateBmAutoLock", "privateBmList", "privateBmAdd", "privateBmHas", "privateBmRemove", "privateBmClear", "privateBmDestroy", "printInfo",
+  "printPdf", "printPreview", "printDialog", "translateGet", "translateSet", "translateLookup", "translatePage", "translateRestore",
+  "translateTest", "readerToggle", "readerState", "permissionRespond", "permissionList", "permissionRevoke", "permissionClearAll", "perfEnabled",
+  "perfFrame", "accountStatus", "accountSetToken", "accountClearToken", "accountSync", "zoomGet", "zoomBy", "zoomSet",
+  "zoomReset", "crashStatus", "crashConfigure", "crashList", "crashFlush", "crashClear", "statsStatus", "statsConfigure",
+  "statsHit", "statsFlush", "statsClear", "flagsStatus", "flagsSetOverride", "flagsResetOverrides",
+];
+
+const REMAINING_KEYS = [
+  "grabberGetConfig", "grabberSetEnabled", "grabberSetPicker", "grabberChooseDir", "grabberResetDir", "grabberOpenDir", "grabberSaveUrl", "onSessionRestored",
+  "onVaultHint", "onVaultSaveAsk", "onReputationUpdate", "onPrivacyUpdate", "onPrivacyAlert", "onTitle", "onUrl", "onAudio",
+  "onHibernated", "onLoading", "onFail", "onCrash", "onOpenTab", "onShortcut", "onDownload", "onPermissionRequest",
+  "onPermissionCancel", "onGrabberItem", "onGrabberState", "onGrabberToast", "onRoundtableState", "downloadControl", "onZoomChanged", "toggleDevTools",
+];
+
+const DOMAIN_KEYS = Object.freeze({
+  tabs: TABS_KEYS,
+  search: SEARCH_KEYS,
+  library: LIBRARY_KEYS,
+  ai: AI_KEYS,
+  workspace: WORKSPACE_KEYS,
+  settings: SETTINGS_KEYS,
+  remaining: REMAINING_KEYS,
+});
+
+/** 旧平铺 API 全量清单（按域名顺序），用于门禁棘轮与 legacy 组装。 */
+const LEGACY_KEYS = Object.freeze(Object.values(DOMAIN_KEYS).flat());
+
+/**
+ * 把平铺 api 投影成 12 个顶层键：4 元信息 + 7 域 + legacy。
+ * legacy 保留一个稳定版本的旧平铺 API，迁移期间不删除任何键。
+ */
+function buildFacadeApi(flat) {
+  const api = {};
+  for (const key of META_KEYS) api[key] = flat[key];
+  for (const [domain, keys] of Object.entries(DOMAIN_KEYS)) {
+    const ns = {};
+    for (const key of keys) ns[key] = flat[key];
+    api[domain] = ns;
+  }
+  const legacy = {};
+  for (const key of LEGACY_KEYS) legacy[key] = flat[key];
+  api.legacy = legacy;
+  return api;
+}
 
 /**
  * 窗口序号（1 = 主窗口；2、3… 是 Ctrl+N 新建的）。
@@ -40,7 +147,13 @@ function on(channel, handler) {
   return () => ipcRenderer.removeListener(channel, wrapped);
 }
 
-contextBridge.exposeInMainWorld('omnibox', {
+/**
+ * 旧平铺 API 的完整定义。历史上这里直接 exposeInMainWorld（386 个顶层键），
+ * Task 10 起只作为 buildFacadeApi 的输入：顶层只暴露 4 元信息 + 7 域 + legacy。
+ * 保留这份平铺定义不是技术债，而是迁移期的稳定别名层：任何 UI / 真机脚本
+ * 仍可通过 legacy.foo() 调到完全相同的实现，回退时只需把末尾一行换回去。
+ */
+const flat = {
   /** 标记：UI 据此切换渲染载体 */
   isElectron: true,
   platform: process.platform,
@@ -78,8 +191,13 @@ contextBridge.exposeInMainWorld('omnibox', {
   // --- 布局 ---
   // 单一通道：UI 侧统一判断「哪些浮层需要让位」，这里只负责把结果（矩形 + 是否隐藏）转发给主进程。
   // bounds 用 CSS 像素 / DIP（与 WebContentsView.setBounds 同口径，不乘 devicePixelRatio）。
-  setLayout: (bounds, hidden) =>
-    ipcRenderer.send('stage:set-layout', { bounds, hidden: hidden === true }),
+  setLayout: (bounds, hidden, pinnedTabs) =>
+    ipcRenderer.send('stage:set-layout', {
+      bounds,
+      hidden: hidden === true,
+      // 置顶标签豁免休眠；走既有布局通道，不新增顶层 API
+      pinnedTabs: Array.isArray(pinnedTabs) ? pinnedTabs.map(String) : undefined,
+    }),
   state: (tabId) => ipcRenderer.invoke('nav:state', { tabId }),
 
   // --- 诊断 ---
@@ -197,6 +315,13 @@ contextBridge.exposeInMainWorld('omnibox', {
       on: typeof on === 'boolean' ? on : undefined,
     }),
   readerState: (tabId) => ipcRenderer.invoke('reader:state', { tabId: String(tabId || '') }),
+  // Task 9：多页对比只读「显式勾选」的页面，参数只含 tabId / url / 长度上限
+  extractTabContext: ({ tabId, expectedUrl, maxChars } = {}) =>
+    ipcRenderer.invoke('reader:tab-context', {
+      tabId: String(tabId || ''),
+      expectedUrl: String(expectedUrl || ''),
+      maxChars: Number(maxChars) || undefined,
+    }),
 
   // --- 主进程 → UI 事件 ---
   onSessionRestored: (h) => on('omnibox:session-restored', h),
@@ -269,7 +394,8 @@ contextBridge.exposeInMainWorld('omnibox', {
   // 新一轮 P0-B：置顶 / 分组 / 最近查看（渲染层只传 id 与开关，不碰绝对路径）
   aiGroupListApi: () => ipcRenderer.invoke('aichat:group-list'),
   aiGroupCreate: (name) => ipcRenderer.invoke('aichat:group-create', { name }),
-  aiGroupAction: (action, id, name) => ipcRenderer.invoke('aichat:group-action', { action, id, name }),
+  aiGroupAction: (action, id, name) =>
+    ipcRenderer.invoke('aichat:group-action', { action, id, name }),
   aiConvPin: (convId, pinned) => ipcRenderer.invoke('aichat:conv-pin', { convId, pinned }),
   aiConvGroup: (convId, groupId) => ipcRenderer.invoke('aichat:conv-group', { convId, groupId }),
   aiConvRead: (convId) => ipcRenderer.invoke('aichat:conv-read', { convId }),
@@ -300,13 +426,13 @@ contextBridge.exposeInMainWorld('omnibox', {
   aiChatArtifactReview: (convId, id, action, note) =>
     ipcRenderer.invoke('aichat:artifact-review', { convId, id, action, note }),
   // P3-A2：二进制产物文件动作，渲染层只传 artifactId
-  aiArtifactOpen: (convId, id) =>
-    ipcRenderer.invoke('aichat:artifact-open', { convId, id }),
+  aiArtifactOpen: (convId, id) => ipcRenderer.invoke('aichat:artifact-open', { convId, id }),
   aiArtifactOpenFolder: (convId, id) =>
     ipcRenderer.invoke('aichat:artifact-open-folder', { convId, id }),
   aiArtifactSaveFile: (convId, id) =>
     ipcRenderer.invoke('aichat:artifact-save-file', { convId, id }),
-  aiChatRollback: (turnIndex, convId) => ipcRenderer.invoke('aichat:rollback', { turnIndex, convId }),
+  aiChatRollback: (turnIndex, convId) =>
+    ipcRenderer.invoke('aichat:rollback', { turnIndex, convId }),
   aiChatCompact: (convId) => ipcRenderer.invoke('aichat:compact', { convId }),
   aiChatDistill: (payload) => ipcRenderer.invoke('aichat:distill', payload || {}),
   aiChatVoiceTranscribe: (payload) => ipcRenderer.invoke('aichat:voice-transcribe', payload || {}),
@@ -357,7 +483,21 @@ contextBridge.exposeInMainWorld('omnibox', {
   // docgen：把 AI 回答生成 md / docx / pdf，默认写工作空间；另存路径必须先经系统对话框
   aiChatDocExport: (payload) => ipcRenderer.invoke('aichat:doc-export', payload || {}),
   aiChatDocPickSave: (payload) => ipcRenderer.invoke('aichat:doc-pick-save', payload || {}),
+  // 网页截图 → 本地 3D 面板：只写 AI 工作空间，零出网（workspace 域）
+  model3dStatus: () => ipcRenderer.invoke('model3d:status'),
+  model3dExport: (payload) => ipcRenderer.invoke('model3d:export', payload || {}),
   onAiChatEvent: (h) => on('omnibox:aichat-event', h),
+  // --- Task 13：工作模式控制面（ai 域；主进程 work:* 全部经 registerUiHandler）---
+  workStart: (input) => ipcRenderer.invoke('work:start', input || {}),
+  workState: (runId) => ipcRenderer.invoke('work:state', { runId: String(runId || '') }),
+  workPause: (runId) => ipcRenderer.invoke('work:pause', { runId: String(runId || '') }),
+  workResume: (runId) => ipcRenderer.invoke('work:resume', { runId: String(runId || '') }),
+  workStop: (runId) => ipcRenderer.invoke('work:stop', { runId: String(runId || '') }),
+  workApprove: (input) => ipcRenderer.invoke('work:approve', input || {}),
+  workReject: (input) => ipcRenderer.invoke('work:reject', input || {}),
+  workRollback: (runId) => ipcRenderer.invoke('work:rollback', { runId: String(runId || '') }),
+  // 与 onAiChatEvent 共用同一事件流；渲染层只消费 work-event / work-approval / work-state / cli-confirm。
+  onWorkEvent: (h) => on('omnibox:aichat-event', h),
 
   // --- CLI-Anything P2：本机软件清单 + 写操作确认闸 ---
   cliState: () => ipcRenderer.invoke('cli:state'),
@@ -577,6 +717,13 @@ contextBridge.exposeInMainWorld('omnibox', {
 
   // --- S3 本地文献库（local-first，写操作需精确 confirmId） ---
   libraryList: (opts) => ipcRenderer.invoke('library:list', opts || {}),
+  // Task 9：本地论文 + 可选笔记全文检索；只读、零外发，includeNotes 必须显式打开
+  librarySearch: ({ query, includeNotes, limit } = {}) =>
+    ipcRenderer.invoke('library:search', {
+      query: String(query || '').slice(0, 120),
+      includeNotes: includeNotes === true,
+      limit: Number(limit) || undefined,
+    }),
   libraryAdd: (card, tags) => ipcRenderer.invoke('library:add', { card, tags }),
   libraryUpdate: (id, patch) => ipcRenderer.invoke('library:update', { id, patch }),
   libraryTagAdd: (id, tag) => ipcRenderer.invoke('library:tag-add', { id, tag }),
@@ -606,4 +753,7 @@ contextBridge.exposeInMainWorld('omnibox', {
   scholarGlossaryAdd: (term, translation) =>
     ipcRenderer.invoke('scholar:glossary-add', { term, translation }),
   scholarGlossaryRemove: (term) => ipcRenderer.invoke('scholar:glossary-remove', { term }),
-});
+};
+
+// Task 10：12 个顶层键 = 4 元信息 + 7 域 + legacy（旧平铺别名，只减不增）。
+contextBridge.exposeInMainWorld('omnibox', buildFacadeApi(flat));

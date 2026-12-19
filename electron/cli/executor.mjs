@@ -429,6 +429,7 @@ export function createCliExecutor({
             source: resolved.kind,
             origin: fromOrigin,
             turnId: String(opts?.turnId || "").slice(0, 80),
+            runId: String(opts?.runId || "").slice(0, 80),
             execTask,
             capability: decision.capability,
             level: decision.level,

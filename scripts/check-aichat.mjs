@@ -118,9 +118,17 @@ import {
   validateLocalSkillState,
 } from '../electron/aichat/local-skill-state.mjs';
 import { discoverLocalSkills, localSkillsPrompt } from '../electron/cli/local-skills.mjs';
-import { discoverPersonas, createPersonaStore, MAX_PERSONA_CHARS } from '../electron/aichat/persona.mjs';
+import {
+  discoverPersonas,
+  createPersonaStore,
+  MAX_PERSONA_CHARS,
+} from '../electron/aichat/persona.mjs';
 import { SLASH_COMMANDS, matchSlash, slashCatalog } from '../electron/aichat/slash-commands.mjs';
-import { createProjectContext, PROJECT_TEXT_EXT, MAX_PROJECT_CHARS } from '../electron/aichat/project-context.mjs';
+import {
+  createProjectContext,
+  PROJECT_TEXT_EXT,
+  MAX_PROJECT_CHARS,
+} from '../electron/aichat/project-context.mjs';
 import {
   createConversationStore,
   screenTurnText,
@@ -137,7 +145,12 @@ import {
 } from '../electron/aichat/task-pack.mjs';
 import { createFileArtifactRegistry } from '../electron/aichat/file-artifacts.mjs';
 import { renderRichHtml, MAX_RICH_INPUT } from '../electron/roundtable/rich-preview.mjs';
-import { createChatSearch, MAX_QUERY_CHARS, MAX_PER_SOURCE, MAX_RESULTS } from '../electron/aichat/search.mjs';
+import {
+  createChatSearch,
+  MAX_QUERY_CHARS,
+  MAX_PER_SOURCE,
+  MAX_RESULTS,
+} from '../electron/aichat/search.mjs';
 import {
   validGroupName,
   isUnread,
@@ -185,6 +198,7 @@ import {
 } from '../electron/memory/store.mjs';
 import { openDatabase } from '../electron/roundtable/sqlite.mjs';
 import { createCliGate } from '../electron/cli/gate.mjs';
+import { assertMainLineLimit } from './main-line-budget.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -379,13 +393,17 @@ await acheck('P1-D 普通对话暂停：流式 delta 暂存、done 不提前落�
         try {
           res.writeHead(200, { 'Content-Type': 'text/event-stream' });
           // 第一段立即吐；第二段等测试脚本 pause 后再吐，模拟「用户看到一半按下暂停」
-          res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: '前半' } }] }) + '\n\n');
+          res.write(
+            'data: ' + JSON.stringify({ choices: [{ delta: { content: '前半' } }] }) + '\n\n',
+          );
           secondGate.then(() => {
             res.write(
               'data: ' + JSON.stringify({ choices: [{ delta: { content: '后半' } }] }) + '\n\n',
             );
             res.write(
-              'data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + '\n\n',
+              'data: ' +
+                JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) +
+                '\n\n',
             );
             res.write('data: [DONE]\n\n');
             res.end();
@@ -412,21 +430,29 @@ await acheck('P1-D 普通对话暂停：流式 delta 暂存、done 不提前落�
       releaseSecond();
       // 给第二段 delta 与回合收尾充分的调度时间
       await new Promise((r) => setTimeout(r, 120));
-      const visible = events.filter((e) => e.type === 'delta').map((e) => e.text).join('');
+      const visible = events
+        .filter((e) => e.type === 'delta')
+        .map((e) => e.text)
+        .join('');
       if (visible !== '前半') throw new Error('暂停期间不应向 UI 吐字，实际：' + visible);
       if (events.some((e) => e.type === 'done')) throw new Error('暂停期间 done 不应提前落地');
       if (!session.state().paused) throw new Error('暂停态未保持');
       // 恢复：暂存文字补发，随后 done 落地，且顺序正确
       const resumed = session.resume();
-      if (!resumed.ok || resumed.paused) throw new Error('resume 未生效：' + JSON.stringify(resumed));
+      if (!resumed.ok || resumed.paused)
+        throw new Error('resume 未生效：' + JSON.stringify(resumed));
       await new Promise((r) => setTimeout(r, 60));
-      const after = events.filter((e) => e.type === 'delta').map((e) => e.text).join('');
+      const after = events
+        .filter((e) => e.type === 'delta')
+        .map((e) => e.text)
+        .join('');
       if (after !== '前半后半') throw new Error('resume 后应按序补发暂存 delta，实际：' + after);
       const final = await Promise.race([
         sendP,
         new Promise((_, rej) => setTimeout(() => rej(new Error('resume 后回合卡死')), 1500)),
       ]);
-      if (!final?.ok || final.text !== '前半后半') throw new Error('终答不对：' + JSON.stringify(final));
+      if (!final?.ok || final.text !== '前半后半')
+        throw new Error('终答不对：' + JSON.stringify(final));
       if (!events.some((e) => e.type === 'done')) throw new Error('resume 后 done 应落地');
     },
   );
@@ -444,7 +470,9 @@ await acheck('P1-D 暂停中停止：暂存文字丢弃，回合正常收尾不�
       readJson(req, res, () => {
         try {
           res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-          res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: '保留' } }] }) + '\n\n');
+          res.write(
+            'data: ' + JSON.stringify({ choices: [{ delta: { content: '保留' } }] }) + '\n\n',
+          );
           secondGate.then(() => {
             res.write(
               'data: ' + JSON.stringify({ choices: [{ delta: { content: '丢弃' } }] }) + '\n\n',
@@ -527,7 +555,10 @@ await acheck('限流识别：HTTP 429 / 智谱 1305 可重试，1302 额度类�
   if (rateLimitKind(429, '{"code":1302,"message":"余额不足"}').kind !== 'quota')
     throw new Error('1302 应判为额度类');
   // P1-E：火山方舟 SetLimitExceeded（HTTP 429）是额度上限，不能误判成可重试
-  if (rateLimitKind(429, 'SetLimitExceeded: reached the set usage limit for the model').kind !== 'quota')
+  if (
+    rateLimitKind(429, 'SetLimitExceeded: reached the set usage limit for the model').kind !==
+    'quota'
+  )
     throw new Error('SetLimitExceeded 应判为额度类');
   if (rateLimitKind(429, 'set limit exceeded').kind !== 'quota')
     throw new Error('set limit exceeded（小写）应判为额度类');
@@ -629,9 +660,9 @@ await acheck('P1-E：火山方舟 SetLimitExceeded 判为额度类、不重试�
   await withMockServer(
     (_req, res) => {
       calls++;
-      res.writeHead(429).end(
-        '{"code":"SetLimitExceeded","message":"reached the set usage limit for the model"}',
-      );
+      res
+        .writeHead(429)
+        .end('{"code":"SetLimitExceeded","message":"reached the set usage limit for the model"}');
     },
     async (base) => {
       let msg = '';
@@ -647,7 +678,8 @@ await acheck('P1-E：火山方舟 SetLimitExceeded 判为额度类、不重试�
         msg = String(e?.message || e);
       }
       if (!msg.includes('额度')) throw new Error('SetLimitExceeded 提示不含额度：' + msg);
-      if (calls !== 1) throw new Error('SetLimitExceeded 额度类不应重试，实际请求 ' + calls + ' 次');
+      if (calls !== 1)
+        throw new Error('SetLimitExceeded 额度类不应重试，实际请求 ' + calls + ' 次');
     },
   );
   return true;
@@ -1321,7 +1353,12 @@ check('工作模式收尾：轮次上限后强制纯文字总结，停止信号�
   const s = read('electron/aichat/session.mjs');
   has(s, 'let needSummary = false;');
   has(s, 'round < budget');
-  has(s, 'Number(cfg.maxToolRounds) || (workspacePossible && workEnabled ? 10 : MAX_TOOL_ROUNDS)');
+  has(
+    s,
+    'const explicitRoundLimit = Number(cfg.maxToolRounds) > 0 ? Number(cfg.maxToolRounds) : 0;',
+  );
+  has(s, 'const legacyBudget = workspacePossible && workEnabled ? 10 : MAX_TOOL_ROUNDS;');
+  has(s, 'explicitRoundLimit || (reasoningEnabled ? reasoningProfile.budgetRounds : legacyBudget)');
   has(s, 'signal, // 用户点「停止」时真正中断在途 HTTP 请求');
   has(s, 'messages.push({ role: "user", content: summaryPrompt })');
   has(s, 'if (!finalText) finalText = "已完成操作，但没有生成文字总结。"');
@@ -1498,7 +1535,7 @@ check('aichat/wire.mjs / app.js：按窗口隔离会话与事件回发', () => {
   has(wire, 'disposeWindow:');
   if (/sendToUI/.test(wire)) throw new Error('wire 仍直接 sendToUI：事件会串到活动窗口');
   const app = read('app.js');
-  has(app, 'Number(ev.windowId) !== Number(window.omnibox.windowId)');
+  has(app, 'Number(ev.windowId) !== Number(omni.windowId)');
   return true;
 });
 
@@ -2219,7 +2256,7 @@ check('W3 静态契约：文档打开通道走信任校验 / 只传 artifactId',
   if (!/"aichat:artifact-open",\s*\n\s*uiHandler\(/.test(wire))
     throw new Error('artifact-open 必须包在 uiHandler 里');
   const pre = read('electron/preload.cjs');
-  has(pre, "aiArtifactOpen: (convId, id) =>");
+  has(pre, 'aiArtifactOpen: (convId, id) =>');
   return true;
 });
 
@@ -2233,11 +2270,9 @@ check('P8 纯模块：reasoning 解析 / 脱敏摘要 / 按 turn 落盘与只读
   if (reasoningDeltaOf({}) !== '') throw new Error('空块应为空串');
   if (reasoningDigest('sk-' + 'a'.repeat(20) + ' 密钥') !== '')
     throw new Error('含密钥的推理必须整段丢弃');
-  if (safeClip('password=12345678') !== '[已脱敏]')
-    throw new Error('含口令的元数据必须脱敏');
+  if (safeClip('password=12345678') !== '[已脱敏]') throw new Error('含口令的元数据必须脱敏');
   const long = '推'.repeat(9000);
-  if (reasoningDigest(long).length > MAX_REASONING_CHARS)
-    throw new Error('推理正文必须硬截断');
+  if (reasoningDigest(long).length > MAX_REASONING_CHARS) throw new Error('推理正文必须硬截断');
   if (reasoningDigest(long).length < 7000)
     throw new Error('W1 推理应放开到全文级（上限 8000），不应仍是摘要长度');
   const dir = mkdtempSync(join(tmpdir(), 'mb-proc-'));
@@ -2247,11 +2282,18 @@ check('P8 纯模块：reasoning 解析 / 脱敏摘要 / 按 turn 落盘与只读
       turnId: 't1',
       status: 'done',
       plan: ['第一步', '第二步'],
-      steps: [{
-        tool: 'web_search', round: 1, ms: 120, ok: true, code: 'OK', chars: 900,
-        argText: '{"q":"今天天气"}',
-        resultText: '北京晴 25 度',
-      }],
+      steps: [
+        {
+          tool: 'web_search',
+          round: 1,
+          ms: 120,
+          ok: true,
+          code: 'OK',
+          chars: 900,
+          argText: '{"q":"今天天气"}',
+          resultText: '北京晴 25 度',
+        },
+      ],
       reasoning: '这是一段推理摘要',
       artifactIds: ['a1'],
       answerChars: 640,
@@ -2264,7 +2306,10 @@ check('P8 纯模块：reasoning 解析 / 脱敏摘要 / 按 turn 落盘与只读
     if (got.steps[0].argText !== '{"q":"今天天气"}' || got.steps[0].resultText !== '北京晴 25 度')
       throw new Error('W1 正文未落盘：' + JSON.stringify(got.steps[0]));
     // 正文里的密钥必须整段脱敏
-    pl.record('c1', { ...entry, steps: [{ ...entry.steps[0], resultText: 'token=abcdefghijklmnop' }] });
+    pl.record('c1', {
+      ...entry,
+      steps: [{ ...entry.steps[0], resultText: 'token=abcdefghijklmnop' }],
+    });
     const scrubbed = pl.list('c1').turns[0].steps[0].resultText;
     if (scrubbed !== '[已脱敏]') throw new Error('W1 正文密钥未脱敏：' + scrubbed);
     pl.record('c1', entry); // 恢复，供后续覆盖断言
@@ -2276,7 +2321,9 @@ check('P8 纯模块：reasoning 解析 / 脱敏摘要 / 按 turn 落盘与只读
     pl.removeConv('c1');
     if (pl.list('c1').turns.length !== 0) throw new Error('删除未生效');
   } finally {
-    try { rmSync(dir, { recursive: true, force: true }); } catch {}
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {}
   }
   return true;
 });
@@ -2287,7 +2334,7 @@ await acheck('P7 编辑器实测：全文本 / 冲突检测 / 备份 / 写回 / 
     const target = join(dir, 'draft.txt');
     const outside = join(dir, 'outside.txt');
     // 故意超过 96 KB：引用通道会拒绝，编辑器通道必须完整读到
-    const longText = ('第 1 行 · 本地编辑测试\n').repeat(6000);
+    const longText = '第 1 行 · 本地编辑测试\n'.repeat(6000);
     writeFileSync(target, longText, 'utf8');
     writeFileSync(outside, '白名单外文件');
     const handlers = new Map();
@@ -2460,7 +2507,8 @@ check('wire.mjs / preload.cjs / app.js：@ 引用 IPC 与渲染层接线齐全',
   ])
     has(local, `"${ch}"`);
   has(wire, 'registerLocalFiles');
-  has(wire, 'refs });'); // send 把 refs 透传给会话
+  // send 把 refs 与 P5 的单次推理档位一起透传给会话，不绑定 prettier 排版。
+  hasRe(wire, /return s\.send\(\{[\s\S]{0,240}refs,\s*reasoningLevel,/);
   const pre = read('electron/preload.cjs');
   for (const m of ['aiChatLocalList', 'aiChatLocalPick', 'aiChatLocalRead', 'aiChatLocalRemove'])
     has(pre, m);
@@ -2584,8 +2632,8 @@ check('S10 检索质量：同义词 / 命中原因 / 指引契约', () => {
   has(src, '按返回的 score 与 why（命中原因');
   has(src, '缓存: ["cache"]');
   has(src, '脚本: ["scripts"]');
-  const session = read('electron/aichat/session.mjs');
-  has(session, '结果含 score 与 why 命中原因');
+  const toolDefs = read('electron/aichat/tool-definitions.mjs');
+  has(toolDefs, '结果含 score 与 why 命中原因');
   return true;
 });
 
@@ -2931,8 +2979,8 @@ check('P2 插件 UI：设置分区 + 状态条插件数 + 确认卡来源标签 
   has(app, 'AI 工作模式 · 插件');
   has(app, 'function renderCliPluginList');
   has(app, 'void renderCliPluginList()');
-  has(app, 'window.omnibox.cliPlugins()');
-  has(app, 'window.omnibox.cliPluginToggle');
+  has(app, 'omni.cliPlugins()');
+  has(app, 'omni.cliPluginToggle');
   has(app, "pluginCount ? ' · ' + pluginCount + ' 个插件'");
   has(app, "entry.source === 'plugin'");
   has(app, 'ai-confirm__source');
@@ -2950,9 +2998,9 @@ check('P3 MCP UI：设置分区 + 显式连接表单 + 状态条 MCP 数 + 来�
   has(app, 'AI 工作模式 · MCP');
   has(app, 'function renderCliMcpList');
   has(app, 'void renderCliMcpList()');
-  has(app, 'window.omnibox.cliMcpList()');
-  has(app, 'window.omnibox.cliMcpConnect');
-  has(app, 'window.omnibox.cliMcpAdd');
+  has(app, 'omni.cliMcpList()');
+  has(app, 'omni.cliMcpConnect');
+  has(app, 'omni.cliMcpAdd');
   has(app, "entry.source === 'mcp'");
   has(app, "'MCP'");
   has(app, '个 MCP');
@@ -2970,12 +3018,12 @@ check('P5 安全加固 UI：设置安全分区 + 回滚按钮 + 审计容器 + �
   has(app, 'AI 工作模式 · 安全');
   has(app, 'function renderCliSecurity');
   has(app, 'void renderCliSecurity()');
-  has(app, 'window.omnibox.cliSecurityState()');
-  has(app, 'window.omnibox.cliRollback()');
-  has(app, 'window.omnibox.cliRestore(');
-  has(app, 'window.omnibox.cliAudit(');
-  has(app, 'window.omnibox.cliAuditClear()');
-  has(app, 'window.omnibox.cliRestoreRequest()');
+  has(app, 'omni.cliSecurityState()');
+  has(app, 'omni.cliRollback()');
+  has(app, 'omni.cliRestore(');
+  has(app, 'omni.cliAudit(');
+  has(app, 'omni.cliAuditClear()');
+  has(app, 'omni.cliRestoreRequest()');
   has(app, "cliRollback('read-only')");
   has(app, 'cliRestoreRequest');
   has(app, 'cliRollbackBtn');
@@ -3012,12 +3060,12 @@ check('右下角扩展中心：标志按钮 + 连接/调用/配置面板 + 工�
   has(app, "aiExtTab === 'install'");
   has(app, 'data-ext="dep-install"');
   has(app, 'data-ext="mcp-add"');
-  has(app, 'window.omnibox.cliMcpAdd(raw)');
+  has(app, 'omni.cliMcpAdd(raw)');
   has(css, '.ai-ext-tabs');
   has(css, '.ai-ext-tab.on');
-  has(app, 'window.omnibox.cliToolList()');
-  has(app, 'window.omnibox.cliToolCall(');
-  has(app, 'window.omnibox.cliToolResult(');
+  has(app, 'omni.cliToolList()');
+  has(app, 'omni.cliToolCall(');
+  has(app, 'omni.cliToolResult(');
   has(css, '.ai-ext-panel');
   has(css, '.ai-ext-btn');
   has(pre, 'cliToolList: ()');
@@ -3042,11 +3090,11 @@ check('阶段3 记忆 UI：折叠区按钮 + 审阅/添加/删除/清空 + 纯 a
   has(app, 'data-mem="clear"');
   has(app, 'aiMemoryClearArmed'); // 清空二次确认
   // UI 只调 aiChatMemory*，不碰对话正文 / 不自己拼 IPC
-  has(app, 'window.omnibox.aiChatMemoryList()');
-  has(app, 'window.omnibox.aiChatMemoryStats()');
-  has(app, 'window.omnibox.aiChatMemoryAdd(');
-  has(app, 'window.omnibox.aiChatMemoryRemove(');
-  has(app, 'window.omnibox.aiChatMemoryClear()');
+  has(app, 'omni.aiChatMemoryList()');
+  has(app, 'omni.aiChatMemoryStats()');
+  has(app, 'omni.aiChatMemoryAdd(');
+  has(app, 'omni.aiChatMemoryRemove(');
+  has(app, 'omni.aiChatMemoryClear()');
   // 面板渲染函数体内不得调用发送动作（纯审阅）
   const fn = app.slice(
     app.indexOf('async function renderAiMemoryPanel'),
@@ -3076,12 +3124,12 @@ check('阶段4 定时任务 UI：折叠区 + 审阅/添加/启停/立即运行/�
   has(app, 'data-auto="remove" data-id="');
   has(app, 'aiAutoRemoveArmed'); // 删除二次确认
   // UI 只调 automation*；不自己拼 IPC、不碰确认闸/对话发送
-  has(app, 'window.omnibox.automationList()');
-  has(app, 'window.omnibox.automationStats()');
-  has(app, 'window.omnibox.automationAdd({');
-  has(app, 'window.omnibox.automationToggle(id,');
-  has(app, 'window.omnibox.automationRun(id)');
-  has(app, 'window.omnibox.automationRemove(id)');
+  has(app, 'omni.automationList()');
+  has(app, 'omni.automationStats()');
+  has(app, 'omni.automationAdd({');
+  has(app, 'omni.automationToggle(id,');
+  has(app, 'omni.automationRun(id)');
+  has(app, 'omni.automationRemove(id)');
   const start = app.indexOf('/* 阶段4 本地定时任务折叠区');
   const end = app.indexOf('function bindAiExtOutside', start);
   if (start < 0 || end < 0) throw new Error('找不到定时任务面板代码段');
@@ -3126,7 +3174,7 @@ check('内置插件 UI：设置分区 + 右下角内置工具 + 依赖状态 + �
   const wire = read('electron/aichat/wire.mjs');
   has(app, 'cliBundledList');
   has(app, 'function renderCliBundledList');
-  has(app, 'window.omnibox.cliBundledList()');
+  has(app, 'omni.cliBundledList()');
   has(app, '依赖未安装');
   has(app, '内置插件');
   has(app, 'cat.bundled');
@@ -3145,8 +3193,8 @@ check('依赖安装 UI：设置页状态/安装按钮 + 右下角扩展面板一
   const pre = readFileSync(join(ROOT, 'electron', 'preload.cjs'), 'utf8');
   has(app, 'id="cliDepsList"');
   has(app, 'async function renderCliDeps()');
-  has(app, 'window.omnibox.cliDepsState()');
-  has(app, 'window.omnibox.cliDepsInstall(id)');
+  has(app, 'omni.cliDepsState()');
+  has(app, 'omni.cliDepsInstall(id)');
   has(app, 'data-ext="dep-install"');
   has(app, "act === 'dep-install'");
   has(wire, '"cli:deps-state"');
@@ -3375,9 +3423,8 @@ check('阶段3 接线：session 注入点 / wire IPC / preload API / main.mjs �
   has(pre, 'aiChatMemoryRemove:');
   has(store, 'openDatabase'); // 复用 roundtable/sqlite.mjs 适配层
   has(store, '零外发'); // 设计纪律落在注释里
-  // 行数棘轮：记忆模块独立成文件，main.mjs 不因阶段3 增行
-  const mainLines = read('electron/main.mjs').split('\n').length;
-  if (mainLines >= 6157) throw new Error('main.mjs 行数超限：' + mainLines);
+  // 行数棘轮：记忆模块独立成文件；主进程预算统一读唯一真相源。
+  assertMainLineLimit(read('electron/main.mjs').split('\n').length);
   return true;
 });
 
@@ -3605,11 +3652,11 @@ check('阶段5 记忆 UI：更正 / TTL / 试召回 / 导入导出 / 清理 + �
     'data-mem="export"',
     'data-mem="import"',
     'data-mem="purge"',
-    'window.omnibox.aiChatMemorySupersede(',
-    'window.omnibox.aiChatMemoryRecall(',
-    'window.omnibox.aiChatMemoryExport(',
-    'window.omnibox.aiChatMemoryImport(',
-    'window.omnibox.aiChatMemoryPurgeExpired(',
+    'omni.aiChatMemorySupersede(',
+    'omni.aiChatMemoryRecall(',
+    'omni.aiChatMemoryExport(',
+    'omni.aiChatMemoryImport(',
+    'omni.aiChatMemoryPurgeExpired(',
   ]) {
     has(app, needle);
   }
@@ -3738,8 +3785,7 @@ check('阶段6 接线：wire 四个 IPC / 本地清单路径 / 门面热切换 /
   );
   if (/ipcRenderer|cliToolCall|session\.send|gate\.confirm|target\s*:|preset\s*:/.test(fn))
     throw new Error('技能包面板不得碰 IPC / 对话 / 闸，也不得下发 target / preset');
-  const mainLines = read('electron/main.mjs').split('\n').length;
-  if (mainLines >= 6157) throw new Error('main.mjs 行数超限：' + mainLines);
+  assertMainLineLimit(read('electron/main.mjs').split('\n').length);
   return true;
 });
 
@@ -4161,7 +4207,8 @@ await acheck('S12b 引用编号：搜索 [n] 贯通回灌，来源事件只带�
   has(session, 'const webReady =');
   has(session, 'WEB_SUFFIX');
   has(session, 'type: "sources"');
-  has(session, 'call.name === "web_fetch"');
+  const dispatch = read('electron/aichat/tool-dispatch.mjs');
+  has(dispatch, 'name === "web_fetch"');
   const app = read('app.js');
   has(app, "ev.type === 'sources'");
   has(app, 'renderCitedText(');
@@ -4300,8 +4347,8 @@ await acheck('S12c 引擎表：百度走移动版、DDG 下线、360 顶替第�
   });
   if (rejected.ok || rejected.code !== 'ENGINE_NOT_ALLOWED' || calls !== 0)
     throw new Error('DDG 应被拒且零请求：' + JSON.stringify(rejected));
-  const sessionSrc = read('electron/aichat/session.mjs');
-  if (sessionSrc.includes('duckduckgo') || !sessionSrc.includes('"so360"'))
+  const toolDefs = read('electron/aichat/tool-definitions.mjs');
+  if (toolDefs.includes('duckduckgo') || !toolDefs.includes('"so360"'))
     throw new Error('工具 schema 的引擎枚举未同步');
   return true;
 });
@@ -4708,8 +4755,7 @@ check('S10 接线：会话回退 / 历史整段替换 / IPC / 预加载 / UI 回
   has(app, "kind: t.role === 'user' ? 'user' : 'ai'");
   const css = read('app.css');
   has(css, '.ai-log .ai-rollback-btn');
-  const mainLines = read('electron/main.mjs').split('\n').length;
-  if (mainLines >= 6157) throw new Error('main.mjs 行数超限：' + mainLines);
+  assertMainLineLimit(read('electron/main.mjs').split('\n').length);
   return true;
 });
 
@@ -4733,8 +4779,7 @@ check('S10b 接线：轮次标识贯通补丁/闸/执行器，文件台账与 UI
   const app = read('app.js');
   has(app, 'ai-file-change');
   has(app, '恢复受控文件');
-  const mainLines = read('electron/main.mjs').split('\n').length;
-  if (mainLines >= 6157) throw new Error('main.mjs 行数超限：' + mainLines);
+  assertMainLineLimit(read('electron/main.mjs').split('\n').length);
   return true;
 });
 
@@ -4787,8 +4832,7 @@ check('V1 接线：语音/操作栏/追问/光晕/转场四组增强全部就位
   has(css, '.ai-morph-ghost');
   has(css, '.ai-thinking-dot');
   has(css, '.ai-hero__topics button');
-  const mainLines = read('electron/main.mjs').split('\n').length;
-  if (mainLines >= 6157) throw new Error('main.mjs 行数超限：' + mainLines);
+  assertMainLineLimit(read('electron/main.mjs').split('\n').length);
   return true;
 });
 
@@ -4821,8 +4865,7 @@ check('V2 语音完善接线：A 可靠性 + B 常驻 worker + C 录音体验全
   has(app, 's.silenceMs >= 2200');
   has(app, 'NotAllowedError');
   has(app, '正在听… 停顿 2 秒自动转写');
-  const mainLines = read('electron/main.mjs').split('\n').length;
-  if (mainLines >= 6157) throw new Error('main.mjs 行数超限：' + mainLines);
+  assertMainLineLimit(read('electron/main.mjs').split('\n').length);
   return true;
 });
 
@@ -5265,116 +5308,125 @@ check('S9 指纹与空指标：参数指纹稳定且不含密钥原文，空指�
   return true;
 });
 
-await acheck('W1 端到端：tool_trace 字段齐全、正文放开但密钥脱敏，task_stats 与返回值一致', async () => {
-  const events = [];
-  let handlerError = null;
-  let requestCount = 0;
-  await withMockServer(
-    (req, res) => {
-      readJson(req, res, (parsed) => {
-        try {
-          requestCount += 1;
-          const sys = String(parsed.messages?.find((m) => m.role === 'system')?.content || '');
-          if (requestCount === 1) {
-            if (!sys.includes('【操作预算】')) throw new Error('每轮 system 缺预算提示');
-            sseReply(res, [
-              {
-                choices: [
-                  {
-                    delta: {
-                      tool_calls: [
-                        {
-                          index: 0,
-                          id: 's1',
-                          function: {
-                            name: 'workspace_read',
-                            arguments: JSON.stringify({ path: 'doc.md', offset: 0, limit: 3600 }),
+await acheck(
+  'W1 端到端：tool_trace 字段齐全、正文放开但密钥脱敏，task_stats 与返回值一致',
+  async () => {
+    const events = [];
+    let handlerError = null;
+    let requestCount = 0;
+    await withMockServer(
+      (req, res) => {
+        readJson(req, res, (parsed) => {
+          try {
+            requestCount += 1;
+            const sys = String(parsed.messages?.find((m) => m.role === 'system')?.content || '');
+            if (requestCount === 1) {
+              if (!sys.includes('【操作预算】')) throw new Error('每轮 system 缺预算提示');
+              sseReply(res, [
+                {
+                  choices: [
+                    {
+                      delta: {
+                        tool_calls: [
+                          {
+                            index: 0,
+                            id: 's1',
+                            function: {
+                              name: 'workspace_read',
+                              arguments: JSON.stringify({ path: 'doc.md', offset: 0, limit: 3600 }),
+                            },
                           },
-                        },
-                      ],
+                        ],
+                      },
                     },
-                  },
-                ],
-              },
-              { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
-            ]);
-          } else {
-            sseReply(res, [{ choices: [{ delta: { content: '结论' } }] }]);
+                  ],
+                },
+                { choices: [{ delta: {}, finish_reason: 'tool_calls' }] },
+              ]);
+            } else {
+              sseReply(res, [{ choices: [{ delta: { content: '结论' } }] }]);
+            }
+          } catch (e) {
+            handlerError = e;
+            res.writeHead(500).end('handler: ' + (e?.message || e));
           }
-        } catch (e) {
-          handlerError = e;
-          res.writeHead(500).end('handler: ' + (e?.message || e));
+        });
+      },
+      async (base) => {
+        const session = createAiChatSession({
+          config: () => ({ endpoint: base, model: 'm', apiKey: '', maxToolRounds: 3 }),
+          activeWc: () => null,
+          runAction: async () => ({}),
+          workspaceInfo: () => ({
+            workspace: { path: 'D:/virtual', files: 1, bytes: 12, truncated: false, indexedAt: 1 },
+          }),
+          workspacePrompt: () => '【本机工作空间】按需读取指引',
+          workspaceRead: async ({ path }) => ({
+            ok: true,
+            path,
+            offset: 0,
+            text: '普通文件正文_' + '中'.repeat(40),
+            chars: 52,
+            totalChars: 52,
+            hasMore: false,
+          }),
+          onEvent: (ev) => events.push(ev),
+        });
+        session.setWorkEnabled(true);
+        const r = await session.send({ text: '读 doc.md', withPage: false });
+        if (!r.ok || r.text !== '结论') throw new Error('会话未正常完成：' + JSON.stringify(r));
+        const trace = events.find((e) => e.type === 'tool_trace');
+        if (!trace) throw new Error('缺 tool_trace 事件');
+        for (const k of [
+          'round',
+          'budget',
+          'tool',
+          'argHash',
+          'ms',
+          'source',
+          'cached',
+          'ok',
+          'code',
+          'chars',
+        ]) {
+          if (!(k in trace)) throw new Error('tool_trace 缺字段 ' + k);
         }
-      });
-    },
-    async (base) => {
-      const session = createAiChatSession({
-        config: () => ({ endpoint: base, model: 'm', apiKey: '', maxToolRounds: 3 }),
-        activeWc: () => null,
-        runAction: async () => ({}),
-        workspaceInfo: () => ({
-          workspace: { path: 'D:/virtual', files: 1, bytes: 12, truncated: false, indexedAt: 1 },
-        }),
-        workspacePrompt: () => '【本机工作空间】按需读取指引',
-        workspaceRead: async ({ path }) => ({
-          ok: true,
-          path,
-          offset: 0,
-          text: '普通文件正文_' + '中'.repeat(40),
-          chars: 52,
-          totalChars: 52,
-          hasMore: false,
-        }),
-        onEvent: (ev) => events.push(ev),
-      });
-      session.setWorkEnabled(true);
-      const r = await session.send({ text: '读 doc.md', withPage: false });
-      if (!r.ok || r.text !== '结论') throw new Error('会话未正常完成：' + JSON.stringify(r));
-      const trace = events.find((e) => e.type === 'tool_trace');
-      if (!trace) throw new Error('缺 tool_trace 事件');
-      for (const k of [
-        'round',
-        'budget',
-        'tool',
-        'argHash',
-        'ms',
-        'source',
-        'cached',
-        'ok',
-        'code',
-        'chars',
-      ]) {
-        if (!(k in trace)) throw new Error('tool_trace 缺字段 ' + k);
-      }
-      if (trace.tool !== 'workspace_read' || trace.target !== 'doc.md')
-        throw new Error('工具名/目标不对：' + JSON.stringify(trace));
-      if (trace.budget !== 3 || trace.round !== 1 || !trace.ok || trace.code !== 'OK')
-        throw new Error('轨迹指标不对：' + JSON.stringify(trace));
-      // W1：正文走 process_detail 旁路（不进 tool_trace 事件流，S9 哨兵继续有效）
-      if ('argText' in trace || 'resultText' in trace)
-        throw new Error('tool_trace 不应含正文（必须走 process_detail 旁路）：' + JSON.stringify(trace));
-      const detail = events.find((e) => e.type === 'process_detail' && e.seq === trace.seq);
-      if (!detail || !detail.argText || !detail.resultText)
-        throw new Error('缺 process_detail 正文旁路或 seq 未对齐：' + JSON.stringify(events.filter((e) => e.type === 'process_detail')));
-      if (!detail.argText.includes('doc.md')) throw new Error('argText 应含参数原文：' + detail.argText);
-      if (!detail.resultText.includes('普通文件正文'))
-        throw new Error('resultText 应含结果正文：' + detail.resultText);
-      if (trace.argHash.includes('doc.md')) throw new Error('argHash 应是哈希而非路径原文');
-      const statsEv = events.filter((e) => e.type === 'task_stats').at(-1);
-      if (!statsEv || statsEv.tools !== 1 || statsEv.endReason !== 'done')
-        throw new Error('task_stats 不对：' + JSON.stringify(statsEv));
-      if (r.stats.tools !== statsEv.tools || r.stats.rounds !== statsEv.rounds)
-        throw new Error('send 返回值与 task_stats 不一致');
-      if (session.state().taskStats.tools !== 1) throw new Error('state 未暴露任务指标');
-      session.clear();
-      const cleared = events.filter((e) => e.type === 'task_stats').at(-1);
-      if (cleared.tools !== 0 || session.state().taskStats.tools !== 0)
-        throw new Error('clear 未重置任务指标');
-    },
-  );
-  if (handlerError) throw handlerError;
-  return true;
-});
+        if (trace.tool !== 'workspace_read' || trace.target !== 'doc.md')
+          throw new Error('工具名/目标不对：' + JSON.stringify(trace));
+        if (trace.budget !== 3 || trace.round !== 1 || !trace.ok || trace.code !== 'OK')
+          throw new Error('轨迹指标不对：' + JSON.stringify(trace));
+        // W1：正文走 process_detail 旁路（不进 tool_trace 事件流，S9 哨兵继续有效）
+        if ('argText' in trace || 'resultText' in trace)
+          throw new Error(
+            'tool_trace 不应含正文（必须走 process_detail 旁路）：' + JSON.stringify(trace),
+          );
+        const detail = events.find((e) => e.type === 'process_detail' && e.seq === trace.seq);
+        if (!detail || !detail.argText || !detail.resultText)
+          throw new Error(
+            '缺 process_detail 正文旁路或 seq 未对齐：' +
+              JSON.stringify(events.filter((e) => e.type === 'process_detail')),
+          );
+        if (!detail.argText.includes('doc.md'))
+          throw new Error('argText 应含参数原文：' + detail.argText);
+        if (!detail.resultText.includes('普通文件正文'))
+          throw new Error('resultText 应含结果正文：' + detail.resultText);
+        if (trace.argHash.includes('doc.md')) throw new Error('argHash 应是哈希而非路径原文');
+        const statsEv = events.filter((e) => e.type === 'task_stats').at(-1);
+        if (!statsEv || statsEv.tools !== 1 || statsEv.endReason !== 'done')
+          throw new Error('task_stats 不对：' + JSON.stringify(statsEv));
+        if (r.stats.tools !== statsEv.tools || r.stats.rounds !== statsEv.rounds)
+          throw new Error('send 返回值与 task_stats 不一致');
+        if (session.state().taskStats.tools !== 1) throw new Error('state 未暴露任务指标');
+        session.clear();
+        const cleared = events.filter((e) => e.type === 'task_stats').at(-1);
+        if (cleared.tools !== 0 || session.state().taskStats.tools !== 0)
+          throw new Error('clear 未重置任务指标');
+      },
+    );
+    if (handlerError) throw handlerError;
+    return true;
+  },
+);
 
 // ==================== P2-A：档位持久化与失败冷却 ====================
 check('P2-A 纯函数：markCooldowns 打标不重排，全冷却 fail-open', () => {
@@ -5417,7 +5469,10 @@ await acheck('P2-A 端到端：冷却档被跳过、startIndex 仍指向原链�
   let hitA = 0;
   let hitC = 0;
   await withMockServer(
-    (_req, res) => { hitA++; res.writeHead(503).end('{"message":"down"}'); },
+    (_req, res) => {
+      hitA++;
+      res.writeHead(503).end('{"message":"down"}');
+    },
     async (a) => {
       await withMockServer(
         (req, res) => {
@@ -5495,11 +5550,14 @@ check('P1-B 风险分级：写类命中风险词才进闸，只读动作不判',
 
 check('P1-B 接线：风险闸复用同一确认闸，批准后才执行浏览器动作', () => {
   const session = read('electron/aichat/session.mjs');
-  if (!session.includes('deps.browserActionGate')) throw new Error('session 未接风险闸');
-  if (!session.includes('classifyBrowserRisk(call.name')) throw new Error('未做风险判定');
+  const dispatch = read('electron/aichat/tool-dispatch.mjs');
+  if (!dispatch.includes('deps.browserActionGate')) throw new Error('dispatcher 未接风险闸');
+  if (!dispatch.includes('classifyBrowserRisk(name, args)')) throw new Error('未做风险判定');
+  if (!session.includes('createToolDispatcher')) throw new Error('session 未使用共享分发器');
   const wire = read('electron/aichat/wire.mjs');
   if (!wire.includes('browserActionGate:')) throw new Error('wire 未注入风险闸');
-  if (!wire.includes('cliGate.submit({\n              browserAction:')) throw new Error('未投同一确认闸');
+  if (!wire.includes('cliGate.submit({\n              browserAction:'))
+    throw new Error('未投同一确认闸');
   if (!wire.includes('if (task?.browserAction)')) throw new Error('闸 run 未放行浏览器动作');
   if (!wire.includes('return runAction(action, params, { turnId: task.turnId })'))
     throw new Error('批准后才调用动作层');
@@ -5608,19 +5666,17 @@ check('P4-A 接线：gate 暴露 waitTerminal，wire 投递后等待终态，ses
     throw new Error('browserActionGate 未等待终态');
   if (!wire.includes('confirmed:')) throw new Error('wire 未回灌 confirmed 判定');
   // 只检查 browserActionGate 函数体：从标记到 workFinalCheck 之间不应再有 pending 当终态
-  const bag = wire.slice(
-    wire.indexOf('browserActionGate:'),
-    wire.indexOf('workFinalCheck:'),
-  );
+  const bag = wire.slice(wire.indexOf('browserActionGate:'), wire.indexOf('workFinalCheck:'));
   if (bag.includes('pending: true')) throw new Error('browserActionGate 仍把 pending 当终态返回');
 
   const session = read('electron/aichat/session.mjs');
+  const dispatch = read('electron/aichat/tool-dispatch.mjs');
   for (const f of ['code', 'msg', 'confirmed', 'note']) {
     if (!new RegExp(`click: \\[[^\\]]*${f}`).test(session))
       throw new Error('click 结果白名单缺 ' + f);
   }
-  if (!session.includes('return await deps.browserActionGate'))
-    throw new Error('session 未 await 闸结果');
+  if (!dispatch.includes('return await deps.browserActionGate'))
+    throw new Error('dispatcher 未 await 闸结果');
 });
 
 // ==================== P4-D：pause 不解除闸等待，stop(abort) 解除 ====================
@@ -5663,8 +5719,7 @@ check('P4-D 接线：session 传 abort signal，pause 不解除，abort 丢弃 p
   const wire = read('electron/aichat/wire.mjs');
   if (!wire.includes('cliGate.waitTerminal(submitted.id, 330000, signal || null)'))
     throw new Error('wire 未把 signal 传给 waitTerminal');
-  if (!wire.includes('terminal.code === "ABORTED"'))
-    throw new Error('abort 未丢弃 pending');
+  if (!wire.includes('terminal.code === "ABORTED"')) throw new Error('abort 未丢弃 pending');
 });
 
 // ==================== P4-B：确认卡片分来源措辞 ====================
@@ -5674,12 +5729,10 @@ check('P4-B 确认卡片：浏览器写动作显示「网页操作」而非「�
     app.indexOf("if (entry.kind === 'confirm')"),
     app.indexOf("if (entry.kind === 'notice' || entry.kind === 'error')"),
   );
-  if (!confirmRow.includes("entry.source === 'browser'"))
-    throw new Error('未区分 browser 来源');
+  if (!confirmRow.includes("entry.source === 'browser'")) throw new Error('未区分 browser 来源');
   if (!confirmRow.includes("isBrowser ? '网页操作' : '本机命令'"))
     throw new Error('browser 卡片仍显示「本机命令」');
-  if (!confirmRow.includes("'高风险网页操作'"))
-    throw new Error('browser 卡片缺专属能力标签');
+  if (!confirmRow.includes("'高风险网页操作'")) throw new Error('browser 卡片缺专属能力标签');
 });
 
 // ==================== P4-C：plan 步骤进度推进 ====================
@@ -5687,18 +5740,17 @@ check('P4-C 接线：session 推进 plan-progress，UI 高亮当前/完成/失�
   const session = read('electron/aichat/session.mjs');
   if (!session.includes('function advancePlan')) throw new Error('session 未实现 advancePlan');
   if (!session.includes('type: "plan-progress"')) throw new Error('未推 plan-progress 事件');
-  if ((session.match(/advancePlan\(ok\)/g) || []).length < 1)
-    throw new Error('成功分支未推进进度');
-  if (!session.includes("if (call.name !== \"plan\") advancePlan(false)"))
+  if ((session.match(/advancePlan\(ok\)/g) || []).length < 1) throw new Error('成功分支未推进进度');
+  if (!session.includes('if (call.name !== "plan") advancePlan(false)'))
     throw new Error('失败分支未推进进度');
   if (!session.includes('planState = { steps: [], index: 0 }; // P4-C'))
     throw new Error('回合开始未重置计划进度');
 
   const app = read('app.js');
   if (!app.includes("ev.type === 'plan-progress'")) throw new Error('UI 未处理 plan-progress');
-  if (!app.includes('li.className = \'is-current\'')) throw new Error('当前步未高亮');
-  if (!app.includes('li.className = \'is-done\'')) throw new Error('完成步未打勾');
-  if (!app.includes('li.className = \'is-fail\'')) throw new Error('失败步未标红');
+  if (!app.includes("li.className = 'is-current'")) throw new Error('当前步未高亮');
+  if (!app.includes("li.className = 'is-done'")) throw new Error('完成步未打勾');
+  if (!app.includes("li.className = 'is-fail'")) throw new Error('失败步未标红');
 });
 
 // ==================== P4-F：版本漂移防复发 ====================
@@ -5706,8 +5758,7 @@ check('P4-F build 出包后检测 version-meta 未提交并告警（不自动 gi
   const build = read('scripts/build.mjs');
   if (!build.includes("git', ['diff', '--quiet', 'HEAD', '--', rel]"))
     throw new Error('build 未检测 version-meta 未提交改动');
-  if (!build.includes('请务必随包一并 commit'))
-    throw new Error('build 未给出提交告警');
+  if (!build.includes('请务必随包一并 commit')) throw new Error('build 未给出提交告警');
   if (/git\s*',\s*\['add'/.test(build.slice(build.indexOf('P4-F'), build.indexOf('P4-F') + 900)))
     throw new Error('build 不应自动 git add（外部动作由用户决定）');
   // 真相源本身仍被跟踪（未被 gitignore 误伤）
@@ -5777,11 +5828,28 @@ check('P0-A list 过滤：状态 / 分组 / 标题搜索与无参数全量并存
   store.setTaskGroup('a', '论文');
   store.setTaskGroup('c', '论文');
   if (store.list().length !== 3) throw new Error('无参数应返回全量');
-  if (store.list({ status: 'running' }).map((x) => x.id).join() !== 'a')
+  if (
+    store
+      .list({ status: 'running' })
+      .map((x) => x.id)
+      .join() !== 'a'
+  )
     throw new Error('状态过滤错误');
-  if (store.list({ group: '论文' }).map((x) => x.id).sort().join() !== 'a,c')
+  if (
+    store
+      .list({ group: '论文' })
+      .map((x) => x.id)
+      .sort()
+      .join() !== 'a,c'
+  )
     throw new Error('分组过滤错误');
-  if (store.list({ q: '报告' }).map((x) => x.id).join() !== 'a') throw new Error('搜索错误');
+  if (
+    store
+      .list({ q: '报告' })
+      .map((x) => x.id)
+      .join() !== 'a'
+  )
+    throw new Error('搜索错误');
   store.close();
 });
 
@@ -5864,7 +5932,10 @@ check('P0-A 归档：running 拒绝，停止后可归档且历史仍可回放', 
     },
     factory: ({ onEvent }) => {
       feed = onEvent;
-      return { state: () => ({ running, messageCount: 0, workEnabled: false }), transcript: () => [{ role: 'user', text: '留档' }] };
+      return {
+        state: () => ({ running, messageCount: 0, workEnabled: false }),
+        transcript: () => [{ role: 'user', text: '留档' }],
+      };
     },
   });
   const id = set.active().id;
@@ -5907,7 +5978,13 @@ check('P0-B 桥接：record 带 convId 归属，返回 artifactId / pending / v1
       list: () => [],
     },
   });
-  const r = bridge.record({ convId: 'c1', title: '报告', kind: 'report', content: '正文', source: 'doc_save' });
+  const r = bridge.record({
+    convId: 'c1',
+    title: '报告',
+    kind: 'report',
+    content: '正文',
+    source: 'doc_save',
+  });
   if (!r.ok || r.artifactId !== 'a1' || r.status !== 'pending' || r.version !== 1)
     throw new Error('record 返回契约错误');
   if (captured.taskId !== 'c1' || captured.by !== 'aichat' || captured.content !== '正文')
@@ -6021,7 +6098,10 @@ check('P0-B 静态接线：docSave / patch / preload / UI / main 惰性引用全
     throw new Error('产物面板未做互斥');
   if (!app.includes("ev.type === 'artifact'")) throw new Error('UI 未处理产物事件');
   const main = read('electron/main.mjs');
-  if (!main.includes('artifacts: () => wbArtifacts?.artifacts') || !main.includes('wbArtifacts = setupWorkbench'))
+  if (
+    !main.includes('artifacts: () => wbArtifacts?.artifacts') ||
+    !main.includes('wbArtifacts = setupWorkbench')
+  )
     throw new Error('main 未做惰性产物区引用（须解包 setupWorkbench 返回的 .artifacts）');
   // L5 根因回归：artifact-bridge.zone() 要求传入对象自带 .add；
   // main 必须传 setupWorkbench().artifacts 本身，不能传 {artifacts,trace,review} 包装对象。
@@ -6033,8 +6113,12 @@ check('P0-A 迁移幂等：第二次打开不会重复加列或改写状态', ()
   const dir = mkdtempSync(join(tmpdir(), 'p0-idem-'));
   const file = join(dir, 'conv.db');
   const db = openDatabase(file);
-  db.exec('CREATE TABLE convs (id TEXT PRIMARY KEY, title TEXT, createdAt INTEGER, updatedAt INTEGER, workEnabled INTEGER, turnCount INTEGER)');
-  db.exec('CREATE TABLE turns (convId TEXT, seq INTEGER, role TEXT, text TEXT, PRIMARY KEY(convId, seq))');
+  db.exec(
+    'CREATE TABLE convs (id TEXT PRIMARY KEY, title TEXT, createdAt INTEGER, updatedAt INTEGER, workEnabled INTEGER, turnCount INTEGER)',
+  );
+  db.exec(
+    'CREATE TABLE turns (convId TEXT, seq INTEGER, role TEXT, text TEXT, PRIMARY KEY(convId, seq))',
+  );
   db.prepare('INSERT INTO convs VALUES (?,?,?,?,?,?)').run('a', 'A', 1, 1, 0, 0);
   db.close();
   const one = createConversationStore({ file });
@@ -6065,7 +6149,8 @@ check('P0-A tags 有界：最多 6 个、每个最多 20 字且去空白', () =>
   const long = '  ' + '标'.repeat(30) + '  ';
   const r = store.setTags('a', [long, long, long, long, long, long, long, long]);
   if (r.tags.length !== 6) throw new Error('tags 未截断到 6 个');
-  if (r.tags[0].length !== 20 || r.tags[0] !== '标'.repeat(20)) throw new Error('单 tag 未截断到 20 字');
+  if (r.tags[0].length !== 20 || r.tags[0] !== '标'.repeat(20))
+    throw new Error('单 tag 未截断到 20 字');
   store.close();
 });
 
@@ -6143,11 +6228,13 @@ const p1Dir = mkdtempSync(join(tmpdir(), 'minibrowser-p1-'));
 check('P1-A1：本地技能 create → 重扫可读 → update → remove 全链路', () => {
   const store = createLocalSkillStore({ dir: join(p1Dir, 'skills') });
   const c = store.create({ name: '演示技能', description: '只读说明', body: '一段提示词' });
-  if (!c.ok || !/^[a-z][a-z0-9_-]{1,47}$/.test(c.id)) throw new Error('create 失败：' + JSON.stringify(c));
+  if (!c.ok || !/^[a-z][a-z0-9_-]{1,47}$/.test(c.id))
+    throw new Error('create 失败：' + JSON.stringify(c));
   if (store.create({ name: '演示技能', description: '', body: '' }).code !== 'ID_EXISTS')
     throw new Error('重复 id 未被拒绝');
   const found = discoverLocalSkills({ dirs: [join(p1Dir, 'skills')] });
-  if (found.skills.length !== 1 || found.skills[0].id !== c.id) throw new Error('发现侧读不到新建技能');
+  if (found.skills.length !== 1 || found.skills[0].id !== c.id)
+    throw new Error('发现侧读不到新建技能');
   if (!store.update(c.id, { name: '演示技能', description: '新版说明', body: '新正文' }).ok)
     throw new Error('update 失败');
   const again = discoverLocalSkills({ dirs: [join(p1Dir, 'skills')] });
@@ -6191,7 +6278,10 @@ check('P1-A1：符号链接越界的 SKILL.md 被 realpath 拒绝（写入侧 + 
 check('P1-A1：用户级开关默认启用、停用后不进提示词；坏清单 fail-closed', () => {
   const file = join(p1Dir, 'local-state.json');
   const st = createLocalSkillState({ file });
-  const skills = [{ id: 'alpha', name: 'A', description: '' }, { id: 'beta', name: 'B', description: '' }];
+  const skills = [
+    { id: 'alpha', name: 'A', description: '' },
+    { id: 'beta', name: 'B', description: '' },
+  ];
   if (!st.isEnabled('alpha') || !st.isEnabled('beta')) throw new Error('默认应全启用');
   const r = st.setEnabled('alpha', false);
   if (!r.ok) throw new Error('setEnabled 失败');
@@ -6205,9 +6295,12 @@ check('P1-A1：用户级开关默认启用、停用后不进提示词；坏清�
 });
 
 check('P1-A1：validateLocalSkillState 拒绝非法字段 / 非法 id / 重复 id', () => {
-  if (validateLocalSkillState({ version: 1, disabled: [], evil: 1 }).ok) throw new Error('非法字段未拒');
-  if (validateLocalSkillState({ version: 1, disabled: ['../x'] }).ok) throw new Error('非法 id 未拒');
-  if (validateLocalSkillState({ version: 1, disabled: ['a', 'a'] }).ok) throw new Error('重复 id 未拒');
+  if (validateLocalSkillState({ version: 1, disabled: [], evil: 1 }).ok)
+    throw new Error('非法字段未拒');
+  if (validateLocalSkillState({ version: 1, disabled: ['../x'] }).ok)
+    throw new Error('非法 id 未拒');
+  if (validateLocalSkillState({ version: 1, disabled: ['a', 'a'] }).ok)
+    throw new Error('重复 id 未拒');
 });
 
 check('P1-A2：专家发现 + 选择状态 + hash 可追踪 + 正文不进 UI', () => {
@@ -6225,7 +6318,8 @@ check('P1-A2：专家发现 + 选择状态 + hash 可追踪 + 正文不进 UI', 
   if (!view.personas[0].hash) throw new Error('缺少 hash');
   if (!store.setActive(id).ok) throw new Error('setActive 失败');
   const prompt = store.prompt();
-  if (!prompt.includes('审稿人') || !prompt.includes('不授权任何工具')) throw new Error('注入文本格式错');
+  if (!prompt.includes('审稿人') || !prompt.includes('不授权任何工具'))
+    throw new Error('注入文本格式错');
   if (prompt.length > MAX_PERSONA_CHARS + 100) throw new Error('注入超长');
   const h1 = store.state().personaHash;
   writeFileSync(join(dir, id, 'PERSONA.md'), '---\nname: 审稿人\n---\n\n换了正文，hash 必须变。');
@@ -6358,7 +6452,9 @@ check('P2-B 命令串字段直接拒绝，不进 store', () => {
 
 check('P2-B 合法 create 只透传白名单字段', () => {
   const r = shapeAutomationArgs('automation_create', {
-    name: '工作日检查', plugin: 'sys-check', cmd: 'system',
+    name: '工作日检查',
+    plugin: 'sys-check',
+    cmd: 'system',
     schedule: { kind: 'cron', expr: '0 9 * * 1-5', tz: 'Asia/Shanghai', missedPolicy: 'skip' },
     injected: 'ignore-me',
   });
@@ -6369,10 +6465,15 @@ check('P2-B 合法 create 只透传白名单字段', () => {
 });
 
 check('P2-B 非法技能引用 / 调度未知字段被拒', () => {
-  if (shapeAutomationArgs('automation_create', { plugin: 'Shell!!', cmd: 'x' }).code !== 'BAD_COMMAND_REF')
+  if (
+    shapeAutomationArgs('automation_create', { plugin: 'Shell!!', cmd: 'x' }).code !==
+    'BAD_COMMAND_REF'
+  )
     throw new Error('非法引用未拒');
   const r = shapeAutomationArgs('automation_create', {
-    plugin: 'sys', cmd: 'check', schedule: { kind: 'cron', expr: '* * * * *', shell: 'x' },
+    plugin: 'sys',
+    cmd: 'check',
+    schedule: { kind: 'cron', expr: '* * * * *', shell: 'x' },
   });
   if (r.code !== 'ARGS_REJECTED') throw new Error('调度未知字段未拒');
 });
@@ -6389,16 +6490,24 @@ check('P2-B pause/run/history 参数整形与钳制', () => {
 
 check('P2-B 结果投影不含 argv / cmdText / run 正文', () => {
   const r = projectAutomationResult('automation_create', {
-    ok: true, id: 'j1', job: { id: 'j1', name: 'N', argv: ['secret'], cmdText: 'shell x' },
+    ok: true,
+    id: 'j1',
+    job: { id: 'j1', name: 'N', argv: ['secret'], cmdText: 'shell x' },
     result: { text: 'run 正文不得回灌' },
   });
   const s = JSON.stringify(r);
-  if (s.includes('argv') || s.includes('cmdText') || s.includes('run 正文')) throw new Error('结果投影泄漏');
+  if (s.includes('argv') || s.includes('cmdText') || s.includes('run 正文'))
+    throw new Error('结果投影泄漏');
   if (r.job?.id !== 'j1') throw new Error('job 公开字段丢失');
 });
 
 check('P2-B automation_run 的 pending 原样保留，工具不确认', () => {
-  const r = projectAutomationResult('automation_run', { ok: false, status: 'pending', pending: true, code: 'PENDING' });
+  const r = projectAutomationResult('automation_run', {
+    ok: false,
+    status: 'pending',
+    pending: true,
+    code: 'PENDING',
+  });
   if (r.pending !== true || r.status !== 'pending') throw new Error('pending 被吞掉');
   if (r.ok !== false) throw new Error('pending 不应报成功');
 });
@@ -6408,27 +6517,45 @@ check('P2-B 通知默认关闭；missed / 重复 jobId+at 不通知', () => {
   try {
     const n = createNotifier({ file: join(dir, 'notify.json') });
     if (n.state().enabled !== false) throw new Error('通知默认应关闭');
-    if (shouldNotify({ kind: 'done', jobId: 'j1', at: 1, status: 'missed' })) throw new Error('missed 不应通知');
-    if (shouldNotify({ kind: 'pending', jobId: 'j1', at: 1 }, new Set([notifyKey({ jobId: 'j1', at: 1 })])))
+    if (shouldNotify({ kind: 'done', jobId: 'j1', at: 1, status: 'missed' }))
+      throw new Error('missed 不应通知');
+    if (
+      shouldNotify(
+        { kind: 'pending', jobId: 'j1', at: 1 },
+        new Set([notifyKey({ jobId: 'j1', at: 1 })]),
+      )
+    )
       throw new Error('重复运行不应再通知');
     const set = n.set(true);
     if (set.enabled !== true) throw new Error('显式开启失败');
-    if (!JSON.parse(readFileSync(join(dir, 'notify.json'), 'utf8')).enabled) throw new Error('开关未落盘');
+    if (!JSON.parse(readFileSync(join(dir, 'notify.json'), 'utf8')).enabled)
+      throw new Error('开关未落盘');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });
 
 check('P2-A goal 空 / 超长 → BAD_GOAL，不进闸', () => {
-  if (shapeDelegateArgs({ action: 'start', goal: '' }).code !== 'BAD_GOAL') throw new Error('空 goal 未拒');
-  if (shapeDelegateArgs({ action: 'start', goal: 'x'.repeat(MAX_DELEGATE_GOAL + 1) }).code !== 'BAD_GOAL')
+  if (shapeDelegateArgs({ action: 'start', goal: '' }).code !== 'BAD_GOAL')
+    throw new Error('空 goal 未拒');
+  if (
+    shapeDelegateArgs({ action: 'start', goal: 'x'.repeat(MAX_DELEGATE_GOAL + 1) }).code !==
+    'BAD_GOAL'
+  )
     throw new Error('超长 goal 未拒');
 });
 
 check('P2-A 委派参数只收 action/goal/runId/role/reason', () => {
   const r = shapeDelegateArgs({
-    action: 'start', goal: '做竞品分析', runId: 'r1', role: '研究员', reason: 'x',
-    endpoint: 'http://evil', apiKey: 'sk-xxx', path: 'C:/secret', command: 'rm -rf',
+    action: 'start',
+    goal: '做竞品分析',
+    runId: 'r1',
+    role: '研究员',
+    reason: 'x',
+    endpoint: 'http://evil',
+    apiKey: 'sk-xxx',
+    path: 'C:/secret',
+    command: 'rm -rf',
   });
   if (!r.ok) throw new Error('合法委派被拒');
   for (const k of ['endpoint', 'apiKey', 'path', 'command']) {
@@ -6444,29 +6571,35 @@ check('P2-A 未终态强制 PENDING，done/failed 明确终态', () => {
   if (done.ok !== true || done.code !== 'OK') throw new Error('done 未报成功');
   const failed = projectDelegateResult({ status: 'failed', ok: true });
   if (failed.ok !== false || !failed.code) throw new Error('failed 未报失败');
-  if (mapDelegateTerminal({ status: 'timeout' }).code !== 'TIMEOUT') throw new Error('timeout 映射错');
+  if (mapDelegateTerminal({ status: 'timeout' }).code !== 'TIMEOUT')
+    throw new Error('timeout 映射错');
 });
 
 check('P2-A 结果不回报告正文 / 绝对路径，summary 截 1000 字', () => {
   const r = projectDelegateResult({
-    status: 'done', ok: true, summary: 'x'.repeat(2000),
-    artifactIds: ['a1', 'a2'], reportPath: 'C:/secret/report.md',
+    status: 'done',
+    ok: true,
+    summary: 'x'.repeat(2000),
+    artifactIds: ['a1', 'a2'],
+    reportPath: 'C:/secret/report.md',
     audit: [{ text: '密钥 sk-xxx' }],
   });
   const s = JSON.stringify(r);
   if (s.length > 1600) throw new Error('summary 未截断');
-  if (s.includes('reportPath') || s.includes('sk-xxx') || s.includes('audit')) throw new Error('结果投影泄漏');
+  if (s.includes('reportPath') || s.includes('sk-xxx') || s.includes('audit'))
+    throw new Error('结果投影泄漏');
   if (!Array.isArray(r.artifactIds) || r.artifactIds.length !== 2) throw new Error('产物 id 丢失');
 });
 
 check('P2 接线：session 挂两个新工具，wire 惰性取 manager，main 有受控 API', () => {
   const session = readFileSync(join(ROOT, 'electron/aichat/session.mjs'), 'utf8');
+  const dispatch = readFileSync(join(ROOT, 'electron/aichat/tool-dispatch.mjs'), 'utf8');
   const wire = readFileSync(join(ROOT, 'electron/aichat/wire.mjs'), 'utf8');
   const main = readFileSync(join(ROOT, 'electron/main.mjs'), 'utf8');
   if (!session.includes('AUTOMATION_TOOL_DEFS') || !session.includes('DELEGATE_TOOL_DEF'))
     throw new Error('session 未挂工具定义');
-  if (!session.includes('shapeDelegateArgs') || !session.includes('projectAutomationResult'))
-    throw new Error('session 未整形/投影');
+  if (!dispatch.includes('shapeDelegateArgs') || !dispatch.includes('projectAutomationResult'))
+    throw new Error('dispatcher 未整形/投影');
   if (!wire.includes('delegateApi') || !wire.includes('aichat:delegate-stop'))
     throw new Error('wire 未接委派');
   if (!wire.includes('automationCall') || !wire.includes('aichat:notify-state'))
@@ -6492,28 +6625,50 @@ check('P3-B 任务包只带白名单字段，敏感消息整条跳过', () => {
         { role: 'assistant', text: 'password=abc12345' },
       ],
     },
-    artifacts: [{ id: 'af-1', title: '报告', kind: 'report', status: 'pending', version: 1, content: '正文', sourceLabel: 'doc_save' }],
+    artifacts: [
+      {
+        id: 'af-1',
+        title: '报告',
+        kind: 'report',
+        status: 'pending',
+        version: 1,
+        content: '正文',
+        sourceLabel: 'doc_save',
+      },
+    ],
   });
   const text = serializePack(pack).text;
   if (pack.skipped.turns !== 1) throw new Error('敏感消息未跳过');
-  if (text.includes('password=') || text.includes('af-1') || text.includes('正文') || text.includes('D:/secret'))
+  if (
+    text.includes('password=') ||
+    text.includes('af-1') ||
+    text.includes('正文') ||
+    text.includes('D:/secret')
+  )
     throw new Error('任务包泄漏路径 / 产物正文 / 敏感消息');
   const art = pack.artifacts[0];
-  for (const k of ['id', 'content', 'path']) if (Object.prototype.hasOwnProperty.call(art, k)) throw new Error('产物清单带禁止字段');
+  for (const k of ['id', 'content', 'path'])
+    if (Object.prototype.hasOwnProperty.call(art, k)) throw new Error('产物清单带禁止字段');
 });
 
 check('P3-B 任务包严格校验：magic/version/字段/角色/敏感串', () => {
-  const base = buildPack({ conv: { summary: { title: 'x' }, turns: [{ role: 'user', text: 'hi' }] } });
+  const base = buildPack({
+    conv: { summary: { title: 'x' }, turns: [{ role: 'user', text: 'hi' }] },
+  });
   if (parsePack(serializePack(base).text).ok !== true) throw new Error('合法包被拒');
-  if (parsePack(JSON.stringify({ ...base, magic: 'other' })).code !== 'BAD_MAGIC') throw new Error('magic 未拒');
-  if (parsePack(JSON.stringify({ ...base, version: 2 })).code !== 'BAD_VERSION') throw new Error('version 未拒');
-  if (parsePack(JSON.stringify({ ...base, id: 'c1' })).code !== 'BAD_PACK_FIELD') throw new Error('禁止字段未拒');
+  if (parsePack(JSON.stringify({ ...base, magic: 'other' })).code !== 'BAD_MAGIC')
+    throw new Error('magic 未拒');
+  if (parsePack(JSON.stringify({ ...base, version: 2 })).code !== 'BAD_VERSION')
+    throw new Error('version 未拒');
+  if (parsePack(JSON.stringify({ ...base, id: 'c1' })).code !== 'BAD_PACK_FIELD')
+    throw new Error('禁止字段未拒');
   const bad = JSON.parse(serializePack(base).text);
   bad.conversation.turns.push({ role: 'assistant', text: 'Bearer abcdefghijklmno' });
   if (parsePack(JSON.stringify(bad)).code !== 'SENSITIVE_PACK') throw new Error('敏感包未拒');
   bad.conversation.turns = [{ role: 'system', text: 'hi' }];
   if (parsePack(JSON.stringify(bad)).code !== 'BAD_ROLE') throw new Error('非法 role 未拒');
-  if (parsePack('x'.repeat(9 * 1024 * 1024)).code !== 'PACK_TOO_LARGE') throw new Error('超大包未拒');
+  if (parsePack('x'.repeat(9 * 1024 * 1024)).code !== 'PACK_TOO_LARGE')
+    throw new Error('超大包未拒');
 });
 
 check('P3-B 导入状态归一：运行态落回 planning', () => {
@@ -6533,20 +6688,30 @@ check('P3-B 导出投影与导入落库：新 id、新状态、不恢复工作�
     store.setStatus('c1', 'running');
     store.setWorkspaceRef('c1', join(dir, 'proj'));
     const sum = store.exportSummary('c1');
-    if (!sum || sum.workspaceName !== 'proj' || Object.prototype.hasOwnProperty.call(sum, 'workspaceRef'))
+    if (
+      !sum ||
+      sum.workspaceName !== 'proj' ||
+      Object.prototype.hasOwnProperty.call(sum, 'workspaceRef')
+    )
       throw new Error('导出投影含绝对路径或缺目录名');
     const pack = buildPack({ conv: { summary: sum, turns: store.get('c1').turns }, artifacts: [] });
     const parsed = parsePack(serializePack(pack).text);
     const set = createConversationSet({
       history: store,
       factory: ({ initialTurns = [] }) => ({
-        state: () => ({ running: false, workEnabled: false, messageCount: initialTurns.length, usage: { prompt: 0, completion: 0, calls: 0 } }),
+        state: () => ({
+          running: false,
+          workEnabled: false,
+          messageCount: initialTurns.length,
+          usage: { prompt: 0, completion: 0, calls: 0 },
+        }),
         transcript: () => initialTurns,
         stop() {},
       }),
     });
     const r = set.importConversation(parsed.value.conversation);
-    if (!r.ok || r.id === 'c1' || r.status !== 'planning') throw new Error('导入未生成新 id / 状态未归一');
+    if (!r.ok || r.id === 'c1' || r.status !== 'planning')
+      throw new Error('导入未生成新 id / 状态未归一');
     const again = store.get(r.id);
     if (!again || again.turns.length !== 1 || again.turns[0].text !== '原始问题')
       throw new Error('可见消息未恢复');
@@ -6576,13 +6741,26 @@ check('P3-A2 二进制产物登记表：归属校验 / 无 path 投影 / 文件�
     const target = join(dir, 'report.xlsx');
     writeFileSync(target, 'PK-mock');
     const reg = createFileArtifactRegistry({ userDataDir: dir });
-    if (reg.register({ artifactId: 'af-1', convId: 'c1', path: 'relative.xlsx' }).code !== 'BAD_RECORD')
+    if (
+      reg.register({ artifactId: 'af-1', convId: 'c1', path: 'relative.xlsx' }).code !==
+      'BAD_RECORD'
+    )
       throw new Error('相对路径未拒');
-    if (!reg.register({ artifactId: 'af-1', convId: 'c1', path: target, name: 'report.xlsx', mime: 'application/x', bytes: 7 }).ok)
+    if (
+      !reg.register({
+        artifactId: 'af-1',
+        convId: 'c1',
+        path: target,
+        name: 'report.xlsx',
+        mime: 'application/x',
+        bytes: 7,
+      }).ok
+    )
       throw new Error('登记失败');
     if (reg.resolve('af-1', 'c2').code !== 'NOT_FOUND') throw new Error('跨对话未拒');
     const meta = reg.publicMeta('af-1', 'c1');
-    if (!meta.ok || Object.prototype.hasOwnProperty.call(meta, 'path')) throw new Error('publicMeta 泄漏路径');
+    if (!meta.ok || Object.prototype.hasOwnProperty.call(meta, 'path'))
+      throw new Error('publicMeta 泄漏路径');
     const again = createFileArtifactRegistry({ userDataDir: dir });
     if (!again.resolve('af-1', 'c1').ok) throw new Error('重启后未恢复');
     rmSync(target, { force: true });
@@ -6605,16 +6783,28 @@ check('P3-A2 Office 摘要只回文本，不回路径或二进制', () => {
 check('P3-A2 接线：docgen 双格式、wire 文件动作、UI 只传 artifactId', () => {
   const wire = readFileSync(join(ROOT, 'electron/aichat/wire.mjs'), 'utf8');
   const session = readFileSync(join(ROOT, 'electron/aichat/session.mjs'), 'utf8');
+  const toolDefs = readFileSync(join(ROOT, 'electron/aichat/tool-definitions.mjs'), 'utf8');
   const service = readFileSync(join(ROOT, 'electron/aichat/docgen/service.mjs'), 'utf8');
   const preload = readFileSync(join(ROOT, 'electron/preload.cjs'), 'utf8');
   const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
-  for (const key of ['aichat:artifact-open-folder', 'aichat:artifact-save-file', 'attachBinaryFile', 'docArtifactProjection'])
+  for (const key of [
+    'aichat:artifact-open-folder',
+    'aichat:artifact-save-file',
+    'attachBinaryFile',
+    'docArtifactProjection',
+  ])
     if (!wire.includes(key)) throw new Error('wire 缺少 ' + key);
-  if (!service.includes('xlsx:') || !service.includes('pptx:')) throw new Error('service 未注册新格式');
-  if (!session.includes('"xlsx", "pptx"')) throw new Error('doc_save enum 未扩展');
+  if (!service.includes('xlsx:') || !service.includes('pptx:'))
+    throw new Error('service 未注册新格式');
+  if (!toolDefs.includes('"xlsx", "pptx"')) throw new Error('doc_save enum 未扩展');
   for (const key of ['aiArtifactOpenFolder', 'aiArtifactSaveFile'])
     if (!preload.includes(key)) throw new Error('preload 缺少 ' + key);
-  for (const key of ['aiBinaryArtifact', 'data-artifact-save-file', 'data-artifact-open-folder', '二进制产物 · 以下为文本摘要'])
+  for (const key of [
+    'aiBinaryArtifact',
+    'data-artifact-save-file',
+    'data-artifact-open-folder',
+    '二进制产物 · 以下为文本摘要',
+  ])
     if (!app.includes(key)) throw new Error('app 缺少 ' + key);
   if (!wire.includes('artifactId: ar?.artifactId || ""')) throw new Error('模型工具结果未投影');
 });
@@ -6670,7 +6860,9 @@ check('P0-A 纯模块：产物只出元数据不出正文，且高亮基于命�
     listConvs: () => [{ id: 'c1', title: '季度报告', updatedAt: 300 }],
     listArtifacts: () => ({
       ok: true,
-      items: [{ id: 'a1', title: '销售明细表', kind: 'csv', source: 'doc_save', status: 'pending' }],
+      items: [
+        { id: 'a1', title: '销售明细表', kind: 'csv', source: 'doc_save', status: 'pending' },
+      ],
     }),
   });
   const r = s.search({ q: '销售', scope: 'artifact' });
@@ -6688,16 +6880,24 @@ check('P0-A 纯模块：带 convId 只在该对话内检索', () => {
       { id: 'c1', title: '销售报告', updatedAt: 300 },
       { id: 'c2', title: '研发笔记', updatedAt: 200 },
     ],
-    historyFor: (id) => ({ ok: true, turns: [{ role: 'user', text: id === 'c1' ? '销售数据' : '研发进度' }] }),
+    historyFor: (id) => ({
+      ok: true,
+      turns: [{ role: 'user', text: id === 'c1' ? '销售数据' : '研发进度' }],
+    }),
   });
   const r = s.search({ q: '销售', convId: 'c2' });
   if (r.items.length !== 0) throw new Error('隔离失效，跨对话命中');
   const r2 = s.search({ q: '销售', convId: 'c1' });
-  if (r2.items.length < 1 || r2.items.some((x) => x.convId !== 'c1')) throw new Error('同对话命中错误');
+  if (r2.items.length < 1 || r2.items.some((x) => x.convId !== 'c1'))
+    throw new Error('同对话命中错误');
 });
 
 check('P0-A 纯模块：单源与总量硬上限，超出标记 truncated', () => {
-  const convs = Array.from({ length: 60 }, (_, i) => ({ id: 'c' + i, title: '销售任务' + i, updatedAt: i }));
+  const convs = Array.from({ length: 60 }, (_, i) => ({
+    id: 'c' + i,
+    title: '销售任务' + i,
+    updatedAt: i,
+  }));
   const s = createChatSearch({ listConvs: () => convs });
   const r = s.search({ q: '销售', limit: MAX_RESULTS });
   // 所有命中都在 conv 单一来源，受单源上限 MAX_PER_SOURCE 约束
@@ -6711,13 +6911,17 @@ check('P0-A 纯模块：单源与总量硬上限，超出标记 truncated', () =
 check('P0-A 纯模块：工作区只索引路径不含绝对路径、scope 过滤', () => {
   const s = createChatSearch({
     listConvs: () => [{ id: 'c1', title: '销售报告', updatedAt: 300 }],
-    filesForProject: () => [{ path: 'reports/销售数据.md', size: 100 }, { path: 'src/index.js', size: 50 }],
+    filesForProject: () => [
+      { path: 'reports/销售数据.md', size: 100 },
+      { path: 'src/index.js', size: 50 },
+    ],
   });
   const r = s.search({ q: '销售', scope: 'workspace' });
   if (r.items.length !== 1 || r.items[0].type !== 'workspace') throw new Error('工作区检索错误');
   if (r.items[0].fileType !== 'file') throw new Error('fileType 投影错误');
   const all = JSON.stringify(r);
-  if (all.includes('D:' + String.fromCharCode(92)) || all.includes('/home/')) throw new Error('泄漏绝对路径');
+  if (all.includes('D:' + String.fromCharCode(92)) || all.includes('/home/'))
+    throw new Error('泄漏绝对路径');
   const r2 = s.search({ q: '销售', scope: 'group' });
   if (r2.items.length !== 0) throw new Error('scope 过滤失效');
 });
@@ -6744,20 +6948,25 @@ check('P0-B 迁移：旧库 60 条加法 pinned/lastViewedAt 且 groups 表同�
   db.exec(
     'CREATE TABLE convs (id TEXT PRIMARY KEY, title TEXT, createdAt INTEGER, updatedAt INTEGER, workEnabled INTEGER, turnCount INTEGER, taskGroup TEXT)',
   );
-  db.exec('CREATE TABLE turns (convId TEXT, seq INTEGER, role TEXT, text TEXT, PRIMARY KEY(convId, seq))');
+  db.exec(
+    'CREATE TABLE turns (convId TEXT, seq INTEGER, role TEXT, text TEXT, PRIMARY KEY(convId, seq))',
+  );
   const ins = db.prepare(
     'INSERT INTO convs (id,title,createdAt,updatedAt,workEnabled,turnCount,taskGroup) VALUES (?,?,?,?,?,?,?)',
   );
-  for (let i = 0; i < 60; i += 1) ins.run('c' + i, '旧' + i, 1000 + i, 1000 + i, 0, 0, i < 20 ? '财务' : '');
+  for (let i = 0; i < 60; i += 1)
+    ins.run('c' + i, '旧' + i, 1000 + i, 1000 + i, 0, 0, i < 20 ? '财务' : '');
   db.close();
   const store = createConversationStore({ file });
   const rows = store.list();
   if (rows.length !== 60) throw new Error('迁移后对话数不对：' + rows.length);
   if (rows.some((r) => !('pinned' in r) || !('lastViewedAt' in r))) throw new Error('新字段未投影');
-  if (rows.some((r) => r.pinned !== false || r.lastViewedAt !== 0)) throw new Error('旧库默认值错误');
+  if (rows.some((r) => r.pinned !== false || r.lastViewedAt !== 0))
+    throw new Error('旧库默认值错误');
   const groups = store.listGroups();
   if (groups.length !== 1 || groups[0].id !== '财务') throw new Error('旧 taskGroup 未同名建组');
-  if (store.get('c0').turns.length !== 0 || store.get('c59').title !== '旧59') throw new Error('历史数据丢失');
+  if (store.get('c0').turns.length !== 0 || store.get('c59').title !== '旧59')
+    throw new Error('历史数据丢失');
   store.close();
   const again = createConversationStore({ file });
   if (again.listGroups().length !== 1) throw new Error('二次打开重复建组');
@@ -6770,7 +6979,8 @@ check('P0-B pinned 白名单：置顶写入与全局默认，非法 id 不改', 
   store.upsertConv({ id: 'a', title: 'A' });
   if (!store.setPinned('a', true).ok) throw new Error('置顶失败');
   if (store.list()[0].pinned !== true) throw new Error('置顶未投影');
-  if (!store.setPinned('a', false).ok || store.list()[0].pinned !== false) throw new Error('取消置顶失败');
+  if (!store.setPinned('a', false).ok || store.list()[0].pinned !== false)
+    throw new Error('取消置顶失败');
   if (store.setPinned('不存在', true).ok !== false) throw new Error('非法 id 应拒绝');
   if (store.list()[0].pinned !== false) throw new Error('拒绝操作改动了原值');
   store.close();
@@ -6792,16 +7002,22 @@ check('P0-B 分组 CRUD：同名建组 / 重命名同步 / 移除只解除归属
   if (!store.renameGroup('财务', '财务部').ok) throw new Error('重命名失败');
   if (store.get('a').taskGroup !== '财务部') throw new Error('重命名未同步对话归属');
   if (!store.removeGroup('财务部').ok) throw new Error('移除组失败');
-  if (store.get('a').taskGroup !== '' || store.get('a').title !== 'A') throw new Error('移除组误删对话');
-  if (!store.setGroupPinned('产品', true).ok || !store.listGroups()[0].pinned) throw new Error('分组置顶失败');
-  if (JSON.stringify(store.listGroups()).includes(String(join(dir, 'x')))) throw new Error('分组泄漏绝对路径');
+  if (store.get('a').taskGroup !== '' || store.get('a').title !== 'A')
+    throw new Error('移除组误删对话');
+  if (!store.setGroupPinned('产品', true).ok || !store.listGroups()[0].pinned)
+    throw new Error('分组置顶失败');
+  if (JSON.stringify(store.listGroups()).includes(String(join(dir, 'x'))))
+    throw new Error('分组泄漏绝对路径');
   store.close();
 });
 
 check('P0-B 纯函数：未读判定 / 状态标记 / archived 不聚合 / 名称校验', () => {
-  if (!isUnread({ status: 'done', updatedAt: 200, lastViewedAt: 100 })) throw new Error('未读判定失败');
-  if (isUnread({ status: 'done', updatedAt: 100, lastViewedAt: 100 })) throw new Error('已查看不应未读');
-  if (isUnread({ status: 'archived', updatedAt: 999, lastViewedAt: 0 })) throw new Error('归档不应未读');
+  if (!isUnread({ status: 'done', updatedAt: 200, lastViewedAt: 100 }))
+    throw new Error('未读判定失败');
+  if (isUnread({ status: 'done', updatedAt: 100, lastViewedAt: 100 }))
+    throw new Error('已查看不应未读');
+  if (isUnread({ status: 'archived', updatedAt: 999, lastViewedAt: 0 }))
+    throw new Error('归档不应未读');
   if (statusMark({ status: 'archived' }) !== null) throw new Error('归档不应有标记');
   const marked = aggregateStatus([
     { status: 'running' },
@@ -6811,23 +7027,58 @@ check('P0-B 纯函数：未读判定 / 状态标记 / archived 不聚合 / 名�
     { status: 'archived' },
   ]);
   if (marked !== 'confirm') throw new Error('聚合优先级错误：' + marked);
-  if (aggregateStatus([{ status: 'failed' }, { status: 'running' }]) !== 'failed') throw new Error('失败优先级错误');
-  if (validGroupName('  ok  ') !== 'ok' || validGroupName('a/b') || validGroupName('')) throw new Error('名称校验错误');
+  if (aggregateStatus([{ status: 'failed' }, { status: 'running' }]) !== 'failed')
+    throw new Error('失败优先级错误');
+  if (validGroupName('  ok  ') !== 'ok' || validGroupName('a/b') || validGroupName(''))
+    throw new Error('名称校验错误');
   if (validGroupName('一二三四五六七八九十'.repeat(5))) throw new Error('超长名称应拒绝');
 });
 
 check('P0-B 三段投影：置顶→最近→分组，孤儿分组归最近，收敛 count', () => {
   const convs = [
-    { id: 'a', title: 'A', pinned: true, taskGroup: '', updatedAt: 300, status: 'done', lastViewedAt: 0 },
-    { id: 'b', title: 'B', pinned: false, taskGroup: '财务', updatedAt: 200, status: 'waiting', lastViewedAt: 0 },
-    { id: 'c', title: 'C', pinned: false, taskGroup: '', updatedAt: 100, status: 'done', lastViewedAt: 100 },
-    { id: 'd', title: 'D', pinned: false, taskGroup: '幽灵组', updatedAt: 50, status: 'failed', lastViewedAt: 0 },
+    {
+      id: 'a',
+      title: 'A',
+      pinned: true,
+      taskGroup: '',
+      updatedAt: 300,
+      status: 'done',
+      lastViewedAt: 0,
+    },
+    {
+      id: 'b',
+      title: 'B',
+      pinned: false,
+      taskGroup: '财务',
+      updatedAt: 200,
+      status: 'waiting',
+      lastViewedAt: 0,
+    },
+    {
+      id: 'c',
+      title: 'C',
+      pinned: false,
+      taskGroup: '',
+      updatedAt: 100,
+      status: 'done',
+      lastViewedAt: 100,
+    },
+    {
+      id: 'd',
+      title: 'D',
+      pinned: false,
+      taskGroup: '幽灵组',
+      updatedAt: 50,
+      status: 'failed',
+      lastViewedAt: 0,
+    },
   ];
   const groups = [{ id: '财务', name: '财务', pinned: false, sortOrder: 0 }];
   const s = buildSections(convs, groups);
   if (s.pinned.items.map((x) => x.id).join() !== 'a') throw new Error('置顶段错误');
   if (s.recent.items.map((x) => x.id).join() !== 'c,d') throw new Error('最近段顺序/孤儿归组错误');
-  if (s.groups.length !== 1 || s.groups[0].id !== '财务' || s.groups[0].count !== 1) throw new Error('分组段错误');
+  if (s.groups.length !== 1 || s.groups[0].id !== '财务' || s.groups[0].count !== 1)
+    throw new Error('分组段错误');
   if (s.groups[0].aggregate !== 'confirm') throw new Error('分组聚合错误');
   if (s.pinned.aggregate !== 'unread') throw new Error('置顶聚合错误');
   if (buildSections(convs, [...groups, { id: '空组', name: '空组' }]).groups.length !== 1)
@@ -6848,19 +7099,27 @@ check('P0-B conversations：running 拒绝置顶/移动，标记已读清未读'
     setTags: () => ({ ok: true }),
     setPinned: (...a) => writes.push(['pin', ...a]),
     setLastViewedAt: (...a) => writes.push(['view', ...a]),
-    moveToGroup: (...a) => { writes.push(['move', ...a]); return { ok: true }; },
+    moveToGroup: (...a) => {
+      writes.push(['move', ...a]);
+      return { ok: true };
+    },
   };
   const set = createConversationSet({
     history,
-    factory: ({ onEvent }) => { feed = onEvent; return { state: () => ({ running, messageCount: 0 }), transcript: () => [] }; },
+    factory: ({ onEvent }) => {
+      feed = onEvent;
+      return { state: () => ({ running, messageCount: 0 }), transcript: () => [] };
+    },
   });
   const id = set.active().id;
   running = true;
   if (set.patch(id, { pinned: true }).ok !== false) throw new Error('running 应拒绝置顶');
   if (set.patch(id, { groupId: '财务' }).ok !== false) throw new Error('running 应拒绝移动');
   running = false;
-  if (!set.patch(id, { pinned: true, groupId: '财务' }).ok) throw new Error('停止后应允许置顶/移动');
-  if (set.brief()[0].pinned !== true || set.brief()[0].taskGroup !== '财务') throw new Error('brief 未投影新字段');
+  if (!set.patch(id, { pinned: true, groupId: '财务' }).ok)
+    throw new Error('停止后应允许置顶/移动');
+  if (set.brief()[0].pinned !== true || set.brief()[0].taskGroup !== '财务')
+    throw new Error('brief 未投影新字段');
   if (!writes.some((w) => w[0] === 'pin')) throw new Error('setPinned 未落盘');
   if (!writes.some((w) => w[0] === 'move')) throw new Error('moveToGroup 未落盘');
   if (!set.patch(id, { markRead: true }).ok) throw new Error('标记已读失败');
@@ -6876,12 +7135,17 @@ check('P0-B 任务包：导入新对话 pinned=0，不携带置顶状态', () =>
   store.setPinned('a', true);
   const summary = store.exportSummary('a');
   if (summary.pinned !== true) throw new Error('exportSummary 未带 pinned');
-  const pack = buildPack({ conv: { summary, turns: [{ role: 'user', text: ' hi ' }] }, artifacts: [] });
+  const pack = buildPack({
+    conv: { summary, turns: [{ role: 'user', text: ' hi ' }] },
+    artifacts: [],
+  });
   const parsed = parsePack(serializePack(pack).text);
   if (!parsed.ok) throw new Error('任务包往返失败');
   const imported = createConversationStore({ file: join(dir, 'imp.db') });
   const r = imported.importInto({
-    id: 'imp', title: parsed.value.conversation.title, status: parsed.value.conversation.status,
+    id: 'imp',
+    title: parsed.value.conversation.title,
+    status: parsed.value.conversation.status,
     turns: parsed.value.conversation.turns,
   });
   if (!r.ok || imported.list()[0].pinned !== false) throw new Error('导入不应带入置顶状态');
@@ -6894,30 +7158,64 @@ check('P0-B 接线：wire/preload/app 三段侧栏与分组动作齐全', () => 
   const preload = readFileSync(join(ROOT, 'electron/preload.cjs'), 'utf8');
   const app = readFileSync(join(ROOT, 'app.js'), 'utf8');
   const css = readFileSync(join(ROOT, 'app.css'), 'utf8');
-  for (const key of ['aichat:group-list', 'aichat:group-create', 'aichat:group-action', 'aichat:conv-pin', 'aichat:conv-group', 'aichat:conv-read'])
+  for (const key of [
+    'aichat:group-list',
+    'aichat:group-create',
+    'aichat:group-action',
+    'aichat:conv-pin',
+    'aichat:conv-group',
+    'aichat:conv-read',
+  ])
     if (!wire.includes('"' + key + '"')) throw new Error('wire 缺少 IPC：' + key);
   for (const key of ['aiGroupListApi', 'aiConvPin', 'aiConvGroup', 'aiConvRead', 'aiGroupAction'])
     if (!preload.includes(key)) throw new Error('preload 缺少薄方法：' + key);
-  for (const key of ['ai-task-pin', 'ai-task-group-head', 'data-ai-group', 'data-ai-pin', 'data-ai-group-action'])
+  for (const key of [
+    'ai-task-pin',
+    'ai-task-group-head',
+    'data-ai-group',
+    'data-ai-pin',
+    'data-ai-group-action',
+  ])
     if (!app.includes(key)) throw new Error('app 缺少三段侧栏标记：' + key);
   for (const key of ['.ai-task-section', '.ai-task-group-head', '.ai-task-mark'])
     if (!css.includes(key)) throw new Error('app.css 缺少三段样式：' + key);
 });
 
 check('L6 富预览：markdown 转白名单 HTML（标题/表格/代码块/列表）', () => {
-  const md = ['# 标题', '', '**粗** 与 `码`', '', '| A | B |', '|---|---|', '| 1 | 2 |', '', '```js', 'const x=1;', '```', '', '- 一', '- 二'].join('\n');
+  const md = [
+    '# 标题',
+    '',
+    '**粗** 与 `码`',
+    '',
+    '| A | B |',
+    '|---|---|',
+    '| 1 | 2 |',
+    '',
+    '```js',
+    'const x=1;',
+    '```',
+    '',
+    '- 一',
+    '- 二',
+  ].join('\n');
   const r = renderRichHtml(md);
-  if (!r.ok || !r.html.includes('<h1>') || !r.html.includes('<table>')) throw new Error('标题/表格未渲染');
-  if (!r.html.includes('<pre><code>') || !r.html.includes('<ul>')) throw new Error('代码块/列表未渲染');
+  if (!r.ok || !r.html.includes('<h1>') || !r.html.includes('<table>'))
+    throw new Error('标题/表格未渲染');
+  if (!r.html.includes('<pre><code>') || !r.html.includes('<ul>'))
+    throw new Error('代码块/列表未渲染');
   if (!r.html.includes('<strong>') || !r.html.includes('<code>')) throw new Error('行内样式未渲染');
 });
 
 check('L6 富预览安全：原文转义 + 危险链接/事件属性不落地', () => {
-  const r = renderRichHtml('# <script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))');
+  const r = renderRichHtml(
+    '# <script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n[x](javascript:alert(1))',
+  );
   if (r.html.includes('<script>') || r.html.includes('<img')) throw new Error('原文 HTML 未转义');
   // 原文里的 onerror 只会作为转义文本 &lt;img ... onerror=...&gt; 存在；
   // 断言的是「真实标签上带 on* 属性」而非文本子串。
-  const realTagsWithOn = r.html.match(/<(?:div|span|a|p|h\d|table|td|th|li|pre|code|blockquote)\b[^>]*\son\w+\s*=/gi);
+  const realTagsWithOn = r.html.match(
+    /<(?:div|span|a|p|h\d|table|td|th|li|pre|code|blockquote)\b[^>]*\son\w+\s*=/gi,
+  );
   if (realTagsWithOn) throw new Error('事件属性泄漏：' + realTagsWithOn.join(','));
   if (/href="javascript:/i.test(r.html)) throw new Error('危险链接未拦截');
   const safe = renderRichHtml('[ok](https://example.com)');
@@ -6927,39 +7225,68 @@ check('L6 富预览安全：原文转义 + 危险链接/事件属性不落地', 
 
 check('L6 接线：artifacts.preview 回 html/full，UI 富视图 + main 零改动', () => {
   const art = read('electron/roundtable/artifacts.mjs');
-  if (!art.includes('renderRichHtml as previewHtml') || !/\bhtml,/.test(art) || !/\bfull,/.test(art)) throw new Error('artifacts 未回富预览字段');
+  if (
+    !art.includes('renderRichHtml as previewHtml') ||
+    !/\bhtml,/.test(art) ||
+    !/\bfull,/.test(art)
+  )
+    throw new Error('artifacts 未回富预览字段');
   const app = read('app.js');
-  if (!app.includes('aiRichPreviewMode') || !app.includes('rich.innerHTML') || !app.includes("classList.add('ai-rich')")) throw new Error('UI 富视图未接线');
+  if (
+    !app.includes('aiRichPreviewMode') ||
+    !app.includes('rich.innerHTML') ||
+    !app.includes("classList.add('ai-rich')")
+  )
+    throw new Error('UI 富视图未接线');
   if (!app.includes("mode === 'rich' ? '原文' : '富文本'")) throw new Error('UI 缺原文/富文本切换');
   // 回归：doc_save 的 docx/md/pdf source 为裸 doc_save，必须算「有原文件」入口，
   // xlsx/pptx 才走纯摘要（plainOnly）——否则富预览拿到空 html 渲染成空白。
-  if (!/src === 'doc_save'/.test(app) || !/plainOnly/.test(app)) throw new Error('裸 doc_save 原文件入口 / xlsx-pptx 摘要分流缺失');
+  if (!/src === 'doc_save'/.test(app) || !/plainOnly/.test(app))
+    throw new Error('裸 doc_save 原文件入口 / xlsx-pptx 摘要分流缺失');
   const css = read('app.css');
-  if (!/\.ai-rich__doc table/.test(css) || !/\.ai-rich__doc pre/.test(css)) throw new Error('富预览排版样式缺失');
+  if (!/\.ai-rich__doc table/.test(css) || !/\.ai-rich__doc pre/.test(css))
+    throw new Error('富预览排版样式缺失');
   // main.mjs 行数棘轮：富预览不得新增主进程逻辑
   if (read('electron/main.mjs').includes('rich-preview')) throw new Error('富预览不应进 main.mjs');
 });
 
 check('L7 产物预览浮层：独立容器 + 让位登记 + 拖拽缩放记忆 + 关闭归位', () => {
   const html = read('index.html');
-  if (!html.includes('id="aiPreviewRoot"') || !html.includes('id="aiPreviewWin"') ||
-      !html.includes('id="aiPreviewResize"') || !html.includes('id="aiPreviewBody"'))
+  if (
+    !html.includes('id="aiPreviewRoot"') ||
+    !html.includes('id="aiPreviewWin"') ||
+    !html.includes('id="aiPreviewResize"') ||
+    !html.includes('id="aiPreviewBody"')
+  )
     throw new Error('浮层 DOM 容器缺失');
   // 必须独立于 modalRoot，否则会被权限提示/通用弹窗互相清空
   const rootIdx = html.indexOf('id="aiPreviewRoot"');
   const modalIdx = html.indexOf('id="modalRoot"');
-  if (rootIdx < 0 || modalIdx < 0 || Math.abs(rootIdx - modalIdx) < 20) throw new Error('浮层未独立于 modalRoot');
+  if (rootIdx < 0 || modalIdx < 0 || Math.abs(rootIdx - modalIdx) < 20)
+    throw new Error('浮层未独立于 modalRoot');
   const app = read('app.js');
-  for (const fn of ['openAiPreviewFloat', 'closeAiPreviewFloat', 'aiPreviewClampFrame',
-                    'aiPreviewSaveFrame', 'aiPreviewLoadFrame', 'aiPreviewResetFrame',
-                    'aiPreviewWireDragResize'])
+  for (const fn of [
+    'openAiPreviewFloat',
+    'closeAiPreviewFloat',
+    'aiPreviewClampFrame',
+    'aiPreviewSaveFrame',
+    'aiPreviewLoadFrame',
+    'aiPreviewResetFrame',
+    'aiPreviewWireDragResize',
+  ])
     if (!app.includes('function ' + fn)) throw new Error('缺浮层函数：' + fn);
-  if (!/previewOpen[\s\S]{0,80}aiPreviewRoot/.test(app)) throw new Error('浮层未登记进 contentLayoutNow 让位');
-  if (!app.includes("AI_PREVIEW_FRAME_KEY")) throw new Error('未记忆位置尺寸');
-  if ((app.match(/pointerdown/g) || []).length < 2 || !/pointerup/.test(app) || !/pointermove/.test(app))
+  if (!/previewOpen[\s\S]{0,80}aiPreviewRoot/.test(app))
+    throw new Error('浮层未登记进 contentLayoutNow 让位');
+  if (!app.includes('AI_PREVIEW_FRAME_KEY')) throw new Error('未记忆位置尺寸');
+  if (
+    (app.match(/pointerdown/g) || []).length < 2 ||
+    !/pointerup/.test(app) ||
+    !/pointermove/.test(app)
+  )
     throw new Error('拖拽/缩放未用 pointer 事件');
   // 关闭必须把预览节点归位，L6 探针/结果区仍可访问
-  if (!/aiPreviewReturnHost[\s\S]{0,400}appendChild\(pane\)/.test(app)) throw new Error('关闭未归位预览节点');
+  if (!/aiPreviewReturnHost[\s\S]{0,400}appendChild\(pane\)/.test(app))
+    throw new Error('关闭未归位预览节点');
   const css = read('app.css');
   if (!/\.ai-preview-root/.test(css) || !/\.ai-preview-win__resize/.test(css))
     throw new Error('浮层样式块缺失');
@@ -6968,9 +7295,15 @@ check('L7 产物预览浮层：独立容器 + 让位登记 + 拖拽缩放记忆 
 
 check('L8 浮层态产物面板可拖动 / 头部关闭接线', () => {
   const app = read('app.js');
-  for (const fn of ['aiArtifactFloatApply', 'aiArtifactFloatClamp', 'aiArtifactFloatLoad',
-                    'aiArtifactFloatSave', 'aiArtifactFloatReset', 'closeAiArtifactFloat',
-                    'aiArtifactWireFloat'])
+  for (const fn of [
+    'aiArtifactFloatApply',
+    'aiArtifactFloatClamp',
+    'aiArtifactFloatLoad',
+    'aiArtifactFloatSave',
+    'aiArtifactFloatReset',
+    'closeAiArtifactFloat',
+    'aiArtifactWireFloat',
+  ])
     if (!app.includes('function ' + fn)) throw new Error('缺 L8 函数：' + fn);
   if (!app.includes('AI_ARTIFACT_FLOAT_KEY')) throw new Error('未记忆产物面板位置');
   if (!/data-ai-artifact-float-close/.test(app)) throw new Error('头部缺 × 关闭按钮');

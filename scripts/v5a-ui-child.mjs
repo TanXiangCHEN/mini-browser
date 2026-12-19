@@ -25,10 +25,12 @@ const evidence = {
   at: new Date().toISOString(),
   root: ROOT,
   userData: UD,
-  calls: { ai: 0, library: 0 },
+  calls: { ai: 0, library: 0, librarySearch: 0, tabContext: 0 },
+  compareReadIds: [],
   aiMode: 'success',
   checks: {},
 };
+let releaseDelayedAi = null;
 
 const CONV = {
   id: 'v5a-c1',
@@ -99,6 +101,11 @@ reg('aichat:search', (_event, { q } = {}) => {
   evidence.calls.ai += 1;
   if (evidence.aiMode === 'no-session') return { ok: false, code: 'NO_SESSION' };
   if (evidence.aiMode === 'hang') return new Promise(() => {});
+  if (evidence.aiMode === 'delayed') {
+    return new Promise((resolve) => {
+      releaseDelayedAi = resolve;
+    });
+  }
   return {
     ok: true,
     query: String(q || ''),
@@ -126,6 +133,55 @@ reg('library:list', () => {
     ],
     total: 1,
     stats: {},
+  };
+});
+
+reg('library:search', (_event, { query, includeNotes } = {}) => {
+  evidence.calls.librarySearch += 1;
+  evidence.lastLibrarySearch = { query, includeNotes };
+  return {
+    ok: true,
+    query: String(query || ''),
+    includeNotes: includeNotes === true,
+    engine: 'fts5+like',
+    total: 2,
+    items: [
+      {
+        type: 'library',
+        paperId: 'p-v5a',
+        title: 'V5a 文献检索',
+        snippet: '标题命中：V5a',
+        why: ['标题命中：V5a'],
+        sourceScore: 1,
+        at: Date.now(),
+      },
+      {
+        type: 'note',
+        paperId: 'p-v5a',
+        noteId: 'n-v5a',
+        anchor: 'p1-b2-s3',
+        title: 'V5a 文献检索',
+        snippet: '笔记正文里的 V5a 锚点',
+        why: ['正文/元数据命中：V5a'],
+        sourceScore: 0.85,
+        at: Date.now(),
+      },
+    ],
+  };
+});
+
+reg('reader:tab-context', (_event, { tabId, expectedUrl } = {}) => {
+  evidence.calls.tabContext += 1;
+  evidence.compareReadIds.push(String(tabId || ''));
+  if (!expectedUrl) return { ok: false, reason: 'url-mismatch' };
+  return {
+    ok: true,
+    tabId: String(tabId || ''),
+    url: String(expectedUrl),
+    title: String(tabId || ''),
+    text: '这是 ' + tabId + ' 的正文内容，用于逐字核对读取边界。',
+    chars: 24,
+    truncated: false,
   };
 });
 
@@ -162,11 +218,70 @@ async function main() {
   })()`);
   await sleep(250);
 
-  const tabs = await js(`Array.from(document.querySelectorAll('#aiSearchTabs [data-ai-search-scope]')).map(b => b.dataset.aiSearchScope)`);
-  evidence.tabs = tabs;
-  evidence.checks.V5a_tabs = ['all', 'web', 'library', 'conv', 'group', 'artifact', 'workspace'].every(
-    (s) => Array.isArray(tabs) && tabs.includes(s),
+  const tabs = await js(
+    `Array.from(document.querySelectorAll('#aiSearchTabs [data-ai-search-scope]')).map(b => b.dataset.aiSearchScope)`,
   );
+  evidence.tabs = tabs;
+  evidence.checks.V5a_tabs = [
+    'all',
+    'web',
+    'library',
+    'conv',
+    'group',
+    'artifact',
+    'workspace',
+  ].every((s) => Array.isArray(tabs) && tabs.includes(s));
+
+  const themes = await js(`(async () => {
+    const expectedTotal =
+      Object.prototype.hasOwnProperty.call(SKINS, 'shanhai') ? 30 : 29;
+    const expectedInitialPanes =
+      Object.prototype.hasOwnProperty.call(SKINS, 'shanhai') ? 1 : 0;
+    const initialExternalPanes = document.querySelectorAll('.skin8-page').length;
+    const initialSkinStyles = document.querySelectorAll('link[data-skin-style]').length;
+    const keys = Object.keys(SKINS);
+    const failures = [];
+    for (const key of keys) {
+      try {
+        await applySkin(key, { save: false });
+        const actual = document.documentElement.dataset.skin || 'default';
+        if (actual !== key) failures.push(key + ':data-skin=' + actual);
+        const group = MB_SKIN_REGISTRY.groupFor(key);
+        if (group) {
+          const entry = MB_SKIN_REGISTRY.GROUPS[group];
+          const paneSelector =
+            group === 'auroraPage' ? '#auroraStart' : '[data-ts="' + key + '"]';
+          if (entry.script && !document.querySelector(paneSelector)) {
+            failures.push(key + ':missing-pane');
+          }
+          const link = document.querySelector('link[data-skin-style="' + group + '"]');
+          if (!link) failures.push(key + ':missing-style');
+        }
+      } catch (error) {
+        failures.push(key + ':throw:' + String(error && error.message || error));
+      }
+    }
+    await applySkin('default', { save: false });
+    return {
+      total: keys.length,
+      expectedTotal,
+      expectedInitialPanes,
+      initialExternalPanes,
+      initialSkinStyles,
+      loadedStyles: document.querySelectorAll('link[data-skin-style]').length,
+      loadedGroups: [...new Set(Array.from(document.querySelectorAll('link[data-skin-style]')).map((link) => link.dataset.skinStyle))],
+      finalSkin: document.documentElement.dataset.skin || 'default',
+      failures,
+    };
+  })()`);
+  evidence.themes = themes;
+  evidence.checks.Themes_29_lazy =
+    themes.total === themes.expectedTotal &&
+    themes.initialExternalPanes === themes.expectedInitialPanes &&
+    themes.initialSkinStyles === 0 &&
+    themes.loadedStyles === 5 &&
+    themes.finalSkin === 'default' &&
+    themes.failures.length === 0;
 
   const run = (scope, q) =>
     js(`(async () => {
@@ -178,6 +293,7 @@ async function main() {
         rows: Array.from(document.querySelectorAll('.ai-search__item')).map((r) => ({
           kind: (r.querySelector('.ai-search__kind') || {}).textContent || '',
           title: (r.querySelector('.ai-search__title') || {}).textContent || '',
+          snippet: (r.querySelector('.ai-search__snippet') || {}).textContent || '',
         })),
         empty: list ? list.textContent : '',
         toast: toast ? toast.textContent : '',
@@ -189,10 +305,56 @@ async function main() {
   evidence.all = all;
   const kinds = all.rows.map((r) => r.kind);
   evidence.checks.V5a_allSources =
-    kinds.includes('书签') && kinds.includes('历史') && kinds.includes('文献') && kinds.includes('任务');
-  evidence.checks.V5a_fixedOrder =
-    kinds.indexOf('文献') > kinds.findIndex((k) => k === '书签' || k === '历史') &&
-    kinds.indexOf('任务') > kinds.indexOf('文献');
+    kinds.includes('书签') &&
+    kinds.includes('历史') &&
+    kinds.includes('文献') &&
+    kinds.includes('任务');
+  evidence.checks.V5a_explainableRanking =
+    kinds.includes('书签') &&
+    kinds.includes('历史') &&
+    kinds.includes('文献') &&
+    kinds.includes('笔记') &&
+    kinds.includes('任务') &&
+    all.rows.some((r) => String(r.snippet).includes('来源：'));
+
+  // 层一不等待远程：AI IPC 挂起时，历史/书签仍必须在一帧左右出现。
+  evidence.aiMode = 'delayed';
+  releaseDelayedAi = null;
+  const partial = await js(`(() => {
+    document.getElementById('aiSearchList').replaceChildren();
+    const started = performance.now();
+    window.__v5aDelayedSearch = runAiSearch('V5a');
+    return {
+      elapsed: performance.now() - started,
+      rows: Array.from(document.querySelectorAll('.ai-search__item')).map((r) =>
+        (r.querySelector('.ai-search__kind') || {}).textContent || '',
+      ),
+    };
+  })()`);
+  for (let i = 0; i < 10 && !releaseDelayedAi; i += 1) await sleep(10);
+  evidence.localBeforeRemote = partial;
+  evidence.checks.V5a_localBeforeRemote =
+    partial.elapsed < 100 &&
+    partial.rows.length >= 2 &&
+    partial.rows.every((kind) => kind === '书签' || kind === '历史');
+
+  if (releaseDelayedAi) {
+    releaseDelayedAi({
+      ok: true,
+      query: 'V5a',
+      scope: 'all',
+      items: [{ type: 'conv', convId: CONV.id, title: 'V5a AI 任务', snippet: '延迟回包' }],
+      truncated: false,
+    });
+  }
+  const delayed = await js(`window.__v5aDelayedSearch.then(() => ({
+    rows: Array.from(document.querySelectorAll('.ai-search__item')).map((r) =>
+      (r.querySelector('.ai-search__kind') || {}).textContent || '',
+    ),
+  }))`);
+  evidence.delayed = delayed;
+  evidence.checks.V5a_delayedMerged =
+    delayed.rows.includes('文献') && delayed.rows.includes('任务');
 
   const beforeWeb = { ...evidence.calls };
   evidence.aiMode = 'success';
@@ -201,11 +363,15 @@ async function main() {
   evidence.checks.V5a_webOnly =
     web.rows.length > 0 && web.rows.every((r) => r.kind === '书签' || r.kind === '历史');
   evidence.checks.V5a_webZeroIpc =
-    evidence.calls.ai === beforeWeb.ai && evidence.calls.library === beforeWeb.library;
+    evidence.calls.ai === beforeWeb.ai &&
+    evidence.calls.library === beforeWeb.library &&
+    evidence.calls.librarySearch === beforeWeb.librarySearch &&
+    evidence.calls.tabContext === beforeWeb.tabContext;
 
   const lib = await run('library', 'V5a');
   evidence.library = lib;
-  evidence.checks.V5a_libraryOnly = lib.rows.length > 0 && lib.rows.every((r) => r.kind === '文献');
+  evidence.checks.V5a_libraryOnly =
+    lib.rows.length > 0 && lib.rows.every((r) => r.kind === '文献' || r.kind === '笔记');
 
   evidence.aiMode = 'no-session';
   const denied = await run('conv', 'V5a');
@@ -223,17 +389,70 @@ async function main() {
   evidence.checks.V5a_timeoutNoToast =
     timedOut.toastShown === false && !String(timedOut.toast).includes('搜索失败');
 
+  // Task 9：显式勾选 2–4 页，未勾选页 / 无痕页不得进入读取 IPC；先预览再发送。
+  const compareOpen = await js(`(() => {
+    state.tabs = [
+      { id: 't1', kind: 'page', url: 'https://a.test/', title: '对比页 A', active: true },
+      { id: 't2', kind: 'page', url: 'https://b.test/', title: '对比页 B' },
+      { id: 't3', kind: 'page', url: 'https://c.test/', title: '未勾选页 C' },
+      { id: 'inc', kind: 'page', url: 'https://d.test/', title: '无痕页', incognito: true }
+    ];
+    openAiChat();
+    document.getElementById('aiCompare').click();
+    const boxes = Array.from(document.querySelectorAll('[data-ai-compare-id]'));
+    boxes[0].click();
+    boxes[1].click();
+    document.querySelector('[data-ai-compare-act="read"]').click();
+    return { candidates: boxes.map((b) => b.getAttribute('data-ai-compare-id')) };
+  })()`);
+  await sleep(300);
+  const comparePreview = await js(`(() => {
+    const node = document.getElementById('aiComparePreview');
+    const send = document.querySelector('#aiComparePanel [data-ai-compare-act="send"]');
+    return {
+      text: node ? node.textContent : '',
+      sendDisabled: send ? send.disabled : true,
+      panelOpen: (() => {
+        const panel = document.getElementById('aiComparePanel');
+        return !!panel && panel.hidden === false;
+      })(),
+    };
+  })()`);
+  evidence.compare = {
+    open: compareOpen,
+    preview: comparePreview,
+    readIds: evidence.compareReadIds,
+  };
+  evidence.checks.Task9_explicitSelection =
+    compareOpen.candidates.join(',') === 't1,t2,t3' &&
+    evidence.compareReadIds.join(',') === 't1,t2';
+  evidence.checks.Task9_preview =
+    comparePreview.panelOpen === true &&
+    comparePreview.sendDisabled === false &&
+    String(comparePreview.text).includes('2/2') &&
+    String(comparePreview.text).includes('tokens') &&
+    String(comparePreview.text).includes('[1]') &&
+    String(comparePreview.text).includes('[2]') &&
+    String(comparePreview.text).includes('未勾选页面不会被读取');
+
   writeFileSync(join(UD, 'v5a-ui-evidence.json'), JSON.stringify(evidence, null, 2));
   const checks = Object.entries(evidence.checks);
   for (const [k, v] of checks) console.log('[v5a-ui] ' + (v ? 'PASS' : 'FAIL') + ' ' + k);
   const ok = checks.length > 0 && checks.every(([, v]) => v === true);
-  console.log('[v5a-ui] ' + (ok ? 'ALL PASS' : 'FAIL') + ` (${checks.filter(([, v]) => v).length}/${checks.length})`);
+  console.log(
+    '[v5a-ui] ' +
+      (ok ? 'ALL PASS' : 'FAIL') +
+      ` (${checks.filter(([, v]) => v).length}/${checks.length})`,
+  );
   app.quit();
   if (!ok) process.exitCode = 1;
 }
 
-app.whenReady().then(main).catch((e) => {
-  console.error('[v5a-ui] ERR ' + (e?.stack || e));
-  app.quit();
-  process.exitCode = 1;
-});
+app
+  .whenReady()
+  .then(main)
+  .catch((e) => {
+    console.error('[v5a-ui] ERR ' + (e?.stack || e));
+    app.quit();
+    process.exitCode = 1;
+  });

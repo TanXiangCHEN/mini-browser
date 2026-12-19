@@ -1,0 +1,74 @@
+{
+  "generatedAt": "2026-12-19T08:19:06.011Z",
+  "key": "agent.workRuntimeV2",
+  "tempDir": "C:\\Users\\谭向晨\\AppData\\Local\\Temp\\u5-flag-drill-lzABaV",
+  "steps": [
+    {
+      "action": "precondition",
+      "beforeEnabled": false,
+      "ok": true
+    },
+    {
+      "action": "on",
+      "ok": true,
+      "key": "agent.workRuntimeV2",
+      "drillId": "drill-1797670000000-v2t2",
+      "state": "on",
+      "result": "RUNNING",
+      "observed": {
+        "enabled": true
+      }
+    },
+    {
+      "action": "inUse",
+      "ok": true,
+      "key": "agent.workRuntimeV2",
+      "drillId": "drill-1797670000000-v2t2",
+      "state": "in-use",
+      "result": "RUNNING",
+      "observed": {
+        "used": true,
+        "pending": true,
+        "handlerCalls": 0,
+        "submissions": 1
+      }
+    },
+    {
+      "action": "offAgain",
+      "ok": true,
+      "key": "agent.workRuntimeV2",
+      "drillId": "drill-1797670000000-v2t2",
+      "state": "off-again",
+      "result": "RUNNING",
+      "observed": {
+        "enabled": false
+      }
+    },
+    {
+      "action": "restart",
+      "ok": true,
+      "key": "agent.workRuntimeV2",
+      "drillId": "drill-1797670000000-v2t2",
+      "state": "restarted",
+      "result": "RUNNING",
+      "observed": {
+        "restarted": true,
+        "persistedDrills": 1
+      }
+    },
+    {
+      "action": "verifyLegacy",
+      "ok": true,
+      "key": "agent.workRuntimeV2",
+      "drillId": "drill-1797670000000-v2t2",
+      "state": "legacy-verified",
+      "result": "PASSED",
+      "observed": {
+        "legacyAvailable": true,
+        "pending": true,
+        "pendingSilentlyExecuted": false
+      }
+    }
+  ],
+  "verdict": "PASS"
+}

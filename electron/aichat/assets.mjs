@@ -19,8 +19,8 @@ import { basename } from "node:path";
 
 /** 资产类型白名单（UI 的「对话 / 文档 / 数据 / 代码 / 图片」筛选以此为准） */
 export const ASSET_KINDS = Object.freeze(["conversation", "report", "csv", "json", "text", "note", "binary"]);
-/** 来源白名单：本地对话 vs 工作台产物 vs 文档导出 / 二进制登记 */
-export const ASSET_SOURCES = Object.freeze(["aichat", "workbench", "doc", "file"]);
+/** 来源白名单：本地对话 / 工作台产物 / 文档导出 / 二进制登记 / 3D 导出登记 */
+export const ASSET_SOURCES = Object.freeze(["aichat", "workbench", "doc", "file", "model3d"]);
 const MAX_ASSETS = 600;
 const MAX_TITLE = 120;
 const MAX_LABEL = 80;
@@ -61,6 +61,7 @@ export function binaryLabel(name = "", mime = "") {
  * @param {() => Array} deps.listConversations 设备级对话列表（convHistory.list()）
  * @param {(convId: string) => {ok: boolean, items?: Array}} deps.listArtifacts 按对话取产物投影
  * @param {() => Array} deps.listBinaryMeta 二进制登记表 publicMeta 列表（无路径）
+ * @param {() => Array} [deps.listModel3D] 3D 导出登记 publicMeta 列表（仅归因，无路径）
  * @param {() => number} deps.now
  * @param {(msg: string) => void} deps.log
  */
@@ -68,6 +69,7 @@ export function createAssetIndex({
   listConversations = () => [],
   listArtifacts = () => ({ ok: false }),
   listBinaryMeta = () => [],
+  listModel3D = () => [],
   now = () => Date.now(),
   log = () => {},
 } = {}) {
@@ -98,6 +100,16 @@ export function createAssetIndex({
       return Array.isArray(rows) ? rows : [];
     } catch (e) {
       log("资产索引：二进制登记读取失败 " + (e?.message || e));
+      return [];
+    }
+  }
+
+  function safeModel3D() {
+    try {
+      const rows = listModel3D();
+      return Array.isArray(rows) ? rows : [];
+    } catch (e) {
+      log("资产索引：3D 登记读取失败 " + (e?.message || e));
       return [];
     }
   }
@@ -181,6 +193,29 @@ export function createAssetIndex({
         status: "done",
         hasFile: true,
         bytes: Math.max(0, Number(b.bytes) || 0),
+      });
+    }
+
+    // P1：3D 导出登记作为独立来源投影，只回归因；格式与几何类型写入 label，路径不出现。
+    for (const m of safeModel3D()) {
+      const id = String(m?.id || "");
+      if (!id || !/^m3d-[0-9]+$/.test(id)) continue;
+      const kind = /^[a-z]+$/.test(String(m.kind || "")) ? m.kind : "panel";
+      const format = String(m.format || "glb") === "obj" ? "OBJ+MTL" : "GLB";
+      const kindLabel = { panel: "面板", cube: "立方体", card: "卡牌", book: "书页" }[kind] || "模型";
+      items.push({
+        id: "m3d:" + id,
+        kind: "binary",
+        title: clean(m.name, MAX_TITLE, "未命名 3D 模型"),
+        label: kindLabel + " · " + format,
+        source: "model3d",
+        sourceLabel: "3D 导出",
+        updatedAt: Number(new Date(m.createdAt).getTime()) || now(),
+        pinned: false,
+        archived: false,
+        status: "done",
+        hasFile: true,
+        bytes: Math.max(0, Number(m.bytes) || 0),
       });
     }
 

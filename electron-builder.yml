@@ -20,8 +20,12 @@ files:
   - app.css
   - app.js
   - liquid-start.js
+  # P0 网页截图→3D 面板：根目录下的查看器与面板脚本，缺任一个 3D 入口直接死链
+  - model3d-viewer.js
+  - model3d-panel.cjs
   # 渲染层纯函数（app.js 顶部取 window.MB_PURE）；缺它 UI 会直接抛错白屏
   - app/**/*
+  - themes/**/*
   - electron/**/*
   # 控制桥 MCP 适配层：electron/agent/mcp-server.mjs 只是薄壳，实现在这里，
   # 缺了它安装版 `installed:mcp` 会直接起不来
@@ -58,6 +62,13 @@ electronDist: node_modules/electron/dist
 npmRebuild: false # 运行时不加载任何原生模块，不需要 electron-rebuild
 compression: normal
 publish: null
+
+# P3 原生隔离宿主：独立自包含 exe，主进程只通过 node:child_process 调用。
+extraResources:
+  - from: dist/sandbox-host/mbx-sandbox-host.exe
+    to: sandbox-host/mbx-sandbox-host.exe
+  - from: dist/sandbox-host/sandbox-host.json
+    to: sandbox-host/sandbox-host.json
 
 artifactName: 'MiniBrowser-${version}-Setup.${ext}'
 

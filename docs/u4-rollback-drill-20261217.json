@@ -1,0 +1,231 @@
+{
+  "generatedAt": "2026-12-17T15:05:47+0800",
+  "oldZip": {
+    "path": "C:/Users/SAK777/Documents/xwechat_files/wxid_tu72e3up2l0q22_6d61/msg/file/2026-12/MiniBrowser-0.1.212-Portable.zip",
+    "sha256": "84548a128256d94fb2c5d08f5f4826f8fc6fe8b889fc1d0316fbc38c32e16c56",
+    "appEntries": 2489,
+    "size": 233875910,
+    "version": "0.1.212",
+    "buildSeq": 212,
+    "rootVersion": "45.3.2"
+  },
+  "newZip": {
+    "path": "MiniBrowser-0.1.217-Portable-U4.zip",
+    "sha256": "bde64c42175d9aafce2baa70946d39321926d53cccb4a37546f662c7e26828d4",
+    "appEntries": 2494,
+    "size": 233902544,
+    "version": "0.1.217",
+    "buildSeq": 217,
+    "rootVersion": "0.1.217"
+  },
+  "diffVsOld": {
+    "added": [
+      "resources/app/electron/perf/startup-budget.mjs",
+      "resources/app/electron/work/canary.mjs",
+      "resources/app/electron/work/check-work-mode.mjs",
+      "resources/app/electron/work/delegation.mjs",
+      "resources/app/electron/work/process/dependency-mirror.mjs"
+    ],
+    "removed": [],
+    "changed": [
+      "resources/app/app/work-mode-model.cjs",
+      "resources/app/electron/aichat/wire.mjs",
+      "resources/app/electron/manager/orchestrator.mjs",
+      "resources/app/electron/version-meta.json",
+      "resources/app/electron/work/contracts.mjs",
+      "resources/app/electron/work/process/registry.mjs",
+      "resources/app/electron/work/process/tools.mjs",
+      "resources/app/package.json"
+    ]
+  },
+  "roundTripHashEqual": true,
+  "allPass": true,
+  "durationMs": 16273,
+  "boundary": "文件级便携包 app 树演练：不解压 Electron 运行时，不执行 NSIS 安装器，不写注册表/开始菜单/桌面，不含 0.1.211 回滚目标。",
+  "steps": [
+    {
+      "step": "install-0.1.217",
+      "ok": true,
+      "errors": [],
+      "treeDiffCount": 0,
+      "state": {
+        "packageJsonVersion": "0.1.217",
+        "versionMeta": {
+          "version": "0.1.217",
+          "buildSeq": 217,
+          "builtAt": "2026-12-17T06:00:00.000Z"
+        },
+        "rootVersionFile": "0.1.217",
+        "readmeFirstLine": "MiniBrowser 0.1.217 - 开发者交接便携版（U7 + U6 + U5 + U3 修复 + 门禁路径修正）",
+        "themes": 29,
+        "marker": {
+          "MB_WORK_MODE": true,
+          "MB_WORK_MODE_VIEW": true,
+          "data-work-mode": true
+        },
+        "newModules": {
+          "electron/work/delegation.mjs": true,
+          "electron/work/check-work-mode.mjs": true,
+          "electron/work/canary.mjs": true,
+          "electron/work/process/dependency-mirror.mjs": true,
+          "electron/perf/startup-budget.mjs": true
+        },
+        "hashMatchesZip": true,
+        "hashes": {
+          "features": {
+            "app.js": "0f960507cfd14e1465b26d951195f8aa79a6465fdb259a084c8b2bc65e0242c9",
+            "app.css": "f10468cd380860840aa500cef15a41c2e56796c86352c516d9fa0f4a9c519e2d",
+            "index.html": "96c306765bd9a43c102d954ff790ec1215f0220273bc7fe5fe2b67b0c8105cc9",
+            "liquid-start.js": "aaf21b9997bf6860b877210747357f011958ac94071c1d9e1b98523ba26cba4d",
+            "app/skin-loader.cjs": "f80dc5e74aa2daefef89d60664e3991b1941216503ca53cfe74a24059278423f",
+            "app/skins/registry.cjs": "0ff60a9e8152821aa3f1b36b0e32e8de13eb413e5b16a92d486928d89b1dff64"
+          },
+          "r3": {
+            "app.js": "0f960507cfd14e1465b26d951195f8aa79a6465fdb259a084c8b2bc65e0242c9",
+            "app.css": "f10468cd380860840aa500cef15a41c2e56796c86352c516d9fa0f4a9c519e2d",
+            "index.html": "96c306765bd9a43c102d954ff790ec1215f0220273bc7fe5fe2b67b0c8105cc9",
+            "liquid-start.js": "aaf21b9997bf6860b877210747357f011958ac94071c1d9e1b98523ba26cba4d",
+            "app/skin-loader.cjs": "f80dc5e74aa2daefef89d60664e3991b1941216503ca53cfe74a24059278423f",
+            "app/skins/registry.cjs": "0ff60a9e8152821aa3f1b36b0e32e8de13eb413e5b16a92d486928d89b1dff64",
+            "app/skins/aurora-page.cjs": "6bf3c57ad4ddc6518ab5032ffbafed3188c573556e83cd34bcc8296d60e73422",
+            "app/skins/skin6.cjs": "2b9f88cde6e67b6c81e2f98cd0c515a5a78c59010bf393e486cb47cc55bc0934",
+            "app/skins/skin8.cjs": "2e21b95ba64e1f84b9fb8fd7860ed2ee2a83e6abda3f1d44764d1926c9458604",
+            "app/skins/ui10.cjs": "3d447c6ea1bcbb2e2c7f98442a069771952ee853a0aee9a236ae7045ce505484",
+            "themes/aurora-page.css": "f55d283164a2747b29e59c700d27de231b7cd44ab15e792341dbe3ddb9fc9128",
+            "themes/palette.css": "0d3bae1c54640f50b6deca1cfda6eb09b60f06591c1541a8d7053a9fffacb623",
+            "themes/skin6.css": "b5cf9af1469e926df0ab1114e6cc987a6e8e079c768c56c64d3893af97220bf7",
+            "themes/skin8.css": "e33b8d1713bdde240b5f434ed6b807387e77aec275dcd9212590f2b08cbed6b8",
+            "themes/ui10.css": "50c850c4824fef2c27701bdbe802e1602c86d8a6e04fc6f3ee0493345e24e79e"
+          }
+        },
+        "zipPath": "MiniBrowser-0.1.217-Portable-U4.zip"
+      }
+    },
+    {
+      "step": "rollback-0.1.212",
+      "ok": true,
+      "errors": [],
+      "treeDiffCount": 0,
+      "sync": {
+        "written": 8,
+        "removed": 5,
+        "label": "rollback"
+      },
+      "state": {
+        "packageJsonVersion": "0.1.212",
+        "versionMeta": {
+          "version": "0.1.212",
+          "buildSeq": 212,
+          "builtAt": "2026-12-16T15:38:09.822Z"
+        },
+        "rootVersionFile": "45.3.2",
+        "readmeFirstLine": "MiniBrowser 0.1.212 - 开发者交接便携版",
+        "themes": 29,
+        "marker": {
+          "MB_WORK_MODE": true,
+          "MB_WORK_MODE_VIEW": true,
+          "data-work-mode": true
+        },
+        "newModules": {
+          "electron/work/delegation.mjs": false,
+          "electron/work/check-work-mode.mjs": false,
+          "electron/work/canary.mjs": false,
+          "electron/work/process/dependency-mirror.mjs": false,
+          "electron/perf/startup-budget.mjs": false
+        },
+        "hashMatchesZip": true,
+        "hashes": {
+          "features": {
+            "app.js": "0f960507cfd14e1465b26d951195f8aa79a6465fdb259a084c8b2bc65e0242c9",
+            "app.css": "f10468cd380860840aa500cef15a41c2e56796c86352c516d9fa0f4a9c519e2d",
+            "index.html": "96c306765bd9a43c102d954ff790ec1215f0220273bc7fe5fe2b67b0c8105cc9",
+            "liquid-start.js": "aaf21b9997bf6860b877210747357f011958ac94071c1d9e1b98523ba26cba4d",
+            "app/skin-loader.cjs": "f80dc5e74aa2daefef89d60664e3991b1941216503ca53cfe74a24059278423f",
+            "app/skins/registry.cjs": "0ff60a9e8152821aa3f1b36b0e32e8de13eb413e5b16a92d486928d89b1dff64"
+          },
+          "r3": {
+            "app.js": "0f960507cfd14e1465b26d951195f8aa79a6465fdb259a084c8b2bc65e0242c9",
+            "app.css": "f10468cd380860840aa500cef15a41c2e56796c86352c516d9fa0f4a9c519e2d",
+            "index.html": "96c306765bd9a43c102d954ff790ec1215f0220273bc7fe5fe2b67b0c8105cc9",
+            "liquid-start.js": "aaf21b9997bf6860b877210747357f011958ac94071c1d9e1b98523ba26cba4d",
+            "app/skin-loader.cjs": "f80dc5e74aa2daefef89d60664e3991b1941216503ca53cfe74a24059278423f",
+            "app/skins/registry.cjs": "0ff60a9e8152821aa3f1b36b0e32e8de13eb413e5b16a92d486928d89b1dff64",
+            "app/skins/aurora-page.cjs": "6bf3c57ad4ddc6518ab5032ffbafed3188c573556e83cd34bcc8296d60e73422",
+            "app/skins/skin6.cjs": "2b9f88cde6e67b6c81e2f98cd0c515a5a78c59010bf393e486cb47cc55bc0934",
+            "app/skins/skin8.cjs": "2e21b95ba64e1f84b9fb8fd7860ed2ee2a83e6abda3f1d44764d1926c9458604",
+            "app/skins/ui10.cjs": "3d447c6ea1bcbb2e2c7f98442a069771952ee853a0aee9a236ae7045ce505484",
+            "themes/aurora-page.css": "f55d283164a2747b29e59c700d27de231b7cd44ab15e792341dbe3ddb9fc9128",
+            "themes/palette.css": "0d3bae1c54640f50b6deca1cfda6eb09b60f06591c1541a8d7053a9fffacb623",
+            "themes/skin6.css": "b5cf9af1469e926df0ab1114e6cc987a6e8e079c768c56c64d3893af97220bf7",
+            "themes/skin8.css": "e33b8d1713bdde240b5f434ed6b807387e77aec275dcd9212590f2b08cbed6b8",
+            "themes/ui10.css": "50c850c4824fef2c27701bdbe802e1602c86d8a6e04fc6f3ee0493345e24e79e"
+          }
+        },
+        "zipPath": "MiniBrowser-0.1.212-Portable.zip"
+      }
+    },
+    {
+      "step": "reinstall-0.1.217",
+      "ok": true,
+      "errors": [],
+      "treeDiffCount": 0,
+      "sync": {
+        "written": 13,
+        "removed": 0,
+        "label": "reinstall"
+      },
+      "state": {
+        "packageJsonVersion": "0.1.217",
+        "versionMeta": {
+          "version": "0.1.217",
+          "buildSeq": 217,
+          "builtAt": "2026-12-17T06:00:00.000Z"
+        },
+        "rootVersionFile": "0.1.217",
+        "readmeFirstLine": "MiniBrowser 0.1.217 - 开发者交接便携版（U7 + U6 + U5 + U3 修复 + 门禁路径修正）",
+        "themes": 29,
+        "marker": {
+          "MB_WORK_MODE": true,
+          "MB_WORK_MODE_VIEW": true,
+          "data-work-mode": true
+        },
+        "newModules": {
+          "electron/work/delegation.mjs": true,
+          "electron/work/check-work-mode.mjs": true,
+          "electron/work/canary.mjs": true,
+          "electron/work/process/dependency-mirror.mjs": true,
+          "electron/perf/startup-budget.mjs": true
+        },
+        "hashMatchesZip": true,
+        "hashes": {
+          "features": {
+            "app.js": "0f960507cfd14e1465b26d951195f8aa79a6465fdb259a084c8b2bc65e0242c9",
+            "app.css": "f10468cd380860840aa500cef15a41c2e56796c86352c516d9fa0f4a9c519e2d",
+            "index.html": "96c306765bd9a43c102d954ff790ec1215f0220273bc7fe5fe2b67b0c8105cc9",
+            "liquid-start.js": "aaf21b9997bf6860b877210747357f011958ac94071c1d9e1b98523ba26cba4d",
+            "app/skin-loader.cjs": "f80dc5e74aa2daefef89d60664e3991b1941216503ca53cfe74a24059278423f",
+            "app/skins/registry.cjs": "0ff60a9e8152821aa3f1b36b0e32e8de13eb413e5b16a92d486928d89b1dff64"
+          },
+          "r3": {
+            "app.js": "0f960507cfd14e1465b26d951195f8aa79a6465fdb259a084c8b2bc65e0242c9",
+            "app.css": "f10468cd380860840aa500cef15a41c2e56796c86352c516d9fa0f4a9c519e2d",
+            "index.html": "96c306765bd9a43c102d954ff790ec1215f0220273bc7fe5fe2b67b0c8105cc9",
+            "liquid-start.js": "aaf21b9997bf6860b877210747357f011958ac94071c1d9e1b98523ba26cba4d",
+            "app/skin-loader.cjs": "f80dc5e74aa2daefef89d60664e3991b1941216503ca53cfe74a24059278423f",
+            "app/skins/registry.cjs": "0ff60a9e8152821aa3f1b36b0e32e8de13eb413e5b16a92d486928d89b1dff64",
+            "app/skins/aurora-page.cjs": "6bf3c57ad4ddc6518ab5032ffbafed3188c573556e83cd34bcc8296d60e73422",
+            "app/skins/skin6.cjs": "2b9f88cde6e67b6c81e2f98cd0c515a5a78c59010bf393e486cb47cc55bc0934",
+            "app/skins/skin8.cjs": "2e21b95ba64e1f84b9fb8fd7860ed2ee2a83e6abda3f1d44764d1926c9458604",
+            "app/skins/ui10.cjs": "3d447c6ea1bcbb2e2c7f98442a069771952ee853a0aee9a236ae7045ce505484",
+            "themes/aurora-page.css": "f55d283164a2747b29e59c700d27de231b7cd44ab15e792341dbe3ddb9fc9128",
+            "themes/palette.css": "0d3bae1c54640f50b6deca1cfda6eb09b60f06591c1541a8d7053a9fffacb623",
+            "themes/skin6.css": "b5cf9af1469e926df0ab1114e6cc987a6e8e079c768c56c64d3893af97220bf7",
+            "themes/skin8.css": "e33b8d1713bdde240b5f434ed6b807387e77aec275dcd9212590f2b08cbed6b8",
+            "themes/ui10.css": "50c850c4824fef2c27701bdbe802e1602c86d8a6e04fc6f3ee0493345e24e79e"
+          }
+        },
+        "zipPath": "MiniBrowser-0.1.217-Portable-U4.zip"
+      }
+    }
+  ]
+}

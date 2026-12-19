@@ -9,7 +9,12 @@ import { configDefaults, defineConfig } from 'vitest/config';
  */
 export default defineConfig({
   test: {
-    exclude: [...configDefaults.exclude, '**/android-bridge/**', '**/android-stage0/**'],
+    exclude: [
+      ...configDefaults.exclude,
+      '**/android-bridge/**',
+      '**/android-stage0/**',
+      '**/test/fixtures/**',
+    ],
     /**
      * pool 从 vmForks 改为 threads（2026-11-25）。
      *

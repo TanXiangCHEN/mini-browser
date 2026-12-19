@@ -260,6 +260,45 @@ function buildPrompt(topic, round, transcript, p, tasks = []) {
     .join("\n");
 }
 
+/**
+ * 启动预热：把存档里引用的密钥密文并行异步解密并返回缓存（ref → 明文）。
+ * DPAPI 解密要拉起 PowerShell 子进程，同步调用会卡住主进程事件循环；
+ * 先异步预热，再把缓存交给 createRoundtable({ warmSecrets })，同步 load() 只命中内存缓存。
+ */
+export async function prewarmRoundtableSecrets(dirPath, opts = {}) {
+  const onLog = opts.onLog || (() => {});
+  const seed = new Map();
+  let store = null;
+  try {
+    store = createRoundtableStore(dirPath, { onLog });
+    const raw = store.load().config || {};
+    const refs = new Set();
+    for (const p of Array.isArray(raw.participants) ? raw.participants : []) {
+      for (const key of ["apiKey", "joinToken"]) {
+        const v = p?.[key];
+        if (typeof v === "string" && isSecretRef(v)) refs.add(v);
+      }
+    }
+    if (!refs.size) return seed;
+    const vault = createSecretVault(dirPath, { onLog });
+    await Promise.all(
+      [...refs].map(async (ref) => {
+        const plain = await vault.openAsync(ref);
+        if (plain) seed.set(ref, plain);
+      }),
+    );
+  } catch (e) {
+    onLog("预热圆桌保险库失败：" + (e?.message || e));
+  } finally {
+    try {
+      store?.close?.();
+    } catch {
+      /* 忽略关闭失败 */
+    }
+  }
+  return seed;
+}
+
 export function createRoundtable(opts = {}) {
   const dir = () =>
     (typeof opts.userDataDir === "function" ? opts.userDataDir() : opts.userDataDir) ||
@@ -269,7 +308,7 @@ export function createRoundtable(opts = {}) {
   const allowCli = opts.allowCli !== false;
   const cliPolicy = { allowCli };
   const store = createRoundtableStore(dir(), { onLog });
-  const vault = createSecretVault(dir(), { onLog });
+  const vault = createSecretVault(dir(), { onLog, seed: opts.warmSecrets });
   const emit = opts.emit || (() => {});
   const fetchImpl = opts.fetchImpl || ((...a) => fetch(...a));
   // 自定义 fetchImpl 的测试环境默认不探测，避免把聊天响应当成 /models；
@@ -362,7 +401,11 @@ export function createRoundtable(opts = {}) {
         participants: (Array.isArray(raw.participants) ? raw.participants : [])
           .slice(0, 12)
           .map((p) => {
-            const clean = sanitizeParticipant(p, {});
+            // joinToken 存在存档里（可能是 vault: 引用），sanitizeParticipant 只从 old 继承；
+            // 不传会让 join 嘉宾每次启动都重新生成令牌，并触发一次同步 DPAPI 加密迁移。
+            const clean = sanitizeParticipant(p, {
+              joinToken: typeof p?.joinToken === "string" ? p.joinToken : "",
+            });
             // 旧存档里的明文密钥首次读取后立刻迁进保险库，配置只留 vault: 引用
             for (const key of ["apiKey", "joinToken"]) {
               if (clean[key] && !isSecretRef(clean[key])) sealedMigration = true;

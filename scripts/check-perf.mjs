@@ -58,7 +58,7 @@ async function runE2E() {
     OMNIBOX_PERF: '1',
     OMNIBOX_PERF_LABEL: 'e2e',
     OMNIBOX_PERF_DIR: tmp,
-    OMNIBOX_HEADLESS: '1',
+    OMNIBOX_HEADLESS: process.env.OMNIBOX_HEADLESS || '1', // U2 桌面门禁传 0 让窗口可见（隐藏窗口 rAF 不回调）
     OMNIBOX_NO_ENGINE: '1',
   };
   delete env.ELECTRON_RUN_AS_NODE;

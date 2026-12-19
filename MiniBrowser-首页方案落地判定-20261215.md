@@ -393,6 +393,147 @@ npm run verify:all:fast
 
 **据此修正 V5a 的范围**：从「接一条本地检索通道」改为「渲染层两源 + 两条既有通道聚合」，工作量比预估小，且零主进程改动、零 `main.mjs` 行数占用。
 
+### 7.7 V5b 实施记录：顶栏「研究 / 任务」一级入口（已实施 · 20261215）
+
+**做法**：不动 `data-start-view` 三态，在模式条旁挂一组跳转入口——`openDrawer` 直达，绕开 `applyStartView` 的 R6 逐行锁定。
+
+| 改动 | 位置 |
+|---|---|
+| 顶栏加 `.start__jump` 两条入口（`data-start-jump` 取 `scholar` / `manager`） | [app.js#L6519-L6526](file:///D:/hhhhhhhhh/app.js#L6519-L6526) |
+| 点击接 `openDrawer(btn.dataset.startJump)`，不参与三态 | [app.js#L6772-L6775](file:///D:/hhhhhhhhh/app.js#L6772-L6775) |
+| 样式走既有 token（`--r-pill` / `--fs-xs` / `--rule` / `--ghost` / `--ink-*`），≤900px 隐藏 | [app.css#L7720-L7742](file:///D:/hhhhhhhhh/app.css#L7720-L7742)、[#L15595-L15598](file:///D:/hhhhhhhhh/app.css#L15595-L15598) |
+| 门禁加 3 项（入口接线、三态取值不漂移、样式只用 token + 窄屏隐藏） | [check-recent-work.mjs#L127-L155](file:///D:/hhhhhhhhh/scripts/check-recent-work.mjs#L127-L155) |
+
+**门禁**：`recent:work:check` 14/14、`aichat:check` 243/243、`ui:tokens` 194/194、`intent:preview:check` 20/20、`perf:check` 21/21、`workbench:check` 114/114、`app:check` PASS。
+
+**真机回读**（Electron + 隔离 userData，探针 `.tmp/diag-v5b.mjs`）：
+- 两条入口 `count=2`、文案「研究 / 任务」、均可见
+- **三态滑块未受影响**：`inkWidth=73` 与当前选中按钮 `activeWidth=73` 相等
+- `hasFourthView=false`：没有偷偷加第四态
+- 点「研究」→ 抽屉打开，抬头「01 / 04 LOCAL-FIRST SCHOLAR 学术检索」
+- 点「任务」→ 抽屉打开，抬头「自动化任务管理者」
+- 控制台错误 0 条
+
+**后半：归属标签（已补完）**
+- [app.js#L6250-L6258](file:///D:/hhhhhhhhh/app.js#L6250-L6258) 新增 `metaLine()`：拼接去空 + 单项截断 14 字，防 `rr-u` 单行溢出
+- [app.js#L6274-L6292](file:///D:/hhhhhhhhh/app.js#L6274-L6292)：会话行 `metaLine(['对话', c.taskGroup, c.workspaceName])`，任务行 `metaLine(['定时任务', j.plugin])`；数据全部来自 conv-store 既有投影（`workspaceName` 是 `workspaceRef` 的 basename，不出绝对路径）
+- 复用 `rr-u` 文本位，**零新 DOM、零新样式**
+- 门禁加 3 项（归属字段接线、只拼文本不拼 HTML 且类名白名单、截断与去空）→ `recent:work:check` 17/17
+- 真机回读 `metas`：`对话 · 创业研究 · 创业资料`、`定时任务 · web-digest`、无归属时只显示 `对话`；`probeSurvived=true` 仍不整页重建
+
+**V5b 全绿**：`recent:work:check` 17/17、`aichat:check` 243/243、`ui:tokens` 194/194、`intent:preview:check` 20/20、`perf:check` 21/21、`workbench:check` 114/114、`app:check` PASS。
+
+### 7.8 V5a 实施记录：首页本地搜索优先（已实施 · 20261215）
+
+**范围**：按 §7.6 调查结论收窄——层 1 渲染层两源（历史/书签，零 IPC）+ 层 2 复用两条既有通道（`aichat:search` 限 `scope=conv`、`library:list`）。**笔记检索明确不做**（要改 `papers` 表 SQL）。零主进程改动、零 `main.mjs` 行数占用。
+
+| 改动 | 位置 |
+|---|---|
+| `#lbLocal` 容器挂在搜索台下方（静态标记，不进 `startPageSig`） | [app.js#L6679-L6680](file:///D:/hhhhhhhhh/app.js#L6679-L6680) |
+| `localSearchRows()` 层 1：书签 3 + 历史 3，URL 去重 | [app.js#L6462-L6485](file:///D:/hhhhhhhhh/app.js#L6462-L6485) |
+| `localSearchRemote()` 层 2：会话 2 + 文献 2，全部 `.catch(() => null)` 兜底 | [#L6488-L6515](file:///D:/hhhhhhhhh/app.js#L6488-L6515) |
+| `scheduleLocalSearch()` 180ms 防抖、≥2 字、先本地后远程、序号丢弃过期结果、总量上限 9 | [#L6543-L6563](file:///D:/hhhhhhhhh/app.js#L6543-L6563) |
+| 事件委托：url→`openUrl`、conv→`openAiChat`+`switchAiConversation`、paper→`openPaperView` | [#L7428-L7442](file:///D:/hhhhhhhhh/app.js#L7428-L7442) |
+| 样式仅 2 条规则，走 `--sp-2/--sp-3/--fs-xs/--ink-3` | [app.css#L4266-L4274](file:///D:/hhhhhhhhh/app.css#L4266-L4274) |
+| 新增门禁 `local:first:check` 12 项，已入 `verify:all` | [check-local-first.mjs](file:///D:/hhhhhhhhh/scripts/check-local-first.mjs) |
+
+**真机回读**（Electron + 隔离 userData，探针 `.tmp/diag-v5a.mjs`）：
+- 输入 1 个字符 → `hidden=true`、0 行（长度门槛生效）
+- 输入「模型」→ 容器展开、2 行、`kinds=["conv","paper"]`、meta 为「对话 / 文献」（层 2 两通道生效）
+- 回车提交 → `nav=["https://www.bing.com/search?q=模型"]`，**提交路径未受影响**
+- 层 1 因隔离 profile 无历史/书签未被触发，由静态门禁覆盖
+
+**门禁**：`local:first:check` 12/12、`intent:preview:check` 20/20、`recent:work:check` 17/17、`ui:tokens` 194/194、`aichat:check` 243/243、`perf:check` 21/21、`app:check` PASS。
+
+**已知边界**：本地结果只匹配标题/URL 子串（不做语义/拼音）；文献只到标题级；笔记不参与。这三条都在 `check-local-first.mjs` 里钉住，后续要放开得先改门禁。
+
+### 7.9 V5c 实施记录：AI 侧栏三态 + 多页对比（已实施 · 20261215）
+
+**范围**：侧栏三态（collapsed / preview / work）+ 侧栏「对比两页」chip。零主进程改动、零新增 IPC、零裸 `ipcRenderer`、`main.mjs` 仍为 6075 行。
+
+**一处设计修正（与 §7 初稿不同）**：初稿把三态写在 `.ai-main[data-ai-state]`，但该属性已被 `syncAiChatMotionState` 占用（idle / thinking / streaming），`app.css` 有 21 处选择器依赖它。混用会让运行动效错乱，因此三态改用独立属性 `data-ai-side`；`collapsed` 仍由 `#chatSide[hidden]` 推导，三态只有一个真相源。门禁专门钉住「不得写入 `data-ai-state`」。
+
+| 改动 | 位置 |
+|---|---|
+| 三态常量与默认值，注释写明为何不复用 data-ai-state | [app.js#L18119-L18120](file:///D:/hhhhhhhhh/app.js#L18119-L18120) |
+| `currentAiSideMode` / `applyAiSideMode` / `setAiSideMode`：只改属性与 aria，不重建面板 | [app.js#L19787-L19824](file:///D:/hhhhhhhhh/app.js#L19787-L19824) |
+| `ensureAiSideControls()`：绑在静态 `#chatSide` 上的一次性委托，`data-sideCtl` 幂等 | [app.js#L19826-L19841](file:///D:/hhhhhhhhh/app.js#L19826-L19841) |
+| `runAiCompare()`：不足两页只 toast；≥2 页取前 3 条标题+地址拼提问，复用 `aiChatSendCurrent` | [app.js#L19843-L19866](file:///D:/hhhhhhhhh/app.js#L19843-L19866) |
+| `openAiChat` / `closeAiChat` 两处同步三态（关侧栏即 collapsed） | [app.js#L19764-L19785](file:///D:/hhhhhhhhh/app.js#L19764-L19785) |
+| 头部 `.ai-head-actions` 首位加 `#aiSideMode`（◫，`data-ai-side-act="toggle"`） | [app.js#L24917](file:///D:/hhhhhhhhh/app.js#L24917) |
+| 快捷条第 5 个 chip `#aiCompare`「对比两页」 | [app.js#L24939](file:///D:/hhhhhhhhh/app.js#L24939) |
+| 预览态仅 2 条样式：隐藏 `.ai-log` 与 `.ai-context-line`，输入区不动 | [app.css#L10065-L10070](file:///D:/hhhhhhhhh/app.css#L10065-L10070) |
+| 新增门禁 `ai:side:check` 11 项，已入 `verify:all`（slow:false） | [check-ai-side.mjs](file:///D:/hhhhhhhhh/scripts/check-ai-side.mjs) |
+
+**门禁**：`ai:side:check` 11/11、`local:first:check` 12/12、`intent:preview:check` 20/20、`recent:work:check` 17/17、`ui:tokens` 194/194、`aichat:check` 243/243、`perf:check` 21/21、`app:check` PASS。
+
+**真机回读**（Electron + 隔离 userData，探针 `.tmp/diag-v5c.mjs`）：
+
+| 步骤 | 回读 |
+|---|---|
+| 打开侧栏 | `side=work`、`aria-pressed=false`、消息流可见、快捷条与输入框可见 |
+| 点 ◫ 切 preview | `side=preview`、`aria-pressed=true`、消息流 `display:none`、快捷条与输入框仍在 |
+| 再点切回 work | `side=work`、消息流恢复，且 `#aiChatLog` 仍是**同一个 DOM 节点**（未重建） |
+| 上下文行有内容时切 preview | 行由可见变 `display:none`，切回 work 恢复（排除初始 `hidden` 的假阳性） |
+| 0 个网页标签点「对比两页」 | toast=「至少打开两个标签页才能对比」，`aichat:send` 调用数 0 |
+| 开 2 个网页标签再点 | 发送载荷首段=「对比下面这些已打开的标签页：1. example.com — … 2. example.org — …」，两个地址都在 |
+| 关闭侧栏 | `#chatSide.hidden=true`、`side=collapsed` |
+| 控制台错误 | 0 条 |
+
+**已知边界**：对比只能拿到各页标题与地址，正文仅当前页可用——提示词里如实写明并要求「信息不足说不确定」，不假装读到了别的页正文；最多取前 3 个网页标签（防止提示词无限膨胀）；正在回答时点对比只提示不打断。这四条都在 `check-ai-side.mjs` 或 `runAiCompare` 里钉住，后续放开需先改门禁。
+
+### 7.10 V5d 实施记录：工作区聚合视图（已实施 · 20261215）
+
+**范围**：AI 工作区从 chat / groups 两视图扩成 chat / groups / workspace 三视图。新视图只读汇总五个桶——标签组、资料、笔记、任务、输出。零新 IPC、零新库、零写入、零主进程改动（`main.mjs` 仍 6075 行、`preload.cjs` 仍 609 行、`main.mjs` 里搜不到任何新标识）。
+
+| 改动 | 位置 |
+|---|---|
+| 第三视图按钮 `data-ai-workspace="workspace"` | [app.js#L24851](file:///D:/hhhhhhhhh/app.js#L24851) |
+| 聚合挂载壳 `#aiWsHost` / `#aiWsBody`（头部含刷新与返回） | [app.js#L25046-L25054](file:///D:/hhhhhhhhh/app.js#L25046-L25054) |
+| `setAiWorkspaceView` 扩成三值归一，三挂载点互斥让位 | [app.js#L26843-L26886](file:///D:/hhhhhhhhh/app.js#L26843-L26886) |
+| 五桶定义与五行取数（组 / 资料 / 笔记 / 任务 / 输出） | [app.js#L26922-L27031](file:///D:/hhhhhhhhh/app.js#L26922-L27031) |
+| `renderWorkspaceAgg`：三路独立 catch、按桶记失败、序号丢弃过期回包 | [app.js#L27034-L27086](file:///D:/hhhhhhhhh/app.js#L27034-L27086) |
+| `bindWorkspaceAgg`：`#aiWsHost` 一次性委托，行点击接既有入口 | [app.js#L27089-L27112](file:///D:/hhhhhhhhh/app.js#L27089-L27112) |
+| 面板重建后恢复视图改为统一走 `setAiWorkspaceView`（删掉原 groups 专用重复块） | [app.js#L25057-L25058](file:///D:/hhhhhhhhh/app.js#L25057-L25058) |
+| 样式：`.ai-ws-host` 与 `.ws-agg*`，行复用起始页 `.lb__recent/.lb__rec` | [app.css#L11581-L11695](file:///D:/hhhhhhhhh/app.css#L11581-L11695) |
+| 新增门禁 `ws:view:check` 15 项，已入 `verify:all`（slow:false） | [check-workspace-view.mjs](file:///D:/hhhhhhhhh/scripts/check-workspace-view.mjs) |
+
+**顺手修掉一个既有隐患**：`.ai-shell` 自身也带 `data-ai-workspace`（供 CSS 让位），原来的 `querySelectorAll('[data-ai-workspace]')` 会把 shell 一起选中——既给它挂 `.on` 类，又在 render 时给 shell 绑了点击处理器，结果是**点对话主区任意位置都会重跑一遍视图**。第四视图接入后这会变成「点一下就重新拉三条通道」，因此两处选择器都显式限定成 `.ai-workspace-tab[data-ai-workspace]`，并在门禁里禁止裸选择器回归。
+
+**门禁**：`ws:view:check` 15/15、`ai:side:check` 11/11、`aichat:check` 243/243、`ui:tokens` 194/194、`local:first:check` 12/12、`perf:check` 21/21、`app:check` PASS。
+
+**真机回读**（Electron + 隔离 userData，探针 `.tmp/diag-v5d.mjs`）：
+
+| 步骤 | 回读 |
+|---|---|
+| 打开侧栏（会话视图） | `tabs=["chat*","groups","workspace"]`、聚合区 `display:none`、对话主区可见 |
+| 点「工作区」 | `tabs=["chat","groups","workspace*"]`、`wsShown=true`、`mainShown=false` |
+| 五桶顺序 | `["groups","library","notes","tasks","outputs"]`，汇总行「资料 12 · 笔记 3 · 任务 2 · 输出 2」 |
+| 各桶行数与首行 | 标签组 1（测试组）· 资料 2（论文甲）· 笔记 1（论文甲）· 任务 2（对话甲）· 输出 2（报告甲） |
+| 点标签组行 | 折叠组被展开（`collapsed=false`）、激活组内标签（`activeUrl=https://example.com/g`）、视图回落 `chat` |
+| 让 `library:list` 返回失败后刷新 | 资料与笔记两桶「读取失败」且计数显示 `—`；**任务 2 / 输出 2 不受影响**，标签组仍正常（零 IPC） |
+| 点返回 | 回到会话视图、对话主区恢复、按钮态回到 `chat*` |
+| 控制台错误 | 0 条 |
+
+**已知边界**：笔记桶只出「哪篇文献有几条笔记」，不读正文（与 §7.1 的「笔记 deferred」一致，正文仍要点进文献看）；输出桶只列 `source=workbench/doc` 的产物与文档，点开走既有「我的内容」浮层；每桶固定上限 3 行、不做分页；聚合只在切视图时读一次，需手动点 ↻ 刷新。这四条都在 `check-workspace-view.mjs` 里钉住。
+
+### 7.11 V5b/V5c/V5d 打包安装记录（2026-12-15 · 0.1.195）
+
+| 项 | 结果 |
+|---|---|
+| 安装包 | `release/MiniBrowser-0.1.195-20261215051510-nsis.exe`（150.2 MB） |
+| sha256 | `f98bedbc8fbabd96351bd904ceb2e6e432ead4443b2860c24133c54528132f51` |
+| 版本来源 | `build.mjs` 自增 buildSeq 194→195，包内 `package.json` 烘成 0.1.195；源码树按设计还原为 0.0.1 |
+| 包清单 | 240 个文件 240/240 与源码一致；前置安全门禁 security 14 PASS / 1 WARN（上游 npm 巡检不可达，非代码问题） |
+| 静默安装 | `installer.exe /S` 退出码 0，安装目录 `%LOCALAPPDATA%\Programs\omnibox-queryparser` |
+| 安装态回读 | `resources/app/electron/version-meta.json` = `0.1.195` / `buildSeq=195`；包内 `package.json` version = 0.1.195 |
+| 源码 ↔ 安装态 | `app.js` / `app.css` / `index.html` / `main.mjs` / `preload.cjs` / `version-meta.json` SHA-256 全 SAME；`package.json` DIFF 属预期（打包期临时改版本、源码还原） |
+| 安装产物自检 | `installed:check` PASS（零 node_modules、node:sqlite、首启落库与重开回读一致） |
+| 启动 | 安装版已启动，4 个 Electron 进程正常 |
+| 回滚 | `npm run rollback -- --to 0.1.195`；可回滚 3 个版本（manifest `current=0.1.195`） |
+
+**未做**：`electron/version-meta.json` 已随出包改成 195 但**未提交**，需随下次 commit 一并入库，否则 `update:check` 会报版本漂移；未推送远端。
+
 ### 7.4 V5a 实施结论（2026-12-15）
 
 已按上述收窄范围实施，并把对外覆盖率口径修正为「历史/书签/文献 3/4 + AI 工作模式内部复用；笔记明确 deferred」，不宣称 4/4：

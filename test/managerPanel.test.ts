@@ -103,10 +103,23 @@ function makeHarness(opts: { status?: any; withApi?: boolean; ui?: any } = {}) {
     'managerTimer',
     'setInterval',
     'clearInterval',
+    // Task 10：app.js 调用点统一走 omni facade；new Function 沙箱需显式注入。
+    'omni',
     source,
   );
   const noop = () => 0;
-  const render = factory(win, $, escapeHtml, toast, managerUi, panelKind, null, noop, noop) as (
+  const render = factory(
+    win,
+    $,
+    escapeHtml,
+    toast,
+    managerUi,
+    panelKind,
+    null,
+    noop,
+    noop,
+    omnibox || {},
+  ) as (
     b: any,
   ) => Promise<void>;
   return { win, doc, box, render, omnibox, calls, toasts, managerUi };
@@ -181,6 +194,8 @@ describe('项目群「自动化任务」Tab：切标签渲染进专用宿主', (
       'managerTimer',
       'setInterval',
       'clearInterval',
+      // Task 10：app.js 调用点统一走 omni facade；new Function 沙箱需显式注入。
+      'omni',
       source,
     );
     const noop = () => 0;
@@ -195,6 +210,7 @@ describe('项目群「自动化任务」Tab：切标签渲染进专用宿主', (
       null,
       noop,
       noop,
+      win.omnibox || {},
     ) as (b: any, t: string) => void;
     switchTab(body, 'automation');
     await settle();

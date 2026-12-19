@@ -68,9 +68,14 @@ export interface OrchestratorDeps {
   // 鸭子类型：编排器只调用 quarantine / assertSingle，测试可注入窄签名假实现。
   workspace?: {
     assertSingle?: (topic: unknown) => { ok: boolean; code?: string | null; count?: number };
-    quarantine?: (input: { topic?: unknown; name?: string }) => { ok: boolean; code?: string | null };
+    quarantine?: (input: { topic?: unknown; name?: string }) => {
+      ok: boolean;
+      code?: string | null;
+    };
   } | null;
   ruleSource?: () => any[];
+  // Task 14：父 run 停止/失败时级联取消子委派（未注入时行为不变）。
+  delegation?: { cancelParent?: (parentRunId: string, reason: string) => any } | null;
   ruleSink?: (input: {
     reason: string;
     title: string;

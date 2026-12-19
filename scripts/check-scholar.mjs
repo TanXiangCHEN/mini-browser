@@ -121,6 +121,17 @@ check(
   'S3-1 schema 版本与迁移写在 meta 表',
 );
 check(
+  has(storeSrc, 'CREATE VIRTUAL TABLE IF NOT EXISTS library_fts') &&
+    has(storeSrc, 'function searchLibrary(') &&
+    has(storeSrc, 'includeNotes') &&
+    has(storeSrc, 'anchor'),
+  'Task 9 笔记正文 FTS：返回片段 / 所属论文 / 锚点，默认零外发',
+);
+check(
+  has(wireSrc, 'register("library:search"') && has(preloadSrc, 'librarySearch:'),
+  'Task 9 library:search 只读通道已接线',
+);
+check(
   has(storeSrc, 'library.db') && has(storeSrc, 'join(dir, "files")'),
   'S3-1 库文件落在 userData/scholar，路径只记库内相对名',
 );

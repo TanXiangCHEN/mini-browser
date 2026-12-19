@@ -117,6 +117,25 @@ describe('IPC 来源校验覆盖率', () => {
     }
   });
 
+  it('Task 10 门面不得回退成平铺暴露，也不得绕过来源校验', () => {
+    const preload = readFileSync(join(ROOT, 'electron', 'preload.cjs'), 'utf8');
+    // 唯一允许的直接暴露是 buildFacadeApi(flat)：12 键；禁止有人把 382 个旧键再铺回顶层。
+    expect(preload).toMatch(
+      /contextBridge\.exposeInMainWorld\('omnibox',\s*buildFacadeApi\(flat\)\)/,
+    );
+    expect(preload).not.toMatch(/contextBridge\.exposeInMainWorld\(\s*['"]omnibox['"]\s*,\s*flat/);
+
+    // 渲染层 facade 只做旧键投影，不允许自己持有 ipcRenderer 或直接发通道。
+    const facade = readFileSync(join(ROOT, 'app', 'omnibox-facade.cjs'), 'utf8');
+    expect(facade).not.toMatch(/ipcRenderer/);
+    expect(facade).not.toMatch(/\.invoke\(|\.send\(/);
+  });
+
+  it('allowContent 白名单在门面收口后保持原有 7 条', () => {
+    const src = MAIN.join('\n');
+    expect((src.match(/allowContent:\s*true/g) || []).length).toBeLessThanOrEqual(7);
+  });
+
   it('高敏感且曾有裸注册的 handler 现已收口', () => {
     const src = MAIN.join('\n');
     const mustGuard = [

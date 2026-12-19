@@ -8,6 +8,9 @@ dist/
 
 # 运行数据
 .tmp/
+.workbuddy/
+.workbuddy-ai/
+tmp/
 .box-agent/
 .box-agent-scratch/
 .data-e2e/
@@ -15,6 +18,7 @@ demo/.data/
 models/
 downloads/
 .screenshots/
+MiniBrowser-29Themes-0.1.180/
 
 # 一次性探针（本项目做过结构与 AST 分析，产物以 _ 前缀命名；不入库、CI 不存在）
 _*.mjs

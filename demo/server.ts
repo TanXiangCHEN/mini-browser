@@ -903,8 +903,16 @@ const ASSET_MIME: Record<string, string> = {
  * `test/webAppAssetServing.test.ts` 会拿 index.html 的 script/link 标签反查本表。
  */
 const PAGE_ASSETS: Record<string, { file: string; type: string }> = {
+  // Task 10：IPC 门面必须在 app.js 之前加载，Web 完整模式也需要这条路由。
+  '/app/omnibox-facade.cjs': {
+    file: 'app/omnibox-facade.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
   '/app.js': { file: 'app.js', type: 'text/javascript; charset=utf-8' },
   '/app.css': { file: 'app.css', type: 'text/css; charset=utf-8' },
+  // P0 网页截图 → 3D 面板：Web 完整模式也要能加载查看器与面板脚本
+  '/model3d-viewer.js': { file: 'model3d-viewer.js', type: 'text/javascript; charset=utf-8' },
+  '/model3d-panel.cjs': { file: 'model3d-panel.cjs', type: 'text/javascript; charset=utf-8' },
   '/app/shortcuts-registry.cjs': {
     file: 'app/shortcuts-registry.cjs',
     type: 'text/javascript; charset=utf-8',
@@ -914,6 +922,56 @@ const PAGE_ASSETS: Record<string, { file: string; type: string }> = {
     file: 'app/account-profiles.cjs',
     type: 'text/javascript; charset=utf-8',
   },
+  '/app/search-model.cjs': {
+    file: 'app/search-model.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
+  '/app/workspace-model.cjs': {
+    file: 'app/workspace-model.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
+  '/app/ai-side-model.cjs': {
+    file: 'app/ai-side-model.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
+  '/app/ai-ui-controller.cjs': {
+    file: 'app/ai-ui-controller.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
+  // Task 13：工作模式控制面（纯模型 + 四区视图控制器），index.html 在 app.js 之前加载。
+  '/app/work-mode-model.cjs': {
+    file: 'app/work-mode-model.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
+  '/app/work-mode-view.cjs': {
+    file: 'app/work-mode-view.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
+  '/app/skins/registry.cjs': {
+    file: 'app/skins/registry.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
+  '/app/skin-loader.cjs': {
+    file: 'app/skin-loader.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
+  '/app/skins/skin8.cjs': {
+    file: 'app/skins/skin8.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
+  '/app/skins/skin6.cjs': {
+    file: 'app/skins/skin6.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
+  '/app/skins/ui10.cjs': {
+    file: 'app/skins/ui10.cjs',
+    type: 'text/javascript; charset=utf-8',
+  },
+  '/themes/palette.css': { file: 'themes/palette.css', type: 'text/css; charset=utf-8' },
+  '/themes/aurora-page.css': { file: 'themes/aurora-page.css', type: 'text/css; charset=utf-8' },
+  '/themes/skin8.css': { file: 'themes/skin8.css', type: 'text/css; charset=utf-8' },
+  '/themes/skin6.css': { file: 'themes/skin6.css', type: 'text/css; charset=utf-8' },
+  '/themes/ui10.css': { file: 'themes/ui10.css', type: 'text/css; charset=utf-8' },
   '/electron/omni/engine.js': {
     file: 'electron/omni/engine.js',
     type: 'text/javascript; charset=utf-8',

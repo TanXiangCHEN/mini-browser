@@ -17,6 +17,8 @@ const required = [
   'holdout.report.json',
   'holdout2.report.json',
   'legacy.report.json',
+  'library-cases.jsonl',
+  'library.report.json',
   'baseline.search.json',
   'thresholds.search.json',
 ];
@@ -39,6 +41,7 @@ if (process.argv.includes('--update-baseline')) {
 const holdout = read('holdout.report.json');
 const holdout2 = read('holdout2.report.json');
 const legacy = read('legacy.report.json');
+const library = read('library.report.json');
 const baseline = read('baseline.search.json');
 const floors = read('thresholds.search.json').floors;
 
@@ -76,9 +79,30 @@ const rows = [
     floors.holdout2Mrr,
     holdout2.metrics.mrr >= floors.holdout2Mrr,
   ],
+  [
+    '本地资料 top-1',
+    0,
+    library.metrics.top1Rate,
+    floors.libraryTop1Rate,
+    library.metrics.top1Rate >= floors.libraryTop1Rate,
+  ],
+  [
+    '本地命中原因覆盖',
+    0,
+    library.metrics.whyCoverage,
+    floors.libraryWhyCoverage,
+    library.metrics.whyCoverage >= floors.libraryWhyCoverage,
+  ],
+  ['笔记显式开关', false, library.metrics.notesOptIn, true, library.metrics.notesOptIn === true],
 ];
 const sameCases = report.casesSha256 === baseline.casesSha256;
-rows.push(['主卷指纹', baseline.casesSha256.slice(0, 12), report.casesSha256.slice(0, 12), '一致', sameCases]);
+rows.push([
+  '主卷指纹',
+  baseline.casesSha256.slice(0, 12),
+  report.casesSha256.slice(0, 12),
+  '一致',
+  sameCases,
+]);
 
 console.log('\n== S10/S11 工作空间检索质量（旧算法 → 当前） ==');
 for (const [label, before, after, floor, ok] of rows) {
@@ -91,7 +115,13 @@ for (const [label, before, after, floor, ok] of rows) {
 console.log(
   `  主卷 ${report.pass}/${report.total} · 留出集 ${holdout.pass}/${holdout.total}` +
     ` · 第二留出集 ${holdout2.pass}/${holdout2.total}` +
-    ` · 缺口 ${[...holdout.rows, ...holdout2.rows].filter((r) => !r.ok).map((r) => r.id).join(', ') || '无'}`,
+    ` · 本地资料 ${library.pass}/${library.total}` +
+    ` · 缺口 ${
+      [...holdout.rows, ...holdout2.rows]
+        .filter((r) => !r.ok)
+        .map((r) => r.id)
+        .join(', ') || '无'
+    }`,
 );
 
 const failed = rows.some((r) => !r[4]);

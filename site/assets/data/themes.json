@@ -1,0 +1,234 @@
+{
+  "generatedAt": "2026-12-15T12:25:38.900Z",
+  "source": "MiniBrowser-29Themes-0.1.180/MiniBrowser-29Themes-DeAI-UI10-0.1.180/29套主题目录.md",
+  "total": 29,
+  "groups": [
+    {
+      "key": "origin",
+      "label": "原版",
+      "items": [
+        {
+          "no": 1,
+          "key": "default",
+          "name": "原版",
+          "tagline": "原版 AURORA 起始页",
+          "shots": null
+        },
+        {
+          "no": 2,
+          "key": "argentina",
+          "name": "阿根廷",
+          "tagline": "原版配色变体",
+          "shots": null
+        },
+        {
+          "no": 3,
+          "key": "aurora",
+          "name": "极光",
+          "tagline": "原版配色变体",
+          "shots": null
+        },
+        {
+          "no": 4,
+          "key": "dusk",
+          "name": "暮紫",
+          "tagline": "原版配色变体",
+          "shots": null
+        },
+        {
+          "no": 5,
+          "key": "aurora-page",
+          "name": "AURORA",
+          "tagline": "原版配色变体",
+          "shots": null
+        }
+      ]
+    },
+    {
+      "key": "design",
+      "label": "设计风格",
+      "items": [
+        {
+          "no": 6,
+          "key": "swiss",
+          "name": "网络宣言",
+          "tagline": "瑞士国际排版 / 网格",
+          "shots": null
+        },
+        {
+          "no": 7,
+          "key": "glitch",
+          "name": "故障频道",
+          "tagline": "赛博朋克 / 扫描线",
+          "shots": null
+        },
+        {
+          "no": 8,
+          "key": "ink",
+          "name": "留白帖",
+          "tagline": "新中式水墨",
+          "shots": null
+        },
+        {
+          "no": 9,
+          "key": "pixel",
+          "name": "像素驿站",
+          "tagline": "8-bit 像素",
+          "shots": null
+        },
+        {
+          "no": 10,
+          "key": "jelly",
+          "name": "果冻泳池",
+          "tagline": "蒸汽波 / 孟菲斯",
+          "shots": null
+        },
+        {
+          "no": 11,
+          "key": "moss",
+          "name": "苔原呼吸",
+          "tagline": "自然森系 / 有机形",
+          "shots": null
+        },
+        {
+          "no": 12,
+          "key": "air",
+          "name": "空气层",
+          "tagline": "液态玻璃",
+          "shots": null
+        },
+        {
+          "no": 13,
+          "key": "brass",
+          "name": "黄铜弥散",
+          "tagline": "暗黑巴洛克 / 蒸汽朋克",
+          "shots": null
+        }
+      ]
+    },
+    {
+      "key": "art",
+      "label": "艺术",
+      "items": [
+        {
+          "no": 14,
+          "key": "star",
+          "name": "星轨观测站",
+          "tagline": "构成主义星图",
+          "shots": null
+        },
+        {
+          "no": 15,
+          "key": "neonfox",
+          "name": "霓虹神狐",
+          "tagline": "装饰艺术霓虹",
+          "shots": null
+        },
+        {
+          "no": 16,
+          "key": "magiclib",
+          "name": "魔法书库",
+          "tagline": "新艺术运动书库",
+          "shots": null
+        },
+        {
+          "no": 17,
+          "key": "deepsea",
+          "name": "深海回声",
+          "tagline": "浮世绘潮汐",
+          "shots": null
+        },
+        {
+          "no": 18,
+          "key": "sakura",
+          "name": "樱花通学路",
+          "tagline": "印象派春日",
+          "shots": null
+        },
+        {
+          "no": 19,
+          "key": "pixelpub",
+          "name": "像素勇者酒馆",
+          "tagline": "像素版画酒馆",
+          "shots": null
+        }
+      ]
+    },
+    {
+      "key": "ui",
+      "label": "UI 设计语言",
+      "items": [
+        {
+          "no": 20,
+          "key": "bento",
+          "name": "便当盒",
+          "tagline": "面积即优先级的工作台",
+          "shots": null
+        },
+        {
+          "no": 21,
+          "key": "glass",
+          "name": "玻璃拟态",
+          "tagline": "同一块厚玻璃切出来的层",
+          "shots": null
+        },
+        {
+          "no": 22,
+          "key": "ainative",
+          "name": "AI 原生",
+          "tagline": "意图入口，结果卡片到场",
+          "shots": null
+        },
+        {
+          "no": 23,
+          "key": "brutal",
+          "name": "新粗野",
+          "tagline": "没有 1px 细线，全是 3px 黑边",
+          "shots": null
+        },
+        {
+          "no": 24,
+          "key": "clay",
+          "name": "黏土拟态",
+          "tagline": "所有容器都像按下去的软泥",
+          "shots": null
+        },
+        {
+          "no": 25,
+          "key": "materialyou",
+          "name": "动态色彩",
+          "tagline": "四个色点决定整套配色",
+          "shots": null
+        },
+        {
+          "no": 26,
+          "key": "spatial",
+          "name": "空间感",
+          "tagline": "三个透视层，搜索永远在前景",
+          "shots": null
+        },
+        {
+          "no": 27,
+          "key": "editorial",
+          "name": "编辑极简",
+          "tagline": "先是一本杂志，再是浏览器",
+          "shots": null
+        },
+        {
+          "no": 28,
+          "key": "neon",
+          "name": "暗黑霓虹",
+          "tagline": "霓虹只在三个状态亮",
+          "shots": null
+        },
+        {
+          "no": 29,
+          "key": "motion",
+          "name": "动效叙事",
+          "tagline": "01–03 把状态变化讲完",
+          "shots": null
+        }
+      ]
+    }
+  ]
+}

@@ -45,6 +45,13 @@ if (!existsSync(evPath)) {
 }
 const evidence = JSON.parse(readFileSync(evPath, 'utf8'));
 const checks = Object.entries(evidence.checks || {});
-const pass = checks.length > 0 && checks.every(([, v]) => v === true) && r.status === 0;
+const required = ['V5a_explainableRanking', 'Task9_explicitSelection', 'Task9_preview'];
+const missing = required.filter((key) => !(key in (evidence.checks || {})));
+if (missing.length) console.error('[v5a-ui] 缺证据项：' + missing.join(', '));
+const pass =
+  missing.length === 0 &&
+  checks.length > 0 &&
+  checks.every(([, v]) => v === true) &&
+  r.status === 0;
 console.log('[v5a-ui] 证据：' + evPath);
 if (!pass) process.exit(1);

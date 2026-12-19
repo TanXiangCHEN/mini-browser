@@ -175,9 +175,18 @@ function makeHarness(ready = false) {
     'escapeHtml',
     'toast',
     'aiChatCfgCache',
+    // Task 10：app.js 调用点统一走 omni facade；new Function 沙箱需显式注入。
+    'omni',
     `${fnSource}\nreturn renderAiChatConfig;`,
   );
-  const render = factory(win, $, escapeHtml, toast, null) as (c: typeof cfg) => void;
+  const render = factory(
+    win,
+    $,
+    escapeHtml,
+    toast,
+    null,
+    (win as unknown as { omnibox: unknown }).omnibox,
+  ) as (c: typeof cfg) => void;
   const el = (id: string) => doc.getElementById(id) as unknown as HTMLInputElement;
   const click = (sel: string) => (box.querySelector(sel) as unknown as HTMLElement).click();
   const settle = () => new Promise((r) => setTimeout(r, 0));

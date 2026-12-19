@@ -115,4 +115,38 @@ describe('turn-files：边界与有界', () => {
       rmSync(f.root, { recursive: true, force: true });
     }
   });
+
+  it('supports created files, per-entry forgetting and dynamically registered workspace roots', () => {
+    const f = fixture();
+    try {
+      const other = join(f.root, 'other-workspace');
+      mkdirSync(other, { recursive: true });
+      expect(f.store.registerWorkspaceRoot(other)).toMatchObject({ ok: true });
+      const otherBackups = join(f.root, 'other-backups');
+      expect(f.store.registerBackupRoot(otherBackups)).toMatchObject({ ok: true });
+      const created = join(other, 'created.txt');
+      const backup = join(otherBackups, 'created.bak');
+      writeFileSync(created, 'new-content', 'utf8');
+      expect(
+        f.store.record('t4', {
+          kind: 'patch',
+          target: created,
+          backup,
+          existed: false,
+          operation: 'add',
+        }),
+      ).toMatchObject({ ok: true });
+      expect(f.store.rollback('t4')).toMatchObject({ ok: true, restored: [created] });
+      expect(existsSync(created)).toBe(false);
+
+      const existing = join(other, 'existing.txt');
+      const existingBackup = join(f.backups, 'existing.bak');
+      writeFileSync(existing, 'changed', 'utf8');
+      f.store.record('t5', { kind: 'patch', target: existing, backup: existingBackup });
+      expect(f.store.forget('t5', existing)).toMatchObject({ ok: true });
+      expect(f.store.list('t5')).toEqual([]);
+    } finally {
+      rmSync(f.root, { recursive: true, force: true });
+    }
+  });
 });

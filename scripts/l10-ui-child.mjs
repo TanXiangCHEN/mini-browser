@@ -136,10 +136,20 @@ async function main() {
       title: b ? b.title : '',
       restoreDisplay: restore ? getComputedStyle(restore).display : '',
       rectDisplay: rect ? getComputedStyle(rect).display : '',
+      // 还原图标须为完整双框（两段闭合子路径），不能是残缺折角。
+      // 旧 path 'M5 6V4.5h6.5V11H10' 只有一段且无闭合 → 画成「⌐」，真机显示缺失。
+      restorePath: restore ? (restore.getAttribute('d') || '') : '',
+      restoreClosedBoxes: (() => {
+        const d = restore ? (restore.getAttribute('d') || '') : '';
+        return (d.match(/z/gi) || []).length >= 2 &&
+          (d.match(/M/g) || []).length >= 2 &&
+          !/M5 6V4\.5h6\.5V11H10/.test(d);
+      })(),
     };
   })()`);
   evidence.icon = icon;
   evidence.checks.L10_maxIconSync = icon.isMax === true && icon.title === '还原' && icon.restoreDisplay === 'block' && icon.rectDisplay === 'none';
+  evidence.checks.L10_restoreIconGeometry = icon.restoreClosedBoxes === true;
 
   // 截图佐证（可选）
   try {

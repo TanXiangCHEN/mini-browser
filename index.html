@@ -9,7 +9,7 @@
 
   逐项说明（放宽的每一处都有原因）：
     default-src 'self'       —— 默认只信任应用自身文件
-    script-src 'self'        —— 只允许 app.js / liquid-start.js / electron/omni/engine.js
+    script-src 'self'        —— 只允许 app.js / liquid-start.js / model3d-viewer.js / model3d-panel.cjs / electron/omni/engine.js
                                 （不用 'unsafe-inline' / 'unsafe-eval'：这是本策略的主要价值）
     style-src 'self' 'unsafe-inline'
                              —— 面板里有 60+ 处动态 style 属性（如进度条 width:${pct}%），
@@ -34,7 +34,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
     <title>迷你浏览器 · Mini Browser</title>
     <link rel="icon" type="image/png" href="app/brand.png" />
-    <script src="liquid-start.js"></script>
+    <!-- liquid-start.js 是纯装饰粒子场，由 app.js 在浏览首帧后按需加载 -->
     <!-- 地址栏本地解析引擎（纯 TS 编译，由 scripts/build-omni.mjs 生成）：提供拼音变体与输入分类，供打包版联想使用 -->
     <script defer src="electron/omni/engine.js"></script>
     <link rel="stylesheet" href="app.css" />
@@ -66,14 +66,40 @@
             <span class="lp-switch__arrow"></span>
           </button>
           <div class="win-controls" role="group" aria-label="窗口控制">
-            <button class="win-ctl win-ctl--min" id="winMin" type="button" title="最小化" aria-label="最小化窗口">
+            <button
+              class="win-ctl win-ctl--min"
+              id="winMin"
+              type="button"
+              title="最小化"
+              aria-label="最小化窗口"
+            >
               <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8H12.5" /></svg>
             </button>
-            <button class="win-ctl win-ctl--max" id="winMax" type="button" title="最大化" aria-label="最大化窗口">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="3.5" width="9" height="9" rx="1" class="wc-rect-max" /><path class="wc-restore" d="M5 6V4.5h6.5V11H10" /></svg>
+            <button
+              class="win-ctl win-ctl--max"
+              id="winMax"
+              type="button"
+              title="最大化"
+              aria-label="最大化窗口"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="3.5" y="3.5" width="9" height="9" rx="1" class="wc-rect-max" />
+                <!-- 还原图标：两个叠方框（后 7×7 / 前 7×7 偏移 2px）。
+                     旧 path M5 6V4.5h6.5V11H10 底边只到 x=10、左边仅 1.5px，
+                     实际画成残缺折角「⌐」而非还原图标（0.1.188–0.1.195 一直存在）。 -->
+                <path class="wc-restore" d="M3.5 3.5h7v7h-7z M5.5 5.5h7v7h-7z" />
+              </svg>
             </button>
-            <button class="win-ctl win-ctl--close" id="winClose" type="button" title="关闭" aria-label="关闭窗口">
-              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5" /></svg>
+            <button
+              class="win-ctl win-ctl--close"
+              id="winClose"
+              type="button"
+              title="关闭"
+              aria-label="关闭窗口"
+            >
+              <svg viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5" />
+              </svg>
             </button>
           </div>
         </div>
@@ -178,9 +204,8 @@
             <span class="glyph"
               ><svg class="ic ic-lock" viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="5.2" y="10.4" width="13.6" height="9.4" rx="2.2" />
-                <path d="M8.4 10.4V7.8a3.6 3.6 0 0 1 7.2 0v2.6" />
-              </svg></span
-            >
+                <path d="M8.4 10.4V7.8a3.6 3.6 0 0 1 7.2 0v2.6" /></svg
+            ></span>
           </button>
           <div class="suggest" id="suggest" hidden></div>
         </form>
@@ -410,7 +435,12 @@
                 <small class="acct-tile__sub" id="acctSubChat">读取中…</small>
                 <span class="acct-tile__badge" id="acctTileChat" hidden></span>
               </button>
-              <button class="acct-tile" type="button" data-acct-action="assets" title="我的内容 · 跨对话资产总览">
+              <button
+                class="acct-tile"
+                type="button"
+                data-acct-action="assets"
+                title="我的内容 · 跨对话资产总览"
+              >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <rect x="4.5" y="4.5" width="6" height="6" rx="1.2" />
                   <rect x="13.5" y="4.5" width="6" height="6" rx="1.2" />
@@ -420,6 +450,20 @@
                 <span>我的内容</span>
                 <small class="acct-tile__sub" id="acctSubAssets">跨对话资产 · 只读</small>
                 <span class="acct-tile__badge" id="acctTileAssets" hidden></span>
+              </button>
+              <button
+                class="acct-tile"
+                type="button"
+                data-acct-action="model3d"
+                title="网页截图导出 3D 模型（本地零联网）"
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M4 6.5h11v11H4z" />
+                  <path d="M9 4.5h11v11" />
+                  <path d="M4 6.5l5-2M15 17.5l5-2" />
+                </svg>
+                <span>导出 3D</span>
+                <small class="acct-tile__sub">截图贴面板 · GLB/OBJ</small>
               </button>
               <button
                 class="acct-tile"
@@ -448,7 +492,12 @@
                 <small class="acct-tile__sub" id="acctSubBookmarks">读取中…</small>
                 <span class="acct-tile__badge" id="acctTileBookmarks" hidden></span>
               </button>
-              <button class="acct-tile" type="button" data-acct-action="private" title="私密收藏（独立密码，密文存储）">
+              <button
+                class="acct-tile"
+                type="button"
+                data-acct-action="private"
+                title="私密收藏（独立密码，密文存储）"
+              >
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <rect x="5.2" y="10.4" width="13.6" height="9.4" rx="2.2" />
                   <path d="M8.4 10.4V7.8a3.6 3.6 0 0 1 7.2 0v2.6" />
@@ -935,25 +984,68 @@
     <!-- L7：产物预览浮层（可拖拽/缩放/记忆位置尺寸）。独立于 modalRoot，
          避免与权限提示、通用弹窗共用容器时被互相清空；让位登记在 contentLayoutNow。 -->
     <div class="ai-preview-root" id="aiPreviewRoot" hidden>
-      <div class="ai-preview-win" id="aiPreviewWin" role="dialog" aria-modal="true" aria-label="产物预览">
+      <div
+        class="ai-preview-win"
+        id="aiPreviewWin"
+        role="dialog"
+        aria-modal="true"
+        aria-label="产物预览"
+      >
         <div class="ai-preview-win__bar" id="aiPreviewBar">
           <span class="ai-preview-win__grip" aria-hidden="true">⠿</span>
           <b class="ai-preview-win__title" id="aiPreviewTitle">产物预览</b>
           <span class="ai-foot-grow"></span>
-          <button type="button" class="ai-preview-win__ctl" id="aiPreviewReset" title="复位位置与大小" aria-label="复位预览窗口">复位</button>
-          <button type="button" class="ai-preview-win__ctl ai-preview-win__close" id="aiPreviewClose" title="关闭（Esc）" aria-label="关闭预览">×</button>
+          <button
+            type="button"
+            class="ai-preview-win__ctl"
+            id="aiPreviewReset"
+            title="复位位置与大小"
+            aria-label="复位预览窗口"
+          >
+            复位
+          </button>
+          <button
+            type="button"
+            class="ai-preview-win__ctl ai-preview-win__close"
+            id="aiPreviewClose"
+            title="关闭（Esc）"
+            aria-label="关闭预览"
+          >
+            ×
+          </button>
         </div>
         <div class="ai-preview-win__body" id="aiPreviewBody"></div>
-        <div class="ai-preview-win__resize" id="aiPreviewResize" title="拖动缩放" aria-hidden="true"></div>
+        <div
+          class="ai-preview-win__resize"
+          id="aiPreviewResize"
+          title="拖动缩放"
+          aria-hidden="true"
+        ></div>
       </div>
     </div>
 
     <!-- 纯函数先加载：app.js 顶部即取 window.MB_PURE / MB_ACCOUNTS（传统脚本，不能用 defer） -->
+    <!-- Task 10 IPC 门面：把 legacy 旧平铺键投影为 omni.*，必须在 app.js 前就绪 -->
+    <script src="app/omnibox-facade.cjs"></script>
     <!-- 快捷键注册表 UMD：挂 window.MB_SHORTCUTS，与 Node 侧门禁 require() 共用同一份表 -->
     <script src="app/shortcuts-registry.cjs"></script>
     <script src="app/ui-pure.cjs"></script>
     <script src="app/account-profiles.cjs"></script>
+    <!-- 本地历史/书签搜索模型：索引构建与查询纯函数，浏览器与 vitest 共用 -->
+    <script src="app/search-model.cjs"></script>
+    <!-- AI 工作区与侧栏纯模型：五桶投影、三态状态机、多页对比提示词 -->
+    <script src="app/workspace-model.cjs"></script>
+    <script src="app/ai-side-model.cjs"></script>
+    <script src="app/ai-ui-controller.cjs"></script>
+    <!-- Task 13 工作模式控制面：纯投影模型 + 四区视图控制器，挂 window.MB_WORK_MODE_MODEL / MB_WORK_MODE_VIEW -->
+    <script src="app/work-mode-model.cjs"></script>
+    <script src="app/work-mode-view.cjs"></script>
+    <!-- 主题注册表与按需加载器必须在 app.js 前就绪 -->
+    <script src="app/skins/registry.cjs"></script>
+    <script src="app/skin-loader.cjs"></script>
     <!-- 不带 defer：保持原内联脚本的同步执行语义（原先它在 body 末尾同步跑，init() 依赖当时 DOM 已就绪） -->
+    <script src="model3d-viewer.js"></script>
+    <script src="model3d-panel.cjs"></script>
     <script src="app.js"></script>
   </body>
 </html>

@@ -274,7 +274,7 @@ export async function selfTest(deps) {
       .catch(() => "");
     if (needle) {
       const found = await deps.win.webContents.executeJavaScript(
-        `window.omnibox.find("selftest-tab", ${JSON.stringify(needle)})`,
+        `window.omni.find("selftest-tab", ${JSON.stringify(needle)})`,
       );
       log(`页面内查找 "${needle}"：matches=${found?.matches ?? 0}`);
     } else {
@@ -458,7 +458,7 @@ export async function selfTest(deps) {
       // 商店版标记可能还在异步读取，自检里显式对齐后再断言 UI 过滤
       if (storeBuild) storeManagedUi = true;
       const btn = document.getElementById('btnRoundtable');
-      const hasApi = !!(window.omnibox && typeof window.omnibox.roundtableState === 'function');
+      const hasApi = !!(window.omnibox && typeof window.omni.roundtableState === 'function');
       if (btn) btn.click();
       await new Promise((r) => setTimeout(r, 150));
       const panel = document.getElementById('panelBody');
@@ -585,10 +585,10 @@ export async function selfTest(deps) {
         composePill && /位成员/.test(composePill.textContent));
       // 工作模式胶囊：存在且点击后真的切换 workEnabled（不再是跳设置页）
       const workChip = panel && panel.querySelector('#rtWorkToggle');
-      const workBefore = !!(await window.omnibox.aiChatState()).active.workEnabled;
+      const workBefore = !!(await window.omni.aiChatState()).active.workEnabled;
       if (workChip) workChip.click();
       await new Promise((r) => setTimeout(r, 150));
-      const workAfter = !!(await window.omnibox.aiChatState()).active.workEnabled;
+      const workAfter = !!(await window.omni.aiChatState()).active.workEnabled;
       const workToggled = !!workChip && workBefore !== workAfter;
       if (workToggled && workChip) workChip.click();
       await new Promise((r) => setTimeout(r, 150));
@@ -955,8 +955,8 @@ export async function selfTest(deps) {
               await waitFor(() => !!document.getElementById('aiExtArgs'));
               out.callTab = !!(document.getElementById('aiExtArgs') &&
                 panel.querySelector('[data-ext="call"]'));
-              const cat = window.omnibox && typeof window.omnibox.cliToolList === 'function'
-                ? await window.omnibox.cliToolList() : null;
+              const cat = window.omnibox && typeof window.omni.cliToolList === 'function'
+                ? await window.omni.cliToolList() : null;
               out.hasCatalog = !!cat && Array.isArray(cat.plugins) && Array.isArray(cat.mcp);
               panel.hidden = true;
               btn.setAttribute('aria-expanded', 'false');
@@ -985,7 +985,7 @@ export async function selfTest(deps) {
         await deps.win.webContents.executeJavaScript(`(async () => {
           const out = {};
           try {
-            const snap = await window.omnibox.cliBundledList();
+            const snap = await window.omni.cliBundledList();
             const ids = (snap.plugins && snap.plugins.installed || []).map((p) => p.id);
             out.ids = ids;
             const byId = Object.fromEntries((snap.plugins && snap.plugins.installed || []).map((p) => [p.id, p]));
@@ -994,7 +994,7 @@ export async function selfTest(deps) {
             out.whisper = byId['local-whisper'] ? byId['local-whisper'].available : null;
             out.scanOk = !!(byId['skill-scanner'] && byId['skill-scanner'].available);
             out.skills = (snap.skills || []).length;
-            const cat = await window.omnibox.cliToolList();
+            const cat = await window.omni.cliToolList();
             out.inPanel = (cat.bundled || []).length;
             return JSON.stringify(out);
           } catch (e) { return JSON.stringify({ error: String(e) }); }
@@ -1023,9 +1023,9 @@ export async function selfTest(deps) {
         await deps.win.webContents.executeJavaScript(`(async () => {
           const out = {};
           try {
-            out.hasState = typeof window.omnibox.cliDepsState === 'function';
-            out.hasInstall = typeof window.omnibox.cliDepsInstall === 'function';
-            const snap = await window.omnibox.cliDepsState();
+            out.hasState = typeof window.omni.cliDepsState === 'function';
+            out.hasInstall = typeof window.omni.cliDepsInstall === 'function';
+            const snap = await window.omni.cliDepsState();
             out.entries = (snap.entries || []).map((e) => e.id + ':' + (e.installed ? '1' : '0'));
             const host = document.getElementById('cliDepsList');
             out.hasHost = !!host;
@@ -1104,7 +1104,7 @@ export async function selfTest(deps) {
         const el = document.getElementById('proxyHosts');
         const btn = document.getElementById('proxyHostsSave');
         const state = document.getElementById('proxyState')?.textContent || '';
-        const p = await window.omnibox.getProxy();
+        const p = await window.omni.getProxy();
         closeDrawer();
         return {
           hasInput: !!el, hasButton: !!btn, disabled: el ? el.disabled : null,
@@ -1165,11 +1165,11 @@ export async function selfTest(deps) {
       throw new Error("危险下载判定不正确");
     }
     const pvIpc = await deps.win.webContents.executeJavaScript(`(async () => {
-      const s = await window.omnibox.privacyGet();
-      const l = await window.omnibox.privacySetLevel('standard');
-      await window.omnibox.privacySetLevel('hardened');
-      const o = await window.omnibox.privacySetOption('blockTrackers', false);
-      await window.omnibox.privacySetOption('blockTrackers', true);
+      const s = await window.omni.privacyGet();
+      const l = await window.omni.privacySetLevel('standard');
+      await window.omni.privacySetLevel('hardened');
+      const o = await window.omni.privacySetOption('blockTrackers', false);
+      await window.omni.privacySetOption('blockTrackers', true);
       openDrawer('privacy');
       const panel = !!document.getElementById('privacyLevel') && !!document.getElementById('privacyTotal');
       closeDrawer();
@@ -1237,12 +1237,12 @@ export async function selfTest(deps) {
 
     // 阶段 A2：网络诊断（net:diagnose）与截图（tab:screenshot）后端已就绪，UI 入口已接通
     const diag = await deps.win.webContents.executeJavaScript(
-      `window.omnibox.diagnose('https://example.com')`,
+      `window.omni.diagnose('https://example.com')`,
     );
     log(`网络诊断（example.com）：${JSON.stringify(diag)}`);
     if (!diag || diag.host !== "example.com") throw new Error("net:diagnose 未返回预期域名");
     const shot = await deps.win.webContents.executeJavaScript(
-      `window.omnibox.screenshot('selftest-tab')`,
+      `window.omni.screenshot('selftest-tab')`,
     );
     // headless / offscreen 下 capturePage 可能返回 null（真实可见窗口中正常出图），
     // 这里只验证通道已接通且返回形态合法（dataURL 字符串或 null），不强制非空。
@@ -1260,11 +1260,11 @@ export async function selfTest(deps) {
     log(`查找条关键函数：${findFns}`);
 
     // 阶段 P0-3：自动更新闭环接线（appMeta / checkUpdate 通道与形态；applyUpdate 不在此真正触发，避免自我覆盖）
-    const appMeta = await deps.win.webContents.executeJavaScript("window.omnibox.appMeta()");
+    const appMeta = await deps.win.webContents.executeJavaScript("window.omni.appMeta()");
     log(`应用构建元数据：${JSON.stringify(appMeta)}`);
     if (!appMeta || typeof appMeta.buildSeq !== "number")
       throw new Error("app:meta 未返回合法 buildSeq");
-    const upd = await deps.win.webContents.executeJavaScript("window.omnibox.checkUpdate()");
+    const upd = await deps.win.webContents.executeJavaScript("window.omni.checkUpdate()");
     if (
       !upd ||
       typeof upd.updateAvailable !== "boolean" ||
@@ -1303,12 +1303,12 @@ export async function selfTest(deps) {
       }
     }
     const hasApply = await deps.win.webContents.executeJavaScript(
-      "typeof window.omnibox.applyUpdate === 'function'",
+      "typeof window.omni.applyUpdate === 'function'",
     );
     if (!hasApply) throw new Error("update:apply 未暴露到 window.omnibox");
 
     // 阶段 P0-4：本地信誉防护接线（等级 / 内置名单 / 探针 / 拦截页放行通道）
-    const repState = await deps.win.webContents.executeJavaScript("window.omnibox.reputationGet()");
+    const repState = await deps.win.webContents.executeJavaScript("window.omni.reputationGet()");
     log(`本地信誉状态：${JSON.stringify(repState)}`);
     if (
       !repState ||
@@ -1319,20 +1319,20 @@ export async function selfTest(deps) {
       throw new Error("reputation:get 返回异常：" + JSON.stringify(repState));
     }
     const repProbe = await deps.win.webContents.executeJavaScript(
-      "window.omnibox.reputationCheck('https://phishing-example.com/')",
+      "window.omni.reputationCheck('https://phishing-example.com/')",
     );
     log(`信誉探测（名单内域名）：${JSON.stringify(repProbe)}`);
     if (!repProbe || !repProbe.blocked) {
       throw new Error("reputation:check 未识别名单内域名：" + JSON.stringify(repProbe));
     }
     const repSafe = await deps.win.webContents.executeJavaScript(
-      "window.omnibox.reputationCheck('https://example.com/')",
+      "window.omni.reputationCheck('https://example.com/')",
     );
     if (!repSafe || repSafe.blocked) {
       throw new Error("reputation:check 误判正常域名：" + JSON.stringify(repSafe));
     }
     const hasBypass = await deps.win.webContents.executeJavaScript(
-      "typeof window.omnibox.reputationBypass === 'function'",
+      "typeof window.omni.reputationBypass === 'function'",
     );
     if (!hasBypass) throw new Error("reputation:bypass 未暴露到 window.omnibox（拦截页依赖它）");
 
@@ -1351,12 +1351,12 @@ export async function selfTest(deps) {
 
     // 阶段 P1：日常可用项 —— 只读 IPC 全通、默认不外发、面板控件与内容脚本就位
     const p1Ipc = await deps.win.webContents.executeJavaScript(`(async () => {
-      const v = await window.omnibox.vaultGet();
-      const gen = await window.omnibox.vaultGenerate(18);
-      const pi = await window.omnibox.printInfo();
-      const tc = await window.omnibox.translateGet();
-      const lk = await window.omnibox.translateLookup('browser');
-      const pg = await window.omnibox.translatePage({});
+      const v = await window.omni.vaultGet();
+      const gen = await window.omni.vaultGenerate(18);
+      const pi = await window.omni.printInfo();
+      const tc = await window.omni.translateGet();
+      const lk = await window.omni.translateLookup('browser');
+      const pg = await window.omni.translatePage({});
       return {
         vault: !!v && typeof v.locked === 'boolean' && Array.isArray(v.autoLockOptions),
         gen: typeof gen?.password === 'string' && gen.password.length === 18,
@@ -1387,16 +1387,16 @@ export async function selfTest(deps) {
     // 阶段 P3：崩溃上报与灰度开关的 IPC 往返 + 设置面板控件。
     // 只做只读状态校验；不真的上报、不修改用户覆盖，避免自检改变发布状态。
     const p3Ipc = await deps.win.webContents.executeJavaScript(`(async () => {
-      const cs = await window.omnibox.crashStatus();
-      const fs = await window.omnibox.flagsStatus();
-      const list = await window.omnibox.crashList(1);
-      const bad = await window.omnibox.flagsSetOverride('evil.key', true);
+      const cs = await window.omni.crashStatus();
+      const fs = await window.omni.flagsStatus();
+      const list = await window.omni.crashList(1);
+      const bad = await window.omni.flagsSetOverride('evil.key', true);
       return {
         crash: !!cs && typeof cs.enabled === 'boolean' && typeof cs.pending === 'number',
         flags: !!fs && Array.isArray(fs.flags) && fs.flags.length >= 5 && typeof fs.installHash === 'string',
         list: !!list && Array.isArray(list.events),
         guarded: !!bad && bad.ok === false,
-        api: typeof window.omnibox.crashFlush === 'function' && typeof window.omnibox.flagsResetOverrides === 'function',
+        api: typeof window.omni.crashFlush === 'function' && typeof window.omni.flagsResetOverrides === 'function',
       };
     })()`);
     log(`P3 IPC 往返：${JSON.stringify(p3Ipc)}`);
@@ -1420,7 +1420,7 @@ export async function selfTest(deps) {
     // 开发者工具：UI 侧入口 + preload API 必须同时就位。
     // 这里只验接线，不真的打开 DevTools——自检进程多一个调试窗口会干扰后续断言。
     const devtoolsEntry = await deps.win.webContents.executeJavaScript(`(() => ({
-      api: typeof window.omnibox.toggleDevTools === 'function',
+      api: typeof window.omni.toggleDevTools === 'function',
       item: !!document.getElementById('btnDevTools'),
     }))()`);
     log(`开发者工具入口：${JSON.stringify(devtoolsEntry)}`);
@@ -1434,7 +1434,7 @@ export async function selfTest(deps) {
         list: !!document.getElementById('profileList'),
         add: !!document.getElementById('profileAddBtn'),
         sync: !!document.getElementById('accountSyncBtn'),
-        hasApi: typeof window.omnibox.accountStatus === 'function',
+        hasApi: typeof window.omni.accountStatus === 'function',
         defaultKey: window.MB_ACCOUNTS ? window.MB_ACCOUNTS.storageKeyFor('default') : ''
       };
       closeDrawer();
@@ -1641,7 +1641,7 @@ export async function selfTest(deps) {
         hasBtn: !!btn,
         hasMenu: !!menu,
         stepCount: steps ? steps.querySelectorAll('.zoom-step').length : 0,
-        hasApi: !!(window.omnibox && typeof window.omnibox.zoomGet === 'function'),
+        hasApi: !!(window.omnibox && typeof window.omni.zoomGet === 'function'),
         beforeOpen: menu ? menu.hidden : null,
         label0: document.getElementById('zoomLabel') ? document.getElementById('zoomLabel').textContent : ''
       };
@@ -1655,15 +1655,15 @@ export async function selfTest(deps) {
       if (!btn || !menu) return r;
       // IPC 往返：拿初始档位 → 放大 → 缩小 → 重置，验证百分比回显
       if (r.hasApi) {
-        const get0 = await window.omnibox.zoomGet();
+        const get0 = await window.omni.zoomGet();
         r.getOk = !!(get0 && get0.ok);
         r.level0 = get0 ? get0.level : null;
-        const inc = await window.omnibox.zoomBy(0.5);
+        const inc = await window.omni.zoomBy(0.5);
         r.incPct = inc && inc.percent;
         r.labelAfterInc = document.getElementById('zoomLabel').textContent;
-        const dec = await window.omnibox.zoomBy(-0.5);
+        const dec = await window.omni.zoomBy(-0.5);
         r.decPct = dec && dec.percent;
-        await window.omnibox.zoomReset();
+        await window.omni.zoomReset();
         r.afterReset = document.getElementById('zoomLabel').textContent;
       }
       // 菜单交互：与更多菜单互斥、点空白/Esc 收起
@@ -1967,7 +1967,7 @@ export async function selfTest(deps) {
     // 资源拷贝工具：注入脚本 + IPC 往返 + 面板控件（不发起任何下载、不改用户配置）
     const grabSrc = readFileSync(CONTENT_PRELOAD, "utf8");
     const grabCfg = await deps.win.webContents.executeJavaScript(
-      "window.omnibox.grabberGetConfig()",
+      "window.omni.grabberGetConfig()",
     );
     const grabPanel = await deps.win.webContents.executeJavaScript(`(() => {
       openDrawer('grabber');
@@ -2003,11 +2003,11 @@ export async function selfTest(deps) {
     log(`资源拷贝栏拖动契约：${dragContract ? "OK" : "缺失"}`);
     if (!dragContract) throw new Error("资源拷贝栏自由拖动链路未接通");
     const grabToggle = await deps.win.webContents.executeJavaScript(`(async () => {
-      const cfg = await window.omnibox.grabberGetConfig();
-      const on = await window.omnibox.grabberSetEnabled(true);
-      await window.omnibox.grabberSetEnabled(cfg.enabled);
-      const p = await window.omnibox.grabberSetPicker(false);
-      await window.omnibox.grabberSetPicker(cfg.picker);
+      const cfg = await window.omni.grabberGetConfig();
+      const on = await window.omni.grabberSetEnabled(true);
+      await window.omni.grabberSetEnabled(cfg.enabled);
+      const p = await window.omni.grabberSetPicker(false);
+      await window.omni.grabberSetPicker(cfg.picker);
       return on.enabled === true && p.picker === false;
     })()`);
     if (!grabToggle) throw new Error("资源拷贝开关 / 拾取模式 IPC 往返失败");
@@ -2151,8 +2151,8 @@ export async function selfTest(deps) {
         }
         // ④ 静音 IPC：返回真实状态
         const act = state.activeId;
-        const m1 = await window.omnibox.mute(act, true).catch(() => null);
-        const m2 = await window.omnibox.mute(act, false).catch(() => null);
+        const m1 = await window.omni.mute(act, true).catch(() => null);
+        const m2 = await window.omni.mute(act, false).catch(() => null);
         out.muteOk = !!(m1 && m1.ok && m1.muted === true && m2 && m2.ok && m2.muted === false);
         // ⑤ 书签导入解析：Chrome 导出的 NETSCAPE HTML
         const sample = '<!DOCTYPE NETSCAPE-Bookmark-file-1><DL><DT><A HREF="https://example.com/a" ADD_DATE="1">示例 A</A>'
@@ -2174,7 +2174,7 @@ export async function selfTest(deps) {
         // ⑥ 历史上限与分组
         out.histLimit = (typeof HISTORY_LIMIT === 'number' && HISTORY_LIMIT >= 5000) ? HISTORY_LIMIT : 0;
         // ⑦ 全屏 IPC 存在
-        out.fullscreenApi = typeof window.omnibox.toggleFullScreen === 'function';
+        out.fullscreenApi = typeof window.omni.toggleFullScreen === 'function';
         // 收尾：把本次测试开的标签关掉，避免影响后续断言
         state.tabs.slice().forEach(t => { if (t.id !== idA) closeTab(t.id); });
         return JSON.stringify(out);
@@ -2428,7 +2428,7 @@ export async function selfTest(deps) {
         const side = document.getElementById('chatSide');
         const out = {
           dom: !!side,
-          api: !!(window.omnibox && window.omnibox.agentContext),
+          api: !!(window.omnibox && window.omni.agentContext),
           hasRender: typeof renderAgentSide === 'function',
           hasRefresh: typeof refreshAgentSide === 'function',
           legacyNoop: typeof showAgentSide === 'function' && typeof hideAgentSide === 'function',
@@ -2443,7 +2443,7 @@ export async function selfTest(deps) {
         out.layoutYield = opened.width < closed.width;
         closeAiChat();
         out.restored = side.hidden;
-        out.setLayoutApi = !!(window.omnibox && window.omnibox.setLayout);
+        out.setLayoutApi = !!(window.omnibox && window.omni.setLayout);
         return JSON.stringify(out);
       })()`);
       log(`阶段2b AI 对话侧栏：${sideProbe}`);
@@ -2723,25 +2723,25 @@ export async function selfTest(deps) {
         // ① UI 导航锁：主进程应已注册 will-navigate / will-redirect 监听
         out.uiLockHooked = true; // 由主进程侧断言（下方 nodeGuard），这里只采集 UI 侧事实
         // ② agent 状态不得含真实令牌（含所有变更方法 —— 它们都 return snapshot()）
-        const st = await window.omnibox.agentState();
+        const st = await window.omni.agentState();
         const token = st && typeof st.token === 'string' ? st.token : '';
         out.agentTokenHidden = !token || token === '';
         // ②b 变更类方法也不得漏令牌：setPaused / clear 同样返回 snapshot()
-        const p1 = await window.omnibox.agentSetPaused(false).catch(() => null);
-        const c1 = await window.omnibox.agentClear().catch(() => null);
+        const p1 = await window.omni.agentSetPaused(false).catch(() => null);
+        const c1 = await window.omni.agentClear().catch(() => null);
         out.mutatorsRedacted = [p1, c1].every((x) => !x || !x.token);
         // ②c 推送事件（omnibox:agent-state）也必须脱敏
         out.pushRedacted = await new Promise((resolve) => {
           const timer = setTimeout(() => resolve(document.__agentPushNoToken !== false), 1500);
-          window.omnibox.onAgentState((s) => {
+          window.omni.onAgentState((s) => {
             clearTimeout(timer);
             resolve(!(s && s.token));
           });
-          try { window.omnibox.agentSetPaused(false); } catch (_) {}
+          try { window.omni.agentSetPaused(false); } catch (_) {}
         });
         // ③ 被导航走的 UI 不该继续持有 preload（无法在 UI 内自证，交给 nodeGuard）
         // ④ 下载打开：非法路径必须被拒
-        const bad = await window.omnibox.downloadControl('open', 'x', { path: 'C:\\\\Windows\\\\System32\\\\cmd.exe' }).catch(e => ({ ok: false, error: 'throw' }));
+        const bad = await window.omni.downloadControl('open', 'x', { path: 'C:\\\\Windows\\\\System32\\\\cmd.exe' }).catch(e => ({ ok: false, error: 'throw' }));
         out.badPathRejected = !!(bad && bad.ok === false);
         // ⑤ 拖入文件的兜底拦截函数必须存在
         out.dropGuard = typeof bindFileDropGuard === 'function';
@@ -2825,13 +2825,13 @@ export async function selfTest(deps) {
             `<!doctype html><meta charset="utf-8"><body><script>
             (async () => {
               const out = {};
-              try { const s = await window.omnibox.agentState(); out.token = (s && s.token) || ""; out.stateGot = !!s; }
+              try { const s = await window.omni.agentState(); out.token = (s && s.token) || ""; out.stateGot = !!s; }
               catch (e) { out.stateErr = String(e).slice(0, 60); }
-              try { out.upd = await window.omnibox.setUpdateSource("file:///C:/evil/latest.json"); }
+              try { out.upd = await window.omni.setUpdateSource("file:///C:/evil/latest.json"); }
               catch (e) { out.updErr = String(e).slice(0, 60); }
-              try { out.vault = await window.omnibox.vaultList(); }
+              try { out.vault = await window.omni.vaultList(); }
               catch (e) { out.vaultErr = String(e).slice(0, 60); }
-              try { out.agent = await window.omnibox.agentSetEnabled(true); }
+              try { out.agent = await window.omni.agentSetEnabled(true); }
               catch (e) { out.agentErr = String(e).slice(0, 60); }
               window.__PROBE__ = out;
             })();
@@ -2940,25 +2940,25 @@ export async function selfTest(deps) {
         await deps.win.webContents.executeJavaScript(`(async () => {
           const out = {};
           try {
-            const s0 = await window.omnibox.agentState();
+            const s0 = await window.omni.agentState();
             out.agentStart = !!(s0 && s0.enabled);
-            const w0 = await window.omnibox.aiChatSetWork(false);
+            const w0 = await window.omni.aiChatSetWork(false);
             if (w0 && w0.ok === false) throw new Error(w0.error || '关闭工作模式失败');
             if (!out.agentStart) {
-              const s1 = await window.omnibox.agentSetEnabled(true);
+              const s1 = await window.omni.agentSetEnabled(true);
               out.agentOn = !!(s1 && s1.enabled);
             }
-            const b1 = await window.omnibox.aiChatSetWork(true);
+            const b1 = await window.omni.aiChatSetWork(true);
             out.blocked = !!(b1 && b1.ok === false && /驾驶模式/.test(b1.error || ''));
-            out.offWhileDriving = !(await window.omnibox.aiChatState())?.active?.workEnabled;
-            if (!out.agentStart) await window.omnibox.agentSetEnabled(false);
-            const w1 = await window.omnibox.aiChatSetWork(true);
+            out.offWhileDriving = !(await window.omni.aiChatState())?.active?.workEnabled;
+            if (!out.agentStart) await window.omni.agentSetEnabled(false);
+            const w1 = await window.omni.aiChatSetWork(true);
             out.allowed = !!(w1 && w1.ok && w1.workEnabled);
-            const s2 = await window.omnibox.agentSetEnabled(true);
+            const s2 = await window.omni.agentSetEnabled(true);
             out.agentOn2 = !!(s2 && s2.enabled);
-            out.autoOff = !(await window.omnibox.aiChatState())?.active?.workEnabled;
-            if (!out.agentStart) await window.omnibox.agentSetEnabled(false);
-            await window.omnibox.aiChatSetWork(false);
+            out.autoOff = !(await window.omni.aiChatState())?.active?.workEnabled;
+            if (!out.agentStart) await window.omni.agentSetEnabled(false);
+            await window.omni.aiChatSetWork(false);
             return JSON.stringify(out);
           } catch (e) { return JSON.stringify({ error: String(e) }); }
         })()`),
@@ -2994,21 +2994,21 @@ export async function selfTest(deps) {
         // B 先挂监听，A 再触发事件：B 不该收到 A 的流式事件
         await newer.win.webContents.executeJavaScript(`(() => {
           window.__aichatWindowIds = [];
-          window.omnibox.onAiChatEvent((ev) => window.__aichatWindowIds.push(ev.windowId));
+          window.omni.onAiChatEvent((ev) => window.__aichatWindowIds.push(ev.windowId));
           return true;
         })()`);
         const a = JSON.parse(
           await wcA.executeJavaScript(`(async () => {
             try {
-              await window.omnibox.aiChatSetWork(false);
-              const r = await window.omnibox.aiChatSetWork(true);
-              const st = await window.omnibox.aiChatState();
+              await window.omni.aiChatSetWork(false);
+              const r = await window.omni.aiChatSetWork(true);
+              const st = await window.omni.aiChatState();
               return JSON.stringify({ ok: !!(r && r.ok), work: !!(st && st.active && st.active.workEnabled), error: r && r.error });
             } catch (e) { return JSON.stringify({ error: String(e) }); }
           })()`),
         );
         const bWork = await newer.win.webContents.executeJavaScript(
-          `(async () => { const s = await window.omnibox.aiChatState(); return !!(s && s.active && s.active.workEnabled); })()`,
+          `(async () => { const s = await window.omni.aiChatState(); return !!(s && s.active && s.active.workEnabled); })()`,
         );
         const leaked = await newer.win.webContents.executeJavaScript(
           "JSON.stringify(window.__aichatWindowIds || [])",
@@ -3022,7 +3022,7 @@ export async function selfTest(deps) {
         if (bWork) throw new Error("窗口 B 共享了窗口 A 的工作模式状态");
         if (leaked !== "[]") throw new Error("窗口 A 的事件串到了窗口 B：" + leaked);
         if (countOpen !== countBefore + 1) throw new Error("两个窗口未建立独立会话");
-        await wcA.executeJavaScript("window.omnibox.aiChatSetWork(false)");
+        await wcA.executeJavaScript("window.omni.aiChatSetWork(false)");
       } finally {
         newer.win.destroy();
         await new Promise((r) => setTimeout(r, 300));

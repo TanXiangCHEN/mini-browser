@@ -174,6 +174,54 @@ export function createLibraryStore({
 
   const version = migrate();
 
+  /**
+   * Task 9：本地全文检索索引。FTS5 只存检索副本，权威数据仍在 papers/notes；
+   * 任何写操作后都整表重建（库体量是个人文献级，避免增量同步漏掉合并/回滚）。
+   * 老运行环境没有 FTS5 时退化为 LIKE，不影响原有文献库功能。
+   */
+  let searchIndexReady = false;
+  try {
+    db.exec(`
+      CREATE VIRTUAL TABLE IF NOT EXISTS library_fts USING fts5(
+        kind UNINDEXED, paper_id UNINDEXED, ref_id UNINDEXED,
+        title, body, anchor UNINDEXED, at UNINDEXED,
+        tokenize = 'unicode61 remove_diacritics 2'
+      );
+    `);
+    searchIndexReady = true;
+  } catch {
+    searchIndexReady = false;
+  }
+
+  function rebuildSearchIndex() {
+    if (!searchIndexReady) return;
+    db.exec("DELETE FROM library_fts");
+    const insert = db.prepare(
+      "INSERT INTO library_fts(kind, paper_id, ref_id, title, body, anchor, at) VALUES(?, ?, ?, ?, ?, ?, ?)",
+    );
+    for (const paper of db.prepare("SELECT * FROM papers").all()) {
+      const authors = parseJson(paper.authors, []).join(" ");
+      const body = [paper.doi, paper.identifier, authors, paper.year, paper.venue, paper.note]
+        .filter((v) => v !== null && v !== undefined && String(v) !== "")
+        .join(" ");
+      insert.run("paper", paper.id, paper.id, paper.title, body, "", paper.added_at);
+    }
+    for (const note of db
+      .prepare("SELECT n.*, p.title AS paper_title FROM notes n JOIN papers p ON p.id = n.paper_id")
+      .all()) {
+      insert.run("note", note.paper_id, note.id, note.paper_title, note.text, note.anchor, note.at);
+    }
+  }
+
+  const syncSearchIndex = () => {
+    try {
+      rebuildSearchIndex();
+    } catch {
+      searchIndexReady = false;
+    }
+  };
+  syncSearchIndex();
+
   function hydrate(row) {
     if (!row) return null;
     const id = row.id;
@@ -211,6 +259,165 @@ export function createLibraryStore({
       args.push(clean(tag, MAX_TAG));
     }
     return { where: clauses.length ? "WHERE " + clauses.join(" AND ") : "", args };
+  }
+
+  /**
+   * Task 9：本地资料全文检索。默认只搜论文元数据；includeNotes=true 才读笔记正文。
+   * 零网络、零 AI 调用，返回命中片段、所属论文、锚点、来源分与命中原因。
+   */
+  function searchLibrary({ query = "", includeNotes = false, limit = 20 } = {}) {
+    const q = clean(query, 120).toLowerCase();
+    if (!q) return { ok: false, code: "EMPTY_QUERY", query: "", items: [], total: 0 };
+    const terms = q
+      .split(/\s+/)
+      .map((t) => t.replace(/[%_*"']/g, "").trim())
+      .filter(Boolean)
+      .slice(0, 6);
+    if (!terms.length) return { ok: false, code: "EMPTY_QUERY", query: q, items: [], total: 0 };
+    const cap = Math.max(1, Math.min(50, Number(limit) || 20));
+    const seen = new Set();
+    const rows = [];
+
+    const hitReasons = (title, body) => {
+      const a = String(title || "").toLowerCase();
+      const b = String(body || "").toLowerCase();
+      const out = [];
+      for (const term of terms) {
+        if (a.includes(term)) out.push("标题命中：" + term);
+        if (b.includes(term)) out.push("正文/元数据命中：" + term);
+      }
+      return [...new Set(out)].slice(0, 3);
+    };
+    const snippetOf = (text) => {
+      const raw = String(text || "");
+      const low = raw.toLowerCase();
+      let at = -1;
+      for (const term of terms) {
+        at = low.indexOf(term);
+        if (at >= 0) break;
+      }
+      if (at < 0) return raw.slice(0, 120);
+      const start = Math.max(0, at - 30);
+      return (
+        (start ? "… " : "") + raw.slice(start, start + 120) + (start + 120 < raw.length ? " …" : "")
+      );
+    };
+    const push = (row, sourceScore) => {
+      const key = `${row.kind}:${row.refId}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const why = hitReasons(row.title, row.body);
+      if (!why.length) return;
+      rows.push({
+        ...row,
+        sourceScore,
+        why,
+        snippet: row.snippet || snippetOf(row.body),
+      });
+    };
+
+    if (searchIndexReady) {
+      const match = terms.map((term) => `"${term.replace(/"/g, '""')}*"`).join(" AND ");
+      try {
+        const sql =
+          "SELECT kind, paper_id, ref_id, title, body, anchor, at, " +
+          "snippet(library_fts, 4, '', '', ' … ', 10) AS snippet, " +
+          "bm25(library_fts, 0.0, 0.0, 0.0, 6.0, 2.0, 0.0, 0.0) AS relevance " +
+          "FROM library_fts WHERE library_fts MATCH ? " +
+          (includeNotes ? "" : "AND kind = 'paper' ") +
+          "ORDER BY relevance LIMIT ?";
+        for (const row of db.prepare(sql).all(match, cap * 2)) {
+          const isNote = row.kind === "note";
+          push(
+            {
+              type: isNote ? "note" : "library",
+              kind: isNote ? "note" : "library",
+              paperId: String(row.paper_id || ""),
+              noteId: isNote ? String(row.ref_id || "") : "",
+              refId: String(row.ref_id || ""),
+              title: String(row.title || ""),
+              body: String(row.body || ""),
+              anchor: String(row.anchor || ""),
+              at: Number(row.at) || 0,
+              snippet: String(row.snippet || ""),
+              score: Number.isFinite(Number(row.relevance))
+                ? Number(((1 / (1 + Math.max(0, -Number(row.relevance)))) * 10).toFixed(3))
+                : 1,
+            },
+            isNote ? 0.85 : 1,
+          );
+        }
+      } catch {
+        // 索引查询异常不影响 LIKE 兜底；不把 SQL 细节抛给渲染层
+      }
+    }
+
+    // FTS 的 unicode61 对两字中文短语无法做子串匹配，这里补一层有界的 LIKE 回退。
+    const paperFields = ["lower(p.title)", "lower(p.note)", "lower(p.authors)", "lower(p.doi)"];
+    const and = terms
+      .map(() => "(" + paperFields.map((f) => `${f} LIKE ?`).join(" OR ") + ")")
+      .join(" AND ");
+    const args = terms.flatMap((term) => Array(paperFields.length).fill(`%${term}%`));
+    let sql =
+      "SELECT 'paper' AS kind, p.id AS paper_id, p.id AS ref_id, p.title AS title, " +
+      "p.note AS body, '' AS anchor, p.added_at AS at FROM papers p WHERE " +
+      and +
+      " ORDER BY p.added_at DESC LIMIT ?";
+    for (const row of db.prepare(sql).all(...args, cap * 2)) {
+      push(
+        {
+          type: "library",
+          kind: "library",
+          paperId: String(row.paper_id || ""),
+          noteId: "",
+          refId: String(row.ref_id || ""),
+          title: String(row.title || ""),
+          body: String(row.body || ""),
+          anchor: "",
+          at: Number(row.at) || 0,
+          snippet: "",
+          score: terms.length * 2,
+        },
+        1,
+      );
+    }
+    if (includeNotes) {
+      sql =
+        "SELECT 'note' AS kind, n.paper_id, n.id AS ref_id, p.title AS title, n.text AS body, " +
+        "n.anchor, n.at FROM notes n JOIN papers p ON p.id = n.paper_id WHERE " +
+        terms.map(() => "(lower(n.text) LIKE ? OR lower(p.title) LIKE ?)").join(" AND ") +
+        " ORDER BY n.at DESC LIMIT ?";
+      const noteArgs = terms.flatMap((term) => [`%${term}%`, `%${term}%`]);
+      for (const row of db.prepare(sql).all(...noteArgs, cap * 2)) {
+        push(
+          {
+            type: "note",
+            kind: "note",
+            paperId: String(row.paper_id || ""),
+            noteId: String(row.ref_id || ""),
+            refId: String(row.ref_id || ""),
+            title: String(row.title || ""),
+            body: String(row.body || ""),
+            anchor: String(row.anchor || ""),
+            at: Number(row.at) || 0,
+            snippet: "",
+            score: terms.length * 2,
+          },
+          0.85,
+        );
+      }
+    }
+
+    rows.sort((a, b) => b.score - a.score || b.at - a.at);
+    const items = rows.slice(0, cap).map(({ body, ...item }) => item);
+    return {
+      ok: true,
+      query: q,
+      includeNotes: includeNotes === true,
+      items,
+      total: rows.length,
+      engine: searchIndexReady ? "fts5+like" : "like",
+    };
   }
 
   /** C3：总数用于分页；筛选口径与 list 完全一致。 */
@@ -290,6 +497,7 @@ export function createLibraryStore({
       at,
     );
     for (const tag of Array.isArray(card.tags) ? card.tags.slice(0, 20) : []) addTag(id, tag);
+    syncSearchIndex();
     return { ok: true, duplicate: false, paper: get(id) };
   }
 
@@ -318,6 +526,7 @@ export function createLibraryStore({
     fields.push("updated_at = ?");
     args.push(Number(now()) || Date.now(), row.id);
     db.prepare(`UPDATE papers SET ${fields.join(", ")} WHERE id = ?`).run(...args);
+    syncSearchIndex();
     return { ok: true, paper: get(row.id) };
   }
 
@@ -329,6 +538,7 @@ export function createLibraryStore({
         fs.rmSync(join(filesDir, name), { force: true });
       } catch {}
     }
+    syncSearchIndex();
     return { ok: true };
   }
 
@@ -376,6 +586,7 @@ export function createLibraryStore({
       anchorValue,
       at,
     );
+    syncSearchIndex();
     return { ok: true, note: { id: noteId, text: value, anchor: anchorValue, at } };
   }
 
@@ -384,6 +595,7 @@ export function createLibraryStore({
       String(noteId || ""),
       String(id || ""),
     );
+    syncSearchIndex();
     return { ok: true };
   }
 
@@ -549,6 +761,7 @@ export function createLibraryStore({
       db.prepare("DELETE FROM papers WHERE id = ?").run(id);
       merged += 1;
     }
+    syncSearchIndex();
     return { ok: true, merged, paper: get(primary.id) };
   }
 
@@ -584,6 +797,7 @@ export function createLibraryStore({
     list,
     count,
     get,
+    searchLibrary,
     add,
     update,
     remove,

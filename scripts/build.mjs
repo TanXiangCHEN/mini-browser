@@ -137,6 +137,22 @@ function runSecurityGate() {
   }
 }
 
+function runSandboxBuild() {
+  const script = join(ROOT, 'scripts', 'build-sandbox-host.mjs');
+  if (!existsSync(script)) throw new Error('缺少原生沙箱宿主构建脚本');
+  console.log('[build] 构建 Windows 沙箱宿主…');
+  const result = spawnSync(process.execPath, [script], {
+    cwd: ROOT,
+    stdio: 'inherit',
+    env: { ...process.env },
+  });
+  if (result.error || result.status !== 0) {
+    throw new Error(
+      'Windows 沙箱宿主构建失败：' + (result.error?.message || `退出码 ${result.status}`),
+    );
+  }
+}
+
 /**
  * 安装包签名（可选）：必须在计算 sha256 / 写清单之前完成。
  * scripts/sign-installer.ps1 会自检证书链并在签名后同步清单哈希；
@@ -190,6 +206,7 @@ function fmtSize(bytes) {
 }
 
 async function main() {
+  if (!dryRun) runSandboxBuild();
   runSecurityGate(); // dry-run 也跑：npm run build:check 顺带验证门禁本身可用
   const cli = builderCli();
   const args = [

@@ -27,6 +27,7 @@ import {
   webContents,
   clipboard,
   desktopCapturer,
+  globalShortcut,
 } from "electron";
 import * as nodeFs from "node:fs";
 import { join, dirname, basename, resolve, sep } from "node:path";
@@ -126,6 +127,7 @@ import {
   toProxyRules,
   parseProxyUrl,
 } from "./proxy/pac.mjs";
+import { createAutoProxyDiscovery, createAutoProxyController } from "./proxy/auto-config.mjs";
 import { CAPTURE_PROTOCOL, parseCaptureUrl, makeCaptureUrl } from "./grabber/protocol.mjs";
 import { createPrivacyEngine } from "./privacy/engine.mjs";
 import {
@@ -153,26 +155,30 @@ import { createRoundtableHub } from "./roundtable/hub.mjs";
 // D0-04 桌面操作受控控制面：审计 + 可验证急停 + 动作白名单；默认关闭，仅可信 UI 可开启。
 import { createDesktopController } from "./desktop/controller.mjs";
 import { registerRealRunners } from "./desktop/runners.mjs";
+import { createSemanticBridge } from "./desktop/runners.mjs";
+import { registerDesktopEmergencyStop } from "./desktop/emergency-stop.mjs";
 import { createDesktopAgent } from "./desktop/agent-adapter.mjs";
 import { isWithinDir } from "./download-cleanup.mjs";
 import { createPerfCollector } from "./perf/collector.mjs";
 import { createStartupMeter } from "./perf/startup.mjs";
 import { createReaderEngine, humanize as humanizeReader } from "./reader/engine.mjs";
-// 自检 / 端到端验证（约占主进程 31%，只在特定环境变量下执行）
-import { downloadCleanupE2E } from "./selftest/download-cleanup-e2e.mjs";
-import { perfSampleRun, perfStandaloneE2E } from "./selftest/perf-e2e.mjs";
-import { translateStandaloneE2E } from "./selftest/translate-e2e.mjs";
-import { adblockSelfTest } from "./selftest/adblock-e2e.mjs";
-import { agentStandaloneE2E } from "./selftest/agent-e2e.mjs";
-import { grabberE2E } from "./selftest/grabber-e2e.mjs";
-import { selfTest } from "./selftest/self-test.mjs";
+// 自检 / 端到端验证（约占主进程 31%，只在特定环境变量下执行）：按需动态 import，不拖慢正常启动
 import { waitUiReady } from "./selftest/common.mjs";
 import { createAgentActions } from "./agent/actions.mjs";
 import { HUD_SOURCE, hudCall } from "./agent/hud.mjs";
 import { registerAiChat, cliConnectText } from "./aichat/wire.mjs";
 import { createAiChatWindows } from "./aichat/windows.mjs";
+// 网页真实 3D 模型抓取：候选观察（主进程单例）+ 解码转换在 wire 内注入
+import { createModelSightings } from "./model3d/sightings.mjs";
 import { createZoomController } from "./viewport/zoom.mjs";
 import { createStateStore } from "./session/state-store.mjs";
+import {
+  chooseHibernationCandidates,
+  createMemoryPressureMonitor,
+  captureTabContext,
+  restoreTabContext,
+  DEFAULT_MAX_LIVE_TABS,
+} from "./session/tab-hibernation.mjs";
 import { createEngineLauncher } from "./engine/launcher.mjs";
 import { explainNetError } from "./net/errors.mjs";
 import { createUrlGuards } from "./net/url-guards.mjs";
@@ -290,6 +296,7 @@ function ctxForWebContents(target) {
 let win = null;
 let tabViews = new Map();
 let activeTabId = null;
+const setActiveTabId = (id) => (activeTabId = id);
 let stageBounds = { x: 0, y: 88, width: 1280, height: 720 };
 let overlayVisible = false;
 
@@ -596,39 +603,76 @@ const HIBERNATE_AFTER_MS = Math.max(
   60_000,
   Number(process.env.OMNIBOX_HIBERNATE_MS) || 30 * 60_000,
 );
+const MAX_LIVE_TABS = Math.max(
+  1,
+  Math.floor(Number(process.env.OMNIBOX_MAX_LIVE_TABS) || DEFAULT_MAX_LIVE_TABS),
+);
+const CONTEXT_TTL_MS = 5 * 60_000;
+const hibernatedContexts = new Map();
+const memoryPressure = createMemoryPressureMonitor({
+  getMetrics: () => app.getAppMetrics(),
+  cooldownMs: Math.max(30_000, Number(process.env.OMNIBOX_MEMORY_COOLDOWN_MS) || 120_000),
+});
 let hibernateTimer = null;
 
-function hibernateIdleTabs() {
+/** 把当前标签投影成纯函数输入；视图已销毁的条目也保留，交给候选函数过滤。 */
+function tabSleepEntries(now) {
+  return [...tabViews.entries()].map(([id, entry]) => {
+    const wc = wcOf(entry);
+    let audible = false;
+    let loading = false;
+    if (wc) {
+      try {
+        audible = !!wc.isCurrentlyAudible();
+      } catch {
+        /* 忽略 */
+      }
+      try {
+        loading = !!wc.isLoading();
+      } catch {
+        /* 忽略 */
+      }
+    }
+    return {
+      id: String(id),
+      active: String(id) === String(activeTabId),
+      audible,
+      loading,
+      pinned: !!entry.pinned,
+      keepAlive: shouldKeepAlive(),
+      hibernated: false,
+      lastActiveAt: Number(entry.lastActiveAt || entry.createdAt || now),
+      createdAt: Number(entry.createdAt || now),
+    };
+  });
+}
+
+async function hibernateIdleTabs() {
   if (!win || shouldKeepAlive()) return { hibernated: 0, skipped: "keep-alive" };
   const now = Date.now();
+  const pressure = memoryPressure.take(now);
+  const candidates = chooseHibernationCandidates(tabSleepEntries(now), {
+    now,
+    maxLiveTabs: MAX_LIVE_TABS,
+    idleMs: HIBERNATE_AFTER_MS,
+    pressure,
+  });
+  const targets = candidates
+    .map((id) => ({ id, entry: tabViews.get(id), wc: wcOf(tabViews.get(id)) }))
+    .filter((item) => item.entry && item.wc);
+  // 并发抓取页面上下文：单页超时上限 300ms，不能让 76 个候选串行拖慢主进程。
+  const contexts = await Promise.all(targets.map((item) => captureTabContext(item.wc)));
   let count = 0;
-  for (const [tabId, entry] of [...tabViews.entries()]) {
-    if (tabId === activeTabId) continue;
-    const wc = wcOf(entry);
-    if (!wc || wc.isDestroyed?.()) continue;
-    // 豁免：出声中 / 加载中 / 有未完成的下载式活动
-    let audible = false;
-    try {
-      audible = wc.isCurrentlyAudible();
-    } catch {
-      /* 忽略 */
-    }
-    if (audible) continue;
-    try {
-      if (wc.isLoading()) continue;
-    } catch {
-      /* 忽略 */
-    }
-    const last = entry.lastActiveAt || entry.createdAt || now;
-    if (now - last < HIBERNATE_AFTER_MS) continue;
-    // 记录 URL 后销毁；UI 侧 tab 对象保留，激活时会重新加载
-    entry.hibernatedUrl = (() => {
+  targets.forEach(({ id, entry, wc }, i) => {
+    const context = contexts[i] || { url: "", title: "", scrollX: 0, scrollY: 0 };
+    if (!context.url) {
       try {
-        return wc.getURL();
+        context.url = wc.getURL();
       } catch {
-        return "";
+        /* 已销毁 */
       }
-    })();
+    }
+    if (context.url) hibernatedContexts.set(id, { ...context, savedAt: now });
     try {
       win.contentView.removeChildView(entry.view);
     } catch {
@@ -639,22 +683,20 @@ function hibernateIdleTabs() {
     } catch {
       /* 已销毁 */
     }
-    tabViews.delete(tabId);
+    tabViews.delete(id);
     count += 1;
-    sendToUI("omnibox:tab-hibernated", { tabId, url: entry.hibernatedUrl });
-  }
-  return { hibernated: count };
+    sendToUI("omnibox:tab-hibernated", { tabId: id, url: context.url, context });
+  });
+  return { hibernated: count, pressure };
 }
 
 function startHibernateLoop() {
   if (hibernateTimer) clearInterval(hibernateTimer);
   // 每分钟检查一次；休眠阈值本身是分钟级，检查频率无需更高
   hibernateTimer = setInterval(() => {
-    try {
-      hibernateIdleTabs();
-    } catch (err) {
+    void hibernateIdleTabs().catch((err) => {
       console.warn(`[hibernate] 检查异常：${err?.message ?? err}`);
-    }
+    });
   }, 60_000);
   if (hibernateTimer.unref) hibernateTimer.unref();
 }
@@ -845,6 +887,12 @@ function pushMediaSighting({ url, host, type, wcId, contentType = "" }) {
   }
   mediaSightings.push({ url, host, ts: now, wcId, type, contentType });
   if (mediaSightings.length > 240) mediaSightings.splice(0, 60);
+}
+
+// 网页 3D 模型候选观察：与媒体观察同构但完全独立，模块级单例供 onCompleted 与 IPC 共用。
+const modelSightings = createModelSightings();
+function recordModelSighting(details) {
+  try { modelSightings.observe(details); } catch { /* 观察失败绝不影响页面 */ }
 }
 
 /**
@@ -3144,6 +3192,12 @@ function ensureView(tabId, url, opts = {}) {
   perf.attach(wc, tabId); // 仅在 OMNIBOX_PERF=1 时绑定导航计时，普通启动零开销
   wc.on("did-stop-loading", () => {
     sendToUI("omnibox:tab-loading", { tabId, loading: false });
+    // 休眠唤醒：等目标 URL 真正加载完再恢复滚动位置，失败只影响位置。
+    const saved = hibernatedContexts.get(String(tabId));
+    if (saved && Date.now() - saved.savedAt < CONTEXT_TTL_MS && wc.getURL() === saved.url) {
+      hibernatedContexts.delete(String(tabId));
+      void restoreTabContext(wc, saved);
+    }
     // 外部浏览器经 minibrowser:// 投回的页面：加载完自动弹出候选面板
     const finalUrl = wc.getURL();
     let matched = null;
@@ -3454,6 +3508,7 @@ function destroyView(tabId) {
   const entry = tabViews.get(tabId);
   if (!entry) return;
   tabViews.delete(tabId);
+  hibernatedContexts.delete(String(tabId));
   privacy?.detachWebContents(entry.id);
   try {
     win?.contentView.removeChildView(entry.view);
@@ -3515,6 +3570,10 @@ const stateStore = createStateStore({
 let pendingSessionRestore = null;
 /** 当前是否启用智能分流（供 net:diagnose 判断某域名会不会走代理） */
 let proxySplitState = process.env.OMNIBOX_PROXY_SPLIT !== "0";
+/** 自动代理：只探测本机回环端口，不新增 IPC 通道，复用 proxy:get / proxy:set */
+const autoProxy = createAutoProxyController({
+  discovery: createAutoProxyDiscovery(), stateStore, applyProxy: (u, s) => applyProxy(u, s), log: (m) => console.log(m),
+});
 
 // ---------------------------------------------------------------------------
 // 窗口
@@ -4198,6 +4257,19 @@ registerUiHandler(
   },
   { deny: DENY_OBJ },
 );
+
+/** Task 9：只读用户点名的标签正文；无痕标签直接拒绝，不让后台页被顺手扫走。 */
+registerUiHandler(
+  "reader:tab-context",
+  async (_e, { tabId, maxChars, expectedUrl } = {}) => {
+    const entry = tabViews.get(String(tabId ?? ""));
+    const wc = wcOf(entry);
+    if (!wc) return { ok: false, reason: "no-target", message: "页面已关闭" };
+    if (entry?.incognito) return { ok: false, reason: "incognito", message: "无痕标签不参与对比" };
+    return reader.extractContext(wc, { maxChars, expectedUrl });
+  },
+  { deny: DENY_OBJ },
+);
 ipcMain.on("perf:frame", (_e, sample) => perf.writeFrame(sample));
 
 ipcMain.on("tab:navigate", (_e, { tabId, url, incognito }) => {
@@ -4330,6 +4402,7 @@ registerUiHandler(
       effective: saved || process.env.OMNIBOX_PROXY || "",
       split: proxySplitState,
       extraHosts,
+      auto: stateStore.readAutoProxy(),
       hostCount: stateStore.effectiveHosts().length,
     };
   },
@@ -4343,8 +4416,18 @@ registerUiHandler(
  */
 registerUiHandler(
   "proxy:set",
-  async (_e, { proxyUrl, split, extraHosts } = {}) => {
+  async (_e, { proxyUrl, split, extraHosts, auto } = {}) => {
     const value = typeof proxyUrl === "string" ? proxyUrl.trim() : "";
+    // 自动配置复用同一个 IPC：auto://detect 是内部指令，不会被持久化成代理地址。
+    if (value.toLowerCase() === "auto://detect") {
+      const r = await autoProxy.run({
+        target: auto?.target || String(extraHosts || "").split(/[,;\n]/)[0],
+        extraHosts,
+        enabled: auto?.enabled === true,
+        split: typeof split === "boolean" ? split : true,
+      });
+      return { ok: r.ok, mode: r.ok ? "split" : "error", ...r };
+    }
     if (Array.isArray(extraHosts)) stateStore.writeExtraHosts(extraHosts);
     stateStore.writeProxySetting(value);
     const applied = await applyProxy(value, typeof split === "boolean" ? split : undefined);
@@ -4431,9 +4514,14 @@ registerUiHandler(
  * 内容区布局：UI 侧统一判断「哪些浮层需要让位」后一次性下发（矩形 + 是否隐藏）。
  * 隐藏用于整块覆盖内容区的卡片 / 抽屉 / 弹窗；矩形用于查找条这类只占顶部一条的浮层。
  */
-ipcMain.on("stage:set-layout", (_e, { bounds, hidden } = {}) => {
+ipcMain.on("stage:set-layout", (_e, { bounds, hidden, pinnedTabs } = {}) => {
   if (bounds) stageBounds = normalizeBounds(bounds);
   overlayVisible = hidden === true;
+  // 置顶状态由 UI 随布局一起下发（不新增 IPC）：休眠决策必须豁免这些标签。
+  if (Array.isArray(pinnedTabs)) {
+    const pinned = new Set(pinnedTabs.map(String));
+    for (const [id, entry] of tabViews) entry.pinned = pinned.has(String(id));
+  }
   layoutActiveView();
 });
 
@@ -4840,7 +4928,19 @@ const aiChat = registerAiChat({
   dialog,
   getWin: () => win, BrowserWindow, // docgen：隐藏窗口 + Chromium printToPDF 生成 PDF
   artifacts: () => wbArtifacts?.artifacts,
-  delegateApi: () => managerApi,
+  delegateApi: () => managerApi,   isFeatureEnabled: (key) => product.p3.flags.isEnabled(key),
+  desktopApi: () => desktopController,
+  // 网页真实 3D 模型抓取：候选来自主进程网络观察，下载复用页面会话（代理/cookie/防盗链）
+  modelCapture: {
+    listSightings: (wcId) => modelSightings.listFor(Number(wcId) || 0),
+    fetchBytes: async (url) => {
+      const ses = session.fromPartition("persist:main");
+      const res = await ses.fetch(url, { headers: { Referer: new URL(url).origin + "/" } });
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      const ab = await res.arrayBuffer();
+      return Buffer.from(ab);
+    },
+  },
 });
 
 // UI ↔ 多 AI 圆桌：所有写操作都要过可信来源校验，异常不把堆栈/密钥抛给渲染层
@@ -4852,8 +4952,9 @@ const rtUiHandler = (fn) => async (event, arg) => {
     return { ok: false, error: String(e?.message || e) };
   }
 };
-ipcMain.handle("roundtable:state", (e) =>
-  assertTrustedSender(e).ok ? roundtable.stateForUI() : null,
+ipcMain.handle("roundtable:state", async (e) =>
+  // 启动路径：先把密钥密文异步解密完，stateForUI 内部同步 load() 就不会卡事件循环。
+  assertTrustedSender(e).ok ? (await roundtable.prepare(), roundtable.stateForUI()) : null,
 );
 registerUiHandler(
   "roundtable:set-enabled",
@@ -4967,6 +5068,17 @@ const desktopController = createDesktopController({
   requireConfirm: true,
 });
 registerRealRunners(desktopController, { onLog: (m) => console.warn("[desktop] " + m) });
+desktopController.registerSemanticBridge(
+  createSemanticBridge({ onLog: (m) => console.warn("[desktop-semantic] " + m) }),
+);
+const desktopEmergencyShortcut = registerDesktopEmergencyStop({
+  globalShortcut,
+  onStop: (reason) => {
+    aiChat.emergencyStop(reason);
+    desktopController.stop(reason);
+  },
+  onError: (error) => console.warn("[desktop] global emergency stop failed: " + (error?.message || error)),
+});
 // AI 接线：模型只经这个适配器提交动作。适配器没有 enable / confirm / stop，
 // 因此外部 AI 既不能自己打开桌面能力，也不能替用户确认写操作或解除急停。
 desktopAgentAdapter = createDesktopAgent({ controller: desktopController });
@@ -5378,6 +5490,12 @@ function configureSession(partition = "persist:main") {
       } catch {
         /* 嗅探失败绝不影响页面 */
       }
+      try {
+        // 网页 3D 模型（GLB/glTF）候选，供「抓取当前网页 3D 模型」面板列出
+        recordModelSighting(details);
+      } catch {
+        /* 模型观察失败绝不影响页面 */
+      }
     });
   } catch (err) {
     console.warn(`[grabber] 播放期镜像监听未启用：${err?.message ?? err}`);
@@ -5594,7 +5712,8 @@ function configureSession(partition = "persist:main") {
   //   2) 命令行 --proxy-server=...
   //   3) 系统代理（Windows 的 Internet 选项 / macOS 网络设置）
   // 代理：设置面板保存的值优先，其次环境变量，最后系统代理
-  void applyProxy(stateStore.readProxySetting());
+  void applyProxy(stateStore.readProxySetting()).then(() => autoProxy.restoreOnStart());
+  // 自动恢复排在初始代理应用之后，避免旧地址覆盖新发现结果
 
   // 代理认证：需要用户名密码的代理，这里统一拒绝（避免无限弹窗卡死页面）
   ses.on("login", (event, _details, authInfo, callback) => {
@@ -5811,31 +5930,46 @@ app.whenReady().then(async () => {
   cleanupStalePdfPreviews(app.getPath("userData"));
   Menu.setApplicationMenu(null); // 自绘 UI，不需要系统菜单
   // 内置翻译端点：只听本机回环，POST 需 token；启动失败不影响浏览（自定义端点仍可用）
-  try {
-    const translator = createTranslator({
-      getConfig: () => product.translate.getPrivateConfig(),
-      fetchImpl: globalThis.fetch,
-      getGlossary: () => scholar.library.glossaryList(),
-    });
-    translateEndpoint = await createTranslateServer({
-      translator,
-      token: newEndpointToken(),
-      getState: () => ({ builtin: !!product.translate.getConfig().builtin }),
-      logger: (m) => console.log(m),
-    });
-    product.translate.setBuiltinUrl(translateEndpoint.urlWithToken);
-  } catch (err) {
-    console.log(`[translate] 内置端点不可用（不影响浏览）：${err?.message || err}`);
-  }
+  const startTranslate = (async () => {
+    try {
+      const translator = createTranslator({
+        getConfig: () => product.translate.getPrivateConfig(),
+        fetchImpl: globalThis.fetch,
+        getGlossary: () => scholar.library.glossaryList(),
+      });
+      translateEndpoint = await createTranslateServer({
+        translator,
+        token: newEndpointToken(),
+        getState: () => ({ builtin: !!product.translate.getConfig().builtin }),
+        logger: (m) => console.log(m),
+      });
+      product.translate.setBuiltinUrl(translateEndpoint.urlWithToken);
+    } catch (err) {
+      console.log(`[translate] 内置端点不可用（不影响浏览）：${err?.message || err}`);
+    }
+  })();
   // 本地媒体中继：在会话监听器注册前就绪（仅 127.0.0.1，token 校验；失败不影响浏览）
-  if (mediaRelayEnabled()) {
+  const startRelay = (async () => {
+    if (!mediaRelayEnabled()) return;
     try {
       mediaRelay = await createMediaRelay({ logger: (m) => console.log(m) });
     } catch (err) {
       console.log(`[media-relay] 不可用（B 站 DASH 播放可能受影响）：${err?.message || err}`);
     }
-  }
-  await configureDns();
+  })();
+  // 顺序约束：configureSession 必须在任何网页内容加载前装好拦截/隐私监听（本地 UI 页除外）；
+  // privacy.ready 只要求在任何页面加载前完成，因此与翻译端点 / 中继 / DNS 并行等待。
+  // 无痕分区与主分区共享同一套防护，漏配会让无痕窗口变成「无防护窗口」。
+  // 各并行项互不依赖；configureDns / privacy.ready 的失败语义与原先串行 await 相同。
+  await Promise.all([startTranslate, startRelay, configureDns(), privacy?.ready]);
+  createWindow();
+  // 第二段：窗口已创建；ready → window 即 whenReady 里串行 await 的启动工作量
+  // （翻译端点 / 媒体中继 / DNS / 隐私 ready / 窗口创建），是主进程可优化的一段，
+  // 也是最容易因新增 await 而悄悄变长的一段；新增启动项前先确认能否并行或延后。
+  startupMeter.mark("window");
+  // 会话防护在窗口创建之后同步装好：渲染进程已在并行加载本地 UI，这段 ~60ms 不再挡路；
+  // 窗口页面是本地 file://，网页请求只来自之后创建的标签视图，且同步调用先于事件循环回到 IPC。
+  // 顺序不能反：必须在任何标签内容视图创建、任何 UI IPC 处理之前完成。
   configureSession();
   /**
    * 无痕分区必须与主分区享受**同一套**防护（去广告 / 隐私 / 信誉 / 代理）。
@@ -5843,16 +5977,7 @@ app.whenReady().then(async () => {
    * 放在启动时一次性装好，避免首次打开无痕窗口那一刻有请求漏过。
    */
   configureSession(INCOGNITO_PARTITION);
-  await privacy?.ready; // 「退出后清空」必须在任何页面加载前跑完
-  engine.start();
-  createWindow();
-  /**
-   * 第二段：窗口已创建。
-   * ready → window 的差值就是「本进程在 whenReady 里串行 await 的启动工作量」
-   * （翻译端点 / 媒体中继 / DNS / 会话配置 / 隐私 ready）。
-   * 这一段是我们自己能优化的部分，也是最容易因新增 await 而悄悄变长的部分。
-   */
-  startupMeter.mark("window");
+  engine.startAfterLoad(win); // 引擎子进程延后到首帧后再拉起，不阻塞窗口创建
   // 后台标签休眠：每分钟检查，回收长时间未访问的后台标签释放内存。
   // 自检 / AI 驾驶模式 / OMNIBOX_KEEP_BACKGROUND=1 下不生效（hibernateIdleTabs 内有豁免）。
   if (!SELFTEST_MODE) startHibernateLoop();
@@ -5868,39 +5993,39 @@ app.whenReady().then(async () => {
 
   // 自检模式：AI 驾驶模式有独立的轻量入口（只测控制链路，不跑整套 selfTest，
   // 也避免本地 fixture 被系统代理拦住）；其余沿用既有自检。
+  // 自检 / 端到端模块按需动态 import：源码约占主进程 31%，静态加载会拖慢每次正常启动。
+  // 各入口仍保留原调用形态与依赖注入，只在对应环境变量开启时才加载。
   if (process.env.OMNIBOX_AGENT_E2E === "1")
-    void agentStandaloneE2E({
-      app,
-      win,
-      agent,
-      ensureView,
-      wcOf,
-      layoutActiveView,
-      session,
-      setActiveTabId: (id) => {
-        activeTabId = id;
-      },
-    });
+    void import("./selftest/agent-e2e.mjs").then(({ agentStandaloneE2E }) =>
+      agentStandaloneE2E({ app, win, agent, ensureView, wcOf, layoutActiveView, session, setActiveTabId }),
+    );
   else if (process.env.OMNIBOX_PERF_E2E === "1")
-    void perfStandaloneE2E({ app, win, perf, ensureView, wcOf, join, waitUiReady });
+    void import("./selftest/perf-e2e.mjs").then(({ perfStandaloneE2E }) =>
+      perfStandaloneE2E({ app, win, perf, ensureView, wcOf, join, waitUiReady }),
+    );
   else if (process.env.OMNIBOX_PERF_SAMPLE === "1")
-    void perfSampleRun({ app, win, perf, ensureView, wcOf });
+    void import("./selftest/perf-e2e.mjs").then(({ perfSampleRun }) =>
+      perfSampleRun({ app, win, perf, ensureView, wcOf }),
+    );
   else if (process.env.OMNIBOX_TRANSLATE_E2E === "1")
-    void translateStandaloneE2E({ app, win, p1: product, ensureView, wcOf, waitUiReady });
+    void import("./selftest/translate-e2e.mjs").then(({ translateStandaloneE2E }) =>
+      translateStandaloneE2E({ app, win, p1: product, ensureView, wcOf, waitUiReady }),
+    );
   else if (process.env.OMNIBOX_DOWNLOAD_CLEANUP_E2E === "1")
-    void downloadCleanupE2E({ app, win, downloads, join, nodeFs, waitUiReady });
+    void import("./selftest/download-cleanup-e2e.mjs").then(({ downloadCleanupE2E }) =>
+      downloadCleanupE2E({ app, win, downloads, join, nodeFs, waitUiReady }),
+    );
   else if (process.env.OMNIBOX_ADBLOCK_TEST === "1")
-    void adblockSelfTest({
-      app,
-      adblock,
-      ensureView,
-      wcOf,
-      layoutActiveView,
-      setActiveTabId: (id) => {
-        activeTabId = id;
-      },
-    });
-  else if (process.env.OMNIBOX_SELFTEST === "1") void selfTest(selfTestDeps());
+    void import("./selftest/adblock-e2e.mjs").then(({ adblockSelfTest }) =>
+      adblockSelfTest({ app, adblock, ensureView, wcOf, layoutActiveView, setActiveTabId }),
+    );
+  else if (process.env.OMNIBOX_SELFTEST === "1") {
+    const selfTest = (deps) =>
+      Promise.all([import("./selftest/self-test.mjs"), import("./selftest/grabber-e2e.mjs")]).then(
+        ([m, g]) => m.selfTest({ ...deps, grabberE2E: g.grabberE2E }),
+      );
+    void selfTest(selfTestDeps());
+  }
 });
 
 /**
@@ -6002,7 +6127,6 @@ function selfTestDeps() {
     ensureView,
     explainNetError,
     grabberDeps,
-    grabberE2E,
     isUiOwnUrl,
     layoutActiveView,
     readProxySetting: stateStore.readProxySetting,
@@ -6046,6 +6170,7 @@ app.on("window-all-closed", () => {
 });
 
 app.on("before-quit", () => {
+  desktopEmergencyShortcut?.dispose?.();
   privacy?.flushStats();
   privacy?.markClearOnQuit(); // 只写标记，实际清空在下次启动、首个页面加载前完成
   agent.stop(); // 关闭本机控制端口并清空令牌，避免退出后残留可访问服务

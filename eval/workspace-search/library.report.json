@@ -1,0 +1,111 @@
+{
+  "generatedAt": "2026-12-16T03:26:24.193Z",
+  "casesSha256": "e90672b94417bbefc6bfc5ddaf5cc6689c8ec944c2d3a021a67ef22c7c4ca781",
+  "total": 5,
+  "pass": 5,
+  "metrics": {
+    "top1Rate": 1,
+    "mrr": 1,
+    "whyCoverage": 1,
+    "emptyGuard": true,
+    "notesOptIn": true
+  },
+  "rows": [
+    {
+      "id": "L-01",
+      "query": "检索",
+      "note": "论文标题命中，笔记默认不进结果",
+      "expectedTop1": "paper:main",
+      "actualTop1": "library:p-mxpkji86-b006e2ef",
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "type": "library",
+          "title": "检索系统研究",
+          "anchor": null,
+          "score": 2,
+          "why": [
+            "标题命中：检索",
+            "正文/元数据命中：检索"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L-02",
+      "query": "全文检索",
+      "note": "笔记正文 FTS 命中并带锚点",
+      "expectedTop1": "note:fts",
+      "actualTop1": "note:n-mxpkji9f-6d40cf22",
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "type": "note",
+          "title": "检索系统研究",
+          "anchor": "p1-b2-s3",
+          "score": 2,
+          "why": [
+            "正文/元数据命中：全文检索"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L-03",
+      "query": "两字",
+      "note": "两字中文走 LIKE 回退",
+      "expectedTop1": "note:short",
+      "actualTop1": "note:n-mxpkjial-0e4d23df",
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "type": "note",
+          "title": "浏览器内存治理",
+          "anchor": "p1-b1-s1",
+          "score": 2,
+          "why": [
+            "正文/元数据命中：两字"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L-04",
+      "query": "锚点",
+      "note": "笔记锚点可回读",
+      "expectedTop1": "note:fts",
+      "actualTop1": "note:n-mxpkjibs-40bdeed2",
+      "ok": true,
+      "failures": [],
+      "total": 1,
+      "top": [
+        {
+          "type": "note",
+          "title": "检索系统研究",
+          "anchor": "p1-b2-s3",
+          "score": 2,
+          "why": [
+            "正文/元数据命中：锚点"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "L-05",
+      "query": "不存在-词",
+      "note": "无结果必须诚实为空",
+      "expectedTop1": null,
+      "actualTop1": null,
+      "ok": true,
+      "failures": [],
+      "total": 0,
+      "top": []
+    }
+  ]
+}

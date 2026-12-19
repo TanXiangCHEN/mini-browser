@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T05:02:41.565Z",
+  "generatedAt": "2026-12-16T03:26:22.943Z",
   "casesSha256": "456cdcf2bff7de7ce57eada003336ea2726b09cf753e649446b2feab197905cf",
   "total": 24,
   "pass": 24,
@@ -7,7 +7,8 @@
     "top1Rate": 1,
     "mrr": 1,
     "whyCoverage": 1,
-    "emptyGuard": true
+    "emptyGuard": true,
+    "notesOptIn": true
   },
   "rows": [
     {

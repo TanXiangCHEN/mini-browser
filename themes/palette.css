@@ -1,0 +1,466 @@
+/* ==================== 配色主题 · 皮肤层 ==================== */
+/* 只换色板，不改深浅模式：html 仍保留 data-theme=dark/light，既有的明暗规则继续生效。
+   本层位于文件末尾，且多一个 [data-skin] 属性 → 优先级高于上面的 token 定义。
+   新增配色：复制一段 SKINS 字典里的值，改掉 [data-skin='xxx'] 即可。 */
+
+/* ---------- 阿根廷 · 深色 ---------- */
+html[data-skin='argentina'][data-theme='dark'] {
+  --bg: #071825;
+  --chrome: #0a1f30;
+  --chrome-2: #0d2739;
+  --elev: #0e2a3d;
+  --border: rgba(116, 172, 223, 0.16);
+  --border-strong: rgba(116, 172, 223, 0.32);
+  --text: #eaf4fb;
+  --muted: #9bb8d0;
+  --accent: #74acdf;
+  --accent-2: #f6b40e;
+  --danger: #ff8f96;
+  --shadow: 0 12px 34px rgba(0, 10, 22, 0.58);
+  --input: #0b2434;
+  --page-bg: #071825;
+  --ring: rgba(116, 172, 223, 0.22);
+  --tab-hover: rgba(255, 255, 255, 0.05);
+  --glow: #74acdf;
+  --glow-soft: rgba(116, 172, 223, 0.42);
+  --lume-core-layer:
+    radial-gradient(ellipse 10% 14% at 0% 100%, rgba(232, 246, 255, 0.62) 0%, transparent 78%),
+    radial-gradient(
+      ellipse 32% 40% at 0% 100%,
+      rgba(214, 236, 252, 0.56) 0%,
+      rgba(116, 172, 223, 0.3) 30%,
+      transparent 80%
+    );
+  --lume-halo-layer: radial-gradient(
+    ellipse 66% 80% at 0% 100%,
+    rgba(86, 146, 198, 0.3) 0%,
+    transparent 78%
+  );
+  --lume-edge-layer: radial-gradient(
+    ellipse 82% 92% at 0% 100%,
+    rgba(246, 180, 14, 0.06) 0%,
+    transparent 70%
+  );
+  --lume-shadow-layer: linear-gradient(transparent, transparent);
+  --lume-ribbon: radial-gradient(
+    ellipse 30% 30% at 72% 30%,
+    rgba(214, 236, 252, 0.14) 0%,
+    rgba(214, 236, 252, 0.05) 42%,
+    transparent 76%
+  );
+  --brand: #74acdf;
+  --brand-strong: #8fc0e8;
+  --brand-soft: rgba(116, 172, 223, 0.14);
+  --brand-ring: rgba(116, 172, 223, 0.42);
+  --brand-ink: #06131f;
+  --warm: #f6b40e;
+  --warm-strong: #ffc94a;
+  --warm-soft: rgba(246, 180, 14, 0.12);
+  --warm-ring: rgba(246, 180, 14, 0.4);
+  --warm-ink: #1a1204;
+  --ai-card: rgba(14, 42, 61, 0.94);
+  --ai-card-2: rgba(10, 32, 48, 0.94);
+  --ai-card-solid: #0e2a3d;
+  --ai-line: rgba(116, 172, 223, 0.2);
+  --ai-muted: #9bb8d0;
+}
+html[data-skin='argentina'][data-theme='dark'] .start {
+  --paper: #071825;
+  --paper-2: #0a1f30;
+  --ink: #eaf4fb;
+  --ink-2: #b7cfdf;
+  --ink-3: #86a2b8;
+  --rule: rgba(234, 244, 251, 0.13);
+  --rule-2: rgba(234, 244, 251, 0.3);
+  --ghost: rgba(116, 172, 223, 0.06);
+  --chip: #74acdf;
+  --chip-ink: #06131f;
+  --halo: rgba(7, 24, 37, 0.92);
+}
+
+/* ---------- 阿根廷 · 浅色 ---------- */
+html[data-skin='argentina'][data-theme='light'] {
+  --bg: #eef6fc;
+  --chrome: #ffffff;
+  --chrome-2: #f4f9fd;
+  --elev: #ffffff;
+  --border: #cfe1ef;
+  --border-strong: #a8c6dd;
+  --text: #0c2333;
+  --muted: #5c7791;
+  --accent: #2b76b8;
+  --accent-2: #c98a06;
+  --danger: #cf3f4b;
+  --shadow: 0 12px 34px rgba(20, 60, 96, 0.16);
+  --input: #ffffff;
+  --page-bg: #eef6fc;
+  --ring: rgba(43, 118, 184, 0.2);
+  --tab-hover: rgba(43, 118, 184, 0.07);
+  --glow: #4c93cf;
+  --glow-soft: rgba(43, 118, 184, 0.28);
+  --lume-core-layer: radial-gradient(
+    ellipse 42% 50% at 100% 0%,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(238, 248, 255, 0.98) 36%,
+    rgba(116, 172, 223, 0.5) 64%,
+    transparent 86%
+  );
+  --lume-halo-layer: radial-gradient(
+    ellipse 70% 84% at 100% 0%,
+    transparent 0%,
+    rgba(140, 190, 230, 0.34) 34%,
+    transparent 78%
+  );
+  --lume-edge-layer: radial-gradient(
+    ellipse 88% 96% at 100% 0%,
+    rgba(246, 180, 14, 0.12) 0%,
+    transparent 72%
+  );
+  --lume-shadow-layer: radial-gradient(
+    ellipse 96% 100% at 0% 100%,
+    rgba(60, 100, 140, 0.08) 0%,
+    transparent 74%
+  );
+  --lume-ribbon: radial-gradient(
+    ellipse 30% 30% at 72% 30%,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(226, 242, 252, 0.12) 42%,
+    transparent 76%
+  );
+  --brand: #2b76b8;
+  --brand-strong: #1c5e96;
+  --brand-soft: rgba(43, 118, 184, 0.1);
+  --brand-ring: rgba(43, 118, 184, 0.34);
+  --brand-ink: #ffffff;
+  --warm: #bd8305;
+  --warm-strong: #9a6a04;
+  --warm-soft: rgba(246, 180, 14, 0.14);
+  --warm-ring: rgba(246, 180, 14, 0.36);
+  --warm-ink: #ffffff;
+  --ai-card: rgba(255, 255, 255, 0.96);
+  --ai-card-2: rgba(246, 250, 253, 0.96);
+  --ai-card-solid: #ffffff;
+  --ai-line: rgba(43, 118, 184, 0.16);
+  --ai-muted: #5c7791;
+}
+html[data-skin='argentina'][data-theme='light'] .start {
+  --paper: #f4fafd;
+  --paper-2: #e9f3fa;
+  --ink: #0c2333;
+  --ink-2: #274a63;
+  --ink-3: #6e8aa1;
+  --rule: rgba(12, 35, 51, 0.13);
+  --rule-2: rgba(12, 35, 51, 0.3);
+  --ghost: rgba(43, 118, 184, 0.045);
+  --chip: #2b76b8;
+  --chip-ink: #f6fbff;
+  --halo: rgba(244, 250, 253, 0.92);
+}
+
+/* ---------- 极光 · 深色 ---------- */
+html[data-skin='aurora'][data-theme='dark'] {
+  --bg: #041a1c;
+  --chrome: #062225;
+  --chrome-2: #08292b;
+  --elev: #093033;
+  --border: rgba(53, 224, 200, 0.16);
+  --border-strong: rgba(53, 224, 200, 0.32);
+  --text: #e8fbf7;
+  --muted: #8ec4bb;
+  --accent: #35e0c8;
+  --accent-2: #7cc8ff;
+  --danger: #ff8f96;
+  --shadow: 0 12px 34px rgba(0, 12, 12, 0.56);
+  --input: #072527;
+  --page-bg: #041a1c;
+  --ring: rgba(53, 224, 200, 0.22);
+  --tab-hover: rgba(255, 255, 255, 0.05);
+  --glow: #35e0c8;
+  --glow-soft: rgba(53, 224, 200, 0.4);
+  --lume-core-layer:
+    radial-gradient(ellipse 10% 14% at 0% 100%, rgba(226, 255, 250, 0.6) 0%, transparent 78%),
+    radial-gradient(
+      ellipse 32% 40% at 0% 100%,
+      rgba(206, 250, 241, 0.54) 0%,
+      rgba(53, 224, 200, 0.28) 30%,
+      transparent 80%
+    );
+  --lume-halo-layer: radial-gradient(
+    ellipse 66% 80% at 0% 100%,
+    rgba(34, 170, 152, 0.3) 0%,
+    transparent 78%
+  );
+  --lume-edge-layer: radial-gradient(
+    ellipse 82% 92% at 0% 100%,
+    rgba(124, 200, 255, 0.08) 0%,
+    transparent 70%
+  );
+  --lume-shadow-layer: linear-gradient(transparent, transparent);
+  --lume-ribbon: radial-gradient(
+    ellipse 30% 30% at 72% 30%,
+    rgba(206, 250, 241, 0.13) 0%,
+    rgba(206, 250, 241, 0.04) 42%,
+    transparent 76%
+  );
+  --brand: #35e0c8;
+  --brand-strong: #5cead3;
+  --brand-soft: rgba(53, 224, 200, 0.14);
+  --brand-ring: rgba(53, 224, 200, 0.42);
+  --brand-ink: #03191c;
+  --warm: #ffb45c;
+  --warm-strong: #ffc98a;
+  --warm-soft: rgba(255, 180, 92, 0.12);
+  --warm-ring: rgba(255, 180, 92, 0.4);
+  --warm-ink: #1a1004;
+  --ai-card: rgba(9, 48, 51, 0.94);
+  --ai-card-2: rgba(7, 43, 45, 0.94);
+  --ai-card-solid: #093033;
+  --ai-line: rgba(53, 224, 200, 0.18);
+  --ai-muted: #8ec4bb;
+}
+html[data-skin='aurora'][data-theme='dark'] .start {
+  --paper: #041a1c;
+  --paper-2: #062225;
+  --ink: #e8fbf7;
+  --ink-2: #b4d8d2;
+  --ink-3: #84aaa4;
+  --rule: rgba(232, 251, 247, 0.13);
+  --rule-2: rgba(232, 251, 247, 0.3);
+  --ghost: rgba(53, 224, 200, 0.05);
+  --chip: #35e0c8;
+  --chip-ink: #03191c;
+  --halo: rgba(4, 26, 28, 0.92);
+}
+
+/* ---------- 极光 · 浅色 ---------- */
+html[data-skin='aurora'][data-theme='light'] {
+  --bg: #edfbf8;
+  --chrome: #ffffff;
+  --chrome-2: #f3fdfa;
+  --elev: #ffffff;
+  --border: #c8e8e1;
+  --border-strong: #9ed2c8;
+  --text: #062a27;
+  --muted: #4d7d76;
+  --accent: #0d8a78;
+  --accent-2: #2f7fd0;
+  --danger: #cf3f4b;
+  --shadow: 0 12px 34px rgba(10, 70, 62, 0.16);
+  --input: #ffffff;
+  --page-bg: #edfbf8;
+  --ring: rgba(13, 138, 120, 0.2);
+  --tab-hover: rgba(13, 138, 120, 0.07);
+  --glow: #26b09a;
+  --glow-soft: rgba(13, 138, 120, 0.26);
+  --lume-core-layer: radial-gradient(
+    ellipse 42% 50% at 100% 0%,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(233, 253, 249, 0.98) 36%,
+    rgba(53, 224, 200, 0.44) 64%,
+    transparent 86%
+  );
+  --lume-halo-layer: radial-gradient(
+    ellipse 70% 84% at 100% 0%,
+    transparent 0%,
+    rgba(53, 224, 200, 0.3) 34%,
+    transparent 78%
+  );
+  --lume-edge-layer: radial-gradient(
+    ellipse 88% 96% at 100% 0%,
+    rgba(255, 180, 92, 0.12) 0%,
+    transparent 72%
+  );
+  --lume-shadow-layer: radial-gradient(
+    ellipse 96% 100% at 0% 100%,
+    rgba(30, 90, 85, 0.075) 0%,
+    transparent 74%
+  );
+  --lume-ribbon: radial-gradient(
+    ellipse 30% 30% at 72% 30%,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(226, 252, 247, 0.12) 42%,
+    transparent 76%
+  );
+  --brand: #0d8a78;
+  --brand-strong: #0a6f60;
+  --brand-soft: rgba(13, 138, 120, 0.1);
+  --brand-ring: rgba(13, 138, 120, 0.34);
+  --brand-ink: #ffffff;
+  --warm: #c47a12;
+  --warm-strong: #a5660a;
+  --warm-soft: rgba(255, 180, 92, 0.14);
+  --warm-ring: rgba(255, 180, 92, 0.36);
+  --warm-ink: #ffffff;
+  --ai-card: rgba(255, 255, 255, 0.96);
+  --ai-card-2: rgba(245, 255, 253, 0.96);
+  --ai-card-solid: #ffffff;
+  --ai-line: rgba(13, 138, 120, 0.16);
+  --ai-muted: #4d7d76;
+}
+html[data-skin='aurora'][data-theme='light'] .start {
+  --paper: #f3fdfb;
+  --paper-2: #e8f8f4;
+  --ink: #062a27;
+  --ink-2: #1f4a45;
+  --ink-3: #648c86;
+  --rule: rgba(6, 42, 39, 0.13);
+  --rule-2: rgba(6, 42, 39, 0.3);
+  --ghost: rgba(13, 138, 120, 0.045);
+  --chip: #0d8a78;
+  --chip-ink: #f2fffc;
+  --halo: rgba(243, 253, 251, 0.92);
+}
+
+/* ---------- 暮紫 · 深色 ---------- */
+html[data-skin='dusk'][data-theme='dark'] {
+  --bg: #0c0a18;
+  --chrome: #141026;
+  --chrome-2: #191434;
+  --elev: #1d1838;
+  --border: rgba(167, 139, 250, 0.16);
+  --border-strong: rgba(167, 139, 250, 0.32);
+  --text: #f1edff;
+  --muted: #a99cc9;
+  --accent: #a78bfa;
+  --accent-2: #ff8ab0;
+  --danger: #ff8f96;
+  --shadow: 0 12px 34px rgba(6, 4, 16, 0.6);
+  --input: #171232;
+  --page-bg: #0c0a18;
+  --ring: rgba(167, 139, 250, 0.22);
+  --tab-hover: rgba(255, 255, 255, 0.05);
+  --glow: #a78bfa;
+  --glow-soft: rgba(167, 139, 250, 0.4);
+  --lume-core-layer:
+    radial-gradient(ellipse 10% 14% at 0% 100%, rgba(244, 240, 255, 0.6) 0%, transparent 78%),
+    radial-gradient(
+      ellipse 32% 40% at 0% 100%,
+      rgba(228, 220, 255, 0.54) 0%,
+      rgba(167, 139, 250, 0.28) 30%,
+      transparent 80%
+    );
+  --lume-halo-layer: radial-gradient(
+    ellipse 66% 80% at 0% 100%,
+    rgba(122, 96, 208, 0.3) 0%,
+    transparent 78%
+  );
+  --lume-edge-layer: radial-gradient(
+    ellipse 82% 92% at 0% 100%,
+    rgba(255, 138, 176, 0.07) 0%,
+    transparent 70%
+  );
+  --lume-shadow-layer: linear-gradient(transparent, transparent);
+  --lume-ribbon: radial-gradient(
+    ellipse 30% 30% at 72% 30%,
+    rgba(228, 220, 255, 0.13) 0%,
+    rgba(228, 220, 255, 0.04) 42%,
+    transparent 76%
+  );
+  --brand: #a78bfa;
+  --brand-strong: #c4b0ff;
+  --brand-soft: rgba(167, 139, 250, 0.14);
+  --brand-ring: rgba(167, 139, 250, 0.42);
+  --brand-ink: #0b0820;
+  --warm: #ff9f7a;
+  --warm-strong: #ffb99a;
+  --warm-soft: rgba(255, 159, 122, 0.12);
+  --warm-ring: rgba(255, 159, 122, 0.4);
+  --warm-ink: #200f08;
+  --ai-card: rgba(29, 24, 56, 0.94);
+  --ai-card-2: rgba(25, 20, 52, 0.94);
+  --ai-card-solid: #1d1838;
+  --ai-line: rgba(167, 139, 250, 0.18);
+  --ai-muted: #a99cc9;
+}
+html[data-skin='dusk'][data-theme='dark'] .start {
+  --paper: #0c0a18;
+  --paper-2: #141026;
+  --ink: #f1edff;
+  --ink-2: #c3b8dc;
+  --ink-3: #978bb5;
+  --rule: rgba(241, 237, 255, 0.13);
+  --rule-2: rgba(241, 237, 255, 0.3);
+  --ghost: rgba(167, 139, 250, 0.05);
+  --chip: #a78bfa;
+  --chip-ink: #0b0820;
+  --halo: rgba(12, 10, 24, 0.92);
+}
+
+/* ---------- 暮紫 · 浅色 ---------- */
+html[data-skin='dusk'][data-theme='light'] {
+  --bg: #f6f3ff;
+  --chrome: #ffffff;
+  --chrome-2: #faf8ff;
+  --elev: #ffffff;
+  --border: #e2dbf5;
+  --border-strong: #c6b9e6;
+  --text: #1b1233;
+  --muted: #6b5f86;
+  --accent: #6d4fd0;
+  --accent-2: #c2477a;
+  --danger: #cf3f4b;
+  --shadow: 0 12px 34px rgba(50, 30, 100, 0.16);
+  --input: #ffffff;
+  --page-bg: #f6f3ff;
+  --ring: rgba(109, 79, 208, 0.2);
+  --tab-hover: rgba(109, 79, 208, 0.07);
+  --glow: #8266e0;
+  --glow-soft: rgba(109, 79, 208, 0.26);
+  --lume-core-layer: radial-gradient(
+    ellipse 42% 50% at 100% 0%,
+    rgba(255, 255, 255, 1) 0%,
+    rgba(246, 242, 255, 0.98) 36%,
+    rgba(167, 139, 250, 0.44) 64%,
+    transparent 86%
+  );
+  --lume-halo-layer: radial-gradient(
+    ellipse 70% 84% at 100% 0%,
+    transparent 0%,
+    rgba(167, 139, 250, 0.3) 34%,
+    transparent 78%
+  );
+  --lume-edge-layer: radial-gradient(
+    ellipse 88% 96% at 100% 0%,
+    rgba(255, 138, 176, 0.12) 0%,
+    transparent 72%
+  );
+  --lume-shadow-layer: radial-gradient(
+    ellipse 96% 100% at 0% 100%,
+    rgba(70, 50, 120, 0.075) 0%,
+    transparent 74%
+  );
+  --lume-ribbon: radial-gradient(
+    ellipse 30% 30% at 72% 30%,
+    rgba(255, 255, 255, 0.32) 0%,
+    rgba(240, 234, 255, 0.12) 42%,
+    transparent 76%
+  );
+  --brand: #6d4fd0;
+  --brand-strong: #5a3fb8;
+  --brand-soft: rgba(109, 79, 208, 0.1);
+  --brand-ring: rgba(109, 79, 208, 0.34);
+  --brand-ink: #ffffff;
+  --warm: #c05a2e;
+  --warm-strong: #a34a24;
+  --warm-soft: rgba(255, 159, 122, 0.14);
+  --warm-ring: rgba(255, 159, 122, 0.36);
+  --warm-ink: #ffffff;
+  --ai-card: rgba(255, 255, 255, 0.96);
+  --ai-card-2: rgba(250, 248, 255, 0.96);
+  --ai-card-solid: #ffffff;
+  --ai-line: rgba(109, 79, 208, 0.16);
+  --ai-muted: #6b5f86;
+}
+html[data-skin='dusk'][data-theme='light'] .start {
+  --paper: #f9f7ff;
+  --paper-2: #f0ebff;
+  --ink: #1b1233;
+  --ink-2: #3b2f57;
+  --ink-3: #77698f;
+  --rule: rgba(27, 18, 51, 0.13);
+  --rule-2: rgba(27, 18, 51, 0.3);
+  --ghost: rgba(109, 79, 208, 0.045);
+  --chip: #6d4fd0;
+  --chip-ink: #fbf9ff;
+  --halo: rgba(249, 247, 255, 0.92);
+}

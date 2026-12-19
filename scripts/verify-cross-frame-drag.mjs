@@ -72,6 +72,8 @@ const runnerLines = [
   'ipcMain.on("grabber:state", (e) => { e.returnValue = { enabled: true, picker: true, dir: "" }; });',
   'ipcMain.on("adblock:inject-payload", (e) => { e.returnValue = { enabled: false, css: "", selectors: [] }; });',
   'ipcMain.on("privacy:inject-payload", (e) => { e.returnValue = { enabled: false }; });',
+  // content-preload 启动时会同步询问图片解码提示；缺此 handler 会卡住渲染进程加载。
+  'ipcMain.on("image:hints-payload", (e) => { e.returnValue = { enabled: false }; });',
   'ipcMain.on("grabber:inject-frames", (e) => { if (allowInject) inject(e.sender); });',
   'let candCalls = 0, candItems = [];',
   'ipcMain.handle("grabber:stream-candidates", () => { candCalls += 1; return { items: candItems, groups: [] }; });',

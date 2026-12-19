@@ -1,0 +1,5 @@
+{"id":"L-01","query":"检索","includeNotes":false,"expected":"paper:main","note":"论文标题命中，笔记默认不进结果"}
+{"id":"L-02","query":"全文检索","includeNotes":true,"expected":"note:fts","note":"笔记正文 FTS 命中并带锚点"}
+{"id":"L-03","query":"两字","includeNotes":true,"expected":"note:short","note":"两字中文走 LIKE 回退"}
+{"id":"L-04","query":"锚点","includeNotes":true,"expected":"note:fts","note":"笔记锚点可回读"}
+{"id":"L-05","query":"不存在-词","includeNotes":true,"expected":null,"note":"无结果必须诚实为空"}

@@ -124,6 +124,25 @@ check('未知 flag 不能被覆盖；状态不泄露完整安装 ID', () => {
   ok(!JSON.stringify(s).includes(id), '完整安装 ID 不进入 status');
 });
 
+check('工作模式能力位均为 rollout=0 急停态', () => {
+  const m = createFlagManager({ dir: newDir() });
+  for (const key of [
+    'agent.workRuntimeV2',
+    'agent.desktopSemanticTools',
+    'agent.nativeSandbox',
+    'agent.reasoningControls',
+    'agent.workspaceToolsV2',
+    'agent.patchTransactionsV2',
+    'agent.processTools',
+  ]) {
+    const flag = m.status().flags.find((item) => item.key === key);
+    ok(flag, key + ' 必须存在');
+    eq(flag.rollout, 0, key + ' 默认 rollout');
+    eq(flag.stage, 'off', key + ' 默认阶段');
+    eq(flag.enabled, false, key + ' 默认关闭');
+  }
+});
+
 for (const d of roots.splice(0)) {
   try {
     rmSync(d, { recursive: true, force: true });

@@ -64,6 +64,9 @@ export function createDesktopController(opts = {}) {
   const auditFile = join(dir, "desktop-audit.jsonl");
   const onLog = typeof opts.onLog === "function" ? opts.onLog : () => {};
   const runners = opts.runners || {};
+  let semanticBridge = opts.semanticBridge || null;
+  const semanticControllers = new Set();
+  let semanticTail = Promise.resolve();
   const now = typeof opts.now === "function" ? opts.now : () => new Date().toISOString();
   // D1：写操作逐次确认点。默认 false 保持 D0-04 自检行为；主进程接线时显式开启。
   const requireConfirm = !!opts.requireConfirm;
@@ -144,6 +147,7 @@ export function createDesktopController(opts = {}) {
         : null,
       lastResult: lastResult ? { ...lastResult } : null,
       requireConfirm,
+      semanticActive: semanticControllers.size,
       queueLength: queue.length,
       actions: Object.keys(DESKTOP_ACTIONS),
       // D1 允许清单：UI 照此渲染，未列举的应用/动作无法提交。
@@ -209,6 +213,15 @@ export function createDesktopController(opts = {}) {
     dropQueued(reason, "aborted");
     queue.length = 0;
     pending = null; // 急停同时丢弃待确认项，恢复后需重新提交并重新确认
+    for (const controller of semanticControllers) {
+      try {
+        controller.abort();
+      } catch {}
+    }
+    semanticControllers.clear();
+    try {
+      semanticBridge?.stopAll?.(reason);
+    } catch {}
     if (current?.controller) {
       try {
         current.controller.abort();
@@ -289,6 +302,56 @@ export function createDesktopController(opts = {}) {
   function auditTail(limit = 50) {
     const n = Math.max(1, Math.min(Number(limit) || 50, HISTORY_LIMIT));
     return history.slice(-n);
+  }
+
+  function registerSemanticBridge(bridge) {
+    if (!bridge || typeof bridge.run !== "function") {
+      throw new Error("semantic bridge requires run()");
+    }
+    semanticBridge = bridge;
+    return { ok: true };
+  }
+
+  async function runSemantic(task = {}) {
+    if (!enabled) throw new Error("桌面操作未启用（需可信 UI 开启）");
+    if (halted) throw new Error("已急停，请先恢复后再提交动作");
+    if (!semanticBridge) throw new Error("语义桌面桥不可用");
+    const previous = semanticTail;
+    let release;
+    semanticTail = new Promise((resolve) => {
+      release = resolve;
+    });
+    await previous;
+    const controller = new AbortController();
+    semanticControllers.add(controller);
+    const started = Date.now();
+    audit("semantic-start", {
+      action: String(task.op || "unknown"),
+      app: task.appId || null,
+      actor: task.actor === "agent" ? "agent" : "ui",
+    });
+    try {
+      const result = await semanticBridge.run(task, { signal: controller.signal });
+      audit("semantic-end", {
+        action: String(task.op || "unknown"),
+        durationMs: Date.now() - started,
+        result: result?.ok === false ? "fail:" + (result.code || "SEMANTIC_FAILED") : "ok",
+        actor: task.actor === "agent" ? "agent" : "ui",
+      });
+      return result;
+    } catch (error) {
+      audit(controller.signal.aborted ? "semantic-abort" : "semantic-error", {
+        action: String(task.op || "unknown"),
+        durationMs: Date.now() - started,
+        result: controller.signal.aborted ? "aborted" : "fail:" + classifyFailure(error),
+        error: error?.message || error,
+        actor: task.actor === "agent" ? "agent" : "ui",
+      });
+      throw error;
+    } finally {
+      semanticControllers.delete(controller);
+      release();
+    }
   }
 
   /**
@@ -562,5 +625,7 @@ export function createDesktopController(opts = {}) {
     registerRunner: (name, fn) => {
       runners[name] = fn;
     },
+    registerSemanticBridge,
+    runSemantic,
   };
 }

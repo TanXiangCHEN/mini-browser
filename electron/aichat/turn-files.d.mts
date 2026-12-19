@@ -2,6 +2,8 @@ export interface TurnFileChange {
   kind: 'patch';
   target: string;
   backup: string;
+  existed?: boolean;
+  operation?: 'add' | 'update' | 'delete' | '';
 }
 
 export interface TurnFileSandbox {
@@ -25,6 +27,9 @@ export interface TurnFileStore {
   list(turnId: string): Array<TurnFileChange | TurnFileSandbox>;
   rollback(turnId: string): TurnFileRollbackResult;
   drop(turnId: string): { ok: boolean };
+  forget(turnId: string, target: string): { ok: boolean; code?: string };
+  registerWorkspaceRoot(root: string): { ok: boolean; code?: string; roots?: number };
+  registerBackupRoot(root: string): { ok: boolean; code?: string; roots?: number };
   count(): number;
 }
 

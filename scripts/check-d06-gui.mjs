@@ -70,9 +70,12 @@ function main() {
   console.log(
     '[d06] 驱动：' + (USE_MOCK ? '复刻面板' : '真实 UI（index.html + preload + 真实 IPC）'),
   );
+  const childEnv = { ...process.env, D06_ROOT: ROOT, D06_UD: ud };
+  // electron.exe 若继承 ELECTRON_RUN_AS_NODE=1 会退化成 Node，preload 与 BrowserWindow 都不可用。
+  delete childEnv.ELECTRON_RUN_AS_NODE;
   const r = spawnSync(ELECTRON, [CHILD], {
     cwd: ROOT,
-    env: { ...process.env, D06_ROOT: ROOT, D06_UD: ud },
+    env: childEnv,
     encoding: 'utf8',
     timeout: 90000,
   });

@@ -19,18 +19,19 @@
 import { createHash } from "node:crypto";
 import { chatCompletion, chatCompletionWithFailover } from "./client.mjs";
 import { readPageContext } from "../agent/context.mjs";
-import { CLI_TOOL_DEFS, CLI_TOOL_NAMES, compactCatalog } from "../cli/catalog.mjs";
+import { compactCatalog } from "../cli/catalog.mjs";
 import { createCliExecutor } from "../cli/executor.mjs";
-import {
-  AUTOMATION_TOOL_DEFS,
-  AUTOMATION_TOOL_NAMES,
-  shapeAutomationArgs,
-  projectAutomationResult,
-} from "./automation-tools.mjs";
-import { shapeDelegateArgs, projectDelegateResult } from "./delegate.mjs";
 import { chatCreed } from "../creed/creed.mjs";
-
-export { CLI_TOOL_DEFS };
+import * as toolCatalog from "./tool-definitions.mjs";
+import { createToolDispatcher } from "./tool-dispatch.mjs";
+import { normalizeWorkConfig } from "../work/contracts.mjs";
+import {
+  p2ToolResultLimit,
+  projectP2ToolResult,
+  projectP2TraceArguments,
+} from "../work/p2-projections.mjs";
+import { projectP4TraceArguments, selectP4ToolDefinitions } from "./p4-tool-definitions.mjs";
+import { escalateReasoning, reasoningProfilePrompt, resolveReasoning } from "./reasoning.mjs";
 
 const MAX_HISTORY = 24; // 不含 system；超出从最早的用户轮开始裁（压缩失败时的兜底）
 export const MAX_TOOL_ROUNDS = 6; // 默认上限；工作空间+工作模式可放宽到 10，cfg.maxToolRounds 可覆盖
@@ -39,25 +40,6 @@ const WORKSPACE_READ_LIMIT = 3600; // 与 workspace.mjs 的 MAX_WORKSPACE_CHARS 
 const MAX_PERSONA_CHARS_LOCAL = 1600; // P1-A2：与 persona.mjs MAX_PERSONA_CHARS 对齐
 const MAX_PROJECT_CHARS_LOCAL = 1600; // P1-B：项目上下文注入上限
 const TOOL_TIMEOUT_MS = 30_000; // 与驾驶模式动作超时一致
-/** P2-A：单一委派工具（start/status/stop），避免工作模式工具表膨胀 */
-const DELEGATE_TOOL_DEF = {
-  type: "function",
-  function: {
-    name: "delegate",
-    description: "把子目标派给本机项目群执行；启动需用户确认，只回结构化摘要，不回子模型工具调用。",
-    parameters: {
-      type: "object",
-      properties: {
-        action: { type: "string", enum: ["start", "status", "stop"] },
-        goal: { type: "string", description: "子目标，不超过 300 字" },
-        runId: { type: "string", description: "status/stop 时使用" },
-        role: { type: "string", description: "可选：期望执行角色名（仅展示，不指定执行目标）" },
-        reason: { type: "string", description: "stop 原因" },
-      },
-      required: ["action"],
-    },
-  },
-};
 /** 引用当前页时的正文上限，也是政策/商店元数据对齐的唯一真相源 */
 export const PAGE_TEXT_LIMIT = 6000;
 const TOOL_RESULT_LIMIT = 4000; // 回灌给模型的工具结果上限
@@ -71,429 +53,28 @@ const COMPACT_SUMMARY_LIMIT = 1800;
 const COMPACT_SYSTEM =
   "把下面的历史对话压成一段简体中文摘要，保留：用户想做什么、已确认的事实/数据、" +
   "已完成的操作与结论、仍未解决的问题。去掉寒暄和重复。只输出摘要正文，不要标题、不要解释。";
-
-/**
- * 工具表（OpenAI tools schema）——名字与描述直接决定模型会不会用对。
- *
- * token 优化：这份 schema 在【每一轮工具循环】都会随请求重发，6 轮 = 6 份。
- * 所以描述一律压到「够模型选对」的最短口径，细节交给 WORK_SUFFIX 的流程说明；
- * 工具名与参数结构保持不变（自检契约依赖），只精简自然语言描述。
- */
-export const TOOL_DEFS = [
-  {
-    type: "function",
-    function: {
-      name: "navigate",
-      description: "打开网址或搜索词；newTab=true 时新标签打开",
-      parameters: {
-        type: "object",
-        properties: {
-          url: { type: "string", description: "网址或搜索词" },
-          newTab: { type: "boolean", description: "新标签，默认 false" },
-        },
-        required: ["url"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "observe",
-      description: "列出页面可点/可输入元素（带编号）；点击前先调用拿编号",
-      parameters: {
-        type: "object",
-        properties: { limit: { type: "number", description: "最多几项，默认 60" } },
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "click",
-      description: "点击元素；优先用 observe 编号 ref，也可 text / selector",
-      parameters: {
-        type: "object",
-        properties: {
-          ref: { type: "number", description: "元素编号" },
-          text: { type: "string", description: "可见文字" },
-          selector: { type: "string", description: "CSS 选择器" },
-        },
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "type_text",
-      description: "在输入框输入文字；目标 ref / text / selector 三选一",
-      parameters: {
-        type: "object",
-        properties: {
-          ref: { type: "number" },
-          text: { type: "string" },
-          selector: { type: "string" },
-          value: { type: "string", description: "输入内容" },
-        },
-        required: ["value"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "press",
-      description: "按键（Enter / Tab / Escape）",
-      parameters: {
-        type: "object",
-        properties: { key: { type: "string" } },
-        required: ["key"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "scroll",
-      description: "滚动页面；懒加载列表先滚动再 observe",
-      parameters: {
-        type: "object",
-        properties: {
-          direction: { type: "string", enum: ["up", "down"] },
-          amount: { type: "number", description: "像素，默认 600" },
-        },
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "read_page",
-      description: "读取当前页正文（总结、提取信息）",
-      parameters: {
-        type: "object",
-        properties: { limit: { type: "number", description: "最多字数，默认 3000" } },
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "wait",
-      description: "等待加载稳定，毫秒，上限 10000",
-      parameters: {
-        type: "object",
-        properties: { ms: { type: "number" } },
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "go_back",
-      description: "后退",
-      parameters: { type: "object", properties: {} },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "go_forward",
-      description: "前进",
-      parameters: { type: "object", properties: {} },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "reload",
-      description: "刷新当前页",
-      parameters: { type: "object", properties: {} },
-    },
-  },
-];
-
-/**
- * P1-A 结构化计划：多步任务开始时先列出步骤，UI 渲染成可见清单。
- * 只读——只记录计划并推事件，不执行任何浏览器动作；参数有上限，防止一次计划撑爆上下文。
- */
-export const PLAN_TOOL_DEF = {
-  type: "function",
-  function: {
-    name: "plan",
-    description: "多步任务开始时先列出步骤（最多6步，每步≤60字）；只记录计划，不执行操作",
-    parameters: {
-      type: "object",
-      properties: {
-        steps: {
-          type: "array",
-          items: { type: "string", description: "一个步骤" },
-          description: "按顺序的步骤列表，最多6条",
-        },
-      },
-      required: ["steps"],
-    },
-  },
-};
-export const PLAN_TOOL_NAMES = new Set(["plan"]);
-export const PLAN_MAX_STEPS = 6;
-export const PLAN_STEP_CHARS = 60;
-
-/**
- * P1-B 浏览器写动作风险判定（纯函数，便于自检）。
- * 只有 click / type_text 这类"写类"动作才可能被拦；判定只针对元素文字 / 选择器 / 输入值，
- * 命中提交 / 支付 / 登录 / 删除等高风险词时返回 needConfirm=true，由接线层投递到统一确认闸。
- * press 没有元素文字，不判风险（避免每次回车都打断）；navigate/read/scroll 等只读动作不判。
- * 大小写不敏感，中英文都覆盖；词表有限且固定，不读外部输入做动态正则。
- */
-const RISK_WORDS = [
-  "提交",
-  "支付",
-  "付款",
-  "下单",
-  "购买",
-  "登录",
-  "登陆",
-  "注册",
-  "删除",
-  "注销",
-  "确认订单",
-  "立即购买",
-  "确认支付",
-  "submit",
-  "pay",
-  "checkout",
-  "sign in",
-  "signin",
-  "log in",
-  "login",
-  "delete",
-  "remove",
-  "confirm order",
-  "place order",
-];
-export const BROWSER_WRITE_TOOLS = new Set(["click", "type_text"]);
-export function classifyBrowserRisk(name, args = {}) {
-  if (!BROWSER_WRITE_TOOLS.has(String(name))) return { needConfirm: false, tool: String(name), word: "" };
-  const hay = [args.text, args.value, args.selector]
-    .filter((x) => typeof x === "string")
-    .join(" ")
-    .toLowerCase();
-  for (const w of RISK_WORDS) {
-    if (hay.includes(w)) return { needConfirm: true, tool: String(name), word: w };
-  }
-  return { needConfirm: false, tool: String(name), word: "" };
-}
-
-/**
- * S1 记忆工具：只读本机长期记忆，两种工作模式（旧 11 工具表 / CLI 按需命令）都挂载。
- * 不写记忆——写仍只走 UI 的独立 IPC 与压缩前静默沉淀，模型不能自行改写长期记忆。
- */
-export const MEMORY_TOOL_DEFS = [
-  {
-    type: "function",
-    function: {
-      name: "memory_search",
-      description: "按相关度检索本机长期记忆；只读，返回 id 与摘要",
-      parameters: {
-        type: "object",
-        properties: {
-          query: { type: "string", description: "检索词" },
-          limit: { type: "number", description: "最多几条，默认 8，上限 20" },
-        },
-        required: ["query"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "memory_get",
-      description: "按 id 读取一条本机长期记忆原文；只读",
-      parameters: {
-        type: "object",
-        properties: { id: { type: "string", description: "来自 memory_search 的 id" } },
-        required: ["id"],
-      },
-    },
-  },
-];
-
-/**
- * S3b 工具：联网检索（只读）与补丁预览（只生成预览，写入必须经确认闸）。
- * apply_patch 的 schema 里没有 approve 参数——模型在结构上无法自确认。
- */
-export const S3_TOOL_DEFS = [
-  {
-    type: "function",
-    function: {
-      name: "web_search",
-      description: "白名单搜索引擎联网检索；只读，返回标题/链接/摘要",
-      parameters: {
-        type: "object",
-        properties: {
-          query: { type: "string", description: "检索词，不要包含令牌或证件号" },
-          engine: { type: "string", enum: ["bing", "baidu", "so360"], description: "默认 bing" },
-          limit: { type: "number", description: "最多几条，默认 5，上限 8" },
-        },
-        required: ["query"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "apply_patch",
-      description:
-        "提交单文件 unified diff 预览；只生成预览并进入人工确认闸，模型不能自行写入",
-      parameters: {
-        type: "object",
-        properties: {
-          patch: { type: "string", description: "--- a/文件 +++ b/文件 后接 @@ hunk" },
-        },
-        required: ["patch"],
-      },
-    },
-  },
-];
-
-export const S3_TOOL_NAMES = new Set(["web_search", "apply_patch"]);
-
-/**
- * S12b 联网工具：与「工作模式」解耦，由 UI 上独立的联网开关控制。
- * web_search 与 S3 的同名工具共用分发/回灌；web_fetch 只在这里出现。
- */
-export const WEB_TOOL_DEFS = [
-  S3_TOOL_DEFS[0],
-  {
-    type: "function",
-    function: {
-      name: "web_fetch",
-      description:
-        "按 URL 抓取一个公网页面的正文纯文本；只读，先 web_search 拿到链接再按需抓，不要抓全部结果",
-      parameters: {
-        type: "object",
-        properties: {
-          url: { type: "string", description: "来自 web_search 的 https/http 链接" },
-          maxChars: { type: "number", description: "正文上限，默认 6000，最高 6000" },
-        },
-        required: ["url"],
-      },
-    },
-  },
-];
-
-export const WEB_TOOL_NAMES = new Set(["web_search", "web_fetch"]);
-
-/**
- * S6 工作空间工具：只在用户显式选过文件夹后挂载。
- * 三步流程写进 description 本身——模型选工具时就先定位再读，不靠长提示词兜底。
- */
-export const WORKSPACE_TOOL_DEFS = [
-  {
-    type: "function",
-    function: {
-      name: "workspace_search",
-      description:
-        "在工作空间文件名索引里按关键词定位文件；只读，结果含 score 与 why 命中原因，优先读精确命中的那条",
-      parameters: {
-        type: "object",
-        properties: {
-          query: { type: "string", description: "文件名或路径关键词，空格分隔多个词" },
-          limit: { type: "number", description: "最多几条，默认 40，上限 40" },
-        },
-        required: ["query"],
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "workspace_list",
-      description: "列出工作空间某目录的直接子项；只读，用来按目录结构找文件",
-      parameters: {
-        type: "object",
-        properties: {
-          dir: { type: "string", description: "相对工作空间的目录，留空表示根目录" },
-          limit: { type: "number", description: "最多几条，默认 80，上限 80" },
-        },
-      },
-    },
-  },
-  {
-    type: "function",
-    function: {
-      name: "workspace_read",
-      description:
-        "分块读取工作空间内一个文本文件；路径必须来自 search/list，hasMore 时用 nextOffset 续读",
-      parameters: {
-        type: "object",
-        properties: {
-          path: { type: "string", description: "工作空间内的相对路径" },
-          offset: { type: "number", description: "起始字符位置，默认 0" },
-          limit: { type: "number", description: "本次最多字符数，默认 3600，上限 3600" },
-        },
-        required: ["path"],
-      },
-    },
-  },
-];
-
-export const WORKSPACE_TOOL_NAMES = new Set([
-  "workspace_search",
-  "workspace_list",
-  "workspace_read",
-]);
-
-/** docgen：把正文写成工作空间里的 md / docx / pdf；写盘只经主进程服务层 */
-export const DOC_TOOL_DEFS = [
-  {
-    type: "function",
-    function: {
-      name: "doc_save",
-      description:
-        "把内容保存为本地文档（md/docx/pdf/xlsx/pptx）到工作空间；不覆盖同名文件。内容用 Markdown 写，title 作文件名；xlsx 取 Markdown 表格，pptx 取标题与列表。",
-      parameters: {
-        type: "object",
-        properties: {
-          title: { type: "string", description: "文档标题与文件名" },
-          content: { type: "string", description: "Markdown 正文" },
-          format: {
-            type: "string",
-            enum: ["md", "docx", "pdf", "xlsx", "pptx"],
-            description: "默认 md",
-          },
-          tags: { type: "array", items: { type: "string" }, description: "可选参考来源" },
-        },
-        required: ["title", "content"],
-      },
-    },
-  },
-];
-
-export const DOC_TOOL_NAMES = new Set(["doc_save"]);
-
-/** 工具名 → 驾驶层动作名 + 参数整形 */
-const TOOL_TO_ACTION = {
-  navigate: (a) => ["goto", { url: a.url, newTab: !!a.newTab }],
-  observe: (a) => ["observe", { limit: a.limit }],
-  click: (a) => ["click", pickTarget(a)],
-  type_text: (a) => ["type", { ...pickTarget(a), value: a.value }],
-  press: (a) => ["press", { key: a.key }],
-  scroll: (a) => ["scroll", { direction: a.direction, amount: a.amount }],
-  read_page: (a) => ["read", { limit: Math.min(Number(a.limit) || 3000, 6000) }],
-  wait: (a) => ["wait", { ms: a.ms }],
-  go_back: () => ["back", {}],
-  go_forward: () => ["forward", {}],
-  reload: () => ["reload", {}],
-};
-
-function pickTarget(a) {
-  if (a.ref !== undefined && a.ref !== null && a.ref !== "") return { ref: Number(a.ref) };
-  if (a.text) return { text: String(a.text) };
-  if (a.selector) return { selector: String(a.selector) };
-  return {};
-}
-
+/** ????????????????????????????????? */
+export const AUTOMATION_TOOL_DEFS = toolCatalog.AUTOMATION_TOOL_DEFS;
+export const AUTOMATION_TOOL_NAMES = toolCatalog.AUTOMATION_TOOL_NAMES;
+export const CLI_TOOL_DEFS = toolCatalog.CLI_TOOL_DEFS;
+export const CLI_TOOL_NAMES = toolCatalog.CLI_TOOL_NAMES;
+export const DELEGATE_TOOL_DEF = toolCatalog.DELEGATE_TOOL_DEF;
+export const TOOL_DEFS = toolCatalog.TOOL_DEFS;
+export const PLAN_TOOL_DEF = toolCatalog.PLAN_TOOL_DEF;
+export const PLAN_TOOL_NAMES = toolCatalog.PLAN_TOOL_NAMES;
+export const PLAN_MAX_STEPS = toolCatalog.PLAN_MAX_STEPS;
+export const PLAN_STEP_CHARS = toolCatalog.PLAN_STEP_CHARS;
+export const BROWSER_WRITE_TOOLS = toolCatalog.BROWSER_WRITE_TOOLS;
+export const classifyBrowserRisk = toolCatalog.classifyBrowserRisk;
+export const MEMORY_TOOL_DEFS = toolCatalog.MEMORY_TOOL_DEFS;
+export const S3_TOOL_DEFS = toolCatalog.S3_TOOL_DEFS;
+export const S3_TOOL_NAMES = toolCatalog.S3_TOOL_NAMES;
+export const WEB_TOOL_DEFS = toolCatalog.WEB_TOOL_DEFS;
+export const WEB_TOOL_NAMES = toolCatalog.WEB_TOOL_NAMES;
+export const WORKSPACE_TOOL_DEFS = toolCatalog.WORKSPACE_TOOL_DEFS;
+export const WORKSPACE_TOOL_NAMES = toolCatalog.WORKSPACE_TOOL_NAMES;
+export const DOC_TOOL_DEFS = toolCatalog.DOC_TOOL_DEFS;
+export const DOC_TOOL_NAMES = toolCatalog.DOC_TOOL_NAMES;
 /**
  * 工具结果 → 回灌给模型的紧凑 JSON（省 token，也是驾驶模式的精简口径）。
  *
@@ -538,8 +119,11 @@ function headTail(s, limit) {
 }
 
 export function compactToolResult(result, name) {
-  let out = result;
-  if (
+  const p2Projected = projectP2ToolResult(name, result);
+  let out = p2Projected || result;
+  if (p2Projected) {
+    // P2 tools use explicit capability-specific allowlists instead of generic object spreading.
+  } else if (
     (name === "memory_search" || name === "memory_get") &&
     result &&
     typeof result === "object"
@@ -571,17 +155,7 @@ export function compactToolResult(result, name) {
   } else if (S3_TOOL_NAMES.has(name) && result && typeof result === "object") {
     // S3 字段白名单：搜索只回标题/链接/摘要，补丁只回预览行；不回 HTML、原文或内部路径。
     const picked = {};
-    for (const k of [
-      "ok",
-      "code",
-      "error",
-      "query",
-      "engine",
-      "total",
-      "id",
-      "pending",
-      "note",
-    ]) {
+    for (const k of ["ok", "code", "error", "query", "engine", "total", "id", "pending", "note"]) {
       if (result[k] !== undefined) picked[k] = result[k];
     }
     if (Array.isArray(result.items)) {
@@ -707,9 +281,8 @@ export function compactToolResult(result, name) {
   } catch {
     s = String(out);
   }
-  return s.length > TOOL_RESULT_LIMIT
-    ? s.slice(0, TOOL_RESULT_LIMIT - 20) + "…（结果过长已截断）"
-    : s;
+  const resultLimit = p2Projected ? p2ToolResultLimit(name) : TOOL_RESULT_LIMIT;
+  return s.length > resultLimit ? s.slice(0, resultLimit - 20) + "…（结果过长已截断）" : s;
 }
 
 function clipText(s, n) {
@@ -754,6 +327,10 @@ export function emptyTaskStats() {
     failed: 0,
     chars: 0,
     endReason: "",
+    reasoningLevel: "",
+    reasoningRequested: "",
+    reasoningNative: false,
+    reasoningEscalations: 0,
   };
 }
 
@@ -763,7 +340,10 @@ export function argFingerprint(name, args) {
     return (
       name +
       ":" +
-      createHash("sha256").update(JSON.stringify(args || {})).digest("hex").slice(0, 10)
+      createHash("sha256")
+        .update(JSON.stringify(args || {}))
+        .digest("hex")
+        .slice(0, 10)
     );
   } catch {
     return name + ":na";
@@ -799,6 +379,47 @@ function readCacheKey(name, args) {
 function readLimit(args) {
   const n = Number(args?.limit);
   return Number.isFinite(n) && n > 0 ? Math.min(n, WORKSPACE_READ_LIMIT) : WORKSPACE_READ_LIMIT;
+}
+
+/** Apply P5 context/read budgets before a tool reaches either dispatcher path. */
+function shapeToolCallForReasoning(call, profile) {
+  if (!profile || profile.enabled !== true) return call;
+  const name = String(call?.name || "");
+  const args = call?.args && typeof call.args === "object" ? { ...call.args } : {};
+  if (name === "workspace_read") {
+    const requested = Number(args.limit) > 0 ? Number(args.limit) : WORKSPACE_READ_LIMIT;
+    args.limit = Math.min(requested, profile.maxReadChars, WORKSPACE_READ_LIMIT);
+  } else if (name === "workspace_read_lines") {
+    const requested = Number(args.maxLines) > 0 ? Number(args.maxLines) : profile.contextLines;
+    args.maxLines = Math.min(requested, profile.contextLines);
+  } else if (name === "workspace_grep") {
+    const requested = Number(args.maxResults) > 0 ? Number(args.maxResults) : profile.grepResults;
+    args.maxResults = Math.min(requested, profile.grepResults);
+  } else if (name === "workspace_glob") {
+    const requested = Number(args.maxResults) > 0 ? Number(args.maxResults) : profile.globResults;
+    args.maxResults = Math.min(requested, profile.globResults);
+  } else if (name === "workspace_tree") {
+    const requested = Number(args.maxEntries) > 0 ? Number(args.maxEntries) : profile.treeEntries;
+    args.maxEntries = Math.min(requested, profile.treeEntries);
+  }
+  return { ...call, args };
+}
+
+function reasoningEscalationTrigger(name, result, failures) {
+  const tool = String(name || "");
+  if (/^desktop_/.test(tool)) return "desktop";
+  if (tool === "workspace_apply_patch" || tool === "apply_patch" || tool === "process_run") {
+    return "write";
+  }
+  const status = String(result?.status || result?.verification?.status || "").toLowerCase();
+  if (
+    tool === "verification_run" &&
+    (result?.ok === false || /fail|failed|timeout|error/.test(status))
+  ) {
+    return "failed-verification";
+  }
+  if (Number(failures) >= 2) return "repeated-failure";
+  return "";
 }
 
 /**
@@ -1146,8 +767,7 @@ export function createAiChatSession(deps = {}) {
   let turns = Array.isArray(deps.initialTurns)
     ? deps.initialTurns
         .filter(
-          (t) =>
-            t && (t.role === "user" || t.role === "assistant") && typeof t.text === "string",
+          (t) => t && (t.role === "user" || t.role === "assistant") && typeof t.text === "string",
         )
         .slice(-MAX_HISTORY)
         .map((t) => ({
@@ -1179,6 +799,11 @@ export function createAiChatSession(deps = {}) {
   // 只给用户「走到第几步」的感知，不烧额外 token、不改变模型推理。
   let planState = { steps: [], index: 0 };
   let abortCtrl = null;
+  let workRuntime = null;
+  let workRunId = "";
+  let lastWorkRunId = "";
+  let activeReasoningProfile = null;
+  let lastReasoningProfile = null;
   const linkedTabs = new Map(); // tabId -> { title, url }：本轮对话读过/操作过的网页
   const failures = new Map(); // 失败动作签名 -> 次数：防止模型对同一个错误反复重试烧 token
   let usage = emptyUsage(); // 本会话累计 token（端点支持 usage 时才有数据）
@@ -1202,38 +827,91 @@ export function createAiChatSession(deps = {}) {
           timeoutMs: TOOL_TIMEOUT_MS,
         })
       : null;
+  const toolDispatcher = createToolDispatcher({
+    deps,
+    getTurnId: () => currentTurnId,
+    getSignal: () => abortCtrl?.signal || null,
+    getCli: () => cli,
+    classifyBrowserRisk,
+    onPlan: (steps) => {
+      planState = { steps, index: 0 };
+      emit({ type: "plan", steps, turnId: currentTurnId });
+    },
+    timeoutMs: TOOL_TIMEOUT_MS,
+  });
 
   /**
    * 统一模型调用入口：注入了候选链就走 failover，否则完全走原来的单 endpoint 路径。
    * - 成功时记录锁定档位（会话内有效，不改持久化配置），下一轮优先从该档开始；
    * - 切换事件只带 label 与原因，不含 endpoint / key，UI 用 notice 显示一句人话。
    */
-  function callModel(p, opts = {}) {
+  const rateLimitCooldowns = new Map();
+  function rateLimitKey(p) {
     const chain = Array.isArray(p.chain) ? p.chain : null;
-    if (!chain || chain.length <= 1) return chatCompletion({ ...p, chain: undefined }, opts);
-    return chatCompletionWithFailover(
-      { ...p, chain, startIndex: modelIndex },
-      {
-        ...opts,
-        onFailover: (info) => {
-          if (info.type === "used") {
-            modelIndex = Number(info.index) || 0;
-            if (typeof deps.onModelUsed === "function") deps.onModelUsed({ index: modelIndex });
-            return;
-          }
-          if (info.type === "switched") {
-            if (typeof deps.onModelSwitched === "function")
-              deps.onModelSwitched({ from: info.from, label: info.from });
-            emit({
-              type: "notice",
-              text: `模型连接已切换：${info.from} → ${info.to}（${info.reason}）`,
-            });
-            log(`模型 failover：${info.from} → ${info.to}，原因 ${info.reason}`);
-          }
-          if (typeof opts.onFailover === "function") opts.onFailover(info);
-        },
-      },
+    const candidate = chain
+      ? chain[modelIndex] || chain.find((item) => !item.cooling) || chain[0]
+      : p;
+    return [
+      String(candidate?.endpoint || p.endpoint || ""),
+      String(candidate?.model || p.model || ""),
+    ].join("|");
+  }
+
+  function rateLimitCooldownError(key) {
+    const until = Number(rateLimitCooldowns.get(key) || 0);
+    const remain = until - Date.now();
+    if (remain <= 0) return null;
+    const error = new Error(
+      `当前模型仍在 429 限流冷却中，请等待约 ${Math.ceil(remain / 1000)} 秒或切换其它模型`,
     );
+    error.code = "RATE_LIMITED";
+    error.retryAfterMs = remain;
+    error.status = 429;
+    return error;
+  }
+
+  async function callModel(p, opts = {}) {
+    const cooldownKey = rateLimitKey(p);
+    const blocked = rateLimitCooldownError(cooldownKey);
+    if (blocked) throw blocked;
+    const chain = Array.isArray(p.chain) ? p.chain : null;
+    try {
+      if (!chain || chain.length <= 1)
+        return await chatCompletion({ ...p, chain: undefined }, opts);
+      return await chatCompletionWithFailover(
+        { ...p, chain, startIndex: modelIndex },
+        {
+          ...opts,
+          onFailover: (info) => {
+            if (info.type === "used") {
+              modelIndex = Number(info.index) || 0;
+              if (typeof deps.onModelUsed === "function") deps.onModelUsed({ index: modelIndex });
+              return;
+            }
+            if (info.type === "switched") {
+              if (typeof deps.onModelSwitched === "function")
+                deps.onModelSwitched({ from: info.from, label: info.from });
+              emit({
+                type: "notice",
+                text: `模型连接已切换：${info.from} → ${info.to}（${info.reason}）`,
+              });
+              log(`模型 failover：${info.from} → ${info.to}，原因 ${info.reason}`);
+            }
+            if (typeof opts.onFailover === "function") opts.onFailover(info);
+          },
+        },
+      );
+    } catch (error) {
+      if (String(error?.code || "") === "RATE_LIMITED") {
+        const waitMs = Math.max(1_000, Math.min(Number(error.retryAfterMs) || 30_000, 5 * 60_000));
+        rateLimitCooldowns.set(cooldownKey, Date.now() + waitMs);
+        error.retryAfterMs = waitMs;
+        if (!/切换模型|冷却/.test(String(error.message || ""))) {
+          error.message += `（建议等待 ${Math.ceil(waitMs / 1000)} 秒或切换模型）`;
+        }
+      }
+      throw error;
+    }
   }
 
   /** 把当前活动标签登记为「参与本对话」，推给 UI 画特效。tabId 由注入的 deps.tabId 提供 */
@@ -1285,6 +963,88 @@ export function createAiChatSession(deps = {}) {
     return { title: ctx.title, url: clipText(ctx.url, 300), text: ctx.text };
   }
 
+  function workRuntimeEnabled() {
+    try {
+      return deps.workRuntimeEnabled?.() === true;
+    } catch {
+      return false;
+    }
+  }
+
+  function workFeatureEnabled(key) {
+    try {
+      return deps.workFeatureEnabled?.(key) === true;
+    } catch {
+      return false;
+    }
+  }
+
+  function beginWorkRuntime(cfg, goalPreview, startOpts = null) {
+    if (
+      !workRuntimeEnabled() ||
+      typeof deps.workRuntimeFactory !== "function" ||
+      typeof deps.workScratchRoot !== "function"
+    ) {
+      return false;
+    }
+    const requested =
+      startOpts && startOpts.workConfig && typeof startOpts.workConfig === "object"
+        ? startOpts.workConfig
+        : {};
+    let workspaceRoot = "";
+    try {
+      // workspaceInfo().workspace 是对象 { path, files, ... }；兼容测试里的字符串形态。
+      const info = deps.workspaceInfo?.()?.workspace;
+      workspaceRoot = typeof info === "string" ? info : String(info?.path || "");
+      if (!workspaceRoot && requested.workspaceRoot) workspaceRoot = String(requested.workspaceRoot);
+      if (!workspaceRoot) workspaceRoot = String(deps.workScratchRoot() || "");
+    } catch (error) {
+      log("工作运行时工作区准备失败：" + String(error?.message || error));
+      return false;
+    }
+    const normalized = normalizeWorkConfig({
+      workspaceRoot: requested.workspaceRoot || workspaceRoot,
+      sandbox: requested.sandbox ?? "workspace-write",
+      approval: requested.approval ?? "on-risk",
+      network: requested.network ?? (cfg.webSearchEnabled === true ? "on" : "off"),
+      desktop: requested.desktop ?? (deps.desktopEnabled?.() === true ? "write-approved" : "off"),
+      reasoning: requested.reasoning ?? "auto",
+    });
+    if (!normalized.ok) {
+      log("工作运行时配置无效：" + normalized.error);
+      return false;
+    }
+    try {
+      const runtime = deps.workRuntimeFactory({
+        config: normalized.value,
+        dispatcher: toolDispatcher,
+      });
+      if (!runtime || typeof runtime.begin !== "function") return false;
+      const explicitRunId = String(startOpts?.runId || "");
+      const runId = /^[a-zA-Z0-9_-]{1,80}$/.test(explicitRunId)
+        ? explicitRunId
+        : "run-" + currentTurnId;
+      const run = runtime.begin({
+        runId,
+        convId: String(deps.convId || ""),
+        turnId: currentTurnId,
+        goalPreview,
+        config: normalized.value,
+      });
+      if (!run || run.ok === false) {
+        log("工作运行时启动失败：" + String(run?.error || "unknown"));
+        return false;
+      }
+      workRuntime = runtime;
+      workRunId = runId;
+      lastWorkRunId = runId;
+      return true;
+    } catch (error) {
+      log("工作运行时初始化失败：" + String(error?.message || error));
+      return false;
+    }
+  }
+
   function trimHistory() {
     if (messages.length <= MAX_HISTORY) return;
     // 从头部裁，保证裁完不以 tool 消息开头（OpenAI 要求 tool 必须跟在 tool_calls 后）
@@ -1308,137 +1068,21 @@ export function createAiChatSession(deps = {}) {
   }
 
   async function runTool(call) {
-    if (call.name === "plan") {
-      const raw = Array.isArray(call.args?.steps) ? call.args.steps : [];
-      const steps = raw
-        .slice(0, PLAN_MAX_STEPS)
-        .map((s) => String(s ?? "").trim().slice(0, PLAN_STEP_CHARS))
-        .filter(Boolean);
-      // 纯记录：推给 UI 渲染计划清单，不碰动作层；模型拿回确认结果继续走流程。
-      planState = { steps, index: 0 };
-      emit({ type: "plan", steps, turnId: currentTurnId });
-      return { ok: true, steps, note: "计划已记录并展示给用户，按步骤执行" };
-    }
-    if (WORKSPACE_TOOL_NAMES.has(call.name)) {
-      const fn =
-        call.name === "workspace_search"
-          ? deps.workspaceSearch
-          : call.name === "workspace_list"
-            ? deps.workspaceList
-            : deps.workspaceRead;
-      if (typeof fn !== "function")
-        return { ok: false, code: "TOOL_UNAVAILABLE", error: "工作空间工具在当前环境不可用" };
-      const a = call.args || {};
-      return await fn(
-        call.name === "workspace_read"
-          ? { path: a.path, offset: a.offset, limit: a.limit }
-          : call.name === "workspace_search"
-            ? { query: a.query, limit: a.limit }
-            : { dir: a.dir, limit: a.limit },
-      );
-    }
-    if (call.name === "memory_search" || call.name === "memory_get") {
-      const fn =
-        call.name === "memory_search" ? deps.memorySearch : deps.memoryGet;
-      if (typeof fn !== "function")
-        return { ok: false, code: "MEMORY_UNAVAILABLE", error: "本机长期记忆不可用" };
-      const a = call.args || {};
-      return await fn(
-        call.name === "memory_search"
-          ? { query: a.query, limit: a.limit }
-          : { id: a.id },
-      );
-    }
-    if (S3_TOOL_NAMES.has(call.name)) {
-      const fn = call.name === "web_search" ? deps.webSearch : deps.applyPatchPrepare;
-      if (typeof fn !== "function")
-        return { ok: false, code: "TOOL_UNAVAILABLE", error: "该工具在当前环境不可用" };
-      const a = call.args || {};
-      return await fn(
-        call.name === "web_search"
-          ? { query: a.query, engine: a.engine, limit: a.limit }
-          : { patch: a.patch, turnId: currentTurnId },
-      );
-    }
-    // P2-A：委派启动先过确认闸；闸拒绝就不调 manager。status/stop 不需要再确认。
-    if (call.name === "delegate") {
-      if (typeof deps.delegateCall !== "function")
-        return { ok: false, code: "TOOL_UNAVAILABLE", error: "项目群委派未接线" };
-      const shaped = shapeDelegateArgs(call.args || {});
-      if (!shaped.ok) return shaped;
-      if (shaped.value.action === "start" && typeof deps.delegateGate !== "function")
-        return { ok: false, code: "GATE_UNAVAILABLE", error: "委派启动需确认闸" };
-      const granted =
-        shaped.value.action === "start"
-          ? await deps.delegateGate({
-              goal: shaped.value.goal,
-              turnId: currentTurnId,
-              signal: abortCtrl?.signal || null,
-            })
-          : { ok: true };
-      if (!granted.ok) return granted;
-      const r = await deps.delegateCall(shaped.value);
-      return projectDelegateResult(r);
-    }
-    // P2-B：对话化定时任务。参数先过白名单整形，结果只投影公开字段；
-    // 工具不持有 confirm，mutating 的 pending 原样回灌给 UI 确认卡。
-    if (AUTOMATION_TOOL_NAMES.has(call.name)) {
-      if (typeof deps.automationCall !== "function")
-        return { ok: false, code: "TOOL_UNAVAILABLE", error: "定时自动化工具在当前环境不可用" };
-      const shaped = shapeAutomationArgs(call.name, call.args || {});
-      if (!shaped.ok) return shaped;
-      const r = await deps.automationCall(call.name, shaped.value);
-      return projectAutomationResult(call.name, r);
-    }
-    if (DOC_TOOL_NAMES.has(call.name)) {
-      if (typeof deps.docSave !== "function")
-        return { ok: false, code: "TOOL_UNAVAILABLE", error: "文档生成工具在当前环境不可用" };
-      const a = call.args || {};
-      return await deps.docSave({
-        title: a.title,
-        content: a.content,
-        format: a.format || "md",
-        tags: a.tags,
+    const context = {
+      turnId: currentTurnId,
+      signal: abortCtrl?.signal || null,
+      reasoning: activeReasoningProfile,
+    };
+    if (workRuntime && workRunId) {
+      return await workRuntime.executeTool({
+        runId: workRunId,
+        call,
+        context,
+        signal: context.signal,
       });
     }
-    if (call.name === "web_fetch") {
-      if (typeof deps.webFetch !== "function")
-        return { ok: false, code: "TOOL_UNAVAILABLE", error: "正文抓取在当前环境不可用" };
-      const a = call.args || {};
-      return await deps.webFetch({ url: a.url, maxChars: a.maxChars });
-    }
-    if (CLI_TOOL_NAMES.has(call.name)) {
-      if (!cli) {
-        const e = new Error("当前会话没有可用的命令执行器");
-        e.code = "CLI_UNAVAILABLE";
-        throw e;
-      }
-      return await cli.call(call.name, call.args || {}, { turnId: currentTurnId });
-    }
-    const mapper = TOOL_TO_ACTION[call.name];
-    if (!mapper) throw new Error("不认识的工具：" + call.name);
-    const [action, params] = mapper(call.args || {});
-    // P1-B：写类动作命中高风险词时，投递到统一确认闸，用户批准后才真正执行。
-    // 闸不可用（如自检环境）时保持旧行为直跑，避免误伤既有回归；生产接线由 wire 注入。
-    const risk = classifyBrowserRisk(call.name, call.args || {});
-    if (risk.needConfirm && typeof deps.browserActionGate === "function") {
-      return await deps.browserActionGate({
-        name: call.name,
-        action,
-        params,
-        word: risk.word,
-        turnId: currentTurnId,
-        // P4-D：用户点「停止」时解除闸等待；pause 不解除（已投递动作仍可确认）。
-        signal: abortCtrl?.signal || null,
-      });
-    }
-    const p = Promise.resolve(deps.runAction(action, params, {}));
-    const timeout = new Promise((_, reject) =>
-      setTimeout(() => reject(new Error("操作超时（30 秒）")), TOOL_TIMEOUT_MS),
-    );
-    return await Promise.race([p, timeout]);
+    return await toolDispatcher.execute(call, context);
   }
-
   /** 工具执行结果 → 人话事件（聊天流里插一条「动作气泡」） */
   function actionTitle(name, args) {
     const a = args || {};
@@ -1475,7 +1119,13 @@ export function createAiChatSession(deps = {}) {
       case "workspace_read":
         return "读取工作空间文件 · " + clipText(a.path, 40);
       case "doc_save":
-        return "生成文档 · " + clipText(a.title, 30) + " (" + String(a.format || "md").toUpperCase() + ")";
+        return (
+          "生成文档 · " +
+          clipText(a.title, 30) +
+          " (" +
+          String(a.format || "md").toUpperCase() +
+          ")"
+        );
       case "memory_search":
         return "检索本机长期记忆 · " + clipText(a.query, 40);
       case "memory_get":
@@ -1530,9 +1180,7 @@ export function createAiChatSession(deps = {}) {
       budget,
       tool: String(call.name || "unknown"),
       argHash: argFingerprint(call.name, call.args),
-      ...(traceTarget(call.name, call.args)
-        ? { target: traceTarget(call.name, call.args) }
-        : {}),
+      ...(traceTarget(call.name, call.args) ? { target: traceTarget(call.name, call.args) } : {}),
       ms: Math.max(0, Math.round(Number(info.ms) || 0)),
       source: String(info.source || "call"), // call | cache | repeat-fail
       cached: !!info.cached,
@@ -1542,12 +1190,21 @@ export function createAiChatSession(deps = {}) {
     });
     // 正文旁路：只落盘、不进 UI。无正文时（如纯指标场景）不发。
     const argText = safeProcessText(
-      (() => { try { return JSON.stringify(call.args || {}); } catch { return ""; } })(),
+      (() => {
+        try {
+          return JSON.stringify(
+            projectP2TraceArguments(call.name, call.args || {}) ??
+              projectP4TraceArguments(call.name, call.args || {}) ??
+              (call.args || {}),
+          );
+        } catch {
+          return "";
+        }
+      })(),
       MAX_ARG_TEXT,
     );
-    const resultText = info.resultText !== undefined
-      ? safeProcessText(info.resultText, MAX_RESULT_TEXT)
-      : "";
+    const resultText =
+      info.resultText !== undefined ? safeProcessText(info.resultText, MAX_RESULT_TEXT) : "";
     if (argText || resultText) {
       emit({
         type: "process_detail",
@@ -1584,15 +1241,40 @@ export function createAiChatSession(deps = {}) {
     const readLedger = new Map(); // path:offset -> { result, limit, offset }
     const workspacePossible =
       typeof deps.workspaceInfo === "function" && !!deps.workspaceInfo()?.workspace;
-    const budget = Math.max(
+    const reasoningEnabled = workFeatureEnabled("agent.reasoningControls");
+    const desktopPossible = deps.desktopEnabled?.() === true;
+    const reasoningProfile = resolveReasoning({
+      enabled: reasoningEnabled,
+      config: cfg,
+      task: {
+        text,
+        reasoningLevel: opts.reasoningLevel,
+        workEnabled,
+        workspace: workspacePossible,
+        desktop: desktopPossible,
+        requiresTools:
+          (workEnabled && typeof deps.runAction === "function") ||
+          workspacePossible ||
+          cfg.webSearchEnabled === true,
+        writesRequested: /修复|修改|写入|创建|删除|重构|补丁|运行测试|执行命令/.test(text),
+      },
+    });
+    const explicitRoundLimit = Number(cfg.maxToolRounds) > 0 ? Number(cfg.maxToolRounds) : 0;
+    const legacyBudget = workspacePossible && workEnabled ? 10 : MAX_TOOL_ROUNDS;
+    let budget = Math.max(
       1,
       Math.min(
         24,
-        Number(cfg.maxToolRounds) || (workspacePossible && workEnabled ? 10 : MAX_TOOL_ROUNDS),
+        explicitRoundLimit || (reasoningEnabled ? reasoningProfile.budgetRounds : legacyBudget),
       ),
     );
+    activeReasoningProfile = { ...reasoningProfile, budgetRounds: budget, rounds: budget };
+    lastReasoningProfile = { ...activeReasoningProfile };
     const stats = emptyTaskStats();
     stats.budget = budget;
+    stats.reasoningLevel = reasoningProfile.level;
+    stats.reasoningRequested = reasoningProfile.requested;
+    stats.reasoningNative = reasoningProfile.native === true;
     let roundsRun = 0;
     let endReason = "done";
     planState = { steps: [], index: 0 }; // P4-C：每个回合独立计划进度，不残留上一轮
@@ -1601,7 +1283,31 @@ export function createAiChatSession(deps = {}) {
     currentTurnId = "t" + Date.now().toString(36) + "-" + (++turnSeq).toString(36);
     abortCtrl = new AbortController();
     const signal = abortCtrl.signal;
+    let reasoningTimedOut = false;
+    const reasoningTimer =
+      reasoningEnabled && reasoningProfile.timeoutMs > 0
+        ? setTimeout(() => {
+            reasoningTimedOut = true;
+            abortCtrl?.abort();
+          }, reasoningProfile.timeoutMs)
+        : null;
+    reasoningTimer?.unref?.();
     emitContext(); // P1：每回合一次的上下文摘要（无正文 / 无路径）
+    if (reasoningEnabled) {
+      emit({
+        type: "reasoning-profile",
+        requested: reasoningProfile.requested,
+        level: reasoningProfile.level,
+        native: reasoningProfile.native,
+        adapter: reasoningProfile.adapter,
+        budgetRounds: budget,
+        contextLines: reasoningProfile.contextLines,
+        timeoutMs: reasoningProfile.timeoutMs,
+        verification: reasoningProfile.verification,
+        reason: reasoningProfile.reason,
+        turnId: currentTurnId,
+      });
+    }
     // 每个回合单独计量：usage 事件带本回合与累计两个口径，方便 UI 显示「这一条花了多少」
     const usageStart = { ...usage };
 
@@ -1685,6 +1391,17 @@ export function createAiChatSession(deps = {}) {
           : undefined,
       });
 
+      const runtimeEligible =
+        (workEnabled && typeof deps.runAction === "function") ||
+        workspacePossible ||
+        cfg.webSearchEnabled === true ||
+        !!opts.workConfig ||
+        !!opts.runId;
+      if (runtimeEligible) {
+        const startOpts = opts.workConfig || opts.runId ? { workConfig: opts.workConfig || null, runId: String(opts.runId || "") } : null;
+        beginWorkRuntime(cfg, text, startOpts);
+      }
+
       // 2) 对话 + 工具循环
       // W1：本轮推理缓冲。用户授权后放开到全文级上限，仍做敏感串筛查；
       // 事件不进对话流（渲染层不消费 reasoning），只供主进程聚合落盘。
@@ -1695,13 +1412,21 @@ export function createAiChatSession(deps = {}) {
         if (reasoningSent || !d) return;
         reasoningBuf += String(d);
         // 命中密钥样式整段丢弃，只发一次脱敏标记
-        if (/(?:sk-[A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{12,}|(?:api[_-]?key|token|secret|password|bearer)\s*[:=]\s*[^\s"']{8,})/i.test(reasoningBuf)) {
+        if (
+          /(?:sk-[A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{12,}|(?:api[_-]?key|token|secret|password|bearer)\s*[:=]\s*[^\s"']{8,})/i.test(
+            reasoningBuf,
+          )
+        ) {
           emit({ type: "reasoning", text: "[已脱敏]", turnId: currentTurnId });
           reasoningSent = true;
           return;
         }
         if (reasoningBuf.length >= REASONING_EMIT_LIMIT) {
-          emit({ type: "reasoning", text: reasoningBuf.slice(0, REASONING_EMIT_LIMIT), turnId: currentTurnId });
+          emit({
+            type: "reasoning",
+            text: reasoningBuf.slice(0, REASONING_EMIT_LIMIT),
+            turnId: currentTurnId,
+          });
           reasoningSent = true;
         }
       };
@@ -1709,13 +1434,48 @@ export function createAiChatSession(deps = {}) {
       let needSummary = false; // 工具轮次用尽后，必须再要一次纯文字结论
       let summaryReason = "cap"; // cap=预算用尽；duplicate=检测到重复读取，提前收尾
       let toolsDisabledByEndpoint = false; // 端点明确不支持 tools 时，本回合不再重试
+      function maybeEscalateReasoning(trigger, failureCount = 0) {
+        if (!reasoningEnabled || !trigger || !activeReasoningProfile) return;
+        const next = escalateReasoning(activeReasoningProfile, {
+          trigger,
+          failures: failureCount,
+        });
+        if (!next || next.level === activeReasoningProfile.level) return;
+        budget = Math.max(1, Math.min(24, explicitRoundLimit || next.budgetRounds));
+        activeReasoningProfile = { ...next, budgetRounds: budget, rounds: budget };
+        lastReasoningProfile = { ...activeReasoningProfile };
+        stats.budget = budget;
+        stats.reasoningLevel = next.level;
+        stats.reasoningRequested = next.requested;
+        stats.reasoningNative = next.native === true;
+        stats.reasoningEscalations += 1;
+        emit({
+          type: "reasoning-profile",
+          requested: next.requested,
+          level: next.level,
+          native: next.native,
+          adapter: next.adapter,
+          budgetRounds: budget,
+          contextLines: next.contextLines,
+          timeoutMs: next.timeoutMs,
+          verification: next.verification,
+          reason: trigger,
+          escalated: true,
+          turnId: currentTurnId,
+        });
+      }
       for (let round = 0; round < budget; round++) {
         if (signal.aborted) break;
         await waitWhilePaused(signal);
         if (signal.aborted) break;
         // 工作模式开浏览器工具；只设了工作空间时也允许工具循环，但只挂工作空间三件套。
-        const browserReady = workEnabled && typeof deps.runAction === "function";
+        const toolCapable =
+          cfg.toolCalling !== false ||
+          (Array.isArray(cfg.chain) &&
+            cfg.chain.some((candidate) => candidate?.capability?.toolCalling !== false));
+        const browserReady = toolCapable && workEnabled && typeof deps.runAction === "function";
         const workspaceReady =
+          toolCapable &&
           !toolsDisabledByEndpoint &&
           typeof deps.workspaceInfo === "function" &&
           !!deps.workspaceInfo()?.workspace;
@@ -1740,12 +1500,36 @@ export function createAiChatSession(deps = {}) {
           : workspaceTools;
         // S12b：联网开关独立于工作模式；已挂过的工具不重复添加。
         const webReady =
-          cfg.webSearchEnabled === true && typeof deps.webSearch === "function";
+          toolCapable && cfg.webSearchEnabled === true && typeof deps.webSearch === "function";
         if (webReady) {
           const present = new Set(toolDefs.map((d) => d.function?.name));
           for (const def of WEB_TOOL_DEFS) {
-            if (def.function.name === "web_fetch" && typeof deps.webFetch !== "function")
-              continue;
+            if (def.function.name === "web_fetch" && typeof deps.webFetch !== "function") continue;
+            if (!present.has(def.function.name)) toolDefs.push(def);
+          }
+        }
+        if (workRuntimeEnabled() && workspaceReady) {
+          const p2Defs = toolCatalog.selectP2ToolDefinitions({
+            flags: {
+              workspaceToolsV2: workFeatureEnabled("agent.workspaceToolsV2"),
+              patchTransactionsV2: workFeatureEnabled("agent.patchTransactionsV2"),
+              processTools: workFeatureEnabled("agent.processTools"),
+            },
+            workspaceReady,
+            groups: ["workspace", "patch", "process"],
+          });
+          const present = new Set(toolDefs.map((def) => def.function?.name));
+          for (const def of p2Defs) {
+            if (!present.has(def.function.name)) toolDefs.push(def);
+          }
+        }
+        if (workRuntimeEnabled() && workspaceReady && deps.desktopEnabled?.() === true) {
+          const p4Defs = selectP4ToolDefinitions({
+            enabled: workFeatureEnabled("agent.desktopSemanticTools"),
+            desktop: "write-approved",
+          });
+          const present = new Set(toolDefs.map((def) => def.function?.name));
+          for (const def of p4Defs) {
             if (!present.has(def.function.name)) toolDefs.push(def);
           }
         }
@@ -1760,6 +1544,7 @@ export function createAiChatSession(deps = {}) {
           workspaceBlock() +
           ledgerBlock(readLedger) +
           budgetBlock(round, budget) +
+          reasoningProfilePrompt(activeReasoningProfile) +
           localSkillsBlock() +
           memoryBlock(text);
         // P2：把本机探测到的软件命令补进目录（browser 已在 CLI_WORK_SUFFIX 里），按需加载细节
@@ -1784,6 +1569,8 @@ export function createAiChatSession(deps = {}) {
               signal, // 用户点「停止」时真正中断在途 HTTP 请求
               messages: [{ role: "system", content: system }, ...messages],
               tools: useTools ? toolDefs : undefined,
+              reasoning: reasoningEnabled ? activeReasoningProfile : undefined,
+              requiresToolCalling: useTools,
               // 工具轮要的是「选对工具」，低温度更稳、少废话；纯对话保持自然度
               temperature: useTools ? 0.2 : 0.7,
             },
@@ -1844,7 +1631,8 @@ export function createAiChatSession(deps = {}) {
 
         let newInfoThisRound = false; // 本轮是否有真正的新结果；只有重复读取时提前收尾
         let duplicateThisRound = 0;
-        for (const call of r.toolCalls) {
+        for (const rawCall of r.toolCalls) {
+          const call = shapeToolCallForReasoning(rawCall, activeReasoningProfile);
           if (signal.aborted) break;
           await waitWhilePaused(signal);
           if (signal.aborted) break;
@@ -1890,6 +1678,7 @@ export function createAiChatSession(deps = {}) {
           // 否则模型会对着同一个错误反复重试，既烧 token 又拖长任务
           const repeatFail = (failures.get(key) || 0) >= 2;
           if (repeatFail) {
+            maybeEscalateReasoning("repeated-failure", failures.get(key) || 2);
             const hint = JSON.stringify({
               ok: false,
               err: "REPEATED_FAILURE",
@@ -1914,7 +1703,10 @@ export function createAiChatSession(deps = {}) {
           let payload;
           try {
             const result = await runTool(call);
-            failures.delete(key); // 成功即清零，允许后续同名不同参的正常重试
+            const ok = result?.ok !== false;
+            if (ok)
+              failures.delete(key); // 成功即清零，允许后续同名不同参的正常重试
+            else failures.set(key, (failures.get(key) || 0) + 1);
             newInfoThisRound = true;
             payload = compactToolResult(result, call.name);
             // S12b：把搜索来源的 ref/title/url 推给 UI，供答案里的 [n] 渲染成可点击引用。
@@ -1954,7 +1746,6 @@ export function createAiChatSession(deps = {}) {
             } else {
               linkCurrentTab("action");
             }
-            const ok = result?.ok !== false;
             stats.tools += 1;
             stats.chars += String(payload).length;
             if (!ok) stats.failed += 1;
@@ -1966,6 +1757,14 @@ export function createAiChatSession(deps = {}) {
               chars: String(payload).length,
               resultText: payload,
             });
+            const failureCount = ok ? 0 : failures.get(key) || 1;
+            if (failureCount >= 2) {
+              maybeEscalateReasoning("repeated-failure", failureCount);
+            }
+            const trigger = reasoningEscalationTrigger(call.name, result, failureCount);
+            if (trigger && trigger !== "repeated-failure") {
+              maybeEscalateReasoning(trigger, failureCount);
+            }
             emit({ type: "action", phase: "ok", title });
             if (call.name !== "plan") advancePlan(ok); // plan 是规划步，不占执行进度
           } catch (e) {
@@ -1988,6 +1787,8 @@ export function createAiChatSession(deps = {}) {
               chars: payload.length,
               resultText: payload,
             });
+            const failureCount = failures.get(key) || 1;
+            if (failureCount >= 2) maybeEscalateReasoning("repeated-failure", failureCount);
             emit({ type: "action", phase: "fail", title, detail: clipText(msg, 80) });
             if (call.name !== "plan") advancePlan(false);
           }
@@ -2050,12 +1851,15 @@ export function createAiChatSession(deps = {}) {
                     projectBlock() +
                     workspaceBlock() +
                     ledgerBlock(readLedger, true) +
+                    reasoningProfilePrompt(activeReasoningProfile) +
                     localSkillsBlock() +
                     memoryBlock(text),
                 },
                 ...foldOldToolResults(messages),
               ],
               temperature: 0.4,
+              reasoning: reasoningEnabled ? activeReasoningProfile : undefined,
+              requiresToolCalling: false,
             },
             {
               onDelta: emitDelta,
@@ -2083,8 +1887,7 @@ export function createAiChatSession(deps = {}) {
         } catch (e) {
           log("工具轮次上限后的总结请求失败：" + (e?.message || e));
           finalText =
-            finalText ||
-            "已完成 " + budget + " 轮操作，但整理结论时模型请求失败，可再问我一次。";
+            finalText || "已完成 " + budget + " 轮操作，但整理结论时模型请求失败，可再问我一次。";
           emit({ type: "notice", text: "整理结论失败：" + String(e?.message || e) });
         }
       }
@@ -2112,7 +1915,7 @@ export function createAiChatSession(deps = {}) {
           log("终检失败（不影响交付）：" + (e?.message || e));
         }
       }
-      if (signal.aborted) endReason = "abort";
+      if (signal.aborted) endReason = reasoningTimedOut ? "timeout" : "abort";
       // P8-B：不足上限的尾部推理在 done 前补发一次（敏感串已在 collectReasoning 拦掉）
       if (!reasoningSent && reasoningBuf.trim()) {
         emit({
@@ -2125,6 +1928,13 @@ export function createAiChatSession(deps = {}) {
       // P1-D：普通对话只有一轮，流式吐完后会跳过轮次间的暂停卡点。done 落地前必须再等一次，
       // 否则暂停中会提前结束回合、把缓冲文字丢掉。stop 时 signal.aborted 会立即放行这里。
       await waitWhilePaused(signal);
+      if (workRuntime && workRunId && !signal.aborted) {
+        try {
+          workRuntime.finish(workRunId, { status: "done" });
+        } catch (error) {
+          log("工作运行时完成状态落盘失败：" + String(error?.message || error));
+        }
+      }
       turns.push({ role: "assistant", text: finalText, turnId: currentTurnId });
       trimTurns();
       const taskStats = finishTaskStats(stats, endReason, roundsRun);
@@ -2136,19 +1946,46 @@ export function createAiChatSession(deps = {}) {
       });
       return { ok: true, text: finalText, stats: taskStats };
     } catch (e) {
-      const msg = signal.aborted ? "已停止" : String(e?.message || e);
-      finishTaskStats(stats, signal.aborted ? "abort" : "error", roundsRun);
+      const stoppedByUser = signal.aborted && !reasoningTimedOut;
+      const msg = stoppedByUser
+        ? "已停止"
+        : reasoningTimedOut
+          ? `推理运行超过 ${Math.ceil(reasoningProfile.timeoutMs / 1000)} 秒预算，已停止`
+          : String(e?.message || e);
+      finishTaskStats(
+        stats,
+        reasoningTimedOut ? "timeout" : stoppedByUser ? "abort" : "error",
+        roundsRun,
+      );
       // 超额醒目提醒：把结构化 code（如 QUOTA_EXHAUSTED）透传给 UI，
       // 老 UI 只读 text，新增 code 不影响既有契约；text 原样保留。
-      const errCode = signal.aborted ? "" : String(e?.code || "");
+      const errCode = reasoningTimedOut
+        ? "REASONING_TIMEOUT"
+        : stoppedByUser
+          ? ""
+          : String(e?.code || "");
+      if (workRuntime && workRunId && !stoppedByUser) {
+        try {
+          workRuntime.finish(workRunId, {
+            status: "failed",
+            errorCode: errCode || "SESSION_ERROR",
+          });
+        } catch (error) {
+          log("工作运行时失败状态落盘失败：" + String(error?.message || error));
+        }
+      }
       emit({ type: "error", text: msg, code: errCode, turnId: currentTurnId }); // P8：过程日志按轮聚合
       return { ok: false, error: msg, code: errCode, stats: lastTaskStats };
     } finally {
+      clearTimeout(reasoningTimer);
       running = false;
       paused = false;
       dropPausedDelta();
       for (const w of pauseWaiters.splice(0)) w();
       abortCtrl = null;
+      activeReasoningProfile = null;
+      workRuntime = null;
+      workRunId = "";
     }
   }
 
@@ -2179,6 +2016,13 @@ export function createAiChatSession(deps = {}) {
     if (!running) return { ok: false, error: "当前没有进行中的任务" };
     if (paused) return { ok: true, paused: true };
     paused = true;
+    if (workRuntime && workRunId) {
+      try {
+        workRuntime.pause(workRunId);
+      } catch (error) {
+        log("工作运行时暂停失败：" + String(error?.message || error));
+      }
+    }
     emit({ type: "work", workEnabled, paused: true });
     emit({
       type: "notice",
@@ -2190,6 +2034,13 @@ export function createAiChatSession(deps = {}) {
   function resume() {
     if (!paused) return { ok: false, error: "当前没有暂停的任务" };
     paused = false;
+    if (workRuntime && workRunId) {
+      try {
+        workRuntime.resume(workRunId);
+      } catch (error) {
+        log("工作运行时继续失败：" + String(error?.message || error));
+      }
+    }
     // P1-D：先把暂停期间暂存的 delta 补发，再放行轮次等待者，保证文字顺序不乱。
     const buffered = pausedDeltaBuf;
     pausedDeltaBuf = [];
@@ -2201,6 +2052,13 @@ export function createAiChatSession(deps = {}) {
   }
 
   function stop() {
+    if (workRuntime && workRunId) {
+      try {
+        workRuntime.stop(workRunId, "用户停止");
+      } catch (error) {
+        log("工作运行时停止失败：" + String(error?.message || error));
+      }
+    }
     if (abortCtrl) abortCtrl.abort();
     // 暂停中也要能被停止：暂存文字直接丢弃，放行等待者，让循环靠 signal.aborted 正常收尾。
     dropPausedDelta();
@@ -2225,6 +2083,8 @@ export function createAiChatSession(deps = {}) {
     failures.clear();
     usage = emptyUsage();
     lastTaskStats = emptyTaskStats();
+    lastWorkRunId = "";
+    lastReasoningProfile = null;
     emit({ type: "usage", turn: { ...usage }, total: { ...usage } });
     emit({ type: "task_stats", ...lastTaskStats });
     if (linkedTabs.size) {
@@ -2246,7 +2106,12 @@ export function createAiChatSession(deps = {}) {
     const removed = turns.length - idx;
     // 被删的每一轮都可能带文件副作用；先取出归属，再截断可见历史。
     const removedTurnIds = [
-      ...new Set(turns.slice(idx).map((t) => String(t.turnId || "")).filter(Boolean)),
+      ...new Set(
+        turns
+          .slice(idx)
+          .map((t) => String(t.turnId || ""))
+          .filter(Boolean),
+      ),
     ];
     turns.length = idx;
     // 与「恢复本地历史对话」同一口径：不带工具结果 / 网页正文 / @ 引用正文。
@@ -2262,16 +2127,20 @@ export function createAiChatSession(deps = {}) {
         try {
           parts.push(deps.fileRollback(id));
         } catch (e) {
-          parts.push({ ok: false, turnId: id, restored: [], skipped: [], errors: [
-            { path: "", error: String(e?.message || e).slice(0, 160) },
-          ] });
+          parts.push({
+            ok: false,
+            turnId: id,
+            restored: [],
+            skipped: [],
+            errors: [{ path: "", error: String(e?.message || e).slice(0, 160) }],
+          });
         }
       }
       files = {
         ok: parts.every((r) => r && r.ok !== false),
-        restored: parts.flatMap((r) => Array.isArray(r?.restored) ? r.restored : []),
-        skipped: parts.flatMap((r) => Array.isArray(r?.skipped) ? r.skipped : []),
-        errors: parts.flatMap((r) => Array.isArray(r?.errors) ? r.errors : []),
+        restored: parts.flatMap((r) => (Array.isArray(r?.restored) ? r.restored : [])),
+        skipped: parts.flatMap((r) => (Array.isArray(r?.skipped) ? r.skipped : [])),
+        errors: parts.flatMap((r) => (Array.isArray(r?.errors) ? r.errors : [])),
       };
     }
 
@@ -2337,6 +2206,9 @@ export function createAiChatSession(deps = {}) {
       linkedTabs: [...linkedTabs.values()],
       usage: { ...usage },
       taskStats: { ...lastTaskStats },
+      reasoning: lastReasoningProfile ? { ...lastReasoningProfile } : null,
+      workRunId: workRunId || lastWorkRunId,
+      workRuntime: !!workRuntime,
     };
   }
 

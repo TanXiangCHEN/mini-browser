@@ -88,6 +88,7 @@ export function createCliGate({
       argvPreview: e.argvPreview,
       argvDigest: e.argvDigest,
       origin: e.origin,
+      runId: e.runId,
       expiresAt: e.expiresAt,
       token: e.token,
     };
@@ -112,6 +113,7 @@ export function createCliGate({
       settle(id, {
         ok: false,
         id,
+        runId: e.runId,
         app: e.app,
         cmd: e.cmd,
         code: "EXPIRED",
@@ -125,6 +127,7 @@ export function createCliGate({
         app: e.app,
         cmd: e.cmd,
         origin: e.origin,
+        runId: e.runId,
       });
       auditLog("expired", {
         id,
@@ -189,6 +192,7 @@ export function createCliGate({
       const out = {
         ok: r?.ok !== false,
         id,
+        runId: entry.runId,
         app: entry.app,
         cmd: entry.cmd,
         text: typeof r?.text === "string" ? r.text.slice(0, 4000) : undefined,
@@ -196,20 +200,37 @@ export function createCliGate({
         msg: r?.msg,
       };
       settle(id, out);
-      emit({ type: "cli-confirm", phase: "done", id, ok: out.ok, app: entry.app, cmd: entry.cmd });
+      emit({
+        type: "cli-confirm",
+        phase: "done",
+        id,
+        ok: out.ok,
+        app: entry.app,
+        cmd: entry.cmd,
+        runId: entry.runId,
+      });
       auditLog("done", { id, app: entry.app, cmd: entry.cmd, ok: out.ok, source: entry.source });
       return out;
     } catch (e) {
       const out = {
         ok: false,
         id,
+        runId: entry.runId,
         app: entry.app,
         cmd: entry.cmd,
         code: e?.code || "EXEC_FAILED",
         msg: String(e?.message || e).slice(0, 200),
       };
       settle(id, out);
-      emit({ type: "cli-confirm", phase: "done", id, ok: false, app: entry.app, cmd: entry.cmd });
+      emit({
+        type: "cli-confirm",
+        phase: "done",
+        id,
+        ok: false,
+        app: entry.app,
+        cmd: entry.cmd,
+        runId: entry.runId,
+      });
       auditLog("failed", {
         id,
         app: entry.app,
@@ -257,6 +278,7 @@ export function createCliGate({
       origin: String(task?.origin || "ui").slice(0, 40),
       // S10b：生成轮次（不是确认时刻）决定文件产物归属，延后确认仍能回退到原对话轮次
       turnId: String(task?.turnId || "").slice(0, 80),
+      runId: String(task?.runId || "").slice(0, 80),
       expiresAt: expiresMs > 0 ? now() + expiresMs : 0,
       token: requireToken ? randomBytes(6).toString("hex") : null,
     };
@@ -308,6 +330,7 @@ export function createCliGate({
       cmd: entry.cmd,
       source: entry.source,
       origin: entry.origin,
+      runId: entry.runId,
       expiresAt: entry.expiresAt,
     });
     emit({
@@ -327,6 +350,7 @@ export function createCliGate({
       argvPreview: entry.argvPreview,
       argvDigest: entry.argvDigest,
       origin: entry.origin,
+      runId: entry.runId,
       expiresAt: entry.expiresAt,
       token: entry.token,
     });
@@ -335,6 +359,7 @@ export function createCliGate({
       ok: true,
       pending: true,
       id: entry.id,
+      runId: entry.runId,
       state: "pending",
       note:
         "写操作需用户在面板确认；模型不能自行确认。确认后用 cli_result(id=" +
@@ -366,6 +391,7 @@ export function createCliGate({
       settle(ref.id, {
         ok: false,
         id: ref.id,
+        runId: cur.runId,
         app: ref.app,
         cmd: ref.cmd,
         code: "DENIED",
@@ -379,6 +405,7 @@ export function createCliGate({
         ok: false,
         app: ref.app,
         cmd: ref.cmd,
+        runId: cur.runId,
       });
       return { ok: false, error: "确认被拒绝或目标不匹配，命令已丢弃" };
     }
@@ -397,6 +424,7 @@ export function createCliGate({
       settle(entry.id, {
         ok: false,
         id: entry.id,
+        runId: entry.runId,
         app: entry.app,
         cmd: entry.cmd,
         code: "DENIED",
@@ -410,6 +438,7 @@ export function createCliGate({
         ok: false,
         app: entry.app,
         cmd: entry.cmd,
+        runId: entry.runId,
       });
       return { ok: false, error: "确认被拒绝或目标不匹配，命令已丢弃" };
     }
@@ -433,6 +462,7 @@ export function createCliGate({
       app: entry.app,
       cmd: entry.cmd,
       origin: entry.origin,
+      runId: entry.runId,
     });
     return execute(entry);
   }
@@ -450,6 +480,7 @@ export function createCliGate({
     settle(ref.id, {
       ok: false,
       id: ref.id,
+      runId: entry.runId,
       app: ref.app,
       cmd: ref.cmd,
       code: "REJECTED",
@@ -468,6 +499,7 @@ export function createCliGate({
       app: ref.app,
       cmd: ref.cmd,
       origin: entry.origin,
+      runId: entry.runId,
     });
     return { ok: true, rejected: true, ...ref };
   }
@@ -482,6 +514,7 @@ export function createCliGate({
       settle(id, {
         ok: false,
         id,
+        runId: e.runId,
         app: e.app,
         cmd: e.cmd,
         code: "HALTED",
@@ -498,6 +531,79 @@ export function createCliGate({
     auditLog("resume", {});
     emit({ type: "cli-confirm", phase: "resume", halted: false });
     return state();
+  }
+
+  /** 取消指定运行拥有的全部待确认项；其他运行不受影响。 */
+  function cancelRun(runId, reason = "任务停止") {
+    expireDue();
+    const key = String(runId || "");
+    if (!key) return { ok: false, code: "NO_RUN_ID", msg: "缺少 runId" };
+    let cancelled = 0;
+    for (const [id, entry] of [...pendings]) {
+      if (entry.runId !== key) continue;
+      dropPending(id);
+      settle(id, {
+        ok: false,
+        id,
+        runId: key,
+        app: entry.app,
+        cmd: entry.cmd,
+        code: "ABORTED",
+        msg: String(reason || "任务停止").slice(0, 120),
+      });
+      auditLog("run-cancelled", {
+        id,
+        runId: key,
+        app: entry.app,
+        cmd: entry.cmd,
+        source: entry.source,
+        origin: entry.origin,
+      });
+      emit({
+        type: "cli-confirm",
+        phase: "done",
+        id,
+        ok: false,
+        app: entry.app,
+        cmd: entry.cmd,
+        origin: entry.origin,
+        runId: key,
+      });
+      cancelled += 1;
+    }
+    if (!cancelled) auditLog("run-cancel-empty", { runId: key });
+    return { ok: true, runId: key, cancelled };
+  }
+
+  /** 取消当前所有待确认项，保留其它 gate 语义不动。 */
+  function cancelAll(reason = "任务停止") {
+    expireDue();
+    let cancelled = 0;
+    for (const [id, entry] of [...pendings]) {
+      dropPending(id);
+      settle(id, {
+        ok: false,
+        id,
+        runId: entry.runId,
+        app: entry.app,
+        cmd: entry.cmd,
+        code: "ABORTED",
+        msg: String(reason || "任务停止").slice(0, 120),
+      });
+      emit({
+        type: "cli-confirm",
+        phase: "done",
+        id,
+        ok: false,
+        app: entry.app,
+        cmd: entry.cmd,
+        origin: entry.origin,
+        runId: entry.runId,
+      });
+      cancelled += 1;
+    }
+    auditLog("cancel-all", { cancelled, reason: String(reason).slice(0, 120) });
+    return { ok: true, cancelled };
   }
 
   /** 读取终态：pending/running 立即返回 state，不阻塞工具调用 */
@@ -562,6 +668,7 @@ export function createCliGate({
       return {
         ok: true,
         id: key,
+        runId: e.runId,
         state: "pending",
         origin: e.origin,
         expiresAt: e.expiresAt,
@@ -578,6 +685,8 @@ export function createCliGate({
     reject,
     halt,
     resume,
+    cancelRun,
+    cancelAll,
     result,
     waitTerminal,
     state,

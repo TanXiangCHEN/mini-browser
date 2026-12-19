@@ -9,7 +9,17 @@
  * 阅读模式是**每个标签页独立**的状态，引擎若持有一个"当前页"引用，
  * 切标签后再还原就会还原到错误的页面。让调用方每次显式传入，边界更清楚。
  */
-import { buildExtractScript, PROBE_SCRIPT, RESTORE_SCRIPT } from "./extract.mjs";
+import {
+  buildExtractScript,
+  buildTabContextScript,
+  normalizeTabContext,
+  PROBE_SCRIPT,
+  RESTORE_SCRIPT,
+  TAB_CONTEXT_CHAR_LIMIT,
+} from "./extract.mjs";
+
+/** 页面脚本卡住时不能拖住整个对比预览，超时按该页失败处理。 */
+const TAB_CONTEXT_TIMEOUT_MS = 1200;
 
 export function createReaderEngine() {
   /**
@@ -64,11 +74,59 @@ export function createReaderEngine() {
     }
   }
 
-  return { enter, exit, probe };
+  /**
+   * Task 9：读取「用户已显式勾选」标签的最小正文上下文。
+   * 只读、不改 DOM；URL 与 incognito 由调用方二次校验，这里再对 wc.getURL() 复核。
+   */
+  async function extractContext(wc, { maxChars = TAB_CONTEXT_CHAR_LIMIT, expectedUrl = "" } = {}) {
+    if (!wc || typeof wc.executeJavaScript !== "function") {
+      return { ok: false, reason: "no-target", message: humanize("no-target") };
+    }
+    if (wc.isDestroyed && wc.isDestroyed()) {
+      return { ok: false, reason: "target-gone", message: humanize("target-gone") };
+    }
+    let actualUrl = "";
+    try {
+      actualUrl = String(wc.getURL?.() || "");
+    } catch {
+      return { ok: false, reason: "target-gone", message: humanize("target-gone") };
+    }
+    if (!actualUrl || actualUrl === "about:blank") {
+      return { ok: false, reason: "blank", message: humanize("blank") };
+    }
+    if (expectedUrl && actualUrl !== String(expectedUrl)) {
+      return { ok: false, reason: "url-mismatch", message: humanize("url-mismatch") };
+    }
+    try {
+      const script = buildTabContextScript(maxChars);
+      let timer = null;
+      const result = await Promise.race([
+        wc.executeJavaScript(script),
+        new Promise((resolve) => {
+          timer = setTimeout(
+            () => resolve({ ok: false, reason: "timeout" }),
+            TAB_CONTEXT_TIMEOUT_MS,
+          );
+        }),
+      ]);
+      if (timer) clearTimeout(timer);
+      const normalized = normalizeTabContext(result, { maxChars });
+      if (!normalized.ok) normalized.message = humanize(normalized.reason);
+      return normalized;
+    } catch (err) {
+      return {
+        ok: false,
+        reason: "exec-failed",
+        message: humanize("exec-failed", String((err && err.message) || err)),
+      };
+    }
+  }
+
+  return { enter, exit, probe, extractContext };
 }
 
 /** 失败原因 → 用户看得懂的一句话 */
-export function humanize(reason) {
+export function humanize(reason, detail = "") {
   switch (reason) {
     case "already":
       return "已经在这个页面的阅读模式里";
@@ -78,9 +136,19 @@ export function humanize(reason) {
       return "当前没有可操作的页面";
     case "target-gone":
       return "页面已关闭";
+    case "blank":
+      return "这个标签还没有真实页面";
+    case "url-mismatch":
+      return "页面已跳转，未读取正文";
+    case "timeout":
+      return "读取正文超时，请重试该页";
+    case "incognito":
+      return "无痕标签默认不进入 AI 上下文";
     case "exec-failed":
-      return "页面脚本执行失败（可能正在加载或已崩溃）";
+      return (
+        "页面脚本执行失败（可能正在加载或已崩溃）" + (detail ? "：" + detail.slice(0, 120) : "")
+      );
     default:
-      return "这个页面暂时无法进入阅读模式";
+      return "这个页面暂时无法读取正文";
   }
 }

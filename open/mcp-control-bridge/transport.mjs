@@ -1,4 +1,3 @@
-﻿/* global process, AbortSignal */
 /**
  * 传输层：解析连接信息 → 发 HTTP → 拆包 → 脱敏。
  *

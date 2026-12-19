@@ -1,0 +1,1348 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Mini Browser — 问网页，也问本机。</title>
+    <meta
+      name="description"
+      content="Mini Browser 是一台本地优先的智能桌面浏览器：地址栏自己写内核，AI 动手前先问你，不登录也是完整版。"
+    />
+    <meta name="theme-color" content="#f4f1ea" />
+    <meta property="og:title" content="Mini Browser — 问网页，也问本机。" />
+    <meta
+      property="og:description"
+      content="本地优先的智能桌面浏览器：自研地址栏检索内核、受控 AI 执行、多模型项目群与 29 套主题。"
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="./" />
+    <meta property="og:site_name" content="Mini Browser" />
+    <meta property="og:locale" content="zh_CN" />
+    <meta property="og:image" content="assets/og.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Mini Browser 宣传页首屏：纸面底、彩色墨迹条带与 Everything you need, answered. 大标题" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Mini Browser — 问网页，也问本机。" />
+    <meta name="twitter:description" content="本地优先的智能桌面浏览器：自研地址栏检索内核、受控 AI 执行、多模型项目群与 29 套主题。" />
+    <meta name="twitter:image" content="assets/og.jpg" />
+    <link rel="canonical" href="./" />
+    <link rel="icon" type="image/png" href="assets/brand/brand.png" />
+    <link rel="stylesheet" href="assets/css/site.css" />
+    <script type="application/ld+json" id="ldJson">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareApplication",
+        "name": "Mini Browser",
+        "operatingSystem": "Windows x64",
+        "applicationCategory": "BrowserApplication",
+        "softwareVersion": "0.1.195",
+        "fileSize": "150.2 MB",
+        "downloadUrl": "downloads/MiniBrowser-0.1.195-20261215051510-nsis.exe",
+        "sha256": "f98bedbc8fbabd96351bd904ceb2e6e432ead4443b2860c24133c54528132f51",
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "CNY"
+        },
+        "description": "本地优先的智能桌面浏览器：地址栏自己写内核，AI 动手前先问你，不登录也是完整版。"
+      }
+    </script>
+    <noscript>
+      <style>
+        [data-reveal] { opacity: 1 !important; transform: none !important; }
+        .gallery__tabs { display: none !important; }
+        .gallery__img { opacity: 1 !important; position: static !important; width: 100% !important; height: auto !important; }
+        .gallery__img + .gallery__img { display: none; }
+        .gallery__zoom { display: none !important; }
+        .lightbox { display: none !important; }
+        .twall-note__js { display: none !important; }
+      </style>
+    </noscript>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到正文</a>
+    <div class="top-progress" aria-hidden="true"><span></span></div>
+
+    <!-- 滚动时接续首屏彩带的四色细线（桌面端左侧固定） -->
+    <aside class="thread" aria-hidden="true">
+      <span class="thread__label" id="threadLabel">00 — 首页</span>
+      <span class="thread__track"><span class="thread__fill" id="threadFill"></span></span>
+      <span class="thread__dot" id="threadDot"></span>
+    </aside>
+
+    <main id="main">
+      <!-- ============================================================ -->
+      <!-- 00 / HERO：与主页 1:1 同源的纸面 + 真实彩色粒子条带          -->
+      <!-- ============================================================ -->
+      <section class="hero" id="startPage" data-section="00" data-label="首页">
+        <div class="hero__lume" aria-hidden="true"></div>
+        <div class="hero__paper" aria-hidden="true"></div>
+        <div class="hero__ghost" aria-hidden="true">MINI</div>
+        <div class="hero__stage" aria-hidden="true"><canvas id="lbCanvas"></canvas></div>
+
+        <header class="topbar">
+          <a class="brand" href="#startPage" aria-label="Mini Browser 首页">
+            <img src="assets/brand/brand.png" alt="" width="26" height="26" />
+            <span>Mini<sup>®</sup></span>
+          </a>
+
+          <nav class="navpill" aria-label="页面章节">
+            <a href="#omnibox" data-nav="02">地址栏</a>
+            <a href="#kernel" data-nav="03">内核</a>
+            <a href="#control" data-nav="04">受控 AI</a>
+            <a href="#local" data-nav="05">本地优先</a>
+            <a href="#themes" data-nav="07">主题</a>
+            <a href="#download" data-nav="08">下载</a>
+          </nav>
+
+          <div class="topbar__acts">
+            <button class="dirbtn" id="dirToggle" type="button" aria-expanded="false" aria-controls="dirMenu" aria-label="打开章节目录">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4h11M2.5 8h11M2.5 12h7" /></svg>
+              <span>目录</span>
+            </button>
+            <button class="theme-toggle" id="themeToggle" type="button" aria-label="切换浅色 / 深色主题" aria-pressed="false">
+              <span class="theme-toggle__thumb" aria-hidden="true"></span>
+              <svg class="theme-toggle__ico theme-toggle__ico--moon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M13.2 9.6A5.4 5.4 0 0 1 6.4 2.8a5.6 5.6 0 1 0 6.8 6.8Z" />
+              </svg>
+              <svg class="theme-toggle__ico theme-toggle__ico--sun" viewBox="0 0 16 16" aria-hidden="true">
+                <circle cx="8" cy="8" r="3" />
+                <path d="M8 1.4v1.5M8 13.1v1.5M1.4 8h1.5M13.1 8h1.5M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M12.7 3.3l-1.1 1.1M4.4 11.6l-1.1 1.1" />
+              </svg>
+            </button>
+            <a class="pill pill--ghost" href="https://github.com/TanXiangCHEN/mini-browser" target="_blank" rel="noopener noreferrer">GitHub</a>
+            <a class="pill pill--solid" href="#download">下载</a>
+          </div>
+
+          <nav class="dirmenu" id="dirMenu" hidden aria-label="章节目录">
+            <a href="#startPage" data-dir-link="00"><i>00</i><span>首页</span></a>
+            <a href="#omnibox" data-dir-link="02"><i>02</i><span>地址栏</span></a>
+            <a href="#kernel" data-dir-link="03"><i>03</i><span>自研检索内核</span></a>
+            <a href="#control" data-dir-link="04"><i>04</i><span>受控 AI</span></a>
+            <a href="#local" data-dir-link="05"><i>05</i><span>本地优先</span></a>
+            <a href="#work" data-dir-link="06"><i>06</i><span>工作方式</span></a>
+            <a href="#themes" data-dir-link="07"><i>07</i><span>界面与主题</span></a>
+            <a href="#download" data-dir-link="08"><i>08</i><span>证据与下载</span></a>
+          </nav>
+        </header>
+
+        <p class="hero__hint" id="lbHint">悬停拨动彩带 · 按住丝束拖拽 · 松手放出涟漪</p>
+
+        <div class="hero__body">
+          <div class="hero__lead">
+            <p class="eyebrow"><span class="eyebrow__dash" aria-hidden="true"></span>MINI BROWSER · LOCAL FIRST</p>
+            <h1 class="hero__title">Everything you<em>need, answered.</em></h1>
+            <p class="hero__sub">
+              问网页，也问本机。一台本地优先的智能桌面浏览器：地址栏自己写内核，AI 动手前先问你，不登录也是完整版。
+            </p>
+            <div class="hero__actions">
+              <a class="btn btn--solid" href="#download">下载 Windows 版 <span class="arw" aria-hidden="true">→</span></a>
+              <a class="btn btn--link" href="#omnibox">先试一下地址栏 <span class="arw" aria-hidden="true">→</span></a>
+            </div>
+          </div>
+
+          <aside class="hero__aside">
+            <p class="aside__kicker"><span class="dot dot--blue" aria-hidden="true"></span>仅在这台设备</p>
+            <p class="aside__text">你输入的一切都由本机引擎处理：分流、召回、排序。标签、书签与历史，不上传、不出机。</p>
+            <p class="aside__foot">BY MINI BROWSER · LOCAL ENGINE</p>
+          </aside>
+        </div>
+
+        <div class="hero__status" aria-label="版本与验证摘要">
+          <div class="hero__status-left">
+            <span>版本 <b data-evidence="version">0.1.195</b></span>
+            <span>快速门禁 <b>86 / 86</b></span>
+            <span>包清单 <b>240 / 240</b></span>
+            <span>默认 <b>零外发</b></span>
+            <span class="hero__status-tip">彩带可拖拽</span>
+          </div>
+          <span class="hero__status-right">WINDOW 01</span>
+        </div>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- 02 / 地址栏实时演示                                          -->
+      <!-- ============================================================ -->
+      <section class="section section--omnibox" id="omnibox" data-section="02" data-label="地址栏">
+        <span class="sec-no" aria-hidden="true">02</span>
+        <div class="wrap">
+          <div class="section__head" data-reveal>
+            <div>
+              <p class="kicker">02 — 地址栏</p>
+              <h2 class="title">一个入口，<em>四条路。</em></h2>
+            </div>
+            <p class="lede">
+              输入网址、问题、论文主题或一个任务，地址栏先判断你想要什么，再决定去哪儿。下面不是截图：判定由同一份
+              <code>parseQuery</code> 内核在浏览器本地实时完成，不联网、不上传。
+            </p>
+          </div>
+
+          <div class="demo-grid">
+            <div class="demo-side" data-reveal>
+              <p class="mini-label">点一个示例，或直接在地址栏里输入 <kbd>/</kbd> <kbd>Ctrl</kbd>+<kbd>K</kbd> 聚焦</p>
+              <div class="chips" role="group" aria-label="示例输入">
+                <button class="chip" type="button" data-q="www.douban.com">www.douban.com</button>
+                <button class="chip" type="button" data-q="怎么准备四级？">怎么准备四级？</button>
+                <button class="chip" type="button" data-q="总结这几页生成报告">总结这几页生成报告</button>
+                <button class="chip" type="button" data-q="论文: 检索评估">论文: 检索评估</button>
+                <button class="chip" type="button" data-q="检索评估">检索评估</button>
+                <button class="chip" type="button" data-q="github.com">github.com</button>
+              </div>
+
+              <ul class="route-legend">
+                <li><span class="route-legend__k">打开</span><span>网址 / 域名 → 直达</span></li>
+                <li><span class="route-legend__k">搜索</span><span>关键词 → 搜索网页</span></li>
+                <li><span class="route-legend__k">问答</span><span>问句 → AI 助手，只预填</span></li>
+                <li><span class="route-legend__k">任务 / 研究</span><span>任务动词或 <code>论文:</code> 前缀 → 对应入口</span></li>
+              </ul>
+
+              <p class="footnote">
+                问答 / 任务采用与首页一致的保守启发式分流：只预填输入框，不自动发送、不消耗 token。五类意图分数来自本地内核，演示不发起任何网络请求。
+              </p>
+            </div>
+
+            <div class="browser" role="group" aria-label="地址栏实时演示" data-reveal>
+              <div class="browser__tabs">
+                <div class="browser__tab">
+                  <img src="assets/brand/brand.png" alt="" width="14" height="14" />
+                  <span>新标签页</span>
+                  <span class="browser__x" aria-hidden="true">×</span>
+                </div>
+                <span class="browser__plus" aria-hidden="true">＋</span>
+                <div class="browser__win" aria-hidden="true">
+                  <span></span><span></span><span></span>
+                </div>
+              </div>
+
+              <div class="browser__bar">
+                <div class="browser__nav" aria-hidden="true">
+                  <svg viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" /></svg>
+                  <svg viewBox="0 0 16 16"><path d="m6 3 5 5-5 5" /></svg>
+                  <svg viewBox="0 0 16 16"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2.8v2.7h-2.7" /></svg>
+                </div>
+                <div class="browser__addr">
+                  <svg class="browser__lock" viewBox="0 0 16 16" aria-hidden="true">
+                    <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+                    <path d="M5.5 7V5.4a2.5 2.5 0 0 1 5 0V7" />
+                  </svg>
+                  <input
+                    id="intentInput"
+                    type="text"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="搜索网页、打开网址、询问问题，或描述一个任务……"
+                    aria-label="输入网址、问题或任务，查看本地意图判定"
+                  />
+                  <span class="browser__engine" id="engineState">内核待命</span>
+                </div>
+                <div class="browser__tools" aria-hidden="true">
+                  <svg viewBox="0 0 16 16"><path d="m8 2.5 1.7 3.5 3.8.5-2.8 2.7.7 3.8L8 11.2 4.6 13l.7-3.8L2.5 6.5 6.3 6Z" /></svg>
+                  <svg viewBox="0 0 16 16"><path d="M8 2v8M5 7l3 3 3-3M3 13h10" /></svg>
+                </div>
+              </div>
+
+              <div class="browser__page">
+                <div class="bp__top">
+                  <span class="bp__brand">MINI <i>LOCAL ENGINE</i></span>
+                  <span class="bp__badge"><span class="dot dot--warm" aria-hidden="true"></span>实时演示 · 不联网</span>
+                </div>
+
+                <div class="intent" id="intentPanel" aria-live="polite">
+                  <p class="intent__label">意图预览 / INTENT</p>
+                  <p class="intent__main">
+                    <span class="intent__verb" id="intentVerb">等待输入</span>
+                    <span class="intent__arrow" aria-hidden="true">→</span>
+                    <span class="intent__action" id="intentAction">在地址栏输入，或点左侧示例</span>
+                  </p>
+                  <p class="intent__note" id="intentNote">判定只在本机完成；不发送任何数据，也不伪造 AI 回答。</p>
+
+                  <div class="scores" id="intentScores" aria-label="五类意图分数">
+                    <div class="score" data-intent="navigate"><span class="score__k">直达</span><span class="score__bar"><i></i></span><span class="score__v">0.00</span></div>
+                    <div class="score" data-intent="search"><span class="score__k">搜索</span><span class="score__bar"><i></i></span><span class="score__v">0.00</span></div>
+                    <div class="score" data-intent="local"><span class="score__k">本地</span><span class="score__bar"><i></i></span><span class="score__v">0.00</span></div>
+                    <div class="score" data-intent="command"><span class="score__k">命令</span><span class="score__bar"><i></i></span><span class="score__v">0.00</span></div>
+                    <div class="score" data-intent="siteSearch"><span class="score__k">站内</span><span class="score__bar"><i></i></span><span class="score__v">0.00</span></div>
+                  </div>
+                </div>
+
+                <div class="bp__foot">
+                  <span>分流 · 召回 · 排序</span>
+                  <span>5 INTENTS · 0 REQUESTS</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <a class="next" href="#kernel"><span class="next__k">下一章</span><span class="next__t">03 · 自研检索内核</span><span class="next__arw" aria-hidden="true">↓</span></a>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- 03 / 自研检索内核                                            -->
+      <!-- ============================================================ -->
+      <section class="section section--kernel" id="kernel" data-section="03" data-label="内核">
+        <span class="sec-no" aria-hidden="true">03</span>
+        <div class="wrap">
+          <div class="section__head" data-reveal>
+            <div>
+              <p class="kicker">03 — 自研检索内核</p>
+              <h2 class="title">三路召回，<em>汇成一条线。</em></h2>
+            </div>
+            <p class="lede">
+              拼音、全文、向量各自召回，再交给同一个排序器。不是把三份结果拼在一起，而是让它们在一条线上竞争——就像主页那条彩带：四股色丝，最后只汇成一条墨迹。
+            </p>
+          </div>
+
+          <div class="kernel-grid">
+            <figure class="lanes" data-reveal aria-label="三路召回汇入统一排序的示意图">
+              <svg viewBox="0 0 720 420" role="img" aria-labelledby="lanesTitle lanesDesc">
+                <title id="lanesTitle">三路召回汇入统一排序</title>
+                <desc id="lanesDesc">冰青、琥珀、香槟三股色丝从左侧进入，在排序器处汇成一条墨色输出线。</desc>
+                <defs>
+                  <linearGradient id="laneInk" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0" stop-color="#7c2e0e" />
+                    <stop offset=".45" stop-color="#1b1813" />
+                    <stop offset="1" stop-color="#17293f" />
+                  </linearGradient>
+                  <filter id="laneGlow" x="-20%" y="-40%" width="140%" height="180%">
+                    <feGaussianBlur stdDeviation="5" result="b" />
+                    <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+                  </filter>
+                </defs>
+
+                <line x1="16" y1="56" x2="704" y2="56" stroke="currentColor" stroke-opacity=".12" />
+                <line x1="16" y1="372" x2="704" y2="372" stroke="currentColor" stroke-opacity=".12" />
+                <text x="16" y="38" class="svg-cap">INPUT · 一路输入</text>
+                <text x="704" y="38" text-anchor="end" class="svg-cap">OUTPUT · 统一排序</text>
+
+                <!-- 三股色丝 -->
+                <g class="lane lane--a" fill="none" stroke-linecap="round">
+                  <path class="lane__path" d="M24 142 C 150 142, 200 84, 310 120 S 440 188, 516 196" stroke="#2f557a" stroke-width="10" />
+                  <path class="lane__hi" d="M24 142 C 150 142, 200 84, 310 120 S 440 188, 516 196" stroke="#7b93ac" stroke-width="2.2" />
+                </g>
+                <g class="lane lane--b" fill="none" stroke-linecap="round">
+                  <path class="lane__path" d="M24 212 C 150 212, 210 244, 320 218 S 450 198, 516 206" stroke="#b65320" stroke-width="11" />
+                  <path class="lane__hi" d="M24 212 C 150 212, 210 244, 320 218 S 450 198, 516 206" stroke="#db9c5c" stroke-width="2.4" />
+                </g>
+                <g class="lane lane--c" fill="none" stroke-linecap="round">
+                  <path class="lane__path" d="M24 292 C 150 292, 200 330, 312 296 S 446 214, 516 214" stroke="#a88a5e" stroke-width="9" />
+                  <path class="lane__hi" d="M24 292 C 150 292, 200 330, 312 296 S 446 214, 516 214" stroke="#d8c4a2" stroke-width="2" />
+                </g>
+
+                <!-- 汇合后的墨线 -->
+                <g class="lane lane--out" fill="none" stroke-linecap="round">
+                  <path class="lane__path" d="M512 204 C 560 206, 594 190, 636 186 S 682 180, 704 178" stroke="url(#laneInk)" stroke-width="14" filter="url(#laneGlow)" />
+                  <path class="lane__hi" d="M512 204 C 560 206, 594 190, 636 186 S 682 180, 704 178" stroke="#f4f1ea" stroke-opacity=".55" stroke-width="2" />
+                </g>
+
+                <!-- 排序器节点 -->
+                <g class="lane-node">
+                  <circle cx="514" cy="206" r="25" fill="none" stroke="currentColor" stroke-opacity=".28" />
+                  <circle cx="514" cy="206" r="15" fill="currentColor" />
+                  <text x="514" y="210" text-anchor="middle" class="svg-node">排</text>
+                  <text x="514" y="256" text-anchor="middle" class="svg-cap">RANKER</text>
+                </g>
+
+                <!-- 标注 -->
+                <g class="lane-tags">
+                  <text x="40" y="130" class="svg-tag">冰青 · 拼音</text>
+                  <text x="40" y="200" class="svg-tag">琥珀 · 全文 FTS</text>
+                  <text x="40" y="280" class="svg-tag">香槟 · 向量语义</text>
+                  <text x="704" y="152" text-anchor="end" class="svg-tag svg-tag--out">冷铂 · 一条结果</text>
+                </g>
+              </svg>
+              <figcaption>
+                视觉隐喻：三股色丝汇入一条墨线，对应拼音 / 全文 / 向量三路召回与统一排序；配色取自主页彩带的四个色族。
+              </figcaption>
+            </figure>
+
+            <div class="kernel-side" data-reveal>
+              <div class="metrics">
+                <div class="metric">
+                  <p class="metric__num" data-count>0.9981</p>
+                  <p class="metric__label">nDCG@10 · 地址栏查询集</p>
+                  <p class="metric__sub">554 条查询 / 524 条正向样本 · 2026-12-14 本机复跑</p>
+                </div>
+                <div class="metric">
+                  <p class="metric__num" data-count>27.15<small>ms</small></p>
+                  <p class="metric__label">p95 · 本机进程内检索</p>
+                  <p class="metric__sub">不含网络与页面渲染，跨机器不可比</p>
+                </div>
+                <div class="metric">
+                  <p class="metric__num" data-count>0.9971</p>
+                  <p class="metric__label">nDCG@10 · 第六留出集</p>
+                  <p class="metric__sub">160 条短查询 / 128 条正向 · Top1 0.9922</p>
+                </div>
+                <div class="metric">
+                  <p class="metric__num" data-count>6<small>份</small></p>
+                  <p class="metric__label">留出集回归门禁</p>
+                  <p class="metric__sub">hard + holdout2–6，守住不同口径的红线</p>
+                </div>
+              </div>
+
+              <ul class="kernel-notes">
+                <li><b>默认离线。</b>联网建议默认关闭，模型、索引、语料都在本地；联网能力一律显式开启。</li>
+                <li><b>统一排序。</b>三路召回共享同一个 ranker，权重靠留出集与大样本噪声基线标定，不靠拍脑袋。</li>
+                <li><b>口径透明。</b>nDCG@10 为单金标口径，未命中记 0；数字由 <code>npm run eval:public</code> 生成，见 <code>docs/检索评测-结果-20261214.md</code>。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <a class="next" href="#control"><span class="next__k">下一章</span><span class="next__t">04 · 受控 AI</span><span class="next__arw" aria-hidden="true">↓</span></a>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- 04 / 受控 AI（深色章，与主页深色主题同源）                   -->
+      <!-- ============================================================ -->
+      <section class="section section--ai" id="control" data-section="04" data-label="受控 AI">
+        <span class="sec-no" aria-hidden="true">04</span>
+        <div class="ai-orbit" aria-hidden="true"></div>
+        <div class="ai-orbit ai-orbit--b" aria-hidden="true"></div>
+        <div class="ai-ghost" aria-hidden="true">HANDS</div>
+        <div class="wrap">
+          <div class="section__head" data-reveal>
+            <div>
+              <p class="kicker">04 — 受控 AI</p>
+              <h2 class="title">AI 可以动手，<em>方向盘在你手里。</em></h2>
+            </div>
+            <p class="lede">
+              工作模式让浏览器里的助手操作当前网页；驾驶模式让浏览器外的 AI 经本机回环桥操作浏览器。两条路，最后都收进同一道确认闸：看得见、能拒绝、随时接管。
+            </p>
+          </div>
+
+          <div class="control-grid">
+            <div class="modes" data-reveal>
+              <article class="mode">
+                <p class="mode__no">A</p>
+                <h3 class="mode__title">工作模式</h3>
+                <p class="mode__sub">浏览器里的助手，在对话里动手</p>
+                <ul>
+                  <li>默认关闭，需要你显式开启；与驾驶模式互斥。</li>
+                  <li>每一步显示在对话流里；写操作强制进入确认闸。</li>
+                  <li>你可以批准、拒绝或急停；外部文本标为不可信，只当数据。</li>
+                </ul>
+              </article>
+              <article class="mode">
+                <p class="mode__no">B</p>
+                <h3 class="mode__title">驾驶模式</h3>
+                <p class="mode__sub">浏览器外的智能体，经本机桥接手</p>
+                <ul>
+                  <li>开桥只能由人在工具栏点击，AI 自己开不了。</li>
+                  <li>每次开启换随机令牌；只监听本机回环 <code>127.0.0.1</code>。</li>
+                  <li>每一步实时翻成中文并标出点击位置；随时点「我来接管」。</li>
+                  <li>存论文这类写操作只返回待确认预览，确认必须由人点。</li>
+                </ul>
+              </article>
+            </div>
+
+            <div class="gate" id="gate" data-mode="work" data-reveal>
+              <div class="gate__tabs" role="tablist" aria-label="选择演示场景">
+                <button class="gate__tab is-on" id="gateTabWork" type="button" role="tab" aria-selected="true" aria-controls="gateCard" data-gate-mode="work">工作模式</button>
+                <button class="gate__tab" id="gateTabDrive" type="button" role="tab" aria-selected="false" aria-controls="gateCard" data-gate-mode="drive" tabindex="-1">驾驶模式</button>
+              </div>
+
+              <div class="gate__card" id="gateCard" role="tabpanel" aria-labelledby="gateTabWork">
+                <div class="gate__top">
+                  <span class="gate__badge"><span class="dot dot--warm" aria-hidden="true"></span>待确认 · 写操作</span>
+                  <span class="gate__mode" id="gateModeLabel">内置 AI 助手</span>
+                </div>
+                <h3 class="gate__title" id="gateTitle">请求提交当前页面的表单</h3>
+                <dl class="gate__meta">
+                  <div><dt>请求方</dt><dd id="gateActor">内置 AI 助手</dd></div>
+                  <div><dt>目标</dt><dd id="gateTarget">当前标签页 · 表单</dd></div>
+                  <div><dt>动作</dt><dd id="gateAction">点击「提交」</dd></div>
+                  <div><dt>风险</dt><dd id="gateRisk">写操作 · 会向网站发送数据</dd></div>
+                </dl>
+
+                <div class="gate__actions" id="gateActions">
+                  <button class="btn btn--solid" type="button" data-gate-act="approve">批准并继续</button>
+                  <button class="btn btn--outline" type="button" data-gate-act="reject">拒绝</button>
+                  <button class="btn btn--warm" type="button" data-gate-act="takeover">我来接管</button>
+                </div>
+
+                <div class="gate__result" id="gateResult" data-tone="idle" aria-live="polite">
+                  <p class="gate__result-badge" id="gateResultBadge">等待你的决定</p>
+                  <p class="gate__result-text" id="gateResultText">在你点下按钮之前，AI 会停在这里，不会继续执行。</p>
+                  <button class="gate__replay" id="gateReplay" type="button" hidden>重演一次 ↺</button>
+                </div>
+              </div>
+
+              <ol class="gate__log" id="gateLog" aria-label="操作时间线">
+                <li>读取当前页：找到表单与「提交」按钮</li>
+                <li>在对话流里显示计划：填写并提交</li>
+                <li>暂停，等待你确认</li>
+              </ol>
+              <p class="gate__foot">流程演示，不连接真实 AI，也不会写入或发送任何数据。</p>
+            </div>
+          </div>
+        </div>
+
+        <a class="next" href="#local"><span class="next__k">下一章</span><span class="next__t">05 · 本地优先</span><span class="next__arw" aria-hidden="true">↓</span></a>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- 05 / 本地优先                                                -->
+      <!-- ============================================================ -->
+      <section class="section section--local" id="local" data-section="05" data-label="本地优先">
+        <span class="sec-no" aria-hidden="true">05</span>
+        <div class="wrap">
+          <div class="section__head" data-reveal>
+            <div>
+              <p class="kicker">05 — 本地优先</p>
+              <h2 class="title">不登录，<em>也是完整版。</em></h2>
+            </div>
+            <p class="lede">
+              账号不是门槛，只是想要同步与跨设备时的可选增强。默认离线、零外发；联网能力一律显式开启。把断网开关拨一下，看看哪些能力照常工作。
+            </p>
+          </div>
+
+          <div class="local-grid">
+            <div class="offline-card" id="offlineCard" data-offline="false" data-reveal>
+              <div class="offline-card__top">
+                <div>
+                  <p class="mini-label">断网开关 / OFFLINE</p>
+                  <p class="offline-card__state" id="offlineState">当前：联网可用</p>
+                </div>
+                <button class="switch" id="offlineSwitch" type="button" role="switch" aria-checked="false" aria-label="切换到断网模式">
+                  <span class="switch__thumb" aria-hidden="true"></span>
+                </button>
+              </div>
+              <ul class="offline-list">
+                <li data-net="local"><span class="net-dot" aria-hidden="true"></span><span class="offline-list__name">地址栏本地检索与联想</span><span class="offline-list__tag">离线可用</span></li>
+                <li data-net="local"><span class="net-dot" aria-hidden="true"></span><span class="offline-list__name">文献库、笔记、标签组与工作区聚合</span><span class="offline-list__tag">离线可用</span></li>
+                <li data-net="local"><span class="net-dot" aria-hidden="true"></span><span class="offline-list__name">历史、书签、下载记录与阅读模式</span><span class="offline-list__tag">离线可用</span></li>
+                <li data-net="local"><span class="net-dot" aria-hidden="true"></span><span class="offline-list__name">凭据保险库（本机加密落盘）</span><span class="offline-list__tag">离线可用</span></li>
+                <li data-net="online"><span class="net-dot" aria-hidden="true"></span><span class="offline-list__name">打开网页</span><span class="offline-list__tag">联网才发生</span></li>
+                <li data-net="online"><span class="net-dot" aria-hidden="true"></span><span class="offline-list__name">你主动选择的搜索 / 模型端点</span><span class="offline-list__tag">联网才发生</span></li>
+                <li data-net="online"><span class="net-dot" aria-hidden="true"></span><span class="offline-list__name">可选同步（默认 offline）</span><span class="offline-list__tag">联网才发生</span></li>
+              </ul>
+            </div>
+
+            <div class="flows" data-reveal>
+              <div class="flow">
+                <p class="flow__k">01 / 只在本机</p>
+                <h3>默认就不出机</h3>
+                <p>地址栏分流、召回与排序；文献库、笔记与工作区；历史、书签与下载记录。本机引擎处理，不上传。</p>
+              </div>
+              <div class="flow">
+                <p class="flow__k">02 / 联网才发生</p>
+                <h3>由你显式触发</h3>
+                <p>打开网页、你主动选择的搜索、你自己配置的模型端点。没有隐藏的默认外发通道。</p>
+              </div>
+              <div class="flow">
+                <p class="flow__k">03 / 默认不发生</p>
+                <h3>要点头才外发</h3>
+                <p>崩溃上报默认只在本地留痕，外发必须你明确同意；账号注册与云端同步默认关闭；令牌用 DPAPI / AES-256-GCM 加密落盘，渲染层没有读取接口。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <a class="next" href="#work"><span class="next__k">下一章</span><span class="next__t">06 · 工作方式</span><span class="next__arw" aria-hidden="true">↓</span></a>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- 06 / 为长时间的工作而造                                      -->
+      <!-- ============================================================ -->
+      <section class="section section--work" id="work" data-section="06" data-label="工作方式">
+        <span class="sec-no" aria-hidden="true">06</span>
+        <div class="wrap">
+          <div class="section__head" data-reveal>
+            <div>
+              <p class="kicker">06 — 工作方式</p>
+              <h2 class="title">为长时间的<em>工作而造。</em></h2>
+            </div>
+            <p class="lede">
+              不是只能打开网页。把研究、任务、扩展与主题放在同一个浏览器里：少切换，多留下；每一步都能找到出处，也能收回来。
+            </p>
+          </div>
+
+          <div class="features">
+            <article class="feature feature--wide" data-reveal>
+              <span class="feature__no">01</span>
+              <div class="feature__body">
+                <h3 class="feature__title">学术研究</h3>
+                <p>找文献、读论文、做笔记、写综述四步走。文献库支持标签、笔记、PDF 挂载、BibTeX / CSL-JSON 导出与引用核验；知网伴随只读你已打开的页面，不抓站、不绕反爬。</p>
+                <p class="feature__tags">文献库 · 三级锚点 · 引用导出</p>
+
+                <!-- P1-3：0.1.195 真机双机位（S1 文献库 + S2 论文阅读） -->
+                <figure class="pair">
+                  <div class="pair__grid">
+                    <figure class="pair__item">
+                      <button
+                        class="pair__zoom"
+                        type="button"
+                        data-zoom-src="assets/shots/v195/v195-library-light.jpg"
+                        data-zoom-alt="Mini Browser 0.1.195 真机截图：本地文献库抽屉，6 篇馆藏文献卡片、标签与 BibTeX / CSL-JSON 导出按钮"
+                        data-zoom-title="文献库 · 0.1.195 真机"
+                        data-zoom-cap="本地文献库抽屉：馆藏卡片、标签、笔记与 BibTeX / CSL-JSON 导出"
+                        aria-label="放大查看 0.1.195 真机截图：文献库"
+                      >
+                        <img
+                          src="assets/shots/v195/v195-library-light.jpg"
+                          alt="Mini Browser 0.1.195 真机截图：本地文献库抽屉，6 篇馆藏文献卡片、标签与 BibTeX / CSL-JSON 导出按钮"
+                          width="1440"
+                          height="900"
+                          loading="lazy"
+                        />
+                        <span class="pair__hint" aria-hidden="true">放大 ⤢</span>
+                      </button>
+                      <figcaption><b>文献库</b>馆藏卡片、标签与导出</figcaption>
+                    </figure>
+                    <figure class="pair__item">
+                      <button
+                        class="pair__zoom"
+                        type="button"
+                        data-zoom-src="assets/shots/v195/v195-paper-light.jpg"
+                        data-zoom-alt="Mini Browser 0.1.195 真机截图：论文阅读页的锚点问答卡片，分别显示「引用已核验 3/3」与「未标注原文锚点」"
+                        data-zoom-title="论文阅读 · 页边批注 · 0.1.195 真机"
+                        data-zoom-cap="锚点问答卡片：引用已核验 3/3 与未标注原文锚点"
+                        aria-label="放大查看 0.1.195 真机截图：论文阅读与页边批注"
+                      >
+                        <img
+                          src="assets/shots/v195/v195-paper-light.jpg"
+                          alt="Mini Browser 0.1.195 真机截图：论文阅读页的锚点问答卡片，分别显示「引用已核验 3/3」与「未标注原文锚点」"
+                          width="1440"
+                          height="900"
+                          loading="lazy"
+                        />
+                        <span class="pair__hint" aria-hidden="true">放大 ⤢</span>
+                      </button>
+                      <figcaption><b>论文阅读 · 页边批注</b>锚点问答与引用核验</figcaption>
+                    </figure>
+                  </div>
+                  <figcaption class="pair__cap">0.1.195 真机 · 文献库 / 论文阅读 · 页边批注</figcaption>
+                </figure>
+              </div>
+            </article>
+            <article class="feature" data-reveal>
+              <span class="feature__no">02</span>
+              <div class="feature__body">
+                <h3 class="feature__title">工作区聚合</h3>
+                <p>标签组、资料、笔记、任务、输出五桶只读聚合。切到工作区，就能接着上次的上下文继续，而不是从一堆标签里重新找。</p>
+                <p class="feature__tags">五桶聚合 · 标签组 · 只读投影</p>
+              </div>
+            </article>
+            <article class="feature" data-reveal>
+              <span class="feature__no">03</span>
+              <div class="feature__body">
+                <h3 class="feature__title">多模型项目群</h3>
+                <p>几个 AI 在同一个群里协作，成员、轮次、任务看板都在一处。群输入条与首页共用同一套工作模式开关，不另造一套逻辑。</p>
+                <p class="feature__tags">项目群 · 任务看板 · 共用确认闸</p>
+              </div>
+            </article>
+            <article class="feature" data-reveal>
+              <span class="feature__no">04</span>
+              <div class="feature__body">
+                <h3 class="feature__title">扩展中心</h3>
+                <p>内置 5 个插件：Agent Browser、办公四件套、Local Whisper、Skill scanner、Find skills；也支持本机插件与 MCP。插件不执行脚本，外部工具一律进同一道确认闸，可一键回滚到纯本地。</p>
+                <p class="feature__tags">5 个内置插件 · MCP · 一键回滚</p>
+              </div>
+            </article>
+            <article class="feature" data-reveal>
+              <span class="feature__no">05</span>
+              <div class="feature__body">
+                <h3 class="feature__title">媒体与页面工具</h3>
+                <p>原图原视频嗅探下载、HLS 解密、断点续传、翻译、阅读模式、打印。下载记录上限 1000 条，支持按文件名、地址、失败原因搜索。</p>
+                <p class="feature__tags">资源嗅探 · 阅读模式 · 翻译打印</p>
+              </div>
+            </article>
+            <article class="feature" data-reveal>
+              <span class="feature__no">06</span>
+              <div class="feature__body">
+                <h3 class="feature__title">29 套主题</h3>
+                <p>整页皮肤、标签栏、地址栏一起换：从便当盒、玻璃拟态、新粗野到编辑极简，按键位置保持恒定。下面是真机截图，不是渲染图。</p>
+                <p class="feature__tags">29 套 · 明暗双主题 · 按键位置恒定</p>
+              </div>
+            </article>
+          </div>
+        </div>
+
+        <a class="next" href="#themes"><span class="next__k">下一章</span><span class="next__t">07 · 界面与主题</span><span class="next__arw" aria-hidden="true">↓</span></a>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- 07 / 主题画廊                                                -->
+      <!-- ============================================================ -->
+      <section class="section section--themes" id="themes" data-section="07" data-label="主题">
+        <span class="sec-no" aria-hidden="true">07</span>
+        <div class="wrap">
+          <div class="section__head" data-reveal>
+            <div>
+              <p class="kicker">07 — 界面</p>
+              <h2 class="title">同一台浏览器，<em>不止一副面孔。</em></h2>
+            </div>
+            <p class="lede">
+              29 套主题不是 29 组配色：有的重排骨架、有的重画 Chrome 形状、有的换一套动效逻辑。下面四张都是 0.1.195 真机截图——包括你现在看到的这套纸面墨迹。
+            </p>
+          </div>
+
+          <div class="gallery" data-reveal>
+            <div class="gallery__tabs" role="tablist" aria-label="选择截图">
+              <!-- gallery-tabs:start -->
+              <span class="gallery__group" aria-hidden="true">主页</span>
+              <button class="gallery__tab is-on" id="galTabHome" type="button" role="tab" aria-selected="true" aria-controls="galleryStage" data-shot="home">
+                <span class="gallery__no">01</span>
+                <span class="gallery__meta"><b>主页</b><i>纸面、彩带与编辑式版面</i></span>
+              </button>
+              <button class="gallery__tab" id="galTabLocalsearch" type="button" role="tab" aria-selected="false" aria-controls="galleryStage" data-shot="localsearch" tabindex="-1">
+                <span class="gallery__no">02</span>
+                <span class="gallery__meta"><b>本地搜索</b><i>输入即出书签 / 历史 / 对话 / 文献分层结果</i></span>
+              </button>
+              <button class="gallery__tab" id="galTabBrowse" type="button" role="tab" aria-selected="false" aria-controls="galleryStage" data-shot="browse" tabindex="-1">
+                <span class="gallery__no">03</span>
+                <span class="gallery__meta"><b>真实网页浏览</b><i>标签、地址栏与网页内容</i></span>
+              </button>
+              <span class="gallery__group" aria-hidden="true">AI</span>
+              <button class="gallery__tab" id="galTabAi" type="button" role="tab" aria-selected="false" aria-controls="galleryStage" data-shot="ai" tabindex="-1">
+                <span class="gallery__no">04</span>
+                <span class="gallery__meta"><b>AI 模式</b><i>曜环、全屏对话与工作模式</i></span>
+              </button>
+              <button class="gallery__tab" id="galTabWorkspace" type="button" role="tab" aria-selected="false" aria-controls="galleryStage" data-shot="workspace" tabindex="-1">
+                <span class="gallery__no">05</span>
+                <span class="gallery__meta"><b>工作区聚合</b><i>标签组 / 资料 / 笔记 / 任务 / 输出 五桶只读汇总</i></span>
+              </button>
+              <span class="gallery__group" aria-hidden="true">研究</span>
+              <button class="gallery__tab" id="galTabLibrary" type="button" role="tab" aria-selected="false" aria-controls="galleryStage" data-shot="library" tabindex="-1">
+                <span class="gallery__no">06</span>
+                <span class="gallery__meta"><b>文献库</b><i>馆藏卡片、标签与 BibTeX / CSL-JSON 导出</i></span>
+              </button>
+              <button class="gallery__tab" id="galTabPaper" type="button" role="tab" aria-selected="false" aria-controls="galleryStage" data-shot="paper" tabindex="-1">
+                <span class="gallery__no">07</span>
+                <span class="gallery__meta"><b>论文阅读 · 页边批注</b><i>锚点问答卡片：引用已核验 3/3 与未标注原文锚点</i></span>
+              </button>
+              <span class="gallery__group" aria-hidden="true">主题</span>
+              <button class="gallery__tab" id="galTabThemes" type="button" role="tab" aria-selected="false" aria-controls="galleryStage" data-shot="themes" tabindex="-1">
+                <span class="gallery__no">08</span>
+                <span class="gallery__meta"><b>配色主题面板</b><i>29 个按钮两列排布，按键位置恒定</i></span>
+              </button>
+              <span class="gallery__group" aria-hidden="true">驾驶</span>
+              <button class="gallery__tab" id="galTabConfirm" type="button" role="tab" aria-selected="false" aria-controls="galleryStage" data-shot="confirm" tabindex="-1">
+                <span class="gallery__no">09</span>
+                <span class="gallery__meta"><b>驾驶模式 · 确认卡</b><i>外部 AI 经本机回环桥发来的网页操作，停在确认卡等你决定</i></span>
+              </button>
+            <!-- gallery-tabs:end -->
+            </div>
+
+            <figure class="gallery__stage" id="galleryStage" role="tabpanel" aria-labelledby="galTabHome" tabindex="0">
+              <div class="gallery__frame">
+                <!-- gallery-imgs:start -->
+                <img
+                  class="gallery__img is-on"
+                  data-shot-img="home"
+                  data-src-light="assets/shots/home-light.jpg"
+                  data-alt-light="Mini Browser 0.1.195 主页浅色主题截图：纸面底色、彩色墨迹条带与 Everything you need, answered. 大标题"
+                  data-src-dark="assets/shots/home-dark.jpg"
+                  data-alt-dark="Mini Browser 0.1.195 主页深色主题截图：暗底上的彩带与浅色大标题"
+                  src="assets/shots/home-light.jpg"
+                  alt="Mini Browser 0.1.195 主页浅色主题截图：纸面底色、彩色墨迹条带与 Everything you need, answered. 大标题"
+                  width="1920"
+                  height="1076"
+                />
+                <img
+                  class="gallery__img"
+                  data-shot-img="localsearch"
+                  data-src-light="assets/shots/v195/v195-localsearch-light.jpg"
+                  data-alt-light="Mini Browser 0.1.195 真机截图：浏览模式首页输入「检索」后的本地结果列表，含书签、历史、对话与文献条目"
+                  data-src-dark="assets/shots/v195/v195-localsearch-dark.jpg"
+                  data-alt-dark="Mini Browser 0.1.195 真机截图（深色）：浏览模式首页的本地搜索结果列表"
+                  src="assets/shots/v195/v195-localsearch-light.jpg"
+                  alt="Mini Browser 0.1.195 真机截图：浏览模式首页输入「检索」后的本地结果列表，含书签、历史、对话与文献条目"
+                  width="1440"
+                  height="900"
+                  loading="lazy"
+                />
+                <img
+                  class="gallery__img"
+                  data-shot-img="browse"
+                  data-src-light="assets/shots/real-browse.png"
+                  data-alt-light="Mini Browser 0.1.195 浏览真实网页的截图：深色标签栏、地址栏与网页内容"
+                  src="assets/shots/real-browse.png"
+                  alt="Mini Browser 0.1.195 浏览真实网页的截图：深色标签栏、地址栏与网页内容"
+                  width="3112"
+                  height="1968"
+                  loading="lazy"
+                />
+                <img
+                  class="gallery__img"
+                  data-shot-img="ai"
+                  data-src-light="assets/shots/ai-start.jpg"
+                  data-alt-light="Mini Browser 0.1.195 AI 模式起始页截图：橙色曜环与全屏 AI 输入区"
+                  src="assets/shots/ai-start.jpg"
+                  alt="Mini Browser 0.1.195 AI 模式起始页截图：橙色曜环与全屏 AI 输入区"
+                  width="1920"
+                  height="1218"
+                  loading="lazy"
+                />
+                <img
+                  class="gallery__img"
+                  data-shot-img="workspace"
+                  data-src-light="assets/shots/v195/v195-workspace-light.jpg"
+                  data-alt-light="Mini Browser 0.1.195 真机截图：工作区只读汇总，含标签组、资料、笔记、任务与输出五桶"
+                  data-src-dark="assets/shots/v195/v195-workspace-dark.jpg"
+                  data-alt-dark="Mini Browser 0.1.195 真机截图（深色）：工作区只读汇总五桶"
+                  src="assets/shots/v195/v195-workspace-light.jpg"
+                  alt="Mini Browser 0.1.195 真机截图：工作区只读汇总，含标签组、资料、笔记、任务与输出五桶"
+                  width="1440"
+                  height="900"
+                  loading="lazy"
+                />
+                <img
+                  class="gallery__img"
+                  data-shot-img="library"
+                  data-src-light="assets/shots/v195/v195-library-light.jpg"
+                  data-alt-light="Mini Browser 0.1.195 真机截图：本地文献库抽屉，6 篇馆藏文献卡片、标签与 BibTeX / CSL-JSON 导出按钮"
+                  src="assets/shots/v195/v195-library-light.jpg"
+                  alt="Mini Browser 0.1.195 真机截图：本地文献库抽屉，6 篇馆藏文献卡片、标签与 BibTeX / CSL-JSON 导出按钮"
+                  width="1440"
+                  height="900"
+                  loading="lazy"
+                />
+                <img
+                  class="gallery__img"
+                  data-shot-img="paper"
+                  data-src-light="assets/shots/v195/v195-paper-light.jpg"
+                  data-alt-light="Mini Browser 0.1.195 真机截图：论文阅读页的锚点问答卡片，分别显示「引用已核验 3/3」与「未标注原文锚点」"
+                  src="assets/shots/v195/v195-paper-light.jpg"
+                  alt="Mini Browser 0.1.195 真机截图：论文阅读页的锚点问答卡片，分别显示「引用已核验 3/3」与「未标注原文锚点」"
+                  width="1440"
+                  height="900"
+                  loading="lazy"
+                />
+                <img
+                  class="gallery__img"
+                  data-shot-img="themes"
+                  data-src-light="assets/shots/v195/v195-themes-light.jpg"
+                  data-alt-light="Mini Browser 0.1.195 真机截图：设置里的配色主题面板，29 个主题按钮两列排布"
+                  data-src-dark="assets/shots/v195/v195-themes-dark.jpg"
+                  data-alt-dark="Mini Browser 0.1.195 真机截图（深色）：设置里的配色主题面板，29 个主题按钮两列排布"
+                  src="assets/shots/v195/v195-themes-light.jpg"
+                  alt="Mini Browser 0.1.195 真机截图：设置里的配色主题面板，29 个主题按钮两列排布"
+                  width="1440"
+                  height="900"
+                  loading="lazy"
+                />
+                <img
+                  class="gallery__img"
+                  data-shot-img="confirm"
+                  data-src-light="assets/shots/v195/v195-confirm-light.jpg"
+                  data-alt-light="Mini Browser 0.1.195 真机截图：AI 侧栏里的网页操作确认卡，显示高风险提示与「确认执行 / 拒绝」按钮"
+                  data-src-dark="assets/shots/v195/v195-confirm-dark.jpg"
+                  data-alt-dark="Mini Browser 0.1.195 真机截图（深色）：AI 侧栏里的网页操作确认卡"
+                  src="assets/shots/v195/v195-confirm-light.jpg"
+                  alt="Mini Browser 0.1.195 真机截图：AI 侧栏里的网页操作确认卡，显示高风险提示与「确认执行 / 拒绝」按钮"
+                  width="1440"
+                  height="900"
+                  loading="lazy"
+                />
+              <!-- gallery-imgs:end -->
+              </div>
+              <button class="gallery__zoom" id="galleryZoom" type="button" aria-label="放大查看当前截图">放大查看 <span aria-hidden="true">⤢</span></button>
+              <figcaption id="galleryCaption">主页 · 纸面、彩带与编辑式版面</figcaption>
+            </figure>
+          </div>
+
+          <!-- P1-1：29 套主题索引墙（数据由 build-site 从 29套主题目录.md 生成，页面只渲染） -->
+          <div class="twall-block" data-reveal>
+            <div class="twall-head">
+              <p class="mini-label">29 套主题索引 / THEME INDEX</p>
+              <p class="twall-note">按四组排印。<span class="twall-note__js">点任意一条展开查看；</span>应用内「设置 → 外观 → 配色主题」可逐个切换。</p>
+            </div>
+            <div class="twall" id="themeWall" aria-label="29 套主题索引"></div>
+            <noscript>
+              <div class="twall twall--static">
+                <!-- themes-list:start -->
+              <div class="twall__group">
+                <h3 class="twall__gt"><span>原版</span><small>5 套</small></h3>
+                <ol class="twall__list">
+                  <li class="twall__item twall__item--static"><span class="twall__no">01</span><span class="twall__name">原版</span><code class="twall__key">default</code><span class="twall__tag">原版 AURORA 起始页</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">02</span><span class="twall__name">阿根廷</span><code class="twall__key">argentina</code><span class="twall__tag">原版配色变体</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">03</span><span class="twall__name">极光</span><code class="twall__key">aurora</code><span class="twall__tag">原版配色变体</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">04</span><span class="twall__name">暮紫</span><code class="twall__key">dusk</code><span class="twall__tag">原版配色变体</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">05</span><span class="twall__name">AURORA</span><code class="twall__key">aurora-page</code><span class="twall__tag">原版配色变体</span></li>
+                </ol>
+              </div>
+              <div class="twall__group">
+                <h3 class="twall__gt"><span>设计风格</span><small>8 套</small></h3>
+                <ol class="twall__list">
+                  <li class="twall__item twall__item--static"><span class="twall__no">06</span><span class="twall__name">网络宣言</span><code class="twall__key">swiss</code><span class="twall__tag">瑞士国际排版 / 网格</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">07</span><span class="twall__name">故障频道</span><code class="twall__key">glitch</code><span class="twall__tag">赛博朋克 / 扫描线</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">08</span><span class="twall__name">留白帖</span><code class="twall__key">ink</code><span class="twall__tag">新中式水墨</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">09</span><span class="twall__name">像素驿站</span><code class="twall__key">pixel</code><span class="twall__tag">8-bit 像素</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">10</span><span class="twall__name">果冻泳池</span><code class="twall__key">jelly</code><span class="twall__tag">蒸汽波 / 孟菲斯</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">11</span><span class="twall__name">苔原呼吸</span><code class="twall__key">moss</code><span class="twall__tag">自然森系 / 有机形</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">12</span><span class="twall__name">空气层</span><code class="twall__key">air</code><span class="twall__tag">液态玻璃</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">13</span><span class="twall__name">黄铜弥散</span><code class="twall__key">brass</code><span class="twall__tag">暗黑巴洛克 / 蒸汽朋克</span></li>
+                </ol>
+              </div>
+              <div class="twall__group">
+                <h3 class="twall__gt"><span>艺术</span><small>6 套</small></h3>
+                <ol class="twall__list">
+                  <li class="twall__item twall__item--static"><span class="twall__no">14</span><span class="twall__name">星轨观测站</span><code class="twall__key">star</code><span class="twall__tag">构成主义星图</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">15</span><span class="twall__name">霓虹神狐</span><code class="twall__key">neonfox</code><span class="twall__tag">装饰艺术霓虹</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">16</span><span class="twall__name">魔法书库</span><code class="twall__key">magiclib</code><span class="twall__tag">新艺术运动书库</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">17</span><span class="twall__name">深海回声</span><code class="twall__key">deepsea</code><span class="twall__tag">浮世绘潮汐</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">18</span><span class="twall__name">樱花通学路</span><code class="twall__key">sakura</code><span class="twall__tag">印象派春日</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">19</span><span class="twall__name">像素勇者酒馆</span><code class="twall__key">pixelpub</code><span class="twall__tag">像素版画酒馆</span></li>
+                </ol>
+              </div>
+              <div class="twall__group">
+                <h3 class="twall__gt"><span>UI 设计语言</span><small>10 套</small></h3>
+                <ol class="twall__list">
+                  <li class="twall__item twall__item--static"><span class="twall__no">20</span><span class="twall__name">便当盒</span><code class="twall__key">bento</code><span class="twall__tag">面积即优先级的工作台</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">21</span><span class="twall__name">玻璃拟态</span><code class="twall__key">glass</code><span class="twall__tag">同一块厚玻璃切出来的层</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">22</span><span class="twall__name">AI 原生</span><code class="twall__key">ainative</code><span class="twall__tag">意图入口，结果卡片到场</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">23</span><span class="twall__name">新粗野</span><code class="twall__key">brutal</code><span class="twall__tag">没有 1px 细线，全是 3px 黑边</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">24</span><span class="twall__name">黏土拟态</span><code class="twall__key">clay</code><span class="twall__tag">所有容器都像按下去的软泥</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">25</span><span class="twall__name">动态色彩</span><code class="twall__key">materialyou</code><span class="twall__tag">四个色点决定整套配色</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">26</span><span class="twall__name">空间感</span><code class="twall__key">spatial</code><span class="twall__tag">三个透视层，搜索永远在前景</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">27</span><span class="twall__name">编辑极简</span><code class="twall__key">editorial</code><span class="twall__tag">先是一本杂志，再是浏览器</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">28</span><span class="twall__name">暗黑霓虹</span><code class="twall__key">neon</code><span class="twall__tag">霓虹只在三个状态亮</span></li>
+                  <li class="twall__item twall__item--static"><span class="twall__no">29</span><span class="twall__name">动效叙事</span><code class="twall__key">motion</code><span class="twall__tag">01–03 把状态变化讲完</span></li>
+                </ol>
+              </div>
+            <!-- themes-list:end -->
+              </div>
+            </noscript>
+            <script type="application/json" id="themesData">
+            {
+              "total": 29,
+              "groups": [
+                {
+                  "key": "origin",
+                  "label": "原版",
+                  "items": [
+                    {
+                      "no": 1,
+                      "key": "default",
+                      "name": "原版",
+                      "tagline": "原版 AURORA 起始页",
+                      "shots": null
+                    },
+                    {
+                      "no": 2,
+                      "key": "argentina",
+                      "name": "阿根廷",
+                      "tagline": "原版配色变体",
+                      "shots": null
+                    },
+                    {
+                      "no": 3,
+                      "key": "aurora",
+                      "name": "极光",
+                      "tagline": "原版配色变体",
+                      "shots": null
+                    },
+                    {
+                      "no": 4,
+                      "key": "dusk",
+                      "name": "暮紫",
+                      "tagline": "原版配色变体",
+                      "shots": null
+                    },
+                    {
+                      "no": 5,
+                      "key": "aurora-page",
+                      "name": "AURORA",
+                      "tagline": "原版配色变体",
+                      "shots": null
+                    }
+                  ]
+                },
+                {
+                  "key": "design",
+                  "label": "设计风格",
+                  "items": [
+                    {
+                      "no": 6,
+                      "key": "swiss",
+                      "name": "网络宣言",
+                      "tagline": "瑞士国际排版 / 网格",
+                      "shots": null
+                    },
+                    {
+                      "no": 7,
+                      "key": "glitch",
+                      "name": "故障频道",
+                      "tagline": "赛博朋克 / 扫描线",
+                      "shots": null
+                    },
+                    {
+                      "no": 8,
+                      "key": "ink",
+                      "name": "留白帖",
+                      "tagline": "新中式水墨",
+                      "shots": null
+                    },
+                    {
+                      "no": 9,
+                      "key": "pixel",
+                      "name": "像素驿站",
+                      "tagline": "8-bit 像素",
+                      "shots": null
+                    },
+                    {
+                      "no": 10,
+                      "key": "jelly",
+                      "name": "果冻泳池",
+                      "tagline": "蒸汽波 / 孟菲斯",
+                      "shots": null
+                    },
+                    {
+                      "no": 11,
+                      "key": "moss",
+                      "name": "苔原呼吸",
+                      "tagline": "自然森系 / 有机形",
+                      "shots": null
+                    },
+                    {
+                      "no": 12,
+                      "key": "air",
+                      "name": "空气层",
+                      "tagline": "液态玻璃",
+                      "shots": null
+                    },
+                    {
+                      "no": 13,
+                      "key": "brass",
+                      "name": "黄铜弥散",
+                      "tagline": "暗黑巴洛克 / 蒸汽朋克",
+                      "shots": null
+                    }
+                  ]
+                },
+                {
+                  "key": "art",
+                  "label": "艺术",
+                  "items": [
+                    {
+                      "no": 14,
+                      "key": "star",
+                      "name": "星轨观测站",
+                      "tagline": "构成主义星图",
+                      "shots": null
+                    },
+                    {
+                      "no": 15,
+                      "key": "neonfox",
+                      "name": "霓虹神狐",
+                      "tagline": "装饰艺术霓虹",
+                      "shots": null
+                    },
+                    {
+                      "no": 16,
+                      "key": "magiclib",
+                      "name": "魔法书库",
+                      "tagline": "新艺术运动书库",
+                      "shots": null
+                    },
+                    {
+                      "no": 17,
+                      "key": "deepsea",
+                      "name": "深海回声",
+                      "tagline": "浮世绘潮汐",
+                      "shots": null
+                    },
+                    {
+                      "no": 18,
+                      "key": "sakura",
+                      "name": "樱花通学路",
+                      "tagline": "印象派春日",
+                      "shots": null
+                    },
+                    {
+                      "no": 19,
+                      "key": "pixelpub",
+                      "name": "像素勇者酒馆",
+                      "tagline": "像素版画酒馆",
+                      "shots": null
+                    }
+                  ]
+                },
+                {
+                  "key": "ui",
+                  "label": "UI 设计语言",
+                  "items": [
+                    {
+                      "no": 20,
+                      "key": "bento",
+                      "name": "便当盒",
+                      "tagline": "面积即优先级的工作台",
+                      "shots": null
+                    },
+                    {
+                      "no": 21,
+                      "key": "glass",
+                      "name": "玻璃拟态",
+                      "tagline": "同一块厚玻璃切出来的层",
+                      "shots": null
+                    },
+                    {
+                      "no": 22,
+                      "key": "ainative",
+                      "name": "AI 原生",
+                      "tagline": "意图入口，结果卡片到场",
+                      "shots": null
+                    },
+                    {
+                      "no": 23,
+                      "key": "brutal",
+                      "name": "新粗野",
+                      "tagline": "没有 1px 细线，全是 3px 黑边",
+                      "shots": null
+                    },
+                    {
+                      "no": 24,
+                      "key": "clay",
+                      "name": "黏土拟态",
+                      "tagline": "所有容器都像按下去的软泥",
+                      "shots": null
+                    },
+                    {
+                      "no": 25,
+                      "key": "materialyou",
+                      "name": "动态色彩",
+                      "tagline": "四个色点决定整套配色",
+                      "shots": null
+                    },
+                    {
+                      "no": 26,
+                      "key": "spatial",
+                      "name": "空间感",
+                      "tagline": "三个透视层，搜索永远在前景",
+                      "shots": null
+                    },
+                    {
+                      "no": 27,
+                      "key": "editorial",
+                      "name": "编辑极简",
+                      "tagline": "先是一本杂志，再是浏览器",
+                      "shots": null
+                    },
+                    {
+                      "no": 28,
+                      "key": "neon",
+                      "name": "暗黑霓虹",
+                      "tagline": "霓虹只在三个状态亮",
+                      "shots": null
+                    },
+                    {
+                      "no": 29,
+                      "key": "motion",
+                      "name": "动效叙事",
+                      "tagline": "01–03 把状态变化讲完",
+                      "shots": null
+                    }
+                  ]
+                }
+              ]
+            }
+          </script>
+          </div>
+        </div>
+
+        <a class="next" href="#download"><span class="next__k">下一章</span><span class="next__t">08 · 证据与下载</span><span class="next__arw" aria-hidden="true">↓</span></a>
+      </section>
+
+      <!-- ============================================================ -->
+      <!-- 08 / 证据与下载                                              -->
+      <!-- ============================================================ -->
+      <section class="section section--proof" id="download" data-section="08" data-label="证据与下载">
+        <span class="sec-no" aria-hidden="true">08</span>
+        <div class="wrap">
+          <div class="section__head" data-reveal>
+            <div>
+              <p class="kicker">08 — 证据</p>
+              <h2 class="title">可验证，<em>才叫可信。</em></h2>
+            </div>
+            <p class="lede">
+              下面每个数字都能在仓库里复跑，每个边界也照实写。门禁全绿不等于可以发版——部署、外发、上线仍然要人点头。
+            </p>
+          </div>
+
+          <div class="proof-grid" data-reveal>
+            <div class="proof">
+              <p class="proof__num" data-evidence="version">0.1.195</p>
+              <p class="proof__label">当前安装版</p>
+              <p class="proof__sub">2026-12-15 打包 · Windows x64</p>
+            </div>
+            <div class="proof">
+              <p class="proof__num" data-count>86<small>/86</small></p>
+              <p class="proof__label">快速门禁通过</p>
+              <p class="proof__sub"><code>verify:all:fast</code> · 2026-12-15 交接实测</p>
+            </div>
+            <div class="proof">
+              <p class="proof__num" data-count>240<small>/240</small></p>
+              <p class="proof__label">包文件哈希一致</p>
+              <p class="proof__sub">0.1.195 包清单 · 逐文件 SHA-256</p>
+            </div>
+            <div class="proof">
+              <p class="proof__num" data-count>6<small>份</small></p>
+              <p class="proof__label">检索留出集</p>
+              <p class="proof__sub">hard + holdout2–6 · 回归门禁</p>
+            </div>
+            <div class="proof">
+              <p class="proof__num" data-count>29<small>套</small></p>
+              <p class="proof__label">界面主题</p>
+              <p class="proof__sub">整页皮肤 · 明暗双主题</p>
+            </div>
+            <div class="proof">
+              <p class="proof__num" data-count>5<small>个</small></p>
+              <p class="proof__label">内置插件</p>
+              <p class="proof__sub">Agent Browser / 办公四件套 / Local Whisper 等</p>
+            </div>
+          </div>
+
+          <div class="download-card" data-reveal>
+            <div class="download-card__lead">
+              <p class="kicker kicker--light">DOWNLOAD · 0.1.195</p>
+              <h3>把 Mini Browser<br /><em>装进你的 Windows。</em></h3>
+              <p class="download-card__copy">
+                装完打开就能用，不用注册登录。当前是未签名内部分发包，首次运行可能触发 SmartScreen；介意的话请核对下面的 SHA-256，或从源码构建。
+              </p>
+              <div class="download-card__actions">
+                <a class="btn btn--solid btn--light" id="downloadLink" href="downloads/MiniBrowser-0.1.195-20261215051510-nsis.exe" download>
+                  下载安装包 <span class="arw" aria-hidden="true">↓</span>
+                </a>
+                <a class="btn btn--outline btn--light-outline" href="https://github.com/TanXiangCHEN/mini-browser" target="_blank" rel="noopener noreferrer">GitHub 源码 <span class="arw" aria-hidden="true">↗</span></a>
+              </div>
+            </div>
+
+            <div class="download-card__meta">
+              <dl class="spec">
+                <div><dt>版本</dt><dd data-evidence="version">0.1.195</dd></div>
+                <div><dt>平台</dt><dd>Windows x64 · NSIS 安装包</dd></div>
+                <div><dt>体积</dt><dd data-evidence="size">150.2 MB</dd></div>
+                <div><dt>签名</dt><dd>未签名 · 内部分发</dd></div>
+              </dl>
+              <div class="sha">
+                <p class="sha__label">SHA-256</p>
+                <code class="sha__val" id="shaVal" data-evidence="sha256">f98bedbc8fbabd96351bd904ceb2e6e432ead4443b2860c24133c54528132f51</code>
+                <button class="sha__copy" id="shaCopy" type="button" data-copy="#shaVal">复制</button>
+              </div>
+
+              <!-- P0-1：本机核对安装包（分块读文件 + 纯 JS SHA-256，不上传） -->
+              <div class="verify" id="verify">
+                <button class="verify__drop" id="verifyDrop" type="button">
+                  <span class="verify__ico" aria-hidden="true">⇩</span>
+                  <span class="verify__txt">
+                    <b>在本机核对安装包</b>
+                    <small>把下载好的安装包拖到这里，或点击选择文件 · 不上传、不联网</small>
+                  </span>
+                </button>
+                <input type="file" id="verifyFile" accept=".exe" hidden />
+                <div class="verify__run" id="verifyRun" hidden>
+                  <div class="verify__bar" id="verifyBar" role="progressbar" aria-label="校验进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="verifyFill"></i></div>
+                  <div class="verify__meta">
+                    <span id="verifyPct">0%</span>
+                    <span id="verifyBytes"></span>
+                    <button class="verify__cancel" id="verifyCancel" type="button">取消</button>
+                  </div>
+                </div>
+                <div class="verify__out" id="verifyOut" hidden aria-live="polite">
+                  <p class="verify__verdict" id="verifyVerdict"></p>
+                  <p class="verify__actual">实际 SHA-256：<code id="verifyActual"></code></p>
+                  <button class="verify__again" id="verifyAgain" type="button">换一个文件</button>
+                </div>
+                <p class="verify__alt">
+                  或在安装包所在目录运行：
+                  <code id="certutilCmd">certutil -hashfile MiniBrowser-0.1.195-20261215051510-nsis.exe SHA256</code>
+                  <button class="verify__copy" type="button" data-copy="#certutilCmd">复制</button>
+                </p>
+              </div>
+
+              <p class="download-card__fine">
+                页面本身不加载任何外部字体、统计脚本或第三方资源；核对在本机浏览器内完成，文件不会离开这台设备。数据口径与边界以仓库文档为准。
+              </p>
+            </div>
+          </div>
+
+          <!-- P0-2：三步开始用 -->
+          <ol class="steps" data-reveal aria-label="三步开始用">
+            <li class="step">
+              <span class="step__no">01</span>
+              <h3 class="step__title">运行安装包</h3>
+              <p class="step__text">
+                双击安装。若 Windows 弹出 SmartScreen 提示，点「更多信息」→「仍要运行」——这是未签名内部分发包的预期行为。介意的话，先在上方核对 SHA-256，或从源码构建。
+              </p>
+            </li>
+            <li class="step">
+              <span class="step__no">02</span>
+              <h3 class="step__title">地址栏直接输入</h3>
+              <p class="step__text">
+                网址、问题、论文主题或一个任务，回车即分流：网址直达；问句与任务只预填 AI 输入框，不自动发送、不消耗 token。不登录也是完整版。
+              </p>
+            </li>
+            <li class="step">
+              <span class="step__no">03</span>
+              <h3 class="step__title">要 AI 动手时再开开关</h3>
+              <p class="step__text">
+                工作模式在对话里开启，写操作先过确认闸；驾驶模式先在工具栏点 🤖 开桥，再在终端运行：
+              </p>
+              <div class="cmd"><code>node browser-task.mjs</code><button class="cmd__copy" type="button" data-copy=".cmd code">复制</button></div>
+              <p class="step__fine">
+                桥只监听本机回环 <code>127.0.0.1:17860</code>，令牌保存在本机 <code>%APPDATA%\omnibox-queryparser\agent-bridge.json</code>。
+              </p>
+            </li>
+          </ol>
+        </div>
+
+        <a class="next next--back" href="#startPage"><span class="next__k">回到</span><span class="next__t">首屏</span><span class="next__arw" aria-hidden="true">↑</span></a>
+      </section>
+    </main>
+
+    <!-- P0-3：移动端常驻条（≤1179px 显示；滚出首屏后出现，到 08 章或页底隐藏） -->
+    <div class="mobar" id="mobar" hidden>
+      <span class="mobar__now"><b id="mobarNum">00</b><span id="mobarLabel">首页</span></span>
+      <a class="mobar__dl" href="#download">下载 <span data-evidence="version">0.1.195</span> <span aria-hidden="true">↓</span></a>
+    </div>
+
+    <footer class="footer">
+      <div class="footer__inner">
+        <a class="brand brand--foot" href="#startPage">
+          <img src="assets/brand/brand.png" alt="" width="24" height="24" />
+          <span>Mini<sup>®</sup></span>
+        </a>
+        <nav class="footer__nav" aria-label="页脚导航">
+          <a href="#omnibox">地址栏</a>
+          <a href="#kernel">内核</a>
+          <a href="#control">受控 AI</a>
+          <a href="#local">本地优先</a>
+          <a href="#work">工作方式</a>
+          <a href="#themes">主题</a>
+          <a href="#download">下载</a>
+        </nav>
+        <p class="footer__note">Mini Browser · 本地优先的智能桌面浏览器 · <span data-evidence="version">0.1.195</span></p>
+      </div>
+    </footer>
+
+    <!-- P1-5：真机镜头灯箱（点击画廊或 06 章双机位图打开） -->
+    <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="截图放大查看" hidden>
+      <div class="lb__backdrop" data-lb-close></div>
+      <div class="lb__shell" role="document">
+        <div class="lb__bar">
+          <span class="lb__count" id="lbCount">1 / 9</span>
+          <span class="lb__title" id="lbTitle"></span>
+          <div class="lb__tools">
+            <button class="lb__btn" id="lbZoom" type="button" aria-pressed="false" aria-label="放大到 2 倍">＋ 2×</button>
+            <button class="lb__btn" id="lbPrev" type="button" aria-label="上一张">←</button>
+            <button class="lb__btn" id="lbNext" type="button" aria-label="下一张">→</button>
+            <button class="lb__btn lb__btn--close" id="lbClose" type="button" aria-label="关闭放大查看">✕</button>
+          </div>
+        </div>
+        <div class="lb__stage" id="lbStage" tabindex="0" aria-label="放大查看区域，点击或按加号切换 2 倍缩放">
+          <img class="lb__img" id="lbImg" alt="" width="1440" height="900" />
+        </div>
+        <p class="lb__cap" id="lbCap"></p>
+      </div>
+    </div>
+
+    <!-- 同源脚本：首页彩带控制器（由 scripts/build-site.mjs 从根目录同步） -->
+    <script src="assets/js/liquid-start.js"></script>
+    <script src="assets/js/evidence.js"></script>
+    <script src="assets/js/sha256.js"></script>
+    <script src="assets/js/site.js"></script>
+  </body>
+</html>

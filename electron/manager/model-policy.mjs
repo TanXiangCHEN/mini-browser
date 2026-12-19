@@ -41,7 +41,7 @@ function isLocal(entry) {
   return /^(https?:\/\/)?(localhost|127\.|\[::1\]|::1)/i.test(endpoint);
 }
 
-function score(entry, policy, role) {
+function score(entry, policy, role, reasoningLevel) {
   const name = modelName(entry);
   let value = 0;
   if (policy === "speed") {
@@ -56,6 +56,15 @@ function score(entry, policy, role) {
     if (role !== "execute" && CAPABLE.test(name)) value += 1;
     if (FAST.test(name)) value += 1;
   }
+  if (reasoningLevel === "deep") {
+    if (CAPABLE.test(name)) value += 5;
+    if (SLOW.test(name)) value += 1;
+    if (FAST.test(name)) value -= 2;
+  } else if (reasoningLevel === "fast") {
+    if (FAST.test(name) || isLocal(entry)) value += 4;
+    if (SLOW.test(name)) value -= 4;
+    if (CAPABLE.test(name)) value -= 1;
+  }
   return value;
 }
 
@@ -63,12 +72,15 @@ function score(entry, policy, role) {
  * 按策略重排链，稳定排序（同分保持原顺序：用户设置的 active 连接仍优先）。
  * 返回全新数组，元素对象不拷贝也不改写，密钥字段不进任何新结构。
  */
-export function rankChain(chain, policy, role = "execute") {
+export function rankChain(chain, policy, role = "execute", reasoningLevel = "balanced") {
   if (!Array.isArray(chain)) return [];
   const p = resolvePolicy(policy).id;
+  const level = ["fast", "balanced", "deep"].includes(String(reasoningLevel))
+    ? String(reasoningLevel)
+    : "balanced";
   return chain
     .filter((x) => x && typeof x === "object")
-    .map((entry, index) => ({ entry, index, score: score(entry, p, role) }))
+    .map((entry, index) => ({ entry, index, score: score(entry, p, role, level) }))
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .map((x) => x.entry);
 }

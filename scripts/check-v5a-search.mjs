@@ -2,11 +2,12 @@
 /**
  * V5a 门禁：跨源搜索合流边界。
  *
- * 硬约束：
+ * 硬约束（Task 9 后）：
  *   - 历史/书签只在渲染层过滤，零新 IPC、零主进程改动；
- *   - 文献与 AI 内部只复用 library:list / aichat:search，超时/NO_SESSION 降级为空；
- *   - 笔记不进查询条件，不碰 queryParser 评分，不把 eval:search:gate 拉进 fast；
- *   - 新增网页/文献页签，但跨源只固定分组，不做跨源分数比较。
+ *   - 文献与笔记经只读 library:search（includeNotes 显式打开），AI 仍走 aichat:search；
+ *   - 保留 library:list 兼容回退，但不再把笔记塞进旧查询条件；
+ *   - 跨源保留来源标签，按可解释相关度混排，每条结果带 sourceScore / why；
+ *   - 不碰 queryParser 评分，不把 eval:search:gate 拉进 fast。
  *
  * 纯静态，零网络 / 零 Electron / 零浏览器。
  */
@@ -20,6 +21,7 @@ const preload = read('electron/preload.cjs');
 const wire = read('electron/aichat/wire.mjs');
 const main = read('electron/main.mjs');
 const scholar = read('electron/scholar/store.mjs');
+const searchModel = read('app/search-model.cjs');
 const pkg = read('package.json');
 const verify = read('scripts/verify-all.mjs');
 
@@ -44,22 +46,26 @@ function slice(text, from, to) {
 
 const v5a = slice(app, '/* V5a：跨源搜索合流', 'function openAiSearch()');
 const localWeb = slice(v5a, 'function v5aLocalWebItems(', 'async function v5aLibraryItems(');
-const renderSearch = slice(app, 'function renderAiSearchResults(r)', 'function aiSearchMove(delta)');
-const runSearch = slice(app, 'async function runAiSearch(q)', 'async function openAiSearchResult(it)');
+const renderSearch = slice(
+  app,
+  'function renderAiSearchResults(r)',
+  'function aiSearchMove(delta)',
+);
+const runSearch = slice(
+  app,
+  'async function runAiSearch(q)',
+  'async function openAiSearchResult(it)',
+);
 const openResult = slice(app, 'async function openAiSearchResult(it)', 'function bindAiSearch()');
-const where = slice(scholar, 'function buildWhere(query, tag)', '/** C3：总数用于分页');
+const where = slice(scholar, 'function buildWhere(query, tag)', 'Task 9：本地资料全文检索');
 
 console.log('[v5a] 跨源搜索合流静态门禁');
 
-check('app.js：V5a 常量齐备（单源 8 / 总量 24 / 超时 450ms / 扫描上限）', () => {
-  for (const key of [
-    'V5A_SOURCE_LIMIT = 8',
-    'V5A_TOTAL_LIMIT = 24',
-    'V5A_IPC_TIMEOUT_MS = 450',
-    'V5A_LOCAL_SCAN',
-  ]) {
+check('app.js：V5a 常量齐备（单源 8 / 总量 24 / 超时 450ms）', () => {
+  for (const key of ['V5A_SOURCE_LIMIT = 8', 'V5A_TOTAL_LIMIT = 24', 'V5A_IPC_TIMEOUT_MS = 450']) {
     if (!app.includes(key)) throw new Error('缺 ' + key);
   }
+  if (app.includes('V5A_LOCAL_SCAN')) throw new Error('仍保留逐键扫描上限常量');
 });
 
 check('app.js：四个合流函数齐备', () => {
@@ -74,10 +80,20 @@ check('app.js：四个合流函数齐备', () => {
   }
 });
 
-check('层一：历史/书签在渲染层直筛，本地函数内零 omnibox / 零 IPC', () => {
-  if (!localWeb.includes('state.history')) throw new Error('未读 state.history');
-  if (!localWeb.includes('state.bookmarks')) throw new Error('未读 state.bookmarks');
+check('层一：复用预计算索引，本地函数内零原始扫描 / 零 IPC', () => {
+  if (!localWeb.includes('MB_SEARCH.searchLocalIndex(getLocalSearchIndex()')) {
+    throw new Error('未复用统一搜索模型');
+  }
+  if (/state\.(history|bookmarks)/.test(localWeb)) throw new Error('层一仍直接扫描 state 数组');
   if (/omnibox|ipcRenderer|invoke\(/.test(localWeb)) throw new Error('层一混入 IPC');
+});
+
+check('模型脚本先于 app.js 加载，且 index.html 仍在包内', () => {
+  const html = read('index.html');
+  const modelAt = html.indexOf('app/search-model.cjs');
+  const appAt = html.indexOf('src="app.js"');
+  if (modelAt < 0) throw new Error('未加载 search-model.cjs');
+  if (appAt < 0 || modelAt > appAt) throw new Error('模型脚本加载顺序错误');
 });
 
 check('UI：网页/文献页签与占位文案已扩展', () => {
@@ -91,7 +107,8 @@ check('渲染：历史/书签/文献三类来源标签与打开动作齐备', ()
     if (!app.includes(key)) throw new Error('缺标签 ' + key);
   }
   if (!openResult.includes('openUrl(it.url)')) throw new Error('网页结果未接 openUrl');
-  if (!openResult.includes('openPaperView(it.paperId)')) throw new Error('文献结果未接 openPaperView');
+  if (!openResult.includes('openPaperView(it.paperId)'))
+    throw new Error('文献结果未接 openPaperView');
 });
 
 check('渲染：本地结果 snippet 为纯文本，不二次猜命中位置', () => {
@@ -101,12 +118,28 @@ check('渲染：本地结果 snippet 为纯文本，不二次猜命中位置', (
   if (!renderSearch.includes('V5a：本地结果的高亮只落在标题上')) throw new Error('缺高亮纪律注释');
 });
 
-check('合流：固定顺序 web → library → AI，且 seq 守卫丢弃迟回', () => {
+check('合流：来源标签保留、可解释混排，且 seq 守卫丢弃迟回', () => {
   if (!runSearch.includes('...web.items, ...library.items, ...ai.items')) {
-    throw new Error('跨源顺序不对');
+    throw new Error('跨源输入不完整');
   }
+  if (!runSearch.includes('MB_SEARCH.rankCrossSource(')) {
+    throw new Error('未按可解释相关度混排');
+  }
+  if (!searchModel.includes('sourceScore') || !searchModel.includes('why.push(')) {
+    throw new Error('排序模型缺来源分或命中原因');
+  }
+  if (!renderSearch.includes("note: '笔记'")) throw new Error('缺笔记来源标签');
+  if (!renderSearch.includes('it.why')) throw new Error('UI 未展示命中原因');
   if (!/seq !== aiSearchSeq/.test(runSearch)) throw new Error('缺 seq 守卫');
   if (!runSearch.includes('Promise.all([')) throw new Error('层二未并行');
+});
+
+check('合流：层一在等待 Promise.all 前绘制', () => {
+  const firstPaint = runSearch.indexOf('paint();');
+  const firstAwait = runSearch.indexOf('await Promise.all([');
+  if (firstPaint < 0) throw new Error('缺独立 paint()');
+  if (firstAwait < 0) throw new Error('缺 Promise.all');
+  if (firstPaint > firstAwait) throw new Error('层一仍被远程 Promise 阻塞');
 });
 
 check('降级：NO_SESSION / 超时 / 异常都走空结果，不弹 toast', () => {
@@ -116,15 +149,22 @@ check('降级：NO_SESSION / 超时 / 异常都走空结果，不弹 toast', () 
   if (/toast\(/.test(runSearch)) throw new Error('runAiSearch 内出现 toast');
 });
 
-check('通道：只复用既有 aiChatSearch / libraryList，不新增历史/书签/笔记 IPC', () => {
+check('通道：AI 走 aichat:search，本地走 library:search，旧 library:list 仅回退', () => {
   if (!preload.includes('aiChatSearch:')) throw new Error('preload 缺 aiChatSearch');
-  if (!preload.includes('libraryList:')) throw new Error('preload 缺 libraryList');
+  if (!preload.includes('librarySearch:')) throw new Error('preload 缺 librarySearch');
+  if (!preload.includes('libraryList:')) throw new Error('preload 缺 libraryList 回退');
   if (!wire.includes('"aichat:search"')) throw new Error('wire 缺 aichat:search');
-  if (!read('electron/scholar/main-wire.mjs').includes('register("library:list"')) {
-    throw new Error('wire 缺 library:list');
+  const scholarWire = read('electron/scholar/main-wire.mjs');
+  if (!scholarWire.includes('register("library:search"')) throw new Error('wire 缺 library:search');
+  if (!scholarWire.includes('register("library:list"'))
+    throw new Error('wire 缺 library:list 回退');
+  if (!scholarWire.includes('includeNotes: includeNotes === true')) {
+    throw new Error('includeNotes 未做显式布尔校验');
   }
   for (const bad of ['history:list', 'bookmarks:list', 'notes:search', 'aichat:history-search']) {
-    if (preload.includes(bad) || wire.includes(bad)) throw new Error('出现新通道 ' + bad);
+    if (preload.includes(bad) || wire.includes(bad) || scholarWire.includes(bad)) {
+      throw new Error('出现新通道 ' + bad);
+    }
   }
 });
 
@@ -132,10 +172,17 @@ check('主进程：main.mjs 零 V5a 改动', () => {
   if (/v5a|V5a|V5A/.test(main)) throw new Error('main.mjs 混入 V5a');
 });
 
-check('笔记：library:list 查询条件不含 note，渲染层也不读 papers.note', () => {
+check('笔记：只在 library:search 里显式搜正文，旧 buildWhere 不混入 note', () => {
   if (/note/i.test(where)) throw new Error('buildWhere 混入 note');
-  if (!v5a.includes('笔记不进条件')) throw new Error('缺笔记排除声明');
-  if (/papers\.note|libraryNote|note-add/.test(v5a)) throw new Error('V5a 块触碰笔记');
+  if (!v5a.includes('includeNotes: true')) throw new Error('未显式开启笔记检索');
+  if (!v5a.includes('librarySearch(')) throw new Error('未复用 library:search');
+  if (!scholar.includes('library_fts') || !scholar.includes('CREATE VIRTUAL TABLE')) {
+    throw new Error('store 缺笔记 FTS 索引');
+  }
+  if (!scholar.includes('includeNotes: includeNotes === true')) {
+    throw new Error('store 未做 includeNotes 显式校验');
+  }
+  if (/papers\.note|note-add/.test(v5a)) throw new Error('V5a 块绕开受控检索通道');
 });
 
 check('评分：V5a 不碰 queryParser 评分排序', () => {

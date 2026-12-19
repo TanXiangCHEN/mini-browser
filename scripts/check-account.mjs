@@ -111,7 +111,7 @@ check(
   '内容视图让位识别账号栏',
 );
 check(
-  app.includes('function refreshAccountBar()') && app.includes('window.omnibox.accountStatus()'),
+  app.includes('function refreshAccountBar()') && app.includes('omni.accountStatus()'),
   '账号栏状态由主进程驱动',
 );
 check(html.includes('id="acctClose"'), '账号栏头部收起入口就位');

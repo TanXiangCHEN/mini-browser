@@ -14,8 +14,16 @@
  *
  * 纯模块：文件 IO 全部由 fs 注入，可在 Node 下直接自检。
  */
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 export const MAX_TURNS = 200;
 export const MAX_ITEMS_PER_TURN = 30;
@@ -27,6 +35,7 @@ const DEFAULT_FS = {
   readFileSync,
   renameSync,
   statSync,
+  unlinkSync,
   writeFileSync,
 };
 
@@ -58,6 +67,46 @@ export function createTurnFileStore({
   if (!file || !workspaceRoot || !backupRoot || !sandboxRoot || !quarantineDir)
     throw new Error("turn-files 缺少必要的目录参数");
   const logger = typeof log === "function" ? log : () => {};
+  const workspaceRoots = [resolve(workspaceRoot)];
+  const backupRoots = [resolve(backupRoot)];
+
+  function insideWorkspace(target) {
+    return workspaceRoots.some((root) => inside(root, target));
+  }
+
+  function registerWorkspaceRoot(value) {
+    const root = resolve(String(value || ""));
+    if (!value || !isAbsolute(String(value))) return { ok: false, code: "BAD_WORKSPACE" };
+    try {
+      if (!fs.existsSync(root) || !fs.statSync(root).isDirectory()) {
+        return { ok: false, code: "BAD_WORKSPACE" };
+      }
+    } catch {
+      return { ok: false, code: "BAD_WORKSPACE" };
+    }
+    if (!workspaceRoots.some((item) => item.toLowerCase() === root.toLowerCase())) {
+      workspaceRoots.push(root);
+    }
+    return { ok: true, roots: workspaceRoots.length };
+  }
+
+  function insideBackup(target) {
+    return backupRoots.some((root) => inside(root, target));
+  }
+
+  function registerBackupRoot(value) {
+    const root = resolve(String(value || ""));
+    if (!value || !isAbsolute(String(value))) return { ok: false, code: "BAD_BACKUP_ROOT" };
+    try {
+      fs.mkdirSync(root, { recursive: true });
+      if (!fs.statSync(root).isDirectory()) return { ok: false, code: "BAD_BACKUP_ROOT" };
+    } catch {
+      return { ok: false, code: "BAD_BACKUP_ROOT" };
+    }
+    if (!backupRoots.some((item) => item.toLowerCase() === root.toLowerCase()))
+      backupRoots.push(root);
+    return { ok: true, roots: backupRoots.length };
+  }
 
   function empty() {
     return { version: 1, turns: {} };
@@ -75,7 +124,13 @@ export function createTurnFileStore({
           .slice(-MAX_ITEMS_PER_TURN)
           .map((x) =>
             x.kind === "patch"
-              ? { kind: "patch", target: String(x.target || ""), backup: String(x.backup || "") }
+              ? {
+                  kind: "patch",
+                  target: String(x.target || ""),
+                  backup: String(x.backup || ""),
+                  existed: x.existed !== false,
+                  operation: ["add", "update", "delete"].includes(x.operation) ? x.operation : "",
+                }
               : { kind: "sandbox", path: String(x.path || "") },
           );
       }
@@ -115,9 +170,15 @@ export function createTurnFileStore({
     if (kind === "patch") {
       const target = String(change.target || "");
       const backup = String(change.backup || "");
-      if (!inside(workspaceRoot, target) || !inside(backupRoot, backup))
+      if (!insideWorkspace(target) || !insideBackup(backup))
         return { ok: false, code: "ESCAPE_REJECTED" };
-      item = { kind, target, backup };
+      item = {
+        kind,
+        target,
+        backup,
+        existed: change.existed !== false,
+        operation: ["add", "update", "delete"].includes(change.operation) ? change.operation : "",
+      };
     } else if (kind === "sandbox") {
       const path = String(change.path || "");
       if (!inside(sandboxRoot, path)) return { ok: false, code: "ESCAPE_REJECTED" };
@@ -149,8 +210,21 @@ export function createTurnFileStore({
       const path = item.target || item.path || "";
       try {
         if (item.kind === "patch") {
-          if (!inside(workspaceRoot, item.target) || !inside(backupRoot, item.backup)) {
+          if (!insideWorkspace(item.target) || !insideBackup(item.backup)) {
             result.skipped.push(path);
+            continue;
+          }
+          if (item.existed === false) {
+            if (!fs.existsSync(item.target)) {
+              result.skipped.push(path);
+              continue;
+            }
+            if (!fs.statSync(item.target).isFile()) {
+              result.skipped.push(path);
+              continue;
+            }
+            fs.unlinkSync(item.target);
+            result.restored.push(item.target);
             continue;
           }
           if (!fs.existsSync(item.backup) || !fs.statSync(item.backup).isFile()) {
@@ -191,11 +265,27 @@ export function createTurnFileStore({
     return { ok: true };
   }
 
+  function forget(turnId, target) {
+    const id = cleanId(turnId);
+    if (!id || !data.turns[id]) return { ok: false, code: "NOT_FOUND" };
+    const key = String(target || "");
+    const list = data.turns[id];
+    const next = list.filter((item) => item.target !== key);
+    if (next.length === list.length) return { ok: false, code: "NOT_FOUND" };
+    if (next.length) data.turns[id] = next;
+    else delete data.turns[id];
+    save();
+    return { ok: true };
+  }
+
   return {
     record,
     list,
     rollback,
     drop,
+    forget,
+    registerWorkspaceRoot,
+    registerBackupRoot,
     count: () => Object.keys(data.turns).length,
   };
 }

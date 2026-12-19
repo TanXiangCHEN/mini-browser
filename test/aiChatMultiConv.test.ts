@@ -314,6 +314,8 @@ describe('AI Chat 工作模式终答落条', () => {
       'state',
       'window',
       '$',
+      // Task 10：app.js 调用点统一走 omni facade；new Function 沙箱需显式注入。
+      'omni',
       'renderAiConvBar',
       'applyAiLinkedTab',
       'clearAiLinkedTabs',
@@ -340,6 +342,7 @@ describe('AI Chat 工作模式终答落条', () => {
       state,
       { omnibox: { windowId: 1 } },
       $,
+      { windowId: 1 },
       () => {},
       () => {},
       () => {},

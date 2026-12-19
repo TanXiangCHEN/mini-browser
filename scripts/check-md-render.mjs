@@ -29,12 +29,27 @@ const check = (cond, label) => {
 };
 
 // --- 1. 静态契约 -----------------------------------------------------------
-check(/function renderAnswerMarkdown\(node, text, sources\)/.test(app), 'renderAnswerMarkdown 入口存在');
-check(/function renderCitedText\(node, text, sources\)/.test(app), 'renderCitedText 保留（check-aichat 契约）');
-check(/function renderCitedText[\s\S]{0,240}?renderAnswerMarkdown\(node, text, sources\)/.test(app), 'renderCitedText 转发到 Markdown 渲染');
-check(/bubble\.textContent = aiChatStreamEntry\.text \|\| '…'/.test(app), '流式 delta 仍是纯文本（不逐字重排）');
+check(
+  /function renderAnswerMarkdown\(node, text, sources\)/.test(app),
+  'renderAnswerMarkdown 入口存在',
+);
+check(
+  /function renderCitedText\(node, text, sources\)/.test(app),
+  'renderCitedText 保留（check-aichat 契约）',
+);
+check(
+  /function renderCitedText[\s\S]{0,240}?renderAnswerMarkdown\(node, text, sources\)/.test(app),
+  'renderCitedText 转发到 Markdown 渲染',
+);
+check(
+  /bubble\.textContent = aiChatStreamEntry\.text \|\| '…'/.test(app),
+  '流式 delta 仍是纯文本（不逐字重排）',
+);
 check(/typeof renderAnswerMarkdown === 'function'/.test(app), 'done 落定渲染有 typeof 沙箱守卫');
-check(/\.ai-bubble\.ai-md \{ white-space: normal; \}/.test(css), 'CSS 覆盖 .rt-bubble 的 pre-wrap');
+check(
+  /\.ai-bubble\.ai-md\s*\{\s*white-space:\s*normal\s*;?\s*\}/.test(css),
+  'CSS 覆盖 .rt-bubble 的 pre-wrap',
+);
 check(/\.ai-md \.ai-md-table-wrap[\s\S]{0,220}?overflow-x: auto/.test(css), '表格横向可滚动');
 check(/\.ai-md \.ai-md-code/.test(css), '行内码有样式');
 
@@ -70,7 +85,11 @@ const render = (text, sources) => {
 };
 
 const bold = render('结论：**明早检查**，按计划走。');
-check(!!bold.querySelector('strong.ai-md-b') && bold.querySelector('strong.ai-md-b').textContent === '明早检查', '**加粗** → strong.ai-md-b');
+check(
+  !!bold.querySelector('strong.ai-md-b') &&
+    bold.querySelector('strong.ai-md-b').textContent === '明早检查',
+  '**加粗** → strong.ai-md-b',
+);
 check(bold.classList.contains('ai-md'), '渲染后挂 .ai-md class（供 CSS 覆盖 pre-wrap）');
 
 const tableText = '| 时间 | 内容 |\n| --- | --- |\n| 22:10 | 复习 |\n| 22:30 | 休息 |';
@@ -80,33 +99,58 @@ const trs = table.querySelectorAll('tbody tr');
 const wrap = table.querySelector('.ai-md-table-wrap');
 check(ths.length === 2 && trs.length === 2, '表格 → thead 2 列 / tbody 2 行');
 check(!!wrap, '表格包横向可滚动容器 .ai-md-table-wrap');
-check(ths[0]?.textContent === '时间' && trs[1]?.querySelectorAll('td')[1]?.textContent === '休息', '表格单元格文本正确');
+check(
+  ths[0]?.textContent === '时间' && trs[1]?.querySelectorAll('td')[1]?.textContent === '休息',
+  '表格单元格文本正确',
+);
 
 const cited = render('见资料 [1] 与 [2]。', [
   { ref: 1, url: 'https://example.com/a', title: '资料 A' },
   { ref: 2, url: 'https://example.com/b', title: '资料 B' },
 ]);
 const cites = cited.querySelectorAll('a.ai-cite');
-check(cites.length === 2 && cites[0].textContent === '[1]' && cites[1].textContent === '[2]', '角标 [1][2] → 两个 .ai-cite');
-check(cites[0].getAttribute('href') === 'https://example.com/a' && cites[0].getAttribute('target') === '_blank', '角标链接与 target 正确');
+check(
+  cites.length === 2 && cites[0].textContent === '[1]' && cites[1].textContent === '[2]',
+  '角标 [1][2] → 两个 .ai-cite',
+);
+check(
+  cites[0].getAttribute('href') === 'https://example.com/a' &&
+    cites[0].getAttribute('target') === '_blank',
+  '角标链接与 target 正确',
+);
 
 const badUrl = render('危险 [1]', [{ ref: 1, url: 'javascript:alert(1)', title: 'x' }]);
-check(badUrl.querySelectorAll('a.ai-cite').length === 0 && badUrl.textContent.includes('[1]'), 'javascript: URL 被白名单挡掉，角标退化为文本');
+check(
+  badUrl.querySelectorAll('a.ai-cite').length === 0 && badUrl.textContent.includes('[1]'),
+  'javascript: URL 被白名单挡掉，角标退化为文本',
+);
 
 const evil = render('<script>alert(1)</script> 与 **<img src=x onerror=alert(2)>**');
-check(evil.querySelector('script') === null && evil.querySelector('img') === null, '恶意 <script>/<img> 标签不生成 DOM');
+check(
+  evil.querySelector('script') === null && evil.querySelector('img') === null,
+  '恶意 <script>/<img> 标签不生成 DOM',
+);
 check(evil.textContent.includes('<script>alert(1)</script>'), '恶意标签原文作为文本保留');
 
 const inline = render('用 `git status` 看状态');
-check(inline.querySelector('code.ai-md-code')?.textContent === 'git status', '行内代码 → code.ai-md-code');
+check(
+  inline.querySelector('code.ai-md-code')?.textContent === 'git status',
+  '行内代码 → code.ai-md-code',
+);
 
 const heading = render('## 小节\n- 第一项\n- 第二项');
 check(heading.querySelector('h4.ai-md-h')?.textContent === '小节', '## 标题 → h4.ai-md-h');
-check(heading.querySelector('ul.ai-md-list')?.querySelectorAll('li').length === 2, '- 列表 → ul 两个 li');
+check(
+  heading.querySelector('ul.ai-md-list')?.querySelectorAll('li').length === 2,
+  '- 列表 → ul 两个 li',
+);
 
 const viaCited = win.document.createElement('div');
 renderCitedText(viaCited, '旧入口 **也渲染**', []);
-check(viaCited.querySelector('strong.ai-md-b')?.textContent === '也渲染', 'renderCitedText 旧入口同样渲染 Markdown（历史回放不漏）');
+check(
+  viaCited.querySelector('strong.ai-md-b')?.textContent === '也渲染',
+  'renderCitedText 旧入口同样渲染 Markdown（历史回放不漏）',
+);
 
 const empty = render('');
 check(empty.textContent === '…', '空文本回退为 …');

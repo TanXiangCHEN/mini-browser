@@ -23,6 +23,11 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createSecretVault } from "../roundtable/secrets.mjs";
+import {
+  normalizeReasoningCapability,
+  normalizeReasoningLevel,
+  publicReasoningCapability,
+} from "./reasoning.mjs";
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1", "[::1]", "0.0.0.0"]);
 const MAX_ENDPOINT = 300;
@@ -31,6 +36,10 @@ const MAX_LABEL = 60;
 const MAX_CONNECTIONS = 20;
 const MAX_MODELS = 30;
 const ID_RE = /^[a-z0-9_-]{1,64}$/i;
+
+function conservativeCapability() {
+  return normalizeReasoningCapability({ toolCalling: true, reasoning: { adapter: "none" } });
+}
 
 /**
  * 一键配置模板：只预填 endpoint + model，API Key 仍由用户自己填进保险库。
@@ -55,6 +64,7 @@ export const AI_CHAT_PRESETS = [
     endpoint: "https://open.bigmodel.cn/api/paas/v4",
     model: "glm-4.7-flash",
     note: "国内直连、OpenAI 兼容、支持工具调用；单价标免费，额度与模型名以官网控制台为准。",
+    capability: conservativeCapability(),
   },
   {
     id: "glm-5.3-flash",
@@ -64,6 +74,7 @@ export const AI_CHAT_PRESETS = [
     endpoint: "https://open.bigmodel.cn/api/paas/v4",
     model: "glm-5.3-flash",
     note: "更强但非免费：输入约 0.8 元 / 输出约 2.8 元每百万 Tokens，以官网为准。",
+    capability: conservativeCapability(),
   },
   {
     id: "deepseek-flash",
@@ -73,6 +84,7 @@ export const AI_CHAT_PRESETS = [
     endpoint: "https://api.deepseek.com/v1",
     model: "deepseek-flash",
     note: "日常对话、AI 操作网页、长文总结与看图默认用这档：1M 上下文 / 384K 输出，支持图片与工具调用，并发 2500；低峰约 $0.15 输入 / $0.60 输出每百万 tokens，高峰翻倍。",
+    capability: conservativeCapability(),
   },
   {
     id: "deepseek-v4-pro",
@@ -82,6 +94,7 @@ export const AI_CHAT_PRESETS = [
     endpoint: "https://api.deepseek.com/v1",
     model: "deepseek-v4-pro",
     note: "只在复杂推理、长链代码/数学、多步骤 Agent 任务时选它：更慢更贵、不支持图片，并发 500；低峰约 $0.66 输入 / $1.98 输出每百万 tokens，高峰翻倍。",
+    capability: conservativeCapability(),
   },
   {
     id: "ark-deepseek-v41-flash",
@@ -91,6 +104,7 @@ export const AI_CHAT_PRESETS = [
     endpoint: "https://ark.cn-beijing.volces.com/api/v3",
     model: "deepseek-v4-1-flash-261017",
     note: "火山方舟托管的 DeepSeek-V4.1-Flash 1017 升级版：1M 上下文、原生看图、支持工具调用（工作模式可直接操作网页）。需在方舟控制台用方舟 API Key 开通模型服务，模型名带日期后缀，别写成官网的 deepseek-flash。",
+    capability: conservativeCapability(),
   },
   {
     id: "ark-deepseek-v41-flash-economy",
@@ -100,6 +114,7 @@ export const AI_CHAT_PRESETS = [
     endpoint: "https://ark.cn-beijing.volces.com/api/v3",
     model: "deepseek-v4-1-flash-economy-261017",
     note: "与标准版完全相同的模型权重、能力一致，价格更低但生成稍慢；适合成本敏感、不急的工作模式批量任务。同样用方舟 API Key。",
+    capability: conservativeCapability(),
   },
   {
     id: "deepseek",
@@ -109,6 +124,7 @@ export const AI_CHAT_PRESETS = [
     endpoint: "https://api.deepseek.com/v1",
     model: "deepseek-chat",
     note: "旧别名，实测仍可用但官方模型表已只列 deepseek-flash / deepseek-v4-pro；新任务建议改用快省档。",
+    capability: conservativeCapability(),
   },
   {
     id: "deepseek-reasoner",
@@ -118,6 +134,7 @@ export const AI_CHAT_PRESETS = [
     endpoint: "https://api.deepseek.com/v1",
     model: "deepseek-reasoner",
     note: "旧别名，实测仍可用但官方已不列出；需要更强推理时建议改用 deepseek-v4-pro。",
+    capability: conservativeCapability(),
   },
   {
     id: "kimi",
@@ -127,6 +144,7 @@ export const AI_CHAT_PRESETS = [
     endpoint: "https://api.moonshot.cn/v1",
     model: "moonshot-v1-8k",
     note: "中文长文本见长；实名后发代金券。",
+    capability: conservativeCapability(),
   },
   {
     id: "ollama",
@@ -136,6 +154,7 @@ export const AI_CHAT_PRESETS = [
     endpoint: "http://127.0.0.1:11434/v1",
     model: "qwen2.5:7b",
     note: "本机回环、无需 Key；模型名按本地已拉取的改。",
+    capability: conservativeCapability(),
   },
 ];
 
@@ -155,6 +174,7 @@ export const AI_CHAT_PROVIDERS = [
     endpoint: "https://open.bigmodel.cn/api/paas/v4",
     autoModel: "glm-4.7-flash",
     note: "同一 Key 可切换免费 / 低价模型；自动模式优先用免费档。",
+    capability: conservativeCapability(),
     models: providerModels("glm"),
   },
   {
@@ -163,6 +183,7 @@ export const AI_CHAT_PROVIDERS = [
     endpoint: "https://api.deepseek.com/v1",
     autoModel: "deepseek-flash",
     note: "同一 Key 可切换 V4.1-Flash-1017（快省）与 V4-Pro-0813（强推理）；自动模式用快省档，旧别名保留兼容。",
+    capability: conservativeCapability(),
     models: providerModels("deepseek"),
   },
   {
@@ -171,6 +192,7 @@ export const AI_CHAT_PROVIDERS = [
     endpoint: "https://ark.cn-beijing.volces.com/api/v3",
     autoModel: "deepseek-v4-1-flash-261017",
     note: "方舟托管 DeepSeek：同一方舟 Key 可切标准版 / 经济版；自动模式用 1017 标准版。模型名必须带日期后缀，工具调用与看图均可用。",
+    capability: conservativeCapability(),
     models: providerModels("ark"),
   },
   {
@@ -179,6 +201,7 @@ export const AI_CHAT_PROVIDERS = [
     endpoint: "https://api.moonshot.cn/v1",
     autoModel: "moonshot-v1-8k",
     note: "同一 Key 下可改其他 moonshot 模型名。",
+    capability: conservativeCapability(),
     models: providerModels("kimi"),
   },
   {
@@ -187,6 +210,7 @@ export const AI_CHAT_PROVIDERS = [
     endpoint: "http://127.0.0.1:11434/v1",
     autoModel: "qwen2.5:7b",
     note: "本机回环无需 Key；按本地已拉取的模型改名字。",
+    capability: conservativeCapability(),
     models: providerModels("ollama"),
   },
 ];
@@ -261,6 +285,10 @@ function normalizeConnection(raw) {
     .trim()
     .slice(0, 64);
   if (!ID_RE.test(id)) return null;
+  const capabilitySource =
+    raw?.capability && typeof raw.capability === "object"
+      ? raw.capability
+      : { toolCalling: raw?.toolCalling, reasoning: raw?.reasoning };
   return {
     id,
     label:
@@ -283,6 +311,7 @@ function normalizeConnection(raw) {
     model: String(raw?.model || "")
       .trim()
       .slice(0, MAX_MODEL),
+    capability: normalizeReasoningCapability(capabilitySource),
   };
 }
 
@@ -299,6 +328,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
     connections: [],
     cliAnything: true,
     webSearchEnabled: false, // S12b：联网开关默认关闭，零外发是默认承诺
+    reasoningLevel: "auto",
   };
 
   function load() {
@@ -317,6 +347,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
           activeId: conns.some((c) => c.id === activeId) ? activeId : conns[0]?.id || "",
           cliAnything: raw.cliAnything !== false,
           webSearchEnabled: raw.webSearchEnabled === true,
+          reasoningLevel: normalizeReasoningLevel(raw.reasoningLevel, "auto"),
         };
         return;
       }
@@ -338,6 +369,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
             connections: [c],
             cliAnything: raw.cliAnything !== false,
             webSearchEnabled: raw.webSearchEnabled === true,
+            reasoningLevel: normalizeReasoningLevel(raw.reasoningLevel, "auto"),
           };
       }
     } catch (e) {
@@ -356,6 +388,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
             connections: cache.connections,
             cliAnything: cache.cliAnything !== false,
             webSearchEnabled: cache.webSearchEnabled === true,
+            reasoningLevel: cache.reasoningLevel,
           },
           null,
           2,
@@ -371,22 +404,24 @@ export function createAiChatConfig({ dir, onLog } = {}) {
     return cache.connections.find((c) => c.id === cache.activeId) || null;
   }
 
-  /** 给 UI 的脱敏视图：永远不含明文 key */
-  function publicState() {
+  /** 给 UI 的脱敏视图：永远不含明文 key（按 keyRef → 明文 的读取函数拼装） */
+  function stateFromKeys(openKey) {
     const active = activeConn();
-    const key = active ? vault.open(active.keyRef) : "";
+    const key = active ? openKey(active.keyRef) : "";
     return {
       version: 2,
       cliAnything: cache.cliAnything !== false,
       webSearchEnabled: cache.webSearchEnabled === true,
+      reasoningLevel: cache.reasoningLevel,
       endpoint: active?.endpoint || "",
       model: effectiveModel(active),
       hasKey: !!key,
       maskedKey: maskKey(key),
       ready: !!(active?.endpoint && effectiveModel(active) && (key || isLoopback(active.endpoint))),
+      capability: publicReasoningCapability(active?.capability),
       activeId: cache.activeId,
       connections: cache.connections.map((c) => {
-        const k = vault.open(c.keyRef);
+        const k = openKey(c.keyRef);
         return {
           id: c.id,
           label: c.label,
@@ -399,11 +434,32 @@ export function createAiChatConfig({ dir, onLog } = {}) {
           model: effectiveModel(c),
           autoModel: c.autoModel,
           models: c.models,
+          capability: publicReasoningCapability(c.capability),
         };
       }),
       presets: AI_CHAT_PRESETS,
       providers: AI_CHAT_PROVIDERS,
     };
+  }
+
+  /** 给 UI 的脱敏视图：永远不含明文 key */
+  function publicState() {
+    return stateFromKeys((ref) => vault.open(ref));
+  }
+
+  /**
+   * 异步脱敏视图：DPAPI 解密走异步子进程，不阻塞主进程事件循环。
+   * 启动时渲染层查配置（aichat:config-get）走这条；同步 publicState 保留给内部/测试。
+   */
+  async function publicStateAsync() {
+    const refs = new Set(cache.connections.map((c) => c.keyRef));
+    const keyOf = new Map();
+    await Promise.all(
+      [...refs].map(async (ref) => {
+        keyOf.set(String(ref ?? ""), await vault.openAsync(ref));
+      }),
+    );
+    return stateFromKeys((ref) => keyOf.get(String(ref ?? "")) || "");
   }
 
   /**
@@ -421,9 +477,19 @@ export function createAiChatConfig({ dir, onLog } = {}) {
       connections: cache.connections.map((c) => ({ ...c, models: [...c.models] })),
       cliAnything: cache.cliAnything !== false,
       webSearchEnabled: cache.webSearchEnabled === true,
+      reasoningLevel: cache.reasoningLevel,
     };
     if (patch.cliAnything !== undefined) next.cliAnything = !!patch.cliAnything;
     if (patch.webSearchEnabled !== undefined) next.webSearchEnabled = !!patch.webSearchEnabled;
+    if (patch.reasoningLevel !== undefined) {
+      const raw = String(patch.reasoningLevel || "")
+        .trim()
+        .toLowerCase();
+      if (!["auto", "fast", "balanced", "deep"].includes(raw)) {
+        return { ok: false, error: "推理档位只能是 auto、fast、balanced 或 deep" };
+      }
+      next.reasoningLevel = raw;
+    }
 
     const legacy =
       patch.endpoint !== undefined || patch.model !== undefined || patch.apiKey !== undefined;
@@ -471,6 +537,14 @@ export function createAiChatConfig({ dir, onLog } = {}) {
       if (p.autoModel !== undefined) c.autoModel = String(p.autoModel).trim().slice(0, MAX_MODEL);
       if (p.modelMode !== undefined) c.modelMode = p.modelMode === "manual" ? "manual" : "auto";
       if (p.model !== undefined) c.model = String(p.model).trim().slice(0, MAX_MODEL);
+      if (p.capability !== undefined) {
+        c.capability = normalizeReasoningCapability(p.capability);
+      } else if (p.toolCalling !== undefined || p.reasoning !== undefined) {
+        c.capability = normalizeReasoningCapability({
+          toolCalling: p.toolCalling,
+          reasoning: p.reasoning,
+        });
+      }
       // 只接受明文 apiKey 并当场 seal；不接收 UI 传来的 keyRef，防伪造引用
       if (p.apiKey !== undefined) {
         const k = String(p.apiKey).trim();
@@ -508,8 +582,16 @@ export function createAiChatConfig({ dir, onLog } = {}) {
           endpoint: active.endpoint,
           model: effectiveModel(active),
           apiKey: vault.open(active.keyRef),
+          capability: normalizeReasoningCapability(active.capability),
+          reasoningLevel: cache.reasoningLevel,
         }
-      : { endpoint: "", model: "", apiKey: "" };
+      : {
+          endpoint: "",
+          model: "",
+          apiKey: "",
+          capability: conservativeCapability(),
+          reasoningLevel: cache.reasoningLevel,
+        };
   }
 
   /**
@@ -542,6 +624,7 @@ export function createAiChatConfig({ dir, onLog } = {}) {
         endpoint: c.endpoint,
         model,
         apiKey: key,
+        capability: normalizeReasoningCapability(c.capability),
         isActive: c.id === cache.activeId,
       });
     }
@@ -549,5 +632,5 @@ export function createAiChatConfig({ dir, onLog } = {}) {
   }
 
   load();
-  return { publicState, update, secrets, failoverChain, file };
+  return { publicState, publicStateAsync, update, secrets, failoverChain, file };
 }

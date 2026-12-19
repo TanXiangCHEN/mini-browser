@@ -11,7 +11,7 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { createRoundtable } from "./engine.mjs";
+import { createRoundtable, prewarmRoundtableSecrets } from "./engine.mjs";
 import { isStoreBuild } from "../store-mode.mjs";
 
 const REGISTRY = "roundtable-groups.json";
@@ -157,12 +157,13 @@ export function createRoundtableGroups(opts = {}) {
     };
   }
 
-  function makeEngine(group) {
+  function makeEngine(group, warmSecrets = null) {
     const e = createRoundtable({
       ...opts,
       // W6：商店版不启动用户自装的 CLI 智能体；测试可显式传 allowCli 覆盖。
       allowCli: opts.allowCli !== undefined ? opts.allowCli : !isStoreBuild(),
       userDataDir: () => storeDir(group),
+      ...(warmSecrets ? { warmSecrets } : {}),
       emit: (s) => {
         const meta = summaryFromState(s);
         group.memberCount = meta.memberCount;
@@ -193,6 +194,23 @@ export function createRoundtableGroups(opts = {}) {
     if (!group) return null;
     if (!engines.has(group.id)) makeEngine(group);
     return engines.get(group.id);
+  }
+
+  /** 启动预热：先异步解密当前群引用的密钥，再同步建引擎，避免同步 DPAPI 卡住主进程。 */
+  async function prepare() {
+    const group = activeGroup();
+    if (!group || engines.has(group.id)) return;
+    let seed = null;
+    try {
+      const dirPath = storeDir(group);
+      // 存档还没落盘就没有密文引用可预热，直接交给 makeEngine 建库，避免重复打开 SQLite。
+      if (existsSync(join(dirPath, "roundtable.db"))) {
+        seed = await prewarmRoundtableSecrets(dirPath, { onLog });
+      }
+    } catch (e) {
+      onLog("预热项目群密钥失败：" + (e?.message || e));
+    }
+    if (!engines.has(group.id)) makeEngine(group, seed);
   }
 
   /** 路由规则：显式 group > 嘉宾令牌反查 > 当前群 */
@@ -412,6 +430,7 @@ export function createRoundtableGroups(opts = {}) {
 
   return {
     stateForUI,
+    prepare,
     setEnabled,
     setConfig,
     addParticipant,

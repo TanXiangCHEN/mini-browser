@@ -51,13 +51,17 @@ function childRun(tabs) {
       reject(new Error('找不到 Electron 二进制：先 npm i'));
       return;
     }
+    // 宿主环境若残留 ELECTRON_RUN_AS_NODE=1，electron.exe 会以纯 Node 身份运行，
+    // 探针里的 `import { app } from 'electron'` 会直接报「不提供命名导出」。
+    const env = {
+      ...process.env,
+      MB_MEMORY_TABS: String(tabs),
+      MB_MEMORY_ROOT: ROOT,
+      ELECTRON_ENABLE_LOGGING: '0',
+    };
+    delete env.ELECTRON_RUN_AS_NODE;
     const child = spawn(bin, [join(ROOT, 'scripts', 'memory-child.mjs')], {
-      env: {
-        ...process.env,
-        MB_MEMORY_TABS: String(tabs),
-        MB_MEMORY_ROOT: ROOT,
-        ELECTRON_ENABLE_LOGGING: '0',
-      },
+      env,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     let out = '';
@@ -195,6 +199,23 @@ async function main() {
       `[memory] ${tabs} 标签：p50 ${now.p50MB}MB vs 红线 ${tier.redlineMB}MB（基线 ${tier.baselineMB}MB）→ ${bad ? 'FAIL' : 'PASS'}`,
     );
   }
+  // Task 7：休眠后的绝对目标与原「相对基线 +20%」红线并行，不能互相替代。
+  const t7 = budget.task7;
+  if (t7 && tiers['100']) {
+    const p50 = tiers['100'].p50MB;
+    const reduction = (t7.baseline100MB - p50) / t7.baseline100MB;
+    const wakeP95 = Math.max(
+      0,
+      ...samples.filter((s) => s.tabs === 100).map((s) => Number(s.wakeP95Ms) || 0),
+    );
+    const memOk = p50 <= t7.memoryTargetMB && reduction >= t7.reductionTarget;
+    const wakeOk = wakeP95 > 0 && wakeP95 <= t7.wakeP95TargetMs;
+    console.log(
+      `[task7] 100 标签：p50 ${p50}MB（目标 ≤${t7.memoryTargetMB}MB，降幅 ${(reduction * 100).toFixed(1)}%）· 唤醒 P95 ${wakeP95}ms（目标 ≤${t7.wakeP95TargetMs}ms）→ ${memOk && wakeOk ? 'PASS' : 'FAIL'}`,
+    );
+    if (!memOk || !wakeOk) over += 1;
+  }
+
   if (over) {
     console.error(`[memory] ${over} 个档位超出预算`);
     process.exitCode = 1;

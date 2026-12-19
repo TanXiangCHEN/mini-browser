@@ -12,6 +12,7 @@ const ROOT = new URL('../', import.meta.url);
 const read = (name) => readFileSync(new URL(name, ROOT), 'utf8');
 const app = read('app.js');
 const css = read('app.css');
+const workspaceModel = read('app/workspace-model.cjs');
 
 const failures = [];
 let total = 0;
@@ -121,6 +122,80 @@ check('三类条目的动作各自接既有入口', () => {
   if (!block.includes('switchAiConversation(')) throw new Error('conv 未接会话切换');
   if (!block.includes("openDrawer('manager')")) throw new Error('job 未接任务面板');
   if (/automationRun\(/.test(block)) throw new Error('不得在首页一键直跑高危任务');
+  return true;
+});
+
+// ---- V5b：顶栏「研究 / 任务」一级入口 -----------------------------------------
+check('顶栏有研究/任务两条入口，且只开抽屉', () => {
+  if (!/data-start-jump="scholar"[\s\S]{0,120}data-start-jump="manager"/.test(app)) {
+    throw new Error('顶栏缺研究/任务入口');
+  }
+  if (
+    !/page\.querySelectorAll\('\[data-start-jump\]'\)[\s\S]{0,160}openDrawer\(btn\.dataset\.startJump\)/.test(
+      app,
+    )
+  ) {
+    throw new Error('入口未接 openDrawer');
+  }
+  return true;
+});
+
+check('未新增 data-start-view 第四态（守 applyStartView 门禁）', () => {
+  const values = [...app.matchAll(/data-start-view="([a-z]+)"/g)].map((m) => m[1]);
+  const uniq = [...new Set(values)].sort().join(',');
+  if (uniq !== 'ai,browse,workbench') throw new Error('三态取值漂移：' + uniq);
+  return true;
+});
+
+check('入口样式只用 token，且窄屏隐藏', () => {
+  const at = css.indexOf('.start__jump {');
+  if (at < 0) throw new Error('缺 .start__jump 样式');
+  const block = css.slice(at, css.indexOf('.start__mode {', at));
+  if (/font-size:\s*\d/.test(block)) throw new Error('硬编码字号');
+  if (/border-radius:\s*\d/.test(block)) throw new Error('硬编码圆角');
+  if (!block.includes('var(--r-pill)') || !block.includes('var(--fs-xs)')) {
+    throw new Error('未走既有 token');
+  }
+  if (!/@media \(max-width: 900px\)[\s\S]{0,200}\.start__jump \{\s*display: none;/.test(css)) {
+    throw new Error('窄屏未隐藏入口');
+  }
+  return true;
+});
+
+// ---- V5b 后半：最近工作卡的归属标签 -------------------------------------------
+check('会话行带任务分组与工作区名，任务行带来源插件', () => {
+  const body = fnBody('recentWorkRows');
+  if (!body.includes('c.taskGroup')) throw new Error('会话行缺 taskGroup');
+  if (!body.includes('c.workspaceName')) throw new Error('会话行缺 workspaceName');
+  if (!body.includes('j.plugin')) throw new Error('任务行缺 plugin');
+  if (!body.includes('metaLine(')) throw new Error('未走统一拼接');
+  return true;
+});
+
+check('归属标签走 textContent 位，不新增 DOM / 样式', () => {
+  const body = fnBody('recentWorkRows');
+  if (/<span|class=/.test(body)) throw new Error('数据层不该拼 HTML');
+  const render = fnBody('renderRecentWork');
+  const classes = [...render.matchAll(/class="([a-z_][a-z0-9_ -]*)"/g)].map((m) => m[1].trim());
+  for (const c of classes) {
+    if (
+      !/^(lb__recent|lb__rec|lb__empty|lb__empty-mark|lb__empty-copy|lb__empty-hint|rr-main|rr-t|rr-u|rr-time|rr-status|rr-fav)$/.test(
+        c,
+      )
+    ) {
+      throw new Error('出现未登记的新类 ' + c);
+    }
+  }
+  if (css.includes('.rr-work') || css.includes('.lb__work')) throw new Error('不得新增样式');
+  return true;
+});
+
+check('归属标签有截断，防单行溢出', () => {
+  const at = workspaceModel.indexOf('function metaLine(');
+  if (at < 0) throw new Error('缺 metaLine');
+  const block = workspaceModel.slice(at, at + 420);
+  if (!block.includes('slice(0, limit)') || !block.includes("'…'")) throw new Error('缺截断');
+  if (!block.includes('.filter(Boolean)')) throw new Error('缺去空');
   return true;
 });
 

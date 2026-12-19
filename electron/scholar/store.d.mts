@@ -14,6 +14,28 @@ export interface LibraryStore {
   }): any[];
   count(opts?: { query?: string; tag?: string }): number;
   get(id: string): any | null;
+  searchLibrary(opts?: { query?: string; includeNotes?: boolean; limit?: number }): {
+    ok: boolean;
+    code?: string;
+    query: string;
+    includeNotes?: boolean;
+    items: Array<{
+      type: string;
+      kind: string;
+      paperId: string;
+      noteId: string;
+      refId: string;
+      title: string;
+      anchor: string;
+      at: number;
+      snippet: string;
+      score: number;
+      sourceScore: number;
+      why: string[];
+    }>;
+    total: number;
+    engine?: string;
+  };
   add(card: any): { ok: boolean; duplicate?: boolean; paper?: any };
   update(id: string, patch: any): any;
   remove(id: string): any;

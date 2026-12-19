@@ -14,6 +14,7 @@ import { readFileSync, existsSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createConversationStore } from '../electron/aichat/conv-store.mjs';
+import { MAIN_LINE_LIMIT } from './main-line-budget.mjs';
 import { openDatabase } from '../electron/roundtable/sqlite.mjs';
 
 const ROOT = new URL('../', import.meta.url);
@@ -49,7 +50,7 @@ check('不新建 tasks 主表（只有 task_steps 步骤表）', () => {
 });
 check('main.mjs 行数仍在棘轮上限内', () => {
   const lines = main.split('\n').length - (main.endsWith('\n') ? 1 : 0);
-  if (lines >= 6160) throw new Error(`main.mjs ${lines} 行已超限`);
+  if (lines >= MAIN_LINE_LIMIT) throw new Error(`main.mjs ${lines} 行已超限（上限 ${MAIN_LINE_LIMIT}）`);
   return true;
 });
 

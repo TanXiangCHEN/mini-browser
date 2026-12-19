@@ -32,6 +32,17 @@ export function readUiSource(root) {
     readIf('app/ui-pure.cjs'),
     // 快捷键注册表 UMD：源码断言要能看到 combo / RESERVED 定义
     readIf('app/shortcuts-registry.cjs'),
+    // 按需主题：静态检查需要看到注册表、加载器、分组构建器与拆分后的 CSS
+    readIf('app/skins/registry.cjs'),
+    readIf('app/skin-loader.cjs'),
+    readIf('app/skins/skin8.cjs'),
+    readIf('app/skins/skin6.cjs'),
+    readIf('app/skins/ui10.cjs'),
+    readIf('themes/palette.css'),
+    readIf('themes/aurora-page.css'),
+    readIf('themes/skin8.css'),
+    readIf('themes/skin6.css'),
+    readIf('themes/ui10.css'),
   ].join('\n');
 }
 

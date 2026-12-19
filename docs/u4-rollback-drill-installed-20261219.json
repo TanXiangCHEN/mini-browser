@@ -1,0 +1,142 @@
+{
+  "generatedAt": "2026-12-19T06:45:17.275Z",
+  "drillType": "nsis-installed-real-machine",
+  "host": "Windows (本机用户桌面)",
+  "boundary": "真实 NSIS 安装器级回滚演练：静默安装/降级/重装均执行真实安装器，写注册表与快捷方式，并实际启动安装版 GUI 验证；非文件级拷贝模拟。",
+  "installers": {
+    "0.1.219": {
+      "path": "release/MiniBrowser-0.1.219-20261219062350-nsis.exe",
+      "sha256": "aeddb1e4b14e10233295af97b05c9645094f314b25deb9c0860bfbc244b3e793",
+      "size": 186340043
+    },
+    "0.1.215": {
+      "path": "release/MiniBrowser-0.1.215-20261217110711-nsis.exe",
+      "sha256": "e5779e5e7cf0662d784bce20e6c3c4c8374344a94500ba0f057010b760f886bd",
+      "size": 186317424
+    }
+  },
+  "steps": [
+    {
+      "step": "baseline-0.1.219",
+      "ok": true,
+      "version": "0.1.219",
+      "buildSeq": 219,
+      "fileCount": 2508,
+      "keyHashes": {
+        "appJs": "b9d612d34abe873e5acd950d8eaf7e300e9a9eeed5b335b37f5ffd7e06d5eb18",
+        "appCss": "e450ee58919711ece4ac87254e2244077648a278fbe072ec332dcbc026d5e1f9",
+        "index": "d3442d0bf210a0bd38805e846d58c1a9ed76130170a8f142abdd3c87d3ecc814",
+        "checkWorkMode": "987a2e6a9053979fdff6b4526082d4c4ff925a34139e0e862e041075258de2f3",
+        "delegation": "9004c067cc2654333d687a1646926770045a8a570215ae610f8513ced183baaf",
+        "wire": "34f69beb7f2c6167197a280d99b743aa96e0c3a6066ec3bfee415549d0fdee9b"
+      },
+      "registryVersion": "0.1.219"
+    },
+    {
+      "step": "rollback-install-0.1.215",
+      "ok": true,
+      "installerExitCode": 0,
+      "version": "0.1.215",
+      "buildSeq": 215,
+      "fileCount": 2503,
+      "registryVersion": "0.1.215",
+      "matches0_1_215Backup": true,
+      "vsBaseline": {
+        "added": [],
+        "removed": [
+          "electron/perf/startup-budget.mjs",
+          "electron/work/canary.mjs",
+          "electron/work/check-work-mode.mjs",
+          "electron/work/delegation.mjs",
+          "electron/work/process/dependency-mirror.mjs"
+        ],
+        "changed": [
+          "app/skin-loader.cjs",
+          "app/skins/aurora-page.cjs",
+          "app/skins/skin6.cjs",
+          "app/skins/skin8.cjs",
+          "app/skins/ui10.cjs",
+          "app/work-mode-model.cjs",
+          "electron/aichat/wire.mjs",
+          "electron/manager/orchestrator.mjs",
+          "electron/version-meta.json",
+          "electron/work/contracts.mjs",
+          "electron/work/process/registry.mjs",
+          "electron/work/process/tools.mjs",
+          "package.json",
+          "themes/aurora-page.css",
+          "themes/palette.css",
+          "themes/skin6.css",
+          "themes/skin8.css",
+          "themes/ui10.css"
+        ]
+      },
+      "gui": {
+        "windowTitle": "迷你浏览器 · Mini Browser",
+        "responding": true,
+        "engineAppHttp": 200,
+        "engineAppBytes": 46134,
+        "cleanClose": true,
+        "adblockMigrationBackup": "2026-12-19T06-43-44-789Z-v0.1.219.json"
+      }
+    },
+    {
+      "step": "reinstall-0.1.219",
+      "ok": true,
+      "installerExitCode": 0,
+      "version": "0.1.219",
+      "buildSeq": 219,
+      "fileCount": 2508,
+      "registryVersion": "0.1.219",
+      "vsBaseline": {
+        "added": [],
+        "removed": [],
+        "changed": []
+      },
+      "gui": {
+        "windowTitle": "迷你浏览器 · Mini Browser",
+        "responding": true,
+        "engineAppHttp": 200,
+        "engineAppBytes": 46134,
+        "cleanClose": true,
+        "leftoverProcesses": 0,
+        "adblockMigrationBackup": "2026-12-19T06-45-00-131Z-v0.1.215.json"
+      },
+      "workGate": {
+        "check-work-mode": "33/33",
+        "u5:check": "15/15"
+      }
+    }
+  ],
+  "roundTripHashEqual": true,
+  "allPass": true,
+  "userData": {
+    "prefsUnchanged": true,
+    "localStateUnchanged": true,
+    "indexReused": {
+      "documents": 561,
+      "aliases": 574
+    },
+    "adblockBackupsBefore": [
+      "2026-12-16T05-07-43-893Z-v0.1.209.json",
+      "2026-12-16T06-36-53-518Z-v0.1.210.json",
+      "2026-12-17T02-38-46-954Z-v0.1.211.json",
+      "2026-12-17T07-03-17-854Z-v0.1.212.json",
+      "2026-12-17T07-19-14-444Z-v0.1.213.json",
+      "2026-12-17T13-55-18-837Z-v0.1.214.json",
+      "2026-12-19T06-15-32-975Z-v0.1.215.json",
+      "2026-12-19T06-25-53-095Z-v0.1.218.json"
+    ],
+    "adblockBackupsAfter": [
+      "2026-12-16T06-36-53-518Z-v0.1.210.json",
+      "2026-12-17T02-38-46-954Z-v0.1.211.json",
+      "2026-12-17T07-03-17-854Z-v0.1.212.json",
+      "2026-12-17T07-19-14-444Z-v0.1.213.json",
+      "2026-12-17T13-55-18-837Z-v0.1.214.json",
+      "2026-12-19T06-15-32-975Z-v0.1.215.json",
+      "2026-12-19T06-25-53-095Z-v0.1.218.json",
+      "2026-12-19T06-43-44-789Z-v0.1.219.json"
+    ],
+    "note": "agent-bridge.json 哈希变化属预期：每次启动重新生成令牌/端口。"
+  }
+}

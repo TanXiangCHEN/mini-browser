@@ -14,6 +14,8 @@
  *
  * 安全：Authorization 头由调用方传入；本模块不持久化任何内容；AbortSignal 可随时中断。
  */
+import { buildChatRequest } from "./request-shape.mjs";
+import { withReasoningCapability } from "./reasoning.mjs";
 
 const HTTP_TIMEOUT_MS = 120_000;
 const MAX_SSE_LINE = 1_000_000; // 防御异常端点刷超长行
@@ -26,6 +28,8 @@ const MAX_SSE_LINE = 1_000_000; // 防御异常端点刷超长行
 const DEFAULT_RETRY_MAX = 3; // 最多重试次数（不含首次请求）
 const RETRY_BASE_MS = 1_200; // 首次等待，之后指数翻倍
 const RETRY_MAX_DELAY_MS = 8_000;
+const RETRY_AFTER_MAX_MS = 60_000;
+const RETRY_AFTER_MAX_WAIT_MS = 15_000;
 
 /** 从错误详情里抽智谱错误码（如 1305），没有则返回空串 */
 export function errorCodeOf(detail) {
@@ -67,6 +71,37 @@ export function retryDelayMs(attempt, seed = 0.5) {
   const capped = Math.min(raw, RETRY_MAX_DELAY_MS);
   const jitter = 0.75 + Math.min(1, Math.max(0, seed)) * 0.5; // 0.75~1.25
   return Math.round(capped * jitter);
+}
+
+/** Parse standard Retry-After and common rate-limit reset hints. */
+export function retryAfterMsOf(headers, detail = "", now = Date.now()) {
+  const get = (name) => {
+    try {
+      return typeof headers?.get === "function" ? headers.get(name) : "";
+    } catch {
+      return "";
+    }
+  };
+  for (const name of ["retry-after", "x-ratelimit-reset-requests", "x-ratelimit-reset-tokens"]) {
+    const raw = String(get(name) || "").trim();
+    if (!raw) continue;
+    if (/^\d+(?:\.\d+)?$/.test(raw)) {
+      return Math.min(RETRY_AFTER_MAX_MS, Math.max(0, Math.ceil(Number(raw) * 1000)));
+    }
+    const ms = /^(\d+(?:\.\d+)?)ms$/i.exec(raw);
+    if (ms) return Math.min(RETRY_AFTER_MAX_MS, Math.max(0, Math.ceil(Number(ms[1]))));
+    const seconds = /^(\d+(?:\.\d+)?)s$/i.exec(raw);
+    if (seconds)
+      return Math.min(RETRY_AFTER_MAX_MS, Math.max(0, Math.ceil(Number(seconds[1]) * 1000)));
+    const at = Date.parse(raw);
+    if (Number.isFinite(at)) return Math.min(RETRY_AFTER_MAX_MS, Math.max(0, at - now));
+  }
+  const hinted = /(?:retry|reset)[^\d]{0,20}(\d+(?:\.\d+)?)\s*(ms|s)?/i.exec(String(detail || ""));
+  if (hinted) {
+    const amount = Number(hinted[1]) * (String(hinted[2] || "s").toLowerCase() === "ms" ? 1 : 1000);
+    return Math.min(RETRY_AFTER_MAX_MS, Math.max(0, Math.ceil(amount)));
+  }
+  return 0;
 }
 
 /**
@@ -143,10 +178,7 @@ export function reasoningDeltaOf(json) {
   if (!json || typeof json !== "object") return "";
   const d = json.choices?.[0]?.delta ?? {};
   return String(
-    d.reasoning_content ??
-      d.reasoning ??
-      json.choices?.[0]?.message?.reasoning_content ??
-      "",
+    d.reasoning_content ?? d.reasoning ?? json.choices?.[0]?.message?.reasoning_content ?? "",
   );
 }
 
@@ -213,19 +245,19 @@ export function chatCompletionsUrl(endpoint) {
  */
 export async function chatCompletion(p, { onDelta, onRetry, onUsage, onReasoning } = {}) {
   const url = chatCompletionsUrl(p.endpoint);
-  const body = {
+  // 请求 usage：OpenAI 兼容端点在流末尾回 token 计数（不认识的字段端点会忽略，
+  // 不会导致请求失败）。仅在调用方要统计时附加，避免给老端点增加无谓字段。
+  const body = buildChatRequest({
     model: p.model,
     messages: p.messages,
     stream: true,
     temperature: p.temperature ?? 0.7,
-  };
-  // 请求 usage：OpenAI 兼容端点在流末尾回 token 计数（不认识的字段端点会忽略，
-  // 不会导致请求失败）。仅在调用方要统计时附加，避免给老端点增加无谓字段。
-  if (typeof onUsage === "function") body.stream_options = { include_usage: true };
-  if (Array.isArray(p.tools) && p.tools.length) {
-    body.tools = p.tools;
-    body.tool_choice = "auto";
-  }
+    includeUsage: typeof onUsage === "function",
+    tools: p.tools,
+    capability: p.capability,
+    reasoning: p.reasoning,
+    reasoningLevel: p.reasoningLevel,
+  });
 
   const ctrl = new AbortController();
   const outer = p.signal;
@@ -272,24 +304,44 @@ export async function chatCompletion(p, { onDelta, onRetry, onUsage, onReasoning
 
       const detail = (await res.text().catch(() => "")).slice(0, 300);
       const kind = rateLimitKind(res.status, detail);
+      const retryAfterMs = retryAfterMsOf(res.headers, detail);
       if (kind.kind === "retry" && attempt < retryMax && !ctrl.signal.aborted) {
-        const waitMs =
+        const backoffMs =
           retryBaseMs === 0
             ? 0
             : retryDelayMs(attempt + 1, retrySeed) * (retryBaseMs / RETRY_BASE_MS);
+        if (retryAfterMs > RETRY_AFTER_MAX_WAIT_MS) {
+          const limited = taggedError(
+            failoverCodeFor(res.status, kind),
+            classifyHttpError(res.status, detail, kind),
+          );
+          limited.retryAfterMs = retryAfterMs;
+          limited.status = res.status;
+          throw limited;
+        }
+        const waitMs = Math.max(backoffMs, retryAfterMs);
         if (onRetry) {
           try {
-            onRetry({ attempt: attempt + 1, max: retryMax, waitMs, code: kind.code });
+            onRetry({
+              attempt: attempt + 1,
+              max: retryMax,
+              waitMs,
+              code: kind.code,
+              retryAfterMs,
+            });
           } catch {}
         }
         await sleep(waitMs, ctrl.signal);
         if (outer?.aborted) throw taggedError("ABORTED", "已停止");
         continue;
       }
-      throw taggedError(
+      const limited = taggedError(
         failoverCodeFor(res.status, kind),
         classifyHttpError(res.status, detail, kind),
       );
+      limited.retryAfterMs = retryAfterMs || (res.status === 429 ? 30_000 : 0);
+      limited.status = res.status;
+      throw limited;
     }
 
     const contentType = String(res.headers.get("content-type") || "");
@@ -404,23 +456,50 @@ export async function chatCompletion(p, { onDelta, onRetry, onUsage, onReasoning
  * @param {object} opts 同 chatCompletion，另加 onFailover(info) 切换事件。
  */
 export async function chatCompletionWithFailover(p, opts = {}) {
-  const chain = Array.isArray(p?.chain) ? p.chain.filter((c) => c && c.endpoint && c.model) : [];
-  if (chain.length <= 1) {
-    const only = chain[0] || p;
+  const indexedChain = Array.isArray(p?.chain)
+    ? p.chain
+        .map((cand, index) => ({ cand, index }))
+        .filter((entry) => entry.cand && entry.cand.endpoint && entry.cand.model)
+    : [];
+  const requiresToolCalling = p?.requiresToolCalling === true;
+  const compatible = indexedChain.filter(
+    ({ cand }) => !requiresToolCalling || cand.capability?.toolCalling !== false,
+  );
+  if (requiresToolCalling && compatible.length === 0) {
+    throw taggedError("TOOL_CALLING_UNAVAILABLE", "当前模型连接没有声明工具调用能力");
+  }
+  if (indexedChain.length <= 1) {
+    const only = indexedChain[0]?.cand || p;
+    const capability = only.capability || p.capability;
+    const reasoning =
+      p?.reasoning && capability ? withReasoningCapability(p.reasoning, capability) : p.reasoning;
     return chatCompletion(
-      { ...p, endpoint: only.endpoint, apiKey: only.apiKey, model: only.model },
+      {
+        ...p,
+        endpoint: only.endpoint,
+        apiKey: only.apiKey,
+        model: only.model,
+        capability: only.capability || p.capability,
+        reasoning,
+      },
       opts,
     );
   }
 
   const { onDelta, onFailover, ...restOpts } = opts;
-  const n = chain.length;
+  const n = indexedChain.length;
   const start = Math.max(0, Math.min(n - 1, Number(p.startIndex) || 0));
   // P2-A：冷却档跳过，但保留其在原链中的下标，持久化的 startIndex 才不会错位。
-  const slots = chain.map((c, idx) => ({ cand: c, idx }));
+  const slots = compatible.map(({ cand, index }) => ({ cand, idx: index }));
   const ready = slots.filter((s) => !s.cand.cooling);
   const pool = ready.length ? ready : slots; // 全冷却 fail-open
-  const pos = Math.max(0, Math.min(pool.length - 1, pool.findIndex((s) => s.idx === start)));
+  const pos = Math.max(
+    0,
+    Math.min(
+      pool.length - 1,
+      pool.findIndex((s) => s.idx === start),
+    ),
+  );
   // 旋转：上次成功档排第一，其余按原顺序兜底，保证每档一轮且只一轮
   const order = [...pool.slice(pos), ...pool.slice(0, pos)];
 
@@ -430,6 +509,11 @@ export async function chatCompletionWithFailover(p, opts = {}) {
     const realIndex = order[i].idx;
     let emitted = false;
     try {
+      const candidateCapability = cand.capability || p.capability;
+      const reasoning =
+        p?.reasoning && candidateCapability
+          ? withReasoningCapability(p.reasoning, candidateCapability)
+          : p.reasoning;
       const r = await chatCompletion(
         {
           ...p,
@@ -438,6 +522,8 @@ export async function chatCompletionWithFailover(p, opts = {}) {
           model: cand.model,
           chain: undefined,
           startIndex: undefined,
+          capability: cand.capability || p.capability,
+          reasoning,
         },
         {
           ...restOpts,
@@ -463,7 +549,7 @@ export async function chatCompletionWithFailover(p, opts = {}) {
           onFailover({
             type: "switched",
             from: cand.label || cand.id || "#" + i,
-            to: next.label || next.id || "#" + (i + 1),
+            to: next.cand.label || next.cand.id || "#" + (i + 1),
             reason: verdict.code,
           });
         } catch {}

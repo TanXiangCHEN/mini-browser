@@ -20,7 +20,7 @@ export async function translateStandaloneE2E({ app, win, p1, ensureView, wcOf, w
     await waitUiReady(win);
     const ui = win.webContents;
 
-    const cfg = await ui.executeJavaScript("window.omnibox.translateGet()");
+    const cfg = await ui.executeJavaScript("window.omni.translateGet()");
     check(
       "默认完全离线（端点待命但不启用）",
       !!cfg && cfg.offlineOnly === true && cfg.mode === "off" && cfg.pageTranslateEnabled === false,
@@ -33,10 +33,10 @@ export async function translateStandaloneE2E({ app, win, p1, ensureView, wcOf, w
       shown,
     );
 
-    const set = await ui.executeJavaScript("window.omnibox.translateSet({ mode: 'builtin' })");
+    const set = await ui.executeJavaScript("window.omni.translateSet({ mode: 'builtin' })");
     check("一键启用内置端点", !!set && set.ok === true, `mode=${set?.config?.mode}`);
 
-    const test = await ui.executeJavaScript("window.omnibox.translateTest()");
+    const test = await ui.executeJavaScript("window.omni.translateTest()");
     check(
       "连通性测试（IPC → 端点 → 离线词典）",
       !!test && test.ok === true && !!test.sample,
@@ -75,7 +75,7 @@ export async function translateStandaloneE2E({ app, win, p1, ensureView, wcOf, w
       String(raw).slice(0, 60),
     );
 
-    const off = await ui.executeJavaScript("window.omnibox.translateSet({ mode: 'off' })");
+    const off = await ui.executeJavaScript("window.omni.translateSet({ mode: 'off' })");
     check(
       "随时切回完全离线",
       !!off && off.ok === true && off.config.offlineOnly === true,

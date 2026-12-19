@@ -64,8 +64,20 @@ const STEPS = [
   },
   // 最近工作卡：只读聚合三源、就地 patch、不进骨架缓存（V2a 契约）
   { name: 'recent:work:check', label: '起始页最近工作卡（只读聚合 + 不重建）', slow: false },
+  // 本地搜索优先：层 1 零 IPC、层 2 复用既有通道、先本地再远程、提交零改动（V5a 契约）
+  { name: 'local:first:check', label: '起始页本地搜索优先（两源 + 两通道）', slow: false },
+  // AI 侧栏三态 + 多页对比（V5c 契约：不占用 data-ai-state、复用既有发送）
+  { name: 'ai:side:check', label: 'AI 侧栏三态与多页对比（V5c 契约）', slow: false },
+  // 工作区聚合视图：第三视图 + 只读五桶，零新 IPC（V5d 契约）
+  { name: 'ws:view:check', label: '工作区聚合视图（只读五桶）', slow: false },
+  { name: 'app:line:check', label: '渲染层 app.js 行数棘轮', slow: false },
+  { name: 'skins:check', label: '29 套主题按需加载', slow: false },
   // 页面状态标签 + 自动分组建议（V2b 契约）
-  { name: 'page:status:check', label: '页面状态与自动分组建议（不迁移 + 确认后建组）', slow: false },
+  {
+    name: 'page:status:check',
+    label: '页面状态与自动分组建议（不迁移 + 确认后建组）',
+    slow: false,
+  },
   // V3 隐私三栏 + 动效三档 + 双态（零 fetch / 零新 rAF / 不进签名）
   { name: 'v3:ui:check', label: 'V3 隐私三栏与动效档位（零 fetch / 不进签名）', slow: false },
   // V4 Task 数据模型（方案 C：复用会话 + task_steps，零新域 / 零 main 接线）
@@ -73,6 +85,8 @@ const STEPS = [
   // V5a 跨源搜索：渲染层直筛历史/书签，复用文献与 AI 搜索，笔记与主进程零改动
   { name: 'v5a:search:check', label: 'V5a 跨源搜索合流（零新 IPC / 超时降级）', slow: false },
   { name: 'v5a:ui:check', label: 'V5a 跨源搜索真机 UI（合流 / 页签 / 降级）', slow: false },
+  { name: 'a11y:check', label: '导航收敛与可访问性契约', slow: false },
+  { name: 'a11y:ui:check', label: '可访问性真机 UI（焦点 / 键盘 / 确认卡）', slow: true },
   { name: 'engine:check', label: '装机版引擎预编译产物', slow: false },
   { name: 'update:check', label: '自动更新闭环产物', slow: false },
   { name: 'update:channel:check', label: '更新通道去绝对路径', slow: false },
@@ -138,10 +152,26 @@ const STEPS = [
   { name: 'creed:hardgate:check', label: '准则硬闸与终检不谎报', slow: false },
   // 内置 AI 对话：端点校验 / SSE 与工具循环 / 密钥不落盘 / 接线与 CSP
   { name: 'aichat:check', label: '内置 AI 对话与工作模式', slow: false },
+  // 工作模式 V2：配置 / 路径 / 权限 / 工具契约；三个能力开关默认关闭
+  { name: 'work:p0:check', label: '工作模式 P0 契约与权限底座', slow: false },
+  // P1 工作运行时：工具目录 / 注册表 / 审批 / 持久化 / Session 双路径
+  { name: 'work:p1:check', label: '工作模式 P1 统一运行时', slow: false },
+  // P2 工作区 / 补丁事务 / 进程护栏 / 投影与兼容面
+  { name: 'work:p2:check', label: '工作模式 P2 工作区、补丁与进程门禁', slow: false },
+  // P3 AppContainer + Job Object：协议、负向隔离与树终止（无宿主时 SKIP 78）
+  { name: 'work:p3:check', label: '工作模式 P3 原生沙箱门禁', slow: false },
+  // P4 语义桌面：每运行引用 / 写后验证 / 人工接管 / 全局急停
+  { name: 'work:p4:check', label: '工作模式 P4 语义桌面包络', slow: false },
+  // P5 推理档位：保守能力声明 / 请求体白名单 / 运行预算与故障切换
+  { name: 'work:p5:check', label: '工作模式 P5 推理能力适配', slow: false },
   // 阶段1 资产索引：跨对话只读投影，正文/路径/令牌不外泄（纯函数，零模型零网络）
   { name: 'assets:check', label: '我的内容 · 资产索引投影边界', slow: false },
   // 阶段2 常驻工具架：妙招 / 技能 / 用量的露出层，只复用既有能力，不新增通道
   { name: 'toolrail:check', label: '侧栏常驻工具架与用量卡', slow: false },
+  // P0 网页截图 → 3D 面板：几何/GLB/OBJ/路径越界/零出网/接线（纯 Node，零网络）
+  { name: 'model3d:check', label: '网页截图导出 3D 模型 P0', slow: false },
+  // P2 网页真实 3D 模型抓取：候选观察/meshopt 解码/OBJ 转换/路径安全（纯 Node，下载用 mock）
+  { name: 'model3d:capture:check', label: '网页真实 3D 模型抓取 P2', slow: false },
   // P2-C 对话行为回归卷：92 个确定性场景（零模型 / 零网络），锁住去重、预算、
   // 计划、风险闸、暂停续跑与档位持久化的工程链路；约 2 秒，纳入 fast 门禁。
   { name: 'eval:chat:gate', label: '对话行为评测（P2-C）', slow: false },
@@ -317,18 +347,18 @@ const passed = rows.filter((r) => r.ok);
 console.log('');
 console.log(
   `[verify] ${passed.length}/${rows.length} 通过` +
-    (skipped.length ? ` · ${skipped.length} 跳过（缺产物）` : '') +
+    (skipped.length ? ` · ${skipped.length} 跳过（环境前提缺失）` : '') +
     ` · 总耗时 ${((Date.now() - t0) / 1000).toFixed(1)}s`,
 );
 if (skipped.length) {
-  console.log(`[verify] 跳过项：${skipped.map((s) => s.name).join(', ')}（需先 npm run build）`);
+  console.log(`[verify] 跳过项：${skipped.map((s) => s.name).join(', ')}（具体原因见各项 SKIP 说明）`);
 }
 if (failed.length) {
   console.log(`[verify] 失败项：${failed.map((f) => f.name).join(', ')}`);
   process.exitCode = 1;
 } else if (skipped.length) {
   // 有跳过就不能喊「全通过」——这正是本项目反复强调的「别把没验的说成验过」
-  console.log('[verify] ALL_PASS_WITH_SKIPS · 在场项全通过；跳过项未被验证（未打包或产物缺失）');
+  console.log('[verify] ALL_PASS_WITH_SKIPS · 在场项全通过；跳过项未被验证（环境前提缺失）');
 } else {
   console.log('[verify] ALL_GREEN · 源码与配置自检全通过（未打包、未安装）');
 }

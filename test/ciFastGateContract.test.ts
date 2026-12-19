@@ -106,9 +106,11 @@ describe('verify-all 三态判定', () => {
     expect(VERIFY).toMatch(/else if \(skipped\.length\)/);
   });
 
-  it('汇总里单独报出跳过项与通过数', () => {
+  it('汇总里单独报出跳过项与通过数，且要求打印真实跳过原因', () => {
     expect(VERIFY).toContain('跳过项：');
-    expect(VERIFY).toContain('需先 npm run build');
+    expect(VERIFY).toContain('具体原因见各项 SKIP 说明');
+    // 跳过原因不能写死成「缺产物 / 需先 build」——环境前提缺失也可能 SKIP
+    expect(VERIFY).not.toContain('需先 npm run build');
   });
 });
 

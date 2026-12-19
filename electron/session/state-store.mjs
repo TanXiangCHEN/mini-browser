@@ -13,6 +13,8 @@ export function createStateStore({ fs, userDataDir, normalizeHosts, mergeHosts, 
   const PROXY_FILE = join(userDataDir, "proxy.json");
   /** 使用者自行维护的分流域名（相对内置清单「追加」，不覆盖） */
   const HOSTS_FILE = join(userDataDir, "proxy-hosts.json");
+  /** 自动代理开关与目标域名（只存配置，不存凭据、不内置任何代理服务） */
+  const AUTO_PROXY_FILE = join(userDataDir, "proxy-auto.json");
 
   function readProxySetting() {
     try {
@@ -27,6 +29,37 @@ export function createStateStore({ fs, userDataDir, normalizeHosts, mergeHosts, 
   function writeProxySetting(proxyUrl) {
     try {
       fs.writeFileSync(PROXY_FILE, JSON.stringify({ proxyUrl: proxyUrl || "" }), "utf8");
+    } catch {
+      // 写失败不影响当前会话
+    }
+  }
+
+  function readAutoProxy() {
+    try {
+      const obj = JSON.parse(fs.readFileSync(AUTO_PROXY_FILE, "utf8"));
+      return {
+        enabled: obj?.enabled === true,
+        target: typeof obj?.target === "string" ? obj.target : "",
+        proxyUrl: typeof obj?.proxyUrl === "string" ? obj.proxyUrl : "",
+        lastGoodAt: typeof obj?.lastGoodAt === "number" ? obj.lastGoodAt : 0,
+      };
+    } catch {
+      return { enabled: false, target: "", proxyUrl: "", lastGoodAt: 0 };
+    }
+  }
+
+  function writeAutoProxy(config) {
+    const value = {
+      enabled: config?.enabled === true,
+      target: typeof config?.target === "string" ? config.target.slice(0, 200) : "",
+      proxyUrl: typeof config?.proxyUrl === "string" ? config.proxyUrl.slice(0, 300) : "",
+      lastGoodAt:
+        typeof config?.lastGoodAt === "number" && Number.isFinite(config.lastGoodAt)
+          ? config.lastGoodAt
+          : 0,
+    };
+    try {
+      fs.writeFileSync(AUTO_PROXY_FILE, JSON.stringify(value, null, 2), "utf8");
     } catch {
       // 写失败不影响当前会话
     }
@@ -122,6 +155,8 @@ export function createStateStore({ fs, userDataDir, normalizeHosts, mergeHosts, 
     writeProxySetting,
     readExtraHosts,
     writeExtraHosts,
+    readAutoProxy,
+    writeAutoProxy,
     effectiveHosts,
     readWindowState,
     saveWindowState,

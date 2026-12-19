@@ -71,6 +71,7 @@ async function main() {
       'explorer',
       'notepad',
       'result',
+      'semantic',
       'status',
       'windows',
     ]);

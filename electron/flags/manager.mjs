@@ -51,6 +51,55 @@ export const FLAG_DEFINITIONS = [
     group: "稳定性",
     description: "扩展崩溃诊断字段（急停位，默认关闭）",
   },
+  {
+    key: "agent.workRuntimeV2",
+    rollout: 0,
+    stage: "off",
+    group: "AI",
+    description: "统一工作运行时；P0 仅建立契约，默认关闭",
+  },
+  {
+    key: "agent.desktopSemanticTools",
+    rollout: 0,
+    stage: "off",
+    group: "AI",
+    description: "桌面语义工具；仅在用户开启桌面权限后挂载",
+  },
+  {
+    key: "agent.nativeSandbox",
+    rollout: 0,
+    stage: "off",
+    group: "AI",
+    description: "Windows 原生沙箱宿主；握手和负向测试通过后才可启用",
+  },
+  {
+    key: "agent.reasoningControls",
+    rollout: 0,
+    stage: "off",
+    group: "AI",
+    description: "推理档位、原生适配器与 Agent 运行预算；未声明能力时只调整本机强度",
+  },
+  {
+    key: "agent.workspaceToolsV2",
+    rollout: 0,
+    stage: "off",
+    group: "AI",
+    description: "工作区 glob、grep、按行读取与项目上下文工具",
+  },
+  {
+    key: "agent.patchTransactionsV2",
+    rollout: 0,
+    stage: "off",
+    group: "AI",
+    description: "多文件原子补丁、冲突检测与运行级回滚",
+  },
+  {
+    key: "agent.processTools",
+    rollout: 0,
+    stage: "off",
+    group: "AI",
+    description: "受控 argv 进程执行与项目验证；P2 不宣称系统级沙箱",
+  },
 ];
 
 const clampRollout = (value) => {

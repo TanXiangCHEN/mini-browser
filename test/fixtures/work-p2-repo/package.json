@@ -1,0 +1,9 @@
+{
+  "name": "mini-browser-work-p2-fixture",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "node --check src/math.mjs && node --check src/message.mjs",
+    "test": "node test/math.test.mjs"
+  }
+}

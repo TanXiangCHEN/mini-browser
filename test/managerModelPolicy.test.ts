@@ -1,9 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import {
-  rankChain,
-  resolvePolicy,
-  publicPolicies,
-} from '../electron/manager/model-policy.mjs';
+import { rankChain, resolvePolicy, publicPolicies } from '../electron/manager/model-policy.mjs';
 
 const chain = [
   { id: 'pro', model: 'opus-4', endpoint: 'https://api.example.com', apiKey: 'sk-secret' },
@@ -40,7 +36,10 @@ describe('第二期·省钱优先 / 效率优先模型策略', () => {
   });
 
   it('未知模型稳定保持原顺序，不猜造价格', () => {
-    const unknown = [{ id: 'a', model: 'my-private-llm' }, { id: 'b', model: 'another-one' }];
+    const unknown = [
+      { id: 'a', model: 'my-private-llm' },
+      { id: 'b', model: 'another-one' },
+    ];
     expect(rankChain(unknown, 'cost').map((c) => c.id)).toEqual(['a', 'b']);
   });
 
@@ -49,5 +48,15 @@ describe('第二期·省钱优先 / 效率优先模型策略', () => {
     const pub = publicPolicies();
     expect(pub.map((p) => p.id)).toEqual(['cost', 'speed']);
     expect(JSON.stringify(pub)).not.toContain('apiKey');
+  });
+
+  it('推理档位参与路由但不改写原链', () => {
+    const models = [
+      { id: 'capable', model: 'claude-opus-4' },
+      { id: 'fast', model: 'qwen-turbo' },
+    ];
+    expect(rankChain(models, 'cost', 'execute', 'deep')[0].id).toBe('capable');
+    expect(rankChain(models, 'cost', 'execute', 'fast')[0].id).toBe('fast');
+    expect(models.map((item) => item.id)).toEqual(['capable', 'fast']);
   });
 });

@@ -34,6 +34,7 @@ export function sanitizeDesktopState(s = {}) {
     enabled: !!s.enabled,
     halted: !!s.halted,
     queueLength: Number(s.queueLength) || 0,
+    semanticActive: Number(s.semanticActive) || 0,
     requireConfirm: !!s.requireConfirm,
     current: s.current ? { action: s.current.action, app: s.current.app } : null,
     pending: s.pending
@@ -154,6 +155,32 @@ export function createDesktopAgent(deps = {}) {
     /** 只读：桌面模式状态与允许清单（不含路径、令牌、审计文件）。 */
     status() {
       return { ok: true, action: "desktop.status", desktop: state() };
+    },
+
+    /** Semantic P4 entry: execution only; enable/approve/stop remain trusted-UI-only. */
+    async semantic(task = {}) {
+      const s = controller.snapshot();
+      if (!s.enabled || s.halted) {
+        return { ok: false, action: "desktop.semantic", error: unavailable(), desktop: state() };
+      }
+      if (typeof controller.runSemantic !== "function") {
+        return {
+          ok: false,
+          action: "desktop.semantic",
+          error: "语义桌面桥不可用",
+          desktop: state(),
+        };
+      }
+      try {
+        return await controller.runSemantic({ ...task, actor: "agent" });
+      } catch (error) {
+        return {
+          ok: false,
+          action: "desktop.semantic",
+          error: String(error?.message || error),
+          desktop: state(),
+        };
+      }
     },
 
     /** 只读：已授权窗口的数量与类名分布，不返回标题正文。 */

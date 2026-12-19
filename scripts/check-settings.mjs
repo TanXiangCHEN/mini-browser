@@ -234,7 +234,7 @@ check(has('function showUpdateDialog(info, opts = {})'), '自检更新弹窗渲�
 check(has('function scheduleStartupUpdateCheck(delay = 3500)'), '启动自检更新调度存在');
 check(has('mini-browser.update.skip.v1'), '「跳过此版本」本地标记键存在');
 check(has('id="updateSkipRow"') && has('id="updateResumeBtn"'), '设置面板提供跳过提醒的恢复入口');
-check(has('window.omnibox.selftest'), '自检 / E2E 环境跳过启动更新弹窗');
+check(has('omni.selftest'), '自检 / E2E 环境跳过启动更新弹窗');
 check(has('.update-modal'), '自检更新弹窗样式已定义');
 check(has('function runManualUpdateSelfCheck()'), '手动自检（设置按钮）复用同一弹窗');
 check(has('modalCloseHook'), 'Esc / 遮罩关闭会触发弹窗收尾钩子');

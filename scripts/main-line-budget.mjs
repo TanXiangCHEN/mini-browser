@@ -25,6 +25,17 @@
  * A1 匿名使用统计薄接线（import + setup 调用 + 注释）+3 行 → 实测 6075，
  * 预算仍 85，上限同步上移到 6160（= 6075 + 85）——棘轮等式要求「上限 = 实测 + 预算」，
  * 所以接线增加时上限必须跟着走，预算本身只降不升。
+ * Task 7 多标签休眠接线（import + 压力/上限配置 + 候选投影 + 保存恢复 + 置顶同步）
+ * → 实测 6129，预算仍 85，上限同步上移到 6214（= 6129 + 85）。
+ * Task 9 显式标签正文读取接线（reader:tab-context + 无痕拒绝）+13 行 → 实测 6142，
+ * 预算仍 85，上限同步上移到 6227（= 6142 + 85）。
+ * P3/P4 Codex 式工作模式薄接线（语义桌面桥、急停注册/释放、运行时依赖注入）+16 行
+ * → 实测 6158，预算仍 85，上限同步上移到 6243（= 6158 + 85）。
+ * 自动代理薄接线（import + 控制器实例化 + proxy:get/set 分支 + 启动恢复）+17 行
+ * → 实测 6175，预算下调至 68，上限仍 6243（= 6175 + 68）。
+ * P2 网页真实 3D 模型抓取薄接线（model3d sightings import + 单例/观察函数 +
+ * modelCapture 注入：候选列表 + 会话下载）+25 行 → 实测 6200，预算仍 68，
+ * 上限同步上移到 6268（= 6200 + 68）；预算只降不升的纪律不变。
  *
  * 详见 MiniBrowser-方向决策-主进程行数契约S0-1-20261201.md。
  * 禁止在测试或门禁脚本里再硬编码 6400 / 6500。
@@ -32,8 +43,9 @@
 
 export const MAIN_LINE_BASELINE = 6400;
 export const MAIN_LINE_AUTHORIZED = 6500;
-export const MAIN_LINE_LIMIT = 6160;
-export const S_LINE_WIRING_BUDGET = 85;
+export const MAIN_LINE_LIMIT = 6268;
+// P2 网页 3D 抓取薄接线后实测 6200，上限 = 6200 + 68 = 6268；预算仍 68，只降不升。
+export const S_LINE_WIRING_BUDGET = 68;
 
 export const S_LINE_ALLOCATION = Object.freeze({
   S0: 20,

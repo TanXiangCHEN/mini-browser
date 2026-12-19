@@ -188,7 +188,7 @@ async function main() {
   // ② 通过真实 IPC 提交写操作（等价外部 AI/面板发起），再点真实的「确认执行」按钮
   // desktop:run 现在返回状态快照；pending 在快照里，不在"操作结果"里。
   const submitted = await win.webContents.executeJavaScript(
-    "window.omnibox.desktopRun({ action: 'notepad.demo', text: 'D06 真实面板实录' })",
+    "window.omni.desktopRun({ action: 'notepad.demo', text: 'D06 真实面板实录' })",
   );
   const pendingIdFromState = submitted?.pending?.id ?? null;
   log(

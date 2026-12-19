@@ -52,8 +52,6 @@ async function main() {
     failedReq.push({ errorCode, errorDesc, url: String(validatedURL).slice(0, 200) });
   });
 
-  let statusCode = null;
-  wc.on('did-navigate', () => { statusCode = statusCode; });
   wc.on('did-navigate-in-page', () => {});
   wc.on('response-details', () => {});
 
@@ -87,7 +85,9 @@ async function main() {
   evidence.failedLoads = failedReq.slice(0, 10);
 
   // 页面特征：阿里云首页关键文案/节点
-  const features = await wc.executeJavaScript(`(() => {
+  const features = await wc
+    .executeJavaScript(
+      `(() => {
     const t = document.body?.innerText || '';
     return {
       hasAliyunWord: /阿里云|Alibaba Cloud/.test(t),
@@ -97,7 +97,9 @@ async function main() {
       imgCount: document.querySelectorAll('img').length,
       titleTag: document.title,
     };
-  })()`).catch(() => ({}));
+  })()`,
+    )
+    .catch(() => ({}));
   evidence.features = features;
 
   // 判定：区分「首页」与「被重定向到登录页」两种正常形态。
@@ -133,7 +135,10 @@ async function main() {
 app.whenReady().then(() => {
   main().catch((e) => {
     console.error('[aliyun-probe] 失败：' + (e?.stack || e));
-    fs.writeFileSync(EV, JSON.stringify({ ...evidence, fatal: String(e?.stack || e), allPass: false }, null, 2));
+    fs.writeFileSync(
+      EV,
+      JSON.stringify({ ...evidence, fatal: String(e?.stack || e), allPass: false }, null, 2),
+    );
     app.quit();
     process.exitCode = 1;
   });

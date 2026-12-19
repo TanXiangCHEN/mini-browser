@@ -1,72 +1,183 @@
 {
-  "generatedAt": "2026-12-14T14:57:27.047Z",
+  "generatedAt": "2026-12-16T04:01:14.207Z",
   "electron": "45.3.2",
   "fixture": "perf/memory-fixture.html",
-  "runsPerTier": 1,
+  "runsPerTier": 2,
   "tiers": {
     "10": {
-      "p50MB": 1225,
+      "p50MB": 1255,
       "samples": [
-        1225
+        1256,
+        1253
       ],
-      "n": 1
+      "n": 2
     },
     "50": {
-      "p50MB": 4916,
+      "p50MB": 2597,
       "samples": [
-        4916
+        2595,
+        2599
       ],
-      "n": 1
+      "n": 2
     },
     "100": {
-      "p50MB": 9514,
+      "p50MB": 2625,
       "samples": [
-        9514
+        2623,
+        2627
       ],
-      "n": 1
+      "n": 2
     }
   },
   "raw": [
     {
       "tabs": 10,
+      "maxLiveTabs": 24,
+      "liveTabs": 10,
+      "hibernatedTabs": 0,
+      "wakeP95Ms": 0,
+      "wakeSamples": [],
       "processes": 14,
-      "totalMB": 1225,
-      "peakProcessMB": 120,
+      "totalMB": 1256,
+      "peakProcessMB": 124,
       "byTypeMB": {
-        "Browser": 104,
-        "GPU": 108,
-        "Utility": 48,
-        "Tab": 965
+        "Browser": 114,
+        "GPU": 111,
+        "Utility": 50,
+        "Tab": 981
       },
-      "at": "2026-12-14T14:57:06.176Z",
+      "at": "2026-12-16T04:00:21.512Z",
+      "electron": "45.3.2"
+    },
+    {
+      "tabs": 10,
+      "maxLiveTabs": 24,
+      "liveTabs": 10,
+      "hibernatedTabs": 0,
+      "wakeP95Ms": 0,
+      "wakeSamples": [],
+      "processes": 14,
+      "totalMB": 1253,
+      "peakProcessMB": 125,
+      "byTypeMB": {
+        "Browser": 114,
+        "GPU": 110,
+        "Utility": 50,
+        "Tab": 979
+      },
+      "at": "2026-12-16T04:00:24.486Z",
       "electron": "45.3.2"
     },
     {
       "tabs": 50,
-      "processes": 54,
-      "totalMB": 4916,
-      "peakProcessMB": 141,
+      "maxLiveTabs": 24,
+      "liveTabs": 32,
+      "hibernatedTabs": 26,
+      "wakeP95Ms": 137,
+      "wakeSamples": [
+        137,
+        131,
+        131,
+        135,
+        135,
+        131,
+        122,
+        134
+      ],
+      "processes": 28,
+      "totalMB": 2595,
+      "peakProcessMB": 152,
       "byTypeMB": {
-        "Browser": 141,
-        "GPU": 111,
-        "Utility": 50,
-        "Tab": 4613
+        "Browser": 142,
+        "GPU": 115,
+        "Utility": 52,
+        "Tab": 2286
       },
-      "at": "2026-12-14T14:57:13.595Z",
+      "at": "2026-12-16T04:00:33.431Z",
+      "electron": "45.3.2"
+    },
+    {
+      "tabs": 50,
+      "maxLiveTabs": 24,
+      "liveTabs": 32,
+      "hibernatedTabs": 26,
+      "wakeP95Ms": 134,
+      "wakeSamples": [
+        134,
+        134,
+        131,
+        130,
+        134,
+        130,
+        133,
+        131
+      ],
+      "processes": 28,
+      "totalMB": 2599,
+      "peakProcessMB": 150,
+      "byTypeMB": {
+        "Browser": 140,
+        "GPU": 115,
+        "Utility": 52,
+        "Tab": 2293
+      },
+      "at": "2026-12-16T04:00:42.432Z",
       "electron": "45.3.2"
     },
     {
       "tabs": 100,
-      "processes": 104,
-      "totalMB": 9514,
-      "peakProcessMB": 189,
+      "maxLiveTabs": 24,
+      "liveTabs": 32,
+      "hibernatedTabs": 76,
+      "wakeP95Ms": 136,
+      "wakeSamples": [
+        135,
+        131,
+        130,
+        134,
+        127,
+        136,
+        126,
+        129
+      ],
+      "processes": 28,
+      "totalMB": 2623,
+      "peakProcessMB": 198,
       "byTypeMB": {
-        "Browser": 189,
-        "GPU": 115,
-        "Utility": 52,
-        "Tab": 9157
+        "Browser": 160,
+        "GPU": 116,
+        "Utility": 53,
+        "Tab": 2294
       },
-      "at": "2026-12-14T14:57:26.877Z",
+      "at": "2026-12-16T04:00:58.482Z",
+      "electron": "45.3.2"
+    },
+    {
+      "tabs": 100,
+      "maxLiveTabs": 24,
+      "liveTabs": 32,
+      "hibernatedTabs": 76,
+      "wakeP95Ms": 134,
+      "wakeSamples": [
+        133,
+        133,
+        130,
+        130,
+        129,
+        132,
+        134,
+        125
+      ],
+      "processes": 28,
+      "totalMB": 2627,
+      "peakProcessMB": 198,
+      "byTypeMB": {
+        "Browser": 160,
+        "GPU": 117,
+        "Utility": 53,
+        "Tab": 2298
+      },
+      "at": "2026-12-16T04:01:14.073Z",
       "electron": "45.3.2"
     }
   ]

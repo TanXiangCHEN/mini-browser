@@ -26,11 +26,33 @@ export async function perfStandaloneE2E({ app, win, perf, ensureView, wcOf, join
       try { Object.defineProperty(document, 'hidden', { configurable: true, get: () => false }); } catch (e) {}
       const p = document.getElementById('startPage');
       p.hidden = false;
-      // 隔离 userData 下是全新会话，起始页骨架由这里确保建好（首次会跑 initLiquid）
-      if (!document.getElementById('lbCanvas') && typeof renderStartPage === 'function') renderStartPage();
+      // 全新会话默认起始页视图是 ai（不初始化粒子场）；本用例验证浏览视图的动画显隐。
+      p.dataset.view = 'browse';
+      // 强制按 browse 视图重建起始页骨架，触发 scheduleLiquidInit（首帧后延迟初始化粒子场）。
+      p.dataset.built = '0';
+      p.dataset.sig = '';
+      if (typeof renderStartPage === 'function') renderStartPage();
       if (window.resumeLiquid) window.resumeLiquid();
       return true;
     })()`);
+    // 首屏优化把粒子场初始化推迟到首帧之后（scheduleLiquidInit 约 320ms 才加载
+    // liquid-start.js），固定等 150ms 会误判成「动画没在跑」；这里轮询等初始化完成。
+    {
+      const deadline = Date.now() + 2500;
+      let ready = false;
+      while (Date.now() < deadline) {
+        ready = await ui.executeJavaScript(
+          `!!(window.__liquid && typeof window.__liquid.initialized === 'function' && window.__liquid.initialized())`,
+        );
+        if (ready) break;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (ready) {
+        await ui.executeJavaScript(
+          `(() => { if (window.resumeLiquid) window.resumeLiquid(); return true; })()`,
+        );
+      }
+    }
     await new Promise((r) => setTimeout(r, 150));
     const a = await ui.executeJavaScript(`!!(window.__liquid && window.__liquid.running())`);
     check("起始页可见时动画运行", a === true, `running=${a}`);

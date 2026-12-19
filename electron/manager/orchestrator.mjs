@@ -168,7 +168,10 @@ export function validateStart(input = {}, limits = DEFAULT_LIMITS, nowMs = Date.
       adminStyle,
       manualTasks,
       members: Array.isArray(input?.members)
-        ? input.members.map((m) => ({ id: String(m?.id ?? "").slice(0, 80), kind: String(m?.kind ?? "") }))
+        ? input.members.map((m) => ({
+            id: String(m?.id ?? "").slice(0, 80),
+            kind: String(m?.kind ?? ""),
+          }))
         : [],
       at,
     },
@@ -254,6 +257,7 @@ function buildSummary(run, tasks, deps = {}) {
  *   idGen?:(kind:string)=>string,
  *   workspace?:object, ruleSource?:()=>any[],
  *   ruleSink?:(input:{reason:string,title:string,goal:string,origin:string,runId:string})=>object
+ *   delegation?:{cancelParent?:(parentRunId:string,reason:string)=>any}  // Task 14：父停止级联取消子委派
  * }} deps
  */
 export function createOrchestrator(deps = {}) {
@@ -299,6 +303,17 @@ export function createOrchestrator(deps = {}) {
     }
   }
 
+  /** Task 14：父 run 停止/失败时级联取消其全部子委派（模型/审批/进程）。 */
+  function cascadeCancelChildren(reason) {
+    const delegation = deps.delegation;
+    if (!current || !delegation || typeof delegation.cancelParent !== "function") return;
+    try {
+      delegation.cancelParent(current.runId, reason);
+    } catch (e) {
+      audit("delegation:cascade-failed", { error: String(e?.message || e).slice(0, 160) });
+    }
+  }
+
   function failRun(code, message, t = now()) {
     if (!current || current.status === "done" || current.status === "failed") return;
     current.status = "failed";
@@ -306,6 +321,7 @@ export function createOrchestrator(deps = {}) {
     current.endedAt = t;
     current.failure = { code, message: String(message).slice(0, 300) };
     audit("run:failed", { code, message: current.failure.message });
+    cascadeCancelChildren("parent-failed:" + code);
   }
 
   function recordError(e, t) {
@@ -543,7 +559,9 @@ export function createOrchestrator(deps = {}) {
           ? {
               total: Number(check.total) || 0,
               failed: Array.isArray(check.failed)
-                ? check.failed.slice(0, 5).map((x) => ({ id: String(x?.id || ""), reason: String(x?.reason || "") }))
+                ? check.failed
+                    .slice(0, 5)
+                    .map((x) => ({ id: String(x?.id || ""), reason: String(x?.reason || "") }))
                 : [],
               passed: Number(check.passed) || 0,
               complete: check.complete === true,
@@ -718,6 +736,8 @@ export function createOrchestrator(deps = {}) {
   function stop(reason = "human", mode = "grace") {
     if (!current || ["done", "failed"].includes(current.status)) return snapshot();
     const t = now();
+    // Task 14：父停止即级联取消子委派，不等 grace——子运行不得超脱父生命周期。
+    cascadeCancelChildren("parent-stop:" + String(reason || "human"));
     if (String(mode) === "immediate") {
       const tasks = store.getTasks(current.runId);
       let changed = false;

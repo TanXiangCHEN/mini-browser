@@ -345,7 +345,7 @@ check('preload 暴露 grabberSaveUrl 且复用 stream-save 通道', () => {
 check('UI 有粘贴地址输入区并调用 grabberSaveUrl', () => {
   has(appSrc, 'gbMediaUrl');
   has(appSrc, 'gbPageUrl');
-  has(appSrc, 'window.omnibox.grabberSaveUrl');
+  has(appSrc, 'omni.grabberSaveUrl');
   has(appSrc, 'fromPaste: true');
   return true;
 });

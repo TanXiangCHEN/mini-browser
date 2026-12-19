@@ -78,7 +78,23 @@ export function setupScholar({
   const scholarSearch = createScholarSearch({ fetchers });
 
   // S3 文献库：纯本地 SQLite，零网络；所有读写 IPC 都走下面的 register 守卫。
-  const library = createLibraryStore({ dir: join(userData, "scholar") });
+  // 文献库 SQLite 惰性打开：首次真正用到文献库/术语表时才建库，避免启动时同步建表与重建索引。
+  let libraryStore = null;
+  const ensureLibrary = () => {
+    if (!libraryStore) libraryStore = createLibraryStore({ dir: join(userData, "scholar") });
+    return libraryStore;
+  };
+  // 惰性代理：首次真正访问文献库方法时才建库，同时保留 library.xxx() 调用形态。
+  const library = new Proxy(
+    {},
+    {
+      get(_t, prop) {
+        const store = ensureLibrary();
+        const value = store[prop];
+        return typeof value === "function" ? value.bind(store) : value;
+      },
+    },
+  );
 
   // S4-0/2：PDF 抽取与论文问答。抽取结果按文献 id 缓存在进程内，避免每问一句重解一遍 PDF。
   const extractor = createPdfExtractor();
@@ -256,6 +272,10 @@ export function setupScholar({
     total: library.count({ query, tag }),
     stats: library.stats(),
   }));
+  // Task 9：只读本地全文检索。笔记默认不进条件，includeNotes 由 UI 显式开启。
+  register("library:search", ({ query, includeNotes, limit } = {}) =>
+    library.searchLibrary({ query, includeNotes: includeNotes === true, limit }),
+  );
   register("library:add", ({ card, tags }) => {
     if (!card || typeof card !== "object") return { ok: false, code: "INVALID_CARD" };
     return library.add({ ...card, tags: Array.isArray(tags) ? tags : [] });
@@ -422,7 +442,9 @@ export function setupScholar({
     fetchers,
     paperCard,
     scholarSearch,
-    library,
+    get library() {
+      return library;
+    },
     extractor,
     paperChat,
     paperCache,

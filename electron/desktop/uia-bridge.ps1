@@ -214,6 +214,7 @@ function Get-Tree($rootEl, $maxNodes, $maxDepth) {
       automationId = (Get-Prop $node 'AutomationId')
       className    = (Get-Prop $node 'ClassName')
       enabled      = (Get-Prop $node 'IsEnabled')
+      isPassword   = (Get-Prop $node 'IsPassword')
     })
     if ($depth -ge $maxDepth) { continue }
     $child = $walker.GetFirstChild($node)

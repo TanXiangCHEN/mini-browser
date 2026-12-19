@@ -1,7 +1,14 @@
 {
   "generatedAt": "2026-12-14T14:57:27.047Z",
   "tolerance": 0.2,
-  "note": "红线 = 基线 p50 × (1+容差)；只升不降会造成「越改越慢也没人发现」",
+  "note": "红线 = 基线 p50 × (1+容差)；只升不降会造成「越改越慢也没人发现」。Task 7 另设休眠后的绝对目标，不替代原红线。",
+  "task7": {
+    "maxLiveTabs": 24,
+    "memoryTargetMB": 5700,
+    "reductionTarget": 0.4,
+    "wakeP95TargetMs": 1500,
+    "baseline100MB": 9514
+  },
   "tiers": {
     "10": {
       "baselineMB": 1225,

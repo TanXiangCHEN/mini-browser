@@ -907,8 +907,8 @@ check('P3 折叠保真：cli_batch 的失败码在折叠后仍可读', () => {
 check('P3 接线：工作模式命令面板读 cli:apps/state 且可急停恢复', () => {
   const app = read('app.js');
   has(app, 'async function renderAiCliPanel()');
-  has(app, 'window.omnibox.cliApps()');
-  has(app, 'window.omnibox.cliState()');
+  has(app, 'omni.cliApps()');
+  has(app, 'omni.cliState()');
   has(app, 'data-cli-action="halt"');
   has(app, 'data-cli-action="resume"');
   has(app, 'id="aiCliPanel"');

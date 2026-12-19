@@ -28,7 +28,7 @@ export async function downloadCleanupE2E({ app, win, downloads, join, nodeFs, wa
     const A = join(dlDir, `dlclr-test-${pid}.part`);
     nodeFs.writeFileSync(A, Buffer.alloc(1024 * 100));
     downloads.set(991001, { id: 991001, item: null, path: A, state: "cancelled" });
-    await ui.executeJavaScript(`window.omnibox.downloadControl('remove', 991001, {})`);
+    await ui.executeJavaScript(`window.omni.downloadControl('remove', 991001, {})`);
     await new Promise((r) => setTimeout(r, 200));
     check(
       "下载目录内未完成残留被删除（IPC + 文件 + 记录）",
@@ -40,7 +40,7 @@ export async function downloadCleanupE2E({ app, win, downloads, join, nodeFs, wa
     const B = join(tmpDir, `dlclr-outside-${pid}.part`);
     nodeFs.writeFileSync(B, Buffer.alloc(1024));
     downloads.set(991002, { id: 991002, item: null, path: B, state: "cancelled" });
-    await ui.executeJavaScript(`window.omnibox.downloadControl('remove', 991002, {})`);
+    await ui.executeJavaScript(`window.omni.downloadControl('remove', 991002, {})`);
     await new Promise((r) => setTimeout(r, 200));
     check("目录护栏：下载目录之外的文件不被删", nodeFs.existsSync(B) && !downloads.has(991002), B);
     try {
@@ -53,7 +53,7 @@ export async function downloadCleanupE2E({ app, win, downloads, join, nodeFs, wa
     const C = join(dlDir, `dlclr-done-${pid}.mp4`);
     nodeFs.writeFileSync(C, Buffer.alloc(1024));
     downloads.set(991003, { id: 991003, item: null, path: C, state: "completed" });
-    await ui.executeJavaScript(`window.omnibox.downloadControl('remove', 991003, {})`);
+    await ui.executeJavaScript(`window.omni.downloadControl('remove', 991003, {})`);
     await new Promise((r) => setTimeout(r, 200));
     check(
       "completed 文件受保护（只清记录、不删磁盘）",

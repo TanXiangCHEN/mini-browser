@@ -34,7 +34,9 @@ import {
   closeSync,
 } from 'node:fs';
 import { join, relative, dirname } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { ROOT, RELEASE } from './release-lib.mjs';
 import {
   readPackageManifest,
@@ -337,6 +339,45 @@ function checkBuildConfig() {
     rec('PASS', 'UI 三件套完整', 'index.html + app.css + app.js 均在白名单且存在');
   }
 
+  /** P0 3D 面板脚本：根目录两个文件，必须与 index.html 的 <script> 引用同进包。 */
+  const model3dParts = ['model3d-viewer.js', 'model3d-panel.cjs'];
+  const m3MissingYml = model3dParts.filter((f) => !files.includes(f));
+  const m3MissingDisk = model3dParts.filter((f) => !existsSync(join(ROOT, f)));
+  rec(
+    m3MissingYml.length === 0 && m3MissingDisk.length === 0 ? 'PASS' : 'FAIL',
+    '3D 面板脚本完整',
+    m3MissingYml.length || m3MissingDisk.length
+      ? [
+          m3MissingDisk.length ? `磁盘缺失：${m3MissingDisk.join(', ')}` : '',
+          m3MissingYml.length ? `files 白名单缺失：${m3MissingYml.join(', ')}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : 'model3d-viewer.js + model3d-panel.cjs 均在白名单且存在',
+  );
+
+  const skinParts = [
+    'app/skins/registry.cjs',
+    'app/skin-loader.cjs',
+    'app/skins/skin8.cjs',
+    'app/skins/skin6.cjs',
+    'app/skins/ui10.cjs',
+    'themes/palette.css',
+    'themes/aurora-page.css',
+    'themes/skin8.css',
+    'themes/skin6.css',
+    'themes/ui10.css',
+  ];
+  const skinMissingOnDisk = skinParts.filter((file) => !existsSync(join(ROOT, file)));
+  const skinWhitelisted = files.includes('app/**/*') && files.includes('themes/**/*');
+  rec(
+    skinWhitelisted && skinMissingOnDisk.length === 0 ? 'PASS' : 'FAIL',
+    '按需主题资源完整',
+    skinMissingOnDisk.length
+      ? `磁盘缺失：${skinMissingOnDisk.join(', ')}`
+      : '注册表、加载器、三组构建器与五组主题 CSS 均在包白名单',
+  );
+
   // YAML 允许行尾 # 注释，所有断言都按「值 + 可选注释」匹配
   const ymlVal = (key) => new RegExp(`^${key}:\\s*(\\S+)`, 'm').exec(yml)?.[1] ?? null;
   rec(
@@ -435,6 +476,79 @@ function checkSandbox() {
       ? `sandbox 下不可 require：${illegal.join(', ')}`
       : `仅 require ${requires.join(', ') || '(无)'}；process.platform 由沙箱 polyfill 提供`,
   );
+}
+
+function verifySandboxHelper(dir, label) {
+  const exe = join(dir, 'mbx-sandbox-host.exe');
+  const manifestFile = join(dir, 'sandbox-host.json');
+  if (!existsSync(exe) || !existsSync(manifestFile)) return { ok: false, missing: true };
+  try {
+    const manifest = JSON.parse(readFileSync(manifestFile, 'utf8'));
+    const hash = createHash('sha256').update(readFileSync(exe)).digest('hex');
+    if (manifest.protocolVersion !== 1 || manifest.sha256 !== hash) {
+      return { ok: false, error: `${label} manifest hash/version mismatch` };
+    }
+    const probe = spawnSync(exe, ['probe'], {
+      encoding: 'utf8',
+      windowsHide: true,
+      timeout: 10000,
+    });
+    const line =
+      String(probe.stdout || '')
+        .trim()
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .at(-1) || '';
+    const event = JSON.parse(line);
+    if (
+      probe.status !== 0 ||
+      event.protocolVersion !== 1 ||
+      event.appContainer !== true ||
+      event.jobObject !== true
+    ) {
+      return { ok: false, error: `${label} handshake failed` };
+    }
+    return { ok: true, bytes: manifest.bytes || statSync(exe).size, hash };
+  } catch (error) {
+    return { ok: false, error: `${label} verification failed: ${error?.message || error}` };
+  }
+}
+
+function checkNativeSandboxHost() {
+  const yml = read('electron-builder.yml') || '';
+  const packagedConfig =
+    yml.includes('to: sandbox-host/mbx-sandbox-host.exe') &&
+    yml.includes('to: sandbox-host/sandbox-host.json');
+  rec(
+    packagedConfig ? 'PASS' : 'FAIL',
+    '沙箱宿主打包声明',
+    packagedConfig
+      ? '独立 exe 与 manifest 均进入 extraResources'
+      : 'electron-builder.yml 缺少沙箱宿主资源',
+  );
+
+  const source = verifySandboxHelper(join(ROOT, 'dist', 'sandbox-host'), 'source sandbox host');
+  if (source.ok) {
+    rec('PASS', '沙箱宿主源码产物', `AppContainer/Job Object 握手通过 · sha256=${source.hash}`);
+  } else if (source.missing) {
+    rec('INFO', '沙箱宿主源码产物', 'dist/sandbox-host 尚未构建（实际打包前自动构建）');
+  } else {
+    rec('FAIL', '沙箱宿主源码产物', source.error);
+  }
+
+  const packedDir = join(RELEASE, 'win-unpacked', 'resources', 'sandbox-host');
+  if (existsSync(RELEASE)) {
+    const packed = verifySandboxHelper(packedDir, 'packed sandbox host');
+    if (packed.ok) rec('PASS', '沙箱宿主包内资源', `握手通过 · sha256=${packed.hash}`);
+    else if (packed.missing)
+      rec(
+        PACKAGE_STRICT ? 'FAIL' : 'WARN',
+        '沙箱宿主包内资源',
+        '旧 release 不含 sandbox-host；重新打包后同步',
+        false,
+      );
+    else rec('FAIL', '沙箱宿主包内资源', packed.error);
+  }
 }
 
 /** 升级 Electron 会换 Chromium 大版本，UA 兜底常量必须跟着改，否则指纹自相矛盾 */
@@ -606,6 +720,98 @@ function checkArtifacts() {
 }
 
 // ---------------------------------------------------------------------------
+// Task 10：IPC 门面收口。旧平铺 API 只在 legacy 下保留，顶层键数有硬上限。
+// ---------------------------------------------------------------------------
+function checkIpcFacade() {
+  const preload = read('electron/preload.cjs');
+  const facade = read('app/omnibox-facade.cjs');
+  const html = read('index.html');
+  if (!preload || !facade || !html) {
+    rec('FAIL', 'IPC 门面', 'preload / facade / index.html 缺任一');
+    return;
+  }
+
+  // 直接跑一遍 preload（mock electron），从运行时暴露对象取键，避免第二份映射镜像漂移。
+  let exposed = null;
+  try {
+    runInNewContext(
+      preload,
+      {
+        process,
+        console,
+        require: (id) =>
+          id === 'electron'
+            ? {
+                contextBridge: {
+                  exposeInMainWorld: (_key, api) => {
+                    exposed = api;
+                  },
+                },
+                ipcRenderer: { invoke() {}, send() {}, on() {}, removeListener() {} },
+              }
+            : null,
+      },
+      { filename: 'electron/preload.cjs' },
+    );
+  } catch (err) {
+    rec('FAIL', 'IPC 门面执行', err?.message || String(err));
+    return;
+  }
+  if (!exposed || typeof exposed !== 'object') {
+    rec('FAIL', 'IPC 门面执行', 'preload 未暴露 omnibox 对象');
+    return;
+  }
+
+  const domains = ['tabs', 'search', 'library', 'ai', 'workspace', 'settings', 'remaining'];
+  const top = Object.keys(exposed).length;
+  const meta = top - domains.length - (exposed.legacy ? 1 : 0);
+  rec(
+    top <= 15 && domains.every((d) => exposed[d]) && !!exposed.legacy ? 'PASS' : 'FAIL',
+    'IPC 门面顶层键',
+    `${top} = ${meta} 元信息 + ${domains.length} 域 + legacy（上限 15）`,
+  );
+  rec(
+    /contextBridge\.exposeInMainWorld\('omnibox',\s*buildFacadeApi\(flat\)\)/.test(preload)
+      ? 'PASS'
+      : 'FAIL',
+    'IPC 门面组装出口',
+    '唯一出口 buildFacadeApi(flat)，不得把平铺对象直接暴露',
+  );
+  const legacyCount = Object.keys(exposed.legacy || {}).length;
+  rec(
+    legacyCount <= 393 ? 'PASS' : 'FAIL',
+    '旧平铺 API 棘轮',
+    `${legacyCount} 键（基线 382 + Task 13 工作控制面 9 + P0 3D 导出 2 = 393，此后只减不增）`,
+  );
+  rec(
+    html.includes('app/omnibox-facade.cjs') ? 'PASS' : 'FAIL',
+    '渲染层门面装载',
+    'index.html 在 app.js 之前加载 omnibox-facade.cjs',
+  );
+
+  for (const rel of ['app.js', 'output/MBX-融合版-R3-208/app.js']) {
+    const src = read(rel);
+    if (!src) {
+      rec('WARN', `UI 调用点 ${rel}`, '文件不在场，跳过');
+      continue;
+    }
+    const flatCalls = src
+      .split('\n')
+      .filter(
+        (line) =>
+          /window\.omnibox\.[A-Za-z_$]/.test(line) &&
+          !/^\s*(\/\/|\*)/.test(line) &&
+          !line.includes('const omni ='),
+      );
+    rec(
+      flatCalls.length === 0 ? 'PASS' : 'FAIL',
+      `UI 调用点 ${rel}`,
+      flatCalls.length ? `仍有 ${flatCalls.length} 处平铺调用` : '统一走 omni facade',
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
 
 async function main() {
   if (!JSON_OUT && !GATE) {
@@ -623,7 +829,9 @@ async function main() {
   if (!JSON_OUT && !GATE) console.log('\n· 攻击面与打包配置');
   checkBuildConfig();
   checkRuntimeImports();
+  checkIpcFacade();
   checkSandbox();
+  checkNativeSandboxHost();
   checkUaConsistency(runtime?.chrome);
 
   if (!JSON_OUT && !GATE) console.log('\n· 产物状态');

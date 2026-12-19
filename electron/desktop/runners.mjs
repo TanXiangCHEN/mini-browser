@@ -10,6 +10,7 @@
  */
 
 import { createUiaClient, APP_ALLOWLIST } from "./uia-client.mjs";
+import { spawn as nodeSpawn } from "node:child_process";
 import { listItems } from "./explorer.mjs";
 import { notepadRoundTripStandalone } from "./notepad.mjs";
 import { runIsolatedNotepadDemo } from "./agent-notepad-runner.mjs";
@@ -131,4 +132,107 @@ export function registerRealRunners(controller, opts = {}) {
   });
 
   return controller;
+}
+
+export function createSemanticBridge({
+  onLog = () => {},
+  uiaFactory = (options) => createUiaClient(options),
+  spawn = nodeSpawn,
+  screenshot = null,
+} = {}) {
+  let client = null;
+
+  function ensureClient() {
+    if (!client) client = uiaFactory({ onLog });
+    return client;
+  }
+
+  async function closeClient() {
+    const current = client;
+    client = null;
+    if (current) await current.close();
+  }
+
+  async function run(task = {}, context = {}) {
+    if (context.signal?.aborted) throw new Error("已急停，语义桌面动作中断");
+    const uia = ensureClient();
+    const abort = () => {
+      void closeClient();
+    };
+    context.signal?.addEventListener?.("abort", abort, { once: true });
+    try {
+      switch (task.op) {
+        case "windows":
+          return { ok: true, ...(await uia.windows()) };
+        case "snapshot":
+          return {
+            ok: true,
+            ...(await uia.snapshot(task.window, {
+              maxNodes: Number(task.maxNodes) || 120,
+              maxDepth: Number(task.maxDepth) || 10,
+            })),
+          };
+        case "invoke":
+          return {
+            ok: true,
+            ...(await uia.invoke(task.window, task.match, {
+              which: Number(task.which) || 1,
+              settleMs: Number(task.settleMs) || 200,
+            })),
+          };
+        case "setValue":
+          return {
+            ok: true,
+            ...(await uia.setValue(task.window, task.match, String(task.value ?? ""), {
+              which: Number(task.which) || 1,
+              settleMs: Number(task.settleMs) || 200,
+            })),
+          };
+        case "key":
+          return {
+            ok: true,
+            ...(await uia.key(
+              task.window,
+              Number(task.vk),
+              Array.isArray(task.mods) ? task.mods : [],
+              {
+                focus: task.focus !== false,
+                settleMs: Number(task.settleMs) || 200,
+              },
+            )),
+          };
+        case "launch": {
+          const appId = String(task.appId || "");
+          const executable =
+            appId === "notepad" ? "notepad.exe" : appId === "explorer" ? "explorer.exe" : "";
+          if (!executable)
+            return { ok: false, code: "APP_NOT_ALLOWED", error: "应用不在启动白名单" };
+          const child = spawn(executable, [], {
+            detached: true,
+            stdio: "ignore",
+            windowsHide: false,
+            shell: false,
+          });
+          child.unref?.();
+          return { ok: true, launched: true, appId };
+        }
+        case "screenshot":
+          if (typeof screenshot !== "function") {
+            return { ok: false, code: "SCREENSHOT_UNAVAILABLE", error: "窗口截图适配器不可用" };
+          }
+          return await screenshot(task.window, context);
+        default:
+          return { ok: false, code: "UNKNOWN_SEMANTIC_OP", error: "未知语义桌面操作" };
+      }
+    } finally {
+      context.signal?.removeEventListener?.("abort", abort);
+    }
+  }
+
+  async function stopAll() {
+    await closeClient();
+    return { ok: true };
+  }
+
+  return { run, stopAll, close: stopAll };
 }

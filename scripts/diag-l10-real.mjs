@@ -15,6 +15,24 @@ const UD = process.env.L10_UD;
 const evidence = { checks: {} };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+let done = false;
+function writeEvidence() {
+  try {
+    fs.mkdirSync(UD, { recursive: true });
+    fs.writeFileSync(path.join(UD, 'real-evidence.json'), JSON.stringify(evidence, null, 2));
+  } catch (e) {
+    console.error('[diag] writeEvidence failed: ' + (e && e.message));
+  }
+}
+// 兜底：任何卡点都在 20s 内写证据并强制退出，绝不让驱动方干等到 120s 超时
+const watchdog = setTimeout(() => {
+  if (done) return;
+  evidence.fatal = 'watchdog timeout';
+  writeEvidence();
+  console.error('[diag] FATAL watchdog timeout, forcing exit');
+  app.exit(2);
+}, 20000);
+
 app.whenReady().then(async () => {
   const win = new BrowserWindow({
     width: 1200, height: 800, show: true,
@@ -30,29 +48,46 @@ app.whenReady().then(async () => {
   setupWindowControls({ ipcMain, assertTrustedSender, getWindow: (e) => BrowserWindow.fromWebContents(e.sender) });
   win.on('close', (e) => e.preventDefault()); // 拦截真关闭，探针进程不退出
   await win.loadURL(pathToFileURL(path.join(ROOT, 'index.html')).href);
-  await sleep(1000);
+  await sleep(800);
+
+  // preload Task 10 起 windowControl 在 tabs 域（legacy 为稳定别名层）。
+  // 必须整体加括号再取属性，否则三元优先级会把 .windowControl 绑到 else 分支。
+  const apiExpr = '(window.omnibox.tabs && window.omnibox.tabs.windowControl ? window.omnibox.tabs : (window.omnibox.legacy || window.omnibox))';
   const read = (js) => win.webContents.executeJavaScript(js);
-
-  const rMin = await read(`window.omnibox.windowControl('minimize')`);
-  await sleep(300);
-  evidence.checks.L10_realMinimize = rMin?.ok === true && win.isMinimized() === true;
-
-  const rMax = await read(`window.omnibox.windowControl('maximize')`);
-  await sleep(300);
-  evidence.checks.L10_realMaximize = rMax?.ok === true && win.isMaximized() === true;
-
-  const rState = await read(`window.omnibox.windowState()`);
-  evidence.checks.L10_realState = rState?.ok === true && rState?.maximized === true;
-
-  const rClose = await read(`window.omnibox.windowControl('close')`);
-  evidence.checks.L10_realCloseCommand = rClose?.ok === true;
+  const invoke = (method, arg) => read(
+    `(async () => { const r = await ${apiExpr}.${method}(${arg ?? ''}); return { ok: r && r.ok === true, action: r && String(r.action || ''), maximized: r && r.maximized === true, error: r && String(r.error || '') }; })()`
+  );
 
   try {
-    fs.mkdirSync(UD, { recursive: true });
-    fs.writeFileSync(path.join(UD, 'real-evidence.json'), JSON.stringify(evidence, null, 2));
-  } catch (_) {}
-  for (const [k, v] of Object.entries(evidence.checks)) console.log('[diag] ' + (v ? 'PASS' : 'FAIL') + ' ' + k);
-  app.quit();
-});
+    const rMax = await invoke('windowControl', "'maximize'");
+    await sleep(250);
+    evidence.checks.L10_realMaximize = rMax?.ok === true && win.isMaximized() === true;
 
-app.on('window-all-closed', () => app.quit());
+    const rState = await invoke('windowState');
+    evidence.checks.L10_realState = rState?.ok === true && rState?.maximized === true;
+
+    const rMin = await invoke('windowControl', "'minimize'");
+    await sleep(250);
+    evidence.checks.L10_realMinimize = rMin?.ok === true && win.isMinimized() === true;
+
+    const rClose = await invoke('windowControl', "'close'");
+    evidence.checks.L10_realCloseCommand = rClose?.ok === true;
+  } catch (err) {
+    evidence.fatal = String(err?.message || err);
+  }
+
+  clearTimeout(watchdog);
+  done = true;
+  writeEvidence();
+  for (const [k, v] of Object.entries(evidence.checks)) console.log('[diag] ' + (v ? 'PASS' : 'FAIL') + ' ' + k);
+  if (evidence.fatal) console.error('[diag] FATAL ' + evidence.fatal);
+  // close 被拦截，app.quit() 不会真正退出；用 exit 强制结束探针进程
+  app.exit(0);
+}).catch((err) => {
+  evidence.fatal = 'bootstrap: ' + String(err?.message || err);
+  clearTimeout(watchdog);
+  done = true;
+  writeEvidence();
+  console.error('[diag] FATAL ' + evidence.fatal);
+  app.exit(3);
+});

@@ -105,5 +105,25 @@ export function createEngineLauncher({ app, setProc }) {
     }
   }
 
-  return { start, dataDir: () => engineDataDir(app), log: (line) => engineLog(line, app) };
+  /**
+   * 窗口加载完成后再拉起引擎：同步 spawn（Windows 约 40-60ms）会直接推迟首帧。
+   * 4s 兜底：页面加载失败时也不能让检索引擎永远不启动。
+   */
+  function startAfterLoad(win) {
+    let started = false;
+    const go = () => {
+      if (started) return;
+      started = true;
+      start();
+    };
+    win?.webContents?.once("did-finish-load", () => setTimeout(go, 200));
+    setTimeout(go, 4000);
+  }
+
+  return {
+    start,
+    startAfterLoad,
+    dataDir: () => engineDataDir(app),
+    log: (line) => engineLog(line, app),
+  };
 }

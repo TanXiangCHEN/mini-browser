@@ -183,4 +183,3 @@ export function main({ input = process.stdin, output = process.stdout } = {}) {
 }
 
 if (process.argv[1] && import.meta.url === `file:///${process.argv[1].replace(/\\/g, '/')}`) main();
-/* global process */

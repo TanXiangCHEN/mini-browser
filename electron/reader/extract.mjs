@@ -228,6 +228,85 @@ export function buildExtractScript() {
   return EXTRACT_SCRIPT.replace("READER_CSS", JSON.stringify(READER_CSS));
 }
 
+/**
+ * Task 9：AI 多页对比的最小正文读取脚本。
+ *
+ * 与阅读模式不同，这一步**绝不改动页面 DOM**：在 webContents 里先 clone body，
+ * 只从 clone 里剥导航/表单/脚本，再取语义正文或 body 文本。输入值、cookie、
+ * 隐藏字段一概不读；长度上限先注入脚本，返回侧再夹一次，双保险。
+ */
+export const TAB_CONTEXT_CHAR_LIMIT = 12000;
+export const TAB_CONTEXT_TITLE_LIMIT = 200;
+export const TAB_CONTEXT_URL_LIMIT = 2000;
+
+export function buildTabContextScript(maxChars = TAB_CONTEXT_CHAR_LIMIT) {
+  const limit = Math.max(
+    1,
+    Math.min(TAB_CONTEXT_CHAR_LIMIT, Number(maxChars) || TAB_CONTEXT_CHAR_LIMIT),
+  );
+  return `(() => {
+  var LIMIT = ${limit};
+  function textOf(el) {
+    return (el && el.textContent ? el.textContent : '').replace(/\\s+/g, ' ').trim();
+  }
+  if (!document.body) return { ok: false, reason: 'no-body' };
+  var root = document.body.cloneNode(true);
+  var drop = root.querySelectorAll([
+    'script', 'style', 'noscript', 'nav', 'footer', 'header', 'form',
+    'input', 'textarea', 'select', 'button', 'iframe', 'svg',
+    '[aria-hidden="true"]', '[hidden]', '[data-mb-extract-ignore]'
+  ].join(','));
+  for (var i = drop.length - 1; i >= 0; i--) {
+    if (drop[i].parentNode) drop[i].parentNode.removeChild(drop[i]);
+  }
+  var semantic = root.querySelector('article, main, [role="main"]');
+  var target = semantic && textOf(semantic).length >= 80 ? semantic : root;
+  var full = textOf(target);
+  var text = full.slice(0, LIMIT);
+  return {
+    ok: true,
+    url: String(location.href || ''),
+    title: String(document.title || ''),
+    text: text,
+    chars: text.length,
+    truncated: full.length > text.length,
+    container: semantic && target === semantic ? semantic.tagName.toLowerCase() : 'body'
+  };
+})()`;
+}
+
+/** 返回侧再夹一次长度与字段；失败也返回结构化原因，UI 可点名具体页面。 */
+export function normalizeTabContext(raw, { maxChars = TAB_CONTEXT_CHAR_LIMIT } = {}) {
+  const limit = Math.max(
+    1,
+    Math.min(TAB_CONTEXT_CHAR_LIMIT, Number(maxChars) || TAB_CONTEXT_CHAR_LIMIT),
+  );
+  const empty = {
+    ok: false,
+    reason: (raw && raw.reason) || "no-content",
+    url: "",
+    title: "",
+    text: "",
+    chars: 0,
+    truncated: false,
+  };
+  if (!raw || raw.ok !== true) return empty;
+  const text = String(raw.text || "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, limit);
+  if (!text) return { ...empty, reason: "no-content" };
+  return {
+    ok: true,
+    url: String(raw.url || "").slice(0, TAB_CONTEXT_URL_LIMIT),
+    title: String(raw.title || "").slice(0, TAB_CONTEXT_TITLE_LIMIT),
+    text,
+    chars: text.length,
+    truncated: Boolean(raw.truncated) || String(raw.text || "").length > text.length,
+    container: String(raw.container || "body").slice(0, 24),
+  };
+}
+
 /** 还原：移除注入的阅读容器与样式，恢复被隐藏的兄弟节点 */
 export const RESTORE_SCRIPT = `(() => {
   var store = window.__mbReaderStore;
