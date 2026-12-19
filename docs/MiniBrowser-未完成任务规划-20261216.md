@@ -131,6 +131,7 @@
 - `main` 领先 `origin/main` 6 个提交；工作树有大量未提交改动（R3-208、Task 13、0.1.212 version-meta 等）。
 - **动作**：经用户确认后分批提交（建议：核心源码/门禁 → R3 真相源与文档 → 版本元数据），再推送。
 - 注意：`electron/version-meta.json` 已随 0.1.212 更新，需随包提交，否则 `update:check` 漂移。
+- **2026-12-19 完成（用户明确授权）**：提交前 `main` 领先 `origin/main` 6 个提交、远端无新提交；工作树含 111 个跟踪修改 + 347 个未跟踪文件。经筛选后暂存 **398 文件**（+79,069/−9,366），涵盖 Task 7–14、R3-208 真相源与主题、U1–U7 文档/证据、工作模式与沙箱源码、新增门禁/测试、站点与原生 helper 源码、`electron/version-meta.json` = 0.1.220；排除根目录诊断图片/GLB/miora、`tmp/`、`MiniBrowser-29Themes-0.1.180/`、`.workbuddy-ai/` 等 181 项本机产物，并在 `.gitignore` 增加 `native/sandbox-host/obj/`、`native/sandbox-host/bin/` 忽略规则。提交 `77552eb feat: 工作模式与启动性能收口，发布 0.1.220`（hooks 正常执行）；`git push origin main` 退出码 0，`b2288df..77552eb main -> main`，推送后 `main...origin/main` 无 ahead/behind。未做 `--amend` / `--force` / `--no-verify`。**U10 完成**。
 
 ### U11 历史格式化清理（P3）
 

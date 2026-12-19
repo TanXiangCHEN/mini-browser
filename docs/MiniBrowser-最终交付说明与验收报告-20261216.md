@@ -301,3 +301,10 @@ legacy.ensure = function；平铺 ensure = undefined；window.omni.find = functi
   - 残留 profile 复扫与清理：首轮命中 6 个 `mbxsandbox.*` 目录；经用户明确确认后先整体备份至 `.workbuddy/backups/mbxsandbox-profiles-20261219-20261219-162036/`（6 目录 / 31 条目 / 0 文件 + `MANIFEST.txt`），再分两批（3+3）用系统回收站 API 移入回收站并逐批核验；复扫剩余 **0** 个，未做永久删除，备份可还原。
   - 边界：原生宿主 allowlist 域名实现与 profile 增量同步仍需宿主源码（本机仅编译 exe）；`work:p3:check` 需在允许 AppContainer 子进程的会话补跑。
 - **日志**：`.tmp/u5-desktop-notepad.log`、`.tmp/u5-scripts_check-desktop-uia.mjs.log`、`.tmp/u5-scripts_check-desktop-controller.mjs.log`、`.tmp/u5-scripts_check-feature-flags.mjs.log`、`.tmp/u5-electron_work_check-work-mode.mjs.log`、`.tmp/u5---test.log`、`.tmp/u6-manager-check.log`、`.tmp/u6-verify.log`、`.tmp/u6-vitest.log`、`.tmp/u7-p3-check.log`、`.tmp/u7-sandbox-e2e.log`、`.tmp/u7-verify.log`。
+
+### 10.13 2026-12-19 增补：U10 Git 提交 / 推送完成
+
+- **授权与范围**：用户明确要求执行 U10。推送前 `main...origin/main` 无落后、本地领先 6 个提交；工作树 111 个跟踪修改 + 347 个未跟踪文件。经筛选暂存 **398 文件**（+79,069/−9,366），包含 Task 7–14 工作模式/委派/沙箱源码、R3-208 真相源与 29 主题、U1–U7 文档与证据、新增门禁/测试、站点与原生 helper 源码、0.1.220 版本元数据。
+- **排除项**：根目录诊断图片/GLB/miora 与 `.diag*`/`headswap*`、`tmp/`、`MiniBrowser-29Themes-0.1.180/`、`.workbuddy-ai/` 等 181 项本机产物未入库；`.gitignore` 新增 `native/sandbox-host/obj/`、`native/sandbox-host/bin/` 忽略规则，避免构建中间产物入库。
+- **提交与推送**：`git commit` 生成 `77552eb feat: 工作模式与启动性能收口，发布 0.1.220`（hooks 正常执行，未用 `--amend` / `--force` / `--no-verify`）；`git push origin main` 退出码 0，`b2288df..77552eb main -> main`，推送后 `main...origin/main` 无 ahead/behind。
+- **说明**：提交前自查发现 R3 主题 cjs 与历史文档存在既有尾随空格，因主题文件涉及 R3 哈希红线未做格式化改动；该自查非 git hook，提交 hooks 全部通过。NSIS 安装包未入库（`.gitignore release/`）。
